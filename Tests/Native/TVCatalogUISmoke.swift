@@ -285,6 +285,7 @@ enum MainStackWatermark {
         case "live-restored": return "live-channel-fixture-country-fr-1"
         case "country-picker": return "live-country-option-FR"
         case "movies", "movies-many", "movies-many-lean", "dock", "dock-folders": return "catalog-card-fixture-movie-1"
+        case "series-many": return "catalog-card-fixture-show-1"
         // The bar of the home screen with what the user keeps in it; a
         // folder of the dock open on its first title.
         case "dock-home": return "navigation-tab-movie"
@@ -337,7 +338,7 @@ enum MainStackWatermark {
         // Two whole rows of films under their banner since the 0.9.17 ("au
         // moins deux lignes de film", David, 28/11): seven a row without the
         // dock, as on the television of the bedroom ("mieux"), nine with it.
-        case "movies", "movies-many", "movies-many-lean", "search-result", "dock":
+        case "movies", "movies-many", "movies-many-lean", "search-result", "dock", "series-many":
             return ProcessInfo.processInfo.environment["FLUX_UI_DOCK_HIDDEN"] == "1"
                 ? CGSize(width: 170, height: 255) : CGSize(width: 130, height: 195)
         case "seasons": return CGSize(width: 240, height: 350)
@@ -371,12 +372,15 @@ enum MainStackWatermark {
         scenario == "search-result" ? ["fixture-movie-0"] : []
     }
 
-    var usesPortraitControl: Bool { scenario == "movies" || scenario.hasPrefix("movies-many") || scenario == "search-result" || scenario == "dock" }
+    var usesPortraitControl: Bool {
+        scenario == "movies" || scenario.hasPrefix("movies-many") || scenario == "series-many" || scenario == "search-result" || scenario == "dock"
+    }
     /// The film whose picture must stand behind the screen before the
     /// capture: the one selected in a catalogue of films (0.9.14).
     var expectedBackdrop: String? {
         switch scenario {
         case "movies", "movies-many", "movies-many-lean", "dock": return "fixture-movie-1"
+        case "series-many": return "fixture-show-1"
         case "search-result": return "fixture-movie-0"
         default: return nil
         }
@@ -439,7 +443,7 @@ enum MainStackWatermark {
         let scenario = ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] ?? ""
         // A screen of the desk reuses the catalogue of the live scenario.
         let content = deskScenarios.contains(scenario) || scenario.hasPrefix("live-many") ? "live" : scenario
-        try TVCatalogCapture.require((["movie", "movies", "movies-many", "movies-many-lean", "lists", "series", "seasons", "live", "live-many", "live-many-light", "welcome", "add-source", "search-empty", "search-result",
+        try TVCatalogCapture.require((["movie", "movies", "movies-many", "movies-many-lean", "series-many", "lists", "series", "seasons", "live", "live-many", "live-many-light", "welcome", "add-source", "search-empty", "search-result",
                                        "live-fr", "live-es", "country-picker", "live-restored", "live-error"] + deskScenarios + filmPlayerScenarios + dockScenarios).contains(scenario),
                                      "FLUX_UI_SCENARIO must name a supported catalogue, detail, welcome or search scenario.")
         let source = IPTVSource(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
@@ -606,6 +610,35 @@ enum MainStackWatermark {
                                                            year: "\(1990 + index % 37)", duration: "1 h 4\(index % 10) min")))
             }
         }
+        if scenario == "series-many" {
+            // A catalogue of series as a subscription gives it, under the
+            // banner of the selected one: "pareil serie, ca depasse et c
+            // light une seule ligne" (David, 28/11, photo of the television).
+            // The first page alone has jackets.
+            let titles = ["Les gardiens du phare", "La vallée des brumes", "Les héritiers", "Rive gauche", "Le dernier comptoir",
+                          "Nuits de garde", "La brigade du port", "Les voisins du dessus", "Haute montagne", "Le cercle des anciens",
+                          "Les années vagabondes", "Station polaire", "La ferme du bout du monde", "Les chroniques du canal"]
+            let categories = ["FR - SÉRIES DRAME", "FR - SÉRIES COMÉDIE", "FR - SÉRIES POLICIÈRES", "FR - SÉRIES JEUNESSE",
+                              "FR - DOCUMENTAIRES", "FR - SÉRIES 4K", "EN - DRAMA SERIES", "EN - COMEDY SERIES", "EN - KIDS"]
+            for index in 0..<15_796 {
+                let group = categories[index % categories.count]
+                let title = titles[index % titles.count]
+                var url: URL? = nil
+                if index < 84 {
+                    let file = artworkRoot.appendingPathComponent("show-many-\(index).png")
+                    cache(try artwork(width: 180, height: 270, index: index, title: title.uppercased(), subtitle: "SÉRIE LOCALE"), at: file)
+                    url = file
+                }
+                items.append(IPTVItem(id: "fixture-show-\(index)", sourceID: source.id,
+                                      name: "\(group.prefix(2)) - \(title) (\(1998 + index % 28))", group: group,
+                                      logoURL: url, kind: .series, directURL: nil, xtreamStreamID: nil, fileExtension: nil,
+                                      isSeriesCollection: true,
+                                      details: IPTVDetails(
+                                        synopsis: "Dans une petite ville de la côte, trois générations d’une même famille tiennent le phare et le café du port. Chaque saison ramène un secret enfoui, un amour perdu ou un naufrage oublié, et la ville entière finit par s’en mêler, jusqu’au soir où le phare s’éteint.",
+                                        year: "\(1998 + index % 28)", duration: "52 min", genre: "Drame",
+                                        cast: "Claire Fontaine, Hugo Marchal, Léa Dumont", director: "Marc Vidal")))
+            }
+        }
         let seriesURL = artworkRoot.appendingPathComponent("series.png")
         cache(try artwork(index: 3, title: "LES SAISONS", subtitle: "JAQUETTE LOCALE · 2014"), at: seriesURL)
         let seriesWide = artworkRoot.appendingPathComponent("series-wide.png")
@@ -637,7 +670,8 @@ enum MainStackWatermark {
             || filmPlayerScenarios.contains(scenario) || dockScenarios.contains(scenario)
         return TVCatalogFixture(scenario: scenario, source: source, items: items,
                                 kind: isMovie ? .movie : .series,
-                                selection: isMovie ? items[1] : collection,
+                                selection: isMovie ? items[1]
+                                    : scenario == "series-many" ? items.first(where: { $0.id == "fixture-show-1" }) ?? collection : collection,
                                 seasons: scenario == "series" || scenario == "seasons" ? seasons : [],
                                 openSeason: scenario == "series" ? 12 : nil,
                                 episodeID: scenario == "series" ? episodeID : nil,

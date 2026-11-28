@@ -171,7 +171,7 @@ selected_flows="${FLUX_TVOS_FLOWS:-}"
 # these screens, without the remote flows: a drawing is looked at again in
 # minutes. A delivery captures everything.
 selected_captures="${FLUX_TVOS_CAPTURES:-}"
-capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-preview-live:live-many folds-column-live+preview-live:live-many folds-column-movie:movies-many nodock:movies-many story:movies-many'
+capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-preview-live:live-many folds-column-live+preview-live:live-many folds-column-movie:movies-many nodock:movies-many story:movies-many series-many nodock:series-many'
 if [[ -n "$selected_flows" ]]; then
   capture_cases=''
   printf 'Selected remote flows only, no captures: %s\n' "$selected_flows"
@@ -228,6 +228,7 @@ for capture_case in $capture_cases; do
     movies) filename='movie-catalog.png' ;;
     movies-many) filename='movie-catalog-large.png' ;;
     movies-many-lean) filename='movie-catalog-lean.png' ;;
+    series-many) filename='series-catalog-large.png' ;;
     lists) filename='favorite-lists.png' ;;
     dock) filename='dock-shortcuts.png' ;;
     dock-home) filename='home-dock.png' ;;
