@@ -280,26 +280,24 @@ final class DockModelTests: XCTestCase {
     func testThePreviewOfATelevisionWaitsOneSecond() {
         XCTAssertEqual(LiveTVPreviewDelay.defaultValue, .one)
         XCTAssertEqual(LiveTVPreviewDelay.platformDefault, .one)
-        // The three seconds the 0.9.3 saved on a television were its default.
-        let suite = "flux.preview.migration.\(UUID().uuidString)"
+        // The 0.9.17 reads new keys: what an earlier version saved — the
+        // preview off under the Fluide of an Apple TV HD, the dock shown by a
+        // reset — is forgotten once, and the defaults hold after the update.
+        XCTAssertEqual(LiveTVPreviewDelay.automaticKey, "fluxiptv.liveTV.automaticPreview.v2")
+        XCTAssertEqual(LiveTVPreviewDelay.storageKey, "fluxiptv.liveTV.previewDelay.v2")
+        for key in [LiveTVPreviewDelay.automaticKey, LiveTVPreviewDelay.storageKey, FluxDockVisibility.storageKey] {
+            XCTAssertFalse(FluxRetiredPreferences.keys.contains(key), key)
+        }
+        let suite = "flux.retired.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        for key in FluxRetiredPreferences.keys { defaults.set(false, forKey: key) }
+        defaults.set(false, forKey: LiveTVPreviewDelay.automaticKey)
         defaults.set(3, forKey: LiveTVPreviewDelay.storageKey)
-        LiveTVPreviewDelay.migrate(defaults, television: true)
-        XCTAssertNil(defaults.object(forKey: LiveTVPreviewDelay.storageKey))
-        defaults.set(3, forKey: LiveTVPreviewDelay.storageKey)
-        LiveTVPreviewDelay.migrate(defaults, television: true)
-        XCTAssertEqual(defaults.integer(forKey: LiveTVPreviewDelay.storageKey), 3, "Chosen after the update, it stays.")
-        let mac = UserDefaults(suiteName: suite + ".mac")!
-        defer { mac.removePersistentDomain(forName: suite + ".mac") }
-        mac.set(3, forKey: LiveTVPreviewDelay.storageKey)
-        LiveTVPreviewDelay.migrate(mac, television: false)
-        XCTAssertEqual(mac.integer(forKey: LiveTVPreviewDelay.storageKey), 3, "A Mac already waited one second: three was chosen.")
-        let ten = UserDefaults(suiteName: suite + ".ten")!
-        defer { ten.removePersistentDomain(forName: suite + ".ten") }
-        ten.set(10, forKey: LiveTVPreviewDelay.storageKey)
-        LiveTVPreviewDelay.migrate(ten, television: true)
-        XCTAssertEqual(ten.integer(forKey: LiveTVPreviewDelay.storageKey), 10)
+        FluxRetiredPreferences.forget(defaults)
+        for key in FluxRetiredPreferences.keys { XCTAssertNil(defaults.object(forKey: key), key) }
+        XCTAssertEqual(defaults.object(forKey: LiveTVPreviewDelay.automaticKey) as? Bool, false, "A choice made since the update stays.")
+        XCTAssertEqual(defaults.integer(forKey: LiveTVPreviewDelay.storageKey), 3)
     }
 
     func testPointerBrowsingStartsThePreviewSooner() {

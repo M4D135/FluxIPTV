@@ -6,10 +6,11 @@ jaquettes au moins (sept par rangée sans le dock) ; rien ne dépasse sous
 leur cadre. La touche « Lire tout le résumé », au bout de la ligne de la
 recherche, déplie le résumé en entier ; elle le replie aussi. L'écran
 garde des marges étroites : 24 points en haut, 20 en bas, 28 sur les
-côtés. Le dock ne paraît plus sous les écrans sur une nouvelle
-installation (Réglages › Dock › Emplacement le rend). Automatique choisit
-Qualité sur toutes les Apple TV, l'Apple TV HD comprise ; l'aperçu des
-chaînes démarre après une seconde dans tous les préréglages. Sur l'Apple
+côtés. Le dock ne paraît plus sous les écrans, et l'aperçu des chaînes
+démarre après une seconde, même sur une Apple TV déjà réglée par une
+version précédente (Réglages › Dock › Emplacement rend le dock).
+Automatique choisit Qualité sur toutes les Apple TV, l'Apple TV HD
+comprise ; tous les préréglages gardent l'aperçu des chaînes. Sur l'Apple
 TV HD, la jaquette sélectionnée suit le pouce, adoucie, et une lumière la
 parcourt, comme les icônes de l'écran d'accueil.
 

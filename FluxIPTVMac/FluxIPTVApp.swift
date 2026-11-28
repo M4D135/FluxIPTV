@@ -11,8 +11,9 @@ struct FluxIPTVApp: App {
 
     init() {
         MediaThemePreferences.migrateLegacy(in: .standard)
-        // What the 0.9.3 saved becomes the settings of the 0.9.4.
-        LiveTVPreviewDelay.migrate()
+        // The keys the 0.9.17 retired: the dock and the preview of a channel
+        // start from their defaults after the update.
+        FluxRetiredPreferences.forget()
         DeskBackBehavior.migrate()
         FluxDockZoom.migrate()
         // The graphics of this machine, with « Automatique ».

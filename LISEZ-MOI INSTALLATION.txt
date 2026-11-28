@@ -41,8 +41,10 @@ Sous la bannière des films et des séries, deux rangées entières de
 jaquettes au moins ; la touche « Lire tout le résumé », au bout de la
 ligne de la recherche, déplie le résumé en entier. La fenêtre garde des
 marges étroites, et les espaces entre les colonnes se resserrent. Le dock
-ne paraît plus sous les écrans sur une nouvelle installation : Réglages ›
-Dock › Emplacement le rend. Automatique choisit Qualité sur tous les Mac.
+ne paraît plus sous les écrans, et l'aperçu des chaînes démarre après une
+seconde, même sur un Mac déjà réglé par une version précédente : Réglages ›
+Dock › Emplacement rend le dock. Automatique choisit Qualité sur tous les
+Mac.
 
 NOUVEAUTÉS DE LA 0.9.16
 L'image du titre est moins assombrie, et se règle : Réglages › Apparence ›

@@ -81,7 +81,10 @@ final class RemoteChoicesTests: XCTestCase {
         // "par defaut pas de dock partout, on l'active dans option comme c
         // actuellement mais par defaut on desactive" (David, 28/11).
         XCTAssertFalse(FluxDockVisibility.defaultValue)
-        XCTAssertEqual(FluxDockVisibility.storageKey, "fluxiptv.dock.shown.v1")
+        // A new key with the new default, asked again at 23 h: a dock that an
+        // earlier version showed is hidden after the update too.
+        XCTAssertEqual(FluxDockVisibility.storageKey, "fluxiptv.dock.shown.v2")
+        XCTAssertTrue(FluxRetiredPreferences.keys.contains("fluxiptv.dock.shown.v1"))
     }
 
     func testThePresetsSetTheEdgeOfThePanel() {

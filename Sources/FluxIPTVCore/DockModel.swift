@@ -47,9 +47,12 @@ public enum FluxDockPosition: String, CaseIterable, Identifiable, Sendable {
 /// column; the home screen keeps its bar, which is all that it shows.
 /// Hidden by default since the 0.9.17: "par defaut pas de dock partout, on
 /// l'active dans option comme c actuellement mais par defaut on desactive"
-/// (David, 28/11). A choice saved by an earlier version stays.
+/// (David, 28/11, asked again at 23 h). The key changed with the default:
+/// a device that an earlier version had set, the reset of its settings or a
+/// trial of the switch, hides the dock after the update as a new one does
+/// (`FluxRetiredPreferences`).
 public enum FluxDockVisibility {
-    public static let storageKey = "fluxiptv.dock.shown.v1"
+    public static let storageKey = "fluxiptv.dock.shown.v2"
     public static let defaultValue = false
 }
 
