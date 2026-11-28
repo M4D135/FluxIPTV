@@ -182,6 +182,15 @@ struct FluxScreen: View, Equatable {
     }
     @State private var liveSidebarVisible = false
     @State private var browserHeight: CGFloat = 900
+    /// The story of the selected title unfolded in the banner above the
+    /// films and the series, one row of sleeves beneath it; folded, it
+    /// holds three lines or more and two whole rows stand beneath (0.9.17:
+    /// "description repliable pour mode grille avec 3 lignes minimum pour
+    /// recherche rapide", "texte tronqué faut pouvoir lire la suite").
+    @AppStorage("fluxiptv.desk.storyOpen.v1") private var storyOpen = false
+    /// Height of the banner and the sleeves of the films and the series, as
+    /// laid out: the sleeves are sized so that two whole rows stand there.
+    @State private var catalogueAreaHeight: CGFloat = 0
     @FocusState private var liveGroupSearchFocus: Bool
     /// Kept, not watched: each change of the preview would rebuild the whole
     /// screen. The picture and the key of its sound watch it themselves.
@@ -693,9 +702,15 @@ struct FluxScreen: View, Equatable {
             responsiveBrowser(geometry: geometry)
         }
         #if os(macOS)
-        // The margins of a television around its picture: what fills the
-        // screen there fills the window here, and the rest keeps inside.
+        // The margins of the desk around its picture: what fills the
+        // screen of a television fills the window here, and the rest keeps inside.
         .safeAreaPadding(Desk.screenMargins)
+        #elseif os(tvOS)
+        // The desk keeps its own margins instead of the wide ones of the
+        // system, for UIKit as for SwiftUI; what ignores the safe area (the
+        // picture of a title, the backdrops, the video) still fills the
+        // whole screen.
+        .background(FluxTelevisionMargins().frame(width: 0, height: 0).accessibilityHidden(true))
         #endif
     }
 
@@ -1232,6 +1247,8 @@ struct FluxScreen: View, Equatable {
         // lists of favourites keep open: the table takes the width left.
         .onChange(of: columnFolded) { _, _ in updateColumns(geometry.size.width) }
         .onChange(of: previewFolded) { _, _ in updateColumns(geometry.size.width) }
+        // The height under the line of the search: two rows of sleeves fit it.
+        .onChange(of: catalogueAreaHeight) { _, _ in updateColumns(geometry.size.width) }
         #if !os(tvOS)
         #if os(iOS)
         .sheet(isPresented: Binding(get: { showRemote && page != .player && geometry.size.width < 800 }, set: { if !$0 { showRemote = false } })) {
@@ -2631,7 +2648,7 @@ struct FluxScreen: View, Equatable {
         ScrollView {
             VStack(alignment: .leading, spacing: Desk.tv(8)) {
                 if library.contentKind == .live { previewHero }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Desk.tv(4)), count: columns), spacing: Desk.tv(8)) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Desk.tv(4)), count: columns), spacing: Self.sleeveRowGap) {
                     ForEach(displayedItems) { item in card(item, height: cardHeight) }
                 }
                 #if !os(tvOS)
@@ -2652,6 +2669,11 @@ struct FluxScreen: View, Equatable {
         // native focus geometry from the visible cards. The usable grid width
         // and card positions stay the same; no coordinate offset is needed.
         .padding(.horizontal, 16)
+        // Nothing of the grid shows outside its frame: a row scrolled past
+        // its top or its foot is cut at its edge ("j'aime pas les jaquette
+        // hors cadre en base, c pas joli ça fait buggé", David, 28/11). Its
+        // sides keep the room that the sleeve under the remote grows into.
+        .clipped()
         #endif
         .deskBoxed()
     }
@@ -4363,6 +4385,19 @@ struct FluxScreen: View, Equatable {
     /// On the desk the pages of films and series stand on the line of the
     /// search; the channels keep theirs in their own panel.
     private var deskPagerInBand: Bool { library.contentKind != .live && !visible.isEmpty && catalogPageCount > 1 }
+    /// The banner of the films and the series stands above their sleeves:
+    /// the line of the search holds the key of its story.
+    private var storyFoldShown: Bool { usesDesk && library.contentKind != .live && !visible.isEmpty }
+    /// Between two rows of sleeves. On a television the sleeve under the
+    /// remote grows and leans into it, and the frame of the grid cuts what
+    /// passes its edge (0.9.17): the last row shown keeps that room beneath it.
+    static var sleeveRowGap: CGFloat {
+        #if os(tvOS)
+        Desk.tv(12)
+        #else
+        Desk.tv(8)
+        #endif
+    }
     private var focusRows: [[String]] {
         if library.sources.isEmpty { return [["add-source"]] }
         var rows: [[String]] = []
@@ -4386,8 +4421,10 @@ struct FluxScreen: View, Equatable {
             // and the dock have their own zones.
             let pages = !visible.isEmpty && catalogPageCount > 1
                 ? (catalogPage > 0 ? ["page-prev"] : []) + (catalogPage + 1 < catalogPageCount ? ["page-next"] : []) : []
-            // The pages of films and series stand on the line of the search.
+            // The pages of films and series stand on the line of the search,
+            // and the key that unfolds the story of their banner.
             rows.append(deskHeaderIDs + [DeskZone.searchID] + (deskPagerInBand ? pages : [])
+                        + (storyFoldShown ? ["story"] : [])
                         + (library.selectedSourceID != nil && !library.isLoading ? ["reload"] : []))
             if library.credentialIssue != nil { rows.append(["reconnect-source"]) }
             if visible.isEmpty && library.credentialIssue == nil && library.contentKind == .live && !library.searchScreen {
@@ -4597,6 +4634,7 @@ struct FluxScreen: View, Equatable {
         case "mute": playback.toggleMute()
         case "reconnect-source": if let source = library.selectedSource { presentEditSource(source) }
         case "reload": library.reloadSelected()
+        case "story": storyOpen.toggle()
         case "add-source": presentAddSource()
         case "series-back", "player-back": back()
         case "stop": stopPlayback()
@@ -4770,10 +4808,10 @@ extension FluxScreen {
         guard dockVisible else { return EdgeInsets() }
         let room = dockRoom
         switch dockPosition {
-        case .bottom, .corner: return EdgeInsets(top: Desk.tv(14), leading: 0, bottom: strip ? room : Desk.tv(10), trailing: 0)
-        case .top: return EdgeInsets(top: strip ? room : Desk.tv(14), leading: 0, bottom: Desk.tv(8), trailing: 0)
-        case .leading: return EdgeInsets(top: Desk.tv(14), leading: room, bottom: Desk.tv(8), trailing: 0)
-        case .trailing: return EdgeInsets(top: Desk.tv(14), leading: 0, bottom: Desk.tv(8), trailing: room)
+        case .bottom, .corner: return EdgeInsets(top: Desk.tv(6), leading: 0, bottom: strip ? room : Desk.tv(10), trailing: 0)
+        case .top: return EdgeInsets(top: strip ? room : Desk.tv(6), leading: 0, bottom: Desk.tv(8), trailing: 0)
+        case .leading: return EdgeInsets(top: Desk.tv(6), leading: room, bottom: Desk.tv(8), trailing: 0)
+        case .trailing: return EdgeInsets(top: Desk.tv(6), leading: 0, bottom: Desk.tv(8), trailing: room)
         }
     }
     /// Margins of a screen: its columns keep their own room for the dock.
@@ -6452,8 +6490,27 @@ extension FluxScreen {
             let estimated = (content - Desk.pt(32) + Desk.tv(4)) / (cardWidth + Desk.tv(4))
             // A window of the shape of a television holds what it holds:
             // a rounding of the scale must not cost a column.
-            columns = estimated.isFinite ? Int(max(2, min(10, estimated + 0.02))) : 5
+            var count = estimated.isFinite ? Int(max(2, min(10, estimated + 0.02))) : 5
+            // Two whole rows of sleeves under the banner folded (0.9.17):
+            // "une seule ligne c peu il faut au moins deux lignes de film et
+            // compacte le haut limite" (David, 28/11). The sleeves narrow
+            // as much as that asks, and keep that size when the story
+            // unfolds over the first row.
+            if catalogueAreaHeight > 0 {
+                let room = catalogueAreaHeight - Self.bannerGap - selectionBannerFloor
+                count = max(count, sleeveColumns(rows: 2, width: content, height: room))
+            }
+            columns = min(10, count)
         }
+    }
+
+    /// Columns enough for `rows` whole rows of sleeves to stand in `height`,
+    /// at `width`: `sleeveRowsHeight` read the other way.
+    func sleeveColumns(rows: Int, width: CGFloat, height: CGFloat) -> Int {
+        let n = CGFloat(rows), gap = Desk.tv(4)
+        let widest = (height - n * Desk.tv(10) - (n - 1) * Self.sleeveRowGap - Self.sleeveRowsEdges) / (1.5 * n) + gap
+        guard widest > Desk.tv(60) else { return 10 }
+        return Int(((width - 2 * Desk.tv(16) + gap) / (widest + gap)).rounded(.up))
     }
 
     /// Folds a panel of the section away, or unfolds it (0.9.12): "pour
@@ -7349,6 +7406,13 @@ extension FluxScreen {
     @ViewBuilder private var deskTopActions: some View {
         favoriteListActions
         if deskPagerInBand { deskPager }
+        if storyFoldShown {
+            // The story of the selected title, unfolded to its end or folded
+            // to three lines (0.9.17, "texte tronqué faut pouvoir lire la suite").
+            navButton(storyOpen ? "Replier le résumé" : "Lire tout le résumé",
+                      icon: storyOpen ? "chevron.up" : "text.alignleft", id: "story", iconOnly: true) { storyOpen.toggle() }
+                .fluxNavigationGlass(radius: Desk.pt(18))
+        }
         navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true) { library.reloadSelected() }
             .disabled(library.selectedSourceID == nil || library.isLoading)
             .fluxNavigationGlass(radius: Desk.pt(18))
@@ -7434,10 +7498,11 @@ extension FluxScreen {
     /// its name, then without it, and on two lines only in a narrow column.
     private var deskTopBand: some View {
         let preset = favoritesMode ? library.selectedPreset : nil
-        let bandIDs: Set<String> = [DeskZone.searchID, "page-prev", "page-next", "reload", "favorite-dock", "favorite-rename", "favorite-rename-save",
+        let bandIDs: Set<String> = [DeskZone.searchID, "page-prev", "page-next", "story", "reload", "favorite-dock", "favorite-rename", "favorite-rename-save",
                                     "favorite-rename-cancel", "favorite-delete", "favorite-delete-cancel", "favorite-delete-confirm"]
         let key = TopBandKey(title: deskTitle, subtitle: deskSubtitle, search: library.search, searching: searchFocus,
                              kind: library.contentKind, pager: deskPagerInBand, page: catalogPage, pages: catalogPageCount,
+                             story: storyFoldShown ? storyOpen : nil,
                              reloadable: !(library.selectedSourceID == nil || library.isLoading),
                              presetID: preset?.id, presetName: preset?.name, presetLocked: preset?.isDefault ?? true,
                              presetDocked: preset.map { library.dockShelf.showsStack($0.id) } ?? false,
@@ -7459,6 +7524,8 @@ extension FluxScreen {
         let pager: Bool
         let page: Int
         let pages: Int
+        /// The story of the banner unfolded, nil where there is no banner.
+        let story: Bool?
         let reloadable: Bool
         /// A list of favourites on screen, and what can be done with it.
         let presetID: String?
@@ -7517,9 +7584,9 @@ extension FluxScreen {
     /// the selected channel.
     var liveDeskCatalogue: some View {
         FluxGlassGroup {
-            HStack(alignment: .top, spacing: Desk.pt(18)) {
+            HStack(alignment: .top, spacing: Desk.pt(12)) {
                 deskColumn
-                VStack(alignment: .leading, spacing: Desk.pt(12)) {
+                VStack(alignment: .leading, spacing: Desk.pt(8)) {
                     deskTopBand
                     Group { liveNotices }.deskFocusSection()
                     liveDeskChannels
@@ -7538,7 +7605,7 @@ extension FluxScreen {
                 }
             }
         }
-        .padding(.horizontal, Desk.pt(24))
+        .padding(.horizontal, Desk.pt(6))
         .deskBoxed()
     }
 
@@ -7855,9 +7922,9 @@ extension FluxScreen {
 
     var mediaDeskCatalogue: some View {
         FluxGlassGroup {
-            HStack(alignment: .top, spacing: Desk.pt(18)) {
+            HStack(alignment: .top, spacing: Desk.pt(12)) {
                 deskColumn
-                VStack(alignment: .leading, spacing: Desk.pt(12)) {
+                VStack(alignment: .leading, spacing: Desk.pt(8)) {
                     deskTopBand
                     Group { liveNotices }.deskFocusSection()
                     mediaDeskContent
@@ -7867,7 +7934,7 @@ extension FluxScreen {
                 .deskFocusSection()
             }
         }
-        .padding(.horizontal, Desk.pt(24))
+        .padding(.horizontal, Desk.pt(6))
         .deskBoxed()
     }
 
@@ -7891,19 +7958,23 @@ extension FluxScreen {
             } else {
                 GeometryReader { geometry in
                     let banner = selectionBannerHeight(geometry.size)
-                    VStack(alignment: .leading, spacing: Desk.pt(10)) {
+                    VStack(alignment: .leading, spacing: Self.bannerGap) {
                         // It follows the selection by itself: a move of the remote
                         // along the sleeves does not rebuild the screen around it.
                         FluxBrowseReader(selection: browse) {
                             SelectionBanner(item: selectionTitle, placeholder: bannerPlaceholder, stage: selectionStage,
                                             favorite: selectionTitle.map { library.isFavorite($0) } ?? false,
                                             accent: themeAccent,
-                                            storyLines: banner >= Desk.tv(286) ? 4 : banner >= Desk.tv(256) ? 3 : 2,
-                                            textWidth: geometry.size.width * 0.6)
+                                            storyLines: SelectionBanner.storyLines(height: banner),
+                                            textWidth: geometry.size.width * (storyOpen ? 0.7 : 0.6), low: storyOpen)
                         }
                         .padding(.horizontal, Desk.pt(4))
                         .frame(height: banner)
                         mediaCatalogGrid().overlay { zoneFrame(.content, radius: Desk.pt(22)) }
+                    }
+                    // Two rows of sleeves are sized to this height.
+                    .onChange(of: geometry.size.height, initial: true) { _, height in
+                        if abs(catalogueAreaHeight - height) > 0.5 { catalogueAreaHeight = height }
                     }
                 }
             }
@@ -7911,24 +7982,52 @@ extension FluxScreen {
         .deskBoxed()
     }
 
-    /// The banner takes what the catalogue leaves above one whole row of
-    /// its sleeves, within bounds: the sleeve under the remote keeps the
-    /// size that is read from a sofa.
+    /// The banner takes what the catalogue leaves above whole rows of its
+    /// sleeves (0.9.17): folded, two rows at least, and as many as stand
+    /// under its least height; unfolded, one. The frame of the sleeves
+    /// holds whole rows only, and nothing stands cut at its foot ("j'aime
+    /// pas les jaquette hors cadre en base", David, 28/11). The banner is
+    /// never less than its name, its facts, three lines of the story and
+    /// who made it.
     private func selectionBannerHeight(_ size: CGSize) -> CGFloat {
-        let room = size.height - sleeveRowHeight(gridWidth: size.width) - Desk.pt(10)
-        return max(Desk.tv(170), min(Desk.tv(330), room))
+        let rows = storyOpen ? 1
+            : max(2, wholeSleeveRows(size.height - selectionBannerFloor - Self.bannerGap, gridWidth: size.width))
+        return max(selectionBannerFloor, size.height - sleeveRowsHeight(rows, gridWidth: size.width) - Self.bannerGap)
     }
 
-    /// The height of one whole row of sleeves at this width of the grid,
+    /// How many whole rows of sleeves stand in `height` at this width of the grid.
+    private func wholeSleeveRows(_ height: CGFloat, gridWidth: CGFloat) -> Int {
+        let one = sleeveRowsHeight(1, gridWidth: gridWidth)
+        let next = sleeveRowsHeight(2, gridWidth: gridWidth) - one
+        guard next > 0, height >= one else { return 0 }
+        return 1 + Int(((height - one) / next).rounded(.down))
+    }
+
+    /// The least the banner takes: its name, its facts, three lines of the
+    /// story and who made it (`SelectionBanner.storyLines`).
+    private var selectionBannerFloor: CGFloat { SelectionBanner.height(storyLines: 3) }
+    /// Between the banner and the sleeves beneath it.
+    static var bannerGap: CGFloat { Desk.pt(6) }
+
+    /// The height of `rows` whole rows of sleeves at this width of the grid,
     /// with the room that the sleeve under the remote grows into. The
     /// sleeves carry no caption on these screens: the banner names them.
-    private func sleeveRowHeight(gridWidth: CGFloat) -> CGFloat {
+    private func sleeveRowsHeight(_ rows: Int, gridWidth: CGFloat) -> CGFloat {
         // The grid keeps 16 points on each side (`mediaCatalogGrid`), and
-        // each sleeve 2 within its column and 5 above and below.
-        let count = CGFloat(max(1, columns)), gap = Desk.tv(4)
+        // each sleeve 2 within its column and 5 above and below; its rows
+        // stand `sleeveRowGap` apart, under 12 at the top of the page.
+        let count = CGFloat(max(1, columns)), gap = Desk.tv(4), n = CGFloat(rows)
         let column = max(0, (gridWidth - 2 * Desk.tv(16) - gap * (count - 1)) / count)
-        return max(0, column - Desk.tv(4)) * 1.5 + Desk.tv(10) + 2 * Desk.tv(12)
+        return n * (max(0, column - Desk.tv(4)) * 1.5 + Desk.tv(10)) + (n - 1) * Self.sleeveRowGap + Self.sleeveRowsEdges
     }
+
+    /// Above the rows, the 12 points at the top of the page; under the last
+    /// one shown, a point less than the gap that parts it from the next row:
+    /// that row starts right under the edge of the frame, and nothing of it
+    /// shows ("j'aime pas les jaquette hors cadre en base", David, 28/11).
+    /// The frame held 12 points under it at first, over a gap of 8, and the
+    /// next row showed a strip of 4 points at its foot.
+    static var sleeveRowsEdges: CGFloat { Desk.tv(12) + sleeveRowGap - Desk.tv(1) }
 
     /// What the banner says before a title is selected.
     private var bannerPlaceholder: (title: String, line: String) {

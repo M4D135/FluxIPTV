@@ -334,7 +334,13 @@ enum MainStackWatermark {
         case "settings", "settings-appearance", "settings-graphics", "settings-graphics-light", "settings-remote", "player-settings": return CGSize(width: 240, height: 48)
         case "live-error": return CGSize(width: 150, height: 50)
         case "country-picker": return CGSize(width: 240, height: 54)
-        case "movies", "movies-many", "movies-many-lean", "search-result", "seasons", "dock": return CGSize(width: 240, height: 350)
+        // Two whole rows of films under their banner since the 0.9.17 ("au
+        // moins deux lignes de film", David, 28/11): seven a row without the
+        // dock, as on the television of the bedroom ("mieux"), nine with it.
+        case "movies", "movies-many", "movies-many-lean", "search-result", "dock":
+            return ProcessInfo.processInfo.environment["FLUX_UI_DOCK_HIDDEN"] == "1"
+                ? CGSize(width: 170, height: 255) : CGSize(width: 130, height: 195)
+        case "seasons": return CGSize(width: 240, height: 350)
         case "search-empty": return CGSize(width: 240, height: 48)
         case "welcome": return CGSize(width: 300, height: 72)
         case "add-source": return CGSize(width: 500, height: 50)
@@ -801,9 +807,16 @@ enum MainStackWatermark {
         if ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "dock-folder" {
             folder["fluxiptv.fixture.dockFan"] = DockEntry.stack(listID: FavoritePresets.defaultID(for: .movie)).id
         }
-        // FLUX_UI_DOCK_HIDDEN=1: the dock hidden under the screens.
-        if ProcessInfo.processInfo.environment["FLUX_UI_DOCK_HIDDEN"] == "1" {
-            folder[FluxDockVisibility.storageKey] = false
+        // The dock is hidden by default since the 0.9.17: the screens and
+        // the flows of the bench were drawn with it, and keep it.
+        // FLUX_UI_DOCK_HIDDEN=1: the dock hidden under the screens, as the
+        // app shows them by default.
+        folder[FluxDockVisibility.storageKey] = ProcessInfo.processInfo.environment["FLUX_UI_DOCK_HIDDEN"] != "1"
+        // FLUX_UI_STORY_OPEN=1: the story of the banner of the films and the
+        // series unfolded (0.9.17). Each launch starts from it folded.
+        UserDefaults.standard.removeObject(forKey: "fluxiptv.desk.storyOpen.v1")
+        if ProcessInfo.processInfo.environment["FLUX_UI_STORY_OPEN"] == "1" {
+            folder["fluxiptv.desk.storyOpen.v1"] = true
         }
         // The mode of the remote is saved by Play/Pause held down: each
         // launch starts from the classic one, or from the pointer it asks
@@ -1240,7 +1253,7 @@ enum MainStackWatermark {
         guard fixture.scenario == "add-source" else { return (true, ["sourceFormTested": false]) }
         let probes = controlProbes(in: window).filter { $0.controlIdentifier == "source-submit" && $0.window === window }
         let frames = probes.map { $0.convert($0.bounds, to: window) }.filter { $0.width > 1 && $0.height > 1 }
-        let safe = window.bounds.inset(by: window.safeAreaInsets).insetBy(dx: -1, dy: -1)
+        let safe = appSafeFrame(in: window).insetBy(dx: -1, dy: -1)
         let visible = frames.count == 1 && safe.contains(frames[0])
         let scrolls = probes.contains { probe in
             var view = probe.superview
@@ -1269,7 +1282,7 @@ enum MainStackWatermark {
         let probes = controlProbes(in: window).filter { $0.window === window }
         let frames = probes.filter { $0.controlIdentifier == "player-banner" }
             .map { $0.convert($0.bounds, to: window) }.filter { $0.width > 1 && $0.height > 1 }
-        let safe = window.bounds.inset(by: window.safeAreaInsets).insetBy(dx: -1, dy: -1)
+        let safe = appSafeFrame(in: window).insetBy(dx: -1, dy: -1)
         let frame = frames.first ?? .null
         let placed = frames.count == 1 && safe.contains(frame)
             && frame.width >= window.bounds.width * 0.5 && frame.height <= window.bounds.height * 0.16
@@ -1320,8 +1333,17 @@ enum MainStackWatermark {
         return result
     }
 
+    /// The safe area that the application lays out in. Since the 0.9.17 the
+    /// desk narrows the margins of the system on the controller that shows
+    /// it (`FluxTelevisionMargins`), not on the window, whose safe area
+    /// keeps 60 points at the foot of the screen.
+    private static func appSafeFrame(in window: UIWindow) -> CGRect {
+        guard let view = window.rootViewController?.view else { return window.safeAreaLayoutGuide.layoutFrame }
+        return view.convert(view.bounds.inset(by: view.safeAreaInsets), to: window)
+    }
+
     private static func visibleViewport(from view: UIView?, in window: UIWindow) -> CGRect {
-        var visible = window.safeAreaLayoutGuide.layoutFrame.intersection(window.bounds)
+        var visible = appSafeFrame(in: window).intersection(window.bounds)
         var ancestor = view
         while let candidate = ancestor {
             if candidate.isHidden || candidate.alpha <= 0.01 { return .null }

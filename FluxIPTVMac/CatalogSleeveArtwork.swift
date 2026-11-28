@@ -53,7 +53,11 @@ struct CatalogSleeveArtwork: View {
             .frame(width: width, height: geometry.size.height)
             .background(Color(red: 0.075, green: 0.080, blue: 0.088), in: shape)
             .clipShape(shape)
-            #if !os(tvOS)
+            #if os(tvOS)
+            // The light of the focus, in the shape of the sleeve itself:
+            // nothing when the sleeve does not have the focus.
+            .overlay { FluxFocusShine().clipShape(shape) }
+            #else
             .overlay {
                 LinearGradient(stops: [.init(color: .white.opacity(0.12), location: 0),
                                        .init(color: .clear, location: 0.26),

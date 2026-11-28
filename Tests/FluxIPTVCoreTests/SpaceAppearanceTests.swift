@@ -234,11 +234,16 @@ final class SpaceAppearanceTests: XCTestCase {
     }
 
     func testThePresetsGoFromTheLightestToTheRichest() {
-        XCTAssertEqual(FluxQualityPreset.matching(glass: false, motion: false, backdrops: true, livePreview: false, glint: .edge), .fluid)
+        XCTAssertEqual(FluxQualityPreset.matching(glass: false, motion: false, backdrops: true, livePreview: true, glint: .edge), .fluid)
         // The pictures turned off are no preset: Fluide keeps them (0.9.11).
-        XCTAssertNil(FluxQualityPreset.matching(glass: false, motion: false, backdrops: false, livePreview: false, glint: .edge))
+        XCTAssertNil(FluxQualityPreset.matching(glass: false, motion: false, backdrops: false, livePreview: true, glint: .edge))
         XCTAssertTrue(FluxQualityPreset.allCases.allSatisfy(\.backdrops))
-        XCTAssertEqual(FluxQualityPreset.matching(glass: true, motion: false, backdrops: true, livePreview: true, glint: .edge), .balanced)
+        // Every preset starts the preview of a channel (0.9.17), and each
+        // step down takes away first what shows the least: the reflection
+        // of the panel, then the movements and the glass.
+        XCTAssertTrue(FluxQualityPreset.allCases.allSatisfy(\.livePreview))
+        XCTAssertNil(FluxQualityPreset.matching(glass: false, motion: false, backdrops: true, livePreview: false, glint: .edge))
+        XCTAssertEqual(FluxQualityPreset.matching(glass: true, motion: true, backdrops: true, livePreview: true, glint: .edge), .balanced)
         XCTAssertEqual(FluxQualityPreset.matching(glass: true, motion: true, backdrops: true, livePreview: true, glint: .glint), .quality)
         XCTAssertNil(FluxQualityPreset.matching(glass: false, motion: true, backdrops: true, livePreview: true, glint: .glint))
         // The settings of a new install are the richest preset.

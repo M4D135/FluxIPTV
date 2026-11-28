@@ -167,14 +167,21 @@ struct FluxFocusLean: ViewModifier {
     @Environment(\.fluxRichMotion) private var rich
     #if os(tvOS)
     @State private var lean: CGSize = .zero
-    /// Following the thumb is a new picture for each of its moves: an
-    /// Apple TV HD and the first Apple TV 4K showed it in jerks.
-    private var leans: Bool { rich && !reduceMotion && FluxAppearance.systemGlass }
+    private var leans: Bool { rich && !reduceMotion }
+    /// Following the thumb is a new picture for each of its moves: an Apple
+    /// TV HD and the first Apple TV 4K showed it in jerks, and leaned
+    /// nothing until the 0.9.16. "je veux le genre de mouvement quand on
+    /// glisse pas fort que ça fait dans l'app tv au menu principal" (David,
+    /// 28/11, of the Apple TV HD of the bedroom): on them the thumb is read
+    /// twenty times a second, and the layer glides from one place to the next.
+    private var gentle: Bool { !FluxAppearance.systemGlass }
     #endif
 
     func body(content: Content) -> some View {
         #if os(tvOS)
         content
+            // The light on it runs with the thumb (`FluxFocusShine`).
+            .environment(\.fluxLean, focused && leans ? lean : nil)
             .rotation3DEffect(.degrees(Double(lean.width) * angle), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
             .rotation3DEffect(.degrees(Double(-lean.height) * angle), axis: (x: 1, y: 0, z: 0), perspective: 0.45)
             .offset(x: lean.width * shift, y: lean.height * shift)
@@ -182,10 +189,12 @@ struct FluxFocusLean: ViewModifier {
             // Each picture of an animation walks the whole screen: a
             // slow Apple TV shows the focus at once instead.
             .animation(reduceMotion || !rich ? nil : .easeOut(duration: 0.14), value: focused)
-            .onReceive(focused && leans ? RemoteTouch.shared.leans : RemoteTouch.shared.still) { value in
+            .onReceive(focused && leans ? (gentle ? RemoteTouch.shared.gentleLeans : RemoteTouch.shared.leans)
+                       : RemoteTouch.shared.still) { value in
                 // The layer follows the thumb at once, and comes back
                 // gently when the thumb lifts.
                 if value == .zero { withAnimation(rich ? .easeOut(duration: 0.22) : nil) { lean = .zero } }
+                else if gentle { withAnimation(.linear(duration: 0.05)) { lean = value } }
                 else { lean = value }
             }
             .onChange(of: focused) { _, now in
@@ -202,6 +211,41 @@ extension View {
         modifier(FluxFocusLean(focused: focused, grow: grow, angle: angle, shift: shift))
     }
 }
+
+private struct FluxLeanKey: EnvironmentKey {
+    static let defaultValue: CGSize? = nil
+}
+
+extension EnvironmentValues {
+    /// Where the thumb leans what has the focus, from -1 to 1 on each axis;
+    /// nil for what does not have it, or when the movements are off.
+    var fluxLean: CGSize? {
+        get { self[FluxLeanKey.self] }
+        set { self[FluxLeanKey.self] = newValue }
+    }
+}
+
+#if os(tvOS)
+/// The light on what has the focus, as on the tiles of the system: it rests
+/// at the top and runs across with the thumb ("ça doit d'ailleurs faire cet
+/// effet grandir sur tout element selectionné et brillance et effet
+/// mouvment 3d apple", David, 28/11). Laid over a sleeve or a row in its own
+/// shape; only this view reads the thumb, so nothing else is drawn again.
+struct FluxFocusShine: View {
+    @Environment(\.fluxLean) private var lean
+
+    var body: some View {
+        if let lean {
+            EllipticalGradient(colors: [.white.opacity(0.24), .white.opacity(0.07), .clear],
+                               center: UnitPoint(x: 0.5 + lean.width * 0.45, y: 0.08 + lean.height * 0.4),
+                               startRadiusFraction: 0, endRadiusFraction: 0.7)
+                .blendMode(.plusLighter)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+#endif
 
 /// The handles that scroll the lists of a screen, kept for requests made
 /// when nothing is being rebuilt. A list observed a counter to learn that
@@ -561,11 +605,15 @@ enum Desk {
     /// A length stated in the points of a television, where it is not
     /// one of the lengths of the desk.
     static func tv(_ value: CGFloat) -> CGFloat { value * scale }
-    /// The margins that a television keeps around its picture. The system
-    /// gives them on a television; a Mac keeps the same, so that both
-    /// show the same desk.
+    /// The margins kept around the desk, on a television and in the window
+    /// of a Mac alike. The system keeps 60 points above and below the
+    /// picture of a television and 80 at its sides, for the sets that cut
+    /// its edges; the desk keeps far less, and the screen shows more of it
+    /// (0.9.17: "prend bien toute la place sur les bords aussi là on gache
+    /// trop de place a coup de marges", David, 28/11). The picture of a
+    /// title, the backdrops and the video still reach the edges.
     static var screenMargins: EdgeInsets {
-        EdgeInsets(top: tv(60), leading: tv(80), bottom: tv(60), trailing: tv(80))
+        EdgeInsets(top: tv(24), leading: tv(28), bottom: tv(20), trailing: tv(28))
     }
 
     static func font(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
@@ -747,3 +795,49 @@ extension View {
         #endif
     }
 }
+
+#if os(tvOS)
+import UIKit
+
+/// Narrows the margins that tvOS keeps around the picture of a television,
+/// 60 points above and below and 80 at the sides, to those of the desk
+/// (`Desk.screenMargins`), for the controller that shows the application.
+/// What SwiftUI lays out, the scroll views of UIKit and the focus engine
+/// then agree on the edges of the screen. Ignoring the safe area in SwiftUI
+/// alone left UIKit keeping its 60 points at the foot: a column ran under
+/// the edge of the screen, and the focus held the last row of a grid out
+/// of that strip.
+struct FluxTelevisionMargins: UIViewRepresentable {
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ probe: Probe, context: Context) { probe.apply() }
+
+    final class Probe: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            apply()
+        }
+
+        /// The margins of the system, read without what was added to them,
+        /// brought down to those of the desk; nothing is set twice.
+        func apply() {
+            guard let window, let root = window.rootViewController else { return }
+            let added = root.additionalSafeAreaInsets
+            var system = root.view.safeAreaInsets
+            system = UIEdgeInsets(top: system.top - added.top, left: system.left - added.left,
+                                  bottom: system.bottom - added.bottom, right: system.right - added.right)
+            if system == .zero { system = window.safeAreaInsets }
+            let wanted = Desk.screenMargins
+            let margins = UIEdgeInsets(top: min(0, wanted.top - system.top), left: min(0, wanted.leading - system.left),
+                                       bottom: min(0, wanted.bottom - system.bottom), right: min(0, wanted.trailing - system.right))
+            if margins != added { root.additionalSafeAreaInsets = margins }
+        }
+    }
+}
+#endif

@@ -171,7 +171,7 @@ selected_flows="${FLUX_TVOS_FLOWS:-}"
 # these screens, without the remote flows: a drawing is looked at again in
 # minutes. A delivery captures everything.
 selected_captures="${FLUX_TVOS_CAPTURES:-}"
-capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-preview-live:live-many folds-column-live+preview-live:live-many folds-column-movie:movies-many'
+capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-preview-live:live-many folds-column-live+preview-live:live-many folds-column-movie:movies-many nodock:movies-many story:movies-many'
 if [[ -n "$selected_flows" ]]; then
   capture_cases=''
   printf 'Selected remote flows only, no captures: %s\n' "$selected_flows"
@@ -206,6 +206,19 @@ for capture_case in $capture_cases; do
     scenario="${capture_case#*:}"
     capture_label="$scenario-folds-$folds"
     scenario_root="$capture_root/folds/$folds"
+  fi
+  # "nodock:movies-many": the screen of a scenario as the app shows it by
+  # default since the 0.9.17, without the dock; "story:movies-many" the same
+  # with the story of its banner unfolded. Their files go apart too.
+  dock_hidden=''
+  story_open=''
+  if [[ "$scenario" == nodock || "$scenario" == story ]]; then
+    dock_hidden=1
+    if [[ "$scenario" == story ]]; then story_open=1; fi
+    variant="$scenario"
+    scenario="${capture_case#*:}"
+    capture_label="$scenario-$variant"
+    scenario_root="$capture_root/$variant"
   fi
   mkdir -p "$scenario_root"
   scenario_failed=0
@@ -252,6 +265,7 @@ for capture_case in $capture_cases; do
   # Terminate any surviving fixture process before each launch, including repeats.
   if ! run_bounded 30 env "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" "SIMCTL_CHILD_FLUX_UI_THEME=$theme" \
     "SIMCTL_CHILD_FLUX_UI_FOLDS=${folds//+/,}" \
+    "SIMCTL_CHILD_FLUX_UI_DOCK_HIDDEN=$dock_hidden" "SIMCTL_CHILD_FLUX_UI_STORY_OPEN=$story_open" \
     xcrun simctl launch --terminate-running-process \
     "--stdout=$scenario_root/$scenario-stdout.log" "--stderr=$scenario_root/$scenario-stderr.log" \
     "$simulator_id" "$bundle_id" >> "$capture_root/simulator.log" 2>&1; then
@@ -491,7 +505,7 @@ if python3 "$repo_root/scripts/add-tvos-remote-test-target.py" \
     if [[ -n "$selected_flows" ]]; then
       printf 'PASS: the selected remote flows: %s\n' "$selected_flows"
     else
-      echo 'PASS: XCUIRemote country selection in the column, every zone by the arrows alone, Menu from a list giving the remote to Back in the bar before retracing the screens down to the home screen, film fiche with its lists and description, series fiche by columns, player panels during a stream, zapping by the list and by the commands back to the watched channel, a message taking the remote and returning it, the pages of a large catalogue of films, the channels as a table whose column and preview fold away and come back, with the foot of a page turning it from below its last row, what a move of the remote rebuilds in catalogues of real size, the dock with its shortcuts to a film, a channel, a series, a season and an episode and its folder opened as a fan, Back held straight to the home screen, restored-channel reentry and failed-source reconnect highlight, Lecture/Pause going round the zones of a page of sixty films as the hands of a clock: the bar, the column, the search and the title that was left, the two rows of the home screen, and a folder of the dock opening the folder it holds, the bar drawn magnified where the remote is, no press toward an edge leading nowhere after a pause and Right past the right edge coming round to the left at the same height, Lecture/Pause held switching between the classic remote and the mouse, the pointer giving the focus to the channels and the icons it crosses and opening the channel under it, the pointer riding the list of the channels as a scroll pointer and leaving it by its side, the pointer pushing the settings down to choose a shape and pressing « Classique » back to the classic remote, and the search as a screen of its own: its field and its column, Menu back to the films, no section keeping a query.'
+      echo 'PASS: XCUIRemote country selection in the column, every zone by the arrows alone, Menu from a list giving the remote to Back in the bar before retracing the screens down to the home screen, film fiche with its lists and description, series fiche by columns, player panels during a stream, zapping by the list and by the commands back to the watched channel, a message taking the remote and returning it, the pages of a large catalogue of films, the channels as a table whose column and preview fold away and come back, with the foot of a page turning it from below its last row, what a move of the remote rebuilds in catalogues of real size, the dock with its shortcuts to a film, a channel, a series, a season and an episode and its folder opened as a fan, Back held straight to the home screen, restored-channel reentry and failed-source reconnect highlight, Lecture/Pause going round the zones of a long page of films as the hands of a clock: the bar, the column, the search and the title that was left, the two rows of the home screen, and a folder of the dock opening the folder it holds, the bar drawn magnified where the remote is, no press toward an edge leading nowhere after a pause and Right past the right edge coming round to the left at the same height, Lecture/Pause held switching between the classic remote and the mouse, the pointer giving the focus to the channels and the icons it crosses and opening the channel under it, the pointer riding the list of the channels as a scroll pointer and leaving it by its side, the pointer pushing the settings down to choose a shape and pressing « Classique » back to the classic remote, and the search as a screen of its own: its field and its column, Menu back to the films, no section keeping a query.'
     fi
   else
     failed=1
@@ -536,7 +550,7 @@ if [[ -n "$selected_flows" ]]; then
   printf 'PASS: selected remote flows only; the captures were not run.\n'
   exit 0
 fi
-printf 'PASS: Forty native tvOS screens (thirty-five scenarios, two of them again in a theme of the app, three with panels folded) have native focus matching the measured intended control, bounded everywhere but on the bare picture of a channel, whose banner stands alone inside the safe area, and nonempty compositor captures; both production search submissions reject stale activation; France, Spain and the country picker preserve the mixed catalogue; browsing filters survive section changes, preferences recreation and catalogue refresh; the actual UI restores saved filters and native focus without a seeded selection on all three cold launches.\n'
+printf 'PASS: Forty-two native tvOS screens (thirty-five scenarios, two of them again in a theme of the app, three with panels folded, two without the dock, one of them with the story of its banner unfolded) have native focus matching the measured intended control, bounded everywhere but on the bare picture of a channel, whose banner stands alone inside the safe area, and nonempty compositor captures; both production search submissions reject stale activation; France, Spain and the country picker preserve the mixed catalogue; browsing filters survive section changes, preferences recreation and catalogue refresh; the actual UI restores saved filters and native focus without a seeded selection on all three cold launches.\n'
 printf 'Review the PNGs in %s for actual glass, readable menus, channel size, clipping, episode restoration and country selection.\n' "$capture_root"
 printf 'XCUIRemote also checks native simulator navigation with retained XCTest screenshots; physical Apple TV hardware rendering and provider playback still need their own verification.
 '

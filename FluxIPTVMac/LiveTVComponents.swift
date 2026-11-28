@@ -203,8 +203,10 @@ struct LiveTVChannelRow: View {
         .background(Color.black.opacity(0.28), in: shape)
         .overlay { shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8).allowsHitTesting(false) }
         .overlay { shape.strokeBorder(Color.white.opacity(0.88), lineWidth: 2).opacity(highlighted ? 1 : 0).allowsHitTesting(false) }
+        .overlay { FluxFocusShine().clipShape(shape) }
         .contentShape(shape)
-        // The row under the remote grows a little and follows the thumb.
+        // The row under the remote grows a little, follows the thumb, and
+        // the light on it runs with it.
         .fluxFocusLean(highlighted, grow: 1.04, angle: 2, shift: 5)
         #else
         .background(highlighted ? accent.opacity(0.26) : Color.black.opacity(0.28), in: shape)

@@ -1,4 +1,17 @@
-FLUX IPTV 0.9.16 — BUILD 57 — PROJET APPLE TV
+FLUX IPTV 0.9.17 — BUILD 58 — PROJET APPLE TV
+
+NOUVEAUTÉS DE LA 0.9.17 : plus de films à l'écran, et toute la place.
+Sous la bannière des films et des séries, deux rangées entières de
+jaquettes au moins (sept par rangée sans le dock) ; rien ne dépasse sous
+leur cadre. La touche « Lire tout le résumé », au bout de la ligne de la
+recherche, déplie le résumé en entier ; elle le replie aussi. L'écran
+garde des marges étroites : 24 points en haut, 20 en bas, 28 sur les
+côtés. Le dock ne paraît plus sous les écrans sur une nouvelle
+installation (Réglages › Dock › Emplacement le rend). Automatique choisit
+Qualité sur toutes les Apple TV, l'Apple TV HD comprise ; l'aperçu des
+chaînes démarre après une seconde dans tous les préréglages. Sur l'Apple
+TV HD, la jaquette sélectionnée suit le pouce, adoucie, et une lumière la
+parcourt, comme les icônes de l'écran d'accueil.
 
 NOUVEAUTÉS DE LA 0.9.16 : l'image du titre est moins assombrie, et se
 règle. Réglages › Apparence › Image du titre : Aucun, Léger (par

@@ -46,10 +46,10 @@ import UIKit
     private var task: Task<Void, Never>?
 
     /// How long the selection rests before its source is asked and its
-    /// picture drawn. A machine kept fluid waits a little longer: a run
-    /// through a list must not leave it decoding pictures nobody stops on.
+    /// picture drawn. The slowest machines wait a little longer: a run
+    /// through a list must not leave them decoding pictures nobody stops on.
     static var dwell: Duration {
-        FluxGraphics.device.recommended == .fluid ? .milliseconds(650) : .milliseconds(380)
+        FluxGraphics.device.modest ? .milliseconds(650) : .milliseconds(380)
     }
     /// Seconds of the fade from one picture to the next.
     static let fade = 0.45
@@ -153,17 +153,12 @@ enum SelectionBackdropComposer {
         return cache
     }()
 
-    /// Pixels across a composed picture, by what the machine affords: the
-    /// width of a television where every effect runs, less where the app
-    /// keeps the machine fluid. A poster spread out is only colours: a
-    /// quarter of the width holds them, and the screen enlarges it smoothly.
+    /// Pixels across a composed picture, by what the chip affords, whatever
+    /// preset is chosen (`FluxDeviceClass.pictureWidth`). A poster spread
+    /// out is only colours: a quarter of the width holds them, and the
+    /// screen enlarges it smoothly.
     static func width(_ style: Style) -> Int {
-        let full: Int
-        switch FluxGraphics.device.recommended {
-        case .quality: full = 1920
-        case .balanced: full = 1600
-        case .fluid: full = 1280
-        }
+        let full = FluxGraphics.device.pictureWidth
         return style == .soft ? full / 4 : full
     }
 
@@ -458,9 +453,10 @@ struct SelectionStageProbe: View {
 
 /// The name of the selected title and what is known of it, above the
 /// catalogue, as Plex shows it: its category, its name, its year, length,
-/// genres and rating, three lines of its story and who made it. It moves
-/// with the selection at once; the story and the credits that its source
-/// gives come when the selection rests.
+/// genres and rating, three lines of its story or more, and who made it.
+/// Unfolded from the line of the search (« Résumé »), the story is read to
+/// its end. It moves with the selection at once; the story and the credits
+/// that its source gives come when the selection rests.
 struct SelectionBanner: View {
     let item: IPTVItem?
     /// What the banner says before a title is selected.
@@ -473,30 +469,54 @@ struct SelectionBanner: View {
     /// How wide the text runs: the picture behind shows at its right, as
     /// on Plex, and white text keeps off its brightest part.
     let textWidth: CGFloat
+    /// The story unfolded: the text stands at the foot of the banner, right
+    /// above the sleeves, and the picture of the title fills what it leaves
+    /// above it, as the heroes of the Apple TV app do.
+    var low = false
+
+    // The heights of its lines, in the points of a television: the banner
+    // leaves two whole rows of sleeves beneath it (0.9.17, "compacte le
+    // haut limite"), so its name is drawn at 40 points and its story at
+    // the size of a callout.
+    private static var gap: CGFloat { Desk.tv(6) }
+    private static var nameSize: CGFloat { Desk.tv(40) }
+    private static var storyLine: CGFloat { Desk.tv(22 * 1.2) }
+    /// Its group, its name, its facts and who made it, with the gaps
+    /// between its five lines.
+    private static var fixedHeight: CGFloat {
+        Desk.tv(18 * 1.2) + nameSize * 1.2 + Desk.tv(22 * 1.2 + 6) + Desk.tv(19 * 1.2) + 4 * gap
+    }
+    /// The height of the banner with that many lines of its story.
+    static func height(storyLines: Int) -> CGFloat { fixedHeight + CGFloat(storyLines) * storyLine }
+    /// The lines of the story that a banner of that height holds: three at
+    /// least, as many as it holds when the story is unfolded.
+    static func storyLines(height: CGFloat) -> Int {
+        max(3, min(16, Int(((height - fixedHeight) / storyLine + 0.01).rounded(.down))))
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Desk.tv(8)) {
+        VStack(alignment: .leading, spacing: Self.gap) {
             if let item {
                 let details = stage.info(for: item).details
                 Text(item.group.uppercased())
                     .font(Desk.font(.caption2, .semibold)).tracking(1.6).foregroundStyle(accent).lineLimit(1)
                 Text(item.name)
-                    .font(.system(size: Desk.tv(48), weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
+                    .font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
                 facts(details)
                 if let story = TitleFacts.clean(details.synopsis) {
-                    Text(story).font(Desk.font(.body)).foregroundStyle(.white.opacity(0.9))
+                    Text(story).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.9))
                         .lineLimit(storyLines).fixedSize(horizontal: false, vertical: true)
                 }
                 if let credits = credits(details) {
                     Text(credits).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                 }
             } else {
-                Text(placeholder.title).font(.system(size: Desk.tv(48), weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
-                Text(placeholder.line).font(Desk.font(.body)).foregroundStyle(.white.opacity(0.72)).lineLimit(2)
+                Text(placeholder.title).font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
+                Text(placeholder.line).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.72)).lineLimit(2)
             }
         }
         .frame(maxWidth: textWidth, alignment: .leading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: low ? .bottomLeading : .topLeading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("selection-banner")
     }

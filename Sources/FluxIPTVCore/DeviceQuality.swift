@@ -50,14 +50,35 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
         return Int(digits)
     }
 
-    /// The preset that keeps this machine fluid.
+    /// The preset that « Automatique » gives this machine. Since the 0.9.17
+    /// every Apple TV and every Mac starts in Qualité: "et en qualité on est
+    /// pas mal sur l'apple tv chambre, bench moins severe", then "je veux
+    /// rester en qualité max tant que possible" (David, 28/11, of the Apple
+    /// TV HD of the bedroom). Until the 0.9.16 it got Fluide, and the first
+    /// Apple TV 4K and an Intel Mac Équilibré. A lighter preset stays one
+    /// choice away, in Réglages › Graphismes.
     public var recommended: FluxQualityPreset {
         switch self {
-        case .appleTVHD, .mobileModest: .fluid
-        case .appleTV4KFirst, .macIntel: .balanced
-        case .appleTV4K, .macAppleSilicon, .mobile, .unknown: .quality
+        case .mobileModest: .balanced
+        case .appleTVHD, .appleTV4KFirst, .appleTV4K, .macAppleSilicon, .macIntel, .mobile, .unknown: .quality
         }
     }
+
+    /// Pixels across the picture of the selected title, by what the chip
+    /// affords, whatever preset the viewer picks: 1280 on an Apple TV HD,
+    /// 1600 on the first Apple TV 4K and an Intel Mac, 1920 elsewhere.
+    public var pictureWidth: Int {
+        switch self {
+        case .appleTVHD, .mobileModest: 1280
+        case .appleTV4KFirst, .macIntel: 1600
+        case .appleTV4K, .macAppleSilicon, .mobile, .unknown: 1920
+        }
+    }
+
+    /// The slowest machines that take the app: the selection rests a little
+    /// longer on them before the picture of its title is composed, so that
+    /// a run through a list does not decode pictures nobody stops on.
+    public var modest: Bool { self == .appleTVHD || self == .mobileModest }
 
     public var title: String {
         switch self {

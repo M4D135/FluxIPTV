@@ -378,11 +378,16 @@ public enum FluxQualityPreset: String, CaseIterable, Identifiable, Sendable {
         case .quality: "Qualité"
         }
     }
+    /// Each step down takes away what shows the least first: "je veux
+    /// rester en qualité max tant que possible, quand on reduit on doit
+    /// lever des choses peu visibles, ne pas nuire a la qualité" (David,
+    /// 28/11). The reflection that crosses the panel goes first, then the
+    /// movements and the glass; the pictures and the previews stay.
     public var subtitle: String {
         switch self {
-        case .fluid: "Ni verre, ni mouvement, ni aperçu : le plus léger, pour une Apple TV HD. Les fonds restent, en images fixes."
-        case .balanced: "Verre, fonds et aperçus, sans les mouvements de la sélection ni le reflet du panneau."
-        case .quality: "Tout : verre, mouvements, reflet du panneau, fonds et aperçus."
+        case .fluid: "Ni verre, ni mouvement, ni reflet : le plus léger. Les fonds et l’aperçu des chaînes restent."
+        case .balanced: "Tout, sauf le reflet qui traverse un panneau quand la télécommande y entre."
+        case .quality: "Tout : verre, mouvements et inclinaison de la sélection, reflet du panneau, fonds et aperçus."
         }
     }
     /// Whether the app chooses the preset by the machine it runs on. The
@@ -397,13 +402,16 @@ public enum FluxQualityPreset: String, CaseIterable, Identifiable, Sendable {
         }
     }
     public var glass: Bool { self != .fluid }
-    public var motion: Bool { self == .quality }
+    public var motion: Bool { self != .fluid }
     /// Every preset keeps the pictures behind the screens: a picture is
     /// decoded once, at the size of the screen, and does not move. "sur
     /// appletv gen 3 chambre, j'ai aucun ecran de fond" (David, 28/11):
     /// until the 0.9.11, Fluide took them away from an Apple TV HD.
     public var backdrops: Bool { true }
-    public var livePreview: Bool { self != .fluid }
+    /// Every preset starts the preview of a channel, a second after the
+    /// selection rests: "apercu automatique des chaines tv activé 1s par
+    /// defaut aussi" (David, 28/11). Until the 0.9.16 Fluide took it away.
+    public var livePreview: Bool { true }
     /// The part of the screen that holds the remote: a still edge costs
     /// nothing; the glint that crosses it is a motion.
     public var glint: FluxPanelGlint { self == .quality ? .glint : .edge }

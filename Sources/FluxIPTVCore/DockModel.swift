@@ -45,9 +45,12 @@ public enum FluxDockPosition: String, CaseIterable, Identifiable, Sendable {
 /// d'afficher ou non la barre dans les options" (David, 27/11). Without it a
 /// screen takes the whole window, with Back and Home at the top of its
 /// column; the home screen keeps its bar, which is all that it shows.
+/// Hidden by default since the 0.9.17: "par defaut pas de dock partout, on
+/// l'active dans option comme c actuellement mais par defaut on desactive"
+/// (David, 28/11). A choice saved by an earlier version stays.
 public enum FluxDockVisibility {
     public static let storageKey = "fluxiptv.dock.shown.v1"
-    public static let defaultValue = true
+    public static let defaultValue = false
 }
 
 /// The look of the plate and of its icons. Those of other systems and other

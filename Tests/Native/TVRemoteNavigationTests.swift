@@ -1105,7 +1105,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         let next = element("navigation-page-next", in: app)
         let previous = element("navigation-page-prev", in: app)
         assertFocus(card, logical: "fixture-movie-1", in: app)
-        XCTAssertTrue(app.staticTexts["Page 1 sur 969"].exists)
+        // Twelve rows a page, as many sleeves a row as two whole rows
+        // under the banner leave room for (0.9.17).
+        let size = sleevesPerRow(in: app) * 12
+        let pages = (58_093 + size - 1) / size
+        XCTAssertTrue(app.staticTexts["Page 1 sur \(pages)"].exists, "The catalogue does not count \(pages) pages of \(size) films.")
         retainScreenshot("pages-01-films-of-a-large-catalogue", in: app)
 
         // One press up is the line of the search, where the pages are; the
@@ -1121,20 +1125,20 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.right)
         assertFocus(next, in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Page 2 sur 969"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Page 2 sur \(pages)"].waitForExistence(timeout: 10))
         assertFocus(next, in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Page 3 sur 969"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Page 3 sur \(pages)"].waitForExistence(timeout: 10))
         assertFocus(next, in: app)
         assertCondition("exists == false", on: card, in: app)
         // Page précédente is beside it, and Down enters the page from its top.
         XCUIRemote.shared.press(.left)
         assertFocus(previous, in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Page 2 sur 969"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Page 2 sur \(pages)"].waitForExistence(timeout: 10))
         assertFocus(previous, in: app)
         XCUIRemote.shared.press(.down)
-        assertOneHasFocus((60..<65).map { element("catalog-card-fixture-movie-\($0)", in: app) }, in: app)
+        assertOneHasFocus((size..<(size + size / 12)).map { element("catalog-card-fixture-movie-\($0)", in: app) }, in: app)
         retainScreenshot("pages-02-second-page", in: app)
         print("PASS: TV_REMOTE the pages of a catalogue of 58 093 films stood on the line of the search, Page suivante and Page précédente kept the remote while they turned, and Down entered the page from its top")
     }
@@ -1268,9 +1272,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the column and the preview folded, four channels a row, Down from the second and the first channel of the last row of a page reached Page suivante, which showed the next page from its first channel")
     }
 
-    /// The same foot under the films, five sleeves a row: Down from the
-    /// first sleeve of the last row of a page, under which no key stands,
-    /// reaches Page suivante.
+    /// The same foot under the films: Down from the first sleeve of the
+    /// last row of a page, under which no key stands, reaches Page suivante.
     @MainActor
     func testDownFromTheFirstSleeveOfTheLastRowReachesTheFoot() {
         let app = launch("movies-many")
@@ -1278,19 +1281,21 @@ final class TVRemoteNavigationTests: XCTestCase {
         func sleeve(_ index: Int) -> XCUIElement { element("catalog-card-fixture-movie-\(index)", in: app) }
         let next = element("navigation-page-next-foot", in: app)
         assertFocus(sleeve(1), logical: "fixture-movie-1", in: app)
-        XCTAssertEqual(sleeve(4).frame.midY, sleeve(0).frame.midY, accuracy: 4, "The films do not stand five a row.")
-        // Sixty films a page, twelve rows of five.
-        move(.down, to: sleeve(56), maximumPresses: 13, in: app)
-        move(.left, to: sleeve(55), maximumPresses: 2, in: app)
+        // Twelve rows a page; five sleeves a row at least, more where two
+        // whole rows under the banner ask for narrower ones (0.9.17).
+        let row = sleevesPerRow(in: app), size = row * 12
+        XCTAssertGreaterThanOrEqual(row, 5, "The films stand fewer than five a row.")
+        move(.down, to: sleeve(size - row + 1), maximumPresses: 13, in: app)
+        move(.left, to: sleeve(size - row), maximumPresses: 2, in: app)
         XCUIRemote.shared.press(.down)
         assertFocus(next, in: app)
         retainScreenshot("foot-02-down-from-the-first-sleeve", in: app)
         XCUIRemote.shared.press(.select)
-        assertFocus(sleeve(60), logical: "fixture-movie-60", in: app)
+        assertFocus(sleeve(size), logical: "fixture-movie-\(size)", in: app)
         print("PASS: TV_REMOTE Down from the first film of the last row of a page reached Page suivante, which showed the next page from its first film")
     }
 
-    /// A page of sixty films keeps the line of the search and the bar many
+    /// A page of twelve rows of films keeps the line of the search and the bar many
     /// presses away from a title in its middle. Lecture/Pause goes round
     /// the zones of the screen as the hands of a clock: one press from the
     /// content to the bar below, one more to the column on the left, one
@@ -1309,9 +1314,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         // Pressed one after the other, until the title has the remote: four
         // presses in a row once left it short of it on a hosted machine
         // (e5e24fb on main), never here nor on the branch.
-        let middle = element("catalog-card-fixture-movie-21", in: app)
+        let middleIndex = 1 + 4 * sleevesPerRow(in: app)
+        let middle = element("catalog-card-fixture-movie-\(middleIndex)", in: app)
         move(.down, to: middle, maximumPresses: 6, in: app)
-        assertFocus(middle, logical: "fixture-movie-21", in: app)
+        assertFocus(middle, logical: "fixture-movie-\(middleIndex)", in: app)
         retainScreenshot("zones-01-middle-of-a-long-page", in: app)
 
         XCUIRemote.shared.press(.playPause)
@@ -1324,13 +1330,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("hasFocus == true", on: search, in: app)
         retainScreenshot("zones-04-the-search", in: app)
         XCUIRemote.shared.press(.playPause)
-        assertFocus(middle, logical: "fixture-movie-21", in: app)
+        assertFocus(middle, logical: "fixture-movie-\(middleIndex)", in: app)
         // From the bar the arrows go on as before: Left reaches Home and Back.
         XCUIRemote.shared.press(.playPause)
         assertFocus(films, logical: "tab-movie", in: app)
         XCUIRemote.shared.press(.left)
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
-        print("PASS: TV_REMOTE Lecture/Pause went round the zones of a page of sixty films as the hands of a clock: the bar, the column, the search, and back to the title that was left")
+        print("PASS: TV_REMOTE Lecture/Pause went round the zones of a long page of films as the hands of a clock: the bar, the column, the search, and back to the title that was left")
     }
 
     /// "finalement fais qu'une barre sur ecran accueil comme l'autre,
@@ -2132,6 +2138,21 @@ final class TVRemoteNavigationTests: XCTestCase {
     @MainActor
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// How many sleeves of the films stand in the first row of the page:
+    /// the grid narrows them until two whole rows stand under the banner
+    /// (0.9.17), so that number follows the screen.
+    @MainActor
+    private func sleevesPerRow(in app: XCUIApplication) -> Int {
+        let first = element("catalog-card-fixture-movie-0", in: app).frame
+        var count = 1
+        while count < 12 {
+            let next = element("catalog-card-fixture-movie-\(count)", in: app)
+            guard next.exists, abs(next.frame.midY - first.midY) < 4 else { break }
+            count += 1
+        }
+        return count
     }
 
     /// What a control says of itself, read in one go; nil when it is not

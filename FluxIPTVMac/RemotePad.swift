@@ -360,6 +360,9 @@ final class RemoteTouch: @unchecked Sendable {
     /// Offset of the thumb on each axis, from -1 to 1, down and right being
     /// positive; zero when it lifts.
     let leans: AnyPublisher<CGSize, Never>
+    /// The same, twenty times a second at most, for the oldest Apple TVs:
+    /// what leans glides from one to the next (`FluxFocusLean`).
+    let gentleLeans: AnyPublisher<CGSize, Never>
     /// For what does not have the focus: nothing ever comes.
     let still: AnyPublisher<CGSize, Never> = Empty(completeImmediately: false).eraseToAnyPublisher()
     private let subject = PassthroughSubject<CGSize, Never>()
@@ -367,6 +370,8 @@ final class RemoteTouch: @unchecked Sendable {
 
     private init() {
         leans = subject.eraseToAnyPublisher()
+        gentleLeans = subject.throttle(for: .milliseconds(50), scheduler: DispatchQueue.main, latest: true)
+            .eraseToAnyPublisher()
         observer = NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] note in
             if let controller = note.object as? GCController { self?.attach(controller) }
         }

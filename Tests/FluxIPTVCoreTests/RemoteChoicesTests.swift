@@ -17,9 +17,17 @@ final class RemoteChoicesTests: XCTestCase {
         XCTAssertEqual(tv("AppleTV14,1"), .appleTV4K)
         XCTAssertEqual(tv("iPhone15,2"), .unknown)
         XCTAssertEqual(tv(""), .unknown)
-        XCTAssertEqual(FluxDeviceClass.appleTVHD.recommended, .fluid)
-        XCTAssertEqual(FluxDeviceClass.appleTV4KFirst.recommended, .balanced)
+        // Qualité on every Apple TV and every Mac since the 0.9.17 ("bench
+        // moins severe"); the chip still sets the size of the pictures.
+        XCTAssertEqual(FluxDeviceClass.appleTVHD.recommended, .quality)
+        XCTAssertEqual(FluxDeviceClass.appleTV4KFirst.recommended, .quality)
         XCTAssertEqual(FluxDeviceClass.appleTV4K.recommended, .quality)
+        XCTAssertEqual(FluxDeviceClass.macIntel.recommended, .quality)
+        XCTAssertEqual(FluxDeviceClass.mobileModest.recommended, .balanced)
+        XCTAssertEqual(FluxDeviceClass.appleTVHD.pictureWidth, 1280)
+        XCTAssertEqual(FluxDeviceClass.appleTV4KFirst.pictureWidth, 1600)
+        XCTAssertEqual(FluxDeviceClass.appleTV4K.pictureWidth, 1920)
+        XCTAssertTrue(FluxDeviceClass.appleTVHD.modest && !FluxDeviceClass.appleTV4KFirst.modest)
         XCTAssertEqual(FluxDeviceClass.classify(machine: "Mac14,2", memory: 0, platform: .macOS, appleSilicon: false), .macIntel)
         XCTAssertEqual(FluxDeviceClass.classify(machine: "Mac14,2", memory: 0, platform: .macOS), .macAppleSilicon)
         XCTAssertEqual(FluxDeviceClass.classify(machine: "iPhone10,1", memory: 2_000_000_000, platform: .iOS), .mobileModest)
@@ -67,6 +75,13 @@ final class RemoteChoicesTests: XCTestCase {
         XCTAssertEqual(FluxDockTheme.Family.illustrated.themes, [.neon90, .nightGlass, .artDeco])
         XCTAssertFalse(FluxDockTheme.neon90.pixelated)
         XCTAssertEqual(FluxDockTheme.allCases.count, 18)
+    }
+
+    func testTheDockIsHiddenByDefault() {
+        // "par defaut pas de dock partout, on l'active dans option comme c
+        // actuellement mais par defaut on desactive" (David, 28/11).
+        XCTAssertFalse(FluxDockVisibility.defaultValue)
+        XCTAssertEqual(FluxDockVisibility.storageKey, "fluxiptv.dock.shown.v1")
     }
 
     func testThePresetsSetTheEdgeOfThePanel() {

@@ -172,7 +172,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             ClubInterfaceProfile.storageKey: ClubInterfaceProfile.neoVideoClub.rawValue,
             LiveTVPreviewDelay.automaticKey: false,
             LiveTVPreviewDelay.storageKey: LiveTVPreviewDelay.three.rawValue,
-            TrailerPreviewDelay.automaticKey: false
+            TrailerPreviewDelay.automaticKey: false,
+            // Hidden by default since the 0.9.17: the screens of the bench
+            // were drawn with the dock, and keep it unless a scenario hides it.
+            FluxDockVisibility.storageKey: true
         ]
         let values = base.merging(overrides) { _, scenario in scenario }
         if writable {
@@ -340,7 +343,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // walk the bar down to Back, and a second Back shows the home screen.
             Scenario(kind: .live, filename: "keys-dock.png", actions: [.back, .down],
                      expectedFocus: FluxDockItem.live.focusID, defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue]),
-            Scenario(kind: .movie, filename: "keys-top.png", actions: [.back, .up, .right],
+            // Right from the search: the key of the story of the banner
+            // (0.9.17), then reload.
+            Scenario(kind: .movie, filename: "keys-top.png", actions: [.back, .up, .right, .right],
                      expectedFocus: "reload", defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue]),
             Scenario(kind: .movie, filename: "keys-bar.png", actions: [.back, .down, .left, .left],
                      expectedFocus: DeskZone.backID, defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue]),
