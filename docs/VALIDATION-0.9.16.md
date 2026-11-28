@@ -60,7 +60,19 @@ Sur l’image claire de l’Apple TV, le plancher reprend une partie du gain, et
 
 ## Fluidité
 
-Mesures alternées de la 0.9.15 et de la 0.9.16, au simulateur : en cours. Une première série, prise seule avant le plancher, donnait pour la sélection posée sur dix films 3 421 millions d’instructions contre 3 267 en 0.9.15 (+4,7 %), les mêmes vues redessinées (jaquettes 110, écran 0) et la même mémoire (130 Mo au plus).
+Mesures alternées de la 0.9.15 et de la 0.9.16, au simulateur Apple TV 4K (tvOS 27.2, 1080p), le 28 novembre de 20 h 53 à 21 h 08. Chaque version a été construite depuis une copie figée de ses sources (`a34d3f7` et `e80329b`). On a joué deux séries de chaque version, l’une après l’autre (0.9.15, 0.9.16, 0.9.15, 0.9.16), de trois passages chacune. Les chiffres sont en millions d’instructions du processus de l’application :
+
+| Parcours | 0.9.15 | 0.9.16 | Écart |
+|---|---|---|---|
+| La sélection posée sur dix films | 3 287 et 3 285 | 3 397 et 3 382 | +3,1 % |
+| La télécommande à travers un grand catalogue | 4 200 et 4 190 | 4 193 et 4 196 | 0,0 % |
+| L’accueil au repos | 108 et 136 | 108 et 108 | — |
+
+- **Vues redessinées et mémoire** : elles ne changent pas. Sur la sélection, 110 jaquettes et aucun écran entier sont redessinés, pour 130 Mo au plus de mémoire ; sur le grand catalogue, 310 jaquettes, pour 132 Mo.
+- **Temps de calcul** : il reste dans le bruit des séries, soit 0,89 s en 0.9.15 contre 0,91 s en 0.9.16 sur la sélection.
+- **Accueil au repos** : la deuxième série de la 0.9.15 (136) s’écarte des trois autres (108), deux de ces trois étant de la 0.9.16. C’est un écart du simulateur, pas de la version.
+
+Une première série, prise seule avant le plancher, donnait +4,7 % sur la sélection. L’alternance ramène l’écart à 3 %.
 
 ## Non vérifié
 
