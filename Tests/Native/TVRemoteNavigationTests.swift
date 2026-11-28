@@ -498,7 +498,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         var trace = pointerTrace(until: "end=", on: state)
         XCTAssertTrue(trace.contains { $0.hasPrefix("preset-") }, "The pointer did not give the focus to a preset: \(trace)")
         XCTAssertTrue(trace.contains { $0.hasPrefix("toggle-") }, "The pointer did not give the focus to a switch: \(trace)")
-        XCTAssertTrue(trace.contains("settings-page-appearance"), "The pointer did not enter the column on Interface: \(trace)")
+        XCTAssertTrue(trace.contains("settings-page-appearance"), "The pointer did not enter the column on Apparence: \(trace)")
         XCTAssertEqual(trace.last, "end=studio-dock", "The pointer does not rest on the key of the studio: \(trace)")
         XCTAssertEqual(seen(element("settings-page-appearance", in: app))?.value as? String, "Sélectionné",
                        "The column does not show the page the pointer rested on.")

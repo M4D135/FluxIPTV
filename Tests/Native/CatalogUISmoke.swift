@@ -311,11 +311,19 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .live, filename: "catalog-tv.png"),
             Scenario(kind: .movie, filename: "catalog-dvd-vhs.png"),
             Scenario(kind: .movie, filename: "catalog-films-pages.png", manyFilms: true),
+            // The picture of the selected film without darkening, then at its
+            // darkest, as up to the 0.9.15 (Réglages › Apparence › Image du
+            // titre, 0.9.16); the other captures show the default, Léger.
+            Scenario(kind: .movie, filename: "catalog-dvd-vhs-shade-none.png",
+                     defaults: [SelectionShade.storageKey: SelectionShade.none.rawValue]),
+            Scenario(kind: .movie, filename: "catalog-dvd-vhs-shade-strong.png",
+                     defaults: [SelectionShade.storageKey: SelectionShade.strong.rawValue]),
             Scenario(kind: .movie, filename: "movie-detail.png", detail: true),
             Scenario(kind: .series, filename: "series-seasons.png"),
             Scenario(kind: .series, filename: "series-episode-detail.png", season: 12, detail: true),
             Scenario(kind: .live, filename: "favorites.png", favorites: true),
             Scenario(kind: .live, filename: "settings-sources.png", settings: .sources),
+            Scenario(kind: .live, filename: "settings-appearance.png", settings: .appearance),
             Scenario(kind: .live, filename: "settings-dock.png", settings: .dock),
             Scenario(kind: .live, filename: "settings-graphics.png", settings: .graphics),
             Scenario(kind: .live, filename: "settings-keyboard.png", settings: .remote),
@@ -385,15 +393,16 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                         "fluxiptv.appearance.stage": ProceduralCinema.Style.orbit.rawValue,
                                         FluxQualityPreset.automaticKey: false]),
             // Walking the column shows each page: four rows down from
-            // Interface is Vidéo, past Graphismes, Dock and Clavier, and
+            // Apparence is Vidéo, past Graphismes, Dock and Clavier, and
             // Right lands on its first setting.
             Scenario(kind: .movie, filename: "keys-settings-pages.png", settings: .appearance,
                      actions: [.up, .down, .down, .down, .down, .right], expectedFocus: "choice-Saut avant / arrière-0"),
-            // On the page of the dock the arrows go from the switch that shows
-            // the dock down to its places, from tile to tile, and down into
-            // the themes, where OK gives the dock the one chosen.
-            Scenario(kind: .movie, filename: "keys-settings-themes.png", settings: .dock,
-                     actions: [.up, .right, .down, .right, .down, .select], expectedFocus: "dock-theme-*"),
+            // On Apparence, where the themes are since the 0.9.16, the arrows
+            // go from the key of the studio down to the darkening of the
+            // picture of the title, down into the themes, from tile to tile,
+            // and OK gives the dock the one chosen.
+            Scenario(kind: .movie, filename: "keys-settings-themes.png", settings: .appearance,
+                     actions: [.up, .right, .down, .down, .right, .select], expectedFocus: "dock-theme-*"),
             // Past the last row of the column the keyboard returns to the dock.
             Scenario(kind: .movie, filename: "keys-settings-dock.png", settings: .appearance,
                      actions: [.up] + Array(repeating: .down, count: 9), expectedFocus: FluxDockItem.settings.focusID),

@@ -161,7 +161,7 @@ ready_file="$data_container/Library/Caches/FluxTVCatalogUI-ready.json"
 failed=0
 capture_paths=()
 # Retain every restoration attempt while exposing only the last successful one
-# through the thirty-four canonical gallery paths. Never reuse an older run's pair.
+# through the thirty-five canonical gallery paths. Never reuse an older run's pair.
 rm -f "$capture_root/live-restored-ready.json" "$capture_root/live-restored.png" \
   "$capture_root/live-restored-stdout.log" "$capture_root/live-restored-stderr.log"
 # FLUX_TVOS_FLOWS="testA testB" plays only these remote flows, without the
@@ -171,7 +171,7 @@ selected_flows="${FLUX_TVOS_FLOWS:-}"
 # these screens, without the remote flows: a drawing is looked at again in
 # minutes. A delivery captures everything.
 selected_captures="${FLUX_TVOS_CAPTURES:-}"
-capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-preview-live:live-many folds-column-live+preview-live:live-many folds-column-movie:movies-many'
+capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-preview-live:live-many folds-column-live+preview-live:live-many folds-column-movie:movies-many'
 if [[ -n "$selected_flows" ]]; then
   capture_cases=''
   printf 'Selected remote flows only, no captures: %s\n' "$selected_flows"
@@ -234,6 +234,7 @@ for capture_case in $capture_cases; do
     player-banner-opening) filename='player-banner-opening.png' ;;
     zapping) filename='player-zapping.png' ;;
     settings) filename='settings-sources.png' ;;
+    settings-appearance) filename='settings-appearance.png' ;;
     settings-graphics) filename='settings-graphics.png' ;;
     settings-graphics-light) filename='settings-graphics-light.png' ;;
     settings-remote) filename='settings-remote.png' ;;
@@ -448,7 +449,7 @@ fi
 
 # Add the UI-test runner only after the unchanged capture checks. The delivered
 # projects stay untouched, and XCTest attachments live inside this xcresult,
-# keeping the thirty-four canonical gallery PNG paths unchanged.
+# keeping the thirty-five canonical gallery PNG paths unchanged.
 rm -rf "$capture_root/remote-navigation.xcresult" "$capture_root/remote-navigation-attachments"
 rm -f "$capture_root/remote-navigation.log" "$capture_root/remote-attachments-export.log"
 if python3 "$repo_root/scripts/add-tvos-remote-test-target.py" \
@@ -525,7 +526,7 @@ if [[ -n "$selected_flows" ]]; then
   printf 'PASS: selected remote flows only; the captures were not run.\n'
   exit 0
 fi
-printf 'PASS: Thirty-nine native tvOS screens (thirty-four scenarios, two of them again in a theme of the app, three with panels folded) have native focus matching the measured intended control, bounded everywhere but on the bare picture of a channel, whose banner stands alone inside the safe area, and nonempty compositor captures; both production search submissions reject stale activation; France, Spain and the country picker preserve the mixed catalogue; browsing filters survive section changes, preferences recreation and catalogue refresh; the actual UI restores saved filters and native focus without a seeded selection on all three cold launches.\n'
+printf 'PASS: Forty native tvOS screens (thirty-five scenarios, two of them again in a theme of the app, three with panels folded) have native focus matching the measured intended control, bounded everywhere but on the bare picture of a channel, whose banner stands alone inside the safe area, and nonempty compositor captures; both production search submissions reject stale activation; France, Spain and the country picker preserve the mixed catalogue; browsing filters survive section changes, preferences recreation and catalogue refresh; the actual UI restores saved filters and native focus without a seeded selection on all three cold launches.\n'
 printf 'Review the PNGs in %s for actual glass, readable menus, channel size, clipping, episode restoration and country selection.\n' "$capture_root"
 printf 'XCUIRemote also checks native simulator navigation with retained XCTest screenshots; physical Apple TV hardware rendering and provider playback still need their own verification.
 '

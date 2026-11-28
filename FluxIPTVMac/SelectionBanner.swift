@@ -42,6 +42,7 @@ import UIKit
     #endif
     private var followed: String?
     private var followedPictures = true
+    private var followedShade = SelectionShade.defaultValue
     private var task: Task<Void, Never>?
 
     /// How long the selection rests before its source is asked and its
@@ -61,11 +62,14 @@ import UIKit
     }
 
     /// Follows the selected title, or none. `pictures`: whether the screen
-    /// shows the artwork of its titles at all.
-    func follow(_ item: IPTVItem?, pictures: Bool, resolve: @escaping @MainActor (IPTVItem) async -> IPTVTitleInfo) {
-        guard item?.id != followed || pictures != followedPictures else { return }
+    /// shows the artwork of its titles at all; `shade`: how dark its picture
+    /// is made, which composes it again when it changes.
+    func follow(_ item: IPTVItem?, pictures: Bool, shade: SelectionShade,
+                resolve: @escaping @MainActor (IPTVItem) async -> IPTVTitleInfo) {
+        guard item?.id != followed || pictures != followedPictures || shade != followedShade else { return }
         followed = item?.id
         followedPictures = pictures
+        followedShade = shade
         task?.cancel()
         task = nil
         // Without a title, or without artwork, the pictures of the theme come back.
@@ -83,7 +87,7 @@ import UIKit
                 self.info = info
             }
             guard pictures else { return }
-            let bitmap = await SelectionBackdropComposer.picture(for: item, info: info)
+            let bitmap = await SelectionBackdropComposer.picture(for: item, info: info, shade: shade)
             guard !Task.isCancelled, self.followed == item.id else { return }
             // A title without any picture shows the pictures of the theme:
             // never the picture of the title before it.
@@ -110,17 +114,21 @@ struct SelectionFollower: View {
     let stage: SelectionStage
     let pictures: Bool
     let resolve: @MainActor (IPTVItem) async -> IPTVTitleInfo
+    /// Read here rather than by the screen: a change of it redraws nothing
+    /// but this, and composes the picture again (Réglages › Apparence).
+    @AppStorage(SelectionShade.storageKey) private var shade: SelectionShade = SelectionShade.defaultValue
 
     private struct Key: Equatable {
         let id: String?
         let pictures: Bool
+        let shade: SelectionShade
     }
 
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .allowsHitTesting(false).accessibilityHidden(true)
-            .onChange(of: Key(id: item?.id, pictures: pictures), initial: true) { _, _ in
-                stage.follow(item, pictures: pictures, resolve: resolve)
+            .onChange(of: Key(id: item?.id, pictures: pictures, shade: shade), initial: true) { _, _ in
+                stage.follow(item, pictures: pictures, shade: shade, resolve: resolve)
             }
     }
 }
@@ -160,15 +168,15 @@ enum SelectionBackdropComposer {
     }
 
     /// The wide picture of the title, or else its poster spread out.
-    static func picture(for item: IPTVItem, info: IPTVTitleInfo) async -> FluxBitmap? {
-        if let wide = info.backdropURL ?? item.backdropURL, let picture = await compose(wide, style: .wide) { return picture }
+    static func picture(for item: IPTVItem, info: IPTVTitleInfo, shade: SelectionShade) async -> FluxBitmap? {
+        if let wide = info.backdropURL ?? item.backdropURL, let picture = await compose(wide, style: .wide, shade: shade) { return picture }
         guard !Task.isCancelled, let poster = item.logoURL else { return nil }
-        return await compose(poster, style: .soft)
+        return await compose(poster, style: .soft, shade: shade)
     }
 
-    static func compose(_ url: URL, style: Style) async -> FluxBitmap? {
+    static func compose(_ url: URL, style: Style, shade: SelectionShade) async -> FluxBitmap? {
         let width = Self.width(style)
-        let key = "\(style.rawValue)|\(width)|\(url.absoluteString)" as NSString
+        let key = "\(style.rawValue)|\(shade.rawValue)|\(width)|\(url.absoluteString)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         // A picture already decoded serves as it is: the sleeve of the
         // catalogue holds the poster, and nothing is fetched twice.
@@ -179,7 +187,7 @@ enum SelectionBackdropComposer {
             guard !Task.isCancelled else { return nil }
             let largest = style == .wide ? width * 17 / 20 : 64
             guard let source = decoded?.image ?? data.flatMap({ decode($0, maxPixels: largest) }),
-                  !Task.isCancelled, let image = draw(source, style: style, width: width) else { return nil }
+                  !Task.isCancelled, let image = draw(source, style: style, width: width, shade: shade) else { return nil }
             return FluxBitmap(image)
         }
         let bitmap = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
@@ -198,8 +206,9 @@ enum SelectionBackdropComposer {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
-    /// The picture as the screen shows it, opaque, in 16:9.
-    static func draw(_ source: CGImage, style: Style, width: Int) -> CGImage? {
+    /// The picture as the screen shows it, opaque, in 16:9, darkened under
+    /// what is read on it as `shade` asks.
+    static func draw(_ source: CGImage, style: Style, width: Int, shade: SelectionShade) -> CGImage? {
         let height = width * 9 / 16
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -207,8 +216,10 @@ enum SelectionBackdropComposer {
         let w = CGFloat(width), h = CGFloat(height)
         let screen = CGRect(x: 0, y: 0, width: w, height: h)
         let mean = meanColour(source, space: space)
-        // The colour the picture leaves, dark enough under white text.
-        let tint = [mean[0] * 0.34 + 0.012, mean[1] * 0.34 + 0.012, mean[2] * 0.34 + 0.016]
+        // The colour the picture leaves: dark enough under white text when
+        // the shade is strong, closer to the picture as it lightens.
+        let keep = CGFloat(shade.tint)
+        let tint = [mean[0] * keep + 0.012, mean[1] * keep + 0.012, mean[2] * keep + 0.016]
         func colour(_ components: [CGFloat], _ alpha: CGFloat) -> CGColor {
             CGColor(colorSpace: space, components: components + [alpha]) ?? CGColor(gray: 0, alpha: alpha)
         }
@@ -235,23 +246,28 @@ enum SelectionBackdropComposer {
             // A poster blurred until only its colours stay: a few pixels of
             // it drawn at the size of the screen.
             if let tiny = shrink(source, across: 12, space: space) { context.draw(tiny, in: fill(tiny, screen)) }
-            context.setFillColor(colour(tint, 0.5))
-            context.fill(screen)
+            if shade.spread > 0 {
+                context.setFillColor(colour(tint, CGFloat(shade.spread)))
+                context.fill(screen)
+            }
         }
         // How bright the picture came out where the text of the banner and
         // the head of the screen stand, as an Apple TV lays them out: a sky
         // by day is darkened under them far more than a night.
+        // Without any shade, nothing is measured nor laid.
+        guard shade.strength > 0 else { return context.makeImage() }
         let behindText = brightness(context, CGRect(x: w * 0.29, y: h * 0.58, width: w * 0.39, height: h * 0.25))
         let behindHead = brightness(context, CGRect(x: w * 0.29, y: h * 0.84, width: w * 0.71, height: h * 0.13))
-        let side = min(0.62, max(0.16, 0.16 + 0.9 * (behindText - 0.3)))
-        let head = min(0.5, max(0.08, 0.08 + 0.8 * (behindHead - 0.3)))
+        let side = CGFloat(shade.side(brightness: Double(behindText)))
+        let head = CGFloat(shade.head(brightness: Double(behindHead)))
+        let foot = CGFloat(shade.foot)
         // The banner is read at the left, the head of the screen at its top,
         // the titles at its foot; the picture stays whole at the right.
-        gradient(context, space, [colour(black, side), colour(black, side), colour(black, 0)], at: [0, 0.58, 1],
+        gradient(context, space, [colour(black, side), colour(black, side), colour(black, 0)], at: [0, CGFloat(shade.sideHold), 1],
                  from: .zero, to: CGPoint(x: w * 0.86, y: 0))
         gradient(context, space, [colour(black, head), colour(black, head), colour(black, 0)], at: [0, 0.54, 1],
                  from: CGPoint(x: 0, y: h), to: CGPoint(x: 0, y: h * 0.74))
-        gradient(context, space, colour(black, 0.58), colour(black, 0),
+        gradient(context, space, colour(black, foot), colour(black, 0),
                  from: .zero, to: CGPoint(x: 0, y: h * 0.48))
         return context.makeImage()
     }

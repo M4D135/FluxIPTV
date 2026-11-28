@@ -25,7 +25,7 @@ report_root="${1:-$repo_root/build/logs/tvos-stack}"
 mkdir -p "$report_root"
 report_root="$(cd "$report_root" && pwd)"
 limit_kb="${FLUX_STACK_LIMIT_KB:-512}"
-scenarios="${FLUX_STACK_SCENARIOS:-home live-many movies-many series seasons settings player player-settings zapping search-result dock lists}"
+scenarios="${FLUX_STACK_SCENARIOS:-home live-many movies-many series seasons settings settings-appearance player player-settings zapping search-result dock lists}"
 bundle_id='com.m4d135.FluxIPTV.TVCatalogUISmoke'
 work="$(mktemp -d "${TMPDIR:-/tmp}/flux-tvos-stack.XXXXXX")"
 simulator_id=""

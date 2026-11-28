@@ -1506,7 +1506,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             return [SweepStep(via: ["play"], rests: "favorite"),
                     SweepStep(via: ["create"], rests: "list-0")]
         // Graphismes: a preset; a switch below the bottom of the page, which
-        // the pointer pushes; the column, which shows Interface; the key of
+        // the pointer pushes; the column, which shows Apparence; the key of
         // the studio there, then in the studio a screen and a theme.
         case "settings-graphics":
             // A theme other than the one kept, so that the click changes it.

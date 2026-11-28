@@ -22,9 +22,9 @@ struct PlaybackSettingsView: View {
         var title: String {
             switch self {
             case .sources: "Sources"
-            case .appearance: "Interface"
+            case .appearance: "Apparence"
             case .graphics: "Graphismes"
-            case .dock: "Thème et dock"
+            case .dock: "Dock"
             case .remote: Self.remoteTitle
             case .video: "Vidéo"
             case .network: "Réseau"
@@ -36,7 +36,7 @@ struct PlaybackSettingsView: View {
         var icon: String {
             switch self {
             case .sources: "square.stack"
-            case .appearance: "sparkles.tv"
+            case .appearance: "paintpalette"
             case .graphics: "gauge.with.dots.needle.67percent"
             case .dock: "dock.rectangle"
             case .remote: Self.remoteIcon
@@ -50,9 +50,9 @@ struct PlaybackSettingsView: View {
         var subtitle: String {
             switch self {
             case .sources: "Vos abonnements et vos playlists."
-            case .appearance: "Studio, couleurs des écrans et présentation des fiches."
+            case .appearance: "Studio, image du titre, thème, couleurs des écrans et fiches."
             case .graphics: "Qualité selon l’appareil, comme dans un jeu, et chacun de ses réglages."
-            case .dock: "Thème des fenêtres et du dock, emplacement, loupe, icônes et raccourcis."
+            case .dock: "Emplacement, loupe, icônes, raccourcis et dossiers."
             case .remote: Self.remoteSubtitle
             case .video: "Moteur de lecture et déplacements dans la vidéo."
             case .network: "Compromis entre zapping et stabilité."
@@ -121,6 +121,7 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxDockTheme.storageKey) private var dockTheme: FluxDockTheme = .defaultValue
     @AppStorage(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
     @AppStorage(FluxThemeScope.storageKey) private var themeScope: FluxThemeScope = .defaultValue
+    @AppStorage(SelectionShade.storageKey) private var selectionShade: SelectionShade = SelectionShade.defaultValue
     #if os(tvOS)
     @State private var studio: StudioShelf?
     #endif
@@ -782,29 +783,6 @@ struct PlaybackSettingsView: View {
                 // Where a bar that is not shown would stand does not matter.
                 .disabled(!dockShown).opacity(dockShown ? 1 : 0.4)
             }
-            section("Thème", "L’apparence du dock et des fenêtres — la colonne, les panneaux, les fiches, les réglages et les messages —, sur tous les écrans. Un écran peut garder le sien : le studio les essaie en plein écran, écran par écran.") {
-                ForEach(FluxDockTheme.Family.allCases) { family in
-                    Text(family.title).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
-                    // Built at once: the keys reach a theme below the edge of the page.
-                    DeskGrid(minimum: 170, spacing: Desk.pt(10)) {
-                        ForEach(family.themes) { choice in themeTile(choice) }
-                    }
-                }
-                // "theme general et on choisit que doc ou le reste" (David, 28/11).
-                DeskChoice(title: "Le thème habille", options: FluxThemeScope.allCases.map { ($0, $0.title) }, selection: $themeScope)
-                Text(scopeCaption).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                let own = FluxDockThemeChoices.parse(spaceThemes)
-                if !own.isEmpty {
-                    Text("Gardent leur propre thème : " + FluxSpace.allCases.compactMap { space in own[space].map { "\(space.title) (\($0.title))" } }.joined(separator: ", ") + ".")
-                        .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: Desk.pt(10)) {
-                    #if os(macOS) || os(tvOS)
-                    settingsKey("Un thème par écran", prominent: true) { showStudio(.dock) }
-                    #endif
-                    if !own.isEmpty { settingsKey("Le même thème sur tous les écrans") { spaceThemes = "" } }
-                }
-            }
             section("Loupe et sélection", "L’icône sous la télécommande, le clavier ou le pointeur grandit, et ses voisines un peu moins.") {
                 DeskChoice(title: "Agrandissement", options: FluxDockZoom.allCases.map { ($0, $0.title) }, selection: $dockZoom)
                 DeskChoice(title: "Icône sélectionnée", options: FluxDockSelectionLook.allCases.map { ($0, $0.title) },
@@ -829,10 +807,10 @@ struct PlaybackSettingsView: View {
                         }.disabled(index == order.count - 1).opacity(index == order.count - 1 ? 0.35 : 1)
                     }
                 }
+                // The theme has its own key on Apparence since the 0.9.16.
                 settingsKey("Dock par défaut") {
                     dockPosition = .defaultValue; dockShown = FluxDockVisibility.defaultValue
-                    dockTheme = .defaultValue; spaceThemes = ""; dockOrder = ""; themeScope = .defaultValue
-                    dockZoom = .defaultValue; dockLook = .defaultValue
+                    dockOrder = ""; dockZoom = .defaultValue; dockLook = .defaultValue
                 }
             }
             section("Raccourcis et dossiers", "Une chaîne, un film, une série, une saison ou un épisode se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un appui long sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran.") {
@@ -1390,7 +1368,7 @@ struct PlaybackSettingsView: View {
     }
     #endif
 
-    // MARK: Interface
+    // MARK: Apparence
 
     #if os(macOS) || os(tvOS)
     private func showStudio(_ shelf: StudioShelf) {
@@ -1425,6 +1403,10 @@ struct PlaybackSettingsView: View {
     }
     #endif
 
+    /// Up to the 0.9.15 the theme was on the page of the dock, and the three
+    /// screens each had a section of colours: "reorganise les options,
+    /// interface, theme et dock etc les section c mal foutu je trouve"
+    /// (David, 28/11). Apparence holds what is looked at, the dock its own.
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: Desk.pt(16)) {
             #if os(macOS) || os(tvOS)
@@ -1434,11 +1416,17 @@ struct PlaybackSettingsView: View {
                     studioTile(.dock, line: "\(FluxDockTheme.allCases.count) thèmes : d’aujourd’hui, rétro et dessinés")
                 }
             }
+            titlePictureSection
             #endif
-            environmentSection(.cinema, selection: $cinemaTheme)
-            environmentSection(.videoClub, selection: $seriesTheme)
-            environmentSection(.livingRoom, selection: $tvTheme)
-            section("Présentation et commandes", "La fiche des films et séries présente la description, la boîte du titre, la lecture et les favoris.") {
+            // The dock and its theme are drawn by the window, not over the
+            // picture nor in a sheet.
+            if inline && !overPlayback { themeSection }
+            section("Couleurs des écrans", "Les repères de chaque écran et son fond uni.") {
+                environmentColours(.cinema, selection: $cinemaTheme)
+                environmentColours(.videoClub, selection: $seriesTheme)
+                environmentColours(.livingRoom, selection: $tvTheme)
+            }
+            section("Fiches et jaquettes", "La fiche des films et séries présente la description, la boîte du titre, la lecture et les favoris.") {
                 ForEach(ClubInterfaceProfile.allCases) { concept in
                     Button { clubProfile = concept } label: {
                         HStack(alignment: .center, spacing: Desk.pt(14)) {
@@ -1462,25 +1450,81 @@ struct PlaybackSettingsView: View {
                 }
                 DeskToggle(title: "Afficher les jaquettes", isOn: $artwork)
                 DeskChoice(title: "Taille des cartes", options: [("cinema", "Grand écran"), ("compact", "Compacte")], selection: $density)
-                #if !os(tvOS)
-                if let remoteVisible { DeskToggle(title: "Afficher la télécommande virtuelle", isOn: remoteVisible) }
-                DeskChoice(title: "Télécommande virtuelle", options: [(RemoteAppearance.black, "Noire tactile"), (RemoteAppearance.silver, "Aluminium")],
-                           selection: $remoteAppearance)
-                #endif
                 // The quality of the display has its own page: Graphismes.
+                // Everything this page shows goes back to its default.
                 settingsKey("Apparence par défaut") {
                     artwork = true; density = "cinema"; clubProfile = .neoVideoClub
                     cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
+                    selectionShade = SelectionShade.defaultValue
+                    if inline && !overPlayback { dockTheme = .defaultValue; spaceThemes = ""; themeScope = .defaultValue }
                 }
+            }
+            #if !os(tvOS)
+            section("Télécommande à l’écran", "La télécommande dessinée sur le catalogue, et son allure.") {
+                if let remoteVisible { DeskToggle(title: "Afficher la télécommande virtuelle", isOn: remoteVisible) }
+                DeskChoice(title: "Télécommande virtuelle", options: [(RemoteAppearance.black, "Noire tactile"), (RemoteAppearance.silver, "Aluminium")],
+                           selection: $remoteAppearance)
+            }
+            #endif
+        }
+    }
+
+    /// The theme of the dock and the windows, on every screen or screen by screen.
+    private var themeSection: some View {
+        section("Thème", "L’apparence du dock et des fenêtres — la colonne, les panneaux, les fiches, les réglages et les messages —, sur tous les écrans. Un écran peut garder le sien : le studio les essaie en plein écran, écran par écran.") {
+            ForEach(FluxDockTheme.Family.allCases) { family in
+                Text(family.title).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
+                // Built at once: the keys reach a theme below the edge of the page.
+                DeskGrid(minimum: 170, spacing: Desk.pt(10)) {
+                    ForEach(family.themes) { choice in themeTile(choice) }
+                }
+            }
+            // "theme general et on choisit que doc ou le reste" (David, 28/11).
+            DeskChoice(title: "Le thème habille", options: FluxThemeScope.allCases.map { ($0, $0.title) }, selection: $themeScope)
+            Text(scopeCaption).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            let own = FluxDockThemeChoices.parse(spaceThemes)
+            if !own.isEmpty {
+                Text("Gardent leur propre thème : " + FluxSpace.allCases.compactMap { space in own[space].map { "\(space.title) (\($0.title))" } }.joined(separator: ", ") + ".")
+                    .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: Desk.pt(10)) {
+                #if os(macOS) || os(tvOS)
+                settingsKey("Un thème par écran", prominent: true) { showStudio(.dock) }
+                #endif
+                if !own.isEmpty { settingsKey("Le même thème sur tous les écrans") { spaceThemes = "" } }
             }
         }
     }
 
-    private func environmentSection(_ environment: MediaEnvironment, selection: Binding<VideoClubTheme>) -> some View {
-        section("Couleurs · " + environment.kind.frenchTitle, "Les repères de l’écran " + environment.kind.frenchTitle + " et son fond uni.") {
-            DeskGrid(minimum: 160, spacing: Desk.pt(10)) {
-                ForEach(VideoClubTheme.allCases, id: \.self) { candidate in themeButton(candidate, selection: selection, place: environment.title) }
-            }
+    #if os(macOS) || os(tvOS)
+    /// The picture of the film or series selected, behind the screen: "les
+    /// images de fond sont trop assombries, on doit pouvoir le régler", then
+    /// "tu fais dans le menu option le moyen de régler cette option" (David,
+    /// 28/11). It shows only with the artwork.
+    private var titlePictureSection: some View {
+        section("Image du titre", "Derrière le film ou la série sélectionnés, leur image remplit l’écran. Elle est assombrie là où se lisent la fiche, le haut de l’écran et les titres, davantage sur une image claire.") {
+            DeskChoice(title: "Assombrissement", options: SelectionShade.allCases.map { ($0, $0.title) }, selection: $selectionShade)
+                .disabled(!artwork)
+            Text(artwork ? shadeCaption(selectionShade) : "Les jaquettes sont masquées (Fiches et jaquettes) : les écrans gardent leur fond.")
+                .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func shadeCaption(_ shade: SelectionShade) -> String {
+        switch shade {
+        case .none: "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien."
+        case .light: "Un voile léger sous le texte, plus dense sur une image claire. Par défaut."
+        case .medium: "Un voile plus dense sous le texte ; l’image reste entière à droite."
+        case .strong: "Le plus sombre, comme jusqu’à la 0.9.15."
+        }
+    }
+    #endif
+
+    /// The colours of one screen: its name, then its themes.
+    @ViewBuilder private func environmentColours(_ environment: MediaEnvironment, selection: Binding<VideoClubTheme>) -> some View {
+        Text(environment.kind.frenchTitle).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
+        DeskGrid(minimum: 160, spacing: Desk.pt(10)) {
+            ForEach(VideoClubTheme.allCases, id: \.self) { candidate in themeButton(candidate, selection: selection, place: environment.title) }
         }
     }
 
