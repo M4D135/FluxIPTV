@@ -528,22 +528,34 @@ struct LiveTVScopeLabel: View {
     let accent: Color
 
     var body: some View {
-        HStack(spacing: Desk.pt(10)) {
-            Image(systemName: symbol).font(Desk.font(.callout)).frame(width: Desk.pt(22))
+        let shape = RoundedRectangle(cornerRadius: Desk.tv(13))
+        HStack(spacing: Desk.tv(8)) {
+            Image(systemName: symbol).font(Self.font(18, .callout)).frame(width: Desk.tv(24))
                 .foregroundStyle(selected ? accent : .secondary)
-            Text(title).font(Desk.font(.callout, selected ? .semibold : .regular))
+            Text(title).font(Self.font(20, .callout, selected ? .semibold : .regular))
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            if let count { Text("\(count)").font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.secondary) }
-            if selected { Image(systemName: "checkmark").font(Desk.font(.caption, .bold)).foregroundStyle(accent) }
+            if let count { Text("\(count)").font(Self.font(16, .caption).monospacedDigit()).foregroundStyle(.secondary) }
+            if selected { Image(systemName: "checkmark").font(Self.font(15, .caption, .bold)).foregroundStyle(accent) }
         }
-        .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(11))
-        .background(selected ? accent.opacity(0.16) : .white.opacity(focused ? 0.09 : 0), in: RoundedRectangle(cornerRadius: Desk.pt(13)))
-        .overlay {
-            RoundedRectangle(cornerRadius: Desk.pt(13))
-                .strokeBorder(focused ? .white.opacity(0.75) : .clear, lineWidth: 2)
-                .allowsHitTesting(false)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 13))
-        .fluxFocusLift(focused, in: RoundedRectangle(cornerRadius: Desk.pt(13)), grow: 1.03, angle: 2)
+        .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
+        .background(selected ? accent.opacity(0.16) : .white.opacity(focused ? 0.09 : 0), in: shape)
+        .overlay { shape.strokeBorder(focused ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
+        .contentShape(shape)
+        .fluxFocusLift(focused, in: shape, grow: 1.03, angle: 2)
+    }
+
+    /// The finer lines of the column since the 0.9.18, in points of a
+    /// television: "le gui est ptet un peu trop imposant et faudrait
+    /// favoriser fond et jaquette … barre gauche et recherche moins epais et
+    /// moins large plus compacte" (David, 28/11, photo of the films), "idem
+    /// tv et serie etc". A row of one line stands 50 points high, 56 until
+    /// then, the least a control of the settings keeps on the bench. A phone
+    /// keeps the styles of its text.
+    static func font(_ size: CGFloat, _ style: Font.TextStyle, _ weight: Font.Weight = .regular) -> Font {
+        #if os(iOS)
+        Desk.font(style, weight)
+        #else
+        .system(size: Desk.tv(size), weight: weight)
+        #endif
     }
 }

@@ -2069,7 +2069,12 @@ struct FluxScreen: View, Equatable {
             #endif
     }
 
-    private func navButton(_ title: String, icon: String, id: String, active: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
+    /// `compact`: a key of the column, of the line above the catalogue or of
+    /// the foot of a page, finer since the 0.9.18 (`LiveTVScopeLabel.font`):
+    /// 44 points high instead of 62.
+    private func navButton(_ title: String, icon: String, id: String, active: Bool = false, iconOnly: Bool = false, compact: Bool = false,
+                           action: @escaping () -> Void) -> some View {
+        let radius = Desk.tv(compact ? 13 : 16)
         return Button { pointerSelect(id); action() } label: {
             FluxFocused(id: id, logical: selectedByKeyboard(id)) { focused in
                 HStack(spacing: Desk.tv(6)) {
@@ -2083,12 +2088,12 @@ struct FluxScreen: View, Equatable {
                     #endif
                 }
                 // The keys of the desk are those of a television, at the size of the window.
-                .font(usesDesk ? .system(size: Desk.tv(25), weight: .semibold) : .callout.weight(.semibold))
-                .padding(.vertical, usesDesk ? Desk.tv(16) : 10).padding(.horizontal, usesDesk ? Desk.tv(18) : 12)
+                .font(usesDesk ? .system(size: Desk.tv(compact ? 20 : 25), weight: .semibold) : .callout.weight(.semibold))
+                .padding(.vertical, usesDesk ? Desk.tv(compact ? 10 : 16) : 10).padding(.horizontal, usesDesk ? Desk.tv(compact ? 13 : 18) : 12)
                 .foregroundStyle(active ? .white : .primary)
-                .background(active ? themeAccent.opacity(0.20) : Color.white.opacity(focused ? 0.13 : 0.035), in: RoundedRectangle(cornerRadius: Desk.tv(16)))
-                .overlay(RoundedRectangle(cornerRadius: Desk.tv(16)).strokeBorder(focused ? Color.white.opacity(0.8) : .white.opacity(active ? 0.18 : 0.04), lineWidth: focused ? 2 : 1).allowsHitTesting(false))
-                .fluxFocusLift(focused, in: RoundedRectangle(cornerRadius: Desk.tv(16)))
+                .background(active ? themeAccent.opacity(0.20) : Color.white.opacity(focused ? 0.13 : 0.035), in: RoundedRectangle(cornerRadius: radius))
+                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(focused ? Color.white.opacity(0.8) : .white.opacity(active ? 0.18 : 0.04), lineWidth: focused ? 2 : 1).allowsHitTesting(false))
+                .fluxFocusLift(focused, in: RoundedRectangle(cornerRadius: radius))
             }
         }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: id).id(id).accessibilityLabel(title).fluxHelp(title)
             .accessibilityIdentifier("navigation-\(id)")
@@ -2099,8 +2104,11 @@ struct FluxScreen: View, Equatable {
         #if os(iOS)
         254
         #else
-        // Wide enough for « Toutes les chaînes » and its count on one line.
-        max(FluxDockMetrics(.corner).length(count: FluxDockItem.allCases.count, vertical: false), Desk.tv(410))
+        // Wide enough for « Toutes les chaînes » and its count on one line,
+        // in the finer rows of the 0.9.18 (`LiveTVScopeLabel`): 330 points
+        // of a television instead of 410, which leaves the rest to the
+        // sleeves, the tiles and the picture behind them.
+        max(FluxDockMetrics(.corner).length(count: FluxDockItem.allCases.count, vertical: false), Desk.tv(330))
         #endif
     }
     private var liveGroups: [String] {
@@ -2116,7 +2124,7 @@ struct FluxScreen: View, Equatable {
     }
     private var liveCountryButton: some View {
         navButton(liveCountryTitle, icon: library.contentKind == .live ? "globe.europe.africa" : "character.bubble", id: "countries",
-                  active: library.countryCode != nil) { presentCountries() }
+                  active: library.countryCode != nil, compact: usesDesk) { presentCountries() }
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "live-country-picker"))
         #endif
@@ -6858,13 +6866,13 @@ extension FluxScreen {
     /// The same column in every section: scopes and categories, the countries
     /// of the channels, or the favourite lists of the three kinds.
     private var deskSidebar: some View {
-        return VStack(alignment: .leading, spacing: Desk.pt(12)) {
+        return VStack(alignment: .leading, spacing: Desk.tv(10)) {
             if library.searchScreen { searchSidebar }
             else if favoritesMode { favoritesSidebar }
             else if sidebarCountries && facetAvailable { countriesSidebar }
             else { scopeSidebar }
         }
-        .padding(Desk.pt(14)).frame(width: liveSidebarWidth)
+        .padding(Desk.tv(13)).frame(width: liveSidebarWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         // A frame drawn after the glass would be sampled by it: the frames
         // of the zones belong to what each glass panel shows.
@@ -6930,13 +6938,15 @@ extension FluxScreen {
         sidebarHeading(kind == .live ? "TÉLÉVISION" : kind == .movie ? "FILMS" : "SÉRIES")
         if facetAvailable { liveCountryButton }
         #if os(tvOS)
-        // The field of the television opens its own keyboard.
-        HStack(spacing: Desk.pt(8)) {
-            Image(systemName: "magnifyingglass").font(Desk.font(.callout)).foregroundStyle(.secondary)
+        // The field of the television opens its own keyboard. As fine as a
+        // row of the column since the 0.9.18 (`LiveTVScopeLabel.font`).
+        HStack(spacing: Desk.tv(8)) {
+            Image(systemName: "magnifyingglass").font(LiveTVScopeLabel.font(18, .callout)).foregroundStyle(.secondary)
             TextField("Filtrer les catégories", text: $library.groupSearch,
                       prompt: Text("Filtrer les catégories")
                         .foregroundStyle(liveGroupSearchFocus ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
-                .textFieldStyle(.plain).font(Desk.font(.callout))
+                .textFieldStyle(.plain).font(LiveTVScopeLabel.font(19, .callout))
+                .frame(height: Self.fineFieldHeight)
                 .focused($liveGroupSearchFocus)
                 .onSubmit {
                     liveGroupSearchFocus = false
@@ -6944,14 +6954,14 @@ extension FluxScreen {
                     systemFocus = focusID
                 }
         }
-        .padding(.leading, Desk.pt(12)).padding(.trailing, Desk.pt(4)).padding(.vertical, Desk.pt(4))
-        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: Desk.pt(14)))
+        .padding(.leading, Desk.tv(12)).padding(.trailing, Desk.tv(4)).padding(.vertical, Desk.tv(3))
+        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: Desk.tv(14)))
         .overlay {
-            RoundedRectangle(cornerRadius: Desk.pt(14))
+            RoundedRectangle(cornerRadius: Desk.tv(14))
                 .strokeBorder(.white.opacity(liveGroupSearchFocus ? 0.8 : 0), lineWidth: 2).allowsHitTesting(false)
         }
         #else
-        HStack(spacing: Desk.pt(8)) {
+        HStack(spacing: Desk.tv(8)) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Filtrer les catégories", text: $library.groupSearch)
                 .textFieldStyle(.plain)
@@ -6966,13 +6976,14 @@ extension FluxScreen {
                     .buttonStyle(.plain).accessibilityLabel("Effacer la recherche de catégories")
             }
         }
-        .font(Desk.font(.callout)).padding(Desk.pt(11))
-        .background(.black.opacity(0.15), in: RoundedRectangle(cornerRadius: Desk.pt(13)))
+        .font(LiveTVScopeLabel.font(19, .callout)).padding(.horizontal, Desk.tv(12))
+        .frame(minHeight: Self.fineFieldHeight + 2 * Desk.tv(3))
+        .background(.black.opacity(0.15), in: RoundedRectangle(cornerRadius: Desk.tv(14)))
         #endif
         ScrollViewReader { reader in
             let _ = (scrolls.column = reader)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Desk.pt(5)) {
+                LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     liveScopeButton(kind == .live ? "Toutes les chaînes" : kind == .movie ? "Tous les films" : "Toutes les séries",
                                     symbol: "square.grid.2x2", id: "group-all",
                                     count: library.catalogResults.all.items.count) { showAllCatalog() }
@@ -6987,8 +6998,8 @@ extension FluxScreen {
                         liveScopeButton("À reprendre", symbol: "clock.arrow.circlepath", id: "continue-only") { toggleResumeFilter() }
                     }
                     liveScopeButton("Gérer les listes", symbol: "slider.horizontal.3", id: "live-manage-lists") { presentLists() }
-                    Text("CATÉGORIES").font(Desk.font(.caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
-                        .padding(.horizontal, Desk.pt(12)).padding(.top, Desk.pt(18)).padding(.bottom, Desk.pt(5))
+                    Text("CATÉGORIES").font(LiveTVScopeLabel.font(16, .caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
+                        .padding(.horizontal, Desk.tv(12)).padding(.top, Desk.tv(14)).padding(.bottom, Desk.tv(4))
                     ForEach(liveGroups, id: \.self) { name in
                         liveScopeButton(name, symbol: "folder", id: "live-category-\(name)",
                                         count: library.catalogResults.slice(group: name).items.count) { toggleCategory(name) }
@@ -7373,11 +7384,11 @@ extension FluxScreen {
 
     /// The name of what is shown and, where there is room, what it holds.
     private func deskTitleBlock(subtitle: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Desk.pt(4)) {
-            Text(deskTitle).font(Desk.font(.title2, .bold)).lineLimit(1).minimumScaleFactor(0.75)
+        VStack(alignment: .leading, spacing: Desk.tv(3)) {
+            Text(deskTitle).font(LiveTVScopeLabel.font(27, .title2, .bold)).lineLimit(1).minimumScaleFactor(0.75)
                 .shadow(color: .black.opacity(0.5), radius: Desk.pt(6), y: 1)
             if subtitle {
-                Text(deskSubtitle).font(Desk.font(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                Text(deskSubtitle).font(LiveTVScopeLabel.font(17, .caption)).foregroundStyle(.secondary).lineLimit(1)
                     .shadow(color: .black.opacity(0.5), radius: Desk.pt(4), y: 1)
             }
         }
@@ -7391,24 +7402,24 @@ extension FluxScreen {
             // The story of the selected title, unfolded to its end or folded
             // to three lines (0.9.17, "texte tronqué faut pouvoir lire la suite").
             navButton(storyOpen ? "Replier le résumé" : "Lire tout le résumé",
-                      icon: storyOpen ? "chevron.up" : "text.alignleft", id: "story", iconOnly: true) { storyOpen.toggle() }
-                .fluxNavigationGlass(radius: Desk.pt(18))
+                      icon: storyOpen ? "chevron.up" : "text.alignleft", id: "story", iconOnly: true, compact: true) { storyOpen.toggle() }
+                .fluxNavigationGlass(radius: Desk.tv(16))
         }
-        navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true) { library.reloadSelected() }
+        navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true, compact: true) { library.reloadSelected() }
             .disabled(library.selectedSourceID == nil || library.isLoading)
-            .fluxNavigationGlass(radius: Desk.pt(18))
+            .fluxNavigationGlass(radius: Desk.tv(16))
     }
     private var deskPager: some View {
         HStack(spacing: Desk.pt(4)) {
-            navButton("Page précédente", icon: "chevron.left", id: "page-prev", iconOnly: true) { changeCatalogPage(-1) }
+            navButton("Page précédente", icon: "chevron.left", id: "page-prev", iconOnly: true, compact: true) { changeCatalogPage(-1) }
                 .disabled(catalogPage == 0)
-            Text("\(catalogPage + 1) / \(catalogPageCount)").font(Desk.font(.callout).monospacedDigit())
+            Text("\(catalogPage + 1) / \(catalogPageCount)").font(LiveTVScopeLabel.font(20, .callout).monospacedDigit())
                 .foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 .accessibilityLabel("Page \(catalogPage + 1) sur \(catalogPageCount)")
-            navButton("Page suivante", icon: "chevron.right", id: "page-next", iconOnly: true) { changeCatalogPage(1) }
+            navButton("Page suivante", icon: "chevron.right", id: "page-next", iconOnly: true, compact: true) { changeCatalogPage(1) }
                 .disabled(catalogPage + 1 >= catalogPageCount)
         }
-        .fluxNavigationGlass(radius: Desk.pt(18))
+        .fluxNavigationGlass(radius: Desk.tv(16))
     }
     private var deskTitleRow: some View {
         HStack(alignment: .center, spacing: Desk.pt(10)) {
@@ -7431,26 +7442,28 @@ extension FluxScreen {
         #if os(tvOS)
         // The field of the television opens its own keyboard; the glass
         // around it marks it on the decor and shows when the remote is on it.
-        return HStack(spacing: Desk.pt(10)) {
-            Image(systemName: "magnifyingglass").font(Desk.font(.body, .semibold))
+        // Finer since the 0.9.18: 52 points high instead of 83.
+        return HStack(spacing: Desk.tv(10)) {
+            Image(systemName: "magnifyingglass").font(LiveTVScopeLabel.font(19, .body, .semibold))
                 .foregroundStyle(searchFocus ? .primary : .secondary)
             // Under the remote the system draws the field light: its prompt
             // then needs a dark ink to stay readable.
             TextField(prompt, text: $library.search,
                       prompt: Text(prompt).foregroundStyle(searchFocus ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
-                .textFieldStyle(.plain).font(Desk.font(.body))
+                .textFieldStyle(.plain).font(LiveTVScopeLabel.font(20, .body))
+                .frame(height: Self.searchFieldHeight)
                 .focused($searchFocus).onSubmit { library.rememberSearch(); searchFocus = false; focusFirstItem() }
         }
-        .padding(.leading, Desk.pt(16)).padding(.trailing, Desk.pt(6)).padding(.vertical, Desk.pt(5))
-        .fluxGlass(radius: Desk.pt(22))
+        .padding(.leading, Desk.tv(16)).padding(.trailing, Desk.tv(5)).padding(.vertical, Desk.tv(4))
+        .fluxGlass(radius: Desk.tv(26))
         .overlay {
-            RoundedRectangle(cornerRadius: Desk.pt(22), style: .continuous)
+            RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous)
                 .strokeBorder(.white.opacity(searchFocus ? 0.85 : 0), lineWidth: 2).allowsHitTesting(false)
         }
         .accessibilityIdentifier("desk-search")
         #else
         let selected = focusID == DeskZone.searchID && focusShown && !searchFocus
-        return HStack(spacing: Desk.pt(10)) {
+        return HStack(spacing: Desk.tv(10)) {
             // A remote selects the field as a control; OK then places the cursor in it.
             Image(systemName: "magnifyingglass").foregroundStyle(selected ? .primary : .secondary)
                 .fluxFocus(nativeFocus, id: DeskZone.searchID).id(DeskZone.searchID)
@@ -7462,16 +7475,25 @@ extension FluxScreen {
                     .buttonStyle(.plain).accessibilityLabel("Effacer la recherche")
             }
         }
-        // As tall as the field of a television, which the system draws.
-        .font(Desk.font(.body)).padding(.horizontal, Desk.pt(16)).frame(minHeight: Desk.tv(83))
-        .fluxGlass(radius: Desk.pt(22))
+        // As tall as the field of a television.
+        .font(LiveTVScopeLabel.font(20, .body)).padding(.horizontal, Desk.tv(16))
+        .frame(minHeight: Self.searchFieldHeight + 2 * Desk.tv(4))
+        .fluxGlass(radius: Desk.tv(26))
         .overlay {
-            RoundedRectangle(cornerRadius: Desk.pt(22), style: .continuous)
+            RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous)
                 .strokeBorder(.white.opacity(selected ? 0.85 : 0), lineWidth: 2).allowsHitTesting(false)
         }
         .accessibilityIdentifier("desk-search")
         #endif
     }
+
+    /// The text of the search field of the line above the catalogue, and
+    /// of the field that filters the categories of the column (0.9.18).
+    static var searchFieldHeight: CGFloat { Desk.tv(44) }
+    static var fineFieldHeight: CGFloat { Desk.tv(40) }
+    /// The search field leaves the rest of its line to the picture behind
+    /// the screen (0.9.18): "favoriser fond et jaquette", David, 28/11.
+    static var searchFieldWidest: CGFloat { Desk.tv(600) }
 
     /// Title, search, pages and reload: with Back and Home, the top zone. It
     /// holds on one line wherever the column is wide enough, so that the
@@ -7548,12 +7570,14 @@ extension FluxScreen {
     }
     private func deskTopLine(subtitle: Bool) -> some View {
         return HStack(alignment: .center, spacing: Desk.pt(14)) {
-            // The title takes its own width and no more: what remains of
-            // the line is the search.
+            // The title takes its own width and no more; the search takes
+            // what remains of the line up to its widest, and leaves the rest
+            // to the picture behind the screen (0.9.18).
             deskTitleBlock(subtitle: subtitle).frame(maxWidth: Desk.pt(290), alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
             deskSearchField(short: !subtitle)
-                .frame(minWidth: Desk.pt(subtitle ? 250 : 200), idealWidth: Desk.pt(subtitle ? 250 : 200), maxWidth: .infinity)
+                .frame(minWidth: Desk.pt(subtitle ? 250 : 200), idealWidth: Desk.pt(subtitle ? 250 : 200), maxWidth: Self.searchFieldWidest)
+            Spacer(minLength: 0)
             deskTopActions
         }
         .padding(.horizontal, Desk.pt(3))
@@ -7711,12 +7735,12 @@ extension FluxScreen {
     var deskPageFoot: some View {
         HStack(spacing: Desk.pt(14)) {
             Spacer(minLength: 0)
-            navButton("Page précédente", icon: "chevron.left", id: Self.pageFootPrevID) { changeCatalogPage(-1, foot: true) }
+            navButton("Page précédente", icon: "chevron.left", id: Self.pageFootPrevID, compact: true) { changeCatalogPage(-1, foot: true) }
                 .disabled(catalogPage == 0)
-            Text("\(catalogPage + 1) / \(catalogPageCount)").font(Desk.font(.callout).monospacedDigit())
+            Text("\(catalogPage + 1) / \(catalogPageCount)").font(LiveTVScopeLabel.font(20, .callout).monospacedDigit())
                 .foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 .accessibilityLabel("Page \(catalogPage + 1) sur \(catalogPageCount)")
-            navButton("Page suivante", icon: "chevron.right", id: Self.pageFootNextID) { changeCatalogPage(1, foot: true) }
+            navButton("Page suivante", icon: "chevron.right", id: Self.pageFootNextID, compact: true) { changeCatalogPage(1, foot: true) }
                 .disabled(catalogPage + 1 >= catalogPageCount)
             Spacer(minLength: 0)
         }

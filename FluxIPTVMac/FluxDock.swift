@@ -1475,12 +1475,8 @@ struct DeskRailCaption: View {
 
     var body: some View {
         Turned {
-            Text(title)
-                #if os(tvOS)
-                .font(.caption.weight(.semibold))
-                #else
-                .font(.system(size: Desk.tv(25), weight: .semibold))
-                #endif
+            // As the name at the top of the column, finer since the 0.9.18.
+            Text(title).font(.system(size: Desk.tv(21), weight: .semibold))
                 .tracking(1.5).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 .rotationEffect(.degrees(leading ? -90 : 90))
         }
@@ -1525,13 +1521,11 @@ struct DeskColumnHeader: View {
                 bound(DeskHeaderButton(symbol: "chevron.backward", title: backTitle, identifier: DeskZone.backID,
                                        focused: focusedID == DeskZone.backID, action: back), id: DeskZone.backID)
             }
-            Text(title)
-                #if os(tvOS)
-                .font(.caption.weight(.semibold))
-                #else
-                // The caption of a television, at the size of the window.
-                .font(.system(size: Desk.tv(25), weight: .semibold))
-                #endif
+            // The name of the column, in points of a television at the size
+            // of the window: 21 since the 0.9.18, as the column grew finer
+            // ("barre gauche … moins epais et moins large", David, 28/11),
+            // 25 before, the caption of a television.
+            Text(title).font(.system(size: Desk.tv(21), weight: .semibold))
                 .tracking(1.5).foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.75)
                 .padding(.leading, back == nil ? 8 : 0)
