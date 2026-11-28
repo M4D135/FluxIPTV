@@ -466,6 +466,16 @@ if python3 "$repo_root/scripts/add-tvos-remote-test-target.py" \
   # as FLUX_UI_PATIENCE: how many times longer the screen keeps what leaves
   # by itself, for a machine that answers slowly.
   printf 'Remote flows: patience %s\n' "${TEST_RUNNER_FLUX_UI_PATIENCE:-1}"
+  # A hosted machine answers slowly enough that a flow which passes here
+  # misses the focus now and then, even three times more patient (aabaf54 on
+  # main: the fiche of a film and a message, two flows of thirty-seven).
+  # Where the caller asks for patience, a flow that fails is played once
+  # more, and the run fails only if it fails again; here every flow plays once.
+  retry=()
+  if (( ${TEST_RUNNER_FLUX_UI_PATIENCE:-1} > 1 )); then
+    retry=(-retry-tests-on-failure -test-iterations 2)
+    printf 'Remote flows: a flow that fails is played once more\n'
+  fi
   only_testing=()
   for flow in $selected_flows; do
     only_testing+=("-only-testing:FluxIPTVTVRemoteNavigationTests/TVRemoteNavigationTests/$flow")
@@ -476,7 +486,7 @@ if python3 "$repo_root/scripts/add-tvos-remote-test-target.py" \
     -derivedDataPath "$smoke_root/DerivedData" -parallel-testing-enabled NO \
     -resultBundlePath "$capture_root/remote-navigation.xcresult" \
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG FLUX_CATALOG_UI_TESTING' \
-    CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ${only_testing[@]+"${only_testing[@]}"} test \
+    CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ${only_testing[@]+"${only_testing[@]}"} ${retry[@]+"${retry[@]}"} test \
     > "$capture_root/remote-navigation.log" 2>&1; then
     if [[ -n "$selected_flows" ]]; then
       printf 'PASS: the selected remote flows: %s\n' "$selected_flows"
