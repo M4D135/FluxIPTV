@@ -950,42 +950,15 @@ extension MediaDetailPresentation {
         Text(text).font(Desk.system(11, .bold)).tracking(1.6).foregroundStyle(.white.opacity(0.55))
     }
 
-    private func clean(_ value: String?) -> String? {
-        guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty, text != "0" else { return nil }
-        return text
-    }
+    private func clean(_ value: String?) -> String? { TitleFacts.clean(value) }
     /// A full date or a year becomes the year alone.
-    private func yearText(_ value: String?) -> String? {
-        guard let text = clean(value) else { return nil }
-        if let range = text.range(of: #"(18|19|20|21)[0-9]{2}"#, options: .regularExpression) { return String(text[range]) }
-        return text
-    }
+    private func yearText(_ value: String?) -> String? { TitleFacts.year(value) }
     /// "01:48:00", "108" and "108 min" all read as "1 h 48".
-    private func durationText(_ value: String?) -> String? {
-        guard let text = clean(value) else { return nil }
-        let fields = text.split(separator: ":", omittingEmptySubsequences: false)
-        let parts = fields.compactMap { Int($0) }
-        var minutes: Int?
-        if fields.count == 3, parts.count == 3 { minutes = parts[0] * 60 + parts[1] }
-        else if fields.count == 2, parts.count == 2 { minutes = parts[0] }
-        else if let plain = Int(text), plain > 0, plain < 1000 { minutes = plain }
-        // A provider's own wording, such as "1 h 48", is kept as written.
-        guard let minutes, minutes > 0 else { return text }
-        return minutes >= 60 ? "\(minutes / 60) h \(String(format: "%02d", minutes % 60))" : "\(minutes) min"
-    }
-    private func ratingText(_ value: String?) -> String? {
-        guard let text = clean(value), let number = Double(text.replacingOccurrences(of: ",", with: ".").prefix(while: { $0.isNumber || $0 == "." })),
-              number > 0 else { return nil }
-        return String(format: "%.1f", number).replacingOccurrences(of: ".", with: ",")
-    }
-    private var genres: [String] {
-        guard let text = clean(details.genre) else { return [] }
-        // Each genre once: the chips are told apart by their name, and a
-        // provider may give the same genre twice.
-        var seen = Set<String>()
-        return text.split(whereSeparator: { $0 == "," || $0 == "/" || $0 == "|" || $0 == "·" })
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(5).map { $0 }
-    }
+    private func durationText(_ value: String?) -> String? { TitleFacts.duration(value) }
+    private func ratingText(_ value: String?) -> String? { TitleFacts.rating(value) }
+    /// Each genre once: the chips are told apart by their name, and a
+    /// provider may give the same genre twice.
+    private var genres: [String] { TitleFacts.genres(details.genre) }
 
     private func chip(_ text: String, symbol: String? = nil, tint: Color = .white) -> some View {
         HStack(spacing: Desk.pt(5)) {

@@ -270,16 +270,26 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             let year = index % 4 == 1 ? "1994" : "2011"
             let image = try fixtureArtwork(width: 360, height: 540, index: index + 2, title: titles[index].uppercased(), subtitle: "JAQUETTE LOCALE · \(year)")
             cache(image, at: url)
+            // The wide picture that stands behind the screen while the film
+            // is selected; the others spread their poster behind it.
+            var wide: URL? = nil
+            if index < 4 {
+                let file = artworkRoot.appendingPathComponent("film-\(index)-wide.png")
+                cache(try fixtureScenery(width: 640, height: 360, palette: index), at: file)
+                wide = file
+            }
             items.append(IPTVItem(id: "fixture-movie-\(index)", sourceID: source.id, name: titles[index],
                                   group: index % 2 == 0 ? "Cinéma · Aventure" : "Cinéma · Classiques", logoURL: url,
-                                  kind: .movie, directURL: nil, xtreamStreamID: nil, fileExtension: nil,
+                                  kind: .movie, directURL: nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
                                   details: IPTVDetails(synopsis: "Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure. Le synopsis reste lisible à distance dans cette fiche plein écran.", year: year, duration: "1 h 48", genre: "Aventure · Drame")))
         }
         let seriesArtwork = artworkRoot.appendingPathComponent("series.png")
         cache(try fixtureArtwork(width: 360, height: 540, index: 7, title: "LES SAISONS", subtitle: "JAQUETTE LOCALE · 2014"), at: seriesArtwork)
+        let seriesWide = artworkRoot.appendingPathComponent("series-wide.png")
+        cache(try fixtureScenery(width: 640, height: 360, palette: 2), at: seriesWide)
         let collection = IPTVItem(id: "fixture-series", sourceID: source.id, name: "Les saisons", group: "Séries · Drame",
                                   logoURL: seriesArtwork, kind: .series, directURL: nil, xtreamStreamID: nil, fileExtension: nil,
-                                  isSeriesCollection: true,
+                                  isSeriesCollection: true, backdropURL: seriesWide,
                                   details: IPTVDetails(synopsis: "Une description IPTV locale accompagne cette série de douze saisons. Chaque saison ouvre une fiche plein écran avec son boîtier et ses épisodes.", year: "2014", genre: "Drame"))
         items.append(collection)
         let seasons = (1...12).map { (number: Int) in
@@ -662,6 +672,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 .environmentObject(library).environmentObject(playback)
                 .preferredColorScheme(.dark)
                 .environment(\.scenePhase, .active)
+            // The picture of the previous scenario's window says nothing of
+            // this one's.
+            SelectionStage.benchPictureID = nil
             let host = NSHostingView(rootView: root)
             let size = CatalogCaptureOptions.size
             let window = CatalogCaptureOptions.window(title: "FluxIPTV — \(scenario.filename.replacingOccurrences(of: ".png", with: ""))")
@@ -685,6 +698,16 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try await Task.sleep(nanoseconds: 50_000_000)
                 }
                 if waited { try await Task.sleep(nanoseconds: 400_000_000) }
+            }
+            // The picture of the selected film or series comes once the
+            // selection has rested: the capture waits for it, and for its fade.
+            if scenario.kind != .live, !scenario.home, scenario.settings == nil, scenario.player == nil {
+                var waited = false
+                for _ in 0..<60 where SelectionStage.benchPictureID == nil {
+                    waited = true
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                }
+                if waited { try await Task.sleep(nanoseconds: 600_000_000) }
             }
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
@@ -958,6 +981,59 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         drawText(subtitle, size: w * 0.027, at: CGPoint(x: w / 2, y: h * 0.055), in: context)
         guard let image = context.makeImage() else { throw CatalogUIFailure.assertion("Unable to finish fixture artwork.") }
+        return image
+    }
+
+    /// A landscape without words, like the still of a film that a source
+    /// gives as its wide picture: 0 at dusk, 1 by day, the brightest and
+    /// the hardest under white text, 2 by the sea.
+    private static func fixtureScenery(width: Int, height: Int, palette: Int) throws -> CGImage {
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw CatalogUIFailure.assertion("Cannot create a deterministic local landscape.")
+        }
+        typealias Shade = (CGFloat, CGFloat, CGFloat)
+        let palettes: [(top: Shade, horizon: Shade, sun: Shade, far: Shade, near: Shade)] = [
+            ((0.10, 0.08, 0.26), (0.96, 0.52, 0.30), (1.00, 0.80, 0.52), (0.32, 0.20, 0.32), (0.09, 0.06, 0.11)),
+            ((0.34, 0.60, 0.92), (0.99, 0.94, 0.80), (1.00, 0.98, 0.90), (0.44, 0.58, 0.66), (0.20, 0.34, 0.28)),
+            ((0.18, 0.40, 0.62), (0.82, 0.90, 0.94), (1.00, 1.00, 0.95), (0.26, 0.42, 0.54), (0.05, 0.22, 0.32)),
+        ]
+        let shades = palettes[palette % palettes.count]
+        func color(_ shade: Shade, _ alpha: CGFloat = 1) -> CGColor {
+            CGColor(red: shade.0, green: shade.1, blue: shade.2, alpha: alpha)
+        }
+        let w = CGFloat(width), h = CGFloat(height)
+        // The sky, from the horizon to its top.
+        if let sky = CGGradient(colorsSpace: space, colors: [color(shades.horizon), color(shades.top)] as CFArray, locations: [0, 1]) {
+            context.drawLinearGradient(sky, start: CGPoint(x: 0, y: h * 0.36), end: CGPoint(x: 0, y: h),
+                                       options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        }
+        // The sun and its glow, right of the middle.
+        let sun = CGPoint(x: w * 0.66, y: h * 0.50)
+        if let glow = CGGradient(colorsSpace: space, colors: [color(shades.sun, 0.95), color(shades.sun, 0)] as CFArray,
+                                 locations: [0, 1]) {
+            context.drawRadialGradient(glow, startCenter: sun, startRadius: h * 0.05, endCenter: sun, endRadius: h * 0.55, options: [])
+        }
+        context.setFillColor(color(shades.sun))
+        context.fillEllipse(in: CGRect(x: sun.x - h * 0.06, y: sun.y - h * 0.06, width: h * 0.12, height: h * 0.12))
+        // Two lines of hills, the nearer the darker.
+        func hills(base: CGFloat, amplitude: CGFloat, waves: Double, phase: Double, shade: Shade) {
+            let path = CGMutablePath()
+            path.move(to: .zero)
+            for step in 0...48 {
+                let along = Double(step) / 48
+                path.addLine(to: CGPoint(x: w * CGFloat(along), y: h * (base + amplitude * CGFloat(sin(along * .pi * waves + phase)))))
+            }
+            path.addLine(to: CGPoint(x: w, y: 0))
+            path.closeSubpath()
+            context.addPath(path)
+            context.setFillColor(color(shade))
+            context.fillPath()
+        }
+        hills(base: 0.40, amplitude: 0.06, waves: 3, phase: 0.6, shade: shades.far)
+        hills(base: 0.24, amplitude: 0.08, waves: 2, phase: 2.1, shade: shades.near)
+        guard let image = context.makeImage() else { throw CatalogUIFailure.assertion("Cannot finish a local landscape.") }
         return image
     }
 

@@ -274,14 +274,17 @@ public enum FluxPointerTarget {
     }
 }
 
-/// The scroll pointer over a list. "sur une liste on passe sur un pointeur
+/// The pointer over a list. "sur une liste on passe sur un pointeur
 /// défilement au survol et on change le fonctionnement au survol de la zone
 /// pour haut et bas, on ressort par droite gauche de la zone, sinon c
-/// incontrôlable" (David, 27/11). Over a list the pointer keeps its height,
-/// in the middle of the list: up and down the thumb scrolls the list under
-/// it, so that the row under the pointer changes and the pointer never runs
-/// off the list; across, it goes along the row. Pulled on past the left or
-/// the right side, or past the top or the bottom of a list that has already
+/// incontrôlable" (David, 27/11). In the middle of the list the pointer
+/// keeps its height: up and down the thumb scrolls the list under it, so
+/// that the row under the pointer changes; across, it goes along the row.
+/// "c jusque quand on est sur le tableau et qu'on fait haut ou bas c tout
+/// sinon pointeur" (David, 28/11): above or below the middle, up and down
+/// first take the pointer toward it, and once the list has ended they take
+/// it on to the first or the last row, as a pointer. Pulled on past the
+/// left or the right side, or past the top or the bottom of a list that has
 /// ended, it leaves the list.
 public struct FluxPointerRail: Equatable, Sendable {
     /// How far the thumb pulls past a side before the pointer leaves.
@@ -291,11 +294,22 @@ public struct FluxPointerRail: Equatable, Sendable {
     /// little neither leaves the row nor scrolls the list.
     public static let dominance = 1.5
 
-    /// Where the pointer stays on a list: away from its top and its bottom,
-    /// where a row may show only in part.
+    /// Where the list scrolls under the pointer: away from its top and its
+    /// bottom, where a row may show only in part.
     public static func band(_ list: CGRect) -> CGRect {
         guard !list.isNull, !list.isEmpty else { return list }
         return list.insetBy(dx: 0, dy: CGFloat(min(160, Double(list.height) * 0.25)))
+    }
+
+    /// What of the way up and down, `along` (down when positive), takes the
+    /// pointer toward the band before the list scrolls: from above the band
+    /// down, or from below it up, the pointer moves as far as the band.
+    public static func approach(from position: CGPoint, along: Double, list: CGRect) -> Double {
+        guard along.isFinite, along != 0, !list.isNull, !list.isEmpty else { return 0 }
+        let band = Self.band(list), y = Double(position.y)
+        if along > 0, y < Double(band.minY) { return min(along, Double(band.minY) - y) }
+        if along < 0, y > Double(band.maxY) { return max(along, Double(band.maxY) - y) }
+        return 0
     }
 
     /// The pull past the left (negative) or the right side, and past the top
@@ -313,15 +327,16 @@ public struct FluxPointerRail: Equatable, Sendable {
         return (dx, dy)
     }
 
-    /// `dx`: the way across; `dy`: what is left of the way up and down once
-    /// the list has scrolled as far as it goes, `scrolled` whether it
-    /// scrolled; `list`: what shows of the list. Returns where the pointer
-    /// goes, on the list or out of it, and whether it leaves it.
+    /// `dx`: the way across; `dy`: the way up and down that moves the
+    /// pointer, toward the band (`approach`) or once the list has scrolled
+    /// as far as it goes, `scrolled` whether it scrolled; `list`: what shows
+    /// of the list. Returns where the pointer goes, on the list or out of
+    /// it, and whether it leaves it.
     public mutating func move(from position: CGPoint, dx: Double, dy: Double, scrolled: Bool,
                               list: CGRect) -> (point: CGPoint, leaves: Bool) {
         guard dx.isFinite, dy.isFinite, !list.isNull, !list.isEmpty else { return (position, false) }
-        let band = Self.band(list)
         let minX = Double(list.minX), maxX = Double(list.maxX)
+        let minY = Double(list.minY), maxY = Double(list.maxY)
         // Back from a pull, the pull is undone before the pointer moves.
         var x = Double(position.x), way = dx
         if pullX < 0, way > 0 { let back = min(way, -pullX); pullX += back; way -= back }
@@ -331,16 +346,19 @@ public struct FluxPointerRail: Equatable, Sendable {
         if x > maxX { pullX += x - maxX; x = maxX }
         // A list that scrolled has not ended that way: no pull stands.
         if scrolled { pullY = 0 }
-        if (pullY < 0 && dy > 0) || (pullY > 0 && dy < 0) { pullY = 0 }
-        pullY += dy
-        let y = min(Double(band.maxY), max(Double(band.minY), Double(position.y)))
+        var y = min(maxY, max(minY, Double(position.y))), down = dy
+        if pullY < 0, down > 0 { let back = min(down, -pullY); pullY += back; down -= back }
+        if pullY > 0, down < 0 { let back = min(-down, pullY); pullY -= back; down += back }
+        y += down
+        if y < minY { pullY -= minY - y; y = minY }
+        if y > maxY { pullY += y - maxY; y = maxY }
         if abs(pullX) >= Self.exit {
             let out = pullX < 0 ? minX - 24 : maxX + 24
             self = Self()
             return (CGPoint(x: out, y: y), true)
         }
         if abs(pullY) >= Self.exit {
-            let out = pullY < 0 ? Double(list.minY) - 24 : Double(list.maxY) + 24
+            let out = pullY < 0 ? minY - 24 : maxY + 24
             self = Self()
             return (CGPoint(x: x, y: out), true)
         }

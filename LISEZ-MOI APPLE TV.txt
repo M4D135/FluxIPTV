@@ -1,4 +1,18 @@
-FLUX IPTV 0.9.13 — BUILD 54 — PROJET APPLE TV
+FLUX IPTV 0.9.14 — BUILD 55 — PROJET APPLE TV
+
+NOUVEAUTÉS DE LA 0.9.14 : le titre sélectionné en bannière et en fond.
+Au-dessus des films et des séries, une bannière nomme le titre
+sélectionné : catégorie, nom, année, durée, genres, note, résumé et
+distribution. Quand la sélection se pose, le fond de l'écran devient
+l'image du titre, fondue dans une teinte tirée de l'image. Les jaquettes
+n'ont plus de légende. Le même écran que sur le Mac. Bas depuis
+n'importe quel titre de la dernière rangée d'une page mène à Page
+suivante, même la colonne et l'aperçu repliés.
+MODE SOURIS : sur un tableau ou une liste, le pointeur reste un
+pointeur ; il ne prend la forme de l'ascenseur que pendant que Haut ou
+Bas font défiler la liste. Une fois la liste au bout, Haut ou Bas le
+mènent jusqu'à sa première ou sa dernière rangée. Le pouce qui appuie
+sur une flèche du pourtour ne déplace plus le pointeur.
 
 NOUVEAUTÉS DE LA 0.9.13 : Retour et Accueil sous le pointeur.
 MODE SOURIS : quand le dock est masqué, Retour et Accueil se tiennent en

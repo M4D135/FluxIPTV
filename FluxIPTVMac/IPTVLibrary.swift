@@ -9,7 +9,7 @@ final class IPTVLibrary: ObservableObject {
     private var catalogIndex = CatalogIndex()
     private var filterTask: Task<Void, Never>?
     private var filterToken = UUID()
-    private var detailCache: [String: IPTVDetails] = [:]
+    private var detailCache: [String: IPTVTitleInfo] = [:]
     private var detailOrder: [String] = []
     @Published private(set) var selectedSourceID: UUID?
     @Published var selectedItemID: String?
@@ -187,7 +187,7 @@ final class IPTVLibrary: ObservableObject {
         precondition(items.allSatisfy {
             $0.sourceID == source.id && $0.directURL == nil && $0.xtreamStreamID == nil
                 && ($0.logoURL == nil || $0.logoURL?.isFileURL == true)
-                && $0.backdropURL == nil && $0.details.trailerURL == nil
+                && ($0.backdropURL == nil || $0.backdropURL?.isFileURL == true) && $0.details.trailerURL == nil
         })
         self.browsingDefaults = browsingDefaults
         browsingPreferences = CatalogBrowsingPreferences.decoded(
@@ -719,18 +719,27 @@ final class IPTVLibrary: ObservableObject {
         return urls
     }
 
-    func details(for item: IPTVItem) async -> IPTVDetails {
+    func details(for item: IPTVItem) async -> IPTVDetails { await info(for: item).details }
+
+    /// The details of a film or a series and its wide picture, asked of its
+    /// source once and kept for the last 96 titles asked about: the fiche,
+    /// the banner of the selection and the picture behind it share them.
+    func info(for item: IPTVItem) async -> IPTVTitleInfo {
         if let cached = detailCache[item.id] { return cached }
+        let known = IPTVTitleInfo(item: item)
         guard let source = sources.first(where: { $0.id == item.sourceID }), source.kind == .xtream,
-              let secret = try? unlockedSecret(for: item.sourceID), let server = try? IPTVURL.validated(secret.endpoint) else { return item.details }
+              let secret = try? unlockedSecret(for: item.sourceID), let server = try? IPTVURL.validated(secret.endpoint) else { return known }
         let token = loadID
-        guard let result = try? await XtreamClient().fetchDetails(server: server, username: secret.username, password: secret.password, item: item),
-              !Task.isCancelled, token == loadID else { return item.details }
+        guard let result = try? await XtreamClient().fetchTitleInfo(server: server, username: secret.username, password: secret.password, item: item),
+              !Task.isCancelled, token == loadID else { return known }
         if detailCache[item.id] == nil { detailOrder.append(item.id) }
         detailCache[item.id] = result
         if detailOrder.count > 96 { detailCache.removeValue(forKey: detailOrder.removeFirst()) }
         return result
     }
+
+    /// What has already been asked of a title's source, without asking it.
+    func knownInfo(for item: IPTVItem) -> IPTVTitleInfo? { detailCache[item.id] }
 
     func seasons(for series: IPTVItem) async throws -> [IPTVSeason] {
         guard series.isSeriesCollection else { throw IPTVError.invalidResponse }

@@ -321,6 +321,15 @@ private struct TVProbeReadout: View {
     }
 
     var usesPortraitControl: Bool { scenario == "movies" || scenario.hasPrefix("movies-many") || scenario == "search-result" || scenario == "dock" }
+    /// The film whose picture must stand behind the screen before the
+    /// capture: the one selected in a catalogue of films (0.9.14).
+    var expectedBackdrop: String? {
+        switch scenario {
+        case "movies", "movies-many", "movies-many-lean", "dock": return "fixture-movie-1"
+        case "search-result": return "fixture-movie-0"
+        default: return nil
+        }
+    }
     /// The films with what a user keeps in the dock: shortcuts in two
     /// sections, a film left unfinished, and a list as a folder.
     /// "dock-folders": the same dock with a folder of shortcuts that holds another.
@@ -425,9 +434,18 @@ private struct TVProbeReadout: View {
             for (index, title) in titles.enumerated() {
                 let url = artworkRoot.appendingPathComponent("movie-\(index).png")
                 cache(try artwork(index: index, title: title.uppercased(), subtitle: "JAQUETTE LOCALE · 2024"), at: url)
+                // The wide picture that stands behind the screen while the
+                // film is selected; the third film has none, and its poster
+                // is spread behind the screen instead.
+                var wide: URL? = nil
+                if index < 2 {
+                    let file = artworkRoot.appendingPathComponent("movie-\(index)-wide.png")
+                    cache(try scenery(width: 640, height: 360, palette: index), at: file)
+                    wide = file
+                }
                 items.append(IPTVItem(id: "fixture-movie-\(index)", sourceID: source.id, name: title,
                                       group: "Cinéma · Aventure", logoURL: url, kind: .movie,
-                                      directURL: nil, xtreamStreamID: nil, fileExtension: nil,
+                                      directURL: nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
                                       details: IPTVDetails(
                                         synopsis: "À la veille de la fermeture de son cinéma, une projectionniste retrouve une bobine oubliée. Les images la conduisent vers une petite ville du littoral, où personne ne semble se souvenir du tournage. Avec un jeune musicien et une ancienne comédienne, elle remonte le fil d’une histoire qui relie trois générations. Un voyage entre mémoire, transmission et promesses, porté par les paysages de la côte et les lumières de la dernière séance.",
                                         year: "2024", duration: "1 h 58 min", rating: "8.4", genre: "Aventure · Drame",
@@ -538,9 +556,12 @@ private struct TVProbeReadout: View {
         }
         let seriesURL = artworkRoot.appendingPathComponent("series.png")
         cache(try artwork(index: 3, title: "LES SAISONS", subtitle: "JAQUETTE LOCALE · 2014"), at: seriesURL)
+        let seriesWide = artworkRoot.appendingPathComponent("series-wide.png")
+        cache(try scenery(width: 640, height: 360, palette: 2), at: seriesWide)
         let collection = IPTVItem(id: "fixture-series", sourceID: source.id, name: "Les saisons",
                                   group: "Séries · Drame", logoURL: seriesURL, kind: .series,
                                   directURL: nil, xtreamStreamID: nil, fileExtension: nil, isSeriesCollection: true,
+                                  backdropURL: seriesWide,
                                   details: IPTVDetails(
                                     synopsis: "Dans une maison ouverte sur les montagnes, les membres d’une famille se retrouvent chaque année à la même date. Les retrouvailles font émerger des souvenirs, des secrets et de nouveaux départs. Douze saisons racontent les liens qui les unissent, au fil des paysages et des générations. Cette fiche conserve la saison 12 et l’épisode 15 sélectionnés lorsque l’on revient du lecteur.",
                                     year: "2014", duration: "42 min", genre: "Drame · Famille",
@@ -596,6 +617,59 @@ private struct TVProbeReadout: View {
         drawText(title, size: min(34, w * 1.4 / CGFloat(max(1, title.count))), y: h * 0.18, width: w, in: context)
         drawText(subtitle, size: 14, y: h * 0.075, width: w, in: context)
         guard let image = context.makeImage() else { throw TVCatalogUIFailure.assertion("Cannot finish local artwork.") }
+        return image
+    }
+
+    /// A landscape without words, like the still of a film that a source
+    /// gives as its wide picture: 0 at dusk, 1 by day, the brightest and
+    /// the hardest under white text, 2 by the sea.
+    private static func scenery(width: Int, height: Int, palette: Int) throws -> CGImage {
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw TVCatalogUIFailure.assertion("Cannot create a deterministic local landscape.")
+        }
+        typealias Shade = (CGFloat, CGFloat, CGFloat)
+        let palettes: [(top: Shade, horizon: Shade, sun: Shade, far: Shade, near: Shade)] = [
+            ((0.10, 0.08, 0.26), (0.96, 0.52, 0.30), (1.00, 0.80, 0.52), (0.32, 0.20, 0.32), (0.09, 0.06, 0.11)),
+            ((0.34, 0.60, 0.92), (0.99, 0.94, 0.80), (1.00, 0.98, 0.90), (0.44, 0.58, 0.66), (0.20, 0.34, 0.28)),
+            ((0.18, 0.40, 0.62), (0.82, 0.90, 0.94), (1.00, 1.00, 0.95), (0.26, 0.42, 0.54), (0.05, 0.22, 0.32)),
+        ]
+        let shades = palettes[palette % palettes.count]
+        func color(_ shade: Shade, _ alpha: CGFloat = 1) -> CGColor {
+            CGColor(red: shade.0, green: shade.1, blue: shade.2, alpha: alpha)
+        }
+        let w = CGFloat(width), h = CGFloat(height)
+        // The sky, from the horizon to its top.
+        if let sky = CGGradient(colorsSpace: space, colors: [color(shades.horizon), color(shades.top)] as CFArray, locations: [0, 1]) {
+            context.drawLinearGradient(sky, start: CGPoint(x: 0, y: h * 0.36), end: CGPoint(x: 0, y: h),
+                                       options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        }
+        // The sun and its glow, right of the middle.
+        let sun = CGPoint(x: w * 0.66, y: h * 0.50)
+        if let glow = CGGradient(colorsSpace: space, colors: [color(shades.sun, 0.95), color(shades.sun, 0)] as CFArray,
+                                 locations: [0, 1]) {
+            context.drawRadialGradient(glow, startCenter: sun, startRadius: h * 0.05, endCenter: sun, endRadius: h * 0.55, options: [])
+        }
+        context.setFillColor(color(shades.sun))
+        context.fillEllipse(in: CGRect(x: sun.x - h * 0.06, y: sun.y - h * 0.06, width: h * 0.12, height: h * 0.12))
+        // Two lines of hills, the nearer the darker.
+        func hills(base: CGFloat, amplitude: CGFloat, waves: Double, phase: Double, shade: Shade) {
+            let path = CGMutablePath()
+            path.move(to: .zero)
+            for step in 0...48 {
+                let along = Double(step) / 48
+                path.addLine(to: CGPoint(x: w * CGFloat(along), y: h * (base + amplitude * CGFloat(sin(along * .pi * waves + phase)))))
+            }
+            path.addLine(to: CGPoint(x: w, y: 0))
+            path.closeSubpath()
+            context.addPath(path)
+            context.setFillColor(color(shade))
+            context.fillPath()
+        }
+        hills(base: 0.40, amplitude: 0.06, waves: 3, phase: 0.6, shade: shades.far)
+        hills(base: 0.24, amplitude: 0.08, waves: 2, phase: 2.1, shade: shades.near)
+        guard let image = context.makeImage() else { throw TVCatalogUIFailure.assertion("Cannot finish a local landscape.") }
         return image
     }
 
@@ -903,8 +977,13 @@ private struct TVProbeReadout: View {
                             "sceneKitViewMounted": false
                         ]
                         lastObservation.merge(nativeReport) { _, new in new }
+                        // The picture of the selected film comes once the
+                        // selection has rested: the screen is ready with it.
+                        let backdropShown = fixture.expectedBackdrop.map { SelectionStage.benchPictureID == $0 } ?? true
+                        lastObservation["selectionBackdropExpected"] = fixture.expectedBackdrop ?? ""
+                        lastObservation["selectionBackdropShown"] = SelectionStage.benchPictureID ?? ""
                         let key = "\(identity.identifier)|\(frame)|\(expectedFrame)|\(viewport)"
-                        stableSamples = bounded && expectedFocus && largeEnough && visibilityAccepted && search.passed && country.passed && detail.passed && form.passed && banner.passed && key == precedingFocus ? stableSamples + 1 : 0
+                        stableSamples = bounded && expectedFocus && largeEnough && visibilityAccepted && backdropShown && search.passed && country.passed && detail.passed && form.passed && banner.passed && key == precedingFocus ? stableSamples + 1 : 0
                         previousFocus = key
                         if stableSamples >= 4 {
                             var report = lastObservation

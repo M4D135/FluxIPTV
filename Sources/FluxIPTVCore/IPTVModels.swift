@@ -97,6 +97,28 @@ public struct IPTVDetails: Hashable, Sendable {
     }
 }
 
+/// What a source tells of one title when it is asked about it alone: its
+/// details, and the wide picture that a list of titles seldom carries. Kept
+/// for the few titles asked about, never for a whole catalogue: a field more
+/// in `IPTVDetails` would weigh on each of the tens of thousands of titles.
+public struct IPTVTitleInfo: Hashable, Sendable {
+    public var details: IPTVDetails
+    /// Kept as its text, as the addresses of a title are.
+    private var backdrop: String?
+    public var backdropURL: URL? {
+        get { backdrop.flatMap { URL(string: $0) } }
+        set { backdrop = newValue?.absoluteString }
+    }
+    public init(details: IPTVDetails, backdropURL: URL? = nil) {
+        self.details = details
+        backdrop = backdropURL?.absoluteString
+    }
+    /// What a title of a list knows of itself.
+    public init(item: IPTVItem) {
+        self.init(details: item.details, backdropURL: item.backdropURL)
+    }
+}
+
 public struct IPTVSeason: Identifiable, Hashable, Sendable {
     public let number: Int
     public let episodes: [IPTVItem]

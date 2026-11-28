@@ -130,8 +130,10 @@ final class RemoteChoicesTests: XCTestCase {
         XCTAssertFalse(FluxPointerShape.ring.pointsWithTip)
     }
 
-    /// Over a list the pointer keeps its height and the list scrolls under
-    /// it; it leaves by a side, or past an end the list has reached.
+    /// Over a list the pointer keeps its height in its middle and the list
+    /// scrolls under it; above or below the middle it goes toward it, at an
+    /// end of the list on to the end, and it leaves by a side, or past an
+    /// end the list has reached.
     func testOverAListThePointerScrollsItAndLeavesByItsSides() {
         let list = CGRect(x: 100, y: 100, width: 600, height: 800)
         let band = FluxPointerRail.band(list)
@@ -142,14 +144,25 @@ final class RemoteChoicesTests: XCTestCase {
         XCTAssertEqual(FluxPointerRail.split(dx: 40, dy: 3).along, 0)
         XCTAssertEqual(FluxPointerRail.split(dx: 30, dy: 30).across, 30)
         XCTAssertEqual(FluxPointerRail.split(dx: .nan, dy: 3).along, 0)
+        // In the band the list scrolls; above it down, and below it up, the
+        // pointer goes as far as the band first.
+        XCTAssertEqual(FluxPointerRail.approach(from: CGPoint(x: 300, y: 500), along: 50, list: list), 0)
+        XCTAssertEqual(FluxPointerRail.approach(from: CGPoint(x: 300, y: 110), along: 100, list: list), 100)
+        XCTAssertEqual(FluxPointerRail.approach(from: CGPoint(x: 300, y: 110), along: 200, list: list), 150)
+        XCTAssertEqual(FluxPointerRail.approach(from: CGPoint(x: 300, y: 110), along: -50, list: list), 0)
+        XCTAssertEqual(FluxPointerRail.approach(from: CGPoint(x: 300, y: 880), along: -300, list: list), -140)
+        XCTAssertEqual(FluxPointerRail.approach(from: CGPoint(x: 300, y: 880), along: .nan, list: list), 0)
 
         var rail = FluxPointerRail()
-        // The list scrolled: the pointer stays where it is, at its height.
+        // The list scrolled: the pointer stays where it is, at its height,
+        // were it above the band.
         var step = rail.move(from: CGPoint(x: 300, y: 500), dx: 0, dy: 0, scrolled: true, list: list)
         XCTAssertEqual(step.point, CGPoint(x: 300, y: 500))
         XCTAssertFalse(step.leaves)
-        // Coming in at the top, it is brought down into the band.
         step = rail.move(from: CGPoint(x: 300, y: 110), dx: 0, dy: 0, scrolled: true, list: list)
+        XCTAssertEqual(step.point.y, 110)
+        // Toward the band, it moves as a pointer.
+        step = rail.move(from: step.point, dx: 0, dy: 150, scrolled: true, list: list)
         XCTAssertEqual(step.point.y, 260)
         // Across, along the row, as far as the side.
         step = rail.move(from: CGPoint(x: 300, y: 500), dx: -150, dy: 0, scrolled: false, list: list)
@@ -167,17 +180,25 @@ final class RemoteChoicesTests: XCTestCase {
         XCTAssertTrue(step.leaves)
         XCTAssertEqual(step.point, CGPoint(x: 76, y: 500))
         XCTAssertEqual(rail, FluxPointerRail(), "Out of the list, nothing is pulled.")
-        // The list has ended at the bottom: a pull takes the pointer out below.
-        step = rail.move(from: CGPoint(x: 300, y: 600), dx: 0, dy: 30, scrolled: false, list: list)
+        // The list has ended at the bottom: the pointer goes on down to its
+        // last row, and a pull takes it out below.
+        step = rail.move(from: CGPoint(x: 300, y: 600), dx: 0, dy: 280, scrolled: false, list: list)
+        XCTAssertEqual(step.point, CGPoint(x: 300, y: 880))
         XCTAssertFalse(step.leaves)
+        step = rail.move(from: step.point, dx: 0, dy: 50, scrolled: false, list: list)
+        XCTAssertEqual(step.point.y, 900, "At the bottom, the pointer waits.")
+        XCTAssertFalse(step.leaves)
+        XCTAssertEqual(rail.pullY, 30)
         step = rail.move(from: step.point, dx: 0, dy: 30, scrolled: false, list: list)
         XCTAssertTrue(step.leaves)
         XCTAssertEqual(step.point, CGPoint(x: 300, y: 924))
         // A list that scrolls again stands no pull.
-        _ = rail.move(from: CGPoint(x: 300, y: 600), dx: 0, dy: -40, scrolled: false, list: list)
-        step = rail.move(from: CGPoint(x: 300, y: 600), dx: 0, dy: -40, scrolled: true, list: list)
+        step = rail.move(from: CGPoint(x: 300, y: 120), dx: 0, dy: -40, scrolled: false, list: list)
+        XCTAssertEqual(step.point.y, 100)
+        XCTAssertEqual(rail.pullY, -20)
+        step = rail.move(from: step.point, dx: 0, dy: 0, scrolled: true, list: list)
         XCTAssertFalse(step.leaves)
-        XCTAssertEqual(rail.pullY, -40)
+        XCTAssertEqual(rail.pullY, 0)
     }
 
     func testThePointerRestsOnTheSmallestControlUnderIt() {

@@ -200,6 +200,9 @@ struct FluxScreen: View, Equatable {
     @State private var compactChrome = false
     /// Held, not observed: see `FluxBrowseSelection`.
     @State private var browse = FluxBrowseSelection(focusID: "tab-live")
+    /// The details and the picture of the selected title. Held, not
+    /// observed: the banner and the picture behind the screen read it.
+    @State private var selectionStage = SelectionStage()
     /// Read by the body: a change of the selection rebuilds the screen,
     /// unless it is a quiet move (`moveQuietly`).
     @State private var selectionEpoch = 0
@@ -1504,6 +1507,12 @@ struct FluxScreen: View, Equatable {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: caseExpanded)
                 LinearGradient(colors:[.black.opacity(televisionLayout ? 0.52 : 0.12),.black.opacity(televisionLayout ? 0.72 : 0.52)],startPoint:.top,endPoint:.bottom)
                     .ignoresSafeArea().allowsHitTesting(false)
+                #if os(macOS) || os(tvOS)
+                // The picture of the selected film or series, composed with
+                // its own shade: it stands over the theme and its veil.
+                SelectionBackdrop(picture: selectionStage.backdrop, fade: reduceMotion ? 0 : SelectionStage.fade)
+                    .blur(radius: livesBlur ? backdropBlur : 0)
+                #endif
                 // Without the blur a veil keeps the room behind what is read.
                 if !livesBlur, backdropBlur > 0 {
                     Color.black.opacity(backdropBlur > 20 ? 0.46 : 0.24).ignoresSafeArea().allowsHitTesting(false)
@@ -2672,6 +2681,9 @@ struct FluxScreen: View, Equatable {
         let desk: Bool
         let television: Bool
         let reduceMotion: Bool
+        /// The name and the year under the sleeve. The screens of the desk
+        /// name the selected title in their banner instead, as Plex does.
+        let caption: Bool
     }
 
     private func card(_ item: IPTVItem, height: CGFloat? = nil) -> some View {
@@ -2684,7 +2696,7 @@ struct FluxScreen: View, Equatable {
         let key = CardKey(item: item, height: height, rich: focusMotion, selected: selectedByKeyboard(item.id),
                           favorite: library.isFavorite(item), progress: entry.flatMap { $0.resumable ? $0.fraction : nil },
                           watched: entry != nil, held: held, expanded: held && caseExpanded, theme: theme,
-                          desk: usesDesk, television: televisionLayout, reduceMotion: reduceMotion)
+                          desk: usesDesk, television: televisionLayout, reduceMotion: reduceMotion, caption: !usesDesk)
         #if os(tvOS)
         // The sleeve under the remote grows over its neighbours.
         return FluxRaised { report in
@@ -2705,8 +2717,16 @@ struct FluxScreen: View, Equatable {
             Button { selectCard(item) } label: {
                 FluxFocused(id: item.id, logical: key.selected) { focused in
                     VStack(alignment: .leading, spacing: Desk.tv(8)) {
-                        CatalogSleeveArtwork(item: item)
+                        CatalogSleeveArtwork(item: item, titled: !key.caption)
                         .aspectRatio(2.0/3.0, contentMode: .fit)
+                        // Without a caption, what was watched of it reads on the sleeve.
+                        .overlay(alignment: .bottom) {
+                            if !key.caption, let progress = key.progress {
+                                ProgressView(value: progress).tint(themeAccent)
+                                    .padding(.horizontal, Desk.tv(12)).padding(.bottom, Desk.tv(10))
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         #if os(macOS)
                         .matchedGeometryEffect(id: sleeveID(item), in: caseNamespace, properties: .frame, anchor: .center,
                                                isSource: !key.expanded)
@@ -2721,25 +2741,27 @@ struct FluxScreen: View, Equatable {
                         .scaleEffect(focused && !key.reduceMotion ? (key.desk ? 1.05 : 1.025) : 1)
                         .offset(y: focused && !key.reduceMotion ? -3 : 0)
                         #endif
-                        Text(item.name).font(Desk.font(.callout, .semibold)).lineLimit(2, reservesSpace: true).frame(maxWidth: .infinity, alignment: .leading)
+                        if key.caption {
+                            Text(item.name).font(Desk.font(.callout, .semibold)).lineLimit(2, reservesSpace: true).frame(maxWidth: .infinity, alignment: .leading)
                             #if os(tvOS)
-                            .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                                .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                             #endif
-                        HStack(spacing: Desk.tv(5)) {
-                            Text(CasePackageFormat.resolve(year: item.details.year).title)
-                                .font(.system(size: key.desk ? Desk.tv(15) : 9, weight: .semibold, design: .rounded))
-                                .padding(.horizontal, Desk.tv(5)).padding(.vertical, Desk.tv(2))
-                                .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: Desk.tv(3)))
-                            Text(item.group).font(Desk.font(.caption)).lineLimit(1)
-                        }.foregroundStyle(.secondary)
+                            HStack(spacing: Desk.tv(5)) {
+                                Text(CasePackageFormat.resolve(year: item.details.year).title)
+                                    .font(.system(size: key.desk ? Desk.tv(15) : 9, weight: .semibold, design: .rounded))
+                                    .padding(.horizontal, Desk.tv(5)).padding(.vertical, Desk.tv(2))
+                                    .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: Desk.tv(3)))
+                                Text(item.group).font(Desk.font(.caption)).lineLimit(1)
+                            }.foregroundStyle(.secondary)
                             #if os(tvOS)
-                            .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                                .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                             #endif
-                        if let progress = key.progress {
-                            ProgressView(value: progress).tint(themeAccent)
+                            if let progress = key.progress {
+                                ProgressView(value: progress).tint(themeAccent)
                                 #if os(tvOS)
-                                .layoutPriority(1)
+                                    .layoutPriority(1)
                                 #endif
+                            }
                         }
                     }
                     #if os(tvOS)
@@ -4716,6 +4738,20 @@ extension FluxScreen {
     private var dockRoom: CGFloat { dockVisible ? FluxDockMetrics.thickness(dockPosition) : 0 }
 
     private var deskHasColumns: Bool { page == .settings || (page == .catalogue && !library.sources.isEmpty) }
+    /// The film or the series whose banner and picture the screen shows:
+    /// the title selected in a catalogue of films or series, or the series
+    /// whose seasons are shown.
+    var selectionTitle: IPTVItem? {
+        guard !showsHome else { return nil }
+        switch page {
+        case .series: return series
+        case .catalogue:
+            guard library.contentKind != .live, let item = previewItem, item.kind != .live,
+                  visibleSlice.index(of: item.id) != nil else { return nil }
+            return item
+        case .home, .player, .settings: return nil
+        }
+    }
     /// The compact dock sits under the navigation column, which stops above
     /// it: the other columns reach the bottom of the window. A dock on an
     /// edge keeps a strip of its own, whose corners stay empty.
@@ -4745,6 +4781,16 @@ extension FluxScreen {
 
     func deskPane(reader: ScrollViewProxy) -> some View {
         ZStack {
+            // The selected film or series, handed to what shows its details
+            // and its picture; it follows the selection without the screen.
+            FluxBrowseReader(selection: browse) {
+                SelectionFollower(item: selectionTitle, stage: selectionStage, pictures: artworkEnabled,
+                                  resolve: { [library] item in await library.info(for: item) })
+            }
+            #if FLUX_CATALOG_UI_TESTING
+            SelectionStageProbe(picture: selectionStage.backdrop)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            #endif
             if showsHome {
                 deskHome
                     .allowsHitTesting(!deskCovered)
@@ -7539,6 +7585,12 @@ extension FluxScreen {
 
     /// The keys under the last row of a page: from the bottom of a page the
     /// next one is a press away (0.9.12), as from the top of the screen.
+    /// The foot answers Down from every title of that row as a whole: a
+    /// television moves the remote only to what stands under it, and under
+    /// most titles of a row of four channels, or of a row of sleeves, stands
+    /// no key, or Page précédente, idle on a first page: "impossible d'aller
+    /// sur boutons page precedente suivante" (David, 28/11, photo of the
+    /// television, the column and the preview folded).
     var deskPageFoot: some View {
         HStack(spacing: Desk.pt(14)) {
             Spacer(minLength: 0)
@@ -7552,7 +7604,9 @@ extension FluxScreen {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Desk.pt(12)).padding(.top, Desk.pt(4))
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
+        .deskFocusSection()
     }
 
     /// What a channel of the list is drawn from.
@@ -7814,8 +7868,54 @@ extension FluxScreen {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            mediaCatalogGrid().overlay { zoneFrame(.content, radius: Desk.pt(22)) }
+            GeometryReader { geometry in
+                let banner = selectionBannerHeight(geometry.size)
+                VStack(alignment: .leading, spacing: Desk.pt(10)) {
+                    // It follows the selection by itself: a move of the remote
+                    // along the sleeves does not rebuild the screen around it.
+                    FluxBrowseReader(selection: browse) {
+                        SelectionBanner(item: selectionTitle, placeholder: bannerPlaceholder, stage: selectionStage,
+                                        favorite: selectionTitle.map { library.isFavorite($0) } ?? false,
+                                        accent: themeAccent,
+                                        storyLines: banner >= Desk.tv(286) ? 4 : banner >= Desk.tv(256) ? 3 : 2,
+                                        textWidth: geometry.size.width * 0.6)
+                    }
+                    .padding(.horizontal, Desk.pt(4))
+                    .frame(height: banner)
+                    mediaCatalogGrid().overlay { zoneFrame(.content, radius: Desk.pt(22)) }
+                }
+            }
         }
+    }
+
+    /// The banner takes what the catalogue leaves above one whole row of
+    /// its sleeves, within bounds: the sleeve under the remote keeps the
+    /// size that is read from a sofa.
+    private func selectionBannerHeight(_ size: CGSize) -> CGFloat {
+        let room = size.height - sleeveRowHeight(gridWidth: size.width) - Desk.pt(10)
+        return max(Desk.tv(170), min(Desk.tv(330), room))
+    }
+
+    /// The height of one whole row of sleeves at this width of the grid,
+    /// with the room that the sleeve under the remote grows into. The
+    /// sleeves carry no caption on these screens: the banner names them.
+    private func sleeveRowHeight(gridWidth: CGFloat) -> CGFloat {
+        // The grid keeps 16 points on each side (`mediaCatalogGrid`), and
+        // each sleeve 2 within its column and 5 above and below.
+        let count = CGFloat(max(1, columns)), gap = Desk.tv(4)
+        let column = max(0, (gridWidth - 2 * Desk.tv(16) - gap * (count - 1)) / count)
+        return max(0, column - Desk.tv(4)) * 1.5 + Desk.tv(10) + 2 * Desk.tv(12)
+    }
+
+    /// What the banner says before a title is selected.
+    private var bannerPlaceholder: (title: String, line: String) {
+        let what: String
+        switch library.contentKind {
+        case .live: what = "une chaîne"
+        case .movie: what = "un film"
+        case .series: what = "une série"
+        }
+        return (deskTitle, "Choisissez \(what) : son résumé et son image s’affichent ici.")
     }
 }
 #endif

@@ -5,6 +5,9 @@ import SwiftUI
 /// itself keeps constant bounds and does not scale neighbouring catalogue items.
 struct CatalogSleeveArtwork: View {
     let item: IPTVItem
+    /// Without artwork the sleeve says the name of its title: a sleeve
+    /// without a caption would otherwise say nothing at all.
+    var titled = false
 
     private var format: CasePackageFormat { .resolve(year: item.details.year) }
 
@@ -28,9 +31,16 @@ struct CatalogSleeveArtwork: View {
                     .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.22)).frame(width: 0.7) }
                 #endif
                 ArtworkView(url: item.logoURL, fit: true) {
-                    Image(systemName: item.kind == .series ? "square.stack.3d.up" : "film")
-                        .font(.largeTitle).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: Desk.tv(10)) {
+                        Image(systemName: item.kind == .series ? "square.stack.3d.up" : "film")
+                            .font(.largeTitle).foregroundStyle(.secondary)
+                        if titled {
+                            Text(item.name).font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.86))
+                                .multilineTextAlignment(.center).lineLimit(5).minimumScaleFactor(0.7)
+                                .padding(.horizontal, Desk.tv(10))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.black.opacity(0.72))

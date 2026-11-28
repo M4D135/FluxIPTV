@@ -372,10 +372,12 @@ extension View {
     /// The content of a list that scrolls down, inside its scroll view:
     /// "sur une liste on passe sur un pointeur défilement au survol et on
     /// change le fonctionnement au survol de la zone pour haut et bas, on
-    /// ressort par droite gauche de la zone" (David, 27/11). Over it the
-    /// pointer becomes a scroll pointer that stays put: up and down scroll
-    /// the list under it, and the row under it takes the remote; across, it
-    /// goes along the row, and a pull past a side takes it out.
+    /// ressort par droite gauche de la zone" (David, 27/11). Over it, up and
+    /// down scroll the list under the pointer, which keeps its height, and
+    /// the row under it takes the remote; across, it goes along the row, and
+    /// a pull past a side takes it out. It shows as the scroll pointer only
+    /// while the list scrolls: "c jusque quand on est sur le tableau et
+    /// qu'on fait haut ou bas c tout sinon pointeur" (David, 28/11).
     func fluxPointerList() -> some View {
         modifier(FluxPointerPageModifier(list: true))
     }
@@ -563,6 +565,13 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     private var arrowDown = false
     private var arrowsUntil: TimeInterval = 0
     private var arrowsMove: Bool { arrowDown || ProcessInfo.processInfo.systemUptime < arrowsUntil }
+    /// The thumb that presses an arrow rests on the surface and drifts as it
+    /// presses and rises: no move of the pointer, which goes along with the
+    /// focus that the arrow moves. On the photo of the table of the channels
+    /// the scroll pointer stood over one channel, and the selection two rows
+    /// below it ("qui pop perma", David, 28/11).
+    private var arrowRose: TimeInterval = 0
+    private var thumbPresses: Bool { arrowDown || ProcessInfo.processInfo.systemUptime < arrowRose + 0.3 }
     /// A control has been found under the pointer: the controls of the
     /// screens can be found. Until then a click is never held back.
     private var found = false
@@ -574,6 +583,19 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// pulled past a side of it.
     private var rail: UUID?
     private var railMotion = FluxPointerRail()
+    /// The pointer shows as the scroll pointer only while the list scrolls
+    /// under the thumb, and a moment after: "pas top cet ascenseur qui pop
+    /// perma la c jusque quand on est sur le tableau et qu'on fait haut ou
+    /// bas c tout sinon pointeur" (David, 28/11, photo of the table of the
+    /// channels). At rest on the list, and across it, it is the pointer.
+    private var railScrolls = false
+    /// How far the thumb has scrolled the list since it touched the surface,
+    /// and moved across since the list last scrolled: a thumb that drifts a
+    /// little does not change the pointer.
+    private var railWay = 0.0
+    private var railAcross = 0.0
+    private var railScrolledAt: CFTimeInterval = 0
+    private var railCalm: Task<Void, Never>?
 
     private lazy var pan: UIPanGestureRecognizer = {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
@@ -614,6 +636,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             guard let self else { return }
             arrowDown = down
             arrowsUntil = ProcessInfo.processInfo.systemUptime + 0.6
+            if !down { arrowRose = ProcessInfo.processInfo.systemUptime }
         }
         return arrows
     }()
@@ -717,9 +740,11 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         }
     }
 
-    /// The pointer as the settings draw it, or the scroll pointer over a list.
+    /// The pointer as the settings draw it, or the scroll pointer while a
+    /// list scrolls under the thumb.
     private func restyle() {
-        cursor.style(shape: settings.shape, color: settings.color, height: Desk.tv(CGFloat(settings.size.height)), riding: rail != nil)
+        cursor.style(shape: settings.shape, color: settings.color, height: Desk.tv(CGFloat(settings.size.height)),
+                     riding: rail != nil && railScrolls)
         cursor.place(at: position)
     }
 
@@ -967,15 +992,18 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         case .began:
             lastTranslation = .zero
             stopGlide()
-            show()
+            railWay = 0
+            if !thumbPresses { show() }
             fallthrough
         case .changed:
             let translation = pan.translation(in: view)
             let dx = Double(translation.x - lastTranslation.x), dy = Double(translation.y - lastTranslation.y)
             lastTranslation = translation
+            guard !thumbPresses else { return }
             let velocity = pan.velocity(in: view)
             thumbMoved(dx: dx, dy: dy, velocity: Double((velocity.x * velocity.x + velocity.y * velocity.y).squareRoot()))
         case .ended, .cancelled, .failed:
+            guard !thumbPresses else { return }
             // A flick up or down on a list glides it on.
             let velocity = pan.velocity(in: view)
             if pan.state == .ended, rail != nil, abs(velocity.y) >= abs(velocity.x) * CGFloat(FluxPointerRail.dominance) {
@@ -1011,15 +1039,15 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 
     // MARK: The scroll pointer
 
-    /// The pointer comes onto a list: it becomes the scroll pointer, in the
-    /// middle band of the list, and the row under it takes the remote.
+    /// The pointer comes onto a list, where it is: up and down will scroll
+    /// the list under it, and the row under it takes the remote.
     private func enterRail(_ token: UUID, list: CGRect, at point: CGPoint) {
         stopGlide()
         rail = token
         railMotion = FluxPointerRail()
-        restyle()
-        let band = FluxPointerRail.band(list)
-        move(to: CGPoint(x: min(list.maxX, max(list.minX, point.x)), y: min(band.maxY, max(band.minY, point.y))), animated: true)
+        railRests()
+        railWay = 0
+        move(to: CGPoint(x: min(list.maxX, max(list.minX, point.x)), y: min(list.maxY, max(list.minY, point.y))), animated: false)
         hover(force: true)
         #if FLUX_CATALOG_UI_TESTING
         report()
@@ -1032,6 +1060,9 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         guard rail != nil else { return }
         rail = nil
         railMotion = FluxPointerRail()
+        railScrolls = false
+        railCalm?.cancel()
+        railCalm = nil
         restyle()
         #if FLUX_CATALOG_UI_TESTING
         report()
@@ -1040,7 +1071,10 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 
     /// The thumb over the list the pointer rides: up and down scroll the
     /// list under the pointer, across moves along the row, and a pull past
-    /// a side takes the pointer out. False once the list no longer shows.
+    /// a side takes the pointer out. Above or below the middle of the list,
+    /// up and down take the pointer toward it first; once the list has
+    /// ended, on to its first or its last row. False once the list no
+    /// longer shows.
     private func ride(dx: Double, dy: Double) -> Bool {
         guard let token = rail, let list = FluxPointerTargets.shared.list(token), let scroll = list.scroll else {
             leaveRail()
@@ -1048,9 +1082,19 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         }
         stopGlide()
         let way = FluxPointerRail.split(dx: dx, dy: dy)
-        let scrolled = scrollRail(scroll, by: way.along)
-        let step = railMotion.move(from: position, dx: way.across, dy: scrolled.rest, scrolled: scrolled.moved != 0,
-                                   list: list.frame)
+        let approach = FluxPointerRail.approach(from: position, along: way.along, list: list.frame)
+        let scrolled = scrollRail(scroll, by: way.along - approach)
+        let step = railMotion.move(from: position, dx: way.across, dy: approach + scrolled.rest,
+                                   scrolled: scrolled.moved != 0, list: list.frame)
+        // The scroll pointer while the list scrolls; the pointer once the
+        // thumb goes across.
+        if scrolled.moved != 0 {
+            railAcross = 0
+            railScrolled(scrolled.moved)
+        } else if railScrolls {
+            railAcross += abs(way.across)
+            if railAcross >= 24 { railRests() }
+        }
         if step.leaves {
             leaveRail()
             move(to: step.point, animated: true)
@@ -1065,6 +1109,42 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         move(to: step.point, animated: false)
         if scrolled.moved != 0 { pageMoved() } else if settle == nil { hover() }
         return true
+    }
+
+    /// The list scrolled by `moved` under the thumb, or as it glides on: once
+    /// the thumb has scrolled it a little, the scroll pointer shows, until
+    /// the list has rested a moment.
+    private func railScrolled(_ moved: Double) {
+        guard moved != 0, moved.isFinite else { return }
+        railWay += abs(moved)
+        guard railScrolls || railWay >= 24 else { return }
+        railScrolledAt = CACurrentMediaTime()
+        guard !railScrolls else { return }
+        railScrolls = true
+        restyle()
+        railCalm?.cancel()
+        railCalm = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let left = self.railScrolledAt + 0.45 - CACurrentMediaTime()
+                guard left > 0 else {
+                    self.railRests()
+                    return
+                }
+                try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000) + 1_000_000)
+            }
+        }
+    }
+
+    /// The list rests under the thumb, or the thumb goes across: the
+    /// pointer again.
+    private func railRests() {
+        railCalm?.cancel()
+        railCalm = nil
+        railAcross = 0
+        guard railScrolls else { return }
+        railScrolls = false
+        restyle()
     }
 
     /// Scrolls `scroll` by `way`, down when positive, as far as it goes.
@@ -1135,7 +1215,10 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         glideClock = now
         let scrolled = scrollRail(scroll, by: glideSpeed * elapsed)
         glideSpeed *= pow(0.995, elapsed * 1000)
-        if scrolled.moved != 0 { pageMoved() }
+        if scrolled.moved != 0 {
+            railScrolled(scrolled.moved)
+            pageMoved()
+        }
         if abs(glideSpeed) < 60 || scrolled.moved == 0 { stopGlide() }
         show()
     }
@@ -1325,10 +1408,12 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         thumbMoved(dx: dx, dy: dy, velocity: 0)
     }
 
-    /// "pointer-list": the pointer comes onto the list of the channels and
-    /// becomes the scroll pointer; the thumb down scrolls the list under it,
-    /// which keeps its height, and the channel under it takes the remote; a
-    /// pull to the left takes it out of the list.
+    /// "pointer-list": the pointer comes onto the list of the channels, a
+    /// pointer still; the thumb down scrolls the list under it, which keeps
+    /// its height and shows as the scroll pointer until the list rests, and
+    /// the channel under it takes the remote; back up past the top of the
+    /// list, the pointer goes on to its first row; a pull to the left takes
+    /// it out of the list.
     private func sweepList(patience: Double) async {
         func rest(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * patience * 1_000_000_000)) }
         let shared = FluxPointerState.shared
@@ -1349,24 +1434,47 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             shared.report()
             return
         }
-        // Over the list, the thumb makes the pointer its scroll pointer.
+        // Over the list, the thumb puts the pointer on the list, which it
+        // rides as a pointer.
         benchMove(to: CGPoint(x: list.list.frame.midX, y: list.list.frame.midY))
         await rest(0.3)
         benchThumb(dx: 2, dy: 0)
         shared.trace.append(rail == list.token ? "rail" : rail == nil ? "free" : "other")
+        shared.trace.append(railScrolls ? "shape:scroll" : "shape:pointer")
         await rest(0.6)
         let height = position.y
         let before = shared.benchFocus ?? benchHeldID() ?? "none"
         let offset = list.list.scroll?.contentOffset.y ?? 0
         shared.trace.append("on=" + before)
-        // Down the list: the list scrolls, the pointer stays at its height.
+        // Down the list: the list scrolls, the pointer stays at its height
+        // and shows as the scroll pointer, until the list rests.
         for _ in 0..<24 { benchThumb(dx: 0, dy: 30); await rest(0.04) }
+        shared.trace.append(railScrolls ? "scrolling:scroll" : "scrolling:pointer")
         await rest(0.8)
+        shared.trace.append(railScrolls ? "rested:scroll" : "rested:pointer")
         let after = shared.benchFocus ?? benchHeldID() ?? "none"
         let scrolled = (list.list.scroll?.contentOffset.y ?? 0) - offset
         shared.trace.append(abs(position.y - height) < 1 ? "kept" : "moved:\(Int(position.y - height))")
         shared.trace.append(scrolled > 100 ? "scrolled" : "still:\(Int(scrolled))")
         shared.trace.append("now=" + after)
+        // Back up, past the top of the list: the pointer goes on to its first
+        // row, which takes the remote.
+        for _ in 0..<160 where rail == list.token && position.y > list.list.frame.minY + 1 {
+            benchThumb(dx: 0, dy: -15)
+            await rest(0.03)
+        }
+        await rest(0.8)
+        let held = shared.benchFocus ?? benchHeldID() ?? "none"
+        let heldFrame = targets.targets(in: layer).first { $0.id == held }?.frame
+        if rail != list.token {
+            shared.trace.append("top:out")
+        } else if let heldFrame, let topmost = channel() {
+            let below = Int((heldFrame.minY - topmost.frame.minY).rounded())
+            shared.trace.append(abs(below) < 4 ? "top:first-row" : "top:row+\(below)")
+        } else {
+            shared.trace.append("top:none")
+        }
+        shared.trace.append("top=" + held)
         // Across and on, past the left side: out of the list.
         for _ in 0..<16 where rail == list.token { benchThumb(dx: -60, dy: 0); await rest(0.05) }
         shared.trace.append(rail == list.token ? "stuck" : "out")

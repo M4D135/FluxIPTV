@@ -40,6 +40,26 @@ enum ArtworkLoader {
 
     static func cached(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) -> FluxBitmap? { (caseHD ? caseCache : wallpaper ? wallpaperCache : cache).object(forKey: url.absoluteString as NSString) }
 
+    /// The largest picture already decoded for this address, whatever it
+    /// was decoded for: the sleeve of the catalogue, a wallpaper, a fiche.
+    static func anyCached(_ url: URL) -> FluxBitmap? {
+        let key = url.absoluteString as NSString
+        return caseCache.object(forKey: key) ?? wallpaperCache.object(forKey: key) ?? cache.object(forKey: key)
+    }
+
+    /// The bytes of a picture of the web, within the connections that the
+    /// artwork shares; nothing for an answer that is not a picture's.
+    static func bytes(_ url: URL) async -> Data? {
+        guard await gate.acquire() else { return nil }
+        var result: Data?
+        if !Task.isCancelled, let (data, response) = try? await session.data(from: url), !Task.isCancelled,
+           data.count <= 8 * 1024 * 1024, let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+            result = data
+        }
+        await gate.release()
+        return result
+    }
+
     static func load(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) async -> FluxBitmap? {
         if let image = cached(url, wallpaper: wallpaper, caseHD: caseHD) { return image }
         guard await gate.acquire() else { return nil }

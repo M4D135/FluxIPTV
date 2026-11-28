@@ -62,12 +62,27 @@ public struct XtreamClient: Sendable {
     }
 
     public func fetchDetails(server: URL, username: String, password: String, item: IPTVItem) async throws -> IPTVDetails {
-        guard let id = item.xtreamStreamID, item.kind == .movie || item.isSeriesCollection else { return item.details }
+        try await fetchTitleInfo(server: server, username: username, password: password, item: item).details
+    }
+
+    /// The details of a film or a series and its wide picture, asked of the
+    /// source for that title alone.
+    public func fetchTitleInfo(server: URL, username: String, password: String, item: IPTVItem) async throws -> IPTVTitleInfo {
+        guard let id = item.xtreamStreamID, item.kind == .movie || item.isSeriesCollection else { return IPTVTitleInfo(item: item) }
         let response = try await request(server: server, username: username, password: password, action: item.isSeriesCollection ? "get_series_info" : "get_vod_info", parameters: [URLQueryItem(name: item.isSeriesCollection ? "series_id" : "vod_id", value: id)])
         guard let object = response as? [String:Any] else { throw IPTVError.invalidResponse }
+        return Self.titleInfo(object, item: item)
+    }
+
+    /// The answer about one title: what it says first, then what the list
+    /// said of it. The picture of a film comes from here; a list of films
+    /// seldom gives one.
+    static func titleInfo(_ object: [String: Any], item: IPTVItem) -> IPTVTitleInfo {
         let info = object["info"] as? [String:Any] ?? [:]
         let data = object["movie_data"] as? [String:Any] ?? [:]
-        return Self.details(info).fillingMissing(from: Self.details(data)).fillingMissing(from: item.details)
+        let details = Self.details(info).fillingMissing(from: Self.details(data)).fillingMissing(from: item.details)
+        let backdrop = Self.backdrop(info["backdrop_path"]) ?? Self.backdrop(info["backdrop"]) ?? item.backdropURL
+        return IPTVTitleInfo(details: details, backdropURL: backdrop)
     }
 
     static func details(_ info: [String:Any]) -> IPTVDetails {
