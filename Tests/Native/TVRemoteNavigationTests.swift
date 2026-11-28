@@ -334,11 +334,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         let back = element("desk-back", in: app)
         XCUIRemote.shared.press(.menu)
         assertFocus(back, logical: "desk-back", in: app)
-        XCTAssertTrue(channel.exists)
+        // The channel the remote left: the first one may have left the
+        // tiles, which load only around what shows (0.9.18).
+        XCTAssertTrue(left.exists)
         retainScreenshot("back-01b-the-bar", in: app)
         XCUIRemote.shared.press(.menu)
         assertFocus(third, logical: "fixture-movie-2", in: app)
-        XCTAssertFalse(channel.exists)
+        XCTAssertFalse(left.exists)
         retainScreenshot("back-02-films", in: app)
         // Then the television that was opened first, not the home screen.
         XCUIRemote.shared.press(.menu)

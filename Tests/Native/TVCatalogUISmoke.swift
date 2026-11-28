@@ -336,7 +336,9 @@ enum MainStackWatermark {
         case "dock-folder": return CGSize(width: 76, height: 48)
         case "settings", "settings-appearance", "settings-graphics", "settings-graphics-light", "settings-remote", "player-settings": return CGSize(width: 240, height: 48)
         case "live-error": return CGSize(width: 150, height: 50)
-        case "country-picker": return CGSize(width: 240, height: 54)
+        // A row of the column, 50 points high since the 0.9.18 ("barre gauche
+        // … moins epais", David, 28/11), 56 before.
+        case "country-picker": return CGSize(width: 240, height: 48)
         // Two whole rows of films under their banner since the 0.9.17 ("au
         // moins deux lignes de film", David, 28/11): seven a row without the
         // dock, as on the television of the bedroom ("mieux"), nine with it.

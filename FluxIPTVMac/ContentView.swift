@@ -6943,7 +6943,7 @@ extension FluxScreen {
         HStack(spacing: Desk.tv(8)) {
             Image(systemName: "magnifyingglass").font(LiveTVScopeLabel.font(18, .callout)).foregroundStyle(.secondary)
             TextField("Filtrer les catégories", text: $library.groupSearch,
-                      prompt: Text("Filtrer les catégories")
+                      prompt: Text("Filtrer les catégories").font(LiveTVScopeLabel.font(19, .callout))
                         .foregroundStyle(liveGroupSearchFocus ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
                 .textFieldStyle(.plain).font(LiveTVScopeLabel.font(19, .callout))
                 .frame(height: Self.fineFieldHeight)
@@ -6955,6 +6955,9 @@ extension FluxScreen {
                 }
         }
         .padding(.leading, Desk.tv(12)).padding(.trailing, Desk.tv(4)).padding(.vertical, Desk.tv(3))
+        // Empty, the field shows a platter of the system taller than the
+        // fine field: it stays inside it, as in the search field.
+        .clipShape(RoundedRectangle(cornerRadius: Desk.tv(14)))
         .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: Desk.tv(14)))
         .overlay {
             RoundedRectangle(cornerRadius: Desk.tv(14))
@@ -7053,12 +7056,12 @@ extension FluxScreen {
         Button { pointerSelect("countries"); closeCountries() } label: {
             FluxFocused(id: "countries-back", logical: selectedByKeyboard("countries-back")) { focusedBack in
                 HStack(spacing: Desk.pt(8)) {
-                    Image(systemName: "chevron.left").font(Desk.font(.caption, .bold))
+                    Image(systemName: "chevron.left").font(LiveTVScopeLabel.font(15, .caption, .bold))
                     Text(library.contentKind == .live ? "Pays des chaînes" : library.contentKind == .movie ? "Langue des films" : "Langue des séries")
-                        .font(Desk.font(.callout, .semibold))
+                        .font(LiveTVScopeLabel.font(20, .callout, .semibold))
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(11))
+                .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
                 .background(.white.opacity(focusedBack ? 0.14 : 0.06), in: RoundedRectangle(cornerRadius: Desk.pt(13)))
                 .overlay { RoundedRectangle(cornerRadius: Desk.pt(13)).strokeBorder(focusedBack ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
                 .contentShape(RoundedRectangle(cornerRadius: Desk.pt(13)))
@@ -7068,7 +7071,7 @@ extension FluxScreen {
         .accessibilityLabel("Revenir aux catégories")
         ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Desk.pt(5)) {
+                LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     countryRow(code: nil, name: library.contentKind == .live ? "Tous les pays" : "Toutes les langues",
                                count: facetEntries.reduce(0) { $0 + $1.count })
                     ForEach(facetEntries, id: \.code) { entry in
@@ -7108,23 +7111,23 @@ extension FluxScreen {
           FluxFocused(id: id, logical: key.keyboard) { focused in
             HStack(spacing: Desk.pt(10)) {
                 if library.contentKind == .live {
-                    Text(flag(code)).font(Desk.font(.title3)).frame(width: Desk.pt(30))
+                    Text(flag(code)).font(LiveTVScopeLabel.font(23, .title3)).frame(width: Desk.tv(30))
                 } else {
                     // A language has no flag: its code, as playlists write it.
                     Text(code == nil ? "•" : code == MediaLanguage.unknownCode ? "?" : code == MediaLanguage.multipleCode ? "MULTI" : (code ?? "").uppercased())
                         .font(Desk.system(10, .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                        .frame(width: Desk.pt(30), height: Desk.pt(20))
+                        .frame(width: Desk.tv(30), height: Desk.tv(20))
                         .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: Desk.pt(5)))
                 }
-                Text(name).font(Desk.font(.callout, selected ? .semibold : .regular))
+                Text(name).font(LiveTVScopeLabel.font(20, .callout, selected ? .semibold : .regular))
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(count)").font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.secondary)
-                if selected { Image(systemName: "checkmark").font(Desk.font(.caption, .bold)).foregroundStyle(themeAccent) }
+                Text("\(count)").font(LiveTVScopeLabel.font(16, .caption).monospacedDigit()).foregroundStyle(.secondary)
+                if selected { Image(systemName: "checkmark").font(LiveTVScopeLabel.font(15, .caption, .bold)).foregroundStyle(themeAccent) }
             }
-            .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(10))
-            .background(selected ? themeAccent.opacity(0.16) : .white.opacity(focused ? 0.09 : 0), in: RoundedRectangle(cornerRadius: Desk.pt(13)))
-            .overlay { RoundedRectangle(cornerRadius: Desk.pt(13)).strokeBorder(focused ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
-            .contentShape(RoundedRectangle(cornerRadius: Desk.pt(13)))
+            .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
+            .background(selected ? themeAccent.opacity(0.16) : .white.opacity(focused ? 0.09 : 0), in: RoundedRectangle(cornerRadius: Desk.tv(13)))
+            .overlay { RoundedRectangle(cornerRadius: Desk.tv(13)).strokeBorder(focused ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
+            .contentShape(RoundedRectangle(cornerRadius: Desk.tv(13)))
           }
         }
         // The focus binding belongs to the button itself: nothing may stand
@@ -7142,11 +7145,11 @@ extension FluxScreen {
         sidebarHeading("FAVORIS")
         ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Desk.pt(5)) {
+                LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     ForEach(IPTVMediaKind.allCases, id: \.self) { kind in
                         Text(kind.frenchTitle.uppercased())
-                            .font(Desk.font(.caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
-                            .padding(.horizontal, Desk.pt(12)).padding(.top, kind == .live ? 8 : 18).padding(.bottom, Desk.pt(5))
+                            .font(LiveTVScopeLabel.font(16, .caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
+                            .padding(.horizontal, Desk.tv(12)).padding(.top, Desk.tv(kind == .live ? 6 : 14)).padding(.bottom, Desk.tv(4))
                         ForEach(library.presets.lists(for: kind)) { preset in
                             liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star",
                                             id: "favorite-list-\(preset.id)", count: preset.itemIDs.count) { selectFavoriteList(preset) }
@@ -7177,7 +7180,7 @@ extension FluxScreen {
         sidebarHeading("RECHERCHE")
         ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Desk.pt(5)) {
+                LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     sidebarSectionTitle("CHERCHER DANS", first: true)
                     ForEach(IPTVMediaKind.allCases, id: \.self) { kind in
                         liveScopeButton(Self.searchKindTitle(kind), symbol: FluxDockItem(kind: kind).symbol,
@@ -7207,7 +7210,7 @@ extension FluxScreen {
         }
     }
     private func sidebarSectionTitle(_ title: String, first: Bool) -> some View {
-        Text(title).font(Desk.font(.caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
+        Text(title).font(LiveTVScopeLabel.font(16, .caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
             .padding(.horizontal, Desk.pt(12)).padding(.top, first ? 8 : 18).padding(.bottom, Desk.pt(5))
     }
     static func searchKindTitle(_ kind: IPTVMediaKind) -> String {
@@ -7449,12 +7452,16 @@ extension FluxScreen {
             // Under the remote the system draws the field light: its prompt
             // then needs a dark ink to stay readable.
             TextField(prompt, text: $library.search,
-                      prompt: Text(prompt).foregroundStyle(searchFocus ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
+                      prompt: Text(prompt).font(LiveTVScopeLabel.font(20, .body))
+                        .foregroundStyle(searchFocus ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
                 .textFieldStyle(.plain).font(LiveTVScopeLabel.font(20, .body))
                 .frame(height: Self.searchFieldHeight)
                 .focused($searchFocus).onSubmit { library.rememberSearch(); searchFocus = false; focusFirstItem() }
         }
         .padding(.leading, Desk.tv(16)).padding(.trailing, Desk.tv(5)).padding(.vertical, Desk.tv(4))
+        // Empty, the field shows a platter of the system some 74 points
+        // high, which would pass above and below the glass: it stays inside.
+        .clipShape(RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous))
         .fluxGlass(radius: Desk.tv(26))
         .overlay {
             RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous)

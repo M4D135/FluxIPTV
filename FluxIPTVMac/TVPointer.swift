@@ -1475,12 +1475,19 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             shared.trace.append("top:none")
         }
         shared.trace.append("top=" + held)
-        // Across and on, past the left side: out of the list.
-        for _ in 0..<16 where rail == list.token { benchThumb(dx: -60, dy: 0); await rest(0.05) }
+        // Across and on, past the left side: out of the list. The tiles of
+        // the 0.9.18 make it as wide as the screen beside the column, which
+        // the thumb crosses before it pulls past its side.
+        for _ in 0..<60 where rail == list.token { benchThumb(dx: -60, dy: 0); await rest(0.05) }
         shared.trace.append(rail == list.token ? "stuck" : "out")
         await rest(0.4)
-        // Back onto the list, for the click of the flow on the channel there.
+        // Back onto the list, for the click of the flow on the channel
+        // there: past the margin of the frame, on to the first tile.
         for _ in 0..<30 where rail != list.token { benchThumb(dx: 30, dy: 0); await rest(0.05) }
+        for _ in 0..<12 where rail == list.token && !(shared.benchFocus ?? benchHeldID() ?? "").hasPrefix("fixture-live-") {
+            benchThumb(dx: 15, dy: 0)
+            await rest(0.05)
+        }
         await rest(0.8)
         shared.trace.append("end=" + (shared.benchFocus ?? benchHeldID() ?? "none"))
         shared.report()
