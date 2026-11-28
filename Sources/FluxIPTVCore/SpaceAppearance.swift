@@ -58,6 +58,15 @@ public enum FluxDockThemeChoices {
     public static func theme(for space: FluxSpace, all: FluxDockTheme, stored: String) -> FluxDockTheme {
         parse(stored)[space] ?? all
     }
+    /// What is saved, parsed once for each text kept: the colours of a
+    /// screen follow its theme, and are read for every mark it draws.
+    @MainActor public static func reading(_ stored: String) -> [FluxSpace: FluxDockTheme] {
+        if let last = lastRead, last.stored == stored { return last.choices }
+        let choices = parse(stored)
+        lastRead = (stored, choices)
+        return choices
+    }
+    @MainActor private static var lastRead: (stored: String, choices: [FluxSpace: FluxDockTheme])?
     /// `theme` nil: the screen takes the theme of all screens again.
     public static func setting(_ theme: FluxDockTheme?, for space: FluxSpace, in stored: String) -> String {
         var choices = parse(stored)
