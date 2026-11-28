@@ -7681,10 +7681,14 @@ extension FluxScreen {
     /// tile under the remote grows over them.
     static var tileGap: CGFloat { Desk.tv(14) }
     static var tileRowGap: CGFloat { Desk.tv(14) }
-    /// Around the tiles, in the frame: room for the tile under the remote,
-    /// grown and leaning, at the edges, where the frame cuts.
-    static var tileInset: CGFloat { Desk.tv(20) }
-    static var tileEdge: CGFloat { Desk.tv(16) }
+    /// Around the tiles, in the frame: room for the tile under the remote at
+    /// the edges, where the frame cuts. The widest tile (374 points, 255 with
+    /// its lines) grows by 15 points on each side and by 10 above and below
+    /// (`LiveTVChannelTile.grow`), and the thumb moves it by 6 more: whole
+    /// in the frame, as far as its rounded corners unless the thumb leans it
+    /// right into one.
+    static var tileInset: CGFloat { Desk.tv(24) }
+    static var tileEdge: CGFloat { Desk.tv(20) }
 
     /// The keys under the last row of a page: from the bottom of a page the
     /// next one is a press away (0.9.12), as from the top of the screen.
