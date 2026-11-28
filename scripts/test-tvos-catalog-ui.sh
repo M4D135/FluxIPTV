@@ -458,7 +458,9 @@ if python3 "$repo_root/scripts/add-tvos-remote-test-target.py" \
   >> "$capture_root/remote-target.log" 2>&1; then
   # Thirty-three flows: twenty minutes on a recent Mac. Hosted Intel runners
   # took forty-nine and sixty-seven, compilation included (6c27b8b, on the
-  # branch and on main): ninety minutes leave room for a slower one.
+  # branch and on main), then ninety less ten seconds (8d17f5c on main): the
+  # bound of ninety minutes stopped xcodebuild while it wrote the results of
+  # flows that had all passed. A hundred and ten leave room for a slower one.
   # TEST_RUNNER_FLUX_UI_PATIENCE, when the caller sets it, reaches the flows
   # as FLUX_UI_PATIENCE: how many times longer the screen keeps what leaves
   # by itself, for a machine that answers slowly.
@@ -467,7 +469,7 @@ if python3 "$repo_root/scripts/add-tvos-remote-test-target.py" \
   for flow in $selected_flows; do
     only_testing+=("-only-testing:FluxIPTVTVRemoteNavigationTests/TVRemoteNavigationTests/$flow")
   done
-  if run_bounded 5400 xcodebuild -project "$smoke_repo/FluxIPTV-AppleTV.xcodeproj" \
+  if run_bounded 6600 xcodebuild -project "$smoke_repo/FluxIPTV-AppleTV.xcodeproj" \
     -scheme FluxIPTVTVRemoteNavigation -configuration Debug \
     -destination "platform=tvOS Simulator,id=$simulator_id" \
     -derivedDataPath "$smoke_root/DerivedData" -parallel-testing-enabled NO \
