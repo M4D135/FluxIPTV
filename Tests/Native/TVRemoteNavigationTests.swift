@@ -291,6 +291,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // on it again.
         let second = element("live-channel-fixture-live-1", in: app)
         let film = element("catalog-card-fixture-movie-0", in: app)
+        let third = element("catalog-card-fixture-movie-2", in: app)
         let dock = Self.dockKeys.map { element($0, in: app) }
         assertFocus(live, logical: "tab-live", in: app)
 
@@ -308,6 +309,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.left, to: movie, maximumPresses: 6, in: app)
         XCUIRemote.shared.press(.select)
         assertFocus(film, logical: "fixture-movie-0", in: app)
+        // Nine sleeves a row beside the column since the 0.9.17: the first
+        // stands left of the dock, the third above it.
+        move(.right, to: third, maximumPresses: 3, in: app)
         XCUIRemote.shared.press(.down)
         assertOneHasFocus(dock, in: app)
         move(.left, to: live, maximumPresses: 6, in: app)
@@ -323,7 +327,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertTrue(channel.exists)
         retainScreenshot("back-01b-the-bar", in: app)
         XCUIRemote.shared.press(.menu)
-        assertFocus(film, logical: "fixture-movie-0", in: app)
+        assertFocus(third, logical: "fixture-movie-2", in: app)
         XCTAssertFalse(channel.exists)
         retainScreenshot("back-02-films", in: app)
         // Then the television that was opened first, not the home screen.
@@ -1236,40 +1240,43 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(channel(0), logical: "fixture-live-0", in: app)
 
         // The preview folded from the key at the end of its row, then the
-        // column from the key at its top: four channels a row, as on the photo.
+        // column from the key at its top: the table takes the whole width,
+        // four channels a row on the photo (0.9.12), five since the margins
+        // of the 0.9.17.
         XCUIRemote.shared.press(.right)
-        move(.right, to: foldPreview, maximumPresses: 4, in: app)
+        move(.right, to: foldPreview, maximumPresses: 5, in: app)
         XCUIRemote.shared.press(.select)
         assertCondition("exists == true", on: unfoldPreview, in: app)
-        for _ in 0..<5 where !((logical.value as? String) ?? "").hasPrefix("group-") { XCUIRemote.shared.press(.left) }
+        for _ in 0..<6 where !((logical.value as? String) ?? "").hasPrefix("group-") { XCUIRemote.shared.press(.left) }
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "group-"), on: logical, in: app)
         move(.up, to: foldColumn, maximumPresses: 6, in: app)
         XCUIRemote.shared.press(.select)
         assertCondition("exists == true", on: unfoldColumn, in: app)
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
-        XCTAssertEqual(channel(3).frame.midY, channel(0).frame.midY, accuracy: 4, "The channels do not stand four a row.")
-        XCTAssertGreaterThan(channel(4).frame.midY, channel(0).frame.midY + 4, "The channels stand more than four a row.")
+        let row = perRow("live-channel-fixture-live-", in: app)
+        XCTAssertGreaterThanOrEqual(row, 4, "The channels stand fewer than four a row with both panels folded.")
 
-        // Forty channels a page, ten rows of four: down the column of the
-        // channel that has the remote to the last row, then along it to its
-        // second channel, TF1 on the photo.
+        // About forty channels a page in whole rows (`DeskChannelGrid`):
+        // down the column of the channel that has the remote to the last
+        // row, then along it to its second channel, TF1 on the photo.
+        let size = row * max(8, Int((40.0 / Double(row)).rounded(.up))), last = size - row
         let kept = Int(((logical.value as? String) ?? "").replacingOccurrences(of: "fixture-live-", with: "")) ?? 0
-        let column = kept % 4
-        move(.down, to: channel(36 + column), maximumPresses: 12, in: app)
-        move(column > 1 ? .left : .right, to: channel(37), maximumPresses: 3, in: app)
+        let column = kept % row
+        move(.down, to: channel(last + column), maximumPresses: 12, in: app)
+        move(column > 1 ? .left : .right, to: channel(last + 1), maximumPresses: row, in: app)
         XCUIRemote.shared.press(.down)
         assertFocus(next, in: app)
         retainScreenshot("foot-01-down-from-the-second-channel", in: app)
         // Up gives the remote back to the row; from its first channel, under
         // which no key stands at all, Down reaches the foot as well.
         XCUIRemote.shared.press(.up)
-        assertOneHasFocus((36..<40).map { channel($0) }, in: app)
-        move(.left, to: channel(36), maximumPresses: 4, in: app)
+        assertOneHasFocus((last..<size).map { channel($0) }, in: app)
+        move(.left, to: channel(last), maximumPresses: row, in: app)
         XCUIRemote.shared.press(.down)
         assertFocus(next, in: app)
         XCUIRemote.shared.press(.select)
-        assertFocus(channel(40), logical: "fixture-live-40", in: app)
-        print("PASS: TV_REMOTE the column and the preview folded, four channels a row, Down from the second and the first channel of the last row of a page reached Page suivante, which showed the next page from its first channel")
+        assertFocus(channel(size), logical: "fixture-live-\(size)", in: app)
+        print("PASS: TV_REMOTE the column and the preview folded, \(row) channels a row, Down from the second and the first channel of the last row of a page reached Page suivante, which showed the next page from its first channel")
     }
 
     /// The same foot under the films: Down from the first sleeve of the
@@ -2145,10 +2152,17 @@ final class TVRemoteNavigationTests: XCTestCase {
     /// (0.9.17), so that number follows the screen.
     @MainActor
     private func sleevesPerRow(in app: XCUIApplication) -> Int {
-        let first = element("catalog-card-fixture-movie-0", in: app).frame
+        perRow("catalog-card-fixture-movie-", in: app)
+    }
+
+    /// How many of the titles or channels named `prefix` and their index
+    /// stand in the first row of the page, from the first one.
+    @MainActor
+    private func perRow(_ prefix: String, in app: XCUIApplication) -> Int {
+        let first = element("\(prefix)0", in: app).frame
         var count = 1
         while count < 12 {
-            let next = element("catalog-card-fixture-movie-\(count)", in: app)
+            let next = element("\(prefix)\(count)", in: app)
             guard next.exists, abs(next.frame.midY - first.midY) < 4 else { break }
             count += 1
         }
