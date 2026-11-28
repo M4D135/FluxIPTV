@@ -35,8 +35,9 @@ La touche **Lire tout le résumé**, au bout de la ligne de la recherche, entre 
 
 ## Le dock, l’aperçu des chaînes, la qualité
 
-- **Pas de dock par défaut** : `FluxDockVisibility.defaultValue` passe à faux. Réglages › Dock › Emplacement › « Afficher le dock sur les écrans » le rend, et un choix déjà enregistré par une version précédente reste (même clé, `fluxiptv.dock.shown.v1`).
+- **Pas de dock par défaut** : `FluxDockVisibility.defaultValue` passe à faux. Réglages › Dock › Emplacement › « Afficher le dock sur les écrans » le rend.
 - **L’aperçu des chaînes dans tous les préréglages**, Fluide compris ; il démarre après une seconde, comme avant.
+- **Sur un appareil déjà réglé aussi.** David a redemandé ces deux réglages le 28 novembre à 23 h, l’Apple TV de la chambre encore en 0.9.15 : « par defaut pas de dock partout … par defaut on desactive », « apercu automatique des chaines tv activé 1s par defaut aussi ». Jusque-là, un choix enregistré par une version précédente restait : un dock montré par la remise à zéro de la page Dock ou par un essai de l’interrupteur, un aperçu coupé par le préréglage Fluide, que l’Apple TV HD recevait d’Automatique. Les trois clés changent avec la 0.9.17 (`fluxiptv.dock.shown.v2`, `fluxiptv.liveTV.automaticPreview.v2`, `fluxiptv.liveTV.previewDelay.v2`) : après la mise à jour, chaque appareil part sans dock, l’aperçu des chaînes après une seconde, et ce qu’on y règle ensuite reste. Le lancement efface les anciennes clés (`FluxRetiredPreferences`), avec la marque de la migration de la 0.9.4, devenue sans objet.
 - **Automatique choisit Qualité** sur toutes les Apple TV, l’Apple TV HD comprise, et sur tous les Mac ; Équilibré sur un iPhone ou un iPad modeste. Jusqu’à la 0.9.16, l’Apple TV HD recevait Fluide, la première Apple TV 4K et un Mac Intel Équilibré. Équilibré ne retire plus que le reflet qui traverse un panneau ; Fluide retire le verre, les mouvements et ce reflet. Tous gardent les fonds et l’aperçu.
 - **La taille de l’image du titre suit l’appareil**, plus le préréglage (`FluxDeviceClass.pictureWidth`) : 1 280 pixels de large sur une Apple TV HD, 1 600 sur la première Apple TV 4K et un Mac Intel, 1 920 ailleurs. Sur les appareils les plus lents (`modest`), la sélection se repose un peu plus longtemps avant que l’image soit composée.
 
@@ -59,17 +60,40 @@ La touche **Lire tout le résumé**, au bout de la ligne de la recherche, entre 
 Au simulateur Apple TV (tvOS 27.2, Apple TV 4K en 1080p) et sur le Mac, le 28 novembre au soir.
 
 - **Compilations et cœur** : l’application de l’Apple TV telle qu’elle part sur l’App Store et celle des bancs, les parcours de la télécommande, l’iPhone et l’iPad, le Mac et sa version App Store compilent ; l’application du Mac se construit en production ; `swift test` passe 242 tests.
-- **Mac** : le banc en local passe en 414 s, avec 208 images. Les scénarios de la recherche, qui demandent la fenêtre active, ne se jouent pas en local.
 - **Apple TV, captures choisies**, après le dernier changement : onze écrans sans erreur — les films, la grande grille des films avec et sans le dock et avec le résumé déplié, les séries, un résultat de recherche, la grande liste des chaînes, l’accueil, les Réglages, la lecture d’un film. Sans le dock, deux rangées entières de sept jaquettes, rien sous le cadre ; avec le résumé déplié, une rangée sous le résumé.
-- **En cours** : le banc complet de l’Apple TV, la pile du fil principal, les mesures alternées contre la 0.9.16.
+- **Apple TV, banc complet**, construit depuis une copie figée de `669e4c6` : les 44 scénarios capturés sans erreur ; 35 des 37 parcours de la télécommande passent (7 mesures sautées, comme dans toute livraison). Les deux autres supposaient l’ancienne grille, et l’application y était juste :
+  - « Bas » depuis chaque chaîne de la dernière rangée comptait quatre chaînes par rangée ; il y en a cinq depuis les marges de la 0.9.17. Le parcours compte désormais celles de la première rangée.
+  - « Menu » qui retrace les écrans descendait au dock depuis le premier film ; à neuf jaquettes par rangée, celui-ci ne passe plus au-dessus du dock, et « Bas » mène, à juste titre, à la touche Accueil de la barre. Le parcours part désormais du troisième film.
+  Les deux parcours corrigés (`7fa7f91`) passent, rejoués depuis une copie figée de `9de9254`.
+- **Séries** : le banc capture aussi la grande grille des séries, avec et sans le dock (`series-many`, 15 796 séries), sans erreur : deux rangées entières de sept jaquettes sans le dock, de neuf avec lui, rien sous le cadre.
+- **Pile du fil principal** : les 14 écrans restent sous 512 Ko ; le plus profond est toujours la série (374 Ko).
+- **Mac** : le banc en local passe, en 414 s sur le worktree puis en 419 s sur la copie figée de `669e4c6`, avec 208 images. Les scénarios de la recherche, qui demandent la fenêtre active, ne se jouent pas en local.
+- **Après le changement des clés** (`f775676`, le 28 novembre de 23 h 11 à 23 h 33) : toutes les cibles compilent, `swift test` passe 242 tests. Depuis une copie figée de ce commit, cinq écrans de l’Apple TV sans erreur — le dock et ses raccourcis, l’accueil, la grande grille des films sans le dock, la grande liste des chaînes, les Réglages — et les huit parcours de la télécommande qui passent par le dock ou l’aperçu des chaînes : les zones de l’écran aux flèches, aucun appui sans effet, Menu comme le retour d’un navigateur, un écran sans le dock, le pointeur sur les touches du haut des Réglages, la barre de l’accueil, les raccourcis et le dossier du dock, l’heure d’un film. Le banc du Mac passe, en 394 s, avec 208 images.
+
+## Fluidité
+
+Mesures alternées de la 0.9.16 et de la 0.9.17, au simulateur Apple TV 4K (tvOS 27.2, 1080p), le 28 novembre de 22 h 35 à 22 h 50. Chaque version a été construite depuis une copie figée de ses sources (`e80329b` et `669e4c6`). On a joué deux séries de chaque version, l’une après l’autre (0.9.16, 0.9.17, 0.9.16, 0.9.17), de trois passages chacune. Les parcours gardent le dock, comme le banc : neuf jaquettes par rangée en 0.9.17, le plus qu’elle dessine. Les chiffres sont en millions d’instructions du processus de l’application :
+
+| Parcours | 0.9.16 | 0.9.17 | Écart |
+|---|---|---|---|
+| La sélection posée sur dix films | 3 427 et 3 400 | 4 943 et 4 953 | +45 % |
+| La télécommande à travers un grand catalogue | 4 169 et 4 201 | 7 360 et 7 314 | +75 % |
+| L’accueil au repos | 106 et 108 | 107 et 107 | — |
+
+- **D’où vient l’écart** : chaque appui sur « Bas » fait entrer une rangée entière de jaquettes, et une rangée en compte neuf avec le dock au lieu de cinq. Les jaquettes redessinées passent de 110 à 186 sur la sélection et de 310 à 546 sur le grand catalogue : une rangée par appui, comme avant, soit 1,7 à 1,8 fois plus de jaquettes. Les instructions suivent la même proportion : chaque jaquette coûte autant qu’en 0.9.16, l’écran en montre plus. Aucun écran entier, aucun bandeau, aucune barre n’est redessiné.
+- **Mémoire** : au plus 153 Mo sur la sélection et 156 Mo sur le grand catalogue, contre 131 et 133 Mo : les jaquettes de plus, gardées en mémoire vive.
+- **Temps de calcul** : de 0,79 et 0,97 s à 0,98 et 1,23 s sur la sélection ; de 0,72 et 0,82 s à 0,93 et 1,05 s sur le grand catalogue.
+- **Sans le dock, comme l’application s’ouvre par défaut** (`TEST_RUNNER_FLUX_UI_DOCK_HIDDEN=1`, copie figée de `9de9254`, dont l’application est celle de `669e4c6`) : deux séries de plus, prises de 23 h 03 à 23 h 11, après les quatre autres et sans alternance. Sept jaquettes par rangée : la sélection posée sur dix films coûte 3 428 et 3 456 millions d’instructions, autant que la 0.9.16 (+0,8 %) ; le grand catalogue 5 650 et 5 622, soit +35 %, pour 427 jaquettes redessinées au lieu de 310. Au plus 139 et 148 Mo de mémoire ; 0,70 et 0,72 s de calcul sur la sélection, 0,89 et 0,91 s sur le grand catalogue. L’accueil au repos donne 106 puis 136 millions : le même écart du simulateur qu’entre les séries de la 0.9.15.
 
 ## Non vérifié
 
+- **La mise à jour d’un appareil déjà réglé** : le passage aux nouvelles clés ne s’essaie qu’au simulateur, sur des réglages neufs, et `swift test` vérifie l’effacement des anciennes ; il est à voir sur l’Apple TV de la chambre, encore en 0.9.15.
 - **Sur une Apple TV** : la 0.9.17 n’y est pas installée ; celle de la chambre attend l’accord de David. L’inclinaison adoucie et la lumière sous le pouce ne s’essaient pas au simulateur, qui n’a pas de surface tactile : seule leur position est vérifiée. Elles sont à juger sur l’Apple TV HD de la chambre.
 - **Les bords d’un téléviseur** : un poste réglé pour couper les bords de l’image (surbalayage) couperait aussi les 24 et 28 points du bureau. Sur un téléviseur réglé en image entière, rien n’est coupé.
 - Au Mac, les scénarios qui demandent la fenêtre active.
 
 ## Limites connues
 
+- Une rangée de jaquettes qui entre à l’écran coûte 1,4 fois celle de la 0.9.16 sans le dock (sept jaquettes au lieu de cinq), 1,8 fois avec lui (neuf) : chaque jaquette coûte autant, la rangée en compte plus.
 - Les marges du bureau ne se règlent pas dans l’application : un téléviseur qui coupe les bords de l’image se règle dans ses propres menus, en image entière.
 - Le résumé déplié ne laisse qu’une rangée de jaquettes ; il se replie de la même touche.
