@@ -1733,6 +1733,7 @@ struct FluxScreen: View, Equatable {
             seasonChanged: { number in heldSeasonNumber = number; heldEpisodeID = nil; seasonNumber = number })
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .opacity(usesDesk || caseExpanded ? 1 : 0)
+        .deskBoxed()
     }
     /// Identifier shared with the sleeve that opened this fiche.
     private func sleeveID(_ item: IPTVItem, season: Int? = nil) -> String {
@@ -1961,6 +1962,7 @@ struct FluxScreen: View, Equatable {
                 #endif
                 .padding(.top, 10)
         }.padding(36).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .deskBoxed()
     }
 
     private var liveHeader: some View { header }
@@ -2398,23 +2400,26 @@ struct FluxScreen: View, Equatable {
             }
         }.padding(.horizontal, compactNavigation ? 12 : 24).padding(.bottom, browserHeight < 700 ? 10 : 18)
     }
-    @ViewBuilder private var liveNotices: some View {
-        if playback.recoveryMode {
-            HStack(spacing: 10) {
-                Image(systemName: "shield.lefthalf.filled").foregroundStyle(.orange)
-                Text("Lecture Apple activée après une interruption de VLC.").font(.caption)
-                Spacer(minLength: 4)
-                Button("Diagnostic") { presentSettings(diagnostic: true) }.buttonStyle(.bordered)
-            }.padding(12).fluxFrosted(radius: 16)
+    private var liveNotices: some View {
+        Group {
+            if playback.recoveryMode {
+                HStack(spacing: 10) {
+                    Image(systemName: "shield.lefthalf.filled").foregroundStyle(.orange)
+                    Text("Lecture Apple activée après une interruption de VLC.").font(.caption)
+                    Spacer(minLength: 4)
+                    Button("Diagnostic") { presentSettings(diagnostic: true) }.buttonStyle(.bordered)
+                }.padding(12).fluxFrosted(radius: 16)
+            }
+            if let issue = library.credentialIssue, let source = library.selectedSource, source.kind != .m3uFile {
+                VStack(alignment: .leading, spacing: 9) {
+                    Label("Reconnecter « \(source.name) »", systemImage: "person.crop.circle.badge.exclamationmark")
+                        .font(usesDesk ? Desk.font(.headline) : .headline).lineLimit(2)
+                    Text(issue).font(usesDesk ? Desk.font(.caption) : .caption).foregroundStyle(.secondary)
+                    navButton("Reconnecter", icon: "arrow.clockwise", id: "reconnect-source") { presentEditSource(source) }
+                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).fluxFrosted(radius: 18)
+            }
         }
-        if let issue = library.credentialIssue, let source = library.selectedSource, source.kind != .m3uFile {
-            VStack(alignment: .leading, spacing: 9) {
-                Label("Reconnecter « \(source.name) »", systemImage: "person.crop.circle.badge.exclamationmark")
-                    .font(usesDesk ? Desk.font(.headline) : .headline).lineLimit(2)
-                Text(issue).font(usesDesk ? Desk.font(.caption) : .caption).foregroundStyle(.secondary)
-                navButton("Reconnecter", icon: "arrow.clockwise", id: "reconnect-source") { presentEditSource(source) }
-            }.padding(14).frame(maxWidth: .infinity, alignment: .leading).fluxFrosted(radius: 18)
-        }
+        .deskBoxed()
     }
     @ViewBuilder private var liveChannelContent: some View {
         if (library.isLoading || library.isFiltering) && visible.isEmpty {
@@ -2648,6 +2653,7 @@ struct FluxScreen: View, Equatable {
         // and card positions stay the same; no coordinate offset is needed.
         .padding(.horizontal, 16)
         #endif
+        .deskBoxed()
     }
 
     private var catalogPagination: some View {
@@ -2896,6 +2902,7 @@ struct FluxScreen: View, Equatable {
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.bottom, 10)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        .deskBoxed()
     }
 
     /// Windowed and fullscreen playback share the same edge-to-edge surface.
@@ -3012,6 +3019,7 @@ struct FluxScreen: View, Equatable {
             playerSettings = nil; playerTracks = false; hoveredPlayerButton = nil
             zapSurfing = false; zapBanner = false
         }
+        .deskBoxed()
     }
 
     // MARK: Zapping: the channel list over the picture
@@ -4940,6 +4948,7 @@ extension FluxScreen {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dockAlignment)
+        .deskBoxed()
     }
 
     private var dockItself: some View {
@@ -5154,6 +5163,7 @@ extension FluxScreen {
             .environment(settingsKeys)
             #endif
             .id(settingsRequest.revision)
+        .deskBoxed()
     }
 
     /// Favourites and lists of one title, above the dimmed screen.
@@ -5168,6 +5178,7 @@ extension FluxScreen {
                 .padding(ficheInsets)
         }
         .transition(.opacity)
+        .deskBoxed()
     }
 
     /// A message of the library, shown in the window rather than as an alert.
@@ -5199,6 +5210,7 @@ extension FluxScreen {
         }
         .transition(.opacity)
         .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
+        .deskBoxed()
     }
 
     #if os(macOS)
@@ -5229,6 +5241,7 @@ extension FluxScreen {
         }
         .transition(.opacity)
         .accessibilityAddTraits(.isModal)
+        .deskBoxed()
     }
 
     // MARK: What the dock keeps
@@ -7526,17 +7539,21 @@ extension FluxScreen {
             }
         }
         .padding(.horizontal, Desk.pt(24))
+        .deskBoxed()
     }
 
     /// The column of the section, or the strip it folds to.
-    @ViewBuilder private var deskColumn: some View {
-        if columnFolded {
-            deskRail(.column).deskFocusSection()
-                .transition(.move(edge: .leading).combined(with: .opacity))
-        } else {
-            deskSidebar.deskFocusSection()
-                .transition(.move(edge: .leading).combined(with: .opacity))
+    private var deskColumn: some View {
+        Group {
+            if columnFolded {
+                deskRail(.column).deskFocusSection()
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            } else {
+                deskSidebar.deskFocusSection()
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
         }
+        .deskBoxed()
     }
 
     /// The compact dock sits under the column: a column folded to its strip
@@ -7581,6 +7598,7 @@ extension FluxScreen {
         .overlay { zoneFrame(.content, radius: Desk.pt(25)) }
         .clipShape(RoundedRectangle(cornerRadius: Desk.pt(25), style: .continuous))
         .fluxWindow(radius: Desk.pt(25))
+        .deskBoxed()
     }
 
     /// The keys under the last row of a page: from the bottom of a page the
@@ -7719,6 +7737,7 @@ extension FluxScreen {
         .overlay { zoneFrame(.actions, radius: Desk.pt(27)) }
         .fluxWindow(radius: Desk.pt(27))
         .accessibilityElement(children: .contain)
+        .deskBoxed()
     }
 
     private var liveDeskPreviewContent: some View {
@@ -7849,43 +7868,47 @@ extension FluxScreen {
             }
         }
         .padding(.horizontal, Desk.pt(24))
+        .deskBoxed()
     }
 
-    @ViewBuilder private var mediaDeskContent: some View {
-        if (library.isLoading || library.isFiltering) && visible.isEmpty {
-            ProgressView(library.isLoading ? "Chargement du catalogue…" : "Recherche…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if visible.isEmpty && library.searchScreen && library.credentialIssue == nil {
-            searchEmptyState
-        } else if visible.isEmpty {
-            VStack(spacing: Desk.pt(16)) {
-                Image(systemName: library.contentKind == .movie ? "film" : "square.stack.3d.up")
-                    .font(Desk.system(48, .light)).foregroundStyle(themeAccent)
-                Text(library.credentialIssue != nil ? "Source à reconnecter" : favoritesMode ? "Cette liste est vide" : "Aucun titre dans cette sélection")
-                    .font(Desk.font(.title3, .semibold))
-                if favoritesMode {
-                    Text("Ajoutez un titre depuis son étoile.").font(Desk.font(.callout)).foregroundStyle(.secondary)
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            GeometryReader { geometry in
-                let banner = selectionBannerHeight(geometry.size)
-                VStack(alignment: .leading, spacing: Desk.pt(10)) {
-                    // It follows the selection by itself: a move of the remote
-                    // along the sleeves does not rebuild the screen around it.
-                    FluxBrowseReader(selection: browse) {
-                        SelectionBanner(item: selectionTitle, placeholder: bannerPlaceholder, stage: selectionStage,
-                                        favorite: selectionTitle.map { library.isFavorite($0) } ?? false,
-                                        accent: themeAccent,
-                                        storyLines: banner >= Desk.tv(286) ? 4 : banner >= Desk.tv(256) ? 3 : 2,
-                                        textWidth: geometry.size.width * 0.6)
+    private var mediaDeskContent: some View {
+        Group {
+            if (library.isLoading || library.isFiltering) && visible.isEmpty {
+                ProgressView(library.isLoading ? "Chargement du catalogue…" : "Recherche…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if visible.isEmpty && library.searchScreen && library.credentialIssue == nil {
+                searchEmptyState
+            } else if visible.isEmpty {
+                VStack(spacing: Desk.pt(16)) {
+                    Image(systemName: library.contentKind == .movie ? "film" : "square.stack.3d.up")
+                        .font(Desk.system(48, .light)).foregroundStyle(themeAccent)
+                    Text(library.credentialIssue != nil ? "Source à reconnecter" : favoritesMode ? "Cette liste est vide" : "Aucun titre dans cette sélection")
+                        .font(Desk.font(.title3, .semibold))
+                    if favoritesMode {
+                        Text("Ajoutez un titre depuis son étoile.").font(Desk.font(.callout)).foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, Desk.pt(4))
-                    .frame(height: banner)
-                    mediaCatalogGrid().overlay { zoneFrame(.content, radius: Desk.pt(22)) }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                GeometryReader { geometry in
+                    let banner = selectionBannerHeight(geometry.size)
+                    VStack(alignment: .leading, spacing: Desk.pt(10)) {
+                        // It follows the selection by itself: a move of the remote
+                        // along the sleeves does not rebuild the screen around it.
+                        FluxBrowseReader(selection: browse) {
+                            SelectionBanner(item: selectionTitle, placeholder: bannerPlaceholder, stage: selectionStage,
+                                            favorite: selectionTitle.map { library.isFavorite($0) } ?? false,
+                                            accent: themeAccent,
+                                            storyLines: banner >= Desk.tv(286) ? 4 : banner >= Desk.tv(256) ? 3 : 2,
+                                            textWidth: geometry.size.width * 0.6)
+                        }
+                        .padding(.horizontal, Desk.pt(4))
+                        .frame(height: banner)
+                        mediaCatalogGrid().overlay { zoneFrame(.content, radius: Desk.pt(22)) }
+                    }
                 }
             }
         }
+        .deskBoxed()
     }
 
     /// The banner takes what the catalogue leaves above one whole row of

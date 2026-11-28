@@ -126,6 +126,21 @@ jobs:
           # itself, and the flows wait as much longer for it. See docs/CI.md.
           TEST_RUNNER_FLUX_UI_PATIENCE: '3'
         run: bash scripts/test-tvos-catalog-ui.sh 2>&1 | tee build/logs/tvos-catalog-ui-native.log
+      - name: Measure the main thread stack of the Apple TV screens
+        if: ${{ !cancelled() && matrix.platform == 'tvOS-device' && steps.apple_build.outcome == 'success' }}
+        # An optimised build of the screen bench in a simulator: an Apple TV
+        # gives its main thread 1 MB of stack, a simulator the Mac's 8 MB, and
+        # 0.9.14 passed every other bench before stopping on an Apple TV HD
+        # (docs/CI.md). These simulators run Intel code, whose depth a Mac
+        # with Apple silicon cannot measure: its tvOS simulators refuse Intel
+        # code, even under Rosetta. 768 KB here, until a run gives it; 512 KB
+        # on Apple silicon, as on the television. 0.9.14 went past 900 KB.
+        # The optimised build of the device took twelve and a half minutes
+        # here for 8d17f5c.
+        timeout-minutes: 45
+        env:
+          FLUX_STACK_LIMIT_KB: '768'
+        run: bash scripts/test-tvos-stack.sh 2>&1 | tee build/logs/tvos-stack-native.log
       - name: Package the unsigned application
         run: |
           app='build/${{ matrix.platform }}/Build/Products/${{ matrix.products }}/${{ matrix.app }}.app'

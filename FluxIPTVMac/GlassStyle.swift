@@ -85,6 +85,19 @@ struct FluxStable<Key: Equatable, Content: View>: View, Equatable {
     var body: some View { content() }
 }
 
+extension View {
+    /// This part of a screen kept in a box. A screen of the desk is one
+    /// SwiftUI value built in one go on the main thread, and each modifier
+    /// on the way down copies all that the value holds onto its stack. In
+    /// 0.9.14 the desk weighed 17.6 KB and its building went 934 KB deep in
+    /// a simulator, whose main thread has the Mac's 8 MB; an Apple TV gives
+    /// it 1 MB, and Chambre stopped when its list came ("la v14 plante au
+    /// chargement de la liste", David, 28/11). What holds a boxed part holds
+    /// a pointer to it. The part keeps its identity, its state and its
+    /// transitions, its own type being always the same.
+    func deskBoxed() -> AnyView { AnyView(self) }
+}
+
 /// What a control shows when it is selected. A keyboard moves a selection
 /// that the screen keeps. The remote of a television moves the focus of the
 /// system, which each control reads from itself: a move then redraws the

@@ -1,4 +1,11 @@
-FLUX IPTV 0.9.14 — BUILD 55 — PROJET APPLE TV
+FLUX IPTV 0.9.15 — BUILD 56 — PROJET APPLE TV
+
+NOUVEAUTÉS DE LA 0.9.15 : l'Apple TV ne s'arrête plus au chargement de
+la liste. La 0.9.14 s'arrêtait dès que la liste des chaînes
+s'affichait, et la 0.9.12 déjà sur les films : l'écran demandait au fil
+principal de l'Apple TV plus de mémoire de travail (sa pile, 1 Mo) qu'il
+n'en a. Il en demande désormais moins de la moitié. Rien ne change à
+l'écran.
 
 NOUVEAUTÉS DE LA 0.9.14 : le titre sélectionné en bannière et en fond.
 Au-dessus des films et des séries, une bannière nomme le titre

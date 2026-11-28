@@ -63,6 +63,49 @@ private struct TVProbeReadout: View {
     var snapshots: [CatalogSearchFocusSnapshot] = []
 }
 
+/// How deep the main thread's stack went while a screen came. The free part
+/// of the stack is painted at launch; what the screens overwrote of the paint
+/// is the deepest they went. An Apple TV gives its main thread 1 MB of stack
+/// and a simulator the Mac's 8 MB: 0.9.14 went 934 KB deep here, passed every
+/// bench, and stopped on Chambre as its list came (28/11).
+/// scripts/test-tvos-stack.sh reads it from an optimised build, which is what
+/// runs on a television.
+enum MainStackWatermark {
+    private static let paint: UInt64 = 0x5EED_F1A5_5EED_F1A5
+    nonisolated(unsafe) private static var low: UInt = 0
+    nonisolated(unsafe) private static var high: UInt = 0
+
+    /// Paints the stack under the caller as far as the television's 1 MB
+    /// reaches, keeping 64 KB off that end and 16 KB under the caller. The
+    /// size the system tells for a main thread is not always the one it has.
+    @inline(never) static func paintFreeStack() {
+        var marker: UInt64 = 0
+        let here = withUnsafeMutablePointer(to: &marker) { UInt(bitPattern: $0) }
+        let top = UInt(bitPattern: pthread_get_stackaddr_np(pthread_self()))
+        let size = min(UInt(pthread_get_stacksize_np(pthread_self())), 1 << 20)
+        low = top - size + (64 << 10)
+        high = here - (16 << 10)
+        guard here <= top, high > low, let start = UnsafeMutablePointer<UInt64>(bitPattern: low) else { high = 0; return }
+        start.initialize(repeating: paint, count: Int((high - low) / 8))
+    }
+
+    /// The deepest point reached, in KB under the top of the stack; nil when
+    /// nothing was painted. All the paint overwritten reads as its depth.
+    static var peakKB: Int? {
+        guard high > low, let words = UnsafeMutablePointer<UInt64>(bitPattern: low) else { return nil }
+        let count = Int((high - low) / 8)
+        var index = 0
+        while index < count && words[index] == paint { index += 1 }
+        let top = UInt(bitPattern: pthread_get_stackaddr_np(pthread_self()))
+        return Int((top - (low + UInt(index * 8))) / 1024)
+    }
+
+    /// How deep the paint went: a deeper peak is not seen.
+    static var paintedKB: Int {
+        high > low ? Int((UInt(bitPattern: pthread_get_stackaddr_np(pthread_self())) - low) / 1024) : 0
+    }
+}
+
 /// The script substitutes this entry point in a temporary repository copy. It
 /// hosts the real application views in a booted tvOS Simulator, including the
 /// system focus engine. It never loads saved accounts or remote media.
@@ -74,6 +117,7 @@ private struct TVProbeReadout: View {
     private let restoredDefaultsSuite: String?
 
     init() {
+        MainStackWatermark.paintFreeStack()
         do {
             try TVCatalogCapture.require(Bundle.main.bundleIdentifier == TVCatalogCapture.bundleID,
                                          "Run this fixture through scripts/test-tvos-catalog-ui.sh.")
@@ -988,6 +1032,8 @@ private struct TVProbeReadout: View {
                         if stableSamples >= 4 {
                             var report = lastObservation
                             report["status"] = "ready"
+                            report["mainStackPeakKB"] = MainStackWatermark.peakKB ?? -1
+                            report["mainStackPaintedKB"] = MainStackWatermark.paintedKB
                             report["scenario"] = fixture.scenario
                             report["selectedItemID"] = fixture.selection?.id ?? ""
                             report["requestedSeason"] = fixture.openSeason ?? 0

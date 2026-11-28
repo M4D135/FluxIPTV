@@ -1,5 +1,10 @@
 # Feuille de route FLUX IPTV
 
+## Intégré dans les sources 0.9.15 — build 56
+
+- **L’Apple TV ne s’arrête plus au chargement de la liste** (« la v14 plante au chargement de la liste », 28 novembre) : les rapports de plantage de l’Apple TV de la chambre montrent la pile du fil principal épuisée (1 Mo sur une Apple TV, 8 Mo au simulateur), pendant la construction de la liste des chaînes en 0.9.14 et de la grille des films en 0.9.12. L’écran du bureau, une seule valeur SwiftUI de 17,6 Ko, était recopié à chaque étage de sa construction : 934 Ko au plus profond. Ses grandes parties sont désormais tenues dans une boîte (`deskBoxed()`) : 292 à 374 Ko selon l’écran. `scripts/test-tvos-stack.sh` le mesure dans une compilation optimisée, en local et sur la CI.
+- **Le moins gourmand possible** (« la philosophie de codage et de fluidité c bon pour ici aussi », 28 novembre, à propos d’un code malin et peu gourmand, d’une qualité de premier plan) : mémoire, processeur, pile et réseau mesurés avant chaque allègement, l’Apple TV HD restant la machine de référence. Pistes : le plancher de 292 Ko de pile commun à tous les écrans, la fiche d’une série (374 Ko), le catalogue gardé sur l’appareil plutôt que retéléchargé à chaque lancement.
+
 ## Intégré dans les sources 0.9.14 — build 55
 
 - **Le titre sélectionné en bannière et en fond** (Plex, vu sur l’Apple TV de la chambre le 28 novembre : « le fait de faire le fond d'ecran de la jaquette du film ou serie selectionnée c sympa ») : au-dessus des films et des séries, une bannière nomme le titre sélectionné, avec ses informations, son résumé et sa distribution ; quand la sélection se pose, le fond de l’écran devient l’image large du titre, ou son affiche étalée, assombrie sous le texte d’autant plus qu’elle y est claire. Les jaquettes perdent leur légende. Les sources Xtream donnent l’image large de leurs films et de leurs séries.
