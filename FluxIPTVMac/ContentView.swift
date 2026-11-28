@@ -7626,7 +7626,7 @@ extension FluxScreen {
                     let tiles = liveTileLayout(geometry.size)
                     ScrollView {
                         VStack(spacing: 0) {
-                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(CGFloat(tiles.tileWidth)), spacing: Self.tileGap),
+                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(CGFloat(tiles.tileWidth)), spacing: CGFloat(tiles.columnGap)),
                                                      count: max(1, tiles.columns)),
                                       alignment: .leading, spacing: CGFloat(tiles.rowGap)) {
                                 ForEach(displayedItems) { item in liveDeskChannel(item, width: CGFloat(tiles.tileWidth)) }
@@ -7669,7 +7669,8 @@ extension FluxScreen {
     }
 
     /// The tiles of the channels in the frame that holds them (0.9.18): five
-    /// a row beside the column of a television, six with the column folded.
+    /// a row beside the column of a television, six with the column folded;
+    /// over the dock, one fewer a row, which fill the height it leaves.
     private func liveTileLayout(_ area: CGSize) -> DeskChannelTiles {
         DeskChannelTiles.layout(width: Double(max(0, area.width - 2 * Self.tileInset)),
                                 height: Double(max(0, area.height - 2 * Self.tileEdge)),
@@ -7677,7 +7678,7 @@ extension FluxScreen {
                                 rowGap: Double(Self.tileRowGap),
                                 smallest: Double(Desk.tv(255)), largest: Double(Desk.tv(374)))
     }
-    /// Between two tiles of a row, and between two rows at the least: the
+    /// Between two tiles of a row, and between two rows, at the least: the
     /// tile under the remote grows over them.
     static var tileGap: CGFloat { Desk.tv(14) }
     static var tileRowGap: CGFloat { Desk.tv(14) }
