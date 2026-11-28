@@ -14,27 +14,23 @@ final class DeskPanelsTests: XCTestCase {
     }
 
     func testEachSectionKeepsItsOwnPanels() {
-        let folds = DeskFolds().setting(.column, in: .movie, folded: true).setting(.preview, in: .live, folded: true)
+        let folds = DeskFolds().setting(.column, in: .movie, folded: true).setting(.column, in: .live, folded: true)
         XCTAssertTrue(folds.isFolded(.column, in: .movie))
         XCTAssertFalse(folds.isFolded(.column, in: .series))
-        XCTAssertFalse(folds.isFolded(.column, in: .live))
-        XCTAssertTrue(folds.isFolded(.preview, in: .live))
-        XCTAssertEqual(folds.rawValue, "column-movie,preview-live")
+        XCTAssertTrue(folds.isFolded(.column, in: .live))
+        XCTAssertEqual(folds.rawValue, "column-live,column-movie")
 
         let open = folds.setting(.column, in: .movie, folded: false)
         XCTAssertFalse(open.isFolded(.column, in: .movie))
-        XCTAssertTrue(open.isFolded(.preview, in: .live))
+        XCTAssertTrue(open.isFolded(.column, in: .live))
     }
 
-    func testOnlyTheChannelsHaveAPreviewToFold() {
-        XCTAssertTrue(DeskPanel.preview.exists(in: .live))
-        XCTAssertFalse(DeskPanel.preview.exists(in: .movie))
-        XCTAssertFalse(DeskPanel.preview.exists(in: .series))
+    func testThePreviewOfAChannelHasNoPanelToFoldAnyMore() {
+        // It stands in the tile of the channel since the 0.9.18: a fold that
+        // an earlier version kept is forgotten when it is read.
+        XCTAssertEqual(DeskPanel.allCases, [.column])
         for kind in IPTVMediaKind.allCases { XCTAssertTrue(DeskPanel.column.exists(in: kind)) }
-
-        let folds = DeskFolds().setting(.preview, in: .movie, folded: true)
-        XCTAssertEqual(folds, DeskFolds())
-        XCTAssertFalse(folds.isFolded(.preview, in: .movie))
+        XCTAssertEqual(DeskFolds(rawValue: "preview-live,column-movie")?.rawValue, "column-movie")
     }
 
     func testThePreferenceSurvivesItsTextAndForgetsWhatItDoesNotKnow() {
@@ -48,7 +44,7 @@ final class DeskPanelsTests: XCTestCase {
     func testTheKeysOfThePanelsAreDistinct() {
         let ids = DeskPanel.allCases.flatMap { [$0.foldID, $0.unfoldID] }
         XCTAssertEqual(Set(ids).count, ids.count)
-        XCTAssertEqual(DeskPanel.preview.unfoldID, "desk-preview-unfold")
+        XCTAssertEqual(DeskPanel.column.unfoldID, "desk-column-unfold")
         XCTAssertEqual(DeskPanel.column.foldTitle, "Replier la colonne")
     }
 
@@ -72,5 +68,41 @@ final class DeskPanelsTests: XCTestCase {
         XCTAssertEqual(DeskChannelGrid.pageSize(columns: 6), 48)
         XCTAssertEqual(DeskChannelGrid.pageSize(columns: 0), 40)
         for columns in 1...6 { XCTAssertEqual(DeskChannelGrid.pageSize(columns: columns) % columns, 0) }
+    }
+
+    func testTheTilesOfTheTelevisionShowTheMostPictureInWholeRows() {
+        func layout(_ width: Double, _ height: Double) -> DeskChannelTiles {
+            DeskChannelTiles.layout(width: width, height: height, gap: 14, caption: 50, rowGap: 14, smallest: 255, largest: 374)
+        }
+        // Beside the column of an Apple TV: five tiles a row in four rows
+        // that fill the height, rather than four in three rows over a band.
+        let beside = layout(1_400, 900)
+        XCTAssertEqual(beside.columns, 5)
+        XCTAssertEqual(beside.rows, 4)
+        XCTAssertEqual(beside.tileWidth, (1_400 - 4 * 14) / 5, accuracy: 0.001)
+        XCTAssertEqual(beside.pictureHeight, beside.tileWidth * 9 / 16, accuracy: 0.001)
+        XCTAssertEqual(beside.rowsHeight, 900, accuracy: 0.001, "the rows share the height whole rows leave")
+        // The column folded: six a row, four rows.
+        let wide = layout(1_780, 900)
+        XCTAssertEqual(wide.columns, 6)
+        XCTAssertEqual(wide.rows, 4)
+        XCTAssertLessThanOrEqual(wide.rowsHeight, 900 + 0.001)
+        // Whatever the height, whole rows, a tile in its bounds, a row gap
+        // between the least and two and a half times it.
+        for height in stride(from: 300.0, through: 1_100, by: 37) {
+            let tiles = layout(1_400, height)
+            XCTAssertGreaterThanOrEqual(tiles.rowGap, 14)
+            XCTAssertLessThanOrEqual(tiles.rowGap, 35 + 0.001)
+            XCTAssertGreaterThanOrEqual(tiles.tileWidth, 255)
+            XCTAssertLessThanOrEqual(tiles.tileWidth, 374)
+            if tiles.rows > 1 { XCTAssertLessThanOrEqual(tiles.rowsHeight, height + 0.001) }
+        }
+        // A width that keeps no tile in its bounds: the nearest.
+        XCTAssertEqual(layout(200, 600).columns, 1)
+        XCTAssertEqual(layout(200, 600).tileWidth, 200, accuracy: 0.001)
+        XCTAssertEqual(layout(5_000, 600).columns, 12)
+        // Nothing to lay out still gives one tile.
+        XCTAssertEqual(layout(0, 0).columns, 1)
+        XCTAssertEqual(layout(0, 0).rows, 1)
     }
 }

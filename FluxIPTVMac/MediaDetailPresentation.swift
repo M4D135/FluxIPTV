@@ -866,6 +866,8 @@ private struct MediaDetailControlStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.98 : highlighted && isEnabled ? 1.025 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            // It leans and catches the light, as every control under the remote (0.9.18).
+            .fluxFocusLift(highlighted && isEnabled, in: RoundedRectangle(cornerRadius: Desk.tv(16)), grow: 1, angle: 3)
     }
 }
 
@@ -880,6 +882,7 @@ private struct MediaDetailEpisodeStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .fluxFocusLift(highlighted, in: RoundedRectangle(cornerRadius: Desk.tv(16)), grow: 1, angle: 1.5)
     }
 }
 

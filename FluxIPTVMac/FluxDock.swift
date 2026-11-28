@@ -1451,7 +1451,11 @@ struct DeskHeaderButton: View {
                 .background(.white.opacity(on ? 0.22 : 0.09), in: Circle())
                 .overlay(Circle().strokeBorder(.white.opacity(ring ? 0.9 : 0), lineWidth: 2).allowsHitTesting(false))
                 .contentShape(Circle())
+                #if os(tvOS)
+                .fluxFocusLift(ring, in: Circle(), grow: 1.12, angle: 6)
+                #else
                 .scaleEffect(ring ? 1.12 : 1)
+                #endif
                 #if os(tvOS)
                 // A key that has just come on screen, as the one of a panel
                 // that folds, is asked for the remote until it says it has it.

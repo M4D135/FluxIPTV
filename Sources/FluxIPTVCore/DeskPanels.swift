@@ -3,24 +3,25 @@ import Foundation
 /// A panel of a desk screen that folds away to a strip along its edge, and
 /// unfolds from it (0.9.12): "faut un tableau et pour l'aperçu faut pouvoir
 /// le replier du coup, pareil pour liste de gauche, et aussi pour film serie,
-/// pouvoir replier les panels" (David, 28/11).
+/// pouvoir replier les panels" (David, 28/11). The preview of a channel had
+/// its panel on the right of the television until the 0.9.17; it stands in
+/// the tile of the channel since (`DeskChannelTiles`), and a fold of it that
+/// an earlier version kept is forgotten.
 public enum DeskPanel: String, CaseIterable, Sendable {
     /// The navigation column, on the left of each section.
     case column
-    /// The preview of a channel, on the right of the television.
-    case preview
 
-    /// Whether a section of `kind` has this panel: the preview belongs to the channels.
-    public func exists(in kind: IPTVMediaKind) -> Bool { self == .column || kind == .live }
+    /// Whether a section of `kind` has this panel.
+    public func exists(in kind: IPTVMediaKind) -> Bool { true }
 
     /// The key at the top of the open panel.
     public var foldID: String { "desk-\(rawValue)-fold" }
     /// The key of the strip that stands for the folded panel.
     public var unfoldID: String { "desk-\(rawValue)-unfold" }
-    public var foldTitle: String { self == .column ? "Replier la colonne" : "Replier l’aperçu" }
-    public var unfoldTitle: String { self == .column ? "Afficher la colonne" : "Afficher l’aperçu" }
+    public var foldTitle: String { "Replier la colonne" }
+    public var unfoldTitle: String { "Afficher la colonne" }
     /// The symbol of both keys: the side of the window the panel stands on.
-    public var symbol: String { self == .column ? "sidebar.left" : "sidebar.right" }
+    public var symbol: String { "sidebar.left" }
 }
 
 /// The panels folded away, section by section, kept in one preference. An
@@ -28,7 +29,7 @@ public enum DeskPanel: String, CaseIterable, Sendable {
 public struct DeskFolds: RawRepresentable, Equatable, Sendable {
     public static let storageKey = "fluxiptv.desk.folds.v1"
 
-    /// "column-live", "preview-live", "column-movie", "column-series".
+    /// "column-live", "column-movie", "column-series".
     public private(set) var folded: Set<String>
 
     public init() { folded = [] }
@@ -81,5 +82,65 @@ public enum DeskChannelGrid {
         let width = max(1, columns)
         let rows = max(8, Int((40.0 / Double(width)).rounded(.up)))
         return width * rows
+    }
+}
+
+/// The television in tiles (0.9.18), as Canal+ shows its channels: a picture
+/// of 16:9 for each, its name and its group beneath. "comme canal+ chaque
+/// chaine a sa vignette aperçu video qui demarre quand on est dessus … la
+/// vignette selectionné grandit comme on a fait sur le dock", then "une
+/// interface moins imposante plus compacte … moins de vide inutile" (David,
+/// 28/11). The frame of the tiles holds whole rows only, as that of the
+/// sleeves does since the 0.9.17. Of the counts of columns that keep a tile
+/// between `smallest` and `largest` wide, the one that shows the most
+/// picture in whole rows wins, and the rows share what they leave of the
+/// height.
+public struct DeskChannelTiles: Equatable, Sendable {
+    public let columns: Int
+    /// The width of a tile and of its picture.
+    public let tileWidth: Double
+    /// Its picture and the lines beneath.
+    public let tileHeight: Double
+    /// The rows that stand whole in the frame.
+    public let rows: Int
+    /// The gap between two rows.
+    public let rowGap: Double
+
+    public var pictureHeight: Double { tileWidth * 9 / 16 }
+    /// The height of the rows that stand in the frame, their gaps included.
+    public var rowsHeight: Double { Double(rows) * tileHeight + Double(max(0, rows - 1)) * rowGap }
+
+    /// - Parameters:
+    ///   - width: the width the tiles stand in, from the first to the last.
+    ///   - height: the height the rows stand in.
+    ///   - gap: between two tiles of a row.
+    ///   - caption: the height of the lines beneath a picture.
+    ///   - rowGap: the least gap between two rows; it grows to two and a half
+    ///     times that to share the height whole rows leave.
+    ///   - smallest: the narrowest tile.
+    ///   - largest: the widest tile.
+    public static func layout(width: Double, height: Double, gap: Double, caption: Double, rowGap: Double,
+                              smallest: Double, largest: Double) -> DeskChannelTiles {
+        func laid(_ count: Int) -> DeskChannelTiles? {
+            let tile = (width - Double(count - 1) * gap) / Double(count)
+            guard tile.isFinite, tile > 0 else { return nil }
+            let tall = tile * 9 / 16 + caption
+            let fit = ((height + rowGap) / (tall + rowGap) + 1e-9).rounded(.down)
+            let rows = fit.isFinite ? max(1, Int(fit)) : 1
+            let share = rows > 1 ? (height - Double(rows) * tall) / Double(rows - 1) : rowGap
+            return DeskChannelTiles(columns: count, tileWidth: tile, tileHeight: tall, rows: rows,
+                                    rowGap: min(rowGap * 2.5, max(rowGap, share)))
+        }
+        let all = (1...12).compactMap(laid)
+        // The picture shown: the tiles that stand whole, by the area of each.
+        func shown(_ layout: DeskChannelTiles) -> Double { Double(layout.columns * layout.rows) * layout.tileWidth * layout.tileWidth }
+        let fitting = all.filter { $0.tileWidth >= smallest - 1e-9 && $0.tileWidth <= largest + 1e-9 }
+        if let best = fitting.max(by: { shown($0) < shown($1) }) { return best }
+        // No count keeps a tile in its bounds: the one nearest to them.
+        func distance(_ layout: DeskChannelTiles) -> Double {
+            layout.tileWidth < smallest ? smallest - layout.tileWidth : layout.tileWidth - largest
+        }
+        return all.min(by: { distance($0) < distance($1) })
+            ?? DeskChannelTiles(columns: 1, tileWidth: 1, tileHeight: 9 / 16 + caption, rows: 1, rowGap: rowGap)
     }
 }

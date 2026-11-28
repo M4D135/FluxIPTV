@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import AVFoundation
 #if os(macOS)
 import AppKit
@@ -222,6 +223,152 @@ struct LiveTVChannelRow: View {
     }
 }
 
+/// A channel of the television in tiles (0.9.18), as Canal+ shows them: its
+/// picture in 16:9 — its logo on a dark plate, then its live preview once
+/// the selection rests on it — and beneath, in light type, its name and its
+/// group. "comme canal+ chaque chaine a sa vignette aperçu video qui demarre
+/// quand on est dessus … la vignette selectionné grandit comme on a fait sur
+/// le dock" (David, 28/11). The tile under the remote grows over its
+/// neighbours, leans with the thumb, and the light runs over its picture.
+struct LiveTVChannelTile: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let item: IPTVItem
+    let number: Int
+    let favorite: Bool
+    let highlighted: Bool
+    let accent: Color
+    /// The width of the tile and of its picture (`DeskChannelTiles`).
+    let width: CGFloat
+    /// The single preview of the screen: only the tile it belongs to shows it.
+    let preview: LiveTVPreviewController
+
+    /// The growth of the tile under the remote, as the icons of the dock.
+    static let grow: CGFloat = 1.1
+    private static var nameSize: CGFloat { Desk.tv(17) }
+    private static var groupSize: CGFloat { Desk.tv(14) }
+    private static var gap: CGFloat { Desk.tv(5) }
+    /// The lines beneath the picture, their gap above included: what
+    /// `DeskChannelTiles` adds to the height of a picture.
+    static var captionHeight: CGFloat { gap + nameSize * 1.25 + Desk.tv(1) + groupSize * 1.25 }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Desk.tv(12), style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(red: 0.10, green: 0.12, blue: 0.16), Color(red: 0.04, green: 0.05, blue: 0.07)],
+                               startPoint: .top, endPoint: .bottom)
+                ArtworkView(url: item.logoURL, fit: true) {
+                    Image(systemName: "tv").font(.system(size: Desk.tv(30), weight: .light)).foregroundStyle(.white.opacity(0.45))
+                }
+                .frame(width: width * 0.48, height: width * 9 / 16 * 0.5)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LiveTVTilePreview(preview: preview, itemID: item.id)
+                HStack(spacing: Desk.tv(5)) {
+                    Text("\(number)").font(.system(size: Desk.tv(13), weight: .medium).monospacedDigit())
+                    if favorite { Image(systemName: "star.fill").font(.system(size: Desk.tv(11))).foregroundStyle(.yellow) }
+                }
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, Desk.tv(7)).padding(.vertical, Desk.tv(3))
+                .background(.black.opacity(0.55), in: Capsule())
+                .padding(Desk.tv(8))
+            }
+            .frame(width: width, height: width * 9 / 16)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8).allowsHitTesting(false) }
+            // The ring of the focus is drawn once, then shown or hidden.
+            .overlay { shape.strokeBorder(Color.white.opacity(0.9), lineWidth: Desk.tv(2.5)).opacity(highlighted ? 1 : 0).allowsHitTesting(false) }
+            #if os(tvOS)
+            .overlay { FluxFocusShine().clipShape(shape) }
+            #endif
+            Text(item.name)
+                .font(.system(size: Self.nameSize, weight: highlighted ? .semibold : .medium))
+                .foregroundStyle(.white.opacity(highlighted ? 1 : 0.88))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.top, Self.gap)
+            Text(item.group)
+                .font(.system(size: Self.groupSize))
+                .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1)
+                .padding(.top, Desk.tv(1))
+        }
+        .frame(width: width, alignment: .leading)
+        .contentShape(Rectangle())
+        #if os(tvOS)
+        .fluxFocusLean(highlighted, grow: Self.grow, angle: 3, shift: 6)
+        #else
+        .scaleEffect(highlighted && !reduceMotion ? Self.grow : 1)
+        // The tiles left alone draw no blur: a page shows dozens of them.
+        .shadow(color: .black.opacity(highlighted ? 0.42 : 0), radius: highlighted ? 14 : 0, x: 0, y: highlighted ? 9 : 0)
+        #endif
+    }
+}
+
+/// The live preview in the picture of a tile. A tile listens only for its
+/// channel to become, or to stop being, the one previewed; the tile of that
+/// channel alone watches the preview itself (`LiveTVTilePreviewPicture`).
+/// Every tile of the page watched it in the first draft of the 0.9.18, and
+/// each change of state of the preview, four or five a press of the remote,
+/// rebuilt the preview of every tile: the review of the Spark found it.
+struct LiveTVTilePreview: View {
+    let preview: LiveTVPreviewController
+    let itemID: String
+    @State private var mine: Bool
+
+    init(preview: LiveTVPreviewController, itemID: String) {
+        self.preview = preview
+        self.itemID = itemID
+        _mine = State(initialValue: preview.previewedItemID == itemID)
+    }
+
+    var body: some View {
+        Color.clear
+            .overlay { if mine { LiveTVTilePreviewPicture(preview: preview, itemID: itemID) } }
+            // Only a change of the answer reaches the tile: the other tiles
+            // of the page are not told of a preview that is not theirs.
+            .onReceive(preview.$previewedItemID.map { [itemID] in $0 == itemID }.removeDuplicates()) { now in
+                if mine != now { mine = now }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The preview in the tile whose channel is previewed: the one view of the
+/// page that each change of state of the preview rebuilds.
+private struct LiveTVTilePreviewPicture: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var preview: LiveTVPreviewController
+    let itemID: String
+
+    var body: some View {
+        // Asked again here: the tile may learn a beat late that the preview
+        // has moved on.
+        let mine = preview.previewedItemID == itemID
+        let playing = mine && preview.phase == .playing
+        ZStack(alignment: .bottomLeading) {
+            if mine, let player = preview.player {
+                LiveTVNativePreview(player: player).opacity(playing ? 1 : 0)
+            }
+            if mine && preview.phase == .loading {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(Desk.tv(8))
+            }
+            if playing {
+                HStack(spacing: Desk.tv(4)) {
+                    Circle().fill(.red).frame(width: Desk.tv(6), height: Desk.tv(6))
+                    Text("EN DIRECT").font(.system(size: Desk.tv(11), weight: .bold)).tracking(0.6)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, Desk.tv(7)).padding(.vertical, Desk.tv(4))
+                .background(.black.opacity(0.6), in: Capsule())
+                .padding(Desk.tv(8))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: playing)
+    }
+}
+
 /// What depends on the preview of a channel, read here so that the screen
 /// around it is not rebuilt each time that preview changes state.
 struct LiveTVPreviewObserver<Content: View>: View {
@@ -393,5 +540,6 @@ struct LiveTVScopeLabel: View {
                 .allowsHitTesting(false)
         }
         .contentShape(RoundedRectangle(cornerRadius: 13))
+        .fluxFocusLift(focused, in: RoundedRectangle(cornerRadius: Desk.pt(13)), grow: 1.03, angle: 2)
     }
 }

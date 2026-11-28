@@ -143,57 +143,58 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.up)
         assertCondition("hasFocus == true", on: search, in: app)
         assertPreviewStays(preview, with: "fixture-live-0", on: "the search field")
-        // Down: the first row of the table, on the tile the system finds
-        // under the field (0.9.12), as in the grid of the films; Left then
-        // reaches the first channel when it was the second.
+        // Down: the first row of the tiles, on the one the system finds
+        // under the field, as in the grid of the films; Left along the row
+        // then reaches the first channel.
         XCUIRemote.shared.press(.down)
-        assertCondition(NSPredicate(format: "value == %@ OR value == %@", "fixture-live-0", "fixture-live-1"), on: logical, in: app)
-        if (logical.value as? String) == "fixture-live-1" { XCUIRemote.shared.press(.left) }
+        assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
+        move(.left, to: channel, maximumPresses: 6, in: app)
         assertFocus(channel, logical: "fixture-live-0", in: app)
-        // Left: the navigation column. Right: the table, then along its row
-        // to the actions beside the preview.
+        // Left: the navigation column. Right: the tiles.
         XCUIRemote.shared.press(.left)
         assertCondition("hasFocus == false", on: channel, in: app)
         assertCondition(NSPredicate(format: "value BEGINSWITH %@ OR value == %@", "group-", "countries"), on: logical, in: app)
         XCUIRemote.shared.press(.right)
         assertFocus(channel, logical: "fixture-live-0", in: app)
-        // From a channel further down, the column is still entered on the
-        // row of what is shown, not on the one that faces that channel, and
-        // it is left for the channel the remote came from.
-        // The table has two tiles beside the picture (0.9.12): the third
-        // channel stands under the first.
-        let third = element("live-channel-fixture-live-2", in: app)
-        move(.down, to: third, maximumPresses: 4, in: app)
-        assertFocus(third, logical: "fixture-live-2", in: app)
-        assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-2 "), on: preview, in: app)
+        // The channels in tiles since the 0.9.18, as Canal+ shows them,
+        // four a row at the least beside the column; the preview plays in
+        // the tile under the remote. From a channel further down, the
+        // column is still entered on the row of what is shown, not on the
+        // one that faces that channel, and it is left for the channel the
+        // remote came from.
+        let row = perRow("live-channel-fixture-live-", in: app)
+        XCTAssertGreaterThanOrEqual(row, 4, "The tiles stand fewer than four a row beside the column.")
+        let under = element("live-channel-fixture-live-\(row)", in: app)
+        XCUIRemote.shared.press(.down)
+        assertFocus(under, logical: "fixture-live-\(row)", in: app)
+        assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-\(row) "), on: preview, in: app)
         XCUIRemote.shared.press(.left)
         assertCondition(NSPredicate(format: "value == %@", "group-all"), on: logical, in: app)
-        assertPreviewStays(preview, with: "fixture-live-2", on: "the column")
+        assertPreviewStays(preview, with: "fixture-live-\(row)", on: "the column")
         XCUIRemote.shared.press(.right)
-        assertFocus(third, logical: "fixture-live-2", in: app)
-        let fourth = element("live-channel-fixture-live-3", in: app)
+        assertFocus(under, logical: "fixture-live-\(row)", in: app)
+        // Right along the row: the preview goes with the remote, tile by
+        // tile; Right on the last tile of the row reads on to the next one.
+        let next = element("live-channel-fixture-live-\(row + 1)", in: app)
         XCUIRemote.shared.press(.right)
-        assertFocus(fourth, logical: "fixture-live-3", in: app)
+        assertFocus(next, logical: "fixture-live-\(row + 1)", in: app)
+        assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-\(row + 1) "), on: preview, in: app)
+        let end = element("live-channel-fixture-live-\(2 * row - 1)", in: app)
+        move(.right, to: end, maximumPresses: row, in: app)
+        retainScreenshot("zones-01-tiles", in: app)
         XCUIRemote.shared.press(.right)
-        assertFocus(element("live-watch", in: app), in: app)
-        assertPreviewStays(preview, with: "fixture-live-3", on: "Regarder")
-        XCUIRemote.shared.press(.right)
-        assertFocus(element("navigation-live-favorite", in: app), in: app)
-        assertPreviewStays(preview, with: "fixture-live-3", on: "Favoris")
-        // At the end of the actions, the key that folds the preview.
-        XCUIRemote.shared.press(.right)
-        assertFocus(element("desk-preview-fold", in: app), in: app)
-        assertPreviewStays(preview, with: "fixture-live-3", on: "the key that folds it")
-        XCUIRemote.shared.press(.left)
-        assertFocus(element("navigation-live-favorite", in: app), in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocus(element("live-watch", in: app), in: app)
-        retainScreenshot("zones-01-actions", in: app)
-        // Down from the actions: the dock, whose keys the arrows then walk
-        // down to Back, on its left.
-        XCUIRemote.shared.press(.down)
+        assertFocus(element("live-channel-fixture-live-\(2 * row)", in: app), logical: "fixture-live-\(2 * row)", in: app)
+        // Down from a tile of the middle of a row, row after row: the dock,
+        // whose keys the arrows then walk down to Back, on its left. The
+        // preview stays with the last channel the remote left.
+        move(.right, to: element("live-channel-fixture-live-\(2 * row + row / 2)", in: app), maximumPresses: row, in: app)
+        var left = "fixture-live-\(2 * row + row / 2)"
+        for _ in 0..<8 where !dock.contains(where: { holdsFocus($0) }) {
+            if let value = logical.value as? String, value.hasPrefix("fixture-live-") { left = value }
+            XCUIRemote.shared.press(.down)
+        }
         assertOneHasFocus(dock, in: app)
-        assertPreviewStays(preview, with: "fixture-live-3", on: "the dock")
+        assertPreviewStays(preview, with: left, on: "the dock")
         retainScreenshot("zones-02-dock", in: app)
         move(.left, to: element("desk-back", in: app), maximumPresses: 8, in: app)
         // Up from the dock: back in the screen.
@@ -201,15 +202,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.up)
         assertCondition("hasFocus == false", on: dock[0], in: app)
         XCTAssertFalse(dock.contains(where: { $0.hasFocus }))
-        print("PASS: TV_REMOTE the arrows alone reached the search field, the column, the table along its rows, the actions and the key that folds the preview, and the dock, and came back; the preview kept its channel in each")
+        print("PASS: TV_REMOTE the arrows alone reached the search field, the column, the tiles along their rows and on to the next row, and the dock, and came back; the preview followed the tile under the remote and kept its channel elsewhere")
     }
 
     /// "ne pas laisser de fonctionnalité vide": after a pause, a press toward
     /// an edge goes somewhere, as a fresh key of a Mac does. From the column
     /// Left goes to Back; along the bar, past one end comes the other; Down
     /// from the bar leads to the search, and Up from the search to the icon
-    /// of the screen; Right past the actions of a channel comes round to the
-    /// left of the screen, at the same height.
+    /// of the screen; Right past the last tile of a row comes round to the
+    /// first tile of the next.
     @MainActor
     func testNoPressOfTheRemoteLeadsNowhere() {
         let app = launch("live")
@@ -238,23 +239,25 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(television, in: app)
         retainScreenshot("edges-03-search-to-the-icon", in: app)
 
-        // Up from the bar into the list, then right along the actions of
-        // the channel and past them: "au lieu d'aller dans la barre dock, on
-        // repart à gauche à même hauteur" (David, 27/11).
+        // Up from the bar into the tiles, then right along their row and
+        // past its end, after a pause: "au lieu d'aller dans la barre dock,
+        // on repart à gauche" (David, 27/11), on the first tile of the next
+        // row since the 0.9.18, as the films read on.
         afterAPause(.up)
         assertCondition("hasFocus == false", on: television, in: app)
-        let watch = element("live-watch", in: app)
-        move(.right, to: watch, maximumPresses: 5, in: app)
-        let height = watch.frame.midY
-        let leftOf = NSPredicate(format: "value BEGINSWITH 'group-' OR value == 'countries' OR value BEGINSWITH 'live-category-' OR value BEGINSWITH 'live-preset-' OR value == 'live-manage-lists' OR value BEGINSWITH 'fixture-live-'")
-        for _ in 0..<6 where !leftOf.evaluate(with: logical) { afterAPause(.right) }
-        assertCondition(leftOf, on: logical, in: app)
+        assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
+        let row = perRow("live-channel-fixture-live-", in: app)
+        let start = Int(((logical.value as? String) ?? "").replacingOccurrences(of: "fixture-live-", with: "")) ?? 0
+        // The row above the last one, which holds a whole row after it.
+        let first = max(0, min(start - start % row, 17 - 17 % row - row))
+        move(.up, to: element("live-channel-fixture-live-\(first + start % row)", in: app), maximumPresses: 4, in: app)
+        let end = element("live-channel-fixture-live-\(first + row - 1)", in: app)
+        move(.right, to: end, maximumPresses: row, in: app)
+        afterAPause(.right)
+        assertFocus(element("live-channel-fixture-live-\(first + row)", in: app), logical: "fixture-live-\(first + row)", in: app)
         XCTAssertFalse(holdsFocus(television), "Right past the right edge went down into the bar.")
-        let landed = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
-        XCTAssertLessThan(landed.frame.midX, watch.frame.minX, "Right past the right edge did not come round to the left.")
-        XCTAssertLessThan(abs(landed.frame.midY - height), app.frame.height * 0.2, "Right past the right edge left the height it was at.")
         retainScreenshot("edges-04-right-comes-round", in: app)
-        print("PASS: TV_REMOTE after a pause, Left from the column reached Back, the bar went round both ways, Down from the bar reached the search, Up from the search reached the icon of the screen, and Right past the actions came round to the left at the same height")
+        print("PASS: TV_REMOTE after a pause, Left from the column reached Back, the bar went round both ways, Down from the bar reached the search, Up from the search reached the icon of the screen, and Right past the last tile of a row came round to the first tile of the next")
     }
 
     /// The preview of a channel, a moment after the remote has left its row:
@@ -286,10 +289,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         let live = element("navigation-tab-live", in: app)
         let movie = element("navigation-tab-movie", in: app)
         let channel = element("live-channel-fixture-live-0", in: app)
-        // Right along the row of the table passes the second channel
-        // (0.9.12): the television keeps it as the title left, and opens
-        // on it again.
+        // Down the tiles from the second channel (0.9.18): the television
+        // keeps the last channel the remote left as the title left, and
+        // opens on it again.
         let second = element("live-channel-fixture-live-1", in: app)
+        let logical = element("flux-catalog-logical-focus", in: app)
         let film = element("catalog-card-fixture-movie-0", in: app)
         let third = element("catalog-card-fixture-movie-2", in: app)
         let dock = Self.dockKeys.map { element($0, in: app) }
@@ -303,9 +307,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("back-01-television", in: app)
 
         // Television, then films, then television again: three steps.
-        move(.right, to: element("live-watch", in: app), maximumPresses: 3, in: app)
-        XCUIRemote.shared.press(.down)
+        XCUIRemote.shared.press(.right)
+        assertFocus(second, logical: "fixture-live-1", in: app)
+        var kept = "fixture-live-1"
+        for _ in 0..<8 where !dock.contains(where: { holdsFocus($0) }) {
+            if let value = logical.value as? String, value.hasPrefix("fixture-live-") { kept = value }
+            XCUIRemote.shared.press(.down)
+        }
         assertOneHasFocus(dock, in: app)
+        let left = element("live-channel-\(kept)", in: app)
         move(.left, to: movie, maximumPresses: 6, in: app)
         XCUIRemote.shared.press(.select)
         assertFocus(film, logical: "fixture-movie-0", in: app)
@@ -316,7 +326,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertOneHasFocus(dock, in: app)
         move(.left, to: live, maximumPresses: 6, in: app)
         XCUIRemote.shared.press(.select)
-        assertFocus(second, logical: "fixture-live-1", in: app)
+        assertFocus(left, logical: kept, in: app)
 
         // Menu from inside the list first gives the remote to Back in the
         // bar, beside the home screen and the dock (David, 26/11); Menu
@@ -334,7 +344,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         assertFocus(back, logical: "desk-back", in: app)
         XCUIRemote.shared.press(.menu)
-        assertFocus(second, logical: "fixture-live-1", in: app)
+        assertFocus(left, logical: kept, in: app)
         XCTAssertFalse(home.exists)
         // Then the home screen, where the path started.
         XCUIRemote.shared.press(.menu)
@@ -1151,71 +1161,63 @@ final class TVRemoteNavigationTests: XCTestCase {
     /// pouvoir le replier du coup, pareil pour liste de gauche", and "quand
     /// arrive en bas de liste on doit tout remonter jusqu'au debut pour
     /// pouvoir atteindre les boutons de changement de page" (David, 28/11):
-    /// the channels stand in a table, the preview and the column fold away
-    /// to a strip and come back from it, and Down from the last row of a
-    /// page reaches Page suivante, which shows the next one from its top.
+    /// the channels stand in tiles since the 0.9.18, the preview in the tile
+    /// under the remote ("comme canal+"); the column folds away to a strip
+    /// and comes back from it, and Down from the last row of a page reaches
+    /// Page suivante, which shows the next one from its top.
     @MainActor
     func testThePanelsFoldAndTheFootOfAPageTurnsIt() {
         let app = launch("live-many")
         defer { app.terminate() }
         let logical = element("flux-catalog-logical-focus", in: app)
         func channel(_ index: Int) -> XCUIElement { element("live-channel-fixture-live-\(index)", in: app) }
-        let watch = element("live-watch", in: app)
-        let foldPreview = element("desk-preview-fold", in: app)
-        let unfoldPreview = element("desk-preview-unfold", in: app)
         let foldColumn = element("desk-column-fold", in: app)
         let unfoldColumn = element("desk-column-unfold", in: app)
         assertFocus(channel(0), logical: "fixture-live-0", in: app)
-        XCTAssertEqual(channel(1).frame.midY, channel(0).frame.midY, accuracy: 4, "The channels do not stand two a row beside the picture.")
-
-        // Along the row, the actions of the channel, then the key that
-        // folds the preview: the table takes its width, and the channel
-        // left keeps the remote.
-        XCUIRemote.shared.press(.right)
-        assertFocus(channel(1), logical: "fixture-live-1", in: app)
-        move(.right, to: foldPreview, maximumPresses: 4, in: app)
-        XCUIRemote.shared.press(.select)
-        assertCondition("exists == true", on: unfoldPreview, in: app)
-        assertCondition("exists == false", on: watch, in: app)
-        assertFocus(channel(1), logical: "fixture-live-1", in: app)
-        XCTAssertEqual(channel(2).frame.midY, channel(1).frame.midY, accuracy: 4, "The folded preview left its width to nothing.")
-        retainScreenshot("folds-01-preview-folded", in: app)
-        // Right along the wider row reaches its strip, which unfolds it on
-        // the actions of the channel.
-        move(.right, to: unfoldPreview, maximumPresses: 4, in: app)
-        XCUIRemote.shared.press(.select)
-        assertFocus(watch, in: app)
-        assertCondition("exists == false", on: unfoldPreview, in: app)
+        XCTAssertFalse(element("desk-preview-fold", in: app).exists, "The panel of the preview is still there.")
+        XCTAssertFalse(element("live-watch", in: app).exists, "The actions beside the preview are still there.")
+        let row = perRow("live-channel-fixture-live-", in: app)
+        XCTAssertGreaterThanOrEqual(row, 4, "The tiles stand fewer than four a row beside the column.")
+        // A tile: its picture in 16:9, its name beneath.
+        let tile = channel(1).frame
+        XCTAssertGreaterThanOrEqual(tile.width, 250, "The tiles are narrower than 250 points.")
+        XCTAssertGreaterThan(tile.height, tile.width * 9 / 16 + 20, "The tiles have no line beneath their picture.")
+        retainScreenshot("folds-01-tiles", in: app)
 
         // The column: Up from its rows reaches the key at its top, which
-        // folds it; the remote goes on in the table.
-        for _ in 0..<4 where !((logical.value as? String) ?? "").hasPrefix("group-") { XCUIRemote.shared.press(.left) }
+        // folds it; the remote goes on in the tiles, which take its width.
+        for _ in 0..<6 where !((logical.value as? String) ?? "").hasPrefix("group-") { XCUIRemote.shared.press(.left) }
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "group-"), on: logical, in: app)
         move(.up, to: foldColumn, maximumPresses: 6, in: app)
         XCUIRemote.shared.press(.select)
         assertCondition("exists == true", on: unfoldColumn, in: app)
         assertCondition("exists == false", on: foldColumn, in: app)
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
+        let wider = perRow("live-channel-fixture-live-", in: app)
+        XCTAssertTrue(wider > row || channel(1).frame.width > tile.width + 8,
+                      "The tiles left the width of the column to nothing: \(wider) a row, \(channel(1).frame.width) wide.")
         retainScreenshot("folds-02-column-folded", in: app)
         // Left from the start of a row: the strip of the column, which
         // unfolds it on the row of what is shown.
-        move(.left, to: unfoldColumn, maximumPresses: 6, in: app)
+        move(.left, to: unfoldColumn, maximumPresses: wider + 1, in: app)
         XCUIRemote.shared.press(.select)
         assertCondition("exists == false", on: unfoldColumn, in: app)
         assertCondition(NSPredicate(format: "value == %@", "group-all"), on: logical, in: app)
 
         // Down from the last row of a page: its foot, on Page suivante,
         // which shows the next page with the remote on its first channel.
+        // About forty channels a page in whole rows (`DeskChannelGrid`).
         XCUIRemote.shared.press(.right)
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
         let next = element("navigation-page-next-foot", in: app)
         move(.down, to: next, maximumPresses: 24, in: app)
         retainScreenshot("folds-03-foot-of-the-page", in: app)
         XCUIRemote.shared.press(.select)
-        assertFocus(channel(40), logical: "fixture-live-40", in: app)
+        let size = row * max(8, Int((40.0 / Double(row)).rounded(.up)))
+        assertFocus(channel(size), logical: "fixture-live-\(size)", in: app)
         assertCondition("exists == false", on: channel(0), in: app)
         retainScreenshot("folds-04-next-page-from-its-top", in: app)
-        print("PASS: TV_REMOTE the channels stood in a table, the preview and the column folded to their strips and came back from them, and Down from the last row of a page reached Page suivante, which showed the next page from its first channel")
+        print("PASS: TV_REMOTE the channels stood in tiles, \(row) a row, with no panel of a preview; the column folded to its strip and came back from it, and Down from the last row of a page reached Page suivante, which showed the next page from its first channel")
     }
 
     /// "impossible d'aller sur boutons page precedente suivante" (David,
@@ -1223,9 +1225,8 @@ final class TVRemoteNavigationTests: XCTestCase {
     /// four channels a row, Down from the second channel of the last row of
     /// the first page went nowhere. A television moves the remote only to
     /// what stands under it, and under that channel stood only Page
-    /// précédente, idle on a first page; the flow above goes down from a row
-    /// of two, where Page suivante stands under the channel. The foot
-    /// answers Down from every channel of the last row, on Page suivante.
+    /// précédente, idle on a first page. The foot answers Down from every
+    /// channel of the last row, on Page suivante.
     @MainActor
     func testDownFromEveryChannelOfTheLastRowReachesTheFoot() {
         let app = launch("live-many")
@@ -1233,20 +1234,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         let logical = element("flux-catalog-logical-focus", in: app)
         func channel(_ index: Int) -> XCUIElement { element("live-channel-fixture-live-\(index)", in: app) }
         let next = element("navigation-page-next-foot", in: app)
-        let foldPreview = element("desk-preview-fold", in: app)
-        let unfoldPreview = element("desk-preview-unfold", in: app)
         let foldColumn = element("desk-column-fold", in: app)
         let unfoldColumn = element("desk-column-unfold", in: app)
         assertFocus(channel(0), logical: "fixture-live-0", in: app)
 
-        // The preview folded from the key at the end of its row, then the
-        // column from the key at its top: the table takes the whole width,
-        // four channels a row on the photo (0.9.12), five since the margins
-        // of the 0.9.17.
-        XCUIRemote.shared.press(.right)
-        move(.right, to: foldPreview, maximumPresses: 5, in: app)
-        XCUIRemote.shared.press(.select)
-        assertCondition("exists == true", on: unfoldPreview, in: app)
+        // The column folded from the key at its top: the tiles take the
+        // whole width (the preview has no panel since the 0.9.18), four
+        // channels a row on the photo (0.9.12).
         for _ in 0..<6 where !((logical.value as? String) ?? "").hasPrefix("group-") { XCUIRemote.shared.press(.left) }
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "group-"), on: logical, in: app)
         move(.up, to: foldColumn, maximumPresses: 6, in: app)
@@ -1254,7 +1248,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("exists == true", on: unfoldColumn, in: app)
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
         let row = perRow("live-channel-fixture-live-", in: app)
-        XCTAssertGreaterThanOrEqual(row, 4, "The channels stand fewer than four a row with both panels folded.")
+        XCTAssertGreaterThanOrEqual(row, 4, "The channels stand fewer than four a row with the column folded.")
 
         // About forty channels a page in whole rows (`DeskChannelGrid`):
         // down the column of the channel that has the remote to the last
@@ -1276,7 +1270,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(next, in: app)
         XCUIRemote.shared.press(.select)
         assertFocus(channel(size), logical: "fixture-live-\(size)", in: app)
-        print("PASS: TV_REMOTE the column and the preview folded, \(row) channels a row, Down from the second and the first channel of the last row of a page reached Page suivante, which showed the next page from its first channel")
+        print("PASS: TV_REMOTE the column folded, \(row) channels a row, Down from the second and the first channel of the last row of a page reached Page suivante, which showed the next page from its first channel")
     }
 
     /// The same foot under the films: Down from the first sleeve of the
@@ -1941,18 +1935,19 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertEqual(rebuilt("bar", before, after), 0)
         app.terminate()
 
-        // Down a table of 24 665 channels, two a row (0.9.12): three
-        // presses, which bring at most three new rows of two on screen.
+        // Down 24 665 channels in tiles (0.9.18): three presses, which bring
+        // at most three new rows on screen.
         app = launch("live-many", environment: ["FLUX_UI_PROBE": "1"])
         defer { app.terminate() }
         assertFocus(element("live-channel-fixture-live-0", in: app), logical: "fixture-live-0", in: app)
+        let row = perRow("live-channel-fixture-live-", in: app)
         before = counters(in: app)
         for _ in 0..<3 { XCUIRemote.shared.press(.down) }
-        assertFocus(element("live-channel-fixture-live-6", in: app), logical: "fixture-live-6", in: app)
+        assertFocus(element("live-channel-fixture-live-\(3 * row)", in: app), logical: "fixture-live-\(3 * row)", in: app)
         after = counters(in: app)
-        print("TV_REMOTE rebuilt down a list: \(after.keys.sorted().map { "\($0)=\(rebuilt($0, before, after))" }.joined(separator: " "))")
+        print("TV_REMOTE rebuilt down a list of tiles, \(row) a row: \(after.keys.sorted().map { "\($0)=\(rebuilt($0, before, after))" }.joined(separator: " "))")
         XCTAssertLessThanOrEqual(rebuilt("screen", before, after), 2)
-        XCTAssertLessThanOrEqual(rebuilt("channel", before, after), 8)
+        XCTAssertLessThanOrEqual(rebuilt("channel", before, after), 3 * row + 2)
         XCTAssertEqual(rebuilt("band", before, after), 0)
         XCTAssertEqual(rebuilt("bar", before, after), 0)
         retainScreenshot("rebuild-01-down-a-large-list", in: app)
