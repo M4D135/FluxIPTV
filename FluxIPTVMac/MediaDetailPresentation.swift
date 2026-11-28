@@ -512,12 +512,18 @@ struct MediaDetailPresentation: View {
                     .font(.system(size: textSize * 0.6)).foregroundStyle(.white.opacity(0.65)).frame(maxWidth: .infinity)
             }
             .padding(wide ? Desk.tv(60) : 24)
-            #if os(macOS) || os(tvOS)
+            #if os(iOS)
+            .deskOr(Desk.active) {
+                $0.frame(maxWidth: min(contentWidth, geometry.size.width - Desk.tv(96)), maxHeight: geometry.size.height - Desk.pt(40))
+                    .fluxWindow(radius: Desk.pt(34))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } otherwise: {
+                $0.frame(maxWidth: contentWidth).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            #else
             .frame(maxWidth: min(contentWidth, geometry.size.width - Desk.tv(96)), maxHeight: geometry.size.height - Desk.pt(40))
             .fluxWindow(radius: Desk.pt(34))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            #else
-            .frame(maxWidth: contentWidth).frame(maxWidth: .infinity, maxHeight: .infinity)
             #endif
         }
         #if os(iOS)
@@ -883,7 +889,6 @@ private struct MediaDetailEpisodeStyle: ButtonStyle {
     }
 }
 
-#if os(macOS) || os(tvOS)
 // MARK: - Desk fiche (Mac and Apple TV): a glass sheet over the blurred catalogue
 
 extension MediaDetailPresentation {
@@ -1442,4 +1447,3 @@ extension MediaDetailPresentation {
     #endif
 }
 
-#endif

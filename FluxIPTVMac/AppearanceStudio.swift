@@ -20,7 +20,6 @@ enum StudioShelf: String, CaseIterable, Identifiable {
     }
 }
 
-#if os(macOS) || os(tvOS)
 
 /// A line of the studio, walked with the arrows.
 private enum StudioRow: Hashable {
@@ -1118,4 +1117,3 @@ private struct StudioDock: View {
         .accessibilityHidden(true)
     }
 }
-#endif

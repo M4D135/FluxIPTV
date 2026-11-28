@@ -1411,7 +1411,6 @@ private struct DockFocusLook: ViewModifier {
     }
 }
 
-#if os(macOS) || os(tvOS)
 /// Round control at the top of a navigation column: back, home.
 struct DeskHeaderButton: View {
     let symbol: String
@@ -1558,4 +1557,3 @@ struct DeskColumnHeader: View {
         } else { view }
     }
 }
-#endif

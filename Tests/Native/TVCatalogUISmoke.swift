@@ -1,4 +1,4 @@
-#if os(tvOS) && FLUX_CATALOG_UI_TESTING
+#if (os(tvOS) || os(iOS)) && FLUX_CATALOG_UI_TESTING
 import AVFoundation
 import CoreGraphics
 import CoreText
@@ -58,6 +58,30 @@ private struct TVProbeReadout: View {
         }
     }
 }
+
+#if os(iOS)
+/// An iPhone or an iPad has no remote: the screens stand alone.
+private struct FluxRemoteHost<Content: View>: View {
+    private let content: () -> Content
+    init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
+    var body: some View { content() }
+}
+
+/// The orientation a scenario is drawn in: "landscape" turns the screen
+/// before it is measured, as a hand turns the device.
+enum IOSCaptureOrientation {
+    static var landscape: Bool { ProcessInfo.processInfo.environment["FLUX_UI_ORIENTATION"] == "landscape" }
+
+    @MainActor static func apply() {
+        guard landscape else { return }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { error in
+                fputs("Orientation request refused: \(error)\n", stderr)
+            }
+        }
+    }
+}
+#endif
 
 @MainActor private final class TVCatalogSearchObservations: ObservableObject {
     var snapshots: [CatalogSearchFocusSnapshot] = []
@@ -186,6 +210,10 @@ private struct TVProbeReadout: View {
                 .environmentObject(library)
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)
+                #if os(iOS)
+                .task { IOSCaptureOrientation.apply() }
+                #endif
+                #if os(tvOS)
                 .task {
                     // A capture has no thumb on the remote: "x,y" places one,
                     // to show what has the focus leaning with it.
@@ -199,6 +227,7 @@ private struct TVProbeReadout: View {
                         RemoteTouch.shared.place(CGSize(width: parts[0], height: parts[1]))
                     }
                 }
+                #endif
                 // What the screen rebuilds, for the flow that counts it.
                 .overlay(alignment: .topLeading) {
                     if ProcessInfo.processInfo.environment["FLUX_UI_PROBE"] == "1" { TVProbeReadout() }
@@ -874,6 +903,45 @@ private struct TVProbeReadout: View {
             // Wait for real SwiftUI tasks and the native compositor, not a
             // synthetic scenePhase override or an image-renderer snapshot.
             try await Task.sleep(nanoseconds: 2_000_000_000)
+            #if os(iOS)
+            // A touch screen has no focus to measure. The screen is ready
+            // once it stands in the orientation asked for, at the same size
+            // for a second, with the picture of the selected title if the
+            // desk shows one; a screen without the desk shows none.
+            var lastSize = CGSize.zero, steady = 0
+            for sample in 0..<80 {
+                try Task.checkCancellation()
+                let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .filter { $0.activationState == .foregroundActive }.flatMap(\.windows)
+                if let window = windows.first(where: { $0.isKeyWindow && !$0.isHidden }) {
+                    let size = window.bounds.size
+                    let turned = (size.width > size.height) == IOSCaptureOrientation.landscape
+                    let pictured = fixture.expectedBackdrop.map { SelectionStage.benchPictureID == $0 } ?? true
+                    steady = turned && size == lastSize ? steady + 1 : 0
+                    lastSize = size
+                    if steady >= 4 && (pictured || sample >= 40) {
+                        var report = persistence
+                        report["status"] = "ready"
+                        report["scenario"] = fixture.scenario
+                        report["windowPoints"] = [size.width, size.height]
+                        report["orientation"] = IOSCaptureOrientation.landscape ? "landscape" : "portrait"
+                        report["horizontalSizeClass"] = window.traitCollection.horizontalSizeClass == .compact ? "compact" : "regular"
+                        report["selectionBackdropExpected"] = fixture.expectedBackdrop ?? ""
+                        report["selectionBackdropShown"] = SelectionStage.benchPictureID ?? ""
+                        report["captureMode"] = "iOS Simulator; layout only, a touch screen has no focus to measure"
+                        report["mediaPlaybackTested"] = false
+                        try write(report)
+                        print("FLUX_IOS_UI_READY \(fixture.scenario): \(Int(size.width))x\(Int(size.height))")
+                        return
+                    }
+                }
+                try await Task.sleep(nanoseconds: 250_000_000)
+            }
+            try write(["status": "failed", "scenario": fixture.scenario,
+                       "error": "The window did not stand still in the orientation asked for within 22 seconds."])
+            fputs("FAIL: iOS UI did not settle.\n", stderr)
+            return
+            #endif
             var previousFocus = "", stableSamples = 0
             var lastObservation: [String: Any] = [:]
             for _ in 0..<80 {

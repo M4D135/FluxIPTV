@@ -507,10 +507,10 @@ extension View {
 /// Mac and a television: a title is 1.3 times the body on one and twice on
 /// the other. The Mac and the phone keep the system styles; the television
 /// uses sizes that are read from a sofa and keep the layout of the Mac.
-#if os(macOS)
-/// How much of the screen of a television the window of a Mac is. The
-/// desk is drawn for the 1920 × 1080 points of a television; a window
-/// shows the same desk, with the same proportions, at its own size.
+#if os(macOS) || os(iOS)
+/// How much of the screen of a television the window of a Mac or of an
+/// iPad is. The desk is drawn for the 1920 × 1080 points of a television;
+/// a window shows the same desk, with the same proportions, at its own size.
 /// Observed: what was drawn from it is drawn again when the window changes.
 @Observable final class DeskScale {
     static let shared = DeskScale()
@@ -527,11 +527,24 @@ extension View {
 #endif
 
 enum Desk {
+    /// The desk stands on a Mac, a television and an iPad (« je veux version
+    /// appltv et macosx etc identiques », David, 28/11). An iPhone keeps the
+    /// layout of the 0.8.9 until the desk, drawn for a television, fits the
+    /// screen of a phone.
+    static let active: Bool = {
+        #if os(iOS)
+        MainActor.assumeIsolated { UIDevice.current.userInterfaceIdiom == .pad }
+        #else
+        true
+        #endif
+    }()
     /// Share of the screen of a television that the desk is drawn at: one
-    /// on a television, the size of the window on a Mac.
+    /// on a television, the size of the window on a Mac or an iPad.
     static var scale: CGFloat {
         #if os(macOS)
         DeskScale.shared.value
+        #elseif os(iOS)
+        active ? DeskScale.shared.value : 1
         #else
         1
         #endif
@@ -539,7 +552,7 @@ enum Desk {
     /// Factor of the lengths: paddings, frames, radii.
     static var unit: CGFloat {
         #if os(iOS)
-        1
+        active ? 1.35 * scale : 1
         #else
         1.35 * scale
         #endif
@@ -556,7 +569,12 @@ enum Desk {
     }
 
     static func font(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
-        #if !os(iOS)
+        #if os(iOS)
+        if !active {
+            let font = Font.system(style)
+            return weight.map { font.weight($0) } ?? font
+        }
+        #endif
         let size: CGFloat
         switch style {
         case .largeTitle: size = 42
@@ -571,24 +589,28 @@ enum Desk {
         @unknown default: size = 23
         }
         return .system(size: size * scale, weight: weight ?? (style == .headline ? .semibold : .regular))
-        #else
-        let font = Font.system(style)
-        return weight.map { font.weight($0) } ?? font
-        #endif
     }
 
     /// A text size stated for a phone, as a television needs it.
     static func size(_ value: CGFloat) -> CGFloat {
         #if os(iOS)
-        value
-        #else
-        max(17, value * 1.6) * scale
+        if !active { return value }
         #endif
+        return max(17, value * 1.6) * scale
     }
 
     /// A size stated for a phone.
     static func system(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: Desk.size(size), weight: weight)
+    }
+}
+
+extension View {
+    /// One of two treatments, chosen when the application runs: the desk's
+    /// on a Mac, a television and an iPad, a phone's on an iPhone.
+    @ViewBuilder func deskOr<Desk: View, Phone: View>(_ desk: Bool, @ViewBuilder _ onDesk: (Self) -> Desk,
+                                                       @ViewBuilder otherwise onPhone: (Self) -> Phone) -> some View {
+        if desk { onDesk(self) } else { onPhone(self) }
     }
 }
 

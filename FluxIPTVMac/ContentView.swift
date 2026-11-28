@@ -131,8 +131,9 @@ struct FluxScreen: View, Equatable {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
-    #if (os(macOS) || os(tvOS)) && !FLUX_CATALOG_UI_TESTING
-    @State private var page: FluxPage = .home
+    #if !FLUX_CATALOG_UI_TESTING
+    // The desk opens on its home screen, an iPhone on its catalogue.
+    @State private var page: FluxPage = Desk.active ? .home : .catalogue
     #else
     @State private var page: FluxPage = .catalogue
     #endif
@@ -284,10 +285,10 @@ struct FluxScreen: View, Equatable {
     @AppStorage(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
     /// The windows of the screen in front, in its theme; nil keeps their glass.
     private var windowLook: FluxWindowLook? {
-        #if os(macOS) || os(tvOS)
-        let space = currentSpace
+        #if os(iOS)
+        let space = Desk.active ? currentSpace : FluxSpace(kind: library.contentKind)
         #else
-        let space = FluxSpace(kind: library.contentKind)
+        let space = currentSpace
         #endif
         guard let chosen = themeScope.windowTheme(FluxDockThemeChoices.theme(for: space, all: allScreensTheme, stored: spaceThemes))
         else { return nil }
@@ -491,11 +492,12 @@ struct FluxScreen: View, Equatable {
         self.fixtureRestoreBrowsing = fixtureRestoreBrowsing
         _pendingBrowseRestore = State(initialValue: fixtureRestoreBrowsing)
         _showingSearch = State(initialValue: fixtureSearchSubmission != nil)
-        #if os(macOS) || os(tvOS)
         // The desk lists countries and languages in its navigation column.
-        _sidebarCountries = State(initialValue: fixtureOpenCountries)
+        #if os(iOS)
+        if Desk.active { _sidebarCountries = State(initialValue: fixtureOpenCountries) }
+        else { _showingCountries = State(initialValue: fixtureOpenCountries) }
         #else
-        _showingCountries = State(initialValue: fixtureOpenCountries)
+        _sidebarCountries = State(initialValue: fixtureOpenCountries)
         #endif
         if fixtureBanner {
             // The bare picture just after a change of channel: its banner alone.
@@ -696,32 +698,39 @@ struct FluxScreen: View, Equatable {
         // The margins of a television around its picture: what fills the
         // screen there fills the window here, and the rest keeps inside.
         .safeAreaPadding(Desk.screenMargins)
+        #elseif os(iOS)
+        // The same on an iPad, inside the bars of the system.
+        .safeAreaPadding(Desk.active ? Desk.screenMargins : EdgeInsets())
         #endif
     }
 
     private func browserPane(reader: ScrollViewProxy) -> some View {
         ZStack {
-            #if os(macOS) || os(tvOS)
-            deskPane(reader: reader)
-            #else
-            if library.sources.isEmpty {
-                firstSourceWelcome
-            } else if let heldItem {
-                heldOverlay(heldItem, reader: reader)
+            #if os(iOS)
+            if Desk.active {
+                deskPane(reader: reader)
             } else {
-                VStack(spacing: 0) {
-                    if page != .player && !cinema {
-                        if library.contentKind == .live && page == .catalogue { liveHeader }
-                        else { header }
+                if library.sources.isEmpty {
+                    firstSourceWelcome
+                } else if let heldItem {
+                    heldOverlay(heldItem, reader: reader)
+                } else {
+                    VStack(spacing: 0) {
+                        if page != .player && !cinema {
+                            if library.contentKind == .live && page == .catalogue { liveHeader }
+                            else { header }
+                        }
+                        switch page {
+                        case .catalogue, .settings, .home: catalogue
+                        case .series: seriesDetail
+                        case .player: playerPage
+                        }
                     }
-                    switch page {
-                    case .catalogue, .settings, .home: catalogue
-                    case .series: seriesDetail
-                    case .player: playerPage
-                    }
+                    .opacity(entranceItem == nil ? 1 : 0)
                 }
-                .opacity(entranceItem == nil ? 1 : 0)
             }
+            #else
+            deskPane(reader: reader)
             #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1130,10 +1139,8 @@ struct FluxScreen: View, Equatable {
         .onAppear {
             browserHeight = geometry.size.height; updateColumns(geometry.size.width)
             if library.sources.isEmpty { focusID = "add-source"; systemFocus = "add-source" }
-            #if os(macOS) || os(tvOS)
             // The home screen starts on the section used last.
             if showsHome { focusID = currentDockID; systemFocus = focusID }
-            #endif
             #if FLUX_CATALOG_UI_TESTING
             if fixtureRestoreBrowsing { restoreBrowsingContext() }
             else if !library.sources.isEmpty, heldItem == nil {
@@ -1144,7 +1151,6 @@ struct FluxScreen: View, Equatable {
                 systemFocus = focusID
                 #endif
             }
-            #if os(macOS) || os(tvOS)
             if sidebarCountries {
                 // The list of countries opens on the one in use.
                 focusID = library.countryCode.map { "country-\($0)" } ?? "country-all"
@@ -1177,7 +1183,6 @@ struct FluxScreen: View, Equatable {
                                              canBeOff: playback.subtitlesCanBeOff)
                 systemFocus = focusID
             }
-            #endif
             #if os(tvOS)
             if fixtureZapList, let id = zapFocusID { systemFocus = "zap-\(id)" }
             #endif
@@ -1404,11 +1409,9 @@ struct FluxScreen: View, Equatable {
         }
         .onChange(of: library.selectedPresetID) { _, _ in clearPreview() }
         .onChange(of: library.search) { _, _ in clearPreview() }
-        #if os(macOS) || os(tvOS)
         // A search opened by typing in the field of a section is a screen
         // that Back leaves for that section.
         .onChange(of: library.searchScreen) { _, open in if open { recordPlace() } }
-        #endif
         .onChange(of: itemOptions?.id) { _, id in if id == nil { itemDockExtra = nil } }
     }
 
@@ -1495,11 +1498,15 @@ struct FluxScreen: View, Equatable {
                 Color(red: 0.025, green: 0.035, blue: 0.065).ignoresSafeArea()
             } else {
                 Group {
-                    #if os(macOS) || os(tvOS)
-                    spaceStages
+                    #if os(iOS)
+                    if Desk.active {
+                        spaceStages
+                    } else {
+                        FluxBackdrop(theme: theme)
+                        FluxSpaceStage(space: FluxSpace(kind: library.contentKind), kind: library.contentKind)
+                    }
                     #else
-                    FluxBackdrop(theme: theme)
-                    FluxSpaceStage(space: FluxSpace(kind: library.contentKind), kind: library.contentKind)
+                    spaceStages
                     #endif
                 }
                 // A fiche or the settings float over the same room, out of focus.
@@ -1507,12 +1514,10 @@ struct FluxScreen: View, Equatable {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: caseExpanded)
                 LinearGradient(colors:[.black.opacity(televisionLayout ? 0.52 : 0.12),.black.opacity(televisionLayout ? 0.72 : 0.52)],startPoint:.top,endPoint:.bottom)
                     .ignoresSafeArea().allowsHitTesting(false)
-                #if os(macOS) || os(tvOS)
                 // The picture of the selected film or series, composed with
                 // its own shade: it stands over the theme and its veil.
                 SelectionBackdrop(picture: selectionStage.backdrop, fade: reduceMotion ? 0 : SelectionStage.fade)
                     .blur(radius: livesBlur ? backdropBlur : 0)
-                #endif
                 // Without the blur a veil keeps the room behind what is read.
                 if !livesBlur, backdropBlur > 0 {
                     Color.black.opacity(backdropBlur > 20 ? 0.46 : 0.24).ignoresSafeArea().allowsHitTesting(false)
@@ -1531,14 +1536,15 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     private var backdropBlur: CGFloat {
-        #if os(macOS) || os(tvOS)
+        #if os(iOS)
+        if !Desk.active {
+            return 0
+        }
+        #endif
         if (heldItem != nil && caseExpanded) || page == .settings { return 26 }
         // Behind the home screen the picture is a wallpaper: it must not
         // compete with the name of the destination.
         return showsHome ? 9 : 0
-        #else
-        return 0
-        #endif
     }
     /// Hands the remote to a control this screen returns to. A title of the
     /// catalogue comes back with the update that asks for it, and a slow
@@ -1597,7 +1603,11 @@ struct FluxScreen: View, Equatable {
     /// What the dock can keep of a title, from where its lists are asked
     /// for: the title itself, the season being shown, an episode.
     private func dockChoices(for item: IPTVItem) -> [DockShortcut] {
-        #if os(macOS) || os(tvOS)
+        #if os(iOS)
+        if !Desk.active {
+            return []
+        }
+        #endif
         var result = [DockShortcut(item: item)]
         if item.isSeriesCollection {
             let season = heldItem?.id == item.id ? heldSeasonNumber : (page == .series && series?.id == item.id ? seasonNumber : nil)
@@ -1605,9 +1615,6 @@ struct FluxScreen: View, Equatable {
         }
         if let extra = itemDockExtra, extra.itemID == item.id, !result.contains(where: { $0.id == extra.id }) { result.append(extra) }
         return result
-        #else
-        return []
-        #endif
     }
     private func favoritesSaved() {
         favoriteFeedbackTask?.cancel()
@@ -1797,13 +1804,7 @@ struct FluxScreen: View, Equatable {
     }
     /// The Mac presents the desk layout: a dock for the destinations, a
     /// navigation column, and panels drawn in the window instead of sheets.
-    private var usesDesk: Bool {
-        #if os(macOS) || os(tvOS)
-        true
-        #else
-        false
-        #endif
-    }
+    private var usesDesk: Bool { Desk.active }
     /// Dock destination that stands for the screen being shown.
     private var currentDockID: String {
         if page == .settings { return FluxDockItem.settings.focusID }
@@ -1867,21 +1868,30 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     private func presentSources() {
-        #if os(macOS) || os(tvOS)
-        openSettings(.sources)
-        #else
-        showingSources = true
+        #if os(iOS)
+        if !Desk.active {
+            showingSources = true
+            return
+        }
         #endif
+        openSettings(.sources)
     }
     private func presentLists() {
-        #if os(macOS) || os(tvOS)
-        enterFavorites()
-        #else
-        showingLists = true
+        #if os(iOS)
+        if !Desk.active {
+            showingLists = true
+            return
+        }
         #endif
+        enterFavorites()
     }
     private func presentCountries() {
-        #if os(macOS) || os(tvOS)
+        #if os(iOS)
+        if !Desk.active {
+            showingCountries = true
+            return
+        }
+        #endif
         sidebarCountries = true
         let current = library.countryCode.map { "country-\($0)" } ?? "country-all"
         focusID = current
@@ -1890,14 +1900,16 @@ struct FluxScreen: View, Equatable {
         // the list by itself: its entry is redirected to the country in use.
         sidebarFocusRequest = current
         #endif
-        #else
-        showingCountries = true
-        #endif
     }
     /// During playback the settings are glass panels above the picture, which
     /// keeps playing; elsewhere on the Mac they are a screen of the window.
     private func presentSettings(diagnostic: Bool = false) {
-        #if os(macOS) || os(tvOS)
+        #if os(iOS)
+        if !Desk.active {
+            diagnosticSettings = diagnostic; showingEngines = true
+            return
+        }
+        #endif
         if page == .player {
             // The commands stay where they are, under the panels.
             playerControlsTask?.cancel(); playerControlsTask = nil
@@ -1906,21 +1918,20 @@ struct FluxScreen: View, Equatable {
             playerSettings = DeskSettingsRequest(page: diagnostic ? .diagnostic : nil)
         }
         else { openSettings(diagnostic ? .diagnostic : nil) }
-        #else
-        diagnosticSettings = diagnostic; showingEngines = true
-        #endif
     }
     /// `atOnce`: a key of the settings that closes them, « Relancer le
     /// flux », leaves without the step on the bar that Back takes first.
     private func leaveSettings(atOnce: Bool = false) {
         guard page == .settings else { return }
-        #if os(macOS) || os(tvOS)
-        if atOnce { deskLeaveScreen() } else { deskBack() }
-        #else
-        page = .catalogue
-        focusID = currentDockID
-        systemFocus = focusID
+        #if os(iOS)
+        if !Desk.active {
+            page = .catalogue
+            focusID = currentDockID
+            systemFocus = focusID
+            return
+        }
         #endif
+        if atOnce { deskLeaveScreen() } else { deskBack() }
     }
 
     /// Saved sources are restored synchronously by IPTVLibrary. An empty
@@ -2152,12 +2163,10 @@ struct FluxScreen: View, Equatable {
         if id.hasPrefix("favorite-list-") {
             return library.favoriteDockSectionID == nil && library.selectedPresetID == String(id.dropFirst("favorite-list-".count))
         }
-        #if os(macOS) || os(tvOS)
         // A section of the dock shown among the favourites.
         if id.hasPrefix(Self.favoriteShelfPrefix) { return id == favoriteShelfID(library.contentKind, library.favoriteDockSectionID) }
         // Where the search looks.
         if id.hasPrefix("search-kind-") { return library.searchScreen && id == Self.searchKindID(library.contentKind) }
-        #endif
         if id == "continue-only" { return continueOnly }
         return false
     }
@@ -2535,12 +2544,17 @@ struct FluxScreen: View, Equatable {
     }
 
     @ViewBuilder private var catalogue: some View {
-        #if os(macOS) || os(tvOS)
+        #if os(iOS)
+        if Desk.active {
+            if library.contentKind == .live { liveDeskCatalogue }
+            else { mediaDeskCatalogue }
+        } else {
+            if library.contentKind == .live { liveCatalogue }
+            else { mediaCatalogue }
+        }
+        #else
         if library.contentKind == .live { liveDeskCatalogue }
         else { mediaDeskCatalogue }
-        #else
-        if library.contentKind == .live { liveCatalogue }
-        else { mediaCatalogue }
         #endif
     }
 
@@ -2633,9 +2647,7 @@ struct FluxScreen: View, Equatable {
                 .padding(.horizontal, Desk.tv(16))
                 #endif
                 .padding(.vertical, Desk.tv(12))
-                #if os(macOS) || os(tvOS)
-                if catalogPageCount > 1 { deskPageFoot.padding(.bottom, Desk.tv(12)) }
-                #endif
+                if usesDesk && catalogPageCount > 1 { deskPageFoot.padding(.bottom, Desk.tv(12)) }
             }
             // The pointer rides the grid as a scroll pointer (`fluxPointerList`).
             .fluxPointerList()
@@ -3818,11 +3830,13 @@ struct FluxScreen: View, Equatable {
     private func updateColumns(_ width: CGFloat) {
         let usable = width - (showRemote && width >= 800 ? 215 : 0)
         compactChrome = usable < 900
-        #if os(macOS) || os(tvOS)
-        updateDeskColumns(usable)
-        #else
-        updateLegacyColumns(usable)
+        #if os(iOS)
+        if !Desk.active {
+            updateLegacyColumns(usable)
+            return
+        }
         #endif
+        updateDeskColumns(usable)
     }
     private func updateLegacyColumns(_ usable: CGFloat) {
         #if os(tvOS)
@@ -4019,10 +4033,8 @@ struct FluxScreen: View, Equatable {
     /// on the icon of the bar would have left the search. The handoff is
     /// acknowledged on this same control.
     private var emptyCatalogFocus: String {
-        #if os(macOS) || os(tvOS)
-        // The screen of the search is the desk's: iPhone and iPad have none.
+        // The screen of the search is the desk's: an iPhone has none.
         if library.searchScreen { return Self.searchKindID(library.contentKind) }
-        #endif
         // Without the bar, Back at the top of the column.
         return dockShown ? "tab-\(library.contentKind.rawValue)" : DeskZone.backID
     }
@@ -4077,33 +4089,33 @@ struct FluxScreen: View, Equatable {
         guard !modalOpen else { return }
         cancelBrowsingRestore()
         cancelEntrance()
-        #if os(macOS) || os(tvOS)
-        // Back leaves the search for the screen it was opened from, however
-        // that screen was reached: one shown at launch was not recorded.
-        if page == .catalogue, !library.searchScreen { recordPlace() }
-        #endif
+        if Desk.active {
+            // Back leaves the search for the screen it was opened from, however
+            // that screen was reached: one shown at launch was not recorded.
+            if page == .catalogue, !library.searchScreen { recordPlace() }
+        }
         if page != .catalogue { home() } else { dismissCaseImmediately() }
         liveGroupSearchFocus = false
         showingSearch = !usesDesk && (televisionLayout || library.contentKind != .live); searchFocus = true
-        #if os(macOS) || os(tvOS)
-        // The search is a screen of its own, with its column and its
-        // pictures; a list of favourites stays among the favourites.
-        if favoritesMode { favoritesMode = false; library.selectedPresetID = nil; library.favoriteDockSectionID = nil }
-        newListKind = nil; renamingList = false; confirmingListDeletion = false
-        // The section comes back on the title it shows, even one that the
-        // remote never moved to: the one the screen opened on.
-        if !library.searchScreen, library.browseItemID == nil, let id = previewID, visibleSlice.item(id: id) != nil {
-            library.browseItemID = id
+        if Desk.active {
+            // The search is a screen of its own, with its column and its
+            // pictures; a list of favourites stays among the favourites.
+            if favoritesMode { favoritesMode = false; library.selectedPresetID = nil; library.favoriteDockSectionID = nil }
+            newListKind = nil; renamingList = false; confirmingListDeletion = false
+            // The section comes back on the title it shows, even one that the
+            // remote never moved to: the one the screen opened on.
+            if !library.searchScreen, library.browseItemID == nil, let id = previewID, visibleSlice.item(id: id) != nil {
+                library.browseItemID = id
+            }
+            library.enterSearchScreen()
+            // The field may only mount with this update, after leaving the settings.
+            sidebarCountries = false
+            Task { @MainActor in
+                await Task.yield()
+                guard page == .catalogue, heldItem == nil else { return }
+                searchFocus = true
+            }
         }
-        library.enterSearchScreen()
-        // The field may only mount with this update, after leaving the settings.
-        sidebarCountries = false
-        Task { @MainActor in
-            await Task.yield()
-            guard page == .catalogue, heldItem == nil else { return }
-            searchFocus = true
-        }
-        #endif
     }
     private func openItem(_ item: IPTVItem) {
         // While a query is filtering, visibleSlice can still contain the old
@@ -4187,19 +4199,19 @@ struct FluxScreen: View, Equatable {
     /// its series, and a channel once it has been watched a moment — a
     /// remote that runs through the channels leaves none behind.
     private func rememberInDock(_ item: IPTVItem) {
-        #if os(macOS) || os(tvOS)
-        if item.kind == .live {
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
-                guard page == .player, playback.playingItem?.id == item.id else { return }
+        if Desk.active {
+            if item.kind == .live {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 15_000_000_000)
+                    guard page == .player, playback.playingItem?.id == item.id else { return }
+                    library.visitDock(DockShortcut(item: item))
+                }
+            } else if item.kind == .movie {
                 library.visitDock(DockShortcut(item: item))
+            } else if let collection = series, !item.isSeriesCollection {
+                library.visitDock(DockShortcut(series: collection, episode: item))
             }
-        } else if item.kind == .movie {
-            library.visitDock(DockShortcut(item: item))
-        } else if let collection = series, !item.isSeriesCollection {
-            library.visitDock(DockShortcut(series: collection, episode: item))
         }
-        #endif
     }
     private func startPlayback(_ item: IPTVItem, urls: [URL], entering: Bool) {
         page = .player
@@ -4283,11 +4295,9 @@ struct FluxScreen: View, Equatable {
     private func home() { playerControlsTask?.cancel(); seriesTask?.cancel(); seriesTask=nil; cancelEntrance(); dismissCaseImmediately(); if cinema { toggleCinema(restoringPreviousWindow: true) }; playback.stop(); page = .catalogue; series = nil; seasons = []; seasonNumber=nil; episodesLoading=false; episodesFailed=false; seriesRequest = UUID(); focusID = "tab-\(library.contentKind.rawValue)" }
     private func back() {
         if entranceItem != nil { cancelEntrance(); return }
-        #if os(macOS) || os(tvOS)
         // An open folder of the dock closes first.
         // In a folder opened inside another, Back first returns to that one.
         if dockFan != nil { if !stepFanBack() { closeDockFan() }; return }
-        #endif
         if page == .player, playerTracks { closePlayerTracks(); return }
         if page == .player, playerSettings != nil { closePlayerSettings(); return }
         if page == .player, zapListVisible { closeZapList(); return }
@@ -4305,11 +4315,12 @@ struct FluxScreen: View, Equatable {
             // A Back during restored-search filtering must stay closed when
             // those results arrive; the saved query itself remains unchanged.
             cancelBrowsingRestore()
-            #if os(macOS) || os(tvOS)
-            deskBack()
-            #else
-            if showingSearch { showingSearch = false; searchFocus = false }
+            #if os(iOS)
+            if Desk.active { deskBack() }
+            else if showingSearch { showingSearch = false; searchFocus = false }
             else { focusID = "tab-\(library.contentKind.rawValue)" }
+            #else
+            deskBack()
             #endif
         case .home:
             // Nothing is behind the home screen.
@@ -4446,9 +4457,7 @@ struct FluxScreen: View, Equatable {
             caseRemoteEvent=MediaDetailRemoteEvent(action:action)
             return
         }
-        #if os(macOS) || os(tvOS)
         if zoneMode { handleZones(action); return }
-        #endif
         // The settings are worked with the pointer or the remote of a
         // television: the keys of the player wait under them, and none of
         // them changes channel behind the panels.
@@ -4505,10 +4514,10 @@ struct FluxScreen: View, Equatable {
         case .select: activateFocus()
         case .back: back()
         case .home:
-            #if os(macOS) || os(tvOS)
-            showHome()
+            #if os(iOS)
+            if Desk.active { showHome() } else { home() }
             #else
-            home()
+            showHome()
             #endif
         case .search: search()
         case .playPause:
@@ -4543,9 +4552,7 @@ struct FluxScreen: View, Equatable {
     }
     private func activateFocus() {
         guard let id = focusID else { focusID = focusRows.first?.first; return }
-        #if os(macOS) || os(tvOS)
-        if deskActivate(id) { return }
-        #endif
+        if Desk.active, deskActivate(id) { return }
         if page == .catalogue, let item = visibleSlice.item(id:id) { openItem(item); return }
         if id.hasPrefix("tab-"), let kind = IPTVMediaKind(rawValue: String(id.dropFirst(4))) { changeKind(kind); return }
         if page == .series,id.hasPrefix("season-"),let n=Int(id.dropFirst(7)),let season=seasons.first(where:{$0.number == n}) {showSeason(season);return}
@@ -4643,8 +4650,22 @@ struct ContentView: View {
 
     var body: some View {
         #if os(macOS)
-        // The window says its size: the desk is drawn at the share of a
-        // television's screen that it is.
+        scaledScreen
+        #elseif os(iOS)
+        if Desk.active { scaledScreen } else {
+            screen($focus, relay).equatable()
+                .onChange(of: focus) { _, id in relay.moved?(id) }
+        }
+        #else
+        screen($focus, relay).equatable()
+            .onChange(of: focus) { _, id in relay.moved?(id) }
+        #endif
+    }
+
+    #if os(macOS) || os(iOS)
+    /// The window says its size: the desk is drawn at the share of a
+    /// television's screen that it is, on a Mac as on an iPad.
+    private var scaledScreen: some View {
         GeometryReader { geometry in
             screen($focus, relay).equatable()
                 .onChange(of: focus) { _, id in relay.moved?(id) }
@@ -4653,11 +4674,8 @@ struct ContentView: View {
                     if DeskScale.shared.value != scale { DeskScale.shared.value = scale }
                 }
         }
-        #else
-        screen($focus, relay).equatable()
-            .onChange(of: focus) { _, id in relay.moved?(id) }
-        #endif
     }
+    #endif
 }
 
 private extension View {
@@ -4686,6 +4704,16 @@ private extension View {
 
 
 private extension View {
+    /// Escape on a Mac, Menu on a television; an iPad cancels with the key
+    /// beside the field.
+    @ViewBuilder func deskCancel(_ action: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        self
+        #else
+        self.onExitCommand(perform: action)
+        #endif
+    }
+
     @ViewBuilder func fluxHelp(_ title: String) -> some View {
         #if os(macOS)
         self.help(title)
@@ -4695,8 +4723,7 @@ private extension View {
     }
 }
 
-#if os(macOS) || os(tvOS)
-// MARK: - Desk layout (Mac): dock, screens and panels drawn in the window
+// MARK: - Desk layout (Mac, iPad): dock, screens and panels drawn in the window
 
 extension FluxScreen {
     private var themeSecond: Color {
@@ -6503,10 +6530,8 @@ extension FluxScreen {
         #endif
     }
 }
-#endif
 
-#if os(macOS) || os(tvOS)
-// MARK: - Home screen (Mac): the destinations in the middle of the window
+// MARK: - Home screen (Mac, iPad): the destinations in the middle of the window
 
 extension FluxScreen {
     /// Destination that the home screen describes: under the pointer, else
@@ -6794,10 +6819,8 @@ extension FluxScreen {
         .padding(.horizontal, Desk.pt(24)).padding(.top, Desk.pt(14)).frame(height: Self.homeBarHeight, alignment: .top)
     }
 }
-#endif
 
-#if os(macOS) || os(tvOS)
-// MARK: - Desk screens (Mac): navigation column, channels, preview, catalogue
+// MARK: - Desk screens (Mac, iPad): navigation column, channels, preview, catalogue
 
 extension FluxScreen {
     // MARK: Navigation column
@@ -7210,7 +7233,7 @@ extension FluxScreen {
                     TextField("Nom de la liste", text: $newListName)
                         .textFieldStyle(.plain).focused($listNameFocus)
                         .onSubmit { commitNewList(kind) }
-                        .onExitCommand { newListKind = nil }
+                        .deskCancel { newListKind = nil }
                     Button { commitNewList(kind) } label: { Image(systemName: "checkmark.circle.fill").foregroundStyle(themeAccent) }
                         .buttonStyle(.plain).accessibilityLabel("Créer la liste")
                         .disabled(newListName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -7258,7 +7281,7 @@ extension FluxScreen {
                 TextField("Nom de la liste", text: $newListName)
                     .textFieldStyle(.plain).focused($listNameFocus)
                     .onSubmit { renameList(preset) }
-                    .onExitCommand { renamingList = false }
+                    .deskCancel { renamingList = false }
                     .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(9)).frame(width: Desk.pt(220))
                     .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: Desk.pt(12)))
                     .overlay { RoundedRectangle(cornerRadius: Desk.pt(12)).strokeBorder(listNameInvalid ? Color.orange : .white.opacity(0.12), lineWidth: 1) }
@@ -7685,14 +7708,17 @@ extension FluxScreen {
         #endif
     }
 
-    #if os(macOS)
-    /// The row or sleeve under the pointer becomes the selection. During
-    /// keyboard navigation the list scrolls under a pointer that has not
-    /// moved: that pointer selects nothing.
+    #if os(macOS) || os(iOS)
+    /// The row or sleeve under the pointer becomes the selection: the mouse
+    /// of a Mac, the trackpad of an iPad. During keyboard navigation the
+    /// list scrolls under a pointer that has not moved: that pointer
+    /// selects nothing.
     func deskHover(_ item: IPTVItem) {
         // Under an open folder of the dock the screen is out of reach.
         guard !modalOpen, heldItem == nil, entranceItem == nil, page == .catalogue, dockFan == nil else { return }
+        #if os(macOS)
         if remoteNavigationActive, let rest = keyboardPointer, rest == NSEvent.mouseLocation { return }
+        #endif
         guard focusID != item.id || previewID != item.id else { return }
         pointerSelect(item.id); setPreview(item)
     }
@@ -7918,4 +7944,3 @@ extension FluxScreen {
         return (deskTitle, "Choisissez \(what) : son résumé et son image s’affichent ici.")
     }
 }
-#endif

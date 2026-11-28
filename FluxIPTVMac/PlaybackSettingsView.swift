@@ -398,17 +398,12 @@ struct PlaybackSettingsView: View {
     }
 
     @ViewBuilder private var navigationHeading: some View {
-        #if os(macOS) || os(tvOS)
-        if overPlayback {
+        if Desk.active && overPlayback {
             DeskColumnHeader(title: "RÉGLAGES", close: close, systemFocus: headerFocusBinding)
-        } else if let goBack, let goHome {
+        } else if Desk.active, let goBack, let goHome {
             DeskColumnHeader(title: "RÉGLAGES", backTitle: backTitle, back: goBack, home: goHome, systemFocus: headerFocusBinding)
         } else { plainNavigationHeading }
-        #else
-        plainNavigationHeading
-        #endif
     }
-    #if os(macOS) || os(tvOS)
     /// The focus of the keys at the top of the column, for the pointer of a
     /// television; the keyboard of a Mac reaches them through the screen.
     private var headerFocusBinding: FocusState<String?>.Binding? {
@@ -418,7 +413,6 @@ struct PlaybackSettingsView: View {
         nil
         #endif
     }
-    #endif
     private var plainNavigationHeading: some View {
         Label("RÉGLAGES", systemImage: "gearshape")
             .font(Desk.font(.caption, .semibold)).tracking(1.5).foregroundStyle(.secondary)
@@ -799,9 +793,9 @@ struct PlaybackSettingsView: View {
                         .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: Desk.pt(10)) {
-                    #if os(macOS) || os(tvOS)
-                    settingsKey("Un thème par écran", prominent: true) { showStudio(.dock) }
-                    #endif
+                    if Desk.active {
+                        settingsKey("Un thème par écran", prominent: true) { showStudio(.dock) }
+                    }
                     if !own.isEmpty { settingsKey("Le même thème sur tous les écrans") { spaceThemes = "" } }
                 }
             }
@@ -1392,7 +1386,6 @@ struct PlaybackSettingsView: View {
 
     // MARK: Interface
 
-    #if os(macOS) || os(tvOS)
     private func showStudio(_ shelf: StudioShelf) {
         #if os(tvOS)
         studio = shelf
@@ -1423,18 +1416,17 @@ struct PlaybackSettingsView: View {
         .accessibilityIdentifier("settings-studio-\(shelf.rawValue)")
         .deskTarget("studio-\(shelf.rawValue)") { showStudio(shelf) }
     }
-    #endif
 
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: Desk.pt(16)) {
-            #if os(macOS) || os(tvOS)
-            section("Studio d’apparence", "Les fonds de chaque écran, seuls ou en diaporama, et le thème du dock et des fenêtres, écran par écran. Tout s’essaie en plein écran avant d’être gardé.") {
-                HStack(spacing: Desk.pt(12)) {
-                    studioTile(.backdrops, line: "\(FluxBackdropLibrary.art.count) fonds dessinés, diaporama")
-                    studioTile(.dock, line: "\(FluxDockTheme.allCases.count) thèmes : d’aujourd’hui, rétro et dessinés")
+            if Desk.active {
+                section("Studio d’apparence", "Les fonds de chaque écran, seuls ou en diaporama, et le thème du dock et des fenêtres, écran par écran. Tout s’essaie en plein écran avant d’être gardé.") {
+                    HStack(spacing: Desk.pt(12)) {
+                        studioTile(.backdrops, line: "\(FluxBackdropLibrary.art.count) fonds dessinés, diaporama")
+                        studioTile(.dock, line: "\(FluxDockTheme.allCases.count) thèmes : d’aujourd’hui, rétro et dessinés")
+                    }
                 }
             }
-            #endif
             environmentSection(.cinema, selection: $cinemaTheme)
             environmentSection(.videoClub, selection: $seriesTheme)
             environmentSection(.livingRoom, selection: $tvTheme)

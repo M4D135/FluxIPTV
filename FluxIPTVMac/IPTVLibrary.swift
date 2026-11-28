@@ -35,11 +35,8 @@ final class IPTVLibrary: ObservableObject {
     /// The last queries sent, the latest first.
     @Published private(set) var recentSearches: [String] = []
     static let recentSearchesKey = "fluxiptv.search.recent.v1"
-    #if os(macOS) || os(tvOS)
-    static let searchHasAScreen = true
-    #else
-    static let searchHasAScreen = false
-    #endif
+    /// The search is a screen of the desk; an iPhone opens it over its catalogue.
+    static let searchHasAScreen = Desk.active
     private var countTask: Task<Void, Never>?
     @Published var contentKind: IPTVMediaKind = .live {
         didSet { if oldValue != contentKind && !restoringBrowsing { changeBrowsingKind() } }
