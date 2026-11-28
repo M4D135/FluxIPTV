@@ -7637,8 +7637,11 @@ extension FluxScreen {
                         }
                     }
                     // Whole rows only, as the sleeves since the 0.9.17: a row
-                    // that scrolls past the edge of the frame is cut there.
-                    .frame(width: geometry.size.width, height: min(geometry.size.height, CGFloat(tiles.rowsHeight) + 2 * Self.tileEdge),
+                    // that scrolls past the edge of the frame is cut there,
+                    // and the next one starts a point under that edge, the
+                    // rows standing `tileRowGap` apart at the least.
+                    .frame(width: geometry.size.width,
+                           height: min(geometry.size.height, CGFloat(tiles.rowsHeight) + 2 * Self.tileEdge - Desk.tv(1)),
                            alignment: .top)
                     .clipped()
                     .onChange(of: geometry.size, initial: true) { _, size in
@@ -7678,16 +7681,22 @@ extension FluxScreen {
                                 rowGap: Double(Self.tileRowGap),
                                 smallest: Double(Desk.tv(255)), largest: Double(Desk.tv(374)))
     }
-    /// Between two tiles of a row, and between two rows, at the least: the
-    /// tile under the remote grows over them.
+    /// Between two tiles of a row, at the least: the tile under the remote
+    /// grows over it.
     static var tileGap: CGFloat { Desk.tv(14) }
-    static var tileRowGap: CGFloat { Desk.tv(14) }
+    /// Between two rows, at the least: the room under the frame of the
+    /// tiles (`tileEdge`), so that the row after the last one shown starts
+    /// under its edge. At 14 points, a strip of 6 points of that row showed
+    /// at the foot of the frame once the rows filled its height over the
+    /// dock (captures of the 0.9.18).
+    static var tileRowGap: CGFloat { tileEdge }
     /// Around the tiles, in the frame: room for the tile under the remote at
     /// the edges, where the frame cuts. The widest tile (374 points, 255 with
     /// its lines) grows by 15 points on each side and by 10 above and below
     /// (`LiveTVChannelTile.grow`), and the thumb moves it by 6 more: whole
     /// in the frame, as far as its rounded corners unless the thumb leans it
-    /// right into one.
+    /// right into one. Under the last row shown, the frame keeps a point
+    /// less than `tileEdge`.
     static var tileInset: CGFloat { Desk.tv(24) }
     static var tileEdge: CGFloat { Desk.tv(20) }
 
