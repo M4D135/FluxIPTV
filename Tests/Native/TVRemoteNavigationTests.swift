@@ -1998,7 +1998,12 @@ final class TVRemoteNavigationTests: XCTestCase {
     private func measureCost(_ name: String, _ scenario: String, environment: [String: String] = [:],
                              settle: TimeInterval = 3, _ walk: @escaping () -> Void) throws {
         try XCTSkipUnless(Self.measures, "FLUX_UI_MEASURE=1 measures what the application spends.")
-        let app = launch(scenario, environment: environment.merging(["FLUX_UI_PROBE": "1"]) { $1 })
+        // The bench measures the screens with the dock, the most they draw;
+        // TEST_RUNNER_FLUX_UI_DOCK_HIDDEN=1 measures them as the application
+        // shows them by default since the 0.9.17, without it.
+        var probe = ["FLUX_UI_PROBE": "1"]
+        if ProcessInfo.processInfo.environment["FLUX_UI_DOCK_HIDDEN"] == "1" { probe["FLUX_UI_DOCK_HIDDEN"] = "1" }
+        let app = launch(scenario, environment: environment.merging(probe) { $1 })
         defer { app.terminate() }
         Thread.sleep(forTimeInterval: settle)
         let before = probeCounts(in: app)
