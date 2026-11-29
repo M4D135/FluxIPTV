@@ -84,7 +84,7 @@ Le workflow dispose uniquement de la permission GitHub `contents: read`. Il ne p
 ## Vérification ciblée de la navigation 0.9.20
 
 Le workflow `Native tvOS navigation check` réutilise
-`scripts/test-tvos-catalog-ui.sh` sur `macos-26` (Apple silicon), avec Xcode
+`scripts/test-tvos-catalog-ui.sh` sur `macos-26-intel`, avec Xcode
 26.3 et la même patience de 3 que la CI complète. Il démarre sur les branches
 `work/tvos-navigation-check-*` ou manuellement. La sélection de dix parcours
 vérifie les trois colonnes coulissantes, le bandeau de sélection, la fiche et ses films voisins, les
@@ -95,6 +95,12 @@ Ce passage ne produit pas les captures initiales de catalogue ni les autres
 parcours de la suite complète. Les pièces jointes XCUIRemote et journaux sont
 conservés, y compris en cas d'échec. Le banc de pile reste exécuté par le
 workflow complet sur Intel ; aucun seuil ni test partagé n'est modifié.
+
+Les bancs ciblés de cette candidate ont d'abord demandé `macos-26` ARM, puis
+sont passés au même pool Intel que la CI complète après plus de 25 minutes
+sans runner. Le banc visuel Mac dispose des mêmes 20 minutes de capture que
+la CI complète. Cette affectation ne modifie aucune attente de focus ou de
+géométrie.
 
 ## Télécharger
 

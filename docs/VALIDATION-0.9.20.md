@@ -152,8 +152,9 @@ dans la fiche actuelle ; celle-ci revient directement sur sa commande manuelle.
 Les quatre compilations Apple et les bancs vidéo/pile passent aussi sur les
 finitions `faf1651`. Leur nouvelle observation de grille Mac a révélé une
 expression de banc trop complexe pour le compilateur ; `d2d419d` la décompose
-en champs explicitement typés. Les captures Mac ARM et le passage tvOS ciblé
-sur dix parcours doivent confirmer les derniers changements. Ils complètent
+en champs explicitement typés. Les captures Mac et le passage tvOS ciblé
+sur dix parcours doivent confirmer les derniers changements ; ils utilisent
+le pool Intel après plus de 25 minutes sans runner ARM. Ils complètent
 les runs complets et ne les remplacent pas.
 
 Le lot complet 0.9.20 a été poussé à `2b033df` (269 tests du cœur et builds Mac,

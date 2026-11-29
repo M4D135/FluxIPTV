@@ -62,8 +62,10 @@ décompose en observations de cartes explicitement typées.
 Le même code est envoyé au banc visuel Mac sur
 `work/catalog-capture-0.9.20-polish` et aux parcours Apple TV ciblés sur
 `work/tvos-navigation-check-0.9.20`. Ces passages utilisent les scripts natifs
-existants, sur Mac ARM, avec les mêmes assertions ; les runs complets restent
-distincts. Les finitions visuelles doivent encore être confirmées.
+existants, avec les mêmes assertions ; les runs complets restent distincts.
+Après plus de 25 minutes sans runner ARM, les deux bancs ciblés sont affectés
+au même pool Intel que la CI complète. Les finitions visuelles doivent encore
+être confirmées.
 
 Le run isolé `de82cf0` s'est terminé naturellement. Ses 39 autres parcours
 de télécommande passent, dont favoris imbriqués/sections et pointeur libre ;
