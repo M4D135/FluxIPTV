@@ -30,7 +30,9 @@ cellule. Le calcul de hauteur continue de réserver des rangées entières.
 
 Le relief tvOS utilise `hoverEffect(.highlight)`, disponible depuis tvOS 17,
 qui fournit une projection, un reflet et une parallaxe dans une vue ayant le
-focus. La télécommande conserve son routage UIKit : aucune navigation n'est
+focus. Le contour de survol personnalisé (`ContentShapeKinds.hoverEffect`)
+est réservé à tvOS 18 et ultérieur ; tvOS 17 garde le contour natif du contrôle.
+La télécommande conserve son routage UIKit : aucune navigation n'est
 simulée à partir des valeurs analogiques. L'observateur de profils Game
 Controller de la première candidate est retiré de la production, car Apple
 documente l'exclusivité de ces deux chemins d'entrée.
@@ -131,5 +133,24 @@ passent en CI ; les compilations et les parcours natifs sont en cours sur
 <https://github.com/M4D135/FluxIPTV/actions/runs/46245266680>.
 Les corrections des bancs et le relief natif doivent être confirmés par un
 nouveau passage après leur publication.
+
+Le correctif `14d88bf`, poussé sur `main`, passe les 266 tests du cœur en CI.
+Sa compilation tvOS appareil a révélé une disponibilité plus récente pour
+`ContentShapeKinds.hoverEffect` (tvOS 18), distincte de celle du modificateur
+de survol (tvOS 17). Le contour personnalisé est maintenant protégé par un
+test de disponibilité, sans relever la cible minimale ni désactiver le relief
+sur tvOS 17. Échec observé :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46246184647/job/141293866908>.
+Cette correction est poussée séparément sur `main` à `870fd54` :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
+Elle doit encore être confirmée par les compilations Apple.
+
+La revue de reprise ajoute au banc de pile optimisé le scénario `movie`, qui
+était absent des 13 écrans historiques. La fiche film est ouverte avec ses
+12 entrées de distribution, un portrait local, ses crédits et un synopsis long.
+Le contrôle couvre désormais 14 écrans sans modifier les seuils de 512 Ko par
+défaut et 768 Ko sur Intel. Il mesure le rendu initial de cette fiche ; ses
+interactions restent vérifiées par les parcours de télécommande séparés.
+
 L'ouverture réelle de YouTube et le ressenti du doigt sur une Siri Remote
 nécessitent une Apple TV physique ; aucun résultat matériel n'est revendiqué.

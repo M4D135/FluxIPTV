@@ -58,6 +58,22 @@ Le lot complet de la 0.9.20 reste une candidate jusqu'à ses vérifications nati
 Les derniers contrôles locaux réussis sont consignés dans
 `docs/VALIDATION-0.9.20.md`. Aucun appareil réel n'a été installé.
 
+Reprise du 29 novembre : `14d88bf` est bien poussé sur `main`, et ses 266 tests
+du cœur passent dans la CI
+<https://github.com/M4D135/FluxIPTV/actions/runs/46246184647>.
+La compilation tvOS appareil échoue sur le contour personnalisé de survol,
+disponible seulement depuis tvOS 18 alors que la cible minimale est tvOS 17.
+Le correctif `870fd54`, arrivé sur `main` pendant la revue, protège ce contour
+par une condition de disponibilité ; tvOS 17 conserve le relief et le contour
+natifs. Sa CI : <https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
+
+La branche `work/three-rooms-native-validation-0.9.20` ajoute la fiche film au
+contrôle de pile, auparavant limité à 13 écrans qui ne comprenaient pas cette
+nouvelle hiérarchie. Ce quatorzième écran utilise la distribution et les
+portraits locaux, les crédits et un synopsis long. Les seuils restent inchangés
+(512 Ko par défaut, 768 Ko sur la CI Intel). La validation de cette extension
+se fait sur sa propre branche pour préserver la CI en cours de `main`.
+
 ## Candidate précédente — 0.9.19 (60)
 
 La candidate a été poussée à la demande de David sur `main` (`f383258`).

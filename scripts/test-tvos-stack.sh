@@ -25,7 +25,7 @@ report_root="${1:-$repo_root/build/logs/tvos-stack}"
 mkdir -p "$report_root"
 report_root="$(cd "$report_root" && pwd)"
 limit_kb="${FLUX_STACK_LIMIT_KB:-512}"
-scenarios="${FLUX_STACK_SCENARIOS:-home live-many movies-many series seasons settings settings-appearance player player-settings zapping search-result dock lists}"
+scenarios="${FLUX_STACK_SCENARIOS:-home live-many movies-many movie series seasons settings settings-appearance player player-settings zapping search-result dock lists}"
 bundle_id='com.m4d135.FluxIPTV.TVCatalogUISmoke'
 work="$(mktemp -d "${TMPDIR:-/tmp}/flux-tvos-stack.XXXXXX")"
 simulator_id=""
@@ -107,7 +107,14 @@ ready_file="$data_container/Library/Caches/FluxTVCatalogUI-ready.json"
 failed=0
 for scenario in $scenarios; do
   rm -f "$ready_file"
-  launched="$(env "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" xcrun simctl launch --terminate-running-process \
+  # The film fiche has its own SwiftUI hierarchy, separate from the catalogue
+  # and the series detail. Exercise its existing local credits, portrait and
+  # long-synopsis fixtures as well, without opening a trailer or a network URL.
+  film_details=0
+  if [[ "$scenario" == movie ]]; then film_details=1; fi
+  launched="$(env "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" \
+    "SIMCTL_CHILD_FLUX_UI_CREDITS=$film_details" "SIMCTL_CHILD_FLUX_UI_LONG_SYNOPSIS=$film_details" \
+    xcrun simctl launch --terminate-running-process \
     "$simulator_id" "$bundle_id" 2>&1)" || true
   pid="${launched##*: }"
   state=waiting
