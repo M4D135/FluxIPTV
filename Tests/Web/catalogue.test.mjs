@@ -30,7 +30,15 @@ test("Xtream garde le préfixe du fournisseur, encode les chemins et retrouve le
     password: "exemple ?#",
   };
   const fixture = {
-    get_live_categories: [{ category_id: "2", category_name: "Direct" }],
+    get_live_categories: {
+      data: [
+        {
+          category_id: "2",
+          category_name: "Direct",
+          icon: "https://fixture.invalid/logo.png",
+        },
+      ],
+    },
     get_live_streams: [{ stream_id: 12, name: "Chaîne", category_id: "2" }],
     get_vod_categories: [],
     get_vod_streams: [],
@@ -68,6 +76,7 @@ test("Xtream garde le préfixe du fournisseur, encode les chemins et retrouve le
   const channel = catalog.items.find((r) => r.kind === "live"),
     series = catalog.items.find((r) => r.kind === "series");
   assert.equal(channel.group, "Direct");
+  assert.equal(channel.art, "https://fixture.invalid/logo.png");
   assert.equal(channel.title, "Chaîne");
   assert(
     new URL(channel.url).pathname.startsWith(

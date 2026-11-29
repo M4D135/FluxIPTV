@@ -45,11 +45,16 @@ function entryInfo(line) {
     title: (comma < 0 ? "" : line.slice(comma + 1)).trim() || attrs["tvg-name"],
   };
 }
-function mediaKind(attrs, path) {
+function mediaKind(attrs, url) {
+  const path = url.pathname;
   const explicit = (
     attrs["media-type"] ||
     attrs["tvg-type"] ||
     attrs.type ||
+    attrs.kind ||
+    attrs["tvg-kind"] ||
+    url.searchParams.get("type") ||
+    url.searchParams.get("kind") ||
     ""
   ).toLowerCase();
   if (["live", "tv", "channel", "radio"].includes(explicit)) return "live";
@@ -101,7 +106,7 @@ export function parseM3U(text, base) {
     seen.add(url.href);
     rows.push({
       id: m3uID(url.href),
-      kind: mediaKind(attrs, url.pathname),
+      kind: mediaKind(attrs, url),
       title:
         title || url.pathname.split("/").filter(Boolean).at(-1) || "Chaîne",
       group: category || "",
@@ -133,6 +138,25 @@ const catalogTypes = [
     streams: "get_series",
   },
 ];
+function providerRows(data) {
+  if (Array.isArray(data)) return data;
+  if (
+    !data ||
+    typeof data !== "object" ||
+    data.error ||
+    data.message ||
+    (data.code && Number(data.code) !== 0)
+  )
+    throw new Error("Catalogue Xtream invalide.");
+  for (const key of ["data", "categories", "streams", "series", "episodes"]) {
+    if (Array.isArray(data[key])) return data[key];
+  }
+  const values = Object.values(data);
+  if (values.every((v) => v && typeof v === "object" && !Array.isArray(v)))
+    return values;
+  throw new Error("Catalogue Xtream invalide.");
+}
+
 function providerID(value) {
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
     return String(value);
@@ -195,31 +219,46 @@ export async function loadXtream({ server, username, password }, signal) {
   }
   async function loadType(type) {
     const [categories, streams] = await Promise.all([
-      request(type.categories).catch(() => []),
-      request(type.streams),
+      request(type.categories)
+        .then(providerRows)
+        .catch(() => []),
+      request(type.streams).then(providerRows),
     ]);
-    if (!Array.isArray(streams)) throw new Error("Catalogue Xtream invalide.");
     const groups = new Map(
-      (Array.isArray(categories) ? categories : [])
-        .filter(Boolean)
-        .map((c) => [String(c.category_id), c.category_name]),
+      categories.filter(Boolean).map((c) => [String(c.category_id ?? c.id), c]),
     );
     const rows = [],
       seen = new Set();
     for (const stream of streams) {
-      if (!stream || typeof stream.name !== "string" || !stream.name.trim())
-        continue;
+      const title = stream?.name || stream?.title;
+      if (typeof title !== "string" || !title.trim()) continue;
       const id = providerID(
-        type.kind === "series" ? stream.series_id : stream.stream_id,
+        (type.kind === "series" ? stream.series_id : stream.stream_id) ??
+          stream.id,
       );
       if (!id || seen.has(id)) continue;
       seen.add(id);
+      const category = groups.get(
+        String(stream.category_id ?? stream.category),
+      );
       const item = {
         id: type.kind + "-" + id,
         kind: type.kind,
-        title: stream.name.trim(),
-        group: groups.get(String(stream.category_id)) || "",
-        art: address(stream.stream_icon || stream.cover, base)?.href || "",
+        title: title.trim(),
+        group:
+          category?.category_name ||
+          category?.name ||
+          stream.category_name ||
+          "",
+        art:
+          address(
+            stream.stream_icon ||
+              stream.cover ||
+              stream.logo ||
+              category?.category_icon ||
+              category?.icon,
+            base,
+          )?.href || "",
       };
       if (type.kind === "series") seriesIDs.set(item.id, id);
       else {
@@ -256,23 +295,32 @@ export async function loadXtream({ server, username, password }, signal) {
         { series_id: series },
         episodeSignal,
       );
-      const groups = data?.episodes;
+      const groups = Array.isArray(data) ? data : data?.episodes;
       if (!groups || typeof groups !== "object") return [];
       const episodes = [],
         seen = new Set();
       const add = (record, seasonNumber) => {
-        const id = providerID(record?.id);
+        const id = providerID(
+          record?.id ?? record?.episode_id ?? record?.stream_id,
+        );
         if (!id || seen.has(id)) return;
         seen.add(id);
         const season = Number(record.season ?? seasonNumber) || 0,
-          episode = Number(record.episode_num) || 0;
+          episode =
+            Number(
+              record.episode_num ?? record.episode ?? record.episode_number,
+            ) || 0;
         episodes.push({
           id: "episode-" + series + "-" + id,
           kind: "series",
-          title: record.title || "Épisode " + episode,
+          title: record.title || record.name || "Épisode " + episode,
           season,
           episode,
-          art: address(record.info?.movie_image, base)?.href || "",
+          art:
+            address(
+              record.info?.movie_image || record.cover || record.info?.cover,
+              base,
+            )?.href || "",
           url: mediaURL(
             "series",
             id,
@@ -283,7 +331,15 @@ export async function loadXtream({ server, username, password }, signal) {
       for (const [season, records] of Object.entries(groups)) {
         if (Array.isArray(records))
           for (const record of records) add(record, season);
-        else if (records && typeof records === "object") add(records, 0);
+        else if (records && typeof records === "object") {
+          if (
+            records.id != null ||
+            records.episode_id != null ||
+            records.stream_id != null
+          )
+            add(records, 0);
+          else for (const record of Object.values(records)) add(record, season);
+        }
       }
       return episodes.sort(
         (a, b) => a.season - b.season || a.episode - b.episode,
