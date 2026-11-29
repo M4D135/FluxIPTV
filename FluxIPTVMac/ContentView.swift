@@ -188,6 +188,9 @@ struct FluxScreen: View, Equatable {
     /// "description repliable pour mode grille avec 3 lignes minimum pour
     /// recherche rapide", "texte tronqué faut pouvoir lire la suite").
     @AppStorage("fluxiptv.desk.storyOpen.v1") private var storyOpen = false
+    @State private var storyPage = 0
+    @State private var storyPageCount = 1
+    @State private var storyItemID: String?
     /// Height of the banner and the sleeves of the films and the series, as
     /// laid out: the sleeves are sized so that two whole rows stand there.
     @State private var catalogueAreaHeight: CGFloat = 0
@@ -1764,6 +1767,7 @@ struct FluxScreen: View, Equatable {
             suspended:modalOpen,
             expanded: usesDesk ? caseExpanded : true, hero: caseHero(item),
             seasonChanged: { number in heldSeasonNumber = number; heldEpisodeID = nil; seasonNumber = number })
+        .id(item.id)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .opacity(usesDesk || caseExpanded ? 1 : 0)
         .deskBoxed()
@@ -2849,7 +2853,13 @@ struct FluxScreen: View, Equatable {
                 .onAppear { browseFocusTargetAppeared(item.id) }
                 .onDisappear { mountedBrowseFocusTargets.remove(item.id) }
                 // Right at the end of a row reads on to the next one.
-                .onMoveCommand { direction in if direction == .right { readOnFromRowEnd(item.id) } }
+                .onMoveCommand { direction in
+                    if direction == .up, storyOpen, storyFoldShown,
+                       FluxPointerState.shared.movesSelection,
+                       displayedItems.prefix(columns).contains(where: { $0.id == item.id }) {
+                        handEdge(to: "story")
+                    } else if direction == .right { readOnFromRowEnd(item.id) }
+                }
                 #endif
                 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
                 .background(TVCatalogControlFrameProbe(identifier: "catalog-card-\(item.id)").allowsHitTesting(false))
@@ -4415,6 +4425,25 @@ struct FluxScreen: View, Equatable {
     /// The banner of the films and the series stands above their sleeves:
     /// the line of the search holds the key of its story.
     private var storyFoldShown: Bool { usesDesk && library.contentKind != .live && !visible.isEmpty }
+    private var storyPageIDs: [String] { storyOpen && storyPageCount > 1 ? ["story-previous", "story-next"] : [] }
+    private func toggleStory() {
+        storyOpen.toggle()
+        #if os(macOS) || os(tvOS)
+        handDeskFocus(to: "story")
+        #endif
+    }
+    private func turnStoryPage(_ delta: Int) {
+        storyPage = max(0, min(storyPageCount - 1, storyPage + delta))
+    }
+    private func updateStoryPagination(_ itemID: String?, _ count: Int) {
+        if storyItemID != itemID { storyItemID = itemID; storyPage = 0 }
+        let safeCount = max(1, count)
+        if storyPageCount != safeCount { storyPageCount = safeCount }
+        if storyPage >= safeCount { storyPage = safeCount - 1 }
+        #if os(macOS) || os(tvOS)
+        if safeCount == 1, ["story-previous", "story-next"].contains(focusID ?? "") { handDeskFocus(to: "story") }
+        #endif
+    }
     /// Between two rows of sleeves. On a television the sleeve under the
     /// remote grows and leans into it, and the frame of the grid cuts what
     /// passes its edge (0.9.17): the last row shown keeps that room beneath it.
@@ -4451,7 +4480,7 @@ struct FluxScreen: View, Equatable {
             // The pages of films and series stand on the line of the search,
             // and the key that unfolds the story of their banner.
             rows.append(deskHeaderIDs + [DeskZone.searchID] + (deskPagerInBand ? pages : [])
-                        + (storyFoldShown ? ["story"] : [])
+                        + (storyFoldShown ? ["story"] + storyPageIDs : [])
                         + (library.selectedSourceID != nil && !library.isLoading ? ["reload"] : []))
             if library.credentialIssue != nil { rows.append(["reconnect-source"]) }
             if visible.isEmpty && library.credentialIssue == nil && library.contentKind == .live && !library.searchScreen {
@@ -4635,7 +4664,7 @@ struct FluxScreen: View, Equatable {
         switch id {
         case PlayerTracks.buttonID: openPlayerTracks()
         case PlayerTracks.closeID: closePlayerTracks()
-        case "favorite-toggle": if let item = playback.playingItem { library.toggleFavorite(item) }
+        case "favorite-toggle": if let item = playback.playingItem { chooseFavorites(item) }
         case "zap-list": if zapListVisible { closeZapList() } else { openZapList(keyboard: remoteNavigationActive, fromKey: true) }
         case "live-watch": if let item = previewItem { playItem(item) }
         case "live-favorite": if let item = previewItem { chooseFavorites(item) }
@@ -4663,7 +4692,9 @@ struct FluxScreen: View, Equatable {
         case "mute": playback.toggleMute()
         case "reconnect-source": if let source = library.selectedSource { presentEditSource(source) }
         case "reload": library.reloadSelected()
-        case "story": storyOpen.toggle()
+        case "story": toggleStory()
+        case "story-previous": turnStoryPage(-1)
+        case "story-next": turnStoryPage(1)
         case "add-source": presentAddSource()
         case "series-back", "player-back": back()
         case "stop": stopPlayback()
@@ -4788,6 +4819,7 @@ extension FluxScreen {
     }
     private var dockVisible: Bool {
         page != .player && !cinema && entranceItem == nil && !showsHome && dockShown
+            && (heldItem == nil || heldItem?.isSeriesCollection == true)
     }
     /// A fiche, the lists of a title or a message stand above the screen. A
     /// pointer cannot reach what is under them; on a television nothing under
@@ -6387,6 +6419,8 @@ extension FluxScreen {
     private func deskContentMove(from current: String?, _ action: RemoteAction) -> String? {
         switch page {
         case .catalogue:
+            if action == .up, storyOpen, storyFoldShown, let current,
+               displayedItems.prefix(columns).contains(where: { $0.id == current }) { return "story" }
             // The keys under the last row of a page: Up goes back to that
             // row, Left and Right from one key to the other, and Down
             // stays, for the dock to take it.
@@ -6401,7 +6435,8 @@ extension FluxScreen {
             }
             return DeskNavigation.move(from: current, action: action, items: visibleSlice, columns: columns,
                                        sidebarIDs: deskSidebarIDs, preferredSidebarID: deskScopeID,
-                                       preferredItemID: previewID, toolbar: focusRows, headerIDs: deskHeaderIDs)
+                                       preferredItemID: previewID, toolbar: focusRows, headerIDs: deskHeaderIDs,
+                                       preferredToolbarID: storyOpen && storyFoldShown ? "story" : nil)
         case .series, .player:
             return RemoteNavigation.move(from: current, action: action, rows: focusRows)
         case .settings, .home:
@@ -7424,8 +7459,16 @@ extension FluxScreen {
             // The story of the selected title, unfolded to its end or folded
             // to three lines (0.9.17, "texte tronqué faut pouvoir lire la suite").
             navButton(storyOpen ? "Replier le résumé" : "Lire tout le résumé",
-                      icon: storyOpen ? "chevron.up" : "text.alignleft", id: "story", iconOnly: true, compact: true) { storyOpen.toggle() }
+                      icon: storyOpen ? "chevron.up" : "text.alignleft", id: "story", iconOnly: true, compact: true, action: toggleStory)
                 .fluxNavigationGlass(radius: Desk.tv(16))
+            if storyOpen && storyPageCount > 1 {
+                navButton("Page précédente du résumé", icon: "chevron.left", id: "story-previous", iconOnly: true, compact: true) { turnStoryPage(-1) }
+                    .fluxNavigationGlass(radius: Desk.tv(16))
+                Text("\(storyPage + 1) / \(storyPageCount)").font(Desk.font(.caption)).monospacedDigit()
+                    .accessibilityIdentifier("story-page-count")
+                navButton("Lire la suite du résumé", icon: "chevron.right", id: "story-next", iconOnly: true, compact: true) { turnStoryPage(1) }
+                    .fluxNavigationGlass(radius: Desk.tv(16))
+            }
         }
         navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true, compact: true) { library.reloadSelected() }
             .disabled(library.selectedSourceID == nil || library.isLoading)
@@ -7527,11 +7570,12 @@ extension FluxScreen {
     /// its name, then without it, and on two lines only in a narrow column.
     private var deskTopBand: some View {
         let preset = favoritesMode ? library.selectedPreset : nil
-        let bandIDs: Set<String> = [DeskZone.searchID, "page-prev", "page-next", "story", "reload", "favorite-dock", "favorite-rename", "favorite-rename-save",
+        let bandIDs: Set<String> = [DeskZone.searchID, "page-prev", "page-next", "story", "story-previous", "story-next", "reload", "favorite-dock", "favorite-rename", "favorite-rename-save",
                                     "favorite-rename-cancel", "favorite-delete", "favorite-delete-cancel", "favorite-delete-confirm"]
         let key = TopBandKey(title: deskTitle, subtitle: deskSubtitle, search: library.search, searching: searchFocus,
                              kind: library.contentKind, pager: deskPagerInBand, page: catalogPage, pages: catalogPageCount,
                              story: storyFoldShown ? storyOpen : nil,
+                             storyPage: storyPage, storyPages: storyPageCount,
                              reloadable: !(library.selectedSourceID == nil || library.isLoading),
                              presetID: preset?.id, presetName: preset?.name, presetLocked: preset?.isDefault ?? true,
                              presetDocked: preset.map { library.dockShelf.showsStack($0.id) } ?? false,
@@ -7555,6 +7599,8 @@ extension FluxScreen {
         let pages: Int
         /// The story of the banner unfolded, nil where there is no banner.
         let story: Bool?
+        let storyPage: Int
+        let storyPages: Int
         let reloadable: Bool
         /// A list of favourites on screen, and what can be done with it.
         let presetID: String?
@@ -7915,7 +7961,8 @@ extension FluxScreen {
                                             favorite: selectionTitle.map { library.isFavorite($0) } ?? false,
                                             accent: themeAccent,
                                             storyLines: SelectionBanner.storyLines(height: banner),
-                                            textWidth: geometry.size.width * (storyOpen ? 0.7 : 0.6), low: storyOpen)
+                                            textWidth: geometry.size.width * (storyOpen ? 0.7 : 0.6), low: storyOpen,
+                                            storyPage: storyPage, paginationChanged: updateStoryPagination)
                         }
                         .padding(.horizontal, Desk.pt(4))
                         .frame(height: banner)

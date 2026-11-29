@@ -111,6 +111,14 @@ jobs:
         if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
         timeout-minutes: 5
         run: bash scripts/test-live-preview.sh 2>&1 | tee build/logs/live-preview-native.log
+      - name: Exercise the film trailer countdown and native decoder
+        if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash scripts/test-trailer-preview.sh 2>&1 | tee build/logs/trailer-preview-native.log
+      - name: Exercise the official YouTube embed with a local IFrame fixture
+        if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash scripts/test-youtube-trailer.sh 2>&1 | tee build/logs/youtube-trailer-native.log
       - name: Capture the native television and shelf catalogue
         if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
         # Eight and a half to nine and a half minutes on a hosted Intel Mac

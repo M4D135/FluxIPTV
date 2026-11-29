@@ -187,7 +187,8 @@ final class IPTVLibrary: ObservableObject {
         precondition(items.allSatisfy {
             $0.sourceID == source.id && $0.directURL == nil && $0.xtreamStreamID == nil
                 && ($0.logoURL == nil || $0.logoURL?.isFileURL == true)
-                && ($0.backdropURL == nil || $0.backdropURL?.isFileURL == true) && $0.details.trailerURL == nil
+                && ($0.backdropURL == nil || $0.backdropURL?.isFileURL == true)
+                && ($0.details.trailerURL == nil || $0.details.trailerURL?.isFileURL == true)
         })
         self.browsingDefaults = browsingDefaults
         browsingPreferences = CatalogBrowsingPreferences.decoded(
@@ -768,7 +769,15 @@ final class IPTVLibrary: ObservableObject {
     }
 
     func isFavorite(_ item: IPTVItem, in id: String? = nil) -> Bool {
-        presets.list(id: id ?? activeFavoriteID)?.itemIDs.contains(item.id) == true
+        // A star describes the title everywhere, not only in the list
+        // currently selected in the sidebar. An explicit list still asks
+        // about that one membership, for controls that edit just it.
+        if let id { return presets.list(id: id)?.itemIDs.contains(item.id) == true }
+        return favoriteMembership(of: item).isFavorite
+    }
+
+    func favoriteMembership(of item: IPTVItem) -> FavoriteMembership {
+        FavoriteMembership(item: item, presets: presets, dock: dockShelf)
     }
 
     func toggleFavorite(_ item: IPTVItem, in id: String? = nil) {

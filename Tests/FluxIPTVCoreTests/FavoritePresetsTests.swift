@@ -67,4 +67,55 @@ final class FavoritePresetsTests: XCTestCase {
         XCTAssertTrue(presets.lists(for: .movie).allSatisfy { !$0.itemIDs.contains(movie.id) })
         XCTAssertEqual(presets.list(id: defaultID)?.itemIDs, [other.id])
     }
+
+    func testATitleKeptOnlyInADockFolderIsAFavoriteAfterReload() throws {
+        let movie = item(.movie)
+        var shelf = DockShelf()
+        let folder = try XCTUnwrap(shelf.createSection(name: "Soirée", folded: true))
+        let nested = try XCTUnwrap(shelf.createSection(name: "À voir", folded: true, in: folder))
+        XCTAssertTrue(shelf.assign(DockShortcut(item: movie), to: [nested]))
+
+        let restored = try JSONDecoder().decode(DockShelf.self, from: JSONEncoder().encode(shelf))
+        let membership = FavoriteMembership(item: movie, presets: FavoritePresets(), dock: restored)
+        XCTAssertTrue(membership.isFavorite, "A shortcut is a favourite even with no favourite list selected.")
+        XCTAssertTrue(membership.listIDs.isEmpty, "Do not invent a second copy in the default list.")
+        XCTAssertEqual(membership.dockSectionIDs, [nested], "Only the folder that actually holds it is checked.")
+        XCTAssertFalse(FavoriteMembership(item: item(.movie, "8"), presets: FavoritePresets(), dock: restored).isFavorite)
+    }
+
+    func testUncheckingOneDockLocationPreservesTheOthersAndTheNamedList() throws {
+        let movie = item(.movie)
+        var shelf = DockShelf()
+        var presets = FavoritePresets()
+        let section = try XCTUnwrap(shelf.createSection(name: "Cinéma"))
+        let folder = try XCTUnwrap(shelf.createSection(name: "Soirée", folded: true))
+        let list = try XCTUnwrap(presets.create(name: "Week-end", kind: .movie))
+        XCTAssertTrue(presets.assign(movie, to: [list]))
+        XCTAssertTrue(shelf.assign(DockShortcut(item: movie), to: [section, folder]))
+
+        let initial = FavoriteMembership(item: movie, presets: presets, dock: shelf)
+        XCTAssertEqual(initial.listIDs, [list])
+        XCTAssertEqual(initial.dockSectionIDs, [section, folder])
+        XCTAssertTrue(shelf.assign(DockShortcut(item: movie), to: initial.dockSectionIDs.subtracting([section])))
+        XCTAssertEqual(shelf.section(id: section)?.shortcuts, [])
+        XCTAssertEqual(shelf.section(id: folder)?.shortcuts.map(\.id), [movie.id])
+        XCTAssertTrue(FavoriteMembership(item: movie, presets: presets, dock: shelf).isFavorite)
+
+        XCTAssertTrue(shelf.assign(DockShortcut(item: movie), to: []))
+        XCTAssertTrue(FavoriteMembership(item: movie, presets: presets, dock: shelf).isFavorite,
+                      "The named list still keeps the film although the default list is empty.")
+        let restored = try JSONDecoder().decode(DockShelf.self, from: JSONEncoder().encode(shelf))
+        XCTAssertTrue(FavoriteMembership(item: movie, presets: presets, dock: restored).dockSectionIDs.isEmpty)
+        XCTAssertTrue(presets.assign(movie, to: []))
+        XCTAssertFalse(FavoriteMembership(item: movie, presets: presets, dock: restored).isFavorite)
+    }
+
+    func testRecentPlaybackDoesNotMarkATitleAsAFavorite() {
+        let movie = item(.movie)
+        var shelf = DockShelf()
+        shelf.visit(DockShortcut(item: movie))
+        let membership = FavoriteMembership(item: movie, presets: FavoritePresets(), dock: shelf)
+        XCTAssertFalse(membership.isFavorite)
+        XCTAssertTrue(membership.dockSectionIDs.isEmpty)
+    }
 }

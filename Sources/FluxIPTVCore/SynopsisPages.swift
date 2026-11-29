@@ -14,6 +14,40 @@ public enum SynopsisPages {
         return pages.isEmpty ? [text] : pages
     }
 
+    /// Pages measured by the renderer instead of an average character
+    /// count. A narrow banner and a wide fiche do not hold the same words.
+    /// Prefer a word boundary; split a single oversized word between
+    /// characters so that a URL or a word without spaces cannot hide the
+    /// rest of the synopsis. Every non-whitespace character is preserved.
+    public static func fitting(_ text: String, fits: (String) -> Bool) -> [String] {
+        let normalized = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard !normalized.isEmpty else { return [text] }
+        let characters = Array(normalized)
+        var pages: [String] = []
+        var start = 0
+        while start < characters.count {
+            while start < characters.count, characters[start].isWhitespace { start += 1 }
+            guard start < characters.count else { break }
+            var low = start + 1, high = characters.count, lastFitting = start
+            while low <= high {
+                let end = low + (high - low) / 2
+                if fits(String(characters[start..<end])) { lastFitting = end; low = end + 1 }
+                else { high = end - 1 }
+            }
+            // Even if the caller supplies no room for a single character,
+            // make progress and keep the text instead of looping forever.
+            var end = max(start + 1, lastFitting)
+            if end < characters.count, !characters[end].isWhitespace,
+               let boundary = characters[start..<end].lastIndex(where: { $0.isWhitespace }), boundary > start {
+                end = boundary
+            }
+            let page = String(characters[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !page.isEmpty { pages.append(page) }
+            start = end
+        }
+        return pages.isEmpty ? [text] : pages
+    }
+
     /// The pages, cut once for each text kept. The full description read
     /// them five times each time it was drawn, and once more for each press:
     /// cutting a synopsis of 1,500 characters took 140 µs on a Mac, six times

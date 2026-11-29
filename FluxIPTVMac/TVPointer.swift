@@ -37,6 +37,11 @@ import UIKit.UIGestureRecognizerSubclass
     /// The pointer of the panel on top, or of the screens.
     var controller: FluxPointerController? { controllers.last { $0.value != nil }?.value }
 
+    /// One pointer belongs to the window, including panels with their own
+    /// hosting controller. Opening or closing one keeps the point the user
+    /// left; a newly mounted panel must not start at the centre of the TV.
+    fileprivate var positionInWindow: CGPoint?
+
     fileprivate func enter(_ controller: FluxPointerController) {
         controllers.removeAll { $0.value == nil || $0.value === controller }
         controllers.append(WeakController(value: controller))
@@ -551,7 +556,8 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     private var applied = false
 
     /// Where the pointer is, in the points of the screen.
-    private var position = CGPoint(x: 960, y: 540)
+    private var position = CGPoint.zero
+    private var hasPosition = false
     private var lastTranslation = CGPoint.zero
     private var lastHover: CFTimeInterval = 0
     private var hideTask: Task<Void, Never>?
@@ -626,7 +632,8 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     }()
     private lazy var arrows: FluxArrowWatch = {
         let arrows = FluxArrowWatch()
-        arrows.allowedPressTypes = [UIPress.PressType.upArrow, .downArrow, .leftArrow, .rightArrow]
+        arrows.allowedPressTypes = [UIPress.PressType.upArrow, .downArrow, .leftArrow, .rightArrow,
+                                   .select, .menu, .playPause]
             .map { NSNumber(value: $0.rawValue) }
         arrows.allowedTouchTypes = []
         arrows.cancelsTouchesInView = false
@@ -637,6 +644,14 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             arrowDown = down
             arrowsUntil = ProcessInfo.processInfo.systemUptime + 0.6
             if !down { arrowRose = ProcessInfo.processInfo.systemUptime }
+        }
+        arrows.interrupted = { [weak self] in
+            // A click or Back may open or close a panel immediately after
+            // an arrow. That transition is not another directional move.
+            guard let self else { return }
+            arrowDown = false
+            arrowsUntil = 0
+            arrowRose = 0
         }
         return arrows
     }()
@@ -689,6 +704,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         // Back above the others, or above for the first time: a panel that
         // covered the screens has closed, or this one has just opened.
         FluxPointerState.shared.enter(self)
+        restorePosition()
         refresh()
         #if FLUX_CATALOG_UI_TESTING
         // "pointer", or any screen with FLUX_UI_POINTER=1: a sweep of the
@@ -712,7 +728,9 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if !hasPosition { restorePosition() }
         position = FluxPointerMotion.clamp(position, to: view.bounds)
+        rememberPosition()
         toast.place(in: view.bounds)
         cursor.place(at: position)
     }
@@ -732,7 +750,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         restyle()
         guard applied else { applied = true; refresh(); return }
         if previous.mode != next.mode {
-            if next.mode == .pointer { placeOnFocus() } else { leaveRail() }
+            if next.mode == .pointer { restorePosition() } else { leaveRail() }
             refresh()
             announce(next.mode)
         } else if previous.toggles != next.toggles {
@@ -823,20 +841,40 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             }
             return
         }
-        // Another hand moved the remote, the arrows, Play/Pause, a screen
-        // that opened: the pointer goes along, onto what has the focus.
+        // Only a directional press moves the pointer with the selection.
+        // A screen choosing its initial control, a menu opening, or Back
+        // restoring a control must leave the pointer where the user put it.
+        guard arrowsMove else {
+            focusMoved()
+            return
+        }
         move(to: CGPoint(x: frame.midX, y: frame.midY), animated: true)
         overNothing = false
         updateIdleClick()
     }
 
-    private func placeOnFocus() {
-        if let item = UIFocusSystem.focusSystem(for: view)?.focusedItem, let frame = frame(of: item) {
-            position = CGPoint(x: frame.midX, y: frame.midY)
-        } else {
+    /// Restore the single window position when a new panel owns the
+    /// pointer, and when the previous panel takes it back. The centre is
+    /// only an initial position before the user's first pointer movement.
+    private func restorePosition() {
+        guard isViewLoaded, view.window != nil, view.bounds.width > 0, view.bounds.height > 0 else { return }
+        if let kept = FluxPointerState.shared.positionInWindow {
+            position = FluxPointerMotion.clamp(view.convert(kept, from: nil), to: view.bounds)
+            found = true
+        } else if !hasPosition {
             position = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         }
+        hasPosition = true
         cursor.place(at: position)
+        rememberPosition()
+        #if FLUX_CATALOG_UI_TESTING
+        FluxPointerState.shared.report()
+        #endif
+    }
+
+    private func rememberPosition() {
+        guard hasPosition, view.window != nil, FluxPointerState.shared.controller === self else { return }
+        FluxPointerState.shared.positionInWindow = view.convert(position, to: nil)
     }
 
     /// The frame of a control, in the points of the screen.
@@ -942,8 +980,8 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// pointer, whose click no longer waits. Nothing is asked here: the
     /// screen may have moved the focus itself.
     func focusMoved() {
-        guard pointerActive, let target = pointedTarget() else { return }
-        overNothing = !holds(target)
+        guard pointerActive else { return }
+        overNothing = pointedTarget().map { !holds($0) } ?? true
         if !overNothing { asking = nil }
         updateIdleClick()
     }
@@ -958,6 +996,10 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             overNothing = false
             asking = nil
             updateIdleClick()
+            return
+        }
+        guard arrowsMove else {
+            focusMoved()
             return
         }
         guard let selected = targets.targets(in: layer).first(where: { $0.holds?() == true }) else { return }
@@ -1289,6 +1331,8 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 
     private func move(to point: CGPoint, animated: Bool) {
         position = FluxPointerMotion.clamp(point, to: view.bounds)
+        hasPosition = true
+        rememberPosition()
         if animated, cursor.alpha > 0, !UIAccessibility.isReduceMotionEnabled {
             UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
                 self.cursor.place(at: self.position)
@@ -1296,6 +1340,9 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         } else {
             cursor.place(at: position)
         }
+        #if FLUX_CATALOG_UI_TESTING
+        FluxPointerState.shared.report()
+        #endif
     }
 
     private func show() {
@@ -1399,6 +1446,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         let state = top.settings.mode == .classic ? "classic"
             : shared.suspended ? "suspended" : top.pointerActive ? "active" : "covered"
         probe.accessibilityValue = "\(state) toasts:\(shared.toasts)" + (top.rail == nil ? "" : " rail")
+            + " point:" + String(format: "%.1f;%.1f", top.view.convert(top.position, to: nil).x, top.view.convert(top.position, to: nil).y)
             + (shared.trace.isEmpty ? "" : " trace:" + shared.trace.joined(separator: ","))
     }
 
@@ -1510,6 +1558,9 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         // The fiche of a film, then the panel of its lists, which the click
         // on « favorite » opens.
         case "movie":
+            if ProcessInfo.processInfo.environment["FLUX_UI_POINTER_TRANSITIONS"] == "1" {
+                return [SweepStep(via: ["play"], rests: "favorite")]
+            }
             return [SweepStep(via: ["play"], rests: "favorite"),
                     SweepStep(via: ["create"], rests: "list-0")]
         // Graphismes: a preset; a switch below the bottom of the page, which
@@ -1693,9 +1744,17 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 /// press goes on to the screens: this only watches it.
 private final class FluxArrowWatch: UIGestureRecognizer {
     var changed: (_ down: Bool) -> Void = { _ in }
+    var interrupted: () -> Void = {}
     private var down = false
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        let arrows: Set<UIPress.PressType> = [.upArrow, .downArrow, .leftArrow, .rightArrow]
+        guard presses.contains(where: { arrows.contains($0.type) }) else {
+            down = false
+            interrupted()
+            state = .failed
+            return
+        }
         down = true
         changed(true)
     }

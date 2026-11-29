@@ -49,4 +49,30 @@ final class SynopsisPagesTests: XCTestCase {
         XCTAssertEqual(SynopsisPages.reading(decomposed, length: 40), SynopsisPages.split(decomposed, length: 40))
         XCTAssertEqual(SynopsisPages.reading(decomposed, length: 40).first?.unicodeScalars.contains("\u{301}"), true)
     } }
+
+    func testMeasuredPagesKeepTheEntireStoryWithinTheAvailableRoom() {
+        // The same number of characters does not imply the same rendered
+        // width: narrow letters, wide capitals and emoji take different room.
+        func width(_ text: String) -> Int {
+            text.reduce(0) { $0 + ($1 == "W" ? 3 : $1 == "👨‍👩‍👦" ? 4 : 1) }
+        }
+        let stories = [text(600), "Été " + text(90, separator: { $0 % 4 == 0 ? "\n\n" : " " }),
+                       "WiWi " + String(repeating: "W", count: 160) + " suite 👨‍👩‍👦 FIN-DU-RÉSUMÉ"]
+        for story in stories {
+            for room in [7, 31, 240] {
+                let pages = SynopsisPages.fitting(story) { width($0) <= room }
+                XCTAssertFalse(pages.isEmpty)
+                XCTAssertEqual(pages.joined().filter { !$0.isWhitespace }, story.filter { !$0.isWhitespace })
+                for page in pages { XCTAssertLessThanOrEqual(width(page), room) }
+            }
+        }
+    }
+
+    func testMeasuredPagesPreferWholeWordsAndHandleNoRoomWithoutLosingText() {
+        XCTAssertEqual(SynopsisPages.fitting("un deux trois") { $0.count <= 7 }, ["un deux", "trois"])
+        XCTAssertEqual(SynopsisPages.fitting("abcdefghij") { $0.count <= 4 }, ["abcd", "efgh", "ij"])
+        XCTAssertEqual(SynopsisPages.fitting("É👨‍👩‍👦x") { _ in false }, ["É", "👨‍👩‍👦", "x"])
+        XCTAssertEqual(SynopsisPages.fitting("") { _ in true }, [""])
+        XCTAssertEqual(SynopsisPages.fitting(" \n ") { _ in true }, [" \n "])
+    }
 }

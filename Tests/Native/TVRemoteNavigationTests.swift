@@ -503,6 +503,36 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the pointer pressed the key of the lists in the fiche, then chose a list in the panel, each at the first click")
     }
 
+    /// Once the thumb rests, opening and closing a panel must not move the
+    /// pointer to the default selection of that panel or of the fiche.
+    @MainActor
+    func testThePointerKeepsItsPositionWhenAListOpensAndCloses() {
+        let app = launch("movie", environment: ["FLUX_UI_POINTER": "1", "FLUX_UI_POINTER_TRANSITIONS": "1"])
+        defer { app.terminate() }
+        let state = element("flux-pointer-state", in: app)
+        let trace = pointerTrace(until: "end=favorite", on: state)
+        XCTAssertEqual(trace.last, "end=favorite")
+        guard let original = pointerPoint(on: state) else { return }
+        let list = element("favorite-list-0", in: app)
+        for attempt in 1...2 {
+            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(appears(list), "The pointer did not open the list on attempt \(attempt).")
+            assertCondition(NSPredicate(format: "value BEGINSWITH %@", "active"), on: state, in: app)
+            if let point = pointerPoint(on: state) {
+                XCTAssertEqual(point.x, original.x, accuracy: 0.2, "Opening the panel moved the pointer horizontally.")
+                XCTAssertEqual(point.y, original.y, accuracy: 0.2, "Opening the panel moved the pointer vertically.")
+            }
+            XCUIRemote.shared.press(.menu)
+            assertCondition("exists == false", on: list, in: app)
+            if let point = pointerPoint(on: state) {
+                XCTAssertEqual(point.x, original.x, accuracy: 0.2, "Closing the panel moved the pointer horizontally.")
+                XCTAssertEqual(point.y, original.y, accuracy: 0.2, "Closing the panel moved the pointer vertically.")
+            }
+        }
+        retainScreenshot("pointer-fiche-position-preserved", in: app)
+        print("PASS: TV_REMOTE opening and closing the lists twice preserved the pointer's actual screen position")
+    }
+
     /// "pointeur aussi dans les Réglages" (David, 27/11): the content of a
     /// page, the column, which shows the page the pointer rests on, and the
     /// studio, which covers the screen with a pointer of its own.
@@ -734,10 +764,14 @@ final class TVRemoteNavigationTests: XCTestCase {
         let close = element("media-detail-back", in: app)
         assertFocus(card, logical: "fixture-movie-1", in: app)
 
-        // OK opens the glass fiche over the catalogue, on its play control.
+        // OK opens the film as a full-screen page, on its play control.
         XCUIRemote.shared.press(.select)
         assertFocus(play, in: app)
-        XCTAssertTrue(element("navigation-tab-movie", in: app).exists, "The dock stays under the fiche.")
+        let fullscreen = element("media-detail-fullscreen", in: app)
+        XCTAssertTrue(appears(fullscreen), "The film must open a full-screen page.")
+        XCTAssertGreaterThanOrEqual(fullscreen.frame.width, app.frame.width * 0.9)
+        XCTAssertGreaterThanOrEqual(fullscreen.frame.height, app.frame.height * 0.8)
+        XCTAssertFalse(element("navigation-tab-movie", in: app).exists, "The dock must not cover the full-screen film page.")
         retainScreenshot("fiche-01-film", in: app)
 
         // The actions are one row, and its ends hold the remote.
@@ -802,7 +836,130 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: play, in: app)
         assertFocus(card, logical: "fixture-movie-1", in: app)
-        print("PASS: TV_REMOTE film fiche kept the remote in its sheet, reached Close, opened and closed the lists and the description, saved a favourite and returned to its sleeve")
+        print("PASS: TV_REMOTE the full-screen film page kept the remote, reached Close, opened and closed the lists and the description, saved a favourite and returned to its sleeve")
+    }
+
+    /// The fixture has a real local H.264 trailer. This flow waits for the
+    /// production controller to say playing, then operates its actual
+    /// buttons and Menu; the separate native smoke checks the three-second
+    /// deadline and that the AVPlayer time really advances.
+    @MainActor
+    func testTheFilmTrailerPlaysAndReducesToTheCompleteDescription() {
+        let app = launch("movies", environment: ["FLUX_UI_TRAILER": "1", "FLUX_UI_LONG_SYNOPSIS": "1"])
+        defer { app.terminate() }
+        let card = element("catalog-card-fixture-movie-1", in: app)
+        let screen = element("media-detail-trailer-fullscreen", in: app)
+        let reduce = element("media-detail-trailer-back", in: app)
+        let pause = element("media-detail-trailer-playpause", in: app)
+        let descriptionBack = element("media-detail-description-back", in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.select)
+        // Observe the short-lived display when available. Its exact duration
+        // is tested in-process, so slow XCTest queries cannot skip a timer
+        // and falsely label successful automatic playback as a failure.
+        if let countdown = seen(element("media-detail-trailer-countdown", in: app)) {
+            let remaining = Int(countdown.value as? String ?? "")
+            XCTAssertTrue(remaining.map { (0...3).contains($0) } == true)
+            print("TV_REMOTE visible trailer countdown: \(remaining ?? -1)")
+        }
+        XCTAssertTrue(appears(screen, timeout: 15 * Self.patience), "The local trailer did not open automatically.")
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: screen, in: app)
+        XCTAssertTrue(element("media-detail-trailer-video", in: app).exists)
+        XCTAssertGreaterThanOrEqual(screen.frame.width, app.frame.width * 0.9)
+        XCTAssertGreaterThanOrEqual(screen.frame.height, app.frame.height * 0.8)
+        assertFocus(reduce, in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(pause, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "value == %@", "paused"), on: screen, in: app)
+        XCUIRemote.shared.press(.playPause)
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: screen, in: app)
+        XCUIRemote.shared.press(.left)
+        assertFocus(reduce, in: app)
+        retainScreenshot("trailer-01-playing-reduce-accessible", in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: screen, in: app)
+        assertFocus(descriptionBack, in: app)
+        XCTAssertTrue(element("media-detail-description-next", in: app).exists,
+                      "Reducing the trailer must offer the complete, paginated long description.")
+        retainScreenshot("trailer-02-reduced-description", in: app)
+        XCUIRemote.shared.press(.menu)
+        assertFocus(element("media-detail-description", in: app), in: app)
+        RunLoop.current.run(until: Date().addingTimeInterval(3.3))
+        XCTAssertFalse(screen.exists, "Returning to the film started its trailer again without a request.")
+        XCTAssertFalse(element("media-detail-trailer-countdown", in: app).exists)
+
+        // After cancellation/return the explicit trailer button still works.
+        XCUIRemote.shared.press(.down)
+        let manual = element("media-detail-trailer", in: app)
+        assertFocus(manual, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: screen, in: app)
+        assertFocus(reduce, in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: screen, in: app)
+        assertFocus(descriptionBack, in: app)
+        XCUIRemote.shared.press(.menu)
+        XCUIRemote.shared.press(.menu)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCTAssertFalse(element("media-detail-trailer-video", in: app).exists)
+        print("PASS: TV_REMOTE the real local trailer started automatically full-screen, paused and resumed, reduced to the complete description, stayed stopped on return and reopened only on request")
+    }
+
+    @MainActor
+    func testTheExpandedSynopsisCanBeReadToItsEndAndFoldedAgain() {
+        let app = launch("movies", environment: ["FLUX_UI_LONG_SYNOPSIS": "1"])
+        defer { app.terminate() }
+        let card = element("catalog-card-fixture-movie-1", in: app)
+        let search = app.textFields.matching(identifier: "desk-search").firstMatch
+        let fold = element("navigation-story", in: app)
+        let next = element("navigation-story-next", in: app)
+        let previous = element("navigation-story-previous", in: app)
+        let story = element("selection-banner-story", in: app)
+        let banner = element("selection-banner", in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.up)
+        assertCondition("hasFocus == true", on: search, in: app)
+        move(.right, to: fold, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(fold, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Replier le résumé"), on: fold, in: app)
+        XCTAssertTrue(appears(next), "The full synopsis has no way to reach its remaining pages.")
+        move(.right, to: next, maximumPresses: 3, in: app)
+        var reachedEnd = false
+        var pages: Set<String> = []
+        for _ in 0..<24 {
+            guard let page = seen(story) else { XCTFail("The expanded story disappeared."); return }
+            let text = page.value as? String ?? ""
+            XCTAssertFalse(text.isEmpty)
+            pages.insert(text)
+            XCTAssertTrue(banner.frame.insetBy(dx: -2, dy: -2).contains(page.frame),
+                          "The expanded page extends outside its banner and is clipped.")
+            if text.contains("FIN_SYNOPSIS_COMPLET") { reachedEnd = true; break }
+            XCUIRemote.shared.press(.select)
+            assertFocus(next, in: app)
+        }
+        XCTAssertTrue(reachedEnd, "The synopsis remains truncated before its final paragraph.")
+        XCTAssertGreaterThan(pages.count, 1, "This regression must read more than a single page.")
+        retainScreenshot("synopsis-01-final-page", in: app)
+        // The last page cannot strand the remote: Previous and Reduce stay
+        // on the top row, even though the expanded banner fills the height.
+        XCUIRemote.shared.press(.left)
+        assertFocus(previous, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(previous, in: app)
+        move(.left, to: fold, maximumPresses: 3, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(fold, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Lire tout le résumé"), on: fold, in: app)
+        XCTAssertFalse(next.exists)
+        XCUIRemote.shared.press(.select)
+        assertFocus(fold, in: app)
+        assertCondition(NSPredicate(format: "label BEGINSWITH %@", "Résumé, page "), on: story, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(fold, in: app)
+        retainScreenshot("synopsis-02-folded-again", in: app)
+        print("PASS: TV_REMOTE every synopsis page remained inside its banner through the last paragraph, and Previous, Reduce and reopening stayed reachable")
     }
 
     @MainActor
@@ -1500,6 +1657,100 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE a folder of the dock opened the folder it holds, Menu and its first row led back, and a film opened from two folders deep")
     }
 
+    /// A film kept only in a nested dock folder must already have a filled
+    /// star when opened from the catalogue, and its checked folder must be
+    /// removable from the same menu. Reopening catches stale draft state.
+    @MainActor
+    func testAFilmRecognizesAndRemovesItsNestedDockFavorite() {
+        let app = launch("dock-folders", environment: ["FLUX_UI_FOLDER_ONLY_FAVORITE": "1"])
+        defer { app.terminate() }
+        let card = element("catalog-card-fixture-movie-1", in: app)
+        let play = element("media-detail-play", in: app)
+        let favorite = element("media-detail-favorite", in: app)
+        let list = element("favorite-list-0", in: app)
+        let nested = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                       "favorite-dock-", "Classiques")).firstMatch
+        let save = element("favorite-save", in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(play, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Dans les favoris"), on: favorite, in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(favorite, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(list, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Non sélectionnée"), on: list, in: app)
+        move(.down, to: nested, maximumPresses: 9, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: nested, in: app)
+        retainScreenshot("favorite-folder-01-recognized", in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "value == %@", "Non sélectionnée"), on: nested, in: app)
+        moveToSave(save, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: list, in: app)
+        assertFocus(favorite, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Favoris"), on: favorite, in: app)
+
+        XCUIRemote.shared.press(.select)
+        assertFocus(list, in: app)
+        move(.down, to: nested, maximumPresses: 9, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Non sélectionnée"), on: nested, in: app)
+        XCUIRemote.shared.press(.menu)
+        assertFocus(favorite, in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: play, in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+
+        let folder = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
+                                                      "navigation-dock-folder-", "Soirée")).firstMatch
+        let inner = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "dock-fan-folder:")).firstMatch
+        XCUIRemote.shared.press(.down)
+        walkDock(to: folder, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(inner, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(element("dock-fan-fixture-movie-2", in: app), in: app)
+        XCTAssertFalse(element("dock-fan-fixture-movie-1", in: app).exists,
+                       "The removed film still appears inside the nested folder.")
+        retainScreenshot("favorite-folder-02-removed", in: app)
+        print("PASS: TV_REMOTE a nested dock-only favourite was recognized from the catalogue, unchecked, saved, absent on reopening and removed from its actual folder")
+    }
+
+    @MainActor
+    func testAFilmRecognizesAndRemovesItsDockSectionFavorite() {
+        let app = launch("dock")
+        defer { app.terminate() }
+        let card = element("catalog-card-fixture-movie-1", in: app)
+        let play = element("media-detail-play", in: app)
+        let favorite = element("media-detail-favorite", in: app)
+        let list = element("favorite-list-0", in: app)
+        let section = element("favorite-dock-0", in: app)
+        let shortcut = element("navigation-dock-item-shortcuts-fixture-movie-1", in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCTAssertTrue(shortcut.exists)
+        XCUIRemote.shared.press(.select)
+        assertFocus(play, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Dans les favoris"), on: favorite, in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(favorite, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(list, in: app)
+        move(.down, to: section, maximumPresses: 4, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: section, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "value == %@", "Non sélectionnée"), on: section, in: app)
+        moveToSave(element("favorite-save", in: app), in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: list, in: app)
+        assertFocus(favorite, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Favoris"), on: favorite, in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: play, in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCTAssertFalse(shortcut.exists, "The unchecked film still has a shortcut in the dock section.")
+        print("PASS: TV_REMOTE the film recognized its dock section from the catalogue and removed it through the checked menu entry")
+    }
+
     /// The bar draws its selection, magnified with its neighbours, where the
     /// remote is: along the bar of a screen, along the bar of the home
     /// screen, and on the icon of a folder while its titles are walked. On
@@ -2127,6 +2378,18 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("TV_REMOTE pointer: \(value)")
         XCTAssertEqual(waited, .completed, "The sweep of the pointer did not reach \(mark): \(value)", file: file, line: line)
         return value.components(separatedBy: "trace:").last?.components(separatedBy: ",") ?? []
+    }
+
+    @MainActor
+    private func pointerPoint(on state: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> CGPoint? {
+        let value = seen(state)?.value as? String ?? ""
+        let point = value.components(separatedBy: " point:").dropFirst().first?
+            .split(separator: " ").first?.split(separator: ";").compactMap { Double($0) } ?? []
+        guard point.count == 2, point.allSatisfy(\.isFinite) else {
+            XCTFail("The pointer did not report its actual screen position: \(value)", file: file, line: line)
+            return nil
+        }
+        return CGPoint(x: point[0], y: point[1])
     }
 
     @MainActor

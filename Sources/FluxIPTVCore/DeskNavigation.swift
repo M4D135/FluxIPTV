@@ -5,7 +5,8 @@
 public enum DeskNavigation {
     public static func move(from current: String?, action: RemoteAction, items: CatalogSlice, columns: Int,
                             sidebarIDs: [String], preferredSidebarID: String?, preferredItemID: String?,
-                            toolbar: [[String]], trailingIDs: [String] = [], headerIDs: [String] = []) -> String? {
+                            toolbar: [[String]], trailingIDs: [String] = [], headerIDs: [String] = [],
+                            preferredToolbarID: String? = nil) -> String? {
         let rows = toolbar.filter { !$0.isEmpty }
         let all = items.items
         let width = max(1, columns)
@@ -48,6 +49,12 @@ public enum DeskNavigation {
                 return width > 1 && index + 1 < all.count ? all[index + 1].id : all[index].id
             case .up:
                 if row > 0 { return all[index - width].id }
+                // An expanded preview leaves a large gap over the grid.
+                // Its collapse control remains one Up away, independent of
+                // the column of the selected cover or the banner's height.
+                if let preferredToolbarID, rows.contains(where: { $0.contains(preferredToolbarID) }) {
+                    return preferredToolbarID
+                }
                 // The controls above the column are reached from the column:
                 // the grid goes up to those that stand above it (0.9.12).
                 return rows.last.map { line in

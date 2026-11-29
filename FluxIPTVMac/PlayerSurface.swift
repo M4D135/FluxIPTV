@@ -53,6 +53,12 @@ struct VLCVideoSurface: UIViewRepresentable {
 }
 #endif
 
+/// A trailer uses its own decoder and keeps the main player's history intact.
+struct TrailerVideoSurface: View {
+    let player: AVPlayer
+    var body: some View { NativeVideoSurface(player: player) }
+}
+
 /// The image and loading/error states only. ContentView owns one transient
 /// control surface so windowed playback never draws two transport bars.
 struct PlayerSurface: View {

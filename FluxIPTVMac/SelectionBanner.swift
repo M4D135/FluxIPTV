@@ -473,6 +473,10 @@ struct SelectionBanner: View {
     /// above the sleeves, and the picture of the title fills what it leaves
     /// above it, as the heroes of the Apple TV app do.
     var low = false
+    /// The selected page of an unfolded story. Its controls stand in the
+    /// top band so they remain reachable above the expanded banner.
+    var storyPage = 0
+    var paginationChanged: (_ itemID: String?, _ count: Int) -> Void = { _, _ in }
 
     // The heights of its lines, in the points of a television: the banner
     // leaves two whole rows of sleeves beneath it (0.9.17, "compacte le
@@ -494,7 +498,55 @@ struct SelectionBanner: View {
         max(3, min(16, Int(((height - fixedHeight) / storyLine + 0.01).rounded(.down))))
     }
 
+    private struct Pagination: Equatable {
+        let itemID: String?
+        let count: Int
+    }
+    private struct Reading: Equatable {
+        let text: String
+        let width: CGFloat
+        let height: CGFloat
+        let fontSize: CGFloat
+    }
+    @MainActor private static var lastReading: (key: Reading, pages: [String])?
+
+    /// The same system font and width as the rendered story. Measuring the
+    /// pages prevents an expanded banner from silently cutting off a long
+    /// synopsis at its former sixteen-line limit.
+    @MainActor private static func pages(_ text: String, width: CGFloat, lines: Int) -> [String] {
+        #if os(macOS)
+        let font = NSFont.systemFont(ofSize: Desk.tv(22))
+        #elseif os(iOS)
+        let font = UIFont.preferredFont(forTextStyle: .callout)
+        #else
+        let font = UIFont.systemFont(ofSize: Desk.tv(22))
+        #endif
+        let key = Reading(text: text, width: max(font.pointSize * 2, width - Desk.tv(4)),
+                          height: max(Self.storyLine, CGFloat(max(1, lines)) * Self.storyLine - Desk.tv(2)),
+                          fontSize: font.pointSize)
+        if let cached = lastReading, cached.key == key { return cached.pages }
+        let pages = SynopsisPages.fitting(text) { candidate in
+            let rect = (candidate as NSString).boundingRect(with: CGSize(width: key.width, height: .greatestFiniteMagnitude),
+                                                           options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                           attributes: [.font: font], context: nil)
+            return ceil(rect.height) <= key.height
+        }
+        lastReading = (key, pages)
+        return pages
+    }
+
+    private var story: String? {
+        item.flatMap { TitleFacts.clean(stage.info(for: $0).details.synopsis) }
+    }
+    private var visiblePages: [String] {
+        let story = self.story
+        guard low, let story else { return [story ?? ""] }
+        return Self.pages(story, width: textWidth, lines: storyLines)
+    }
+
     var body: some View {
+        let pages = visiblePages
+        let page = max(0, min(storyPage, pages.count - 1))
         VStack(alignment: .leading, spacing: Self.gap) {
             if let item {
                 let details = stage.info(for: item).details
@@ -503,9 +555,12 @@ struct SelectionBanner: View {
                 Text(item.name)
                     .font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
                 facts(details)
-                if let story = TitleFacts.clean(details.synopsis) {
-                    Text(story).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.9))
-                        .lineLimit(storyLines).fixedSize(horizontal: false, vertical: true)
+                if let story {
+                    Text(low ? pages[page] : story).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.9))
+                        .lineLimit(low ? nil : storyLines).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("selection-banner-story")
+                        .accessibilityLabel(low ? "Résumé, page \(page + 1) sur \(pages.count)" : "Résumé")
+                        .accessibilityValue(low ? pages[page] : story)
                 }
                 if let credits = credits(details) {
                     Text(credits).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
@@ -517,8 +572,11 @@ struct SelectionBanner: View {
         }
         .frame(maxWidth: textWidth, alignment: .leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: low ? .bottomLeading : .topLeading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("selection-banner")
+        .onChange(of: Pagination(itemID: item?.id, count: pages.count), initial: true) { _, next in
+            paginationChanged(next.itemID, next.count)
+        }
     }
 
     /// Year, length, genres, rating and the star of a favourite, on one line.

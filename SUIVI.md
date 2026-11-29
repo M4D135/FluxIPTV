@@ -7,6 +7,32 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
+## Correctifs en cours — 29 novembre 2026 — candidate 0.9.19 (60)
+
+La demande du 29 novembre porte sur les favoris du dock, la fiche film plein écran,
+le décompte de bande-annonce de trois secondes, le synopsis entier, le pointeur
+sans repositionnement automatique et les commandes de télécommande/clavier.
+Le travail de cette demande est sur **`work/three-rooms-navigation-0.9.19`**,
+parti de `main` à `58854a5`. Aucun appareil réel n'est installé.
+
+- Étoile fondée sur toutes les listes et tous les dossiers/sections du dock ;
+  le menu relit les appartenances enregistrées et conserve les retraits ciblés.
+- Fiche film plein écran, dock masqué pendant sa présentation, synopsis paginé.
+  Une bande-annonce vidéo native démarre après un décompte visible de trois secondes ;
+  une action volontaire l'annule, la commande manuelle reste disponible.
+  Réduire ou Retour depuis la vidéo ouvre le synopsis entier, sans relance automatique.
+- YouTube : lecteur officiel IFrame sur Mac/iPhone ; ouverture externe explicite
+  sur Apple TV, aucun extracteur de flux YouTube.
+- Pointeur conservé entre les panneaux ; résumé du catalogue paginé selon la
+  place réelle, commande de réduction accessible depuis la première rangée.
+- Cinq parcours tvOS ajoutés (section, dossier imbriqué, pointeur, vidéo réelle,
+  synopsis complet), deux parcours clavier Mac, deux bancs natifs de lecteur.
+
+Vérifications Linux : 249 tests du cœur réussis, analyse syntaxique des trois cibles
+Apple et garde SwiftSyntax réussies. **Compilations et exécutions natives encore
+à valider par la CI**. Le détail et les limites sont consignés dans
+`docs/VALIDATION-0.9.19.md`. Ne pas déclarer la candidate validée avant leurs résultats.
+
 ## État — 29 novembre 2026, 4 h 11
 
 | | |

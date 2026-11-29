@@ -8,8 +8,8 @@ public enum TrailerPreviewDelay: Int, CaseIterable, Identifiable, Codable, Senda
     public var title: String { rawValue == 1 ? "1 seconde" : "\(rawValue) secondes" }
 }
 
-/// A validated public YouTube identifier. Desktop/mobile embeds consume this
-/// ID; Apple TV resolves a supported public stream locally before AVPlayer.
+/// A validated public YouTube identifier. The official desktop/mobile embed
+/// consumes this ID; Apple TV offers an explicit external opening.
 /// An arbitrary watch page is never handed directly to the native decoder.
 public struct YouTubeTrailer: Equatable, Sendable {
     public let videoID: String

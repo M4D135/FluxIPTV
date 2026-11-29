@@ -173,6 +173,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             LiveTVPreviewDelay.automaticKey: false,
             LiveTVPreviewDelay.storageKey: LiveTVPreviewDelay.three.rawValue,
             TrailerPreviewDelay.automaticKey: false,
+            "fluxiptv.desk.storyOpen.v1": false,
             // Hidden by default since the 0.9.17: the screens of the bench
             // were drawn with the dock, and keep it unless a scenario hides it.
             FluxDockVisibility.storageKey: true
@@ -347,6 +348,16 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // (0.9.17), then reload.
             Scenario(kind: .movie, filename: "keys-top.png", actions: [.back, .up, .right, .right],
                      expectedFocus: "reload", defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue]),
+            // The unfold/reduce key keeps the keyboard when its banner
+            // changes height; it remains reachable when already unfolded.
+            Scenario(kind: .movie, filename: "keys-story-open.png", actions: [.back, .up, .right, .select],
+                     expectedFocus: "story", expectedDefaults: ["fluxiptv.desk.storyOpen.v1": true],
+                     defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue,
+                                "fluxiptv.desk.storyOpen.v1": false]),
+            Scenario(kind: .movie, filename: "keys-story-reduce.png", actions: [.back, .up, .right, .select],
+                     expectedFocus: "story", expectedDefaults: ["fluxiptv.desk.storyOpen.v1": false],
+                     defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue,
+                                "fluxiptv.desk.storyOpen.v1": true]),
             Scenario(kind: .movie, filename: "keys-bar.png", actions: [.back, .down, .left, .left],
                      expectedFocus: DeskZone.backID, defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue]),
             Scenario(kind: .movie, filename: "keys-home.png", actions: [.back, .back],
@@ -751,7 +762,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             do {
                 try await capture(host, window: window, to: output.appendingPathComponent(filename))
                 if scenario.detail {
-                    try verifyDetailBox(in: host, reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-box.json")))
+                    try verifyDetailBox(in: host, requireFullScreen: scenario.kind == .movie,
+                                        reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-box.json")))
                 }
             }
             catch { captureFailures.append("\(filename): \(error)") }
@@ -833,7 +845,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
     }
 
-    @MainActor private static func verifyDetailBox(in host: NSView, reportURL: URL) throws {
+    @MainActor private static func verifyDetailBox(in host: NSView, requireFullScreen: Bool, reportURL: URL) throws {
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         func playerLayers(_ layer: CALayer?) -> Int {
             guard let layer else { return 0 }
@@ -854,6 +866,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let playVisible = !playFrame.isEmpty && playViewport.insetBy(dx: -1, dy: -1).contains(playFrame) && host.bounds.insetBy(dx: -1, dy: -1).contains(playFrame)
         let forbidden = probes.map(\.controlIdentifier).filter { $0 == "media-detail-trailer" || $0 == "media-detail-mute" }.sorted()
         let players = playerLayers(host.layer), webViews = nativeViews.filter { $0 is WKWebView }.count
+        let screens = probes.filter { $0.controlIdentifier == "media-detail-fullscreen" }
+        let screenFrame = screens.count == 1 ? screens[0].convert(screens[0].bounds, to: host) : CGRect.zero
+        let screenViewport = screens.count == 1 ? screens[0].convert(screens[0].visibleRect, to: host) : CGRect.zero
+        let screenLarge = screenFrame.width >= host.bounds.width * 0.9 && screenFrame.height >= host.bounds.height * 0.8
+        let screenVisible = !screenFrame.isEmpty && screenViewport.insetBy(dx: -1, dy: -1).contains(screenFrame)
+            && host.bounds.insetBy(dx: -1, dy: -1).contains(screenFrame)
+        let fullscreen = !requireFullScreen || (screens.count == 1 && screenLarge && screenVisible)
         let report: [String: Any] = [
             "detailBoxTested": true, "detailBoxProbeCount": boxes.count,
             "detailBoxFrame": [frame.minX, frame.minY, frame.width, frame.height],
@@ -862,10 +881,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             "detailPlayControlProbeCount": playControls.count,
             "detailPlayControlFrame": [playFrame.minX, playFrame.minY, playFrame.width, playFrame.height],
             "detailPlayControlLargeEnough": playLarge, "detailPlayControlFullyVisible": playVisible,
-            "detailTrailerControlIDs": forbidden, "detailPlayerLayerCount": players, "detailWebViewCount": webViews
+            "detailTrailerControlIDs": forbidden, "detailPlayerLayerCount": players, "detailWebViewCount": webViews,
+            "detailFullScreenProbeCount": screens.count, "detailFullScreenLargeEnough": screenLarge,
+            "detailFullScreenFullyVisible": screenVisible,
+            "detailFullScreenFrame": [screenFrame.minX, screenFrame.minY, screenFrame.width, screenFrame.height]
         ]
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: reportURL, options: .atomic)
-        try require(boxes.count == 1 && large && fullyVisible && playControls.count == 1 && playLarge && playVisible && forbidden.isEmpty && players == 0 && webViews == 0,
+        try require(boxes.count == 1 && large && fullyVisible && playControls.count == 1 && playLarge && playVisible && forbidden.isEmpty && players == 0 && webViews == 0 && fullscreen,
                     "The detail must contain one large visible box and Play, without a trailer control, web player or video layer. See \(reportURL.lastPathComponent).")
         print("PASS: \(reportURL.lastPathComponent): large visible native box, Play present, no trailer control/web player/video layer.")
     }

@@ -129,6 +129,9 @@ rsync -a --exclude='.git' --exclude='build/' --exclude='.build/' --exclude='Deri
 # Only this copy's normal @main file is replaced. All views, styles, project
 # settings and bundled resources are the production ones under review.
 cp "$repo_root/Tests/Native/TVCatalogUISmoke.swift" "$smoke_repo/FluxIPTVMac/FluxIPTVApp.swift"
+# The trailer is a generated H.264 test pattern. Only the disposable fixture
+# bundle carries it; no delivered app resource or provider stream is changed.
+cp "$repo_root/Tests/Native/Fixtures/trailer.mp4" "$smoke_repo/FluxIPTVMac/BackdropsTV/Backdrops/fixture-trailer.mp4"
 simulator_id="$(run_bounded 30 xcrun simctl create "Flux TV UI Smoke $$" "$device_type" "$runtime_id")"
 if [[ ! "$simulator_id" =~ ^[0-9A-Fa-f-]{36}$ ]]; then
   echo 'simctl did not return a valid temporary simulator identifier.' >&2
@@ -325,6 +328,12 @@ if sys.argv[2] in ("movie", "series"):
             or report.get("detailPlayerLayerCount") != 0
             or report.get("detailWebViewCount") != 0):
         print("The film/series detail must show one large visible box without trailer controls or a mounted player.", file=sys.stderr)
+        sys.exit(1)
+if sys.argv[2] == "movie":
+    if (report.get("detailFullScreenProbeCount") != 1
+            or report.get("detailFullScreenLargeEnough") is not True
+            or report.get("detailFullScreenFullyVisible") is not True):
+        print("The film detail is not a fully visible full-screen page.", file=sys.stderr)
         sys.exit(1)
 if sys.argv[2] == "live" and report.get("selectedItemID") != "fixture-live-0":
     print("The live fixture did not select its first channel.", file=sys.stderr)

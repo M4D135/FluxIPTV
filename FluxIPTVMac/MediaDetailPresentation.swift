@@ -12,8 +12,8 @@ struct MediaDetailHero {
     let id: String
 }
 
-/// A readable screen for one selected title and its physical sleeve. The
-/// artwork is static: this screen creates no video session or catalogue grid.
+/// A readable screen for one selected title. A trailer owns a separate session
+/// and only starts after a visible countdown in this fiche.
 struct MediaDetailPresentation: View {
     /// The full effects: without them a slow Apple TV is spared the blurred
     /// cover and the wide shadow of the sheet, drawn again while it opens.
@@ -49,6 +49,10 @@ struct MediaDetailPresentation: View {
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @StateObject private var trailer = TrailerPreviewController()
+    @State private var automaticTrailerCancelled = false
+    @State private var externalTrailerError: String?
     @State private var seasons: [IPTVSeason] = []
     @State private var selectedEpisodeID: String?
     @State private var seasonLoading = false
@@ -56,6 +60,7 @@ struct MediaDetailPresentation: View {
     @State private var seasonReload = UUID()
     @State private var expandedDescription = false
     @State private var descriptionPage = 0
+    @State private var filmSynopsisPage = 0
     @State private var focusedID = "play"
     @FocusState private var nativeFocus: String?
     @State private var startingPlayback = false
@@ -131,6 +136,19 @@ struct MediaDetailPresentation: View {
         "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")|\(seasonReload)"
     }
     private var focusRows: [[String]] {
+        if trailer.isPresented {
+            return [["trailer-back", trailer.phase == .failed ? "trailer-retry" : "trailer-playpause"]]
+        }
+        if !item.isSeriesCollection {
+            var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite", "description"]]
+            if trailerRoute != .unavailable {
+                rows.append(["trailer"] + (trailer.phase == .countdown ? ["trailer-cancel"] : []))
+            }
+            #if os(macOS) || os(tvOS)
+            if descriptionPages.count > 1 { rows.append(["synopsis-previous", "synopsis-next"]) }
+            #endif
+            return rows
+        }
         #if os(macOS)
         if !expandedDescription {
             let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite", "description"]
@@ -147,7 +165,10 @@ struct MediaDetailPresentation: View {
 
     var body: some View {
         ZStack {
-            if expandedDescription {
+            if trailer.isPresented {
+                trailerScreen
+                    .transition(.opacity)
+            } else if expandedDescription {
                 descriptionScreen
                     .transition(.opacity)
             } else {
@@ -158,7 +179,7 @@ struct MediaDetailPresentation: View {
                     #else
                     let metrics = MediaDetailMetrics(size: geometry.size, series: item.isSeriesCollection, safeAreaInsets: geometry.safeAreaInsets)
                     #if os(macOS)
-                    if geometry.size.width >= 900 && geometry.size.height >= 500 { deskLayout(geometry.size) }
+                    if !item.isSeriesCollection || (geometry.size.width >= 900 && geometry.size.height >= 500) { deskLayout(geometry.size) }
                     else {
                         ZStack { backdrop; narrowLayout(metrics) }.opacity(expanded ? 1 : 0)
                     }
@@ -182,6 +203,7 @@ struct MediaDetailPresentation: View {
         .preferredColorScheme(.dark)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: expandedDescription)
         .task(id: selectionKey) { await loadEpisodes() }
+        .task(id: trailerScheduleKey) { scheduleTrailer() }
         .onChange(of: initialSeasons) { _, value in
             guard !value.isEmpty else { return }
             seasons = value
@@ -205,6 +227,9 @@ struct MediaDetailPresentation: View {
                 return
             }
             #endif
+            #if os(tvOS)
+            if old != nil, focusedID != value, FluxPointerState.shared.isPointing(at: value) { cancelAutomaticTrailer() }
+            #endif
             focusedID = value
             if value.hasPrefix("episode:") { selectedEpisodeID = String(value.dropFirst("episode:".count)) }
             #if os(tvOS)
@@ -212,9 +237,14 @@ struct MediaDetailPresentation: View {
             if value.hasPrefix("season:"), let number = Int(value.dropFirst("season:".count)) { chooseSeason(number) }
             #endif
         }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { cancelHandoff() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { suspendTrailer(); cancelHandoff() }
+            #if os(tvOS)
+            if phase == .active { claimFocus() }
+            #endif
+        }
         .onChange(of: suspended) { _, value in
-            if value { cancelHandoff() }
+            if value { cancelHandoff(); suspendTrailer() }
             #if os(tvOS)
             // A panel above the fiche has closed: the remote returns to the
             // control it left.
@@ -222,6 +252,7 @@ struct MediaDetailPresentation: View {
             #endif
         }
         #if os(tvOS)
+        .onMoveCommand { _ in cancelAutomaticTrailer() }
         // The sheet fades in, and nothing invisible can take the remote: its
         // controls claim it once they show. Meanwhile the system has rested
         // the remote on the first control it found, which is not a move of
@@ -234,8 +265,25 @@ struct MediaDetailPresentation: View {
             claimFocus()
         }
         #endif
-        .onAppear { setFocus(openingFocus) }
-        .onDisappear { cancelHandoff() }
+        .onChange(of: trailer.isPresented) { _, shown in
+            guard shown else { return }
+            automaticTrailerCancelled = true
+            setFocus("trailer-back")
+            #if os(tvOS)
+            claimFocus()
+            #endif
+        }
+        .onChange(of: trailer.phase) { _, phase in
+            if phase == .finished { returnFromTrailer() }
+            if phase == .failed, focusedID == "trailer-playpause" { setFocus("trailer-retry") }
+        }
+        .onAppear {
+            setFocus(openingFocus)
+            #if os(tvOS)
+            if expanded { claimFocus() }
+            #endif
+        }
+        .onDisappear { cancelHandoff(); trailer.stop() }
     }
 
     #if !os(tvOS)
@@ -259,7 +307,7 @@ struct MediaDetailPresentation: View {
             topBar(compact: false)
                 .frame(height: metrics.headerHeight)
             HStack(alignment: .top, spacing: metrics.gap * 1.4) {
-                titleInformation(metrics)
+                ScrollView { titleInformation(metrics) }
                     .frame(width: metrics.informationWidth, height: metrics.mainHeight, alignment: .topLeading)
                 caseSection(metrics)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -315,6 +363,7 @@ struct MediaDetailPresentation: View {
             if !metrics.wide { descriptionControl }
             if metrics.wide { Spacer(minLength: 0) }
             playbackControl
+            if !item.isSeriesCollection { trailerActions }
         }
     }
     #endif
@@ -435,7 +484,7 @@ struct MediaDetailPresentation: View {
     }
 
     private func control(_ id: String, title: String, icon: String, primary: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
-        Button { setFocus(id); action() } label: {
+        Button { cancelAutomaticTrailer(); setFocus(id); action() } label: {
             Group {
                 if iconOnly { Image(systemName: icon).accessibilityLabel(title) }
                 else { Label(title, systemImage: icon).lineLimit(1) }
@@ -460,7 +509,12 @@ struct MediaDetailPresentation: View {
             .background(CatalogDetailControlFrameProbe(identifier: "media-detail-\(id)").allowsHitTesting(false))
             #endif
             #if !os(tvOS)
-            .onHover { inside in if inside { focusedID = id } }
+            .onHover { inside in
+                if inside {
+                    if focusedID != id { cancelAutomaticTrailer() }
+                    focusedID = id
+                }
+            }
             #endif
     }
 
@@ -513,9 +567,8 @@ struct MediaDetailPresentation: View {
             }
             .padding(wide ? Desk.tv(60) : 24)
             #if os(macOS) || os(tvOS)
-            .frame(maxWidth: min(contentWidth, geometry.size.width - Desk.tv(96)), maxHeight: geometry.size.height - Desk.pt(40))
-            .fluxWindow(radius: Desk.pt(34))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(fullScreenBackdrop)
             #else
             .frame(maxWidth: contentWidth).frame(maxWidth: .infinity, maxHeight: .infinity)
             #endif
@@ -585,16 +638,17 @@ struct MediaDetailPresentation: View {
     private func closeDescription() { expandedDescription = false; setFocus("description") }
     private func moveDescription(_ delta: Int) { descriptionPage = max(0, min(descriptionPages.count - 1, descriptionPage + delta)) }
     private func cancelHandoff() { handoffToken = UUID(); handoffTask?.cancel(); handoffTask = nil; startingPlayback = false }
-    private func dismiss() { cancelHandoff(); close() }
+    private func dismiss() { cancelHandoff(); cancelAutomaticTrailer(); trailer.stop(); close() }
     private func startPlayback() {
         guard !startingPlayback, !suspended else { return }
         let episode = selectedEpisode, allSeasons = seasons
         guard !item.isSeriesCollection || episode != nil else { return }
+        cancelAutomaticTrailer(); trailer.stop()
         startingPlayback = true
         let token = UUID(); handoffToken = token
         handoffTask = Task { @MainActor in
             // Coalesce the button/remote event before handing the selected
-            // title to the main player. No preview needs to be stopped here.
+            // title to the main player after the trailer has released its decoder.
             await Task.yield()
             guard !Task.isCancelled, handoffToken == token else { return }
             if let episode, item.isSeriesCollection { playEpisode(episode, allSeasons) }
@@ -604,6 +658,21 @@ struct MediaDetailPresentation: View {
     }
     private func handle(_ action: RemoteAction) {
         guard !suspended, scenePhase == .active else { return }
+        if trailer.isPresented {
+            switch action {
+            case .back, .home: returnFromTrailer()
+            case .playPause: trailer.togglePlayback()
+            case .up, .down, .left, .right:
+                if let target = RemoteNavigation.move(from: focusedID, action: action, rows: focusRows) { setFocus(target) }
+            case .select:
+                if focusedID == "trailer-back" { returnFromTrailer() }
+                else if focusedID == "trailer-retry" { startTrailer() }
+                else { trailer.togglePlayback() }
+            default: break
+            }
+            return
+        }
+        cancelAutomaticTrailer()
         if expandedDescription {
             switch action {
             case .back, .home: closeDescription()
@@ -637,11 +706,200 @@ struct MediaDetailPresentation: View {
             switch focusedID {
             case "back": dismiss()
             case "favorite": askFavorites()
+            case "trailer": startTrailer()
+            case "trailer-cancel": cancelAutomaticTrailer(); setFocus("trailer")
+            case "synopsis-previous": filmSynopsisPage = max(0, filmSynopsisPage - 1)
+            case "synopsis-next": filmSynopsisPage = min(descriptionPages.count - 1, filmSynopsisPage + 1)
             case "description": descriptionPage = 0; expandedDescription = true; setFocus("description-back")
             case "retry-episodes": seasonReload = UUID()
             default: startPlayback()
             }
         default: break
+        }
+    }
+
+    private var trailerRoute: TrailerPreviewRoute {
+        let url = details.trailerURL ?? item.details.trailerURL
+        #if FLUX_CATALOG_UI_TESTING
+        // The UI bench supplies only its own local movie, never a remote URL.
+        if let url, url.isFileURL { return .native(url) }
+        #endif
+        return TrailerPreviewRoute.resolve(url)
+    }
+
+    private var trailerScheduleKey: String {
+        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(expanded)|\(suspended)|\(scenePhase == .active)|\(automaticTrailerCancelled)"
+    }
+
+    private func scheduleTrailer() {
+        guard item.kind == .movie, !item.isSeriesCollection, expanded, !suspended, scenePhase == .active,
+              !automaticTrailerCancelled, !expandedDescription,
+              TrailerPreviewController.supports(trailerRoute) else { trailer.cancelCountdown(); return }
+        trailer.schedule(trailerRoute)
+    }
+
+    private func cancelAutomaticTrailer() {
+        if !automaticTrailerCancelled { automaticTrailerCancelled = true }
+        trailer.cancelCountdown()
+    }
+
+    private func suspendTrailer() {
+        let wasPresented = trailer.isPresented
+        cancelAutomaticTrailer()
+        trailer.stop()
+        if wasPresented {
+            descriptionPage = 0
+            expandedDescription = true
+            setFocus("description-back")
+        }
+    }
+
+    private func startTrailer() {
+        cancelAutomaticTrailer()
+        externalTrailerError = nil
+        if TrailerPreviewController.supports(trailerRoute) {
+            trailer.start(trailerRoute)
+            setFocus("trailer-back")
+            #if os(tvOS)
+            claimFocus()
+            #endif
+        } else {
+            let url: URL?
+            switch trailerRoute {
+            case .youtube(let youtube): url = youtube.watchURL
+            case .external(let external): url = external
+            default: url = nil
+            }
+            if let url {
+                openURL(url) { accepted in
+                    if !accepted { externalTrailerError = "Cette bande-annonce ne peut pas être ouverte sur cet appareil." }
+                }
+            }
+        }
+    }
+
+    private func returnFromTrailer() {
+        cancelAutomaticTrailer()
+        trailer.stop()
+        // Reduce always returns to the whole synopsis, not a truncated card.
+        descriptionPage = 0
+        expandedDescription = true
+        setFocus("description-back")
+        #if os(tvOS)
+        claimFocus()
+        #endif
+    }
+
+    @ViewBuilder private var trailerActions: some View {
+        if trailerRoute != .unavailable {
+            VStack(alignment: .leading, spacing: Desk.tv(10)) {
+                HStack(spacing: Desk.tv(14)) {
+                    control("trailer", title: TrailerPreviewController.supports(trailerRoute) ? "Bande-annonce" : "Ouvrir la bande-annonce",
+                            icon: "play.rectangle", action: startTrailer)
+                    if trailer.phase == .countdown {
+                        control("trailer-cancel", title: "Rester sur la fiche", icon: "pause") {
+                            cancelAutomaticTrailer(); setFocus("trailer")
+                        }
+                    }
+                }
+                if let started = trailer.countdownStartedAt {
+                    MediaTrailerCountdown(startedAt: started)
+                }
+                if !TrailerPreviewController.supports(trailerRoute) {
+                    Text("Cette bande-annonce est proposée sur un service externe.")
+                        .font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.7))
+                }
+                if let externalTrailerError {
+                    Text(externalTrailerError).font(Desk.font(.caption)).foregroundStyle(.orange)
+                }
+            }
+        }
+    }
+
+    private var trailerScreen: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Desk.tv(18)) {
+                control("trailer-back", title: "Réduire l’aperçu", icon: "arrow.down.right.and.arrow.up.left", action: returnFromTrailer)
+                Text(item.name).font(Desk.font(.headline)).lineLimit(1)
+                Spacer(minLength: 0)
+                if trailer.phase == .failed {
+                    control("trailer-retry", title: "Réessayer", icon: "arrow.clockwise", action: startTrailer)
+                } else {
+                    control("trailer-playpause", title: trailer.phase == .paused ? "Lecture" : "Pause",
+                            icon: trailer.phase == .paused ? "play.fill" : "pause.fill") { trailer.togglePlayback() }
+                }
+            }
+            .padding(Desk.tv(24))
+            .background(.black)
+            if let message = trailer.errorMessage, trailer.phase != .failed {
+                Text(message).font(Desk.font(.callout))
+                    .padding(.horizontal, Desk.tv(24)).padding(.bottom, Desk.tv(12))
+                    .frame(maxWidth: .infinity).background(.black)
+            }
+            trailerPicture
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(.black)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("media-detail-trailer-fullscreen")
+        .accessibilityValue(trailer.phase.rawValue)
+        #if FLUX_CATALOG_UI_TESTING
+        #if os(tvOS)
+        .background(TVCatalogControlFrameProbe(identifier: "media-detail-trailer-fullscreen").allowsHitTesting(false))
+        #elseif os(macOS)
+        .background(CatalogDetailControlFrameProbe(identifier: "media-detail-trailer-fullscreen").allowsHitTesting(false))
+        #endif
+        #endif
+    }
+
+    @ViewBuilder private var trailerPicture: some View {
+        if trailer.phase == .failed {
+            VStack(spacing: Desk.tv(20)) {
+                Image(systemName: "play.slash").font(Desk.font(.largeTitle))
+                Text(trailer.errorMessage ?? "Bande-annonce indisponible.")
+                    .font(Desk.font(.title3)).multilineTextAlignment(.center)
+            }.padding(Desk.tv(40))
+        } else if let player = trailer.player {
+            ZStack {
+                TrailerVideoSurface(player: player)
+                    .accessibilityIdentifier("media-detail-trailer-video")
+                if trailer.phase == .loading {
+                    ProgressView("Chargement de la bande-annonce…").allowsHitTesting(false)
+                }
+            }
+            .accessibilityValue(trailer.phase.rawValue)
+        } else {
+            #if !os(tvOS)
+            if let youtube = trailer.youtube {
+                let token = trailer.generation
+                // The toolbar has its own row; it never covers the official player.
+                YouTubeTrailerView(trailer: youtube, command: trailer.webCommand) { event in
+                    trailer.receive(event, generation: token)
+                }
+                .accessibilityIdentifier("media-detail-trailer-video")
+            }
+            #endif
+        }
+    }
+}
+
+/// Only this small view redraws the progress bar, not the entire film screen.
+private struct MediaTrailerCountdown: View {
+    let startedAt: Date
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.05)) { timeline in
+            let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
+            let remaining = max(0, Int(ceil(TrailerPreviewController.countdownDuration - elapsed)))
+            VStack(alignment: .leading, spacing: Desk.tv(6)) {
+                Text("Bande-annonce dans \(remaining) s")
+                    .font(Desk.font(.caption, .semibold)).monospacedDigit()
+                ProgressView(value: min(1, elapsed / TrailerPreviewController.countdownDuration))
+                    .tint(.cyan)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Décompte de la bande-annonce")
+            .accessibilityValue("\(remaining)")
+            .accessibilityIdentifier("media-detail-trailer-countdown")
         }
     }
 }
@@ -905,8 +1163,10 @@ extension MediaDetailPresentation {
     func deskLayout(_ size: CGSize) -> some View {
         // Read from a sofa, the sheet takes the room the dock leaves; a Mac
         // shows the same sheet at the size of its window.
-        let sheet = CGSize(width: min(size.width - Desk.tv(40), Desk.tv(item.isSeriesCollection ? 1700 : 1540)),
-                           height: min(size.height - Desk.tv(8), Desk.tv(800)))
+        let sheet = item.isSeriesCollection
+            ? CGSize(width: min(size.width - Desk.tv(40), Desk.tv(1700)),
+                     height: min(size.height - Desk.tv(8), Desk.tv(800)))
+            : size
         return Group {
             if item.isSeriesCollection { seriesSheet(sheet) } else { filmSheet(sheet) }
         }
@@ -1011,19 +1271,39 @@ extension MediaDetailPresentation {
     // MARK: Film
 
     private func filmSheet(_ sheet: CGSize) -> some View {
-        let padding = Desk.pt(30)
-        let caseWidth = min(Desk.pt(360), max(Desk.pt(220), sheet.width * 0.31))
-        return ZStack(alignment: .topLeading) {
-            sheetSurface(sheet, padding: padding) {
-                HStack(alignment: .top, spacing: Desk.pt(30)) {
-                    Color.clear.frame(width: caseWidth)
-                    filmInformation
-                }
-            }
-            MediaDetailCaseArtwork(item: item, year: caseYear, expanded: expanded, hero: hero)
-                .frame(width: caseWidth, height: sheet.height - padding * 2)
-                .padding(padding)
+        let padding = Desk.tv(40)
+        let caseWidth = min(Desk.pt(380), max(Desk.pt(220), sheet.width * 0.28))
+        return HStack(alignment: .top, spacing: Desk.tv(48)) {
+            MediaDetailCaseArtwork(item: item, year: caseYear, expanded: expanded, hero: nil)
+                .frame(width: caseWidth)
+            filmInformation
         }
+        .padding(padding)
+        .frame(width: sheet.width, height: sheet.height)
+        .background(fullScreenBackdrop)
+        .opacity(expanded ? 1 : Self.television ? 0.02 : 0)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("media-detail-fullscreen")
+        #if FLUX_CATALOG_UI_TESTING
+        #if os(tvOS)
+        .background(TVCatalogControlFrameProbe(identifier: "media-detail-fullscreen").allowsHitTesting(false))
+        #elseif os(macOS)
+        .background(CatalogDetailControlFrameProbe(identifier: "media-detail-fullscreen").allowsHitTesting(false))
+        #endif
+        #endif
+    }
+
+    private var fullScreenBackdrop: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color(red: 0.025, green: 0.035, blue: 0.055)
+                ArtworkView(url: item.backdropURL ?? item.logoURL, fit: false) { Color.clear }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped().opacity(0.20)
+                LinearGradient(colors: [.black.opacity(0.28), .black.opacity(0.86)],
+                               startPoint: .leading, endPoint: .trailing)
+            }
+        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private var filmInformation: some View {
@@ -1031,7 +1311,7 @@ extension MediaDetailPresentation {
             HStack(spacing: Desk.pt(12)) {
                 kindBadge
                 Spacer(minLength: 0)
-                control("back", title: "Fermer la fiche", icon: "xmark", iconOnly: true, action: dismiss)
+                control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
             }
             .deskFocusSection()
             Text(item.name)
@@ -1049,25 +1329,34 @@ extension MediaDetailPresentation {
             .focusSection()
             #endif
             progressNote(for: item.id)
+            trailerActions
             Divider().overlay(.white.opacity(0.18))
-            #if os(tvOS)
-            // Nothing scrolls under a remote: the sheet keeps the lines that
-            // fit, and « Description complète » has the whole text.
-            ViewThatFits(in: .vertical) {
-                filmDetails(lines: 8, credits: true)
-                filmDetails(lines: 6, credits: true)
-                filmDetails(lines: 5, credits: true)
-                filmDetails(lines: 4, credits: true)
-                filmDetails(lines: 3, credits: true)
-                filmDetails(lines: 3, credits: false)
-                filmDetails(lines: 2, credits: false)
+            VStack(alignment: .leading, spacing: Desk.tv(12)) {
+                caption("SYNOPSIS")
+                Text(descriptionPages[min(filmSynopsisPage, descriptionPages.count - 1)])
+                    .font(Desk.system(17)).lineSpacing(Desk.pt(5))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("media-detail-synopsis")
+                if descriptionPages.count > 1 {
+                    HStack {
+                        control("synopsis-previous", title: "Page précédente", icon: "chevron.left", iconOnly: true) {
+                            filmSynopsisPage = max(0, filmSynopsisPage - 1)
+                        }
+                        Text("\(filmSynopsisPage + 1) / \(descriptionPages.count)")
+                            .font(Desk.font(.caption)).monospacedDigit()
+                        control("synopsis-next", title: "Lire la suite", icon: "chevron.right", iconOnly: true) {
+                            filmSynopsisPage = min(descriptionPages.count - 1, filmSynopsisPage + 1)
+                        }
+                    }
+                }
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Desk.pt(18), verticalSpacing: Desk.pt(9)) {
+                    creditRow("Réalisation", details.director)
+                    creditRow("Distribution", details.cast)
+                }
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            #else
-            ScrollView {
-                filmDetails(lines: nil, credits: true).padding(.trailing, 8).padding(.bottom, 4)
-            }
-            #endif
             controlsHint
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

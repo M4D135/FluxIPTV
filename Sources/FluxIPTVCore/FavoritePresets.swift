@@ -9,6 +9,22 @@ public struct FavoritePreset: Identifiable, Codable, Hashable, Sendable {
     public let isDefault: Bool
 }
 
+/// Where a title was deliberately kept. A shortcut in a section or a
+/// folder is a favourite too; recent playback alone is not. The same
+/// membership supplies the star of the catalogue and the checked lists
+/// of its editor, independently of whichever list is being browsed.
+public struct FavoriteMembership: Equatable, Sendable {
+    public let listIDs: Set<String>
+    public let dockSectionIDs: Set<String>
+
+    public init(item: IPTVItem, presets: FavoritePresets, dock: DockShelf) {
+        listIDs = Set(presets.lists(for: item.kind).filter { $0.itemIDs.contains(item.id) }.map(\.id))
+        dockSectionIDs = dock.sections(holding: item.id)
+    }
+
+    public var isFavorite: Bool { !listIDs.isEmpty || !dockSectionIDs.isEmpty }
+}
+
 public struct FavoritePresets: Codable, Sendable {
     public private(set) var lists: [FavoritePreset]
     // In v0.1 all M3U entries were classified as live. Reclassify just these migrated

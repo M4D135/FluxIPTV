@@ -490,6 +490,16 @@ enum MainStackWatermark {
         }
         func films() throws -> [IPTVItem] {
             let titles = ["Au-delà des dunes", "La dernière séance", "Les lumières du port"]
+            let synopsis = "À la veille de la fermeture de son cinéma, une projectionniste retrouve une bobine oubliée. Les images la conduisent vers une petite ville du littoral, où personne ne semble se souvenir du tournage. Avec un jeune musicien et une ancienne comédienne, elle remonte le fil d’une histoire qui relie trois générations. Un voyage entre mémoire, transmission et promesses, porté par les paysages de la côte et les lumières de la dernière séance."
+            let longSynopsis = (1...8).map { "Chapitre \($0). " + synopsis }.joined(separator: "\n\n")
+                + "\n\nFIN_SYNOPSIS_COMPLET — les voyageurs retrouvent enfin le cinéma."
+            var trailerURL: URL?
+            if ProcessInfo.processInfo.environment["FLUX_UI_TRAILER"] == "1" {
+                guard let local = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
+                    throw TVCatalogUIFailure.assertion("The local trailer video is missing from the fixture bundle.")
+                }
+                trailerURL = local
+            }
             var items: [IPTVItem] = []
             for (index, title) in titles.enumerated() {
                 let url = artworkRoot.appendingPathComponent("movie-\(index).png")
@@ -507,9 +517,10 @@ enum MainStackWatermark {
                                       group: "Cinéma · Aventure", logoURL: url, kind: .movie,
                                       directURL: nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
                                       details: IPTVDetails(
-                                        synopsis: "À la veille de la fermeture de son cinéma, une projectionniste retrouve une bobine oubliée. Les images la conduisent vers une petite ville du littoral, où personne ne semble se souvenir du tournage. Avec un jeune musicien et une ancienne comédienne, elle remonte le fil d’une histoire qui relie trois générations. Un voyage entre mémoire, transmission et promesses, porté par les paysages de la côte et les lumières de la dernière séance.",
+                                        synopsis: index == 1 && ProcessInfo.processInfo.environment["FLUX_UI_LONG_SYNOPSIS"] == "1" ? longSynopsis : synopsis,
                                         year: "2024", duration: "1 h 58 min", rating: "8.4", genre: "Aventure · Drame",
-                                        cast: "Camille Morel, Gabriel Martin, Louise Perrin", director: "Alexandre Laurent")))
+                                        cast: "Camille Morel, Gabriel Martin, Louise Perrin", director: "Alexandre Laurent",
+                                        trailerURL: index == 1 ? trailerURL : nil)))
             }
             return items
         }
@@ -828,6 +839,16 @@ enum MainStackWatermark {
         try require(library.dockShelf.topFolders.map(\.name) == ["Soirée"]
                     && library.dockShelf.titles(under: evening, sourceID: source.id).count == 3,
                     "The folders of the dock fixture are not what the flow expects.")
+        if ProcessInfo.processInfo.environment["FLUX_UI_FOLDER_ONLY_FAVORITE"] == "1" {
+            // The selected film belongs only to a nested folder, with no
+            // ordinary favourite list or top-level shortcut to mask its state.
+            let film = try title("fixture-movie-1")
+            try require(library.assignDock(DockShortcut(item: film), to: [classics]),
+                        "The nested-only favourite fixture could not be installed.")
+            try require(library.dockShelf.sections(holding: film.id) == [classics]
+                        && !library.presets.lists(for: .movie).contains(where: { $0.itemIDs.contains(film.id) }),
+                        "The nested-only fixture must not also belong to a list or another section.")
+        }
     }
 
     /// The glass and the movements, unless the scenario or the bench asks
@@ -1356,10 +1377,19 @@ enum MainStackWatermark {
             (String(describing: type(of: view)).contains("WKWebView") ? 1 : 0) + view.subviews.reduce(0) { $0 + webViews($1) }
         }
         let players = playerLayers(window.layer), web = webViews(window)
-        return (boxes.count == 1 && large && visible && forbidden.isEmpty && players == 0 && web == 0, [
+        let screens = probes.filter { $0.controlIdentifier == "media-detail-fullscreen" && $0.window === window }
+        let screenFrame = screens.count == 1 ? screens[0].convert(screens[0].bounds, to: window) : CGRect.null
+        let screenViewport = screens.count == 1 ? visibleViewport(from: screens[0].superview, in: window) : CGRect.null
+        let safe = appSafeFrame(in: window)
+        let screenLarge = valid(screenFrame) && screenFrame.width >= safe.width * 0.9 && screenFrame.height >= safe.height * 0.8
+        let screenVisible = valid(screenFrame) && valid(screenViewport) && screenViewport.insetBy(dx: -1, dy: -1).contains(screenFrame)
+        let fullscreen = fixture.scenario != "movie" || (screens.count == 1 && screenLarge && screenVisible)
+        return (boxes.count == 1 && large && visible && forbidden.isEmpty && players == 0 && web == 0 && fullscreen, [
             "detailBoxTested": true, "detailBoxProbeCount": boxes.count,
             "detailBoxFrame": coordinates(frame), "detailBoxLargeEnough": large, "detailBoxFullyVisible": visible,
-            "detailTrailerControlIDs": forbidden, "detailPlayerLayerCount": players, "detailWebViewCount": web
+            "detailTrailerControlIDs": forbidden, "detailPlayerLayerCount": players, "detailWebViewCount": web,
+            "detailFullScreenProbeCount": screens.count, "detailFullScreenLargeEnough": screenLarge,
+            "detailFullScreenFullyVisible": screenVisible, "detailFullScreenFrame": coordinates(screenFrame)
         ])
     }
 

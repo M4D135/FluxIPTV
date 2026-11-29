@@ -21,7 +21,6 @@ struct FavoriteAssignmentSheet: View {
     @State private var creating = false
     @State private var newName = ""
     @State private var validationError: String?
-    @State private var initialized = false
     @FocusState private var nameFocused: Bool
     #if !os(iOS)
     /// Control under the remote or the keys: each one draws its own highlight.
@@ -47,9 +46,9 @@ struct FavoriteAssignmentSheet: View {
 
     var body: some View {
         #if os(iOS)
-        standard
+        standard.onChange(of: item.id) { _, _ in initialize() }
         #else
-        desk
+        desk.onChange(of: item.id) { _, _ in initialize() }
         #endif
     }
 
@@ -59,13 +58,23 @@ struct FavoriteAssignmentSheet: View {
     }
 
     private func initialize() {
-        guard !initialized else { return }
-        selectedIDs = Set(lists.filter { $0.itemIDs.contains(item.id) }.map(\.id))
+        // Each presentation starts from what is actually saved. SwiftUI
+        // can reuse this panel for another title; an earlier draft must
+        // not leave its lists checked or hide this title's dock entries.
+        selectedIDs = library.favoriteMembership(of: item).listIDs
+        creating = false
+        newName = ""
+        validationError = nil
         #if !os(iOS)
-        for choice in dockChoices { dockSelected[choice.id] = library.dockShelf.sections(holding: choice.id) }
+        dockSelected = Dictionary(uniqueKeysWithValues: dockChoices.map {
+            ($0.id, library.dockShelf.sections(holding: $0.id))
+        })
         dockChoice = dockChoices.firstIndex { $0.id == dockPreferred } ?? 0
+        creatingSection = false
+        newSection = ""
+        creatingFolder = false
+        folderParent = nil
         #endif
-        initialized = true
     }
 
     #if !os(iOS)
@@ -75,6 +84,13 @@ struct FavoriteAssignmentSheet: View {
     /// it holds.
     private var sections: [DockSection] { library.dockShelf.tree.map(\.section) }
     private var choice: DockShortcut? { dockChoices.indices.contains(dockChoice) ? dockChoices[dockChoice] : nil }
+    /// Before the first appearance, or when an episode arrives while the
+    /// panel is open, read its saved membership instead of an empty set.
+    /// Otherwise a visible shortcut can look unchecked and saving the
+    /// unrelated lists silently removes it.
+    private func selectedSections(for shortcut: DockShortcut) -> Set<String> {
+        dockSelected[shortcut.id] ?? library.dockShelf.sections(holding: shortcut.id)
+    }
     /// A folder is named with those above it: « Films › Action ».
     private func sectionTitle(_ section: DockSection) -> String {
         section.isFolder ? library.dockShelf.path(to: section.id).map(\.name).joined(separator: " › ") : section.name
@@ -211,7 +227,7 @@ struct FavoriteAssignmentSheet: View {
             HStack(spacing: Desk.pt(8)) {
                 ForEach(Array(dockChoices.enumerated()), id: \.element.id) { index, option in
                     chip("dock-choice-\(index)", title: chipTitle(option), chosen: index == dockChoice,
-                         kept: !(dockSelected[option.id] ?? []).isEmpty) {
+                         kept: !selectedSections(for: option).isEmpty) {
                         dockChoice = index; validationError = nil
                     }
                 }
@@ -219,11 +235,11 @@ struct FavoriteAssignmentSheet: View {
         }
         if let choice {
             ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                let chosen = dockSelected[choice.id]?.contains(section.id) == true
+                let chosen = selectedSections(for: choice).contains(section.id)
                 row("dock-\(index)", symbol: chosen ? "checkmark.circle.fill" : "circle",
                     tint: chosen ? .cyan : .secondary, title: sectionTitle(section),
                     mark: sectionMark(section)) {
-                    var set = dockSelected[choice.id] ?? []
+                    var set = selectedSections(for: choice)
                     if !set.insert(section.id).inserted { set.remove(section.id) }
                     dockSelected[choice.id] = set
                     validationError = nil
@@ -409,7 +425,7 @@ struct FavoriteAssignmentSheet: View {
         if let i = index("list-"), lists.indices.contains(i) { toggle(lists[i]) }
         else if let i = index("dock-choice-"), dockChoices.indices.contains(i) { dockChoice = i; validationError = nil }
         else if let i = index("dock-"), sections.indices.contains(i), let choice {
-            var set = dockSelected[choice.id] ?? []
+            var set = selectedSections(for: choice)
             if !set.insert(sections[i].id).inserted { set.remove(sections[i].id) }
             dockSelected[choice.id] = set; validationError = nil
         }
@@ -490,7 +506,7 @@ struct FavoriteAssignmentSheet: View {
         // A new folder is made in the bar, or in the folder chosen for it.
         let parent = creatingFolder ? folderParent : nil
         for (index, option) in dockChoices.enumerated() {
-            let chosen = dockSelected[option.id] ?? []
+            let chosen = selectedSections(for: option)
             let sectionName = creatingSection && index == dockChoice ? newSection : nil
             guard shelf.assign(option, to: chosen, creating: sectionName, folded: creatingFolder, in: parent) else {
                 validationError = "Choisissez un nom de 1 à 40 caractères, sans « / », que rien ne porte déjà au même endroit. Si le dock a changé, fermez puis rouvrez ce panneau."
