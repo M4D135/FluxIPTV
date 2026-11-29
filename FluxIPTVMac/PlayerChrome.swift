@@ -569,7 +569,10 @@ struct DeskKeyStyle: ButtonStyle {
                 .opacity(isEnabled ? 1 : 0.4)
                 .contentShape(shape)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: lit)
-                #if !os(tvOS)
+                #if os(tvOS)
+                // It leans with the thumb, as every control under the remote (0.9.18).
+                .fluxFocusLift(lit, in: shape, grow: 1, angle: 3)
+                #else
                 .onHover { hovered = $0 }
                 #endif
         }

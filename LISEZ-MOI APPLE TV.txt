@@ -1,4 +1,23 @@
-FLUX IPTV 0.9.17 — BUILD 58 — PROJET APPLE TV
+FLUX IPTV 0.9.18 — BUILD 59 — PROJET APPLE TV
+
+NOUVEAUTÉS DE LA 0.9.18 : la télévision en vignettes, comme Canal+.
+Chaque chaîne a sa vignette : son image en 16:9, son numéro, son nom et
+son groupe dessous, plus petits et plus fins. L'aperçu démarre dans la
+vignette sélectionnée après une seconde ; le panneau d'aperçu de droite
+disparaît, la colonne de gauche reste. La vignette sélectionnée grandit
+de 8 %, s'incline et brille sous le pouce. Le cadre ne tient que des
+rangées entières, sur toute sa hauteur : cinq vignettes par rangée sur
+quatre rangées sans le dock, six la colonne repliée, quatre sur trois
+avec le dock. OK regarde la chaîne, un appui long ouvre les favoris et
+les listes, Droite au bout d'une rangée passe à la suivante. Toutes les
+touches grandissent, s'inclinent et brillent sous la télécommande, comme
+les jaquettes : celles du bureau, du haut des écrans, des fiches et du
+lecteur. L'interface s'affine, au profit du fond et des jaquettes : la
+colonne de gauche passe de 410 à 340 points de large, ses lignes de 56
+à 50 points de haut ; la recherche de 83 à 52 points de haut, 600 de
+large au plus ; les touches du haut des écrans de 62 à 44 points. Sur
+les films, les séries, la télévision, les favoris, la recherche et les
+Réglages.
 
 NOUVEAUTÉS DE LA 0.9.17 : plus de films à l'écran, et toute la place.
 Sous la bannière des films et des séries, deux rangées entières de

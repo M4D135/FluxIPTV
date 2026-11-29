@@ -47,8 +47,9 @@ struct DeskFocusStyle: ButtonStyle {
                 #if os(tvOS)
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(.white.opacity(isFocused ? 0.92 : 0), lineWidth: 3).allowsHitTesting(false))
-                .scaleEffect(isFocused && !reduceMotion ? 1.02 : 1)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isFocused)
+                // It grows, leans and catches the light, as every control
+                // under the remote (0.9.18).
+                .fluxFocusLift(isFocused, in: RoundedRectangle(cornerRadius: radius, style: .continuous), grow: 1.02, angle: 2)
                 #elseif os(macOS)
                 // A pointer shows what it is on, as the remote does; the
                 // keyboard shows the ring of a television.
@@ -209,6 +210,23 @@ struct FluxFocusLean: ViewModifier {
 extension View {
     func fluxFocusLean(_ focused: Bool, grow: CGFloat = 1.06, angle: Double = 7, shift: CGFloat = 8) -> some View {
         modifier(FluxFocusLean(focused: focused, grow: grow, angle: angle, shift: shift))
+    }
+}
+
+extension View {
+    /// Every control under the remote grows a little, leans with the thumb
+    /// and the light runs over it, as the sleeves and the tiles (0.9.18):
+    /// "ça doit d'ailleurs faire cet effet grandir sur tout element
+    /// selectionné et brillance et effet mouvment 3d apple" (David, 28/11).
+    /// Its movement is that of `FluxFocusLean`, gentler for a key or a row.
+    @ViewBuilder func fluxFocusLift<S: Shape>(_ focused: Bool, in shape: S, grow: CGFloat = 1.04,
+                                              angle: Double = 3, shift: CGFloat = 3) -> some View {
+        #if os(tvOS)
+        overlay { FluxFocusShine().clipShape(shape).allowsHitTesting(false) }
+            .fluxFocusLean(focused, grow: grow, angle: angle, shift: shift)
+        #else
+        self
+        #endif
     }
 }
 

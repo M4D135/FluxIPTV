@@ -191,6 +191,8 @@ struct FluxScreen: View, Equatable {
     /// Height of the banner and the sleeves of the films and the series, as
     /// laid out: the sleeves are sized so that two whole rows stand there.
     @State private var catalogueAreaHeight: CGFloat = 0
+    /// The frame of the tiles of the channels, as measured (0.9.18).
+    @State private var liveChannelArea: CGSize = .zero
     @FocusState private var liveGroupSearchFocus: Bool
     /// Kept, not watched: each change of the preview would rebuild the whole
     /// screen. The picture and the key of its sound watch it themselves.
@@ -356,7 +358,6 @@ struct FluxScreen: View, Equatable {
     @Environment(\.fluxPointerLayer) private var pointerLayer
     #endif
     @State private var settingsRequest = DeskSettingsRequest()
-    @State private var deskPreviewWidth: CGFloat = 520
     @State private var deskWidth: CGFloat = 0
     /// Screens opened since the home screen; Back walks them in reverse.
     @State private var deskHistory = FluxNavigationHistory<FluxDockItem>()
@@ -566,7 +567,6 @@ struct FluxScreen: View, Equatable {
         return max(library.contentKind == .live ? 1 : 2,columns)*12
     }
     /// The preview of the channels is folded away, and nothing plays behind it.
-    private var previewFolded: Bool { usesDesk && deskFolds.isFolded(.preview, in: .live) }
     /// The column of a section folds away. The search and the lists of
     /// favourites keep theirs: it is what they show.
     private var columnFoldable: Bool { usesDesk && !library.searchScreen && !favoritesMode }
@@ -591,7 +591,7 @@ struct FluxScreen: View, Equatable {
     /// preview with it.
     private var livePreviewAllowed: Bool {
         page == .catalogue && library.contentKind == .live && heldItem == nil && entranceItem == nil
-            && !modalOpen && scenePhase == .active && !previewFolded
+            && !modalOpen && scenePhase == .active
     }
     private var livePreviewKey: String {
         "\(livePreviewAllowed)|\(previewItem?.id ?? "")|\(automaticLivePreview)|\(livePreviewDelay.rawValue)|\(library.selectedSourceID?.uuidString ?? "")"
@@ -1203,18 +1203,44 @@ struct FluxScreen: View, Equatable {
                     // A key window receives its first native focus a little
                     // after it appears, and that focus would overwrite the
                     // result of keys sent before it. Off screen it never comes.
+                    // It may land in a text field, which `systemFocus` does
+                    // not hold: on a hosted machine it came after the first
+                    // keys of `keys-folder`, in the search field, and the
+                    // arrows then walked the line of the search to Reload
+                    // (CI of the 0.9.17). The keys wait for it, three seconds
+                    // at most, then start from where the screen opened, as
+                    // off screen.
                     if ProcessInfo.processInfo.environment["FLUX_CATALOG_UI_BACKGROUND"] != "1" {
-                        for _ in 0..<14 where systemFocus == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                        let start = focusID
+                        for _ in 0..<60 where systemFocus == nil && !searchFocus && !liveGroupSearchFocus {
+                            try? await Task.sleep(nanoseconds: 50_000_000)
+                        }
+                        try? await Task.sleep(nanoseconds: 300_000_000)
+                        if focusID != start || searchFocus || liveGroupSearchFocus {
+                            searchFocus = false
+                            liveGroupSearchFocus = false
+                            focusID = start
+                            systemFocus = start
+                            try? await Task.sleep(nanoseconds: 200_000_000)
+                        }
                     }
+                    let seen = { (page == .settings ? settingsKeys.focus ?? focusID : focusID) ?? "nothing" }
+                    #else
+                    let seen = { focusID ?? "nothing" }
                     #endif
                     // Keys follow each other closely, as a run of presses
                     // does; a scenario may leave a pause between them, which
                     // makes each one a fresh press that crosses an edge.
                     let gap = UserDefaults.standard.double(forKey: "fluxiptv.fixture.keyGap")
+                    // Where each key left the selection, for the log of a
+                    // bench that fails where it cannot be watched.
+                    var trace = [seen()]
                     for action in fixtureActions {
                         dispatch(action)
                         try? await Task.sleep(nanoseconds: UInt64((gap > 0 ? gap : 0.06) * 1_000_000_000))
+                        trace.append(seen())
                     }
+                    print("Keys trace: " + trace.joined(separator: " › "))
                     // The bench reads the selection once it is told that
                     // every key has been played, however long that took.
                     reportSearchFocusFixture(keysPlayed: true)
@@ -1246,7 +1272,6 @@ struct FluxScreen: View, Equatable {
         // A panel folded or unfolded, or a column that the search and the
         // lists of favourites keep open: the table takes the width left.
         .onChange(of: columnFolded) { _, _ in updateColumns(geometry.size.width) }
-        .onChange(of: previewFolded) { _, _ in updateColumns(geometry.size.width) }
         // The height under the line of the search: two rows of sleeves fit it.
         .onChange(of: catalogueAreaHeight) { _, _ in updateColumns(geometry.size.width) }
         #if !os(tvOS)
@@ -2070,7 +2095,12 @@ struct FluxScreen: View, Equatable {
             #endif
     }
 
-    private func navButton(_ title: String, icon: String, id: String, active: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
+    /// `compact`: a key of the column, of the line above the catalogue or of
+    /// the foot of a page, finer since the 0.9.18 (`LiveTVScopeLabel.font`):
+    /// 44 points high instead of 62.
+    private func navButton(_ title: String, icon: String, id: String, active: Bool = false, iconOnly: Bool = false, compact: Bool = false,
+                           action: @escaping () -> Void) -> some View {
+        let radius = Desk.tv(compact ? 13 : 16)
         return Button { pointerSelect(id); action() } label: {
             FluxFocused(id: id, logical: selectedByKeyboard(id)) { focused in
                 HStack(spacing: Desk.tv(6)) {
@@ -2084,11 +2114,12 @@ struct FluxScreen: View, Equatable {
                     #endif
                 }
                 // The keys of the desk are those of a television, at the size of the window.
-                .font(usesDesk ? .system(size: Desk.tv(25), weight: .semibold) : .callout.weight(.semibold))
-                .padding(.vertical, usesDesk ? Desk.tv(16) : 10).padding(.horizontal, usesDesk ? Desk.tv(18) : 12)
+                .font(usesDesk ? .system(size: Desk.tv(compact ? 20 : 25), weight: .semibold) : .callout.weight(.semibold))
+                .padding(.vertical, usesDesk ? Desk.tv(compact ? 10 : 16) : 10).padding(.horizontal, usesDesk ? Desk.tv(compact ? 13 : 18) : 12)
                 .foregroundStyle(active ? .white : .primary)
-                .background(active ? themeAccent.opacity(0.20) : Color.white.opacity(focused ? 0.13 : 0.035), in: RoundedRectangle(cornerRadius: Desk.tv(16)))
-                .overlay(RoundedRectangle(cornerRadius: Desk.tv(16)).strokeBorder(focused ? Color.white.opacity(0.8) : .white.opacity(active ? 0.18 : 0.04), lineWidth: focused ? 2 : 1).allowsHitTesting(false))
+                .background(active ? themeAccent.opacity(0.20) : Color.white.opacity(focused ? 0.13 : 0.035), in: RoundedRectangle(cornerRadius: radius))
+                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(focused ? Color.white.opacity(0.8) : .white.opacity(active ? 0.18 : 0.04), lineWidth: focused ? 2 : 1).allowsHitTesting(false))
+                .fluxFocusLift(focused, in: RoundedRectangle(cornerRadius: radius))
             }
         }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: id).id(id).accessibilityLabel(title).fluxHelp(title)
             .accessibilityIdentifier("navigation-\(id)")
@@ -2099,8 +2130,11 @@ struct FluxScreen: View, Equatable {
         #if os(iOS)
         254
         #else
-        // Wide enough for « Toutes les chaînes » and its count on one line.
-        max(FluxDockMetrics(.corner).length(count: FluxDockItem.allCases.count, vertical: false), Desk.tv(410))
+        // Wide enough for « Toutes les chaînes » and its count on one line,
+        // in the finer rows of the 0.9.18 (`LiveTVScopeLabel`): 330 points
+        // of a television instead of 410, which leaves the rest to the
+        // sleeves, the tiles and the picture behind them.
+        max(FluxDockMetrics(.corner).length(count: FluxDockItem.allCases.count, vertical: false), Desk.tv(330))
         #endif
     }
     private var liveGroups: [String] {
@@ -2116,7 +2150,7 @@ struct FluxScreen: View, Equatable {
     }
     private var liveCountryButton: some View {
         navButton(liveCountryTitle, icon: library.contentKind == .live ? "globe.europe.africa" : "character.bubble", id: "countries",
-                  active: library.countryCode != nil) { presentCountries() }
+                  active: library.countryCode != nil, compact: usesDesk) { presentCountries() }
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "live-country-picker"))
         #endif
@@ -4384,7 +4418,9 @@ struct FluxScreen: View, Equatable {
     }
     /// On the desk the pages of films and series stand on the line of the
     /// search; the channels keep theirs in their own panel.
-    private var deskPagerInBand: Bool { library.contentKind != .live && !visible.isEmpty && catalogPageCount > 1 }
+    /// The pages of a catalogue stand on the line of the search, those of
+    /// the channels too since their tiles (0.9.18).
+    private var deskPagerInBand: Bool { !visible.isEmpty && catalogPageCount > 1 }
     /// The banner of the films and the series stands above their sleeves:
     /// the line of the search holds the key of its story.
     private var storyFoldShown: Bool { usesDesk && library.contentKind != .live && !visible.isEmpty }
@@ -5852,7 +5888,9 @@ extension FluxScreen {
             let ids = deskSidebarIDs
             return ids.contains(deskScopeID) ? deskScopeID : ids.first
         case .content: return visibleSlice.item(id: previewID)?.id ?? displayedItems.first?.id
-        case .actions: return deskTrailingIDs.first
+        // Beside the channels stood the actions of their preview, until the
+        // 0.9.17: the preview stands in the tile of the channel since.
+        case .actions: return nil
         }
     }
     private var deskZones: [DeskZone] { DeskZone.allCases.filter { deskZoneEntry($0) != nil } }
@@ -5860,7 +5898,6 @@ extension FluxScreen {
         guard let id else { return nil }
         if FluxDockItem(focusID: id) != nil || DockEntry.isShelfID(id) || barLeadIDs.contains(id) { return .dock }
         if isDeskSidebarID(id) { return .column }
-        if deskTrailingIDs.contains(id) { return .actions }
         if focusRows.contains(where: { $0.contains(id) }) { return .top }
         // The keys under the last row belong to the table.
         if deskFootIDs.contains(id) { return .content }
@@ -6338,15 +6375,6 @@ extension FluxScreen {
         if continueOnly { return "continue-only" }
         return liveScopeID
     }
-    /// Beside the channels: the actions of the one previewed and the key
-    /// that folds the preview, or the key that unfolds it.
-    private var deskTrailingIDs: [String] {
-        guard page == .catalogue, library.contentKind == .live, !library.sources.isEmpty else { return [] }
-        if previewFolded { return [DeskPanel.preview.unfoldID] }
-        guard let item = previewItem, visibleSlice.index(of: item.id) != nil else { return [DeskPanel.preview.foldID] }
-        return ["live-watch", "live-favorite"] + (livePreview.player == nil ? [] : ["live-preview-mute"]) + [DeskPanel.preview.foldID]
-    }
-
     #if os(tvOS)
     /// Right on the last title of a row: tvOS finds nothing that way and
     /// keeps the remote where it is. The next row takes it at once, from left
@@ -6356,7 +6384,7 @@ extension FluxScreen {
     /// and leads to the same title.
     private func readOnFromRowEnd(_ id: String) {
         guard page == .catalogue, heldItem == nil, !deskCovered, !modalOpen, !deskEdges.armed, columns > 1,
-              deskTrailingIDs.isEmpty, focusID == id, let index = visibleSlice.index(of: id), index % columns == columns - 1,
+              focusID == id, let index = visibleSlice.index(of: id), index % columns == columns - 1,
               let target = deskContentMove(from: id, .right), target != id,
               displayedItems.contains(where: { $0.id == target }) else { return }
         handEdge(to: target)
@@ -6380,8 +6408,7 @@ extension FluxScreen {
             }
             return DeskNavigation.move(from: current, action: action, items: visibleSlice, columns: columns,
                                        sidebarIDs: deskSidebarIDs, preferredSidebarID: deskScopeID,
-                                       preferredItemID: previewID, toolbar: focusRows, trailingIDs: deskTrailingIDs,
-                                       headerIDs: deskHeaderIDs)
+                                       preferredItemID: previewID, toolbar: focusRows, headerIDs: deskHeaderIDs)
         case .series, .player:
             return RemoteNavigation.move(from: current, action: action, rows: focusRows)
         case .settings, .home:
@@ -6442,7 +6469,7 @@ extension FluxScreen {
         let dockIDs = dockVisible ? barLeadIDs + dockEntryIDs() : []
         let wasInDock = focusID.map(dockIDs.contains) ?? false
         let remembered = dockReturnFocus.flatMap { id -> String? in
-            if visibleSlice.item(id: id) != nil || isDeskSidebarID(id) || deskTrailingIDs.contains(id) { return id }
+            if visibleSlice.item(id: id) != nil || isDeskSidebarID(id) { return id }
             return focusRows.contains(where: { $0.contains(id) }) ? id : nil
         }
         // "ne pas laisser de fonctionnalité vide": at an edge of the screen a
@@ -6469,22 +6496,14 @@ extension FluxScreen {
         deskWidth = usable - dock
         let content = usable - dock - Desk.pt(48) - (columnFolded ? deskRailWidth : liveSidebarWidth) - Desk.pt(18)
         if library.contentKind == .live {
-            // A table of channels: tiles as wide as the longest names need,
-            // as many as the width holds (0.9.12, "faut un tableau").
-            let tile = Desk.tv(300), gap = Desk.pt(10), inset = 2 * Desk.pt(12)
-            if previewFolded {
-                deskPreviewWidth = deskRailWidth
-            } else {
-                // Two tiles beside the picture where the screen holds them;
-                // the picture takes the width that remains, as long as its
-                // panel keeps the height for what is written below.
-                let pair = 2 * tile + gap + inset
-                let strip = !dockShown || dockPosition.isVertical || dockPosition == .corner ? 0 : FluxDockMetrics.thickness(dockPosition)
-                let byHeight = (browserHeight - Desk.pt(52) - Desk.pt(310) - strip) * 16 / 9 + Desk.pt(28)
-                deskPreviewWidth = max(Desk.pt(380), min(content - pair - Desk.pt(18), byHeight))
-            }
-            columns = DeskChannelGrid.columns(width: Double(content - deskPreviewWidth - Desk.pt(18) - inset),
-                                              tile: Double(tile), gap: Double(gap))
+            // The tiles of the channels (0.9.18) are laid out in the frame
+            // that holds them, as measured (`liveDeskChannels`), which keeps
+            // the count of columns as it changes. Before it is measured: the
+            // width the column leaves, under the line of the search.
+            let area = liveChannelArea.width > 0 ? liveChannelArea
+                : CGSize(width: usable - dock - 2 * Desk.pt(6) - (columnFolded ? deskRailWidth : liveSidebarWidth) - Desk.pt(12),
+                         height: max(0, browserHeight - Desk.pt(80)))
+            columns = liveTileLayout(area).columns
         } else {
             // The gap between two sleeves, as the grid draws it.
             let estimated = (content - Desk.pt(32) + Desk.tv(4)) / (cardWidth + Desk.tv(4))
@@ -6519,7 +6538,7 @@ extension FluxScreen {
     /// table when a panel folds, and into the panel when it opens again.
     func setDeskPanel(_ panel: DeskPanel, folded: Bool) {
         let kind = library.contentKind
-        guard panel.exists(in: kind), panel == .preview || columnFoldable else { return }
+        guard panel.exists(in: kind), columnFoldable else { return }
         let next = deskFolds.setting(panel, in: kind, folded: folded)
         guard next != deskFolds else { return }
         let change = {
@@ -6540,7 +6559,7 @@ extension FluxScreen {
             }
             revealCatalogItem(item.id)
             target = item.id
-        } else if panel == .column {
+        } else {
             #if os(tvOS)
             enterColumn()
             #else
@@ -6548,8 +6567,6 @@ extension FluxScreen {
             if remoteNavigationActive { systemFocus = focusID }
             #endif
             return
-        } else {
-            target = deskTrailingIDs.first ?? DeskPanel.preview.foldID
         }
         handDeskFocus(to: target)
     }
@@ -6875,13 +6892,13 @@ extension FluxScreen {
     /// The same column in every section: scopes and categories, the countries
     /// of the channels, or the favourite lists of the three kinds.
     private var deskSidebar: some View {
-        return VStack(alignment: .leading, spacing: Desk.pt(12)) {
+        return VStack(alignment: .leading, spacing: Desk.tv(10)) {
             if library.searchScreen { searchSidebar }
             else if favoritesMode { favoritesSidebar }
             else if sidebarCountries && facetAvailable { countriesSidebar }
             else { scopeSidebar }
         }
-        .padding(Desk.pt(14)).frame(width: liveSidebarWidth)
+        .padding(Desk.tv(13)).frame(width: liveSidebarWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         // A frame drawn after the glass would be sampled by it: the frames
         // of the zones belong to what each glass panel shows.
@@ -6907,7 +6924,7 @@ extension FluxScreen {
     private func deskRail(_ panel: DeskPanel) -> some View {
         let shown = focusShown ? shownFocusID : nil
         return VStack(spacing: Desk.pt(12)) {
-            if panel == .column, !barFlanks {
+            if !barFlanks {
                 VStack(spacing: Desk.pt(10)) {
                     DeskHeaderButton(symbol: "chevron.backward", title: deskBackTitle, identifier: DeskZone.backID,
                                      focused: shown == DeskZone.backID) { deskLeaveScreen() }
@@ -6922,10 +6939,9 @@ extension FluxScreen {
             DeskHeaderButton(symbol: panel.symbol, title: panel.unfoldTitle, identifier: panel.unfoldID,
                              focused: shown == panel.unfoldID) { setDeskPanel(panel, folded: false) }
                 .fluxFocus(nativeFocus, id: panel.unfoldID).id(panel.unfoldID)
-            // What is folded there: the name the column bears, or the preview.
-            DeskRailCaption(title: panel == .preview ? "APERÇU"
-                                : library.contentKind == .live ? "TÉLÉVISION" : library.contentKind == .movie ? "FILMS" : "SÉRIES",
-                            leading: panel == .column)
+            // What is folded there: the name the column bears.
+            DeskRailCaption(title: library.contentKind == .live ? "TÉLÉVISION" : library.contentKind == .movie ? "FILMS" : "SÉRIES",
+                            leading: true)
                 .padding(.top, Desk.pt(4))
             Spacer(minLength: 0)
         }
@@ -6937,9 +6953,9 @@ extension FluxScreen {
         .contentShape(Rectangle())
         .onTapGesture { setDeskPanel(panel, folded: false) }
         #endif
-        .overlay { zoneFrame(panel == .column ? .column : .actions, radius: Desk.pt(25)) }
+        .overlay { zoneFrame(.column, radius: Desk.pt(25)) }
         .fluxWindow(radius: Desk.pt(25))
-        .padding(.bottom, panel == .column ? navigationFootRoom : 0)
+        .padding(.bottom, navigationFootRoom)
         .accessibilityElement(children: .contain)
     }
 
@@ -6948,13 +6964,15 @@ extension FluxScreen {
         sidebarHeading(kind == .live ? "TÉLÉVISION" : kind == .movie ? "FILMS" : "SÉRIES")
         if facetAvailable { liveCountryButton }
         #if os(tvOS)
-        // The field of the television opens its own keyboard.
-        HStack(spacing: Desk.pt(8)) {
-            Image(systemName: "magnifyingglass").font(Desk.font(.callout)).foregroundStyle(.secondary)
+        // The field of the television opens its own keyboard. As fine as a
+        // row of the column since the 0.9.18 (`LiveTVScopeLabel.font`).
+        HStack(spacing: Desk.tv(8)) {
+            Image(systemName: "magnifyingglass").font(LiveTVScopeLabel.font(18, .callout)).foregroundStyle(.secondary)
             TextField("Filtrer les catégories", text: $library.groupSearch,
-                      prompt: Text("Filtrer les catégories")
+                      prompt: Text("Filtrer les catégories").font(LiveTVScopeLabel.font(19, .callout))
                         .foregroundStyle(liveGroupSearchFocus ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
-                .textFieldStyle(.plain).font(Desk.font(.callout))
+                .textFieldStyle(.plain).font(LiveTVScopeLabel.font(19, .callout))
+                .frame(height: Self.fineFieldHeight)
                 .focused($liveGroupSearchFocus)
                 .onSubmit {
                     liveGroupSearchFocus = false
@@ -6962,14 +6980,17 @@ extension FluxScreen {
                     systemFocus = focusID
                 }
         }
-        .padding(.leading, Desk.pt(12)).padding(.trailing, Desk.pt(4)).padding(.vertical, Desk.pt(4))
-        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: Desk.pt(14)))
+        .padding(.leading, Desk.tv(12)).padding(.trailing, Desk.tv(4)).padding(.vertical, Desk.tv(3))
+        // Empty, the field shows a platter of the system taller than the
+        // fine field: it stays inside it, as in the search field.
+        .clipShape(RoundedRectangle(cornerRadius: Desk.tv(14)))
+        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: Desk.tv(14)))
         .overlay {
-            RoundedRectangle(cornerRadius: Desk.pt(14))
+            RoundedRectangle(cornerRadius: Desk.tv(14))
                 .strokeBorder(.white.opacity(liveGroupSearchFocus ? 0.8 : 0), lineWidth: 2).allowsHitTesting(false)
         }
         #else
-        HStack(spacing: Desk.pt(8)) {
+        HStack(spacing: Desk.tv(8)) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Filtrer les catégories", text: $library.groupSearch)
                 .textFieldStyle(.plain)
@@ -6984,13 +7005,14 @@ extension FluxScreen {
                     .buttonStyle(.plain).accessibilityLabel("Effacer la recherche de catégories")
             }
         }
-        .font(Desk.font(.callout)).padding(Desk.pt(11))
-        .background(.black.opacity(0.15), in: RoundedRectangle(cornerRadius: Desk.pt(13)))
+        .font(LiveTVScopeLabel.font(19, .callout)).padding(.horizontal, Desk.tv(12))
+        .frame(minHeight: Self.fineFieldHeight + 2 * Desk.tv(3))
+        .background(.black.opacity(0.15), in: RoundedRectangle(cornerRadius: Desk.tv(14)))
         #endif
         ScrollViewReader { reader in
             let _ = (scrolls.column = reader)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Desk.pt(5)) {
+                LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     liveScopeButton(kind == .live ? "Toutes les chaînes" : kind == .movie ? "Tous les films" : "Toutes les séries",
                                     symbol: "square.grid.2x2", id: "group-all",
                                     count: library.catalogResults.all.items.count) { showAllCatalog() }
@@ -7005,8 +7027,8 @@ extension FluxScreen {
                         liveScopeButton("À reprendre", symbol: "clock.arrow.circlepath", id: "continue-only") { toggleResumeFilter() }
                     }
                     liveScopeButton("Gérer les listes", symbol: "slider.horizontal.3", id: "live-manage-lists") { presentLists() }
-                    Text("CATÉGORIES").font(Desk.font(.caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
-                        .padding(.horizontal, Desk.pt(12)).padding(.top, Desk.pt(18)).padding(.bottom, Desk.pt(5))
+                    Text("CATÉGORIES").font(LiveTVScopeLabel.font(16, .caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
+                        .padding(.horizontal, Desk.tv(12)).padding(.top, Desk.tv(14)).padding(.bottom, Desk.tv(4))
                     ForEach(liveGroups, id: \.self) { name in
                         liveScopeButton(name, symbol: "folder", id: "live-category-\(name)",
                                         count: library.catalogResults.slice(group: name).items.count) { toggleCategory(name) }
@@ -7060,12 +7082,12 @@ extension FluxScreen {
         Button { pointerSelect("countries"); closeCountries() } label: {
             FluxFocused(id: "countries-back", logical: selectedByKeyboard("countries-back")) { focusedBack in
                 HStack(spacing: Desk.pt(8)) {
-                    Image(systemName: "chevron.left").font(Desk.font(.caption, .bold))
+                    Image(systemName: "chevron.left").font(LiveTVScopeLabel.font(15, .caption, .bold))
                     Text(library.contentKind == .live ? "Pays des chaînes" : library.contentKind == .movie ? "Langue des films" : "Langue des séries")
-                        .font(Desk.font(.callout, .semibold))
+                        .font(LiveTVScopeLabel.font(20, .callout, .semibold))
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(11))
+                .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
                 .background(.white.opacity(focusedBack ? 0.14 : 0.06), in: RoundedRectangle(cornerRadius: Desk.pt(13)))
                 .overlay { RoundedRectangle(cornerRadius: Desk.pt(13)).strokeBorder(focusedBack ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
                 .contentShape(RoundedRectangle(cornerRadius: Desk.pt(13)))
@@ -7075,7 +7097,7 @@ extension FluxScreen {
         .accessibilityLabel("Revenir aux catégories")
         ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Desk.pt(5)) {
+                LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     countryRow(code: nil, name: library.contentKind == .live ? "Tous les pays" : "Toutes les langues",
                                count: facetEntries.reduce(0) { $0 + $1.count })
                     ForEach(facetEntries, id: \.code) { entry in
@@ -7115,23 +7137,23 @@ extension FluxScreen {
           FluxFocused(id: id, logical: key.keyboard) { focused in
             HStack(spacing: Desk.pt(10)) {
                 if library.contentKind == .live {
-                    Text(flag(code)).font(Desk.font(.title3)).frame(width: Desk.pt(30))
+                    Text(flag(code)).font(LiveTVScopeLabel.font(23, .title3)).frame(width: Desk.tv(30))
                 } else {
                     // A language has no flag: its code, as playlists write it.
                     Text(code == nil ? "•" : code == MediaLanguage.unknownCode ? "?" : code == MediaLanguage.multipleCode ? "MULTI" : (code ?? "").uppercased())
                         .font(Desk.system(10, .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                        .frame(width: Desk.pt(30), height: Desk.pt(20))
+                        .frame(width: Desk.tv(30), height: Desk.tv(20))
                         .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: Desk.pt(5)))
                 }
-                Text(name).font(Desk.font(.callout, selected ? .semibold : .regular))
+                Text(name).font(LiveTVScopeLabel.font(20, .callout, selected ? .semibold : .regular))
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(count)").font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.secondary)
-                if selected { Image(systemName: "checkmark").font(Desk.font(.caption, .bold)).foregroundStyle(themeAccent) }
+                Text("\(count)").font(LiveTVScopeLabel.font(16, .caption).monospacedDigit()).foregroundStyle(.secondary)
+                if selected { Image(systemName: "checkmark").font(LiveTVScopeLabel.font(15, .caption, .bold)).foregroundStyle(themeAccent) }
             }
-            .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(10))
-            .background(selected ? themeAccent.opacity(0.16) : .white.opacity(focused ? 0.09 : 0), in: RoundedRectangle(cornerRadius: Desk.pt(13)))
-            .overlay { RoundedRectangle(cornerRadius: Desk.pt(13)).strokeBorder(focused ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
-            .contentShape(RoundedRectangle(cornerRadius: Desk.pt(13)))
+            .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
+            .background(selected ? themeAccent.opacity(0.16) : .white.opacity(focused ? 0.09 : 0), in: RoundedRectangle(cornerRadius: Desk.tv(13)))
+            .overlay { RoundedRectangle(cornerRadius: Desk.tv(13)).strokeBorder(focused ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
+            .contentShape(RoundedRectangle(cornerRadius: Desk.tv(13)))
           }
         }
         // The focus binding belongs to the button itself: nothing may stand
@@ -7149,11 +7171,11 @@ extension FluxScreen {
         sidebarHeading("FAVORIS")
         ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Desk.pt(5)) {
+                LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     ForEach(IPTVMediaKind.allCases, id: \.self) { kind in
                         Text(kind.frenchTitle.uppercased())
-                            .font(Desk.font(.caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
-                            .padding(.horizontal, Desk.pt(12)).padding(.top, kind == .live ? 8 : 18).padding(.bottom, Desk.pt(5))
+                            .font(LiveTVScopeLabel.font(16, .caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
+                            .padding(.horizontal, Desk.tv(12)).padding(.top, Desk.tv(kind == .live ? 6 : 14)).padding(.bottom, Desk.tv(4))
                         ForEach(library.presets.lists(for: kind)) { preset in
                             liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star",
                                             id: "favorite-list-\(preset.id)", count: preset.itemIDs.count) { selectFavoriteList(preset) }
@@ -7184,7 +7206,7 @@ extension FluxScreen {
         sidebarHeading("RECHERCHE")
         ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Desk.pt(5)) {
+                LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     sidebarSectionTitle("CHERCHER DANS", first: true)
                     ForEach(IPTVMediaKind.allCases, id: \.self) { kind in
                         liveScopeButton(Self.searchKindTitle(kind), symbol: FluxDockItem(kind: kind).symbol,
@@ -7214,7 +7236,7 @@ extension FluxScreen {
         }
     }
     private func sidebarSectionTitle(_ title: String, first: Bool) -> some View {
-        Text(title).font(Desk.font(.caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
+        Text(title).font(LiveTVScopeLabel.font(16, .caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
             .padding(.horizontal, Desk.pt(12)).padding(.top, first ? 8 : 18).padding(.bottom, Desk.pt(5))
     }
     static func searchKindTitle(_ kind: IPTVMediaKind) -> String {
@@ -7391,18 +7413,17 @@ extension FluxScreen {
 
     /// The name of what is shown and, where there is room, what it holds.
     private func deskTitleBlock(subtitle: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Desk.pt(4)) {
-            Text(deskTitle).font(Desk.font(.title2, .bold)).lineLimit(1).minimumScaleFactor(0.75)
+        VStack(alignment: .leading, spacing: Desk.tv(3)) {
+            Text(deskTitle).font(LiveTVScopeLabel.font(27, .title2, .bold)).lineLimit(1).minimumScaleFactor(0.75)
                 .shadow(color: .black.opacity(0.5), radius: Desk.pt(6), y: 1)
             if subtitle {
-                Text(deskSubtitle).font(Desk.font(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                Text(deskSubtitle).font(LiveTVScopeLabel.font(17, .caption)).foregroundStyle(.secondary).lineLimit(1)
                     .shadow(color: .black.opacity(0.5), radius: Desk.pt(4), y: 1)
             }
         }
     }
     /// The end of the top band: the actions of a list of favourites, the
-    /// pages of a catalogue of films or series, and reload. The channels
-    /// keep their pages in their own panel.
+    /// pages of a catalogue, and reload.
     @ViewBuilder private var deskTopActions: some View {
         favoriteListActions
         if deskPagerInBand { deskPager }
@@ -7410,24 +7431,24 @@ extension FluxScreen {
             // The story of the selected title, unfolded to its end or folded
             // to three lines (0.9.17, "texte tronqué faut pouvoir lire la suite").
             navButton(storyOpen ? "Replier le résumé" : "Lire tout le résumé",
-                      icon: storyOpen ? "chevron.up" : "text.alignleft", id: "story", iconOnly: true) { storyOpen.toggle() }
-                .fluxNavigationGlass(radius: Desk.pt(18))
+                      icon: storyOpen ? "chevron.up" : "text.alignleft", id: "story", iconOnly: true, compact: true) { storyOpen.toggle() }
+                .fluxNavigationGlass(radius: Desk.tv(16))
         }
-        navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true) { library.reloadSelected() }
+        navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true, compact: true) { library.reloadSelected() }
             .disabled(library.selectedSourceID == nil || library.isLoading)
-            .fluxNavigationGlass(radius: Desk.pt(18))
+            .fluxNavigationGlass(radius: Desk.tv(16))
     }
     private var deskPager: some View {
         HStack(spacing: Desk.pt(4)) {
-            navButton("Page précédente", icon: "chevron.left", id: "page-prev", iconOnly: true) { changeCatalogPage(-1) }
+            navButton("Page précédente", icon: "chevron.left", id: "page-prev", iconOnly: true, compact: true) { changeCatalogPage(-1) }
                 .disabled(catalogPage == 0)
-            Text("\(catalogPage + 1) / \(catalogPageCount)").font(Desk.font(.callout).monospacedDigit())
+            Text("\(catalogPage + 1) / \(catalogPageCount)").font(LiveTVScopeLabel.font(20, .callout).monospacedDigit())
                 .foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 .accessibilityLabel("Page \(catalogPage + 1) sur \(catalogPageCount)")
-            navButton("Page suivante", icon: "chevron.right", id: "page-next", iconOnly: true) { changeCatalogPage(1) }
+            navButton("Page suivante", icon: "chevron.right", id: "page-next", iconOnly: true, compact: true) { changeCatalogPage(1) }
                 .disabled(catalogPage + 1 >= catalogPageCount)
         }
-        .fluxNavigationGlass(radius: Desk.pt(18))
+        .fluxNavigationGlass(radius: Desk.tv(16))
     }
     private var deskTitleRow: some View {
         HStack(alignment: .center, spacing: Desk.pt(10)) {
@@ -7450,26 +7471,32 @@ extension FluxScreen {
         #if os(tvOS)
         // The field of the television opens its own keyboard; the glass
         // around it marks it on the decor and shows when the remote is on it.
-        return HStack(spacing: Desk.pt(10)) {
-            Image(systemName: "magnifyingglass").font(Desk.font(.body, .semibold))
+        // Finer since the 0.9.18: 52 points high instead of 83.
+        return HStack(spacing: Desk.tv(10)) {
+            Image(systemName: "magnifyingglass").font(LiveTVScopeLabel.font(19, .body, .semibold))
                 .foregroundStyle(searchFocus ? .primary : .secondary)
             // Under the remote the system draws the field light: its prompt
             // then needs a dark ink to stay readable.
             TextField(prompt, text: $library.search,
-                      prompt: Text(prompt).foregroundStyle(searchFocus ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
-                .textFieldStyle(.plain).font(Desk.font(.body))
+                      prompt: Text(prompt).font(LiveTVScopeLabel.font(20, .body))
+                        .foregroundStyle(searchFocus ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
+                .textFieldStyle(.plain).font(LiveTVScopeLabel.font(20, .body))
+                .frame(height: Self.searchFieldHeight)
                 .focused($searchFocus).onSubmit { library.rememberSearch(); searchFocus = false; focusFirstItem() }
         }
-        .padding(.leading, Desk.pt(16)).padding(.trailing, Desk.pt(6)).padding(.vertical, Desk.pt(5))
-        .fluxGlass(radius: Desk.pt(22))
+        .padding(.leading, Desk.tv(16)).padding(.trailing, Desk.tv(5)).padding(.vertical, Desk.tv(4))
+        // Empty, the field shows a platter of the system some 74 points
+        // high, which would pass above and below the glass: it stays inside.
+        .clipShape(RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous))
+        .fluxGlass(radius: Desk.tv(26))
         .overlay {
-            RoundedRectangle(cornerRadius: Desk.pt(22), style: .continuous)
+            RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous)
                 .strokeBorder(.white.opacity(searchFocus ? 0.85 : 0), lineWidth: 2).allowsHitTesting(false)
         }
         .accessibilityIdentifier("desk-search")
         #else
         let selected = focusID == DeskZone.searchID && focusShown && !searchFocus
-        return HStack(spacing: Desk.pt(10)) {
+        return HStack(spacing: Desk.tv(10)) {
             // A remote selects the field as a control; OK then places the cursor in it.
             Image(systemName: "magnifyingglass").foregroundStyle(selected ? .primary : .secondary)
                 .fluxFocus(nativeFocus, id: DeskZone.searchID).id(DeskZone.searchID)
@@ -7481,16 +7508,25 @@ extension FluxScreen {
                     .buttonStyle(.plain).accessibilityLabel("Effacer la recherche")
             }
         }
-        // As tall as the field of a television, which the system draws.
-        .font(Desk.font(.body)).padding(.horizontal, Desk.pt(16)).frame(minHeight: Desk.tv(83))
-        .fluxGlass(radius: Desk.pt(22))
+        // As tall as the field of a television.
+        .font(LiveTVScopeLabel.font(20, .body)).padding(.horizontal, Desk.tv(16))
+        .frame(minHeight: Self.searchFieldHeight + 2 * Desk.tv(4))
+        .fluxGlass(radius: Desk.tv(26))
         .overlay {
-            RoundedRectangle(cornerRadius: Desk.pt(22), style: .continuous)
+            RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous)
                 .strokeBorder(.white.opacity(selected ? 0.85 : 0), lineWidth: 2).allowsHitTesting(false)
         }
         .accessibilityIdentifier("desk-search")
         #endif
     }
+
+    /// The text of the search field of the line above the catalogue, and
+    /// of the field that filters the categories of the column (0.9.18).
+    static var searchFieldHeight: CGFloat { Desk.tv(44) }
+    static var fineFieldHeight: CGFloat { Desk.tv(40) }
+    /// The search field leaves the rest of its line to the picture behind
+    /// the screen (0.9.18): "favoriser fond et jaquette", David, 28/11.
+    static var searchFieldWidest: CGFloat { Desk.tv(600) }
 
     /// Title, search, pages and reload: with Back and Home, the top zone. It
     /// holds on one line wherever the column is wide enough, so that the
@@ -7567,12 +7603,14 @@ extension FluxScreen {
     }
     private func deskTopLine(subtitle: Bool) -> some View {
         return HStack(alignment: .center, spacing: Desk.pt(14)) {
-            // The title takes its own width and no more: what remains of
-            // the line is the search.
+            // The title takes its own width and no more; the search takes
+            // what remains of the line up to its widest, and leaves the rest
+            // to the picture behind the screen (0.9.18).
             deskTitleBlock(subtitle: subtitle).frame(maxWidth: Desk.pt(290), alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
             deskSearchField(short: !subtitle)
-                .frame(minWidth: Desk.pt(subtitle ? 250 : 200), idealWidth: Desk.pt(subtitle ? 250 : 200), maxWidth: .infinity)
+                .frame(minWidth: Desk.pt(subtitle ? 250 : 200), idealWidth: Desk.pt(subtitle ? 250 : 200), maxWidth: Self.searchFieldWidest)
+            Spacer(minLength: 0)
             deskTopActions
         }
         .padding(.horizontal, Desk.pt(3))
@@ -7582,6 +7620,10 @@ extension FluxScreen {
 
     /// Categories, then the channels, then the picture and what is known of
     /// the selected channel.
+    /// The channels in tiles beside the column (0.9.18), the preview in the
+    /// tile of the selected channel: "notre systeme 3 colonnes avec apercu a
+    /// part c nase" (David, 28/11). Select watches the channel, a long press
+    /// opens its lists.
     var liveDeskCatalogue: some View {
         FluxGlassGroup {
             HStack(alignment: .top, spacing: Desk.pt(12)) {
@@ -7594,15 +7636,6 @@ extension FluxScreen {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.bottom, deskContentFootRoom)
                 .deskFocusSection()
-                // Regarder and Favoris stand lower than most channels: the
-                // panel answers Right from any of them.
-                if previewFolded {
-                    deskRail(.preview).deskFocusSection()
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                } else {
-                    liveDeskPreviewPanel.frame(width: deskPreviewWidth).deskFocusSection()
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
             }
         }
         .padding(.horizontal, Desk.pt(6))
@@ -7646,27 +7679,83 @@ extension FluxScreen {
                     }
                 }.padding(Desk.pt(24)).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: 0) {
-                    if catalogPageCount > 1 {
-                        livePagination.padding(.horizontal, Desk.pt(14)).padding(.top, Desk.pt(10)).padding(.bottom, Desk.pt(2))
-                    }
+                GeometryReader { geometry in
+                    let tiles = liveTileLayout(geometry.size)
                     ScrollView {
                         VStack(spacing: 0) {
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Desk.pt(10)), count: max(1, columns)), spacing: Desk.pt(8)) {
-                                ForEach(displayedItems) { item in liveDeskChannel(item) }
-                            }.padding(Desk.pt(12)).fluxPointerList()
+                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(CGFloat(tiles.tileWidth)), spacing: CGFloat(tiles.columnGap)),
+                                                     count: max(1, tiles.columns)),
+                                      alignment: .leading, spacing: CGFloat(tiles.rowGap)) {
+                                ForEach(displayedItems) { item in liveDeskChannel(item, width: CGFloat(tiles.tileWidth)) }
+                            }
+                            .padding(.horizontal, Self.tileInset).padding(.vertical, Self.tileEdge)
+                            .fluxPointerList()
                             if catalogPageCount > 1 { deskPageFoot.padding(.bottom, Desk.pt(8)) }
                         }
+                    }
+                    // Whole rows only, as the sleeves since the 0.9.17: a row
+                    // that scrolls past the edge of the frame is cut there,
+                    // and the next one starts a point under that edge, the
+                    // rows standing `tileRowGap` apart at the least.
+                    .frame(width: geometry.size.width,
+                           height: min(geometry.size.height, CGFloat(tiles.rowsHeight) + 2 * Self.tileEdge - Desk.tv(1)),
+                           alignment: .top)
+                    .clipped()
+                    .onChange(of: geometry.size, initial: true) { _, size in
+                        if liveChannelArea != size { liveChannelArea = size }
+                        let count = liveTileLayout(size).columns
+                        if columns != count { columns = count }
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+        // The channel the preview belongs to and its state, for a flow: the
+        // picture itself is hidden from accessibility.
+        .overlay(alignment: .topLeading) {
+            LiveTVPreviewObserver(preview: livePreview) { preview in
+                Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+                    .accessibilityElement().accessibilityLabel("État de l’aperçu")
+                    .accessibilityIdentifier("flux-live-preview-state")
+                    .accessibilityValue("\(preview.previewedItemID ?? "none") \(String(describing: preview.phase))")
+            }
+        }
+        #endif
         .overlay { zoneFrame(.content, radius: Desk.pt(25)) }
         .clipShape(RoundedRectangle(cornerRadius: Desk.pt(25), style: .continuous))
         .fluxWindow(radius: Desk.pt(25))
         .deskBoxed()
     }
+
+    /// The tiles of the channels in the frame that holds them (0.9.18): five
+    /// a row beside the column of a television, six with the column folded;
+    /// over the dock, one fewer a row, which fill the height it leaves.
+    private func liveTileLayout(_ area: CGSize) -> DeskChannelTiles {
+        DeskChannelTiles.layout(width: Double(max(0, area.width - 2 * Self.tileInset)),
+                                height: Double(max(0, area.height - 2 * Self.tileEdge)),
+                                gap: Double(Self.tileGap), caption: Double(LiveTVChannelTile.captionHeight),
+                                rowGap: Double(Self.tileRowGap),
+                                smallest: Double(Desk.tv(255)), largest: Double(Desk.tv(374)))
+    }
+    /// Between two tiles of a row, at the least: the tile under the remote
+    /// grows over it.
+    static var tileGap: CGFloat { Desk.tv(14) }
+    /// Between two rows, at the least: the room under the frame of the
+    /// tiles (`tileEdge`), so that the row after the last one shown starts
+    /// under its edge. At 14 points, a strip of 6 points of that row showed
+    /// at the foot of the frame once the rows filled its height over the
+    /// dock (captures of the 0.9.18).
+    static var tileRowGap: CGFloat { tileEdge }
+    /// Around the tiles, in the frame: room for the tile under the remote at
+    /// the edges, where the frame cuts. The widest tile (374 points, 255 with
+    /// its lines) grows by 15 points on each side and by 10 above and below
+    /// (`LiveTVChannelTile.grow`), and the thumb moves it by 6 more: whole
+    /// in the frame, as far as its rounded corners unless the thumb leans it
+    /// right into one. Under the last row shown, the frame keeps a point
+    /// less than `tileEdge`.
+    static var tileInset: CGFloat { Desk.tv(24) }
+    static var tileEdge: CGFloat { Desk.tv(20) }
 
     /// The keys under the last row of a page: from the bottom of a page the
     /// next one is a press away (0.9.12), as from the top of the screen.
@@ -7679,12 +7768,12 @@ extension FluxScreen {
     var deskPageFoot: some View {
         HStack(spacing: Desk.pt(14)) {
             Spacer(minLength: 0)
-            navButton("Page précédente", icon: "chevron.left", id: Self.pageFootPrevID) { changeCatalogPage(-1, foot: true) }
+            navButton("Page précédente", icon: "chevron.left", id: Self.pageFootPrevID, compact: true) { changeCatalogPage(-1, foot: true) }
                 .disabled(catalogPage == 0)
-            Text("\(catalogPage + 1) / \(catalogPageCount)").font(Desk.font(.callout).monospacedDigit())
+            Text("\(catalogPage + 1) / \(catalogPageCount)").font(LiveTVScopeLabel.font(20, .callout).monospacedDigit())
                 .foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 .accessibilityLabel("Page \(catalogPage + 1) sur \(catalogPageCount)")
-            navButton("Page suivante", icon: "chevron.right", id: Self.pageFootNextID) { changeCatalogPage(1, foot: true) }
+            navButton("Page suivante", icon: "chevron.right", id: Self.pageFootNextID, compact: true) { changeCatalogPage(1, foot: true) }
                 .disabled(catalogPage + 1 >= catalogPageCount)
             Spacer(minLength: 0)
         }
@@ -7705,14 +7794,13 @@ extension FluxScreen {
         let selected: Bool
         let theme: VideoClubTheme
         let reduceMotion: Bool
-        /// Lines of the name: a tile of the table holds two.
-        let lines: Int
+        /// The width of the tile (`DeskChannelTiles`).
+        let width: CGFloat
     }
 
-    private func liveDeskChannel(_ item: IPTVItem) -> some View {
+    private func liveDeskChannel(_ item: IPTVItem, width: CGFloat) -> some View {
         let key = ChannelKey(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1, rich: focusMotion, favorite: library.isFavorite(item),
-                             selected: selectedByKeyboard(item.id), theme: theme, reduceMotion: reduceMotion,
-                             lines: columns > 1 ? 2 : 1)
+                             selected: selectedByKeyboard(item.id), theme: theme, reduceMotion: reduceMotion, width: width)
         #if os(tvOS)
         // The row under the remote grows over its neighbours.
         return FluxRaised { report in
@@ -7736,8 +7824,8 @@ extension FluxScreen {
             else { pointerSelect(item.id); setPreview(item) }
         } label: {
             FluxFocused(id: item.id, logical: key.selected) { highlighted in
-                LiveTVChannelRow(item: item, number: key.number, favorite: key.favorite, highlighted: highlighted, accent: themeAccent,
-                                 nameLines: key.lines)
+                LiveTVChannelTile(item: item, number: key.number, favorite: key.favorite, highlighted: highlighted, accent: themeAccent,
+                                  width: key.width, preview: livePreview)
                     #if os(tvOS)
                     .animation(key.reduceMotion || !key.rich ? nil : .easeOut(duration: 0.12), value: highlighted)
                     #else
@@ -7757,6 +7845,9 @@ extension FluxScreen {
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.65).onEnded { _ in chooseFavorites(item) })
         .onAppear { browseFocusTargetAppeared(item.id) }
         .onDisappear { mountedBrowseFocusTargets.remove(item.id) }
+        // Right on the last tile of a row reads on to the next one, as the
+        // sleeves of the films (0.9.18).
+        .onMoveCommand { direction in if direction == .right { readOnFromRowEnd(item.id) } }
         #if FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "live-channel-\(item.id)").allowsHitTesting(false))
         #endif
@@ -7782,141 +7873,6 @@ extension FluxScreen {
         pointerSelect(item.id); setPreview(item)
     }
     #endif
-
-    private var liveDeskPreviewPanel: some View {
-        // The panel follows the selection by itself: a move of the remote
-        // down the list does not rebuild the screen around it.
-        FluxBrowseReader(selection: browse) { liveDeskPreviewContent }
-        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
-        // The channel the preview belongs to and its state, for a flow: the
-        // picture itself is hidden from accessibility.
-        .overlay(alignment: .topLeading) {
-            LiveTVPreviewObserver(preview: livePreview) { preview in
-                Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
-                    .accessibilityElement().accessibilityLabel("État de l’aperçu")
-                    .accessibilityIdentifier("flux-live-preview-state")
-                    .accessibilityValue("\(preview.previewedItemID ?? "none") \(String(describing: preview.phase))")
-            }
-        }
-        #endif
-        .padding(Desk.pt(14))
-        .frame(maxHeight: .infinity, alignment: .top)
-        .overlay { zoneFrame(.actions, radius: Desk.pt(27)) }
-        .fluxWindow(radius: Desk.pt(27))
-        .accessibilityElement(children: .contain)
-        .deskBoxed()
-    }
-
-    private var liveDeskPreviewContent: some View {
-        VStack(alignment: .leading, spacing: Desk.pt(14)) {
-            if let item = previewItem, item.kind == .live, visibleSlice.index(of: item.id) != nil {
-                #if os(tvOS)
-                // A remote has Regarder just under the picture: a picture that
-                // took its focus without showing it would be a lost press.
-                LiveTVPreviewScreen(preview: livePreview, item: item, delay: livePreviewDelay,
-                                    automatic: automaticLivePreview, large: true)
-                    .accessibilityIdentifier("live-preview")
-                #else
-                Button { playItem(item) } label: {
-                    LiveTVPreviewScreen(preview: livePreview, item: item, delay: livePreviewDelay,
-                                        automatic: automaticLivePreview, large: true)
-                        .overlay { Color.clear.contentShape(RoundedRectangle(cornerRadius: Desk.pt(20))) }
-                }
-                .buttonStyle(FluxBareButtonStyle())
-                .accessibilityLabel("Regarder \(item.name)")
-                .accessibilityIdentifier("live-preview")
-                .fluxHelp("Regarder la chaîne")
-                #endif
-                liveDeskDetails(item)
-            } else {
-                ZStack {
-                    LinearGradient(colors: [Color(red: 0.08, green: 0.12, blue: 0.18), .black.opacity(0.55)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                    VStack(spacing: Desk.pt(12)) {
-                        Image(systemName: "tv").font(Desk.system(46, .light)).foregroundStyle(themeAccent)
-                        Text("Choisissez une chaîne").font(Desk.font(.title3, .semibold))
-                        Text("Son aperçu démarre ici, puis un clic l’ouvre en grand.")
-                            .font(Desk.font(.callout)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    }.padding(Desk.pt(20))
-                }
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: Desk.pt(20)))
-                .overlay { RoundedRectangle(cornerRadius: Desk.pt(20)).strokeBorder(.white.opacity(0.30), lineWidth: 1).allowsHitTesting(false) }
-                HStack { Spacer(minLength: 0); previewFoldKey }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// Folds the preview away: the table of the channels takes its width.
-    private var previewFoldKey: some View {
-        let panel = DeskPanel.preview
-        return DeskHeaderButton(symbol: panel.symbol, title: panel.foldTitle, identifier: panel.foldID,
-                                focused: focusShown && shownFocusID == panel.foldID) { setDeskPanel(.preview, folded: true) }
-            .fluxFocus(nativeFocus, id: panel.foldID).id(panel.foldID)
-    }
-
-    private func liveDeskDetails(_ item: IPTVItem) -> some View {
-        let number = (visibleSlice.index(of: item.id) ?? 0) + 1
-        let country = LiveCountry.detectCode(in: item.group)
-        return VStack(alignment: .leading, spacing: Desk.pt(12)) {
-            HStack(spacing: Desk.pt(10)) {
-                HStack(spacing: Desk.pt(6)) {
-                    Circle().fill(.red.opacity(0.95)).frame(width: Desk.pt(7), height: Desk.pt(7))
-                    Text("EN DIRECT").font(Desk.font(.caption2, .bold)).tracking(1.2)
-                }
-                .padding(.horizontal, Desk.pt(9)).padding(.vertical, Desk.pt(5))
-                .background(.black.opacity(0.35), in: Capsule())
-                Text("N° \(number)").font(Desk.font(.caption, .medium).monospacedDigit()).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                if library.isFavorite(item) { Image(systemName: "star.fill").font(Desk.font(.callout)).foregroundStyle(.yellow) }
-            }
-            Text(item.name).font(Desk.font(.title2, .bold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Desk.pt(8)) {
-                Button { playItem(item) } label: {
-                    Label("Regarder", systemImage: "play.fill").font(Desk.font(.callout, .semibold))
-                        .padding(.horizontal, Desk.pt(18)).padding(.vertical, Desk.pt(11))
-                        .fluxNavigationGlass(selected: true, tint: themeAccent, radius: Desk.pt(17))
-                        .overlay {
-                            FluxFocused(id: "live-watch", logical: selectedByKeyboard("live-watch") && focusShown) { focused in
-                                RoundedRectangle(cornerRadius: Desk.pt(17)).strokeBorder(focused ? .white.opacity(0.9) : .clear, lineWidth: 2)
-                            }
-                            .allowsHitTesting(false)
-                        }
-                }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "live-watch").id("live-watch")
-                    .accessibilityIdentifier("live-watch")
-                navButton("Favoris", icon: library.isFavorite(item) ? "star.fill" : "star", id: "live-favorite") { chooseFavorites(item) }
-                LiveTVPreviewObserver(preview: livePreview) { preview in
-                    if preview.player != nil {
-                        navButton(preview.isMuted ? "Activer le son de l’aperçu" : "Couper le son de l’aperçu",
-                                  icon: preview.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                                  id: "live-preview-mute", iconOnly: true) { preview.toggleMuted() }
-                    }
-                }
-                Spacer(minLength: 0)
-                previewFoldKey
-            }
-            Divider().overlay(.white.opacity(0.14))
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 9) {
-                detailRow("Catégorie", item.group)
-                if let country { detailRow("Pays", "\(flag(country))  \(LiveCountry.displayName(for: country))") }
-                detailRow("Source", library.selectedSource?.name ?? "—")
-                detailRow("Position", "\(number) sur \(visible.count)")
-            }
-            Text(automaticLivePreview
-                 ? "L’aperçu démarre après \(livePreviewDelay.title), sans le son. Un clic sur l’image ou sur la chaîne l’ouvre en plein écran."
-                 : "L’aperçu automatique est désactivé dans Réglages › Graphismes.")
-                .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, Desk.pt(4))
-    }
-
-    private func detailRow(_ label: String, _ value: String) -> some View {
-        GridRow {
-            Text(label).font(Desk.font(.callout)).foregroundStyle(.secondary)
-            Text(value).font(Desk.font(.callout, .medium)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
 
     // MARK: Films and series
 

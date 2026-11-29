@@ -324,9 +324,11 @@ enum MainStackWatermark {
 
     var minimumFocusSize: CGSize {
         switch scenario {
-        // A channel is a tile of the table, at least as wide as two of
-        // them beside the picture (0.9.12).
-        case "live", "live-many", "live-many-light", "live-fr", "live-es", "live-restored", "zapping": return CGSize(width: 300, height: 60)
+        // A channel is a tile since the 0.9.18, its picture in 16:9 and its
+        // name beneath, 255 points wide at the least (`DeskChannelTiles`).
+        case "live", "live-many", "live-many-light", "live-fr", "live-es", "live-restored": return CGSize(width: 250, height: 180)
+        // The channels of the list of the player.
+        case "zapping": return CGSize(width: 300, height: 60)
         case "home": return CGSize(width: 150, height: 150)
         // Its one full bar keeps icons larger than those of the dock.
         case "dock-home": return CGSize(width: 100, height: 100)
@@ -334,7 +336,9 @@ enum MainStackWatermark {
         case "dock-folder": return CGSize(width: 76, height: 48)
         case "settings", "settings-appearance", "settings-graphics", "settings-graphics-light", "settings-remote", "player-settings": return CGSize(width: 240, height: 48)
         case "live-error": return CGSize(width: 150, height: 50)
-        case "country-picker": return CGSize(width: 240, height: 54)
+        // A row of the column, 50 points high since the 0.9.18 ("barre gauche
+        // … moins epais", David, 28/11), 56 before.
+        case "country-picker": return CGSize(width: 240, height: 48)
         // Two whole rows of films under their banner since the 0.9.17 ("au
         // moins deux lignes de film", David, 28/11): seven a row without the
         // dock, as on the television of the bedroom ("mieux"), nine with it.
@@ -872,7 +876,7 @@ enum MainStackWatermark {
         UserDefaults.standard.removeObject(forKey: FluxThemeScope.storageKey)
         // The panels that a flow folds stay folded at the next launch: each
         // one starts with them open, or folded as FLUX_UI_FOLDS says
-        // ("folds-preview-live:live-many" in the script, 0.9.12).
+        // ("folds-column-live:live-many" in the script, 0.9.12).
         UserDefaults.standard.removeObject(forKey: DeskFolds.storageKey)
         if let folds = ProcessInfo.processInfo.environment["FLUX_UI_FOLDS"].flatMap(DeskFolds.init(rawValue:)),
            folds != DeskFolds() {

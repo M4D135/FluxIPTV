@@ -1,4 +1,4 @@
-FLUX IPTV 0.9.17 — BUILD 58 — BUREAU MAC : DOCK, COLONNES ET VERRE - Installation sur votre Mac
+FLUX IPTV 0.9.18 — BUILD 59 — BUREAU MAC : DOCK, COLONNES ET VERRE - Installation sur votre Mac
 
 1. Quittez FLUX IPTV et arrêtez le projet s'il tourne dans Xcode.
 2. Décompressez l'archive et double-cliquez sur « Installer Flux IPTV.command ».
@@ -9,8 +9,8 @@ FLUX IPTV 0.9.17 — BUILD 58 — BUREAU MAC : DOCK, COLONNES ET VERRE - Install
    L'installateur contrôle que le processus reste actif et restaure l'ancien
    bundle en cas d'échec du démarrage. Ce contrôle ne valide pas la lecture.
 4. Ensuite ouvrez uniquement FluxIPTV.app depuis le Finder ou le Dock.
-   Ne relancez pas l'installateur à chaque utilisation. Vérifiez « FLUX 0.9.17 ·
-   build 58 » en bas de la colonne de Réglages, et la page Graphismes.
+   Ne relancez pas l'installateur à chaque utilisation. Vérifiez « FLUX 0.9.18 ·
+   build 59 » en bas de la colonne de Réglages, et la page Graphismes.
 
 Sur Mac, VLC intégré est désactivé. En cas de format incompatible, installez le
 lecteur VLC officiel et utilisez le bouton « Ouvrir dans VLC externe ».
@@ -35,6 +35,18 @@ La compilation est effectuée sur votre Mac. Cette archive ne contient pas un
 binaire macOS précompilé ; l'installateur n'a pas été exécuté sous macOS ici.
 
 Réglages > Sources > Modifier permet de choisir « Sur ce Mac, sans Trousseau ». Les identifiants sont alors dans un fichier privé non chiffré (permissions 600) ; le Trousseau demeure plus sûr. Les favoris sont conservés.
+
+NOUVEAUTÉS DE LA 0.9.18
+La télévision en vignettes, comme Canal+ : chaque chaîne a son image en
+16:9, son numéro, son nom et son groupe dessous. L'aperçu démarre dans la
+vignette sélectionnée après une seconde, et le panneau d'aperçu de droite
+disparaît ; la colonne de gauche reste. Le cadre ne tient que des rangées
+entières, autant de vignettes par rangée que la fenêtre en tient. Un clic
+sur la vignette sous le pointeur regarde la chaîne ; le clic droit propose
+Regarder et « Favoris et listes », qu'un appui long ouvre aussi.
+L'interface s'affine, au profit du fond et des jaquettes : une colonne
+de gauche plus étroite aux lignes plus fines, une recherche moins haute
+et moins large, des touches plus petites en haut des écrans.
 
 NOUVEAUTÉS DE LA 0.9.17
 Sous la bannière des films et des séries, deux rangées entières de

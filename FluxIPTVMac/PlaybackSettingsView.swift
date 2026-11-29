@@ -319,7 +319,7 @@ struct PlaybackSettingsView: View {
                                     LiveTVScopeLabel(title: destination.title, symbol: destination.icon,
                                                      selected: page == destination, focused: false, accent: .cyan)
                                 }
-                                .buttonStyle(DeskFocusStyle(radius: Desk.pt(13)))
+                                .buttonStyle(DeskFocusStyle(radius: Desk.tv(13)))
                                 #if os(tvOS)
                                 .focused($focusedPage, equals: destination)
                                 .fluxPointerTarget(destination, id: Self.pointerID(destination), $focusedPage)
@@ -342,7 +342,7 @@ struct PlaybackSettingsView: View {
                     Text(versionLabel).font(Desk.font(.caption2).monospacedDigit()).foregroundStyle(.secondary)
                         .padding(.horizontal, Desk.pt(10)).padding(.bottom, Desk.pt(2))
                 }
-                .padding(Desk.pt(14)).frame(width: navigationWidth)
+                .padding(Desk.tv(13)).frame(width: navigationWidth)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .fluxWindow(radius: Desk.pt(25))
                 .padding(.bottom, navigationFootRoom)
@@ -638,12 +638,13 @@ struct PlaybackSettingsView: View {
         return nil
     }
 
-    /// The same width as the navigation column of the catalogue.
+    /// The same width as the navigation column of the catalogue: 330 points
+    /// of a television since the 0.9.18, 410 before.
     private var navigationWidth: CGFloat {
         #if os(iOS)
         254
         #else
-        max(FluxDockMetrics(.corner).length(count: FluxDockItem.allCases.count, vertical: false), Desk.tv(410))
+        max(FluxDockMetrics(.corner).length(count: FluxDockItem.allCases.count, vertical: false), Desk.tv(330))
         #endif
     }
     /// On a television the form of a source is a screen of its own.
