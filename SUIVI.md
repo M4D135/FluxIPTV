@@ -64,8 +64,16 @@ Le même code est envoyé au banc visuel Mac sur
 `work/tvos-navigation-check-0.9.20`. Ces passages utilisent les scripts natifs
 existants, avec les mêmes assertions ; les runs complets restent distincts.
 Après plus de 25 minutes sans runner ARM, les deux bancs ciblés sont affectés
-au même pool Intel que la CI complète. Les finitions visuelles doivent encore
-être confirmées.
+au même pool Intel que la CI complète. Le banc Mac de `dc9a446` passe :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46252942584>.
+Les captures ont été relues : les rôles longs sont entiers sur deux lignes,
+et le catalogue à 58 093 films montre 14 cartes sur deux rangées complètes,
+sans bande de troisième rangée. Leurs cadres réels sont tous contenus dans
+celui de la grille. L'assertion intersecte aussi explicitement cette borne avec
+le `visibleRect` du probe ; le calcul rejoué sur ces cadres natifs passe même
+sans tolérance. Le passage Apple TV ciblé compile sa fixture puis joue
+les dix parcours sur <https://github.com/M4D135/FluxIPTV/actions/runs/46252944151> ;
+son résultat final reste attendu.
 
 Le run isolé `de82cf0` s'est terminé naturellement. Ses 39 autres parcours
 de télécommande passent, dont favoris imbriqués/sections et pointeur libre ;

@@ -104,9 +104,18 @@ La revue des captures Mac a isolé deux finitions : les rôles d'acteurs sur une
 seule ligne et une bande de la troisième rangée du catalogue à 58 093 films.
 Le correctif réserve deux lignes aux rôles et supprime le défileur Mac dont la
 largeur modifiait celle des cartes. Un contrôle des vrais cadres et `visibleRect`
-AppKit exige deux rangées et aucune carte partielle de plus d'un point. Sa
-nouvelle capture native reste à confirmer sur
-`work/three-rooms-navigation-polish-0.9.20`.
+AppKit exige deux rangées et aucune carte partielle de plus d'un point.
+Le banc natif de `dc9a446` passe sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46252942584>.
+La lecture des captures confirme les rôles entiers et l'absence de troisième
+rangée partielle. Le JSON des cadres réels contient 14 cartes visibles, deux
+rangées et aucune carte partielle ; toutes les cartes tiennent aussi dans le
+cadre propre de la grille, indépendamment du `visibleRect` AppKit de son probe.
+L'assertion intersecte désormais explicitement ces deux limites avec celle
+de la fenêtre : le probe SwiftUI peut déclarer tout le host visible. Le calcul
+renforcé, rejoué avec `Foundation.CGRect` sur les cadres de ce run, confirme
+les 14 cartes et deux rangées, même sans la tolérance d'un point. Cette dernière
+modification concerne le banc, pas la géométrie de l'application capturée.
 
 Les tests du cœur et l'analyse syntaxique ne remplacent pas la compilation avec
 les SDK Apple ni une exécution réelle du moteur de focus.
@@ -152,10 +161,11 @@ dans la fiche actuelle ; celle-ci revient directement sur sa commande manuelle.
 Les quatre compilations Apple et les bancs vidéo/pile passent aussi sur les
 finitions `faf1651`. Leur nouvelle observation de grille Mac a révélé une
 expression de banc trop complexe pour le compilateur ; `d2d419d` la décompose
-en champs explicitement typés. Les captures Mac et le passage tvOS ciblé
-sur dix parcours doivent confirmer les derniers changements ; ils utilisent
-le pool Intel après plus de 25 minutes sans runner ARM. Ils complètent
-les runs complets et ne les remplacent pas.
+en champs explicitement typés. Les nouvelles captures et tous les parcours
+clavier Mac passent à `dc9a446`. Le passage tvOS ciblé sur dix parcours reste
+en cours sur <https://github.com/M4D135/FluxIPTV/actions/runs/46252944151>.
+Ces deux bancs utilisent le pool Intel après plus de 25 minutes sans runner
+ARM. Ils complètent les runs complets et ne les remplacent pas.
 
 Le lot complet 0.9.20 a été poussé à `2b033df` (269 tests du cœur et builds Mac,
 iOS et tvOS simulateur réussis avant son remplacement). `14d88bf` ajoute le

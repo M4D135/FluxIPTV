@@ -934,8 +934,11 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
         let viewports = probes.filter { $0.controlIdentifier == "catalog-grid-viewport" }
         let viewportFrame = viewports.count == 1 ? viewports[0].convert(viewports[0].bounds, to: host) : CGRect.zero
-        let viewport = viewports.count == 1 ? viewports[0].convert(viewports[0].visibleRect, to: host)
+        let nativeViewport = viewports.count == 1 ? viewports[0].convert(viewports[0].visibleRect, to: host)
             .intersection(host.bounds) : CGRect.zero
+        // A SwiftUI-backed probe can report the whole host as visible.
+        // The grid's actual frame remains a clipping boundary as well.
+        let viewport = nativeViewport.intersection(viewportFrame)
         var cards: [CatalogueCardObservation] = []
         for probe in probes where probe.controlIdentifier.hasPrefix("catalog-card-") {
             let frame = probe.convert(probe.bounds, to: host)
