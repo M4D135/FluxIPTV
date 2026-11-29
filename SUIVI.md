@@ -73,6 +73,12 @@ version et le build après installation. Le profil de développement utilisé
 expire le 2 décembre 2026 à 21 h 05 (heure de Paris). Le ressenti du relief
 des jaquettes reste à vérifier au doigt sur la Siri Remote.
 
+Le même soir, Apple a émis un nouveau profil de sept jours couvrant les deux
+appareils. Le build 61 signé avec ce profil a été réinstallé dans la chambre
+et le séjour. Les deux Apple TV ont confirmé l’installation et la version
+0.9.20 (61). La nouvelle échéance est le **6 décembre 2026 à 21 h 52**
+(heure de Paris).
+
 ## Correctifs en cours — 29 novembre 2026 — candidate 0.9.20 (61)
 
 Demandes complémentaires sur les captures du 29 novembre :
