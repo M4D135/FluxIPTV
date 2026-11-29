@@ -433,15 +433,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // behind the first that reached the column, stays in it.
             Scenario(kind: .live, filename: "keys-edge-run.png", actions: [.left, .left],
                      expectedFocus: "group-all"),
-            // The channels stand in a table of two tiles beside the picture
-            // (0.9.12): Right crosses its row, the actions of the channel and
-            // the key that folds the preview, then the edge.
+            // The channels stand in tiles since the 0.9.18, without the
+            // preview beside them and its key that folded it: Right walks a
+            // row, then goes on to the first tile of the next one, however
+            // many a row holds.
             Scenario(kind: .live, filename: "keys-edge-right.png", actions: Array(repeating: .right, count: 5),
-                     expectedFocus: FluxDockItem.live.focusID, defaults: [Self.keyGap: 0.6]),
-            // OK on that key folds the preview: the table takes its width,
-            // and the channel left keeps the selection.
-            Scenario(kind: .live, filename: "keys-fold-preview.png", actions: Array(repeating: .right, count: 4) + [.select],
-                     expectedFocus: "fixture-live-1", expectedDefaults: [DeskFolds.storageKey: "preview-live"]),
+                     expectedFocus: "fixture-live-5", defaults: [Self.keyGap: 0.6]),
             // Up from the first row of the column reaches the key that folds
             // it, at the top of the column; OK folds it, and the table has
             // the remote on its first channel. Up from that channel goes to
@@ -467,7 +464,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         scenarios.append(Scenario(kind: .movie, filename: "languages.png", languages: true, gallery: true))
         // The panels folded away to their strips (0.9.12): the table of the
         // channels without its preview, then without its column as well,
-        // and the films without their column.
+        // and the films without their column. The preview no longer stands
+        // beside the tiles of the 0.9.18: its fold, kept by an earlier
+        // version, is forgotten, and the tiles take the width either way.
         scenarios.append(Scenario(kind: .live, filename: "catalog-tv-folded.png", defaults: [DeskFolds.storageKey: "preview-live"]))
         scenarios.append(Scenario(kind: .live, filename: "catalog-tv-folded-both.png",
                                   defaults: [DeskFolds.storageKey: "column-live,preview-live"]))
