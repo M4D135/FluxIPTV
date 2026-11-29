@@ -274,13 +274,25 @@ extension View {
         #if os(tvOS) || os(macOS)
         overlay { FluxFocusShine().clipShape(shape).allowsHitTesting(false) }
             #if os(tvOS)
-            .contentShape(.hoverEffect, shape)
+            .fluxHoverShape(shape)
             #endif
             .fluxFocusLean(focused, grow: grow, angle: angle, shift: shift)
         #else
         self
         #endif
     }
+
+    #if os(tvOS)
+    @ViewBuilder private func fluxHoverShape<S: Shape>(_ shape: S) -> some View {
+        if #available(tvOS 18.0, *) {
+            contentShape(.hoverEffect, shape)
+        } else {
+            // tvOS 17 supports the highlight effect, but not this optional
+            // content-shape kind. Keep the native effect with its default shape.
+            self
+        }
+    }
+    #endif
 }
 
 private struct FluxLeanKey: EnvironmentKey {
