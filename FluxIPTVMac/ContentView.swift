@@ -1203,26 +1203,8 @@ struct FluxScreen: View, Equatable {
                     // A key window receives its first native focus a little
                     // after it appears, and that focus would overwrite the
                     // result of keys sent before it. Off screen it never comes.
-                    // It may land in a text field, which `systemFocus` does
-                    // not hold: on a hosted machine it came after the first
-                    // keys of `keys-folder`, in the search field, and the
-                    // arrows then walked the line of the search to Reload
-                    // (CI of the 0.9.17). The keys wait for it, three seconds
-                    // at most, then start from where the screen opened, as
-                    // off screen.
                     if ProcessInfo.processInfo.environment["FLUX_CATALOG_UI_BACKGROUND"] != "1" {
-                        let start = focusID
-                        for _ in 0..<60 where systemFocus == nil && !searchFocus && !liveGroupSearchFocus {
-                            try? await Task.sleep(nanoseconds: 50_000_000)
-                        }
-                        try? await Task.sleep(nanoseconds: 300_000_000)
-                        if focusID != start || searchFocus || liveGroupSearchFocus {
-                            searchFocus = false
-                            liveGroupSearchFocus = false
-                            focusID = start
-                            systemFocus = start
-                            try? await Task.sleep(nanoseconds: 200_000_000)
-                        }
+                        for _ in 0..<14 where systemFocus == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
                     }
                     let seen = { (page == .settings ? settingsKeys.focus ?? focusID : focusID) ?? "nothing" }
                     #else
@@ -1231,13 +1213,22 @@ struct FluxScreen: View, Equatable {
                     // Keys follow each other closely, as a run of presses
                     // does; a scenario may leave a pause between them, which
                     // makes each one a fresh press that crosses an edge.
+                    // They are timed by the scenario, not by the clock: on a
+                    // hosted Mac that draws the window on screen, a key could
+                    // wait behind the one before longer than the pause of a
+                    // fresh press, and Down on the dock then went on to the
+                    // top of the screen, Right at the end of the top line on
+                    // to the dock (CI of the 0.9.17 and of the 0.9.18).
                     let gap = UserDefaults.standard.double(forKey: "fluxiptv.fixture.keyGap")
+                    let step = gap > 0 ? gap : 0.06
+                    var clock = ProcessInfo.processInfo.systemUptime
                     // Where each key left the selection, for the log of a
                     // bench that fails where it cannot be watched.
                     var trace = [seen()]
                     for action in fixtureActions {
-                        dispatch(action)
-                        try? await Task.sleep(nanoseconds: UInt64((gap > 0 ? gap : 0.06) * 1_000_000_000))
+                        dispatch(action, at: clock)
+                        try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000))
+                        clock += step
                         trace.append(seen())
                     }
                     print("Keys trace: " + trace.joined(separator: " › "))
@@ -4508,7 +4499,9 @@ struct FluxScreen: View, Equatable {
         }
         return rows
     }
-    private func dispatch(_ action: RemoteAction, held: Bool = false) {
+    /// `time`, in seconds of `systemUptime`, is when the press counts as
+    /// made: the keys of a bench give the time their scenario sets.
+    private func dispatch(_ action: RemoteAction, held: Bool = false, at time: Double? = nil) {
         if entranceItem != nil {
             if action == .back || action == .home { cancelEntrance() }
             return
@@ -4521,7 +4514,7 @@ struct FluxScreen: View, Equatable {
         // Every arrow counts, wherever it goes: a run of presses stops at
         // an edge, and the press that follows a pause goes beyond it.
         let fresh = [.up, .down, .left, .right].contains(action)
-            && cadence.press(at: ProcessInfo.processInfo.systemUptime, held: held)
+            && cadence.press(at: time ?? ProcessInfo.processInfo.systemUptime, held: held)
         #endif
         if heldItem != nil {
             caseRemoteEvent=MediaDetailRemoteEvent(action:action)
