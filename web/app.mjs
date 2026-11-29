@@ -1,3 +1,9 @@
+import {
+  readSections,
+  saveSections,
+  sectionChoices,
+  renderSections,
+} from "./dock-sections.mjs";
 import { showAppearance } from "./appearance.mjs";
 import {
   $,
@@ -70,7 +76,6 @@ const byRoom = new Map();
 let currentRows = [];
 let gridObserver;
 let favorites = storeGet("collections", { Favoris: [] }),
-  pins = storeGet("raccourcis", []),
   recent = storeGet("recents", []);
 if (!favorites || typeof favorites !== "object" || Array.isArray(favorites))
   favorites = { Favoris: [] };
@@ -214,7 +219,8 @@ function openCollection(item) {
     const selected = new Set(
       Object.keys(favorites).filter((n) => favorites[n].includes(key)),
     );
-    let pin = pins.includes(key);
+    const sections = readSections();
+    const listNames = Object.keys(favorites);
     const list = el("div");
     function finishRemoval() {
       d.close();
@@ -223,7 +229,7 @@ function openCollection(item) {
     }
     const draw = () => {
       list.replaceChildren(el("small", "Listes", "eyebrow"));
-      for (const name of Object.keys(favorites)) {
+      for (const name of listNames) {
         const b = button(
           name,
           () => {
@@ -269,15 +275,10 @@ function openCollection(item) {
               const n = t.value.trim();
               if (
                 n &&
-                !Object.hasOwn(favorites, n) &&
+                !listNames.includes(n) &&
                 !["__proto__", "constructor", "prototype"].includes(n)
               ) {
-                Object.defineProperty(favorites, n, {
-                  value: [],
-                  writable: true,
-                  enumerable: true,
-                  configurable: true,
-                });
+                listNames.push(n);
                 selected.add(n);
                 draw();
               }
@@ -289,32 +290,19 @@ function openCollection(item) {
           "assign-row",
         ),
       );
-      list.append(
-        el("small", "Dock", "eyebrow"),
-        button(
-          "Raccourcis",
-          () => {
-            pin = !pin;
-            draw();
-          },
-          pin ? "check" : "layout",
-          "assign-row",
-        ),
+      sectionChoices(
+        list,
+        sections,
+        key,
+        (sectionId) => {
+          const latest = readSections();
+          const section = latest.find((s) => s.id === sectionId);
+          if (section) section.keys = section.keys.filter((k) => k !== key);
+          saveSections(latest);
+          finishRemoval();
+        },
+        draw,
       );
-      if (pins.includes(key)) {
-        list.append(
-          button(
-            "Retirer le raccourci du dock",
-            () => {
-              pins = pins.filter((id) => id !== key);
-              storePut("raccourcis", pins);
-              finishRemoval();
-            },
-            "trash",
-            "assign-row",
-          ),
-        );
-      }
     };
     draw();
     const action = el("div", null, "actions");
@@ -323,15 +311,15 @@ function openCollection(item) {
       button(
         "Enregistrer",
         () => {
-          for (const name of Object.keys(favorites)) {
-            const v = favorites[name].filter((k) => k !== key);
+          for (const name of listNames) {
+            const v = (
+              Object.hasOwn(favorites, name) ? favorites[name] : []
+            ).filter((k) => k !== key);
             if (selected.has(name)) v.push(key);
             favorites[name] = v;
           }
-          pins = pins.filter((k) => k !== key);
-          if (pin) pins.push(key);
+          saveSections(sections);
           storePut("collections", favorites);
-          storePut("raccourcis", pins);
           d.close();
           drawDock();
           if (route() === "favoris") render();
@@ -406,7 +394,9 @@ function pickHome(room, initial = false) {
   for (const a of dock.querySelectorAll("[data-room]"))
     a.classList.toggle("magnified", a.dataset.room === room);
 }
+let dockRevision = 0;
 async function drawDock() {
+  const revision = ++dockRevision;
   const path = route();
   dock.replaceChildren();
   for (const [k, r] of Object.entries(rooms)) {
@@ -422,32 +412,12 @@ async function drawDock() {
     a.onmouseenter = a.onfocus = () => pickHome(k);
     dock.append(a);
   }
-  if (pins.length && source) {
+  const sections = readSections();
+  if (source && sections.some((s) => s.keys.length)) {
     const token = source;
-    const ids = await indexItems();
-    if (source !== token || path !== route()) return;
-    for (const k of pins) {
-      const i = ids.get(k);
-      if (i) {
-        const shortcut = button(
-          i.title,
-          () => openItem(i),
-          i.kind === "live" ? "live" : "movie",
-          "dock-shortcut",
-        );
-        shortcut.oncontextmenu = (event) => {
-          event.preventDefault();
-          openCollection(i);
-        };
-        shortcut.onkeydown = (event) => {
-          if (event.key === "Delete" || event.key === "Backspace") {
-            event.preventDefault();
-            openCollection(i);
-          }
-        };
-        dock.append(shortcut);
-      }
-    }
+    const items = await indexItems();
+    if (revision === dockRevision && source === token && path === route())
+      renderSections(dock, sections, items, openItem, openCollection);
   }
 }
 function welcome() {

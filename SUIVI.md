@@ -13,6 +13,8 @@ La version 0.9.21 (62) a été installée puis relue sur Chambre et Séjour le 2
 
 La version navigateur reprend les écrans du Mac. Elle se publie avec `deploy/web/publier.sh` depuis la révision Git validée. Les essais locaux couvrent HLS, MP4, films, épisodes, favoris, personnalisation de Favoris, retrait des raccourcis et navigation au clavier, sur grand et petit écran. Les imports M3U et Xtream utilisent des catalogues de test. Les identifiants de connexion restent dans l’onglet.
 
+Le site public répond en HTTPS sur [flux.estrasse.fr](https://flux.estrasse.fr/), avec les fichiers de la révision publiée vérifiés par empreinte. Le lecteur HLS natif WebKit sur Mac et le lecteur Chromium ont joué la chaîne de démonstration. Le Studio web inclut le diaporama par écran et le dock prend en charge les sections nommées, les dossiers et le retrait indépendant de chaque raccourci.
+
 Ce fichier dit où en est le travail et comment le reprendre si une session s’arrête en route, par exemple faute de jetons (« assure un fichier suivi regulier sur le github pour continuer le boulot en cas de panne de tokens », David, 28 novembre). Il est mis à jour à chaque étape et poussé sur GitHub :
 
 - **`main`** porte la candidate demandée, poussée en avance rapide seulement ;

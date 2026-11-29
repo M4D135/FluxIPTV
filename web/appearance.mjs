@@ -100,10 +100,63 @@ function showLook(theme) {
   else style.removeProperty("--pack-plate");
   document.body.classList.toggle("drawn-pack", Boolean(pack));
 }
+const intervals = [
+  [15, "15 s"],
+  [30, "30 s"],
+  [60, "1 min"],
+  [300, "5 min"],
+  [900, "15 min"],
+];
+let slideTimer;
+let slideKey = "";
+
+function slidesFor(prefs, scope) {
+  const saved = prefs["slides_" + scope];
+  return Array.isArray(saved)
+    ? saved.filter((id) => pictures.some(([key]) => key === id))
+    : [];
+}
+function drawAlbum(prefs, room, scope) {
+  const slides = slidesFor(prefs, scope);
+  const seconds = Number(prefs["seconds_" + scope]) || 60;
+  const shuffle = prefs["order_" + scope] === "shuffle";
+  const fade = prefs["transition_" + scope] !== "cut";
+  const key = JSON.stringify([room, slides, seconds, shuffle, fade]);
+  if (key === slideKey) return;
+  clearInterval(slideTimer);
+  slideKey = key;
+  let index = 0;
+  const show = () =>
+    setBackdrop(room, asset((slides[index] || defaultArt[room]) + ".jpg"));
+  show();
+  if (slides.length < 2) return;
+  slideTimer = setInterval(() => {
+    if (document.hidden) return;
+    const step = shuffle
+      ? 1 + Math.floor(Math.random() * (slides.length - 1))
+      : 1;
+    index = (index + step) % slides.length;
+    show();
+    if (
+      fade &&
+      prefs.motion !== "off" &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      $("#wall img")?.animate([{ opacity: 0.25 }, { opacity: 1 }], {
+        duration: 550,
+      });
+  }, seconds * 1000);
+}
 export function showAppearance(prefs, room, media) {
   const art = preference(prefs, "art", room, "default");
-  let picture = pictures.some(([id]) => id === art) ? art : defaultArt[room];
   showLook(preference(prefs, "theme", room, "glass"));
+  if (art === "slides") {
+    drawAlbum(prefs, room, prefs["art_" + room] === "slides" ? room : "all");
+    return;
+  }
+  clearInterval(slideTimer);
+  slideKey = "";
+  const picture = pictures.some(([id]) => id === art) ? art : defaultArt[room];
   if (art === "none") setBackdrop("plain");
   else if (media && art === "default") setBackdrop(room, media);
   else setBackdrop(room, asset(picture + ".jpg"));
@@ -117,6 +170,7 @@ export function openStudio(prefs, save, first) {
     scopes = el("nav", null, "studio-scopes"),
     content = el("div", null, "studio-choices");
   const title = el("h2");
+  const slideControls = el("section", null, "studio-slides");
   tabBar.append(el("strong", "Studio"));
   const shelfButtons = new Map();
   const scopeButtons = new Map();
@@ -148,23 +202,28 @@ export function openStudio(prefs, save, first) {
     scopes.append(b);
     scopeButtons.set(id, b);
   }
-  dialog.append(tabBar, scopes, title, content);
+  dialog.append(tabBar, scopes, title, content, slideControls);
   function draw() {
     const key = shelf + "_" + scope,
       selected =
         prefs[key] ||
         (scope === "all" ? (shelf === "art" ? "default" : "glass") : "follow");
     const room = scope === "all" ? "direct" : scope;
-    const pickedArt = preference(prefs, "art", room, "default");
+    const pickedArt = preference(prefs, "art", scope, "default");
     const picture =
-      pictures.find(([id]) => id === pickedArt)?.[0] || defaultArt[room];
+      (pickedArt === "slides"
+        ? slidesFor(
+            prefs,
+            prefs["art_" + scope] === "slides" ? scope : "all",
+          )[0]
+        : pictures.find(([id]) => id === pickedArt)?.[0]) || defaultArt[room];
     dialog.style.backgroundImage =
       pickedArt === "none"
         ? "none"
         : 'linear-gradient(0deg,#090a0deb,#090a0d66),url("' +
           asset(picture + ".jpg") +
           '")';
-    showLook(preference(prefs, "theme", room, "glass"));
+    showLook(preference(prefs, "theme", scope, "glass"));
     for (const [id, b] of shelfButtons)
       b.setAttribute("aria-pressed", String(id === shelf));
     for (const [id, b] of scopeButtons)
@@ -172,22 +231,84 @@ export function openStudio(prefs, save, first) {
     title.textContent = spaces[scope];
     const choices =
       shelf === "art"
-        ? [["default", "Automatique"], ["none", "Aucun"], ...pictures]
+        ? [
+            ["default", "Automatique"],
+            ["none", "Aucun"],
+            ["slides", "Diaporama"],
+            ...pictures,
+          ]
         : Object.entries(themes);
     if (scope !== "all") choices.unshift(["follow", "Comme tous les écrans"]);
     content.replaceChildren();
     for (const [id, label] of choices) {
+      const inAlbum =
+        shelf === "art" &&
+        selected === "slides" &&
+        pictures.some(([name]) => name === id);
       const b = button(label, () => {
-        save(key, id);
+        if (inAlbum) {
+          const current = slidesFor(prefs, scope);
+          save(
+            "slides_" + scope,
+            current.includes(id)
+              ? current.filter((key) => key !== id)
+              : [...current, id],
+          );
+        } else {
+          if (id === "slides" && !slidesFor(prefs, scope).length)
+            save("slides_" + scope, [picture]);
+          save(key, id);
+        }
         draw();
-        content.querySelector('[aria-pressed="true"]')?.focus();
+        content.querySelector('[data-choice="' + id + '"]')?.focus();
       });
-      b.setAttribute("aria-pressed", String(selected === id));
+      b.dataset.choice = id;
+      b.setAttribute(
+        "aria-pressed",
+        String(
+          inAlbum ? slidesFor(prefs, scope).includes(id) : selected === id,
+        ),
+      );
       if (shelf === "art" && pictures.some(([k]) => k === id))
         b.prepend(image(asset(id + ".jpg")));
       if (shelf === "theme" && packs[id])
         b.prepend(image(asset("dock/" + packs[id] + "-live.png")));
       content.append(b);
+    }
+    slideControls.replaceChildren();
+    slideControls.hidden = !(shelf === "art" && selected === "slides");
+    if (slideControls.hidden) return;
+    slideControls.append(el("h3", "Diaporama"));
+    for (const [key, label, options, fallback] of [
+      ["seconds", "Intervalle", intervals, 60],
+      [
+        "order",
+        "Ordre",
+        [
+          ["listed", "Dans l’ordre"],
+          ["shuffle", "Au hasard"],
+        ],
+        "listed",
+      ],
+      [
+        "transition",
+        "Transition",
+        [
+          ["fade", "Fondu"],
+          ["cut", "Direct"],
+        ],
+        "fade",
+      ],
+    ]) {
+      const row = el("label", label, "setting-row");
+      const select = el("select");
+      select.setAttribute("aria-label", label);
+      for (const [value, title] of options)
+        select.add(new Option(title, String(value)));
+      select.value = String(prefs[key + "_" + scope] ?? fallback);
+      select.onchange = () => save(key + "_" + scope, select.value);
+      row.append(select);
+      slideControls.append(row);
     }
   }
   document.body.append(dialog);

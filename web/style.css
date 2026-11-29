@@ -1703,3 +1703,20 @@ body[data-focus-look="lift"]
   transform: translateY(-6%) scale(1.1);
   box-shadow: 0 0.4em 0.6em #0009;
 }
+.dock-section {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3em;
+  min-width: 0;
+  padding-left: 0.35em;
+  border-left: 1px solid #ffffff55;
+}
+.dock-folder {
+  width: min(90vw, 32em);
+  max-height: 80vh;
+  background: #22252bf5;
+  color: white;
+  border: 1px solid #fff3;
+  border-radius: 1.3em;
+  padding: 1.3em;
+}
