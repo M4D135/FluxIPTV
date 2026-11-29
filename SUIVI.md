@@ -7,12 +7,12 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
-## État — 29 novembre 2026, 3 h 18
+## État — 29 novembre 2026, 4 h 11
 
 | | |
 |---|---|
-| En ligne (`main`) | **0.9.18 — build 59** (`64658b8`), poussée le 29/11 vers 1 h 49 sur `main` et `work/three-rooms-0.9.0` ; vers 2 h 40, la correction du banc du Mac (`0f19544`) et son suivi (`3b0fad2`), sur les deux. |
-| CI | Celle de la 0.9.17 (`50f35bd`) puis celle de la 0.9.18 (`7e5fc0d`) ont échoué sur le seul banc du Mac, sur les deux branches. La trace des touches a montré la cause : une flèche après une pause de 0,4 s franchit un bord, et sur la machine hébergée les touches du banc, enchaînées à 60 ms, attendaient parfois plus que cette pause. Reproduite en local sur un Mac ralenti et corrigée dans `0f19544` (`docs/VALIDATION-0.9.18.md`). Celle de `3b0fad2` sur `main` le confirme : le banc du Mac passe ; son Apple TV tourne encore. Celle de `7e5fc0d` sur `work/three-rooms-0.9.0` passe partout ailleurs, le banc complet de l’Apple TV compris. Les trois branches sont à `3b0fad2`. Ne rien pousser sur une branche dont la CI tourne, un push l’annule. |
+| En ligne (`main`) | **0.9.18 — build 59** (`64658b8`), poussée le 29/11 vers 1 h 49 sur `main` et `work/three-rooms-0.9.0` ; vers 2 h 40, la correction du banc du Mac (`0f19544`) et son suivi (`3b0fad2`), sur les deux ; vers 4 h 11, ce suivi sur `main`. |
+| CI | Celle de la 0.9.17 (`50f35bd`) puis celle de la 0.9.18 (`7e5fc0d`) ont échoué sur le seul banc du Mac, sur les deux branches. La trace des touches a montré la cause : une flèche après une pause de 0,4 s franchit un bord, et sur la machine hébergée les touches du banc, enchaînées à 60 ms, attendaient parfois plus que cette pause. Reproduite en local sur un Mac ralenti et corrigée dans `0f19544` (`docs/VALIDATION-0.9.18.md`). **Celle de `3b0fad2` sur `main` passe entièrement** (cœur, Mac, iPhone, Apple TV au simulateur et pour l’appareil), la première depuis `6028483` ; celle de `7e5fc0d` sur la branche passait partout sauf le banc du Mac. `work/three-rooms-0.9.0` reste à `3b0fad2` pendant sa CI ; ce suivi l’y rejoindra avec la prochaine version. Ne rien pousser sur une branche dont la CI tourne, un push l’annule. |
 | **0.9.17 — build 58** | Validée et livrée dans `~/Downloads/FluxIPTV-0.9.17` (`docs/VALIDATION-0.9.17.md`) : demandes 3 à 8, 13 et 14, une partie de la 9. Pas encore installée sur l’Apple TV de la chambre. |
 | **0.9.18 — build 59** | Validée et livrée dans `~/Downloads/FluxIPTV-0.9.18` (`docs/VALIDATION-0.9.18.md`) : demandes 9, 10, 15 et 16 — la télévision en vignettes 16:9 comme Canal+, l’aperçu dans la vignette sélectionnée, des rangées entières sur toute la hauteur, une interface plus fine (colonne de 410 à 340 points, recherche de 83 à 52 de haut), et sur l’Apple TV toutes les touches qui grandissent, s’inclinent et brillent. Banc complet de l’Apple TV (45 captures, 37 parcours, dont deux corrigés pour les vignettes), pile sous 512 Ko, banc du Mac (103 captures, 31 parcours de touches). Mesurée contre la 0.9.17 en séries alternées, sans le dock : la télévision et l’accueil au repos à 2 % près, les films +2 % d’instructions ; vingt « Bas » puis vingt « Haut » dans les chaînes coûtent 30 % de moins, sur un chemin plus court (une page de vignettes tient huit rangées) ; la télévision au repos tient 77 Mo au lieu de 99. Les brouillons restent sur `work/tv-vignettes` (de `0c7e301` à `9e8750d`). |
 | Apple TV de la chambre | 0.9.15. La 0.9.17 ou la 0.9.18 ne s’y installe qu’avec l’accord de David (l’installation ferme l’application). |
@@ -43,9 +43,10 @@ Envoyées depuis l’iPhone pendant la préparation de la 0.9.16 ; les douze der
 
 ## Prochaines étapes, dans l’ordre
 
-1. **0.9.18** : lire la fin de la CI de `3b0fad2` sur `main` (l’Apple TV) ; si le banc du Mac échoue de nouveau, la trace des touches du journal (`Keys trace`) dit où ; l’installer sur l’Apple TV de la chambre seulement avec l’accord de David, et y juger les vignettes, l’interface plus fine, l’inclinaison et la lumière sous le pouce (le simulateur n’a pas de surface tactile).
+1. **0.9.18** : si le banc du Mac échoue de nouveau sur la CI, la trace des touches du journal (`Keys trace`) dit où ; l’installer sur l’Apple TV de la chambre seulement avec l’accord de David, et y juger les vignettes, l’interface plus fine, l’inclinaison et la lumière sous le pouce (le simulateur n’a pas de surface tactile).
 2. **Demande 11** (bande-annonce plein écran) : selon la réponse de David sur la source de la vidéo.
-3. Puis la feuille de route : l’iPhone et l’iPad sur le bureau commun, le dock en mode édition, les couleurs dans le thème, les saisons en onglets, le programme TV, le catalogue gardé sur l’appareil, la version web sur flux.estrasse.fr (après l’accord de David).
+3. **Fluidité des vignettes** : dans les chaînes, l’écran entier se reconstruit 5 fois par passage au lieu de 3 ; le mesurer de près (un parcours qui reste dans la grille) avant d’y toucher.
+4. Puis la feuille de route : l’iPhone et l’iPad sur le bureau commun, le dock en mode édition, les couleurs dans le thème, les saisons en onglets, le programme TV, le catalogue gardé sur l’appareil, la version web sur flux.estrasse.fr (après l’accord de David).
 
 ## Reprendre le travail
 
