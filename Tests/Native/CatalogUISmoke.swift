@@ -913,6 +913,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         print("PASS: \(reportURL.lastPathComponent): large visible native box, Play present, no trailer control/web player/video layer.")
     }
 
+    private struct CatalogueCardObservation {
+        let id: String
+        let frame: CGRect
+        let visible: CGRect
+        let complete: Bool
+    }
+
     /// Judge the actual clipped AppKit views after the paginated catalogue
     /// has rendered. A legacy scroller once narrowed its posters enough to
     /// expose four points of a third row: recomputing the layout's formula
@@ -929,18 +936,28 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let viewportFrame = viewports.count == 1 ? viewports[0].convert(viewports[0].bounds, to: host) : CGRect.zero
         let viewport = viewports.count == 1 ? viewports[0].convert(viewports[0].visibleRect, to: host)
             .intersection(host.bounds) : CGRect.zero
-        let cards = probes.filter { $0.controlIdentifier.hasPrefix("catalog-card-") }.map { probe in
+        var cards: [CatalogueCardObservation] = []
+        for probe in probes where probe.controlIdentifier.hasPrefix("catalog-card-") {
             let frame = probe.convert(probe.bounds, to: host)
             let nativeVisible = probe.convert(probe.visibleRect, to: host)
             let visible = frame.intersection(viewport).intersection(nativeVisible)
-            return (id: probe.controlIdentifier, frame: frame, visible: visible,
-                    complete: !frame.isEmpty && viewport.insetBy(dx: -tolerance, dy: -tolerance).contains(frame)
-                        && nativeVisible.insetBy(dx: -tolerance, dy: -tolerance).contains(frame))
-        }.sorted { $0.frame.minY == $1.frame.minY ? $0.frame.minX < $1.frame.minX : $0.frame.minY < $1.frame.minY }
+            let insideViewport = viewport.insetBy(dx: -tolerance, dy: -tolerance).contains(frame)
+            let insideNativeClip = nativeVisible.insetBy(dx: -tolerance, dy: -tolerance).contains(frame)
+            let complete = !frame.isEmpty && insideViewport && insideNativeClip
+            cards.append(CatalogueCardObservation(id: probe.controlIdentifier, frame: frame,
+                                                   visible: visible, complete: complete))
+        }
+        cards.sort { first, second in
+            if first.frame.minY == second.frame.minY { return first.frame.minX < second.frame.minX }
+            return first.frame.minY < second.frame.minY
+        }
         // Ignore subpoint antialiasing at a clipping boundary, but a visible
         // strip over one point must belong to a fully visible native card.
-        let shown = cards.filter { !$0.visible.isNull && $0.visible.width > tolerance && $0.visible.height > tolerance }
-        let partial = shown.filter { !$0.complete }
+        let shown: [CatalogueCardObservation] = cards.filter {
+            !$0.visible.isNull && $0.visible.width > tolerance && $0.visible.height > tolerance
+        }
+        let partial: [CatalogueCardObservation] = shown.filter { !$0.complete }
+        let partialIDs: [String] = partial.map { $0.id }
         var rowCentres: [CGFloat] = []
         for card in shown where !rowCentres.contains(where: { abs($0 - card.frame.midY) <= tolerance }) {
             rowCentres.append(card.frame.midY)
@@ -951,7 +968,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             "viewportProbeCount": viewports.count, "viewportFrame": coordinates(viewportFrame),
             "viewportVisibleFrame": coordinates(viewport), "mountedCardCount": cards.count,
             "visibleCardCount": shown.count, "visibleRowCount": rowCentres.count,
-            "partialCardIDs": partial.map(\.id),
+            "partialCardIDs": partialIDs,
             "cards": cards.map { card -> [String: Any] in
                 ["id": card.id, "frame": coordinates(card.frame), "visibleFrame": coordinates(card.visible),
                  "fullyVisible": card.complete]
@@ -964,7 +981,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try require(rowCentres.count >= 2 && shown.count >= 4,
                     "The catalogue did not render two complete rows of native cards. See \(reportURL.lastPathComponent).")
         try require(partial.isEmpty,
-                    "The catalogue exposes partially clipped cards: \(partial.map(\.id).joined(separator: ", ")). See \(reportURL.lastPathComponent).")
+                    "The catalogue exposes partially clipped cards: \(partialIDs.joined(separator: ", ")). See \(reportURL.lastPathComponent).")
         print("PASS: \(reportURL.lastPathComponent): \(shown.count) visible cards in \(rowCentres.count) whole rows; no partial card over one point.")
     }
 
