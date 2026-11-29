@@ -18,13 +18,18 @@ struct CatalogDetailBoxFrameProbe: View {
 
 struct CatalogDetailControlFrameProbe: NSViewRepresentable {
     let identifier: String
+    var selected = false
     func makeNSView(context: Context) -> CatalogDetailControlProbeView {
         let view = CatalogDetailControlProbeView(frame: .zero)
         view.controlIdentifier = identifier
+        view.selectedControl = selected
         view.setAccessibilityElement(false)
         return view
     }
-    func updateNSView(_ view: CatalogDetailControlProbeView, context: Context) { view.controlIdentifier = identifier }
+    func updateNSView(_ view: CatalogDetailControlProbeView, context: Context) {
+        view.controlIdentifier = identifier
+        view.selectedControl = selected
+    }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: CatalogDetailControlProbeView, context: Context) -> CGSize? {
         guard let width = proposal.width, let height = proposal.height else { return nil }
         return CGSize(width: width, height: height)
@@ -33,6 +38,7 @@ struct CatalogDetailControlFrameProbe: NSViewRepresentable {
 
 final class CatalogDetailControlProbeView: NSView {
     var controlIdentifier = ""
+    var selectedControl = false
     override var acceptsFirstResponder: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
@@ -782,6 +788,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try verifyDetailBox(in: host, requireFullScreen: scenario.kind == .movie,
                                         reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-box.json")))
                 }
+                if filename == "catalog-films-pages.png" || filename == "catalog-tv.png" {
+                    try verifyWholeCatalogRows(in: host, kind: kind, selectedID: selected?.id,
+                                               reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-rows.json")))
+                }
             }
             catch { captureFailures.append("\(filename): \(error)") }
             window.orderOut(nil)
@@ -860,6 +870,63 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                         "The early OK opened an old search result while filtering.")
             print("PASS: debounced search '\(scenario.query)'\(scenario.replacement.map { " → '\($0)'" } ?? "") deferred/cancelled focus and rejected stale OK.")
         }
+    }
+
+    /// Measure the mounted cards against the actual clipped scroll frame.
+    /// No layout formula or assumed inset belongs here: a sliver of the next
+    /// row must fail even when the core layout calculations agree with each other.
+    @MainActor private static func verifyWholeCatalogRows(in host: NSView, kind: IPTVMediaKind,
+                                                          selectedID: String?, reportURL: URL) throws {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func coordinates(_ frame: CGRect) -> [CGFloat] {
+            guard !frame.isNull, !frame.isInfinite else { return [] }
+            return [frame.minX, frame.minY, frame.width, frame.height]
+        }
+        let probes = views(host).compactMap { $0 as? CatalogDetailControlProbeView }
+            .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
+        let viewports = probes.filter { $0.controlIdentifier == "catalog-grid-viewport" }
+        let viewportFrame = viewports.count == 1 ? viewports[0].convert(viewports[0].bounds, to: host) : CGRect.zero
+        let viewportVisible = viewports.count == 1 ? viewports[0].convert(viewports[0].visibleRect, to: host) : CGRect.zero
+        let viewport = viewportFrame.intersection(viewportVisible).intersection(host.bounds)
+        let prefix = kind == .live ? "live-channel-" : "catalog-card-"
+        let cards = probes.filter { $0.controlIdentifier.hasPrefix(prefix) }
+        var rectangles: [[String: Any]] = []
+        var partial: [String] = []
+        var wholeRows: [CGFloat] = []
+        for card in cards {
+            let frame = card.convert(card.bounds, to: host)
+            let intersection = frame.intersection(viewport)
+            let visible = !intersection.isNull && intersection.width > 1 && intersection.height > 1
+            let selected = card.selectedControl || card.controlIdentifier == prefix + (selectedID ?? "")
+            let whole = visible && frame.minY >= viewport.minY - 1 && frame.maxY <= viewport.maxY + 1
+            if visible && !selected {
+                if !whole { partial.append(card.controlIdentifier) }
+                else if !wholeRows.contains(where: { abs($0 - frame.midY) <= 1 }) { wholeRows.append(frame.midY) }
+            }
+            rectangles.append([
+                "identifier": card.controlIdentifier, "frame": coordinates(frame),
+                "visibleIntersection": coordinates(intersection), "selectedExcluded": selected,
+                "visibleMoreThanOnePoint": visible, "verticallyWhole": whole
+            ])
+        }
+        let standardSize = abs(host.bounds.width - 1440) <= 1 && abs(host.bounds.height - 900) <= 1
+        let minimumRows = standardSize ? (kind == .live ? 4 : 2) : 1
+        let uniqueCards = Set(cards.map(\.controlIdentifier)).count == cards.count
+        let passed = viewports.count == 1 && !viewport.isEmpty && !cards.isEmpty && uniqueCards
+            && partial.isEmpty && wholeRows.count >= minimumRows
+        let report: [String: Any] = [
+            "status": passed ? "passed" : "failed", "kind": kind.rawValue,
+            "observationMethod": "Noninteractive AppKit probes in the actual cards and clipped scroll frame; one-point coordinate tolerance, no inferred layout insets.",
+            "hostFrame": coordinates(host.bounds), "viewportProbeCount": viewports.count,
+            "viewportFrame": coordinates(viewportFrame), "viewportVisibleRect": coordinates(viewportVisible),
+            "effectiveViewport": coordinates(viewport), "mountedCardCount": cards.count,
+            "uniqueCardIdentifiers": uniqueCards, "completeRowCenters": wholeRows.sorted(),
+            "minimumCompleteRows": minimumRows, "standardCaptureSize": standardSize,
+            "partiallyVisibleUnselectedCards": partial.sorted(), "cards": rectangles
+        ]
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: reportURL, options: .atomic)
+        try require(passed, "The native catalogue must show at least \(minimumRows) complete rows and no partially visible unselected card. See \(reportURL.lastPathComponent); PNG retained.")
+        print("PASS: \(reportURL.lastPathComponent): \(wholeRows.count) complete native rows, no partial next-row cards.")
     }
 
     @MainActor private static func verifyDetailBox(in host: NSView, requireFullScreen: Bool, reportURL: URL) throws {

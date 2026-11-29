@@ -74,6 +74,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         defer { app.terminate() }
         let channel = element("live-channel-fixture-country-fr-1", in: app)
         let countries = element("navigation-countries", in: app)
+        let sidebar = element("desk-sidebar", in: app)
         assertFocus(channel, logical: "fixture-country-fr-1", in: app)
         retainScreenshot("restored-01-remembered-channel", in: app)
 
@@ -82,24 +83,28 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.up, to: countries, maximumPresses: 8, in: app)
         assertFocus(countries, logical: "countries", in: app)
         retainScreenshot("restored-02-focus-away-on-pays", in: app)
-        // The list is on the right of the column, under the search field.
+        // Right from Pays must hide the column and restore the remembered
+        // channel directly, without another direction correcting its focus.
         XCUIRemote.shared.press(.right)
-        move(.down, to: channel, maximumPresses: 4, in: app)
         assertFocus(channel, logical: "fixture-country-fr-1", in: app)
+        assertSidebarHidden(sidebar, in: app)
+        retainScreenshot("restored-02b-grid-from-pays", in: app)
         // Right hid the column; Left reveals it on the active category
         // before the country label is read, then returns to the same title.
         XCUIRemote.shared.press(.left)
         assertFocus(app.buttons["[FR] Cinéma"].firstMatch, logical: "live-category-[FR] Cinéma", in: app)
+        XCTAssertTrue(appears(sidebar))
         XCTAssertEqual(countries.label, "Pays : France · FR")
         XCUIRemote.shared.press(.right)
         assertFocus(channel, logical: "fixture-country-fr-1", in: app)
+        assertSidebarHidden(sidebar, in: app)
         // The query that 0.9.6 saved with the section is not shown again.
         XCTAssertFalse(app.textFields.matching(NSPredicate(format: "value == %@", "Grand écran")).firstMatch.exists,
                        "A section keeps no query.")
         XCTAssertFalse(element("search-kind-live", in: app).exists, "The section is not the screen of the search.")
         XCTAssertFalse(element("live-channel-fixture-country-fr-0", in: app).exists)
         retainScreenshot("restored-03-returned-to-remembered-channel", in: app)
-        print("PASS: TV_REMOTE saved FR/[FR] Cinéma channel released native focus and accepted reentry from the column; the query saved with it by 0.9.6 stayed out")
+        print("PASS: TV_REMOTE Right from Pays hid the sidebar and restored the saved FR/[FR] Cinéma channel directly; Left restored its category, Right reentered it, and the query saved by 0.9.6 stayed out")
     }
 
     @MainActor

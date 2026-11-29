@@ -2242,6 +2242,13 @@ struct FluxScreen: View, Equatable {
     private var liveCountryButton: some View {
         navButton(liveCountryTitle, icon: library.contentKind == .live ? "globe.europe.africa" : "character.bubble", id: "countries",
                   active: library.countryCode != nil, compact: usesDesk) { presentCountries() }
+        #if os(tvOS)
+        .onMoveCommand { direction in
+            if direction == .right, FluxPointerState.shared.movesSelection {
+                requestColumnGridEntry()
+            }
+        }
+        #endif
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "live-country-picker"))
         #endif
@@ -2797,6 +2804,12 @@ struct FluxScreen: View, Equatable {
             // The pointer rides the grid as a scroll pointer (`fluxPointerList`).
             .fluxPointerList()
         }
+        #if os(macOS)
+        // A reserved scroller narrows the cards below the width used by
+        // sleeveRowsHeight, letting a strip of the following row appear.
+        // .hidden can still reserve that space on a Mac; .never does not.
+        .scrollIndicators(.never)
+        #endif
         #if os(tvOS)
         // Keep the scroll container itself inside the TV safe area. Placing
         // this existing gap only on the grid lets ScrollView expand its
@@ -2814,6 +2827,9 @@ struct FluxScreen: View, Equatable {
         .overlay(alignment: .leading) { columnReturnEdge }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("desk-catalog-viewport")
+        #endif
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        .background(CatalogDetailControlFrameProbe(identifier: "catalog-grid-viewport").allowsHitTesting(false))
         #endif
         .deskBoxed()
     }
@@ -2951,6 +2967,9 @@ struct FluxScreen: View, Equatable {
                     .background(.white.opacity(focused ? 0.13 : 0.025), in: RoundedRectangle(cornerRadius: Desk.tv(21)))
                     .overlay(RoundedRectangle(cornerRadius: Desk.tv(21)).strokeBorder(focused ? Color.white.opacity(0.88) : .white.opacity(0.08), lineWidth: focused ? 2 : 1).allowsHitTesting(false))
                     .animation(key.reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: focused)
+                    #endif
+                    #if os(macOS) && FLUX_CATALOG_UI_TESTING
+                    .background(CatalogDetailControlFrameProbe(identifier: "catalog-card-\(item.id)", selected: focused).allowsHitTesting(false))
                     #endif
                 }
                 #if os(tvOS)
@@ -7963,6 +7982,9 @@ extension FluxScreen {
                            height: min(geometry.size.height, CGFloat(tiles.rowsHeight) + 2 * Self.tileEdge - Desk.tv(1)),
                            alignment: .top)
                     .clipped()
+                    #if os(macOS) && FLUX_CATALOG_UI_TESTING
+                    .background(CatalogDetailControlFrameProbe(identifier: "catalog-grid-viewport").allowsHitTesting(false))
+                    #endif
                     .onChange(of: geometry.size, initial: true) { _, size in
                         if liveChannelArea != size { liveChannelArea = size }
                         let count = liveTileLayout(size).columns

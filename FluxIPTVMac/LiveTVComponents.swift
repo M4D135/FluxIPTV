@@ -248,10 +248,13 @@ struct LiveTVChannelTile: View {
     static let grow: CGFloat = 1.04
     private static var nameSize: CGFloat { Desk.tv(17) }
     private static var groupSize: CGFloat { Desk.tv(14) }
+    private static var nameHeight: CGFloat { nameSize * 1.25 }
+    private static var groupHeight: CGFloat { groupSize * 1.25 }
     private static var gap: CGFloat { Desk.tv(5) }
     /// The lines beneath the picture, their gap above included: what
-    /// `DeskChannelTiles` adds to the height of a picture.
-    static var captionHeight: CGFloat { gap + nameSize * 1.25 + Desk.tv(1) + groupSize * 1.25 }
+    /// `DeskChannelTiles` adds to the height of a picture. The actual text
+    /// frames use these same heights, independent of platform font metrics.
+    static var captionHeight: CGFloat { gap + nameHeight + Desk.tv(1) + groupHeight }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Desk.tv(12), style: .continuous)
@@ -286,15 +289,20 @@ struct LiveTVChannelTile: View {
                 .font(.system(size: Self.nameSize, weight: highlighted ? .semibold : .medium))
                 .foregroundStyle(.white.opacity(highlighted ? 1 : 0.88))
                 .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(height: Self.nameHeight, alignment: .leading)
                 .padding(.top, Self.gap)
             Text(item.group)
                 .font(.system(size: Self.groupSize))
                 .foregroundStyle(.white.opacity(0.55))
                 .lineLimit(1)
+                .frame(height: Self.groupHeight, alignment: .leading)
                 .padding(.top, Desk.tv(1))
         }
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        .background(CatalogDetailControlFrameProbe(identifier: "live-channel-\(item.id)", selected: highlighted).allowsHitTesting(false))
+        #endif
         #if os(tvOS)
         .fluxFocusLean(highlighted, grow: Self.grow, angle: 4, shift: 3)
         #else

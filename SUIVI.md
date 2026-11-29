@@ -66,6 +66,11 @@ disponible seulement depuis tvOS 18 alors que la cible minimale est tvOS 17.
 Le correctif `870fd54`, arrivé sur `main` pendant la revue, protège ce contour
 par une condition de disponibilité ; tvOS 17 conserve le relief et le contour
 natifs. Sa CI : <https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
+Ses quatre compilations Apple passent désormais, ainsi que les bancs Mac
+du trousseau, de l'aperçu TV, de la bande-annonce native et de l'API YouTube
+simulée. Les parcours d'interface et le banc de pile poursuivent leur exécution.
+Le banc Mac a depuis terminé avec succès. Les 13 écrans du contrôle de pile
+historique sont également validés (304 à 406 Ko, limite Intel de 768 Ko).
 
 La branche `work/three-rooms-native-validation-0.9.20` ajoute la fiche film au
 contrôle de pile, auparavant limité à 13 écrans qui ne comprenaient pas cette
@@ -73,6 +78,20 @@ nouvelle hiérarchie. Ce quatorzième écran utilise la distribution et les
 portraits locaux, les crédits et un synopsis long. Les seuils restent inchangés
 (512 Ko par défaut, 768 Ko sur la CI Intel). La validation de cette extension
 se fait sur sa propre branche pour préserver la CI en cours de `main`.
+Le commit de cette branche est `b44ec22` ; sa CI est
+<https://github.com/M4D135/FluxIPTV/actions/runs/46247185128>.
+Ses 266 tests du cœur passent, et les 323 fichiers de l'archive source ont été
+comparés aux blobs du commit, projet Apple TV dédié et build 61 compris.
+La revue suivante corrige Droite depuis le bouton Pays/Langue sur tvOS,
+qui entrait dans la grille sans masquer la colonne. Le parcours de restauration
+vérifie maintenant le focus direct et le masquage, sans rattrapage par Bas.
+Cette correction remplace la candidate de la branche de validation ; la CI de
+`main` poursuit ses parcours complets de télécommande sur `870fd54`.
+Les captures Mac de cette base ont aussi révélé une bande de la rangée suivante
+sous les films et la TV. La largeur réservée par l'ascenseur des films est
+supprimée, et les légendes TV partagent maintenant leur hauteur réelle avec
+le calcul de grille. La nouvelle passe native doit confirmer ces corrections
+visuelles et vérifier directement les rectangles des rangées affichées.
 
 ## Candidate précédente — 0.9.19 (60)
 

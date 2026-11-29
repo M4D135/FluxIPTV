@@ -143,7 +143,12 @@ sur tvOS 17. Échec observé :
 <https://github.com/M4D135/FluxIPTV/actions/runs/46246184647/job/141293866908>.
 Cette correction est poussée séparément sur `main` à `870fd54` :
 <https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
-Elle doit encore être confirmée par les compilations Apple.
+Les quatre compilations Mac, iOS, tvOS simulateur et tvOS appareil passent sur
+ce commit. Les bancs Mac du trousseau silencieux, de l'aperçu TV, du décompte et
+du décodeur de bande-annonce, et de l'API IFrame locale YouTube passent aussi.
+Le banc Mac complet passe, y compris les captures et les parcours clavier.
+Le contrôle de pile historique passe ses 13 écrans entre 304 et 406 Ko,
+pour une limite de 768 Ko sur Intel. Les parcours complets tvOS restent en cours.
 
 La revue de reprise ajoute au banc de pile optimisé le scénario `movie`, qui
 était absent des 13 écrans historiques. La fiche film est ouverte avec ses
@@ -151,6 +156,48 @@ La revue de reprise ajoute au banc de pile optimisé le scénario `movie`, qui
 Le contrôle couvre désormais 14 écrans sans modifier les seuils de 512 Ko par
 défaut et 768 Ko sur Intel. Il mesure le rendu initial de cette fiche ; ses
 interactions restent vérifiées par les parcours de télécommande séparés.
+Cet ajout est poussé à `b44ec22`, sur
+`work/three-rooms-native-validation-0.9.20`, avec sa propre CI :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46247185128>.
+Ses 266 tests du cœur passent. L'archive de sources contient 323 fichiers dont
+les blobs correspondent tous au commit, ainsi que le projet Apple TV dédié et
+son schéma partagé `FluxIPTVTV`. La version et le build sont bien 0.9.20 / 61.
+L'empreinte SHA-256 de l'archive de sources interne est
+`d8ebc5eb8630aeffa4e4654df0fd4b11487ae9b7b9ee1436b1a83cc5983620e0`.
+
+La revue des voisins confirme que `adjacentHeldFilm` parcourt `visibleSlice`
+(le résultat filtré complet), et que `revealCatalogItem` rend la page du nouveau
+titre accessible au retour. Le parcours natif existant ne franchit pas une
+frontière de page : ce point est examiné dans le code, sans être présenté comme
+une preuve d'interaction du simulateur. Les réponses de métadonnées annulées
+ou d'un ancien titre sont écartées par la tâche et son jeton.
+
+La revue des parcours a également repéré une sortie de colonne oubliée :
+sur tvOS, Droite depuis le bouton Pays/Langue utilisait le déplacement natif
+sans demander le masquage. Ce bouton appelle maintenant le même mécanisme
+que les catégories. Le parcours de restauration exige désormais le retour
+direct sur la chaîne mémorisée et une colonne réellement masquée ; la correction
+par des pressions Bas supplémentaires a été retirée du test. Gauche doit
+rétablir la catégorie active et le filtre France, puis Droite retrouver la même
+chaîne. L'analyse syntaxique tvOS 17, production et fixture, passe ; l'exécution
+native renforcée doit encore confirmer le correctif.
+
+La revue visuelle des captures Mac de `870fd54` a révélé un début de troisième
+rangée sous les films et de cinquième rangée sous les chaînes. Le banc passait
+mais n'affirmait pas encore l'absence de ces bandes. Deux dimensions différaient
+de leur calcul : l'ascenseur Mac réservait de la largeur dans la grille de
+films, et les légendes TV utilisaient leur hauteur typographique naturelle
+au lieu de la hauteur annoncée à la grille. Le catalogue de films Mac utilise
+maintenant `.scrollIndicators(.never)`, comme la liste d'épisodes existante ;
+les deux lignes TV utilisent les mêmes hauteurs que `captionHeight`.
+Le banc Mac mesure maintenant les rectangles des cartes montées et du cadre
+réellement découpé, après avoir enregistré les PNG. Une carte non sélectionnée
+visible sur plus d'un point doit tenir entièrement en hauteur ; les contrôles
+exigent deux rangées de films et quatre de TV à 1440 × 900. Le relief de la
+sélection est exclu de cette vérification. Les rapports `*-rows.json` gardent
+les rectangles et intersections observés, sans recopier les formules de grille.
+Les nouvelles captures natives doivent confirmer ces assertions. Les formules
+du cœur, les polices, les limites de lignes et les seuils mémoire sont conservés.
 
 L'ouverture réelle de YouTube et le ressenti du doigt sur une Siri Remote
 nécessitent une Apple TV physique ; aucun résultat matériel n'est revendiqué.
