@@ -4479,9 +4479,15 @@ struct FluxScreen: View, Equatable {
                 ? (catalogPage > 0 ? ["page-prev"] : []) + (catalogPage + 1 < catalogPageCount ? ["page-next"] : []) : []
             // The pages of films and series stand on the line of the search,
             // and the key that unfolds the story of their banner.
-            rows.append(deskHeaderIDs + [DeskZone.searchID] + (deskPagerInBand ? pages : [])
-                        + (storyFoldShown ? ["story"] + storyPageIDs : [])
-                        + (library.selectedSourceID != nil && !library.isLoading ? ["reload"] : []))
+            var toolbar: [String] = deskHeaderIDs
+            toolbar.append(DeskZone.searchID)
+            if deskPagerInBand { toolbar.append(contentsOf: pages) }
+            if storyFoldShown {
+                toolbar.append("story")
+                toolbar.append(contentsOf: storyPageIDs)
+            }
+            if library.selectedSourceID != nil && !library.isLoading { toolbar.append("reload") }
+            rows.append(toolbar)
             if library.credentialIssue != nil { rows.append(["reconnect-source"]) }
             if visible.isEmpty && library.credentialIssue == nil && library.contentKind == .live && !library.searchScreen {
                 rows.append(["live-reset"])

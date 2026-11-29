@@ -9,6 +9,18 @@ Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<ver
 
 ## Correctifs en cours — 29 novembre 2026 — candidate 0.9.19 (60)
 
+La candidate a été poussée à la demande de David sur `main` (`f383258`).
+La CI a révélé une expression de navigation trop complexe pour le compilateur
+Apple dans `ContentView.focusRows` ; elle est maintenant décomposée en ajouts
+explicitement typés, sans changer l'ordre des commandes. Les 249 tests du cœur
+passent ; les tests natifs restent bloqués tant que cette compilation n'est pas
+confirmée par un nouveau passage de CI.
+
+Demandes suivantes en cours : bande-annonce sur Apple TV, fiche sans détour
+« Description complète », acteurs/crédits, film précédent/suivant, barre de
+gauche qui glisse hors champ en entrant dans la grille et revient au bord gauche
+dans TV/Cinéma/Séries, grilles compactes inspirées des captures fournies.
+
 La demande du 29 novembre porte sur les favoris du dock, la fiche film plein écran,
 le décompte de bande-annonce de trois secondes, le synopsis entier, le pointeur
 sans repositionnement automatique et les commandes de télécommande/clavier.
