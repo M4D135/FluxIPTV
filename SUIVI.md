@@ -35,6 +35,20 @@ reprend sa place pendant la fermeture de la fiche et la catégorie attend la
 fin de la restitution de la sélection. La compilation Release pour Apple TV
 physique réussit sur le Mac, ainsi que les 266 tests du cœur.
 
+Les [treize parcours GitHub sur tvOS 26.5](https://github.com/M4D135/FluxIPTV/actions/runs/46301643643)
+passent à `96ce765`. Douze passent au premier essai. À la première fermeture
+de fiche du scénario « favori imbriqué », la sélection est allée sur « Films »
+dans le dock. Le correctif suivant garde la fiche sortante et le dock hors de
+la sélection pendant que la jaquette reprend la télécommande.
+
+Sur tvOS 27.2, la trace d'un second défaut montrait la jaquette 1, la jaquette
+10, puis directement « Page suivante ». Bas continue maintenant dans la même
+colonne tant qu'il reste une rangée sur la page. Le simulateur a parcouru les
+douze rangées, atteint le pied de page depuis sa première jaquette et retrouvé
+le film après un tour des zones avec Lecture/Pause. Le parcours des chaînes
+mesure la première rangée avant de quitter le haut de la grille, pendant
+qu'elle est encore à l'écran. Ses contrôles de déplacement aux bords passent.
+
 ## Correctifs en cours — 29 novembre 2026 — candidate 0.9.20 (61)
 
 Demandes complémentaires sur les captures du 29 novembre :

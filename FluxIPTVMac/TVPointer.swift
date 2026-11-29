@@ -70,6 +70,7 @@ import UIKit.UIGestureRecognizerSubclass
     /// count: a strip that takes the remote leaves here the control it came
     /// from (`FluxScreen.crossEdge`).
     var lastFocusFrame: CGRect?
+    var lastFocusHeading: UIFocusHeading = []
 
     /// Whether a move command moves the selection of a screen that moves
     /// its own: with the pointer, a swipe moves the pointer only, and the
@@ -812,6 +813,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        FluxPointerState.shared.lastFocusHeading = context.focusHeading
         // Where the remote is, in either mode, for the edges of the screen.
         if let next = context.nextFocusedItem, let frame = frame(of: next), frame.width > 12, frame.height > 12 {
             FluxPointerState.shared.lastFocusFrame = frame

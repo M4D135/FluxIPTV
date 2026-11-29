@@ -948,6 +948,20 @@ struct FluxScreen: View, Equatable {
             restoreBrowsingContext()
             return
         }
+        // At the bottom of the viewport, tvOS may jump to the footer or
+        // dock before the lazy grid has mounted the next row of posters.
+        if let id, page == .catalogue, library.contentKind != .live, heldItem == nil,
+           !modalOpen, !voiceOverEnabled, FluxPointerState.shared.movesSelection,
+           FluxPointerState.shared.lastFocusHeading.contains(.down),
+           visibleSlice.item(id: id) == nil, let index = visibleSlice.index(of: focusID),
+           deskFootIDs.contains(id) || deskZone(of: id) == .dock {
+            let width = max(1, columns)
+            let pageEnd = min(visible.count, (catalogPage + 1) * catalogPageSize)
+            if (index / width + 1) * width < pageEnd {
+                handEdge(to: visible[min(index + width, pageEnd - 1)].id)
+                return
+            }
+        }
         // Down from the last row of a page reaches its foot on Page
         // suivante, whichever title it left: that is what it is pressed for.
         if let id, id == Self.pageFootPrevID, let from = focusID, visibleSlice.item(id: from) != nil,
@@ -5159,14 +5173,16 @@ extension FluxScreen {
                     // What stands above the fiche puts it out of focus too.
                     .blur(radius: livesBlur && (itemOptions != nil || library.alertMessage != nil) ? 16 : 0)
                     #if os(tvOS)
-                    .disabled(itemOptions != nil || library.alertMessage != nil)
+                    .disabled(caseReleasing || itemOptions != nil || library.alertMessage != nil)
                     #endif
             }
             if dockVisible, dockFan != nil { dockFanVeil }
             if dockVisible {
                 deskDock
                     #if os(tvOS)
-                    .disabled(deskCovered)
+                    // The dock is laid out during the fade, but its icons
+                    // cannot take the remote before the poster gets it back.
+                    .disabled(deskCovered || caseReleasing || (deskReturnTarget != nil && !pendingBrowseRestore))
                     #endif
                     .transition(.opacity)
             }

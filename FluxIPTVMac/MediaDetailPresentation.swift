@@ -268,6 +268,8 @@ struct MediaDetailPresentation: View {
                 // Both arrows span the full height as focus sections. Moving
                 // inward can land on the opposite arrow across the film.
                 if old == (value == "detail-next" ? "detail-previous" : "detail-next"),
+                   FluxPointerState.shared.lastFocusHeading.contains(value == "detail-next" ? .right : .left),
+                   !UIAccessibility.isVoiceOverRunning,
                    !FluxPointerState.shared.isPointing(at: value) {
                     setFocus(focusRows.joined().contains(filmEdgeReturnID) ? filmEdgeReturnID : openingFocus)
                     return

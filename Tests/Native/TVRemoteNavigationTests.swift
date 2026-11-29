@@ -367,6 +367,9 @@ final class TVRemoteNavigationTests: XCTestCase {
 
         XCUIRemote.shared.press(.left)
         assertCondition(NSPredicate(format: "value BEGINSWITH %@ OR value == %@", "group-", "countries"), on: logical, in: app)
+        // The column is open and the first row is still visible. Returning
+        // from the dock can scroll that row out of the lazy grid.
+        let row = perRow("live-channel-fixture-live-", in: app)
         afterAPause(.left)
         assertFocus(back, in: app)
         retainScreenshot("edges-01-column-to-back", in: app)
@@ -388,7 +391,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         afterAPause(.up)
         assertCondition("hasFocus == false", on: television, in: app)
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
-        let row = perRow("live-channel-fixture-live-", in: app)
         let start = Int(((logical.value as? String) ?? "").replacingOccurrences(of: "fixture-live-", with: "")) ?? 0
         // The row above the last one, which holds a whole row after it.
         let first = max(0, min(start - start % row, 17 - 17 % row - row))
