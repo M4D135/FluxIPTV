@@ -240,21 +240,6 @@ private struct YouTubeTrailerSurface: UIViewRepresentable {
         event(.failed("Le lecteur YouTube s’est arrêté. Relancez la bande-annonce."))
     }
 
-    /// Official player links that ask for another window keep working in
-    /// the system browser; this does not replace the embedded player.
-    func webView(_ view: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard active, view === webView, navigationAction.targetFrame == nil,
-              let url = navigationAction.request.url,
-              ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-        #if os(macOS)
-        NSWorkspace.shared.open(url)
-        #else
-        UIApplication.shared.open(url)
-        #endif
-        return nil
-    }
-
     static func html(trailer: YouTubeTrailer, sessionID: String, origin: URL, scriptURL: URL) -> String {
         let parameters = ["video": trailer.videoID, "session": sessionID,
                           "origin": origin.absoluteString, "script": scriptURL.absoluteString]

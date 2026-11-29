@@ -2,6 +2,9 @@
 
 [Ouvrir FLUX IPTV dans le navigateur](https://flux.estrasse.fr/). Chacun ajoute sa source dans **Réglages › Sources**. Les identifiants restent dans l’onglet. La lecture et le chargement du catalogue se font directement auprès du fournisseur en HTTP ou HTTPS. Pour une source HTTP dans Chrome sur ordinateur, autorisez le contenu non sécurisé dans les paramètres du site Flux si le navigateur le bloque. Le catalogue de démonstration s’ouvre depuis les mêmes réglages.
 
+**Téléphone avec une source Xtream HTTP** — Activez le profil WireGuard qui donne accès au VPS puis ouvrez [Flux sur le VPN](http://10.66.66.1/flux/). Dans **Charger une liste › Xtream Codes**, saisissez l’adresse du serveur, l’identifiant et le mot de passe. Le tunnel protège la page et le navigateur joint directement le fournisseur. Une source qui ne propose que HTTP transmet les identifiants en clair sur cette dernière liaison. Le fournisseur doit autoriser la lecture depuis le navigateur (CORS).
+
+
 
 Application native SwiftUI pour macOS, iOS et tvOS.
 

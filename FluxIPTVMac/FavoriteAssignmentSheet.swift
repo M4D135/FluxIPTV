@@ -108,6 +108,12 @@ struct FavoriteAssignmentSheet: View {
     private func selectedSections(for shortcut: DockShortcut) -> Set<String> {
         dockSelected[shortcut.id] ?? library.dockShelf.sections(holding: shortcut.id)
     }
+    private var savedSectionNames: String {
+        guard let choice else { return "" }
+        let kept = library.dockShelf.sections(holding: choice.id)
+        return sections.filter { kept.contains($0.id) }.map(sectionTitle).joined(separator: ", ")
+    }
+
     private var dockRemovals: [DockRemoval] {
         guard let choice else { return [] }
         if let dockRemoval, dockRemoval.shortcutID == choice.id { return [dockRemoval] }
@@ -175,6 +181,11 @@ struct FavoriteAssignmentSheet: View {
             VStack(alignment: .leading, spacing: Desk.pt(4)) {
                 Text(dockChoices.isEmpty ? "Favoris et listes" : "Favoris, listes et dock").font(Desk.font(.title2, .bold))
                 Text(item.name).font(Desk.font(.headline)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
+                if !savedSectionNames.isEmpty {
+                    Label("En favori dans le dock · " + savedSectionNames, systemImage: "star.fill")
+                        .font(Desk.font(.callout, .semibold)).foregroundStyle(.yellow)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(dockChoices.isEmpty ? "Choisissez vos listes, puis enregistrez."
                      : "Choisissez vos listes et sa place dans le dock, puis enregistrez.")
                     .font(Desk.font(.callout)).foregroundStyle(.secondary)
@@ -187,7 +198,7 @@ struct FavoriteAssignmentSheet: View {
                             let chosen = selectedIDs.contains(preset.id)
                             row("list-\(index)", symbol: chosen ? "checkmark.circle.fill" : "circle",
                                 tint: chosen ? .cyan : .secondary, title: preset.name,
-                                mark: preset.isDefault ? "star.fill" : nil) { toggle(preset) }
+                                mark: preset.isDefault ? (chosen ? "star.fill" : "star") : nil) { toggle(preset) }
                                 .accessibilityValue(chosen ? "Sélectionnée" : "Non sélectionnée")
                         }
                         ForEach(Array(savedLists.enumerated()), id: \.element.id) { i, preset in

@@ -53,6 +53,21 @@ struct VLCVideoSurface: UIViewRepresentable {
 }
 #endif
 
+#if os(tvOS)
+import VLCKit
+
+struct FilmExcerptSurface: UIViewRepresentable {
+    let decoder: VLCMediaPlayer
+    func makeUIView(context: Context) -> UIView { UIView() }
+    func updateUIView(_ view: UIView, context: Context) {
+        if decoder.drawable as? UIView !== view {
+            decoder.drawable = view
+            decoder.play()
+        }
+    }
+}
+#endif
+
 /// A trailer uses its own decoder and keeps the main player's history intact.
 struct TrailerVideoSurface: View {
     let player: AVPlayer

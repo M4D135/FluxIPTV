@@ -665,7 +665,8 @@ enum MainStackWatermark {
             let longSynopsis = (1...8).map { "Chapitre \($0). " + synopsis }.joined(separator: "\n\n")
                 + "\n\nLes voyageurs retrouvent enfin le cinéma. FIN_SYNOPSIS_COMPLET"
             var trailerURL: URL?
-            if ProcessInfo.processInfo.environment["FLUX_UI_TRAILER"] == "1" {
+            let excerpt = ProcessInfo.processInfo.environment["FLUX_UI_FILM_EXCERPT"] == "1"
+            if excerpt || ProcessInfo.processInfo.environment["FLUX_UI_TRAILER"] == "1" {
                 guard let local = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
                     throw TVCatalogUIFailure.assertion("The local trailer video is missing from the fixture bundle.")
                 }
@@ -686,12 +687,12 @@ enum MainStackWatermark {
                 }
                 items.append(IPTVItem(id: "fixture-movie-\(index)", sourceID: source.id, name: title,
                                       group: "Cinéma · Aventure", logoURL: url, kind: .movie,
-                                      directURL: nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
+                                      directURL: excerpt && index == 1 ? trailerURL : nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
                                       details: IPTVDetails(
                                         synopsis: index == 1 && ProcessInfo.processInfo.environment["FLUX_UI_LONG_SYNOPSIS"] == "1" ? longSynopsis : synopsis,
                                         year: "2024", duration: "1 h 58 min", rating: "8.4", genre: "Aventure · Drame",
                                         cast: "Camille Morel, Gabriel Martin, Louise Perrin", director: "Alexandre Laurent",
-                                        trailerURL: index == 1 ? trailerURL : nil)))
+                                        trailerURL: index == 1 ? (excerpt ? URL(string: "https://youtu.be/abcdefghijk") : trailerURL) : nil)))
             }
             return items
         }

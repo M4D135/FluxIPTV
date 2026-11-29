@@ -9,7 +9,7 @@ public enum TrailerPreviewDelay: Int, CaseIterable, Identifiable, Codable, Senda
 }
 
 /// A validated public YouTube identifier. The official desktop/mobile embed
-/// consumes this ID; Apple TV offers an explicit external opening.
+/// consumes this ID. Apple TV can preview the film itself when a provider supplies only this ID.
 /// An arbitrary watch page is never handed directly to the native decoder.
 public struct YouTubeTrailer: Equatable, Sendable {
     public let videoID: String
@@ -63,6 +63,7 @@ public struct YouTubeTrailer: Equatable, Sendable {
 /// unsupported web page. The detail view reports unsupported pages in place.
 public enum TrailerPreviewRoute: Equatable, Sendable {
     case unavailable
+    case excerpt(URL)
     case native(URL)
     case youtube(YouTubeTrailer)
     case external(URL)
@@ -93,7 +94,7 @@ public enum TrailerPreviewRoute: Equatable, Sendable {
         var external: URL?
         for url in candidates {
             switch resolve(url) {
-            case .native: return url
+            case .native, .excerpt: return url
             case .youtube(let video): if youtube == nil { youtube = video.watchURL }
             case .external: if external == nil { external = url }
             case .unavailable: break

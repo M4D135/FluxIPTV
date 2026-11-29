@@ -4093,7 +4093,10 @@ struct FluxScreen: View, Equatable {
         guard let entry = itemDockOrigin, let shortcut = entry.shortcut else { return nil }
         let title: String
         switch entry {
-        case .shortcut: title = "Retirer de cette section du dock"
+        case .shortcut(_, let section):
+            if let folder = library.dockShelf.section(id: section), folder.isFolder {
+                title = "Retirer de « " + library.dockShelf.path(to: section).map(\.name).joined(separator: " › ") + " »"
+            } else { title = "Retirer de cette section du dock" }
         case .recent: title = "Retirer des récents du dock"
         default: return nil
         }
@@ -5326,7 +5329,7 @@ extension FluxScreen {
                  activate: { entry in pointerSelect(entry.id); dockActivate(entry) },
                  manage: { manageDock($0) }, remove: { removeDock($0) },
                  reorder: { shortcut, section, index in moveDock(shortcut, in: section, to: index) },
-                 openFanRow: { openFanRow($0) }, folderSymbol: { library.setDockSymbol($0, $1) }, openFanList: { openDockFanList() },
+                 openFanRow: { openFanRow($0) }, manageFanRow: { manageFanRow($0) }, folderSymbol: { library.setDockSymbol($0, $1) }, openFanList: { openDockFanList() },
                  openSettings: { openSettings(.dock) }, space: hero == nil ? currentSpace : .home)
     }
 
@@ -5853,7 +5856,24 @@ extension FluxScreen {
 
     /// OK on a row of the open folder: a title opens, a folder shows what
     /// it holds in the place of this one, and the first row leads back.
+    private func manageFanRow(_ row: DockFanRow) {
+        guard let shortcut = row.shortcut, let anchor = dockFan else { return }
+        if anchor.hasPrefix(DockEntry.folderPrefix) {
+            let section = dockFanFolder ?? String(anchor.dropFirst(DockEntry.folderPrefix.count))
+            manageDock(.shortcut(shortcut, section: section))
+            focusID = anchor
+        } else if anchor == DockEntry.moreID,
+                  let entry = dockPlan(hero: showsHome).arrangement.hidden.first(where: { $0.shortcut?.id == shortcut.id }) {
+            manageDock(entry)
+            focusID = anchor
+        } else if let item = dockItem(shortcut) {
+            closeDockFan()
+            chooseFavorites(item)
+        }
+    }
+
     func openFanRow(_ row: DockFanRow) {
+        guard itemOptions == nil, dockFan != nil else { return }
         switch row.kind {
         case .title(let shortcut, _): openShortcut(shortcut, resuming: false)
         case .folder(let id, _, _, _, _):
@@ -7543,7 +7563,7 @@ extension FluxScreen {
                             .padding(.horizontal, Desk.tv(12)).padding(.top, Desk.tv(kind == .live ? 6 : 14)).padding(.bottom, Desk.tv(4))
                         ForEach(library.presets.lists(for: kind)) { preset in
                             liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star",
-                                            id: "favorite-list-\(preset.id)", count: preset.itemIDs.count) { selectFavoriteList(preset) }
+                                            id: "favorite-list-\(preset.id)", count: library.favoriteContents(preset).count) { selectFavoriteList(preset) }
                         }
                         newListRow(kind)
                         // What the dock keeps of this kind, section by section.

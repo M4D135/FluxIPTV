@@ -59,10 +59,9 @@ struct MediaDetailPresentation: View {
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openURL) private var openURL
     @StateObject private var trailer = TrailerPreviewController()
     @State private var automaticTrailerCancelled = false
-    @State private var externalTrailerError: String?
+    @State private var excerptURL: URL?
     @State private var seasons: [IPTVSeason] = []
     @State private var selectedEpisodeID: String?
     @State private var seasonLoading = false
@@ -231,6 +230,10 @@ struct MediaDetailPresentation: View {
         .preferredColorScheme(.dark)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: expandedDescription)
         .task(id: selectionKey) { await loadEpisodes() }
+        .task(id: item.id) {
+            guard item.kind == .movie, item.directURL != nil || item.xtreamStreamID != nil else { return }
+            excerptURL = try? library.playbackURLs(for: item).first
+        }
         .task(id: trailerScheduleKey) { scheduleTrailer() }
         .onChange(of: initialSeasons) { _, value in
             guard !value.isEmpty else { return }
@@ -862,11 +865,13 @@ struct MediaDetailPresentation: View {
         // The UI bench supplies only its own local movie, never a remote URL.
         if let url, url.isFileURL { return .native(url) }
         #endif
-        return TrailerPreviewRoute.resolve(url)
+        let route = TrailerPreviewRoute.resolve(url)
+        if TrailerPreviewController.supports(route) { return route }
+        return excerptURL.map(TrailerPreviewRoute.excerpt) ?? .unavailable
     }
 
     private var trailerScheduleKey: String {
-        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(expanded)|\(suspended)|\(scenePhase == .active)|\(automaticTrailerCancelled)"
+        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(excerptURL != nil)|\(expanded)|\(suspended)|\(scenePhase == .active)|\(automaticTrailerCancelled)"
     }
 
     private func scheduleTrailer() {
@@ -891,36 +896,12 @@ struct MediaDetailPresentation: View {
 
     private func startTrailer() {
         cancelAutomaticTrailer()
-        externalTrailerError = nil
-        if TrailerPreviewController.supports(trailerRoute) {
-            trailer.start(trailerRoute)
-            setFocus("trailer-back")
-            #if os(tvOS)
-            claimFocus()
-            #endif
-        } else {
-            #if os(tvOS)
-            if case .youtube(let youtube) = trailerRoute {
-                // tvOS has no public web view. Open the installed YouTube
-                // app explicitly; opening is not a claim that video played.
-                UIApplication.shared.open(youtube.tvOSAppURL, options: [:]) { accepted in
-                    if !accepted { externalTrailerError = "YouTube n’a pas pu être ouvert sur cette Apple TV. Vérifiez que l’application YouTube est installée." }
-                }
-                return
-            }
-            #endif
-            let url: URL?
-            switch trailerRoute {
-            case .youtube(let youtube): url = youtube.watchURL
-            case .external(let external): url = external
-            default: url = nil
-            }
-            if let url {
-                openURL(url) { accepted in
-                    if !accepted { externalTrailerError = "Aucune application n’a pu ouvrir ce lien de bande-annonce sur cet appareil." }
-                }
-            }
-        }
+        guard TrailerPreviewController.supports(trailerRoute) else { return }
+        trailer.start(trailerRoute)
+        setFocus("trailer-back")
+        #if os(tvOS)
+        claimFocus()
+        #endif
     }
 
     private func returnFromTrailer() {
@@ -941,10 +922,8 @@ struct MediaDetailPresentation: View {
     }
 
     private var trailerActionTitle: String {
-        #if os(tvOS)
-        if case .youtube = trailerRoute { return "Voir dans YouTube" }
-        #endif
-        return TrailerPreviewController.supports(trailerRoute) ? "Bande-annonce" : "Ouvrir la bande-annonce"
+        if case .excerpt = trailerRoute { return "Extrait du film" }
+        return "Bande-annonce"
     }
 
     private var trailerControl: some View {
@@ -952,25 +931,8 @@ struct MediaDetailPresentation: View {
     }
 
     @ViewBuilder private var trailerStatus: some View {
-        if let started = trailer.countdownStartedAt { MediaTrailerCountdown(startedAt: started) }
-        if !TrailerPreviewController.supports(trailerRoute), trailerRoute != .unavailable {
-            #if os(tvOS)
-            if case .youtube = trailerRoute {
-                Text("La bande-annonce s’ouvre dans l’application YouTube.")
-                    .font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.7))
-            } else {
-                Text("Cette bande-annonce est proposée sur un service externe.")
-                    .font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.7))
-            }
-            #else
-            Text("Cette bande-annonce est proposée sur un service externe.")
-                .font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.7))
-            #endif
-        }
-        if let externalTrailerError {
-            Text(externalTrailerError).font(Desk.font(.caption)).foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("media-detail-trailer-error")
+        if let started = trailer.countdownStartedAt {
+            MediaTrailerCountdown(startedAt: started, title: trailerActionTitle)
         }
     }
 
@@ -1097,6 +1059,7 @@ struct MediaDetailPresentation: View {
                             icon: trailer.phase == .paused ? "play.fill" : "pause.fill") { trailer.togglePlayback() }
                 }
             }
+            .deskFocusSection()
             .padding(Desk.tv(24))
             .background(.black)
             if let message = trailer.errorMessage, trailer.phase != .failed {
@@ -1130,6 +1093,7 @@ struct MediaDetailPresentation: View {
         } else if let player = trailer.player {
             ZStack {
                 TrailerVideoSurface(player: player)
+                    .allowsHitTesting(false)
                     .accessibilityIdentifier("media-detail-trailer-video")
                 if trailer.phase == .loading {
                     ProgressView("Chargement de la bande-annonce…").allowsHitTesting(false)
@@ -1137,7 +1101,12 @@ struct MediaDetailPresentation: View {
             }
             .accessibilityValue(trailer.phase.rawValue)
         } else {
-            #if !os(tvOS)
+            #if os(tvOS)
+            if let decoder = trailer.vlcExcerpt {
+                FilmExcerptSurface(decoder: decoder)
+                    .allowsHitTesting(false).accessibilityIdentifier("media-detail-trailer-video")
+            }
+            #else
             if let youtube = trailer.youtube {
                 let token = trailer.generation
                 // The toolbar has its own row; it never covers the official player.
@@ -1197,12 +1166,13 @@ struct MediaDetailPresentation: View {
 /// Only this small view redraws the progress bar, not the entire film screen.
 private struct MediaTrailerCountdown: View {
     let startedAt: Date
+    let title: String
     var body: some View {
         TimelineView(.animation(minimumInterval: 0.05)) { timeline in
             let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
             let remaining = max(0, Int(ceil(TrailerPreviewController.countdownDuration - elapsed)))
             VStack(alignment: .leading, spacing: Desk.tv(6)) {
-                Text("Bande-annonce dans \(remaining) s")
+                Text("\(title) dans \(remaining) s")
                     .font(Desk.font(.caption, .semibold)).monospacedDigit()
                 ProgressView(value: min(1, elapsed / TrailerPreviewController.countdownDuration))
                     .tint(.cyan)

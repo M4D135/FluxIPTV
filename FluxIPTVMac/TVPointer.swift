@@ -843,16 +843,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             }
             return
         }
-        // Only a directional press moves the pointer with the selection.
-        // A screen choosing its initial control, a menu opening, or Back
-        // restoring a control must leave the pointer where the user put it.
-        guard arrowsMove else {
-            focusMoved()
-            return
-        }
-        move(to: CGPoint(x: frame.midX, y: frame.midY), animated: true)
-        overNothing = false
-        updateIdleClick()
+        focusMoved()
     }
 
     /// Restore the single window position when a new panel owns the
@@ -988,27 +979,10 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         updateIdleClick()
     }
 
-    /// A screen that moves its own selection moved it. Under the pointer,
-    /// the click presses it; moved by the arrows, the pointer goes along,
-    /// as it goes along with the focus.
+    /// A selection change updates click handling at the current pointer coordinates.
     func selectionMoved() {
         guard pointerActive else { return }
-        let targets = FluxPointerTargets.shared
-        if let target = pointedTarget(), holds(target) {
-            overNothing = false
-            asking = nil
-            updateIdleClick()
-            return
-        }
-        guard arrowsMove else {
-            focusMoved()
-            return
-        }
-        guard let selected = targets.targets(in: layer).first(where: { $0.holds?() == true }) else { return }
-        move(to: CGPoint(x: selected.frame.midX, y: selected.frame.midY), animated: true)
-        overNothing = false
-        asking = nil
-        updateIdleClick()
+        focusMoved()
     }
 
     /// A swipe moves the pointer only; the arrows still move a selection.

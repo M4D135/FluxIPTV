@@ -287,6 +287,7 @@ struct FluxDock: View {
     /// A shortcut dragged to another place of its section.
     var reorder: ((DockShortcut, String, Int) -> Void)?
     var openFanRow: ((DockFanRow) -> Void)?
+    var manageFanRow: ((DockFanRow) -> Void)?
     /// The icon chosen for a folder of shortcuts; nil for the pictures of its titles.
     var folderSymbol: ((String, String?) -> Void)?
     var openFanList: (() -> Void)?
@@ -616,7 +617,7 @@ struct FluxDock: View {
             #endif
             FluxDockFanView(fan: fan, metrics: metrics, placement: placement, accent: accent,
                             focusedID: showsFocus ? shownID : nil, systemFocus: systemFocus,
-                            open: { openFanRow?($0) }, openList: { openFanList?() }, heard: tell)
+                            open: { openFanRow?($0) }, manage: { manageFanRow?($0) }, openList: { openFanList?() }, heard: tell)
                 .fixedSize()
                 .modifier(FluxDockAnchored(placement: placement, along: centers[index], rise: metrics.label * 0.9, metrics: metrics, centred: false))
                 // It unfolds from its icon and folds back onto it, as the
@@ -819,6 +820,7 @@ private struct FluxDockFanView: View {
     let focusedID: String?
     let systemFocus: FocusState<String?>.Binding
     let open: (DockFanRow) -> Void
+    let manage: (DockFanRow) -> Void
     let openList: () -> Void
     /// A title has taken the remote of a television, or let it go: the
     /// bar keeps the icon of its folder magnified meanwhile.
@@ -882,7 +884,18 @@ private struct FluxDockFanView: View {
         }
     }
 
-    private func row(_ row: DockFanRow) -> some View {
+    @ViewBuilder private func row(_ row: DockFanRow) -> some View {
+        if row.shortcut != nil {
+            #if os(tvOS)
+            rowButton(row).simultaneousGesture(LongPressGesture(minimumDuration: 0.65).onEnded { _ in manage(row) })
+            #else
+            rowButton(row).contextMenu { Button("Favoris, listes et dock") { manage(row) } }
+                .onKeyPress(.delete) { manage(row); return .handled }
+            #endif
+        } else { rowButton(row) }
+    }
+
+    private func rowButton(_ row: DockFanRow) -> some View {
         line(id: row.id, name: row.name, action: { open(row) }) {
             switch row.kind {
             case .title(let shortcut, let item):

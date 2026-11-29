@@ -1,5 +1,13 @@
 # Suivi du travail — FLUX IPTV
 
+## 29 novembre · 0.9.22 (63)
+
+Un appui long sur un film dans l’éventail du dock ouvre son classement. Le bouton de retrait nomme son dossier, y compris les dossiers imbriqués. Une épingle allume l’étoile du film et le rend visible dans Favoris. Le pointeur garde sa position quand un menu prend le focus.
+
+La fiche film occupe l’écran. Après trois secondes, Flux ouvre la bande-annonce intégrée. Sur Apple TV, quand la source ne donne qu’une page YouTube ou aucune bande-annonce, Flux utilise un extrait de trente secondes du film. La commande Réduire rend le synopsis paginé. Le simulateur tvOS a vérifié l’appui long dans un sous-dossier, les deux types d’aperçu, la pause, la réduction, la dernière page du synopsis et le pointeur. Installation de la 0.9.22 relue sur Chambre et Séjour.
+
+Le bureau web propose le même parcours au clavier et au toucher. La page publique reste en HTTPS. La page privée sur le VPN sert la même application pour les fournisseurs HTTP. Les requêtes Xtream et les vidéos vont du navigateur au fournisseur. Les essais de lecture utilisent un abonnement fictif.
+
 ## 29 novembre au soir · 0.9.21 (62)
 
 La branche `work/fluxiptv-web` reprend la 0.9.20. En Télévision, la colonne des catégories garde sa largeur quand la télécommande entre dans les chaînes. Le Studio propose désormais Favoris dans Fonds et Thème. Le choix du fond et du thème se conserve par écran. Le mode Halo dessine un dégradé autour de l’icône du dock. Les lignes de catégories et les commandes rapprochées des réglages gardent leur contour dans leurs limites.

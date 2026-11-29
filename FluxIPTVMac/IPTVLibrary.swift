@@ -185,10 +185,10 @@ final class IPTVLibrary: ObservableObject {
          browsingDefaults: UserDefaults? = nil) {
         precondition(source.kind == .m3uFile)
         precondition(items.allSatisfy {
-            $0.sourceID == source.id && $0.directURL == nil && $0.xtreamStreamID == nil
+            $0.sourceID == source.id && ($0.directURL == nil || $0.directURL?.isFileURL == true) && $0.xtreamStreamID == nil
                 && ($0.logoURL == nil || $0.logoURL?.isFileURL == true)
                 && ($0.backdropURL == nil || $0.backdropURL?.isFileURL == true)
-                && ($0.details.trailerURL == nil || $0.details.trailerURL?.isFileURL == true)
+                && Self.fixtureTrailerIsLocal($0.details.trailerURL)
         })
         self.browsingDefaults = browsingDefaults
         browsingPreferences = CatalogBrowsingPreferences.decoded(
@@ -211,6 +211,15 @@ final class IPTVLibrary: ObservableObject {
         updateResults(clear: true)
     }
 
+    private static func fixtureTrailerIsLocal(_ url: URL?) -> Bool {
+        #if os(tvOS)
+        // This known watch page is metadata only. The TV decodes the local
+        // film fixture for its excerpt and never opens this address.
+        if url?.absoluteString == "https://youtu.be/abcdefghijk" { return true }
+        #endif
+        return url == nil || url?.isFileURL == true
+    }
+
     /// Reload the same isolated source through the production installation and
     /// preference reconciliation path, without network requests or accounts.
     func reloadCatalogFixture(_ items: [IPTVItem]) {
@@ -230,7 +239,7 @@ final class IPTVLibrary: ObservableObject {
         let people = info.credits.cast + info.credits.directors + info.credits.producers
         precondition(item.sourceID == selectedSourceID
                      && (info.backdropURL == nil || info.backdropURL?.isFileURL == true)
-                     && (info.details.trailerURL == nil || info.details.trailerURL?.isFileURL == true)
+                     && Self.fixtureTrailerIsLocal(info.details.trailerURL)
                      && people.allSatisfy { $0.portraitURL == nil || $0.portraitURL?.isFileURL == true })
         if detailCache[item.id] == nil { detailOrder.append(item.id) }
         detailCache[item.id] = info
@@ -416,7 +425,7 @@ final class IPTVLibrary: ObservableObject {
         // What the favourites show: a list, or what a section of the dock
         // keeps. The search looks through the whole catalogue of the kind.
         let kind = contentKind, term = search
-        let membership = searchScreen ? nil : dockMembership ?? selectedPreset?.itemIDs
+        let membership = searchScreen ? nil : dockMembership ?? selectedPreset.map(favoriteContents)
         let country = searchScreen ? nil : countryCode
         if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && membership == nil && country == nil {
             catalogResults = catalogIndex.unfiltered(kind); isFiltering = false
@@ -786,6 +795,17 @@ final class IPTVLibrary: ObservableObject {
         return favoriteMembership(of: item).isFavorite
     }
 
+    func favoriteContents(_ preset: FavoritePreset) -> Set<String> {
+        guard preset.isDefault else { return preset.itemIDs }
+        var titles = preset.itemIDs
+        for section in dockShelf.sections {
+            for shortcut in section.shortcuts where shortcut.sourceID == selectedSourceID && shortcut.kind == preset.kind {
+                titles.insert(shortcut.itemID)
+            }
+        }
+        return titles
+    }
+
     func favoriteMembership(of item: IPTVItem) -> FavoriteMembership {
         FavoriteMembership(item: item, presets: presets, dock: dockShelf)
     }
@@ -909,7 +929,7 @@ final class IPTVLibrary: ObservableObject {
         // The favourites may be showing what a section keeps.
         if let shown = favoriteDockSectionID {
             if dockShelf.section(id: shown) == nil { favoriteDockSectionID = nil } else { updateResults() }
-        }
+        } else if selectedPreset?.isDefault == true { updateResults() }
     }
 
     /// Titles of the catalogue that the section of the dock shown among

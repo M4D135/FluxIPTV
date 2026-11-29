@@ -1145,6 +1145,26 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the film showed supplied names, roles and portraits, paged through every actor, changed films by edge OK and outward directions without wrapping, and returned to the last film visited")
     }
 
+    @MainActor
+    func testYouTubeOnlyFilmPlaysItsOwnExcerptAndReturnsToItsSynopsis() {
+        let app = launch("movies", environment: ["FLUX_UI_FILM_EXCERPT": "1", "FLUX_UI_LONG_SYNOPSIS": "1"])
+        defer { app.terminate() }
+        assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.select)
+        let screen = element("media-detail-trailer-fullscreen", in: app)
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: screen, in: app)
+        assertFocus(element("media-detail-trailer-back", in: app), in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(element("media-detail-trailer-playpause", in: app), in: app)
+        XCUIRemote.shared.press(.left)
+        assertFocus(element("media-detail-trailer-back", in: app), in: app)
+        XCUIRemote.shared.press(.select)
+        let excerpt = element("media-detail-trailer", in: app)
+        assertFocus(excerpt, in: app)
+        XCTAssertEqual(excerpt.label, "Extrait du film")
+        readCompleteFilmSynopsis(in: app)
+    }
+
     /// The fixture has a real local H.264 trailer. This flow waits for the
     /// production controller to say playing, then operates its actual
     /// buttons and Menu; the separate native smoke checks the three-second
@@ -2202,6 +2222,36 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("hasFocus == true", on: play, in: app)
         assertCondition("exists == false", on: deep, in: app)
         print("PASS: TV_REMOTE a folder of the dock opened the folder it holds, Menu and its first row led back, and a film opened from two folders deep")
+    }
+
+    @MainActor
+    func testRemoveShortcutDirectlyInsideNestedDockFolder() {
+        let app = launch("dock-folders", environment: ["FLUX_UI_FOLDER_ONLY_FAVORITE": "1"])
+        defer { app.terminate() }
+        let folder = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "navigation-dock-folder-", "Soirée")).firstMatch
+        let inner = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "dock-fan-folder:")).firstMatch
+        assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.down)
+        walkDock(to: folder, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(inner, in: app)
+        XCUIRemote.shared.press(.select)
+        let film = element("dock-fan-fixture-movie-2", in: app)
+        assertFocus(film, in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1)
+        let list = element("favorite-list-0", in: app)
+        assertFocus(list, in: app)
+        let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "favorite-dock-remove", "Classiques")).firstMatch
+        move(.down, to: remove, maximumPresses: 14, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: list, in: app)
+        XCTAssertFalse(element("media-detail-play", in: app).exists)
+        walkDock(to: folder, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(inner, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(element("dock-fan-up", in: app).waitForExistence(timeout: 8))
+        XCTAssertFalse(film.exists)
     }
 
     /// A film kept only in a nested dock folder must already have a filled
