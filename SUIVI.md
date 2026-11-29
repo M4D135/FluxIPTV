@@ -52,9 +52,28 @@ trop longs et une bande de la troisième rangée du grand catalogue de films.
 Les rôles disposent désormais de deux lignes dans la même bande ; le portrait
 leur cède la place. Le catalogue Mac supprime la réserve du défileur qui
 rétrécissait les cartes. Le banc contrôle leurs vrais cadres AppKit et refuse
-toute carte partiellement visible de plus d'un point. Ce lot est préparé sur
-`work/three-rooms-navigation-polish-0.9.20` pour conserver le run tvOS de `main`.
-Sa capture native doit encore confirmer ces deux finitions.
+toute carte partiellement visible de plus d'un point. Ce lot est poussé à
+`faf1651` sur `work/three-rooms-navigation-polish-0.9.20` pour conserver le run
+tvOS de `main`. Les quatre compilations, 266 tests du cœur, bancs vidéo/YouTube
+et 13 mesures de pile passent également sur ce code. Le nouveau contrôle Mac
+a révélé une expression trop complexe à typer dans le banc ; `d2d419d` la
+décompose en observations de cartes explicitement typées.
+
+Le même code est envoyé au banc visuel Mac sur
+`work/catalog-capture-0.9.20-polish` et aux parcours Apple TV ciblés sur
+`work/tvos-navigation-check-0.9.20`. Ces passages utilisent les scripts natifs
+existants, sur Mac ARM, avec les mêmes assertions ; les runs complets restent
+distincts. Les finitions visuelles doivent encore être confirmées.
+
+Le run isolé `de82cf0` s'est terminé naturellement. Ses 39 autres parcours
+de télécommande passent, dont favoris imbriqués/sections et pointeur libre ;
+trois parcours échouent deux fois : nom du bandeau, dernière page du synopsis,
+et trajet depuis l'ancien bouton Description vers la bande-annonce. Ce dernier
+trajet est supprimé par la fiche actuelle, qui revient directement sur le
+bouton de bande-annonce. Le groupe d'accessibilité du bandeau reçoit désormais
+le nom explicite du titre sans regrouper son texte paginé. Le test de synopsis
+attend maintenant chaque changement de page et en conserve la trace. Le
+parcours du bandeau rejoint la sélection ciblée, qui comporte dix tests.
 
 Le présent correctif remplace l'observateur Game Controller du relief par
 l'effet tvOS : Apple documente que la lecture des profils et le routage UIKit

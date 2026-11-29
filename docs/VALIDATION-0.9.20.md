@@ -139,8 +139,22 @@ Deux erreurs de banc Mac ont été identifiées dans ses journaux :
   enregistrées. Le banc rétablit désormais le défaut `.bar` à chaque scénario.
   L'attente de focus sur `desk-back` est conservée.
 
-Les parcours d'interface de cette base continuent sur
-<https://github.com/M4D135/FluxIPTV/actions/runs/46243682283>.
+Les parcours d'interface de cette base se sont terminés sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46243682283> : 52 exécutions,
+7 mesures optionnelles ignorées et 6 échecs, soit trois parcours échoués puis
+rejoués une fois. Les 39 autres parcours passent, dont les suppressions de
+favoris du dock et les parcours du pointeur. Le nom du groupe d'accessibilité
+du bandeau est corrigé explicitement. Le test du synopsis doit attendre son
+index et son texte après chaque appui pour distinguer une page figée d'une
+lecture trop tôt. L'ancien trajet Description → Bande-annonce n'existe plus
+dans la fiche actuelle ; celle-ci revient directement sur sa commande manuelle.
+
+Les quatre compilations Apple et les bancs vidéo/pile passent aussi sur les
+finitions `faf1651`. Leur nouvelle observation de grille Mac a révélé une
+expression de banc trop complexe pour le compilateur ; `d2d419d` la décompose
+en champs explicitement typés. Les captures Mac ARM et le passage tvOS ciblé
+sur dix parcours doivent confirmer les derniers changements. Ils complètent
+les runs complets et ne les remplacent pas.
 
 Le lot complet 0.9.20 a été poussé à `2b033df` (269 tests du cœur et builds Mac,
 iOS et tvOS simulateur réussis avant son remplacement). `14d88bf` ajoute le

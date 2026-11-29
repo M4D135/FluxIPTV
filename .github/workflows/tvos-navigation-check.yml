@@ -19,7 +19,7 @@ defaults:
 jobs:
   navigation:
     runs-on: macos-26
-    # Keep the full workflow's bounds; selecting nine flows is the only
+    # Keep the full workflow's bounds; selecting ten flows is the only
     # reduction. The Intel-only stack measurement is not part of this job.
     timeout-minutes: 170
     env:
@@ -29,6 +29,7 @@ jobs:
         testTheTelevisionSidebarSlidesAwayAndReturnsToItsCategory
         testTheCinemaSidebarSlidesAwayAndReturnsToItsCategory
         testTheSeriesSidebarSlidesAwayAndReturnsToItsCategory
+        testTheBannerAndThePictureFollowTheSelection
         testTheFilmFicheBrowsesNeighboursAndShowsItsCredits
         testTheFilmTrailerPlaysAndReducesToTheCompleteDescription
         testTheExpandedSynopsisCanBeReadToItsEndAndFoldedAgain
@@ -47,7 +48,7 @@ jobs:
           xcodebuild -showsdks 2>&1 | tee build/logs/xcode-sdks.log
           xcrun swiftc --version 2>&1 | tee build/logs/swift-version.log
           xcrun simctl list -j runtimes > build/logs/simulator-runtimes.json
-      - name: Verify the nine selected remote tests exist
+      - name: Verify the ten selected remote tests exist
         run: |
           python3 - <<'PY' 2>&1 | tee build/logs/selected-remote-flows.log
           import os
@@ -55,17 +56,17 @@ jobs:
           from pathlib import Path
 
           flows = os.environ['FLUX_TVOS_FLOWS'].split()
-          if len(flows) != 9 or len(set(flows)) != 9:
-              raise SystemExit('Expected exactly nine distinct remote test names.')
+          if len(flows) != 10 or len(set(flows)) != 10:
+              raise SystemExit('Expected exactly ten distinct remote test names.')
           source = Path('Tests/Native/TVRemoteNavigationTests.swift').read_text()
           methods = set(re.findall(r'^\s*func\s+(test\w+)\s*\(', source, re.MULTILINE))
           missing = [flow for flow in flows if flow not in methods]
           if missing:
               raise SystemExit('Remote tests not found: ' + ', '.join(missing))
           print('\n'.join(flows))
-          print('PASS: all nine selected remote tests exist.')
+          print('PASS: all ten selected remote tests exist.')
           PY
-      - name: Exercise the nine production remote flows
+      - name: Exercise the ten production remote flows
         timeout-minutes: 145
         run: bash scripts/test-tvos-catalog-ui.sh 2>&1 | tee build/logs/tvos-navigation-check.log
       - name: Save native navigation diagnostics including failures
