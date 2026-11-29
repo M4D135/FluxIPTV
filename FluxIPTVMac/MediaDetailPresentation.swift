@@ -1058,6 +1058,7 @@ struct MediaDetailPresentation: View {
         }
         .frame(width: width, alignment: .topLeading)
         .accessibilityElement(children: .contain)
+        .contentShape(.accessibility, Rectangle())
         .accessibilityLabel(person.name)
         .accessibilityValue(person.role ?? "")
         .accessibilityIdentifier("media-detail-cast-\(index)")
@@ -1588,6 +1589,9 @@ extension MediaDetailPresentation {
         .background(fullScreenBackdrop)
         .opacity(expanded ? 1 : Self.television ? 0.02 : 0)
         .accessibilityElement(children: .contain)
+        // The page occupies the whole sheet. The accessibility container
+        // must keep those bounds even where its content leaves empty room.
+        .contentShape(.accessibility, Rectangle())
         .accessibilityIdentifier("media-detail-fullscreen")
         #if FLUX_CATALOG_UI_TESTING
         #if os(tvOS)

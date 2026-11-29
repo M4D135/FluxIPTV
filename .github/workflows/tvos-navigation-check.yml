@@ -18,14 +18,20 @@ defaults:
 
 jobs:
   navigation:
+    name: Remote flows (${{ matrix.shard }})
     runs-on: macos-26-intel
-    # Keep the full workflow's bounds; selecting eleven flows is the only
-    # reduction. The Intel-only stack measurement is not part of this job.
+    # The same production flows run in three disjoint groups so a native
+    # regression does not wait behind every unrelated remote interaction.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     timeout-minutes: 170
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       TEST_RUNNER_FLUX_UI_PATIENCE: '3'
-      FLUX_TVOS_FLOWS: >-
+      FLUX_TVOS_SHARD: ${{ matrix.shard }}
+      FLUX_TVOS_ALL_FLOWS: >-
         testTheTelevisionSidebarSlidesAwayAndReturnsToItsCategory
         testTheCinemaSidebarSlidesAwayAndReturnsToItsCategory
         testTheSeriesSidebarSlidesAwayAndReturnsToItsCategory
@@ -37,6 +43,8 @@ jobs:
         testAFilmRecognizesAndRemovesItsDockSectionFavorite
         testAFilmRecognizesAndRemovesItsNestedDockFavorite
         testThePointerKeepsItsPositionWhenAListOpensAndCloses
+        testFailedSourceReconnectHighlightFollowsRemoteFocus
+        testFilmFicheHoldsTheRemoteAndGivesItBack
     steps:
       - uses: actions/checkout@v4
       - name: Record the Intel Apple toolchain
@@ -49,32 +57,38 @@ jobs:
           xcodebuild -showsdks 2>&1 | tee build/logs/xcode-sdks.log
           xcrun swiftc --version 2>&1 | tee build/logs/swift-version.log
           xcrun simctl list -j runtimes > build/logs/simulator-runtimes.json
-      - name: Verify the eleven selected remote tests exist
+      - name: Verify all thirteen tests and select this group
         run: |
           python3 - <<'PY' 2>&1 | tee build/logs/selected-remote-flows.log
           import os
           import re
           from pathlib import Path
 
-          flows = os.environ['FLUX_TVOS_FLOWS'].split()
-          if len(flows) != 11 or len(set(flows)) != 11:
-              raise SystemExit('Expected exactly eleven distinct remote test names.')
+          flows = os.environ['FLUX_TVOS_ALL_FLOWS'].split()
+          if len(flows) != 13 or len(set(flows)) != 13:
+              raise SystemExit('Expected exactly thirteen distinct remote test names.')
           source = Path('Tests/Native/TVRemoteNavigationTests.swift').read_text()
           methods = set(re.findall(r'^\s*func\s+(test\w+)\s*\(', source, re.MULTILINE))
           missing = [flow for flow in flows if flow not in methods]
           if missing:
               raise SystemExit('Remote tests not found: ' + ', '.join(missing))
-          print('\n'.join(flows))
-          print('PASS: all eleven selected remote tests exist.')
+          shard = int(os.environ['FLUX_TVOS_SHARD'])
+          if shard not in range(3):
+              raise SystemExit('Unknown remote-flow group.')
+          selected = flows[shard::3]
+          with open(os.environ['GITHUB_ENV'], 'a') as environment:
+              environment.write('FLUX_TVOS_FLOWS=' + ' '.join(selected) + '\n')
+          print('\n'.join(selected))
+          print(f'PASS: all thirteen tests exist; group {shard} selects {len(selected)} disjoint flows.')
           PY
-      - name: Exercise the eleven production remote flows
+      - name: Exercise this group of production remote flows
         timeout-minutes: 145
         run: bash scripts/test-tvos-catalog-ui.sh 2>&1 | tee build/logs/tvos-navigation-check.log
       - name: Save text navigation diagnostics including failures
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tvos-navigation-check-text-${{ github.run_attempt }}
+          name: tvos-navigation-check-text-${{ matrix.shard }}-${{ github.run_attempt }}
           path: |
             build/logs/**/*.log
             build/logs/**/*.json
@@ -87,7 +101,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tvos-navigation-check-${{ github.run_attempt }}
+          name: tvos-navigation-check-${{ matrix.shard }}-${{ github.run_attempt }}
           path: |
             build/logs/
             build/results/

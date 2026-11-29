@@ -646,7 +646,13 @@ struct FluxScreen: View, Equatable {
             guard let item = visibleSlice.item(id: library.browseItemID ?? previewID) ?? visible.first else {
                 // An empty scope keeps its categories reachable.
                 slideColumn(hidden: false)
-                handDeskFocus(to: deskScopeID)
+                if library.credentialIssue != nil, let source = library.selectedSource, source.kind != .m3uFile {
+                    // A failed source has no grid to enter, but its visible
+                    // recovery control must remain reachable from the column.
+                    handDeskFocus(to: "reconnect-source")
+                } else {
+                    handDeskFocus(to: deskScopeID)
+                }
                 return
             }
             enterGridHidingColumn(item)
@@ -6764,7 +6770,10 @@ extension FluxScreen {
                 let room = catalogueAreaHeight - Self.bannerGap - selectionBannerFloor
                 count = max(count, sleeveColumns(rows: 2, width: content, height: room))
             }
-            columns = min(10, count)
+            // The density preference caps its starting count above. The
+            // measured height can require more columns for two whole rows,
+            // especially once the sidebar gives its width back to the grid.
+            columns = count
         }
     }
 
@@ -7154,6 +7163,7 @@ extension FluxScreen {
         .fluxWindow(radius: Desk.pt(25))
         .padding(.bottom, navigationFootRoom)
         .accessibilityElement(children: .contain)
+        .contentShape(.accessibility, Rectangle())
         .accessibilityIdentifier("desk-sidebar")
     }
 

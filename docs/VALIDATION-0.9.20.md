@@ -148,7 +148,8 @@ ce commit. Les bancs Mac du trousseau silencieux, de l'aperçu TV, du décompte 
 du décodeur de bande-annonce, et de l'API IFrame locale YouTube passent aussi.
 Le banc Mac complet passe, y compris les captures et les parcours clavier.
 Le contrôle de pile historique passe ses 13 écrans entre 304 et 406 Ko,
-pour une limite de 768 Ko sur Intel. Les parcours complets tvOS restent en cours.
+pour une limite de 768 Ko sur Intel. Les parcours complets tvOS ont depuis
+terminé en échec ; leur diagnostic est consigné à la fin de ce document.
 
 La revue de reprise ajoute au banc de pile optimisé le scénario `movie`, qui
 était absent des 13 écrans historiques. La fiche film est ouverte avec ses
@@ -285,3 +286,46 @@ avec une rétention de 14 jours pour les deux formats.
 La candidate réunie doit encore confirmer ces parcours. La prochaine passe
 complète remplace celle de `80a14b0`, dont les builds et bancs courts ont réussi
 mais dont la suite conserve l'ancienne assertion de bannière.
+
+### Résultats tvOS et corrections de géométrie
+
+`90882a8` réunit les observations sur Intel. Ses quatre compilations Apple,
+ses 266 tests du cœur et son banc Mac complet réussissent :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46253516618>.
+Sa passe ciblée est distincte :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46253514873>.
+
+La passe complète `870fd54` termine avec 62 exécutions, dont 7 mesures
+ignorées et 18 échecs correspondant à neuf méthodes répétées deux fois.
+Le ciblé parallèle `dc9a446` termine avec six méthodes en échec répété et
+un échec initial de focus des favoris qui passe à la deuxième tentative :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46252944151>.
+Ses captures, vidéos et traces accessibles fournissent les diagnostics suivants.
+
+| Observation native | Cause et correction |
+|---|---|
+| Cinéma et séries : deuxième rangée à y=640…909, panneau finissant vers y=899 | Le calcul demandait onze colonnes pour deux rangées ; un plafond final de dix l'annulait. Ce plafond final est retiré, celui de la densité initiale reste inchangé. |
+| Barre entière à l'image mais cadre AX débordant largement de l'écran | Le grand gradient incliné puis masqué du reflet entre dans le cadre du groupe. Le contour d'accessibilité suit désormais le rectangle réel de la barre. |
+| Fiche visuellement plein écran mais hauteur AX de 523 points ; derniers acteurs visibles hors de ce cadre | La fiche et les cartes d'acteurs fixent aussi leur contour AX à leur rectangle de layout. Les assertions existantes de dimensions et de containment sont conservées ; nom et rôle du dernier acteur sont contrôlés dans sa carte. |
+| Synopsis catalogue 1/3 → 2/3 → 3/3, mais marqueur absent de `.value` | Chaque valeur lue ne contient que 512 caractères. La dernière page réelle en contient 860 ; son marqueur commence au caractère 840. La vidéo montre la fin complète, tout comme la fiche page 5/5. |
+| Droite ne retrouve pas Reconnecter après Gauche | Le nouveau passage colonne → grille renvoyait à la catégorie lorsque la grille était vide. Si le contrôle Reconnecter est effectivement affiché, la branche vide lui rend le focus en conservant la colonne visible. |
+
+Le synopsis conserve sa pagination de production. Son test contrôle maintenant
+`FIN_SYNOPSIS_COMPLET` par OCR Vision de la capture du `Text` de la dernière
+page. Le PNG et la transcription brute sont conservés ; seul l'espacement,
+les underscores et la casse sont normalisés. Le parcours garde les indices
+consécutifs, un total stable, les bornes, un texte différent après OK, la limite
+de 24 pages et le pliage. La fiche vérifie aussi Suivant désactivé en butée,
+puis le retour à la page N−1 avec une autre valeur et Suivant réactivé.
+
+Références des API utilisées :
+
+- <https://developer.apple.com/documentation/swiftui/contentshapekinds/accessibility>
+- <https://developer.apple.com/documentation/vision/vnrecognizetextrequest>
+
+Le banc ciblé inclut désormais treize méthodes, avec les deux régressions
+supplémentaires de reconnexion et de focus de fiche. Trois groupes disjoints
+les exécutent en parallèle ; la garde vérifie treize noms uniques présents
+dans le même fichier que la suite complète. Les délais et assertions restent
+identiques. Les correctifs ne sont pas déclarés validés avant cette nouvelle
+exécution native.

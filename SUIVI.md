@@ -8,6 +8,8 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
   copies citées plus bas appartiennent aux étapes précédentes.
 - `work/tvos-navigation-check-native-0.9.20` porte les observations ciblées
   des parcours tvOS, désormais sur le même pool Intel que la CI complète.
+- `work/tvos-navigation-check-native-fixes-0.9.20` vérifie les treize parcours
+  après diagnostic, en laissant la passe précédente terminer ses observations.
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
@@ -49,7 +51,8 @@ Mac `14d88bf`, puis compatibilité tvOS 17. Sa CI :
 - Banc Mac complet réussi : trousseau silencieux, aperçu TV, décompte et décodage
   de bande-annonce, API IFrame YouTube locale, captures et parcours clavier.
 - Banc de pile historique réussi : 13 écrans, 304 à 406 Ko, limite Intel 768 Ko.
-- Parcours de télécommande tvOS encore en cours ; ne pas présumer leur résultat.
+- Parcours tvOS terminés en échec : neuf méthodes échouent deux fois. Les
+  défauts et les corrections issus de leurs captures sont détaillés ci-dessous.
 
 Le total initial était de 269 tests : trois tests de l'observateur Game Controller
 ont été retirés avec ce mécanisme remplacé par le relief natif. Le défaut de
@@ -76,7 +79,7 @@ compilation de `14d88bf` venait uniquement du contour `ContentShapeKinds.hoverEf
   avec le contrôle de rangées qui couvre aussi la TV.
 
 Les branches de travail peuvent avoir des runs remplacés. La passe de `main`
-reste en cours sur sa révision figée. La candidate réunie doit encore confirmer
+est terminée sur sa révision figée. La candidate réunie doit encore confirmer
 ses parcours de télécommande, dont Pays/Langue. Les seuils de pile restent
 512 Ko par défaut et 768 Ko sur Intel ; aucune assertion
 existante n'est abaissée. L'analyse syntaxique des trois cibles, production et
@@ -118,10 +121,53 @@ Après plus de 25 minutes sans runner ARM, les bancs ciblés passent à
 `macos-26-intel` ; le banc visuel garde 20 minutes de capture. La CI complète
 sauvegarde elle aussi un petit artefact texte tvOS avant son archive intégrale,
 dont la base `de82cf0` dépassait la limite de téléchargement du connecteur.
-La candidate réunie doit confirmer ces onze parcours sur Intel. Sa publication
-remplacera la passe complète `80a14b0`, dont les quatre builds et bancs courts
-sont acquis mais qui contient encore l'ancienne assertion de bannière.
-La passe `main` à `870fd54` et les passes des branches parallèles restent intactes.
+La fusion `90882a8` est publiée sur les deux branches de validation. Ses quatre
+compilations Apple, ses 266 tests du cœur et tout le banc Mac passent :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46253516618>.
+Sa passe ciblée de onze parcours est encore en cours :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46253514873>.
+
+### Corrections fondées sur les captures tvOS
+
+Le ciblé parallèle `dc9a446` a terminé avec six méthodes en échec répété ;
+un premier échec de focus des favoris passe à sa seconde tentative. Ses
+captures et vidéos ont été récupérées et relues :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46252944151>.
+La passe complète `870fd54` échoue aussi sur la bannière, le cadre plein écran
+et le retour au bouton de reconnexion, soit neuf méthodes en échec répété.
+
+- **Grilles cinéma/séries : défaut visible.** Une carte de la deuxième rangée
+  descendait à 909 points alors que le panneau s'arrêtait vers 899. Le calcul
+  demandait onze colonnes, puis un plafond final de dix l'annulait. Le plafond
+  ne s'applique plus qu'à la densité de départ ; le nombre calculé pour deux
+  rangées entières peut désormais prendre le dessus.
+- **Barre latérale et fiche : cadres d'accessibilité incorrects.** Le reflet
+  masqué de la barre gonflait son cadre AX hors écran ; la fiche plein écran
+  n'exposait que 523 points en hauteur. Les vidéos montrent pourtant la barre
+  entière et les derniers acteurs dans la fiche. Le contour d'accessibilité
+  est maintenant fixé au vrai rectangle de la barre, de la fiche et de chaque
+  carte acteur. Les contrôles de géométrie restent exigés ; le nom et le rôle
+  du dernier acteur sont également contrôlés dans sa carte.
+- **Synopsis : fin visible, valeur AX limitée.** Les trois pages catalogue
+  exposent chacune exactement 512 caractères dans `.value`, alors que leurs
+  textes font environ 1 400, 1 400 et 860 caractères. Les vidéos montrent
+  `FIN_SYNOPSIS_COMPLET` sur la dernière page du catalogue et de la fiche.
+  Le banc vérifie désormais cette fin par OCR Vision de la capture du texte,
+  conserve PNG et transcription, et garde progression, total stable, géométrie,
+  changement de contenu, retour et pliage. Aucun changement de pagination.
+- **Source indisponible : retour à Reconnecter.** Droite depuis les catégories
+  ne doit pas chercher une chaîne dans une grille vide. Si le bouton de
+  reconnexion est affiché, le focus lui revient directement et la colonne
+  reste visible. Les mêmes conditions que celles de l'affichage du bouton
+  sont utilisées ; un catalogue simplement vide conserve ses catégories.
+
+La nouvelle passe ciblée ajoute le retour à Reconnecter et le parcours de
+focus de la fiche : treize méthodes réparties en trois groupes disjoints,
+avec les mêmes assertions, limites et délais que la suite complète. Cette
+répartition raccourcit l'attente et conserve séparément les diagnostics de
+chaque groupe. Les 266 tests du cœur, les 137 fichiers de la garde et les
+analyses syntaxiques des trois plateformes passent après ces corrections.
+Les correctifs doivent encore être confirmés nativement.
 
 Aucun appareil réel n'a été installé. Le geste physique de la Siri Remote et
 l'ouverture effective de la vidéo dans l'application YouTube restent des

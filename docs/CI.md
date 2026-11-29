@@ -1,4 +1,4 @@
-# GitHub Actions — FLUX IPTV 0.9.15 — build 56
+# GitHub Actions — FLUX IPTV 0.9.20 — build 61
 
 Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions/workflows/ci.yml) vérifie le commit indiqué en tête de chaque exécution. Il fonctionne sur `main`, sur les branches `work/three-rooms-*`, sur les pull requests et par lancement manuel.
 
@@ -86,21 +86,30 @@ Le workflow dispose uniquement de la permission GitHub `contents: read`. Il ne p
 Le workflow `Native tvOS navigation check` réutilise
 `scripts/test-tvos-catalog-ui.sh` sur `macos-26-intel`, avec Xcode
 26.3 et la même patience de 3 que la CI complète. Il démarre sur les branches
-`work/tvos-navigation-check-*` ou manuellement. La sélection de onze parcours
+`work/tvos-navigation-check-*` ou manuellement. La sélection de treize parcours
 vérifie les trois colonnes coulissantes, l'entrée depuis Pays/Langue et le
 retour direct à la chaîne mémorisée, le titre et l'image de la sélection,
 la fiche et ses films voisins, les crédits, la bande-annonce, le synopsis
-complet, les favoris du dock et la position du pointeur. Une garde refuse
-tout nom de test absent ou dupliqué.
+complet, les favoris du dock, la position du pointeur, le retour au bouton de
+reconnexion et le focus de la fiche plein écran. Une garde refuse tout nom
+absent ou dupliqué. Trois jobs reçoivent les indices 0, 1 et 2 de cette même
+liste, puis prennent un test sur trois : leur union contient les treize
+méthodes, sans omission ni duplication. Un groupe en échec n'annule pas les autres.
 
 Ce passage ne produit pas les captures initiales de catalogue ni les autres
 parcours de la suite complète. Les pièces jointes XCUIRemote et journaux sont
 conservés, y compris en cas d'échec. Un artefact séparé
-`tvos-navigation-check-text-*` regroupe les journaux, rapports JSON et pièces
+`tvos-navigation-check-text-<groupe>-<tentative>` regroupe les journaux, rapports JSON et pièces
 jointes TXT, dont le manifeste, sans images ni bundle `.xcresult`, pour garder
 les diagnostics consultables lorsque l'archive complète est trop volumineuse.
 Le banc de pile reste exécuté par le workflow complet sur Intel. Les parcours
 ciblés utilisent les mêmes méthodes, assertions et délais que la suite complète.
+
+Les synopsis longs restent contrôlés page par page. Sur le simulateur, la
+valeur d'accessibilité est tronquée à 512 caractères ; la fin visible est donc
+lue par Vision dans la capture du `Text` de la dernière page. Le PNG et l'OCR
+brut sont joints au résultat. Le texte, le nombre de pages et les dimensions
+du produit ne sont pas modifiés pour le banc.
 
 Les bancs ciblés de cette candidate ont d'abord demandé `macos-26` ARM, puis
 sont passés au même pool Intel que la CI complète après plus de 25 minutes

@@ -1,6 +1,7 @@
 import XCTest
+import Vision
 
-/// These tests only observe accessibility state. Every navigation/activation
+/// These tests observe accessibility state and rendered text. Every navigation/activation
 /// comes from XCUIRemote, through the real tvOS focus engine and production UI.
 final class TVRemoteNavigationTests: XCTestCase {
     override func setUpWithError() throws {
@@ -887,10 +888,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(play, in: app)
         let fullscreen = element("media-detail-fullscreen", in: app)
         XCTAssertTrue(appears(fullscreen), "The film must open a full-screen page.")
-        XCTAssertGreaterThanOrEqual(fullscreen.frame.width, app.frame.width * 0.9)
-        XCTAssertGreaterThanOrEqual(fullscreen.frame.height, app.frame.height * 0.8)
-        XCTAssertFalse(element("navigation-tab-movie", in: app).exists, "The dock must not cover the full-screen film page.")
+        let sheetFrame = fullscreen.frame
         retainScreenshot("fiche-01-film", in: app)
+        XCTAssertGreaterThanOrEqual(sheetFrame.width, app.frame.width * 0.9, "Film page: \(sheetFrame)")
+        XCTAssertGreaterThanOrEqual(sheetFrame.height, app.frame.height * 0.8, "Film page: \(sheetFrame)")
+        XCTAssertFalse(element("navigation-tab-movie", in: app).exists, "The dock must not cover the full-screen film page.")
 
         // The actions are one row. Its edge reaches the visible next-film
         // arrow without changing the film until that arrow is activated.
@@ -990,17 +992,29 @@ final class TVRemoteNavigationTests: XCTestCase {
         // beyond a horizontal scroll view that the remote cannot enter.
         move(.right, to: next, maximumPresses: 3, in: app)
         move(.down, to: castNext, maximumPresses: 3, in: app)
-        for _ in 0..<12 where !finalActor.exists {
+        for _ in 0..<12 {
+            if finalActor.exists { break }
             XCTAssertTrue(castNext.isEnabled)
             assertFocus(castNext, in: app)
             XCUIRemote.shared.press(.select)
         }
         XCTAssertTrue(finalActor.exists, "The final actor is inaccessible from the remote.")
         XCTAssertEqual(finalActor.label, "Artiste local 12")
-        XCTAssertTrue(element("media-detail-fullscreen", in: app).frame.contains(finalActor.frame))
         assertFocus(castPrevious, in: app)
         retainScreenshot("film-neighbours-02-last-cast-page", in: app)
-        for _ in 0..<12 where !actor.exists {
+        let sheetFrame = element("media-detail-fullscreen", in: app).frame
+        let actorFrame = finalActor.frame
+        let finalName = finalActor.staticTexts.matching(NSPredicate(format: "label == %@", "Artiste local 12")).firstMatch
+        let finalRole = finalActor.staticTexts.matching(NSPredicate(format: "label == %@", "Personnage 12")).firstMatch
+        XCTAssertTrue(finalName.exists && finalRole.exists, "The final actor must display its name and role.")
+        print("TV_REMOTE last cast page: sheet=\(sheetFrame), actor=\(actorFrame), name=\(finalName.frame), role=\(finalRole.frame)")
+        XCTAssertFalse(actorFrame.isEmpty, "The final actor has no laid-out card.")
+        XCTAssertTrue(sheetFrame.contains(actorFrame), "Actor \(actorFrame) is outside film page \(sheetFrame).")
+        XCTAssertTrue(app.frame.contains(actorFrame), "The final cast card is outside the screen.")
+        XCTAssertTrue(actorFrame.contains(finalName.frame) && actorFrame.contains(finalRole.frame),
+                      "The final actor's name or role is outside its card.")
+        for _ in 0..<12 {
+            if actor.exists { break }
             assertFocus(castPrevious, in: app)
             XCUIRemote.shared.press(.select)
         }
@@ -1128,35 +1142,65 @@ final class TVRemoteNavigationTests: XCTestCase {
     @MainActor
     private func readCompleteFilmSynopsis(in app: XCUIApplication) {
         let story = element("media-detail-synopsis", in: app)
+        let position = element("media-detail-synopsis-page", in: app)
         let next = element("media-detail-synopsis-next", in: app)
         let previous = element("media-detail-synopsis-previous", in: app)
         let screen = element("media-detail-fullscreen", in: app)
         XCTAssertTrue(appears(next), "The long film synopsis has no inline continuation.")
         move(.down, to: next, maximumPresses: 3, in: app)
         var pages: Set<String> = []
+        var trace: [String] = []
+        var declaredPageCount: Int?
         var reachedEnd = false
-        for _ in 0..<24 {
+        var finalText = ""
+        let maximumPages = 24
+        for attempt in 0..<maximumPages {
             guard let page = seen(story) else { XCTFail("The film synopsis disappeared."); return }
+            guard let counter = seen(position) else { XCTFail("The film synopsis page counter disappeared."); return }
             let text = page.value as? String ?? ""
+            let numbers = counter.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+            trace.append("\(counter.label)\n\(text)")
+            guard numbers.count == 2, numbers[0] > 0, numbers[0] <= numbers[1], numbers[1] <= maximumPages else {
+                retainSynopsisTrace(trace, name: "film-synopsis-native-pages")
+                XCTFail("The film synopsis has no usable native page index/count: \(counter.label).")
+                return
+            }
+            let index = numbers[0], count = numbers[1]
+            guard index == attempt + 1, declaredPageCount == nil || declaredPageCount == count else {
+                retainSynopsisTrace(trace, name: "film-synopsis-native-pages")
+                XCTFail("The film synopsis did not progress through one stable sequence of pages: \(counter.label).")
+                return
+            }
+            declaredPageCount = count
             XCTAssertFalse(text.isEmpty)
             pages.insert(text)
             XCTAssertTrue(screen.frame.insetBy(dx: -2, dy: -2).contains(page.frame),
                           "The synopsis page extends outside the film fiche.")
             XCTAssertLessThanOrEqual(page.frame.maxY, next.frame.minY + 2,
                                      "The synopsis overlaps its own navigation controls.")
-            if text.contains("FIN_SYNOPSIS_COMPLET") { reachedEnd = true; break }
+            if index == count {
+                XCTAssertFalse(next.isEnabled, "Next must be disabled on the final film synopsis page.")
+                finalText = text
+                reachedEnd = synopsisEndIsVisible(story, name: "film-synopsis-final-page")
+                break
+            }
             XCTAssertTrue(next.isEnabled, "The synopsis stopped before its final paragraph.")
             assertFocus(next, in: app)
             XCUIRemote.shared.press(.select)
-            assertCondition(NSPredicate(format: "value != %@", text), on: story, in: app)
+            assertCondition(NSPredicate(format: "label == %@", "\(index + 1) / \(count)"), on: position, in: app)
+            assertCondition(NSPredicate(format: "value != %@ AND value != ''", text), on: story, in: app)
         }
-        XCTAssertTrue(reachedEnd, "The complete film synopsis cannot be read through its final paragraph.")
+        retainSynopsisTrace(trace, name: "film-synopsis-native-pages")
+        XCTAssertTrue(reachedEnd, "The final film synopsis page does not visibly contain its end marker; see the captured Text and OCR attachment.")
         XCTAssertGreaterThan(pages.count, 1)
         XCTAssertFalse(next.isEnabled)
         assertFocus(previous, in: app)
         // Going back remains possible at the end, where Next is disabled.
         XCUIRemote.shared.press(.select)
-        assertCondition(NSPredicate(format: "NOT (value CONTAINS %@)", "FIN_SYNOPSIS_COMPLET"), on: story, in: app)
+        if let count = declaredPageCount {
+            assertCondition(NSPredicate(format: "label == %@", "\(count - 1) / \(count)"), on: position, in: app)
+        }
+        assertCondition(NSPredicate(format: "value != %@ AND value != ''", finalText), on: story, in: app)
         XCTAssertTrue(next.isEnabled)
     }
 
@@ -1225,11 +1269,10 @@ final class TVRemoteNavigationTests: XCTestCase {
                 failWithTrace("The expanded synopsis page \(index)/\(count) extends outside its banner and is clipped.")
                 return
             }
-            if text.contains("FIN_SYNOPSIS_COMPLET") {
-                reachedEnd = index == count
+            if index == count {
+                reachedEnd = synopsisEndIsVisible(story, name: "expanded-synopsis-final-page")
                 break
             }
-            if index == count { break }
             XCUIRemote.shared.press(.select)
             let expectedLabel = "Résumé, page \(index + 1) sur \(count)"
             let changed = NSPredicate(format: "label == %@ AND value != %@ AND value != ''", expectedLabel, text)
@@ -1247,7 +1290,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainSynopsisTrace(trace)
         let finalSuffix = trace.last.map { String($0.suffix(90)) } ?? "none"
         XCTAssertTrue(reachedEnd,
-                      "The synopsis never exposed its final paragraph on its last native page. Sequence: \(positions.joined(separator: " → ")); last suffix: \(finalSuffix).")
+                      "The last native synopsis page does not visibly contain its end marker; see the captured Text and OCR attachment. Sequence: \(positions.joined(separator: " → ")); last AX suffix: \(finalSuffix).")
         XCTAssertGreaterThan(pages.count, 1, "This regression must read more than a single page.")
         retainScreenshot("synopsis-01-final-page", in: app)
         // The last page cannot strand the remote: Previous and Reduce stay
@@ -1271,11 +1314,42 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func retainSynopsisTrace(_ pages: [String]) {
+    private func retainSynopsisTrace(_ pages: [String], name: String = "expanded-synopsis-native-pages") {
         let attachment = XCTAttachment(string: pages.joined(separator: "\n\n---\n\n"))
-        attachment.name = "expanded-synopsis-native-pages"
+        attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Native snapshots on the simulator return only the first 512 characters
+    /// of a long AX value. Read the final marker from the actual Text capture,
+    /// whose frame was checked above, without changing the story or pagination.
+    @MainActor
+    private func synopsisEndIsVisible(_ story: XCUIElement, name: String) -> Bool {
+        let screenshot = story.screenshot()
+        let image = XCTAttachment(screenshot: screenshot)
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["fr-FR"]
+        request.usesLanguageCorrection = false
+        do {
+            try VNImageRequestHandler(data: screenshot.pngRepresentation, options: [:]).perform([request])
+            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            retainSynopsisTrace([text], name: "\(name)-ocr")
+            // OCR may separate the printed underscores into spaces or lines;
+            // every letter of the marker must still be present and in order.
+            let normalized = text.uppercased().filter { !$0.isWhitespace && $0 != "_" }
+            let found = normalized.contains("FINSYNOPSISCOMPLET")
+            print("TV_REMOTE \(name) OCR: \(text.count) characters; endMarker=\(found)")
+            return found
+        } catch {
+            retainSynopsisTrace(["Vision OCR failed: \(error)"], name: "\(name)-ocr")
+            print("TV_REMOTE \(name) OCR failed: \(error)")
+            return false
+        }
     }
 
     @MainActor
