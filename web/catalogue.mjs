@@ -1,0 +1,293 @@
+/** Every provider request originates in the visitor's browser. */
+function address(value, base) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim(), base);
+    return ["http:", "https:"].includes(url.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+// Catalogue IDs survive a refresh without storing playable URLs in browser preferences.
+function m3uID(value) {
+  let a = 0x811c9dc5,
+    b = 5381;
+  for (let i = 0; i < value.length; i++) {
+    const n = value.charCodeAt(i);
+    a = Math.imul(a ^ n, 0x01000193);
+    b = Math.imul(b, 33) ^ n;
+  }
+  return "m3u-" + (a >>> 0).toString(36) + "-" + (b >>> 0).toString(36);
+}
+
+function entryInfo(line) {
+  let quote = "",
+    comma = -1;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote) {
+      if (c === quote && line[i - 1] !== "\\") quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === ",") {
+      comma = i;
+      break;
+    }
+  }
+  const attrs = Object.create(null);
+  const before = comma < 0 ? line : line.slice(0, comma);
+  for (const m of before.matchAll(
+    /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))/g,
+  ))
+    attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
+  return {
+    attrs,
+    title: (comma < 0 ? "" : line.slice(comma + 1)).trim() || attrs["tvg-name"],
+  };
+}
+function mediaKind(attrs, path) {
+  const explicit = (
+    attrs["media-type"] ||
+    attrs["tvg-type"] ||
+    attrs.type ||
+    ""
+  ).toLowerCase();
+  if (["live", "tv", "channel", "radio"].includes(explicit)) return "live";
+  if (["series", "serie", "tvshow", "episode"].includes(explicit))
+    return "series";
+  if (["movie", "vod", "film", "video"].includes(explicit)) return "movie";
+  if (/\/series\//i.test(path)) return "series";
+  if (/\/live\//i.test(path)) return "live";
+  return /\/movie\/|\.(mp4|mkv|avi|m4v|webm|mov)$/i.test(path)
+    ? "movie"
+    : "live";
+}
+export function parseM3U(text, base) {
+  if (typeof text !== "string") throw new Error("Format M3U invalide.");
+  if (/^\s*#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/im.test(text))
+    throw new Error("Ce fichier est un flux HLS.");
+  if (/^\s*</.test(text))
+    throw new Error("Cette adresse renvoie une page web.");
+  const rows = [],
+    seen = new Set();
+  let current = null,
+    group = "";
+  for (let line of text.replace(/^\uFEFF/, "").split(/\r\n|[\n\r]/)) {
+    line = line.trim();
+    if (!line) continue;
+    if (/^#EXTINF:/i.test(line)) {
+      current = entryInfo(line);
+      group = "";
+      continue;
+    }
+    if (/^#EXTGRP:/i.test(line)) {
+      group = line.slice(8).trim();
+      continue;
+    }
+    if (line.startsWith("#")) continue;
+    if (
+      !current &&
+      !/^https?:\/\//i.test(line) &&
+      !(base && line.startsWith("/"))
+    )
+      continue;
+    const url = address(line, base),
+      attrs = current?.attrs || {},
+      title = current?.title,
+      category = attrs["group-title"] || group;
+    current = null;
+    group = "";
+    if (!url || seen.has(url.href)) continue;
+    seen.add(url.href);
+    rows.push({
+      id: m3uID(url.href),
+      kind: mediaKind(attrs, url.pathname),
+      title:
+        title || url.pathname.split("/").filter(Boolean).at(-1) || "Chaîne",
+      group: category || "",
+      art: address(attrs["tvg-logo"], base)?.href || "",
+      url: url.href,
+    });
+  }
+  return rows;
+}
+
+const catalogTypes = [
+  {
+    kind: "live",
+    categories: "get_live_categories",
+    streams: "get_live_streams",
+    path: "live",
+    ext: "m3u8",
+  },
+  {
+    kind: "movie",
+    categories: "get_vod_categories",
+    streams: "get_vod_streams",
+    path: "movie",
+    ext: "mp4",
+  },
+  {
+    kind: "series",
+    categories: "get_series_categories",
+    streams: "get_series",
+  },
+];
+function providerID(value) {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+    return String(value);
+  return typeof value === "string" && /^[a-z\d_-]+$/i.test(value)
+    ? value
+    : null;
+}
+function extension(value, fallback) {
+  return typeof value === "string" && /^[a-z0-9]{1,7}$/i.test(value)
+    ? value
+    : fallback;
+}
+export async function loadXtream({ server, username, password }, signal) {
+  const base = address(server);
+  if (!base || !username || !password || base.username || base.password)
+    throw new Error("Adresse ou identifiants Xtream invalides.");
+  base.search = "";
+  base.hash = "";
+  base.pathname =
+    base.pathname
+      .replace(/\/(player_api|get)\.php\/?$/i, "")
+      .replace(/\/+$/, "") + "/";
+  const auth = new URLSearchParams({ username, password });
+  async function request(action, params = {}, activeSignal = signal) {
+    const url = new URL("player_api.php", base);
+    url.search = new URLSearchParams(auth).toString();
+    if (action) url.searchParams.set("action", action);
+    for (const [key, value] of Object.entries(params))
+      url.searchParams.set(key, value);
+    try {
+      const response = await fetch(url, {
+        signal: activeSignal,
+        credentials: "omit",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      });
+      if (!response.ok) throw new Error();
+      return await response.json();
+    } catch (error) {
+      if (activeSignal?.aborted)
+        throw new DOMException("Chargement annulé.", "AbortError");
+      throw new Error("Le fournisseur ne répond pas à la demande Xtream.");
+    }
+  }
+  const info = await request();
+  if (
+    !info?.user_info ||
+    ![true, 1, "1"].includes(info.user_info.auth) ||
+    /^(disabled|banned|expired|inactive)$/i.test(info.user_info.status || "")
+  )
+    throw new Error("Le fournisseur a refusé cette connexion.");
+  const seriesIDs = new Map();
+  function mediaURL(path, id, ext) {
+    return new URL(
+      [path, username, password, id + "." + ext]
+        .map(encodeURIComponent)
+        .join("/"),
+      base,
+    ).href;
+  }
+  async function loadType(type) {
+    const [categories, streams] = await Promise.all([
+      request(type.categories).catch(() => []),
+      request(type.streams),
+    ]);
+    if (!Array.isArray(streams)) throw new Error("Catalogue Xtream invalide.");
+    const groups = new Map(
+      (Array.isArray(categories) ? categories : [])
+        .filter(Boolean)
+        .map((c) => [String(c.category_id), c.category_name]),
+    );
+    const rows = [],
+      seen = new Set();
+    for (const stream of streams) {
+      if (!stream || typeof stream.name !== "string" || !stream.name.trim())
+        continue;
+      const id = providerID(
+        type.kind === "series" ? stream.series_id : stream.stream_id,
+      );
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const item = {
+        id: type.kind + "-" + id,
+        kind: type.kind,
+        title: stream.name.trim(),
+        group: groups.get(String(stream.category_id)) || "",
+        art: address(stream.stream_icon || stream.cover, base)?.href || "",
+      };
+      if (type.kind === "series") seriesIDs.set(item.id, id);
+      else {
+        item.url = mediaURL(
+          type.path,
+          id,
+          type.kind === "live"
+            ? type.ext
+            : extension(stream.container_extension, type.ext),
+        );
+        item.streamId = id;
+      }
+      if (stream.year) item.year = String(stream.year);
+      if (typeof stream.plot === "string") item.synopsis = stream.plot;
+      rows.push(item);
+    }
+    return rows;
+  }
+  const outcomes = await Promise.allSettled(catalogTypes.map(loadType));
+  if (signal?.aborted)
+    throw new DOMException("Chargement annulé.", "AbortError");
+  const items = outcomes.flatMap((part) =>
+    part.status === "fulfilled" ? part.value : [],
+  );
+  if (!items.length && outcomes.some((p) => p.status === "rejected"))
+    throw new Error("Catalogue Xtream indisponible.");
+  return {
+    items,
+    async episodes(id, episodeSignal) {
+      const series = seriesIDs.get(id);
+      if (!series) return [];
+      const data = await request(
+        "get_series_info",
+        { series_id: series },
+        episodeSignal,
+      );
+      const groups = data?.episodes;
+      if (!groups || typeof groups !== "object") return [];
+      const episodes = [],
+        seen = new Set();
+      const add = (record, seasonNumber) => {
+        const id = providerID(record?.id);
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        const season = Number(record.season ?? seasonNumber) || 0,
+          episode = Number(record.episode_num) || 0;
+        episodes.push({
+          id: "episode-" + series + "-" + id,
+          kind: "series",
+          title: record.title || "Épisode " + episode,
+          season,
+          episode,
+          art: address(record.info?.movie_image, base)?.href || "",
+          url: mediaURL(
+            "series",
+            id,
+            extension(record.container_extension, "mp4"),
+          ),
+        });
+      };
+      for (const [season, records] of Object.entries(groups)) {
+        if (Array.isArray(records))
+          for (const record of records) add(record, season);
+        else if (records && typeof records === "object") add(records, 0);
+      }
+      return episodes.sort(
+        (a, b) => a.season - b.season || a.episode - b.episode,
+      );
+    },
+  };
+}

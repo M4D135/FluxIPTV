@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseM3U, loadXtream } from "../../web/catalogue.mjs";
+
+test("un M3U conserve les noms, les URL relatives et les identifiants stables", () => {
+  const base = "https://fixture.invalid/catalogues/fr.m3u";
+  const text =
+    '\uFEFF#EXTM3U\r\n#EXTINF:-1 tvg-name="Nom" group-title="TV, France",Chaîne, une\r\n../live/one.m3u8\r\n#EXTINF:-1,Un film\nhttps://fixture.invalid/movie/10.mp4\n#EXTINF:-1,Série\nhttps://fixture.invalid/series/11.mp4\n#EXTINF:-1,Interdit\njavascript:alert(1)\n#EXTINF:-1,Doublon\n../live/one.m3u8';
+  const rows = parseM3U(text, base);
+  assert.deepEqual(
+    rows.map((r) => r.kind),
+    ["live", "movie", "series"],
+  );
+  assert.equal(rows[0].title, "Chaîne, une");
+  assert.equal(rows[0].group, "TV, France");
+  assert.equal(rows[0].url, "https://fixture.invalid/live/one.m3u8");
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    parseM3U(text, base).map((r) => r.id),
+  );
+  assert.equal(new Set(rows.map((r) => r.id)).size, 3);
+  assert(rows.every((r) => !r.id.includes("fixture.invalid")));
+});
+
+test("Xtream garde le préfixe du fournisseur, encode les chemins et retrouve les épisodes", async (t) => {
+  const seen = new Set();
+  const login = {
+    server: "https://fixture.invalid/abo/test/",
+    username: "nom/a",
+    password: "exemple ?#",
+  };
+  const fixture = {
+    get_live_categories: [{ category_id: "2", category_name: "Direct" }],
+    get_live_streams: [{ stream_id: 12, name: "Chaîne", category_id: "2" }],
+    get_vod_categories: [],
+    get_vod_streams: [],
+    get_series_categories: [],
+    get_series: [{ series_id: 18, name: "Série" }],
+    get_series_info: {
+      episodes: {
+        2: [
+          {
+            id: "9",
+            season: 2,
+            episode_num: 3,
+            title: "Un épisode",
+            container_extension: "mp4",
+          },
+        ],
+      },
+    },
+  };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const u = new URL(url);
+    assert.equal(u.pathname, "/abo/test/player_api.php");
+    assert.equal(u.searchParams.get("username"), login.username);
+    assert.equal(u.searchParams.get("password"), login.password);
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.referrerPolicy, "no-referrer");
+    const action = u.searchParams.get("action");
+    seen.add(action);
+    return Response.json(
+      action ? fixture[action] : { user_info: { auth: 1, status: "Active" } },
+    );
+  });
+  const catalog = await loadXtream(login, new AbortController().signal);
+  const channel = catalog.items.find((r) => r.kind === "live"),
+    series = catalog.items.find((r) => r.kind === "series");
+  assert.equal(channel.group, "Direct");
+  assert.equal(channel.title, "Chaîne");
+  assert(
+    new URL(channel.url).pathname.startsWith(
+      "/abo/test/live/nom%2Fa/exemple%20%3F%23/",
+    ),
+  );
+  assert(!channel.id.includes("exemple"));
+  assert(!series.id.includes("nom/a"));
+  const episodes = await catalog.episodes(
+    series.id,
+    new AbortController().signal,
+  );
+  assert.equal(episodes.length, 1);
+  assert.equal(episodes[0].season, 2);
+  assert.equal(episodes[0].episode, 3);
+  assert(new URL(episodes[0].url).pathname.endsWith("/9.mp4"));
+  assert(seen.has("get_series_info"));
+});

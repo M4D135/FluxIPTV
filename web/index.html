@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#090a0d" />
+    <meta name="referrer" content="no-referrer" />
+    <title>FLUX IPTV</title>
+    <link rel="icon" href="./assets/flux.png" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body data-space="direct">
+    <a class="skip" href="#main">Aller au contenu</a>
+    <div id="wall" aria-hidden="true"></div>
+    <div id="shade" aria-hidden="true"></div>
+    <header id="home-bar" hidden>
+      <span class="pill"
+        ><i data-icon="flux"></i><strong>F L U X</strong
+        ><span id="home-source"></span></span
+      ><time class="pill" id="clock"></time>
+    </header>
+    <main id="main" tabindex="-1"></main>
+    <footer id="desk-bar">
+      <div id="back-tools">
+        <button class="pill" id="back"></button
+        ><a class="pill" id="go-home" href="#accueil" aria-label="Accueil"
+          ><i data-icon="home"></i
+        ></a>
+      </div>
+      <nav id="dock" aria-label="Dock"></nav>
+      <button
+        class="pill"
+        id="zones"
+        aria-label="Parcourir les zones"
+        title="Parcourir les zones"
+      >
+        <i data-icon="layout"></i><i data-icon="remote"></i>
+      </button>
+    </footer>
+    <dialog
+      id="source-dialog"
+      class="sheet full"
+      aria-labelledby="source-heading"
+    >
+      <div class="source-layout">
+        <section class="source-intro">
+          <i class="big-symbol" data-icon="server"></i>
+          <h1 id="source-heading">Charger une liste</h1>
+          <p>Connectez votre propre abonnement ou playlist IPTV.</p>
+          <div class="eyebrow">Type de source</div>
+          <div class="switch" aria-label="Type de source">
+            <button type="button" data-format="xtream" aria-pressed="true">
+              Xtream Codes</button
+            ><button type="button" data-format="url" aria-pressed="false">
+              URL M3U</button
+            ><button type="button" data-format="file" aria-pressed="false">
+              Fichier M3U
+            </button>
+          </div>
+          <small
+            >Les identifiants restent dans cet onglet. La connexion au
+            fournisseur se fait en HTTPS.</small
+          >
+        </section>
+        <form id="source-form" class="glass">
+          <label for="source-name">Nom de la source (facultatif)</label
+          ><input
+            id="source-name"
+            placeholder="Ex. Mon abonnement"
+            autocomplete="off"
+            maxlength="85"
+          />
+          <fieldset data-panel="xtream">
+            <label for="server">Serveur</label
+            ><input
+              id="server"
+              type="text"
+              placeholder="https://serveur.exemple:port"
+              spellcheck="false"
+              autocomplete="off"
+              required
+            /><small
+              >Adresse complète, avec le port si nécessaire. Sans protocole :
+              HTTPS.</small
+            ><label for="username">Identifiant</label
+            ><input
+              id="username"
+              placeholder="Votre identifiant"
+              required
+              autocomplete="off"
+              spellcheck="false"
+            /><label for="password">Mot de passe</label>
+            <div class="inline">
+              <input
+                type="password"
+                id="password"
+                placeholder="Votre mot de passe"
+                required
+                autocomplete="off"
+              /><button
+                type="button"
+                id="show-password"
+                aria-label="Afficher le mot de passe"
+              >
+                <i data-icon="eye"></i>
+              </button>
+            </div>
+            <label for="format-tv">Format TV</label
+            ><select id="format-tv">
+              <option value="m3u8">HLS (.m3u8) — recommandé</option>
+              <option value="ts">MPEG-TS (.ts)</option>
+            </select>
+          </fieldset>
+          <fieldset data-panel="url" hidden disabled>
+            <label for="address">Adresse de la playlist</label
+            ><input
+              type="url"
+              id="address"
+              placeholder="https://…"
+              required
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </fieldset>
+          <fieldset data-panel="file" hidden disabled>
+            <label for="playlist">Fichier M3U</label
+            ><input
+              type="file"
+              id="playlist"
+              accept=".m3u,.m3u8,text/plain,audio/x-mpegurl"
+              required
+            />
+          </fieldset>
+          <div role="status" id="source-result"></div>
+          <div class="source-actions">
+            <button type="button" data-dismiss>Annuler</button
+            ><button id="connect" type="submit" class="accent">
+              Vérifier et ajouter
+            </button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+    <dialog id="detail-dialog" class="sheet full" aria-label="Fiche du titre">
+      <div id="details"></div>
+    </dialog>
+    <dialog id="play-dialog" class="sheet full" aria-labelledby="play-title">
+      <video id="player" controls playsinline preload="none"></video>
+      <div class="player-head">
+        <button data-dismiss><i data-icon="back"></i> Retour</button>
+        <h2 id="play-title"></h2>
+        <button id="player-fav"><i data-icon="star"></i> Favoris</button>
+      </div>
+      <p role="status" id="play-status"></p>
+    </dialog>
+    <dialog
+      id="lists-dialog"
+      class="sheet compact"
+      aria-labelledby="lists-title"
+    >
+      <div id="lists-body"></div>
+    </dialog>
+    <dialog id="message-dialog" class="sheet compact" aria-label="Information">
+      <div id="message-body"></div>
+    </dialog>
+    <noscript>Activez JavaScript pour utiliser FLUX IPTV.</noscript>
+  </body>
+</html>

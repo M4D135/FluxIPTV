@@ -1,0 +1,158 @@
+import { el, button, icon, namedButton, showDialog } from "./desktop.mjs";
+export function mountControls(
+  dialog,
+  video,
+  controller,
+  { favorites, settings },
+) {
+  const head = dialog.querySelector(".player-head");
+  head.querySelector("#player-fav").remove();
+  const full = namedButton(
+    "Plein écran",
+    () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (dialog.requestFullscreen)
+        dialog.requestFullscreen().catch(() => {});
+      else video.webkitEnterFullscreen?.();
+    },
+    "layout",
+  );
+  const time = el("span", null, "pill");
+  head.append(full, time);
+  const foot = el("div", null, "play-tray glass"),
+    progress = el("div", null, "play-progress"),
+    actions = el("div", null, "play-actions");
+  const first = el("small", "0:00"),
+    end = el("small", "");
+  const scrub = el("input");
+  scrub.type = "range";
+  scrub.min = "0";
+  scrub.max = "1000";
+  scrub.value = "0";
+  scrub.setAttribute("aria-label", "Position de lecture");
+  function seconds(n) {
+    n = Math.max(0, Math.floor(n) || 0);
+    const h = Math.floor(n / 3600),
+      m = Math.floor(n / 60) % 60,
+      s = String(n % 60).padStart(2, "0");
+    return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
+  }
+  function refresh() {
+    const finite = Number.isFinite(video.duration) && video.duration > 0;
+    first.textContent = seconds(video.currentTime);
+    end.textContent = finite ? seconds(video.duration) : "Direct";
+    scrub.disabled = !finite;
+    if (finite)
+      scrub.value = String(
+        Math.round((1000 * video.currentTime) / video.duration),
+      );
+    playback.lastChild.textContent = video.paused ? "Lecture" : "Pause";
+    playback.firstChild.textContent = video.paused ? "▶" : "Ⅱ";
+    sound.lastChild.textContent = video.muted ? "Muet" : "Son";
+    time.textContent = new Intl.DateTimeFormat("fr-FR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date());
+  }
+  function seek(delta) {
+    if (Number.isFinite(video.duration))
+      video.currentTime = Math.max(
+        0,
+        Math.min(video.duration, video.currentTime + delta),
+      );
+  }
+  function toggle() {
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  }
+  function control(label, glyph, fn) {
+    const b = button("", fn);
+    b.append(
+      typeof glyph === "string" ? el("b", glyph) : glyph,
+      el("span", label),
+    );
+    actions.append(b);
+    return b;
+  }
+  control("−15 s", "↶", () => seek(-15));
+  const playback = control("Lecture", "▶", toggle);
+  control("+15 s", "↷", () => seek(15));
+  control("Favori", icon("star"), favorites);
+  control("Langues", icon("list"), () => {
+    const d = document.querySelector("#message-dialog"),
+      box = document.querySelector("#message-body");
+    box.replaceChildren(el("h2", "Langues et sous-titres"));
+    const groups = controller.tracks();
+    for (const [kind, arr] of Object.entries(groups)) {
+      if (!arr.length) continue;
+      box.append(
+        el("h3", kind === "audio" ? "Audio" : "Sous-titres", "eyebrow"),
+      );
+      for (const t of arr)
+        box.append(
+          button(
+            t.label,
+            () => {
+              controller.selectTrack(kind, t.id);
+              d.close();
+            },
+            t.selected ? "check" : null,
+            "assign-row",
+          ),
+        );
+    }
+    if (!groups.audio.length && !groups.subtitles.length)
+      box.append(el("p", "Le flux ne fournit pas de pistes supplémentaires."));
+    box.append(button("Fermer", () => d.close()));
+    showDialog(d);
+  });
+  control("Réglages", icon("gear"), settings);
+  const sound = control("Son", icon("audio"), () => {
+    video.muted = !video.muted;
+    refresh();
+  });
+  scrub.oninput = () => {
+    if (Number.isFinite(video.duration))
+      video.currentTime = (Number(scrub.value) * video.duration) / 1000;
+  };
+  progress.append(first, scrub, end);
+  foot.append(progress, actions);
+  dialog.append(foot);
+  let timer;
+  function wake() {
+    clearTimeout(timer);
+    dialog.classList.remove("hide-controls");
+    if (!video.paused)
+      timer = setTimeout(() => {
+        if (
+          dialog.open &&
+          !foot.matches(":focus-within") &&
+          !dialog.querySelector("#play-status")?.textContent
+        )
+          dialog.classList.add("hide-controls");
+      }, 3800);
+  }
+  video.controls = false;
+  video.addEventListener("click", () => {
+    wake();
+    toggle();
+  });
+  dialog.addEventListener("pointermove", wake);
+  dialog.addEventListener("keydown", wake);
+  for (const ev of [
+    "play",
+    "pause",
+    "loadedmetadata",
+    "timeupdate",
+    "volumechange",
+  ])
+    video.addEventListener(ev, () => {
+      refresh();
+      if (ev === "pause" || ev === "play") wake();
+    });
+  dialog.addEventListener("close", () => {
+    clearTimeout(timer);
+    dialog.classList.remove("hide-controls");
+  });
+  refresh();
+}

@@ -1,0 +1,1413 @@
+import { showAppearance } from "./appearance.mjs";
+import {
+  $,
+  rooms,
+  el,
+  button,
+  namedButton,
+  icon,
+  badge,
+  asset,
+  safeImage,
+  image,
+  normalized,
+  storeGet,
+  storePut,
+  textCount,
+  showDialog,
+  notice,
+  sample,
+} from "./desktop.mjs";
+import { bindSourceForm } from "./sources.mjs";
+import { createPlayer } from "./player.mjs";
+import { settings } from "./settings.mjs";
+import { mountControls } from "./controls.mjs";
+
+const main = $("#main"),
+  dock = $("#dock"),
+  detail = $("#detail-dialog"),
+  playDialog = $("#play-dialog");
+const prefs = Object.assign(
+  {
+    motion: "on",
+    glass: "on",
+    dock: "on",
+    magnify: "on",
+    back: "screen",
+    preview: "on",
+    autoplay: "on",
+    muted: "off",
+    subs: "off",
+    focusLook: "ring",
+  },
+  storeGet("preferences", {}),
+);
+
+let source = null,
+  sourceKey = "",
+  homeRoom = "direct",
+  section = "Sources",
+  activeScope = "direct",
+  subgroup = "",
+  query = "",
+  categoryQuery = "",
+  sublist = "",
+  page = 0,
+  folded = false,
+  sortAZ = false,
+  region = "",
+  shownItem = null,
+  detailJob,
+  nowPlaying = null,
+  refreshJob,
+  viewGeneration = 0,
+  previewTimer,
+  preview = null,
+  lastFocus = "",
+  originRoute = "accueil",
+  roomHistory = [];
+const byRoom = new Map();
+let currentRows = [];
+let gridObserver;
+let favorites = storeGet("collections", { Favoris: [] }),
+  pins = storeGet("raccourcis", []),
+  recent = storeGet("recents", []);
+if (!favorites || typeof favorites !== "object" || Array.isArray(favorites))
+  favorites = { Favoris: [] };
+if (!Array.isArray(favorites.Favoris)) favorites.Favoris = [];
+const itemKeys = new Map();
+let indexed = null;
+const player = createPlayer($("#player"), (m) => {
+  $("#play-status").textContent = m;
+});
+for (const i of document.querySelectorAll("[data-icon]"))
+  i.replaceWith(icon(i.dataset.icon));
+function route() {
+  const n = location.hash.slice(1);
+  return n in rooms ? n : "accueil";
+}
+function activeKind() {
+  return rooms[activeScope]?.kind || "live";
+}
+function count(kind) {
+  return source?.items.filter((i) => i.kind === kind).length || 0;
+}
+function savePref(k, v) {
+  prefs[k] = v;
+  storePut("preferences", prefs);
+  applyPrefs();
+  if (route() === "reglages") showAppearance(prefs, "reglages");
+}
+function applyPrefs() {
+  for (const k of ["motion", "glass", "dock", "magnify", "focusLook"])
+    document.body.dataset[k] = prefs[k];
+}
+function sectionName(p) {
+  return rooms[p]?.title || "Accueil";
+}
+function rememberRoom(path) {
+  byRoom.set(path, {
+    subgroup,
+    sublist,
+    query,
+    categoryQuery,
+    page,
+    region,
+    folded,
+    lastFocus,
+  });
+}
+function readRoom(path) {
+  const v = byRoom.get(path) || {};
+  subgroup = v.subgroup || "";
+  sublist = v.sublist || "";
+  query = v.query || "";
+  categoryQuery = v.categoryQuery || "";
+  page = v.page || 0;
+  region = v.region || "";
+  folded = v.folded || false;
+  lastFocus = v.lastFocus || "";
+}
+async function digest(s) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(b), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+}
+function keyFor(i) {
+  if (!itemKeys.has(i.id)) itemKeys.set(i.id, digest(sourceKey + "\n" + i.id));
+  return itemKeys.get(i.id);
+}
+async function indexItems() {
+  if (!source) return new Map();
+  if (indexed) return indexed;
+  const list = source.items;
+  const version = source;
+  indexed = (async () => {
+    const m = new Map();
+    for (let n = 0; n < list.length; n += 300) {
+      if (source !== version) return new Map();
+      const batch = list.slice(n, n + 300);
+      const keys = await Promise.all(batch.map(keyFor));
+      batch.forEach((i, j) => m.set(keys[j], i));
+    }
+    return m;
+  })();
+  return indexed;
+}
+function openSource() {
+  const d = $("#source-dialog");
+  $("#source-result").textContent = "";
+  showDialog(d);
+}
+function setSource(next, key) {
+  refreshJob?.abort();
+  stopPreview();
+  source = next;
+  sourceKey = key;
+  indexed = null;
+  itemKeys.clear();
+  byRoom.clear();
+  readRoom("");
+  homeRoom = "direct";
+  roomHistory = [];
+  originRoute = "accueil";
+  history.replaceState(null, "", "#accueil");
+  render();
+}
+bindSourceForm(setSource);
+function demo() {
+  setSource(sample(), "demo");
+}
+async function refresh() {
+  if (!source) return;
+  const old = source;
+  if (!old.refresh) {
+    render();
+    return;
+  }
+  refreshJob?.abort();
+  const job = (refreshJob = new AbortController());
+  try {
+    const data = await old.refresh(job.signal);
+    if (source !== old || job.signal.aborted) return;
+    if (!data.items?.length) throw new Error();
+    Object.assign(old, data);
+    indexed = null;
+    itemKeys.clear();
+    render();
+  } catch {
+    if (!job.signal.aborted)
+      notice(
+        "Actualiser",
+        "Impossible de mettre à jour le catalogue. La source précédente reste disponible.",
+      );
+  }
+}
+function openCollection(item) {
+  const d = $("#lists-dialog"),
+    box = $("#lists-body");
+  box.replaceChildren(el("h2", "Favoris, listes et dock"), el("p", item.title));
+  showDialog(d);
+  keyFor(item).then((key) => {
+    if (!d.open) return;
+    const selected = new Set(
+      Object.keys(favorites).filter((n) => favorites[n].includes(key)),
+    );
+    let pin = pins.includes(key);
+    const list = el("div");
+    function finishRemoval() {
+      d.close();
+      if (route() === "favoris") render();
+      else drawDock();
+    }
+    const draw = () => {
+      list.replaceChildren(el("small", "Listes", "eyebrow"));
+      for (const name of Object.keys(favorites)) {
+        const b = button(
+          name,
+          () => {
+            if (selected.has(name)) selected.delete(name);
+            else selected.add(name);
+            draw();
+          },
+          selected.has(name) ? "check" : "star",
+          "assign-row",
+        );
+        b.setAttribute("aria-pressed", String(selected.has(name)));
+        list.append(b);
+      }
+      for (const [name, members] of Object.entries(favorites)) {
+        if (!members.includes(key)) continue;
+        list.append(
+          button(
+            name === "Favoris"
+              ? "Retirer des favoris"
+              : "Retirer de la liste « " + name + " »",
+            () => {
+              favorites[name] = favorites[name].filter((id) => id !== key);
+              storePut("collections", favorites);
+              finishRemoval();
+            },
+            "trash",
+            "assign-row",
+          ),
+        );
+      }
+      list.append(
+        button(
+          "Créer une nouvelle liste",
+          () => {
+            const f = el("form", null, "inline");
+            const t = el("input");
+            t.required = true;
+            t.maxLength = 45;
+            t.placeholder = "Nom de la liste";
+            f.append(t, el("button", "Créer"));
+            f.onsubmit = (e) => {
+              e.preventDefault();
+              const n = t.value.trim();
+              if (
+                n &&
+                !Object.hasOwn(favorites, n) &&
+                !["__proto__", "constructor", "prototype"].includes(n)
+              ) {
+                Object.defineProperty(favorites, n, {
+                  value: [],
+                  writable: true,
+                  enumerable: true,
+                  configurable: true,
+                });
+                selected.add(n);
+                draw();
+              }
+            };
+            list.append(f);
+            t.focus();
+          },
+          "plus",
+          "assign-row",
+        ),
+      );
+      list.append(
+        el("small", "Dock", "eyebrow"),
+        button(
+          "Raccourcis",
+          () => {
+            pin = !pin;
+            draw();
+          },
+          pin ? "check" : "layout",
+          "assign-row",
+        ),
+      );
+      if (pins.includes(key)) {
+        list.append(
+          button(
+            "Retirer le raccourci du dock",
+            () => {
+              pins = pins.filter((id) => id !== key);
+              storePut("raccourcis", pins);
+              finishRemoval();
+            },
+            "trash",
+            "assign-row",
+          ),
+        );
+      }
+    };
+    draw();
+    const action = el("div", null, "actions");
+    action.append(
+      button("Annuler", () => d.close()),
+      button(
+        "Enregistrer",
+        () => {
+          for (const name of Object.keys(favorites)) {
+            const v = favorites[name].filter((k) => k !== key);
+            if (selected.has(name)) v.push(key);
+            favorites[name] = v;
+          }
+          pins = pins.filter((k) => k !== key);
+          if (pin) pins.push(key);
+          storePut("collections", favorites);
+          storePut("raccourcis", pins);
+          d.close();
+          drawDock();
+          if (route() === "favoris") render();
+        },
+        null,
+        "accent",
+      ),
+    );
+    box.append(list, action);
+  });
+}
+function goBack() {
+  const opened = [...document.querySelectorAll("dialog[open]")].at(-1);
+  if (opened) {
+    opened.close();
+    return;
+  }
+  if (
+    prefs.back === "bar" &&
+    !dock.contains(document.activeElement) &&
+    route() !== "accueil"
+  ) {
+    dock.querySelector("[aria-current]")?.focus();
+    return;
+  }
+  const prior = roomHistory.at(-1);
+  if (prior) {
+    history.back();
+    return;
+  }
+  location.hash = "accueil";
+}
+function clock() {
+  const now = new Date(),
+    fmt = (opts) => new Intl.DateTimeFormat("fr-FR", opts).format(now);
+  $("#clock").replaceChildren(
+    document.createTextNode(
+      fmt({ weekday: "long", day: "numeric", month: "long" }) + " ",
+    ),
+    el("b", fmt({ hour: "2-digit", minute: "2-digit" })),
+  );
+}
+function describeHome(room) {
+  const r = rooms[room];
+  if (r.kind)
+    return (
+      textCount(count(r.kind), r.one, r.many) +
+      (room === "direct" ? " en direct" : "")
+    );
+  if (room === "recherche")
+    return (
+      "Trouver " +
+      { live: "une chaîne", series: "une série", movie: "un film" }[
+        activeKind()
+      ]
+    );
+  if (room === "favoris")
+    return (
+      textCount(Object.keys(favorites).length, "liste", "listes") +
+      " · " +
+      textCount(Object.values(favorites).flat().length, "titre", "titres")
+    );
+  return "Sources, interface, dock et lecture";
+}
+function pickHome(room, initial = false) {
+  if (!rooms[room]) return;
+  homeRoom = room;
+  if (!source || route() !== "accueil") return;
+  showAppearance(prefs, initial ? "accueil" : room);
+  $("#room-title").textContent = rooms[room].title;
+  $("#room-line").textContent = describeHome(room);
+  for (const a of dock.querySelectorAll("[data-room]"))
+    a.classList.toggle("magnified", a.dataset.room === room);
+}
+async function drawDock() {
+  const path = route();
+  dock.replaceChildren();
+  for (const [k, r] of Object.entries(rooms)) {
+    const a = el("a", null, "dock-item");
+    a.href = "#" + k;
+    a.dataset.room = k;
+    a.setAttribute("aria-label", r.label);
+    if (k === (path === "accueil" ? homeRoom : path))
+      a.setAttribute("aria-current", "page");
+    const tile = el("span", null, "dock-tile");
+    tile.append(icon(r.icon));
+    a.append(tile, el("span", r.label, "dock-label"));
+    a.onmouseenter = a.onfocus = () => pickHome(k);
+    dock.append(a);
+  }
+  if (pins.length && source) {
+    const token = source;
+    const ids = await indexItems();
+    if (source !== token || path !== route()) return;
+    for (const k of pins) {
+      const i = ids.get(k);
+      if (i) {
+        const shortcut = button(
+          i.title,
+          () => openItem(i),
+          i.kind === "live" ? "live" : "movie",
+          "dock-shortcut",
+        );
+        shortcut.oncontextmenu = (event) => {
+          event.preventDefault();
+          openCollection(i);
+        };
+        shortcut.onkeydown = (event) => {
+          if (event.key === "Delete" || event.key === "Backspace") {
+            event.preventDefault();
+            openCollection(i);
+          }
+        };
+        dock.append(shortcut);
+      }
+    }
+  }
+}
+function welcome() {
+  const box = el("section", null, "welcome");
+  box.append(
+    icon("flux"),
+    el("h1", "Bienvenue dans FLUX"),
+    el("p", "Chargez votre liste pour retrouver vos chaînes, films et séries."),
+  );
+  const types = el("div", null, "welcome-types");
+  for (const [ic, s] of [
+    ["server", "Xtream Codes"],
+    ["link", "Lien M3U"],
+    ["file", "Fichier M3U"],
+  ]) {
+    types.append(icon(ic), el("span", s));
+  }
+  box.append(
+    types,
+    button("Charger une liste", openSource, "plusbox", "accent welcome-load"),
+  );
+  main.replaceChildren(box);
+}
+function home() {
+  const box = el("section", null, "home-name");
+  const h = el("h1");
+  h.id = "room-title";
+  const p = el("p");
+  p.id = "room-line";
+  box.append(h, p);
+  main.replaceChildren(box);
+  $("#home-source").textContent = source.label;
+  pickHome(homeRoom, true);
+}
+function stopPreview() {
+  clearTimeout(previewTimer);
+  if (preview) {
+    preview.controller.stop();
+    preview.video.remove();
+    preview = null;
+  }
+}
+function previewItem(i, cover) {
+  stopPreview();
+  if (
+    i.kind !== "live" ||
+    prefs.preview !== "on" ||
+    !i.url ||
+    matchMedia("(hover:none)").matches
+  )
+    return;
+  previewTimer = setTimeout(() => {
+    if (!cover.isConnected || document.querySelector("dialog[open]")) return;
+    const v = el("video", null, "channel-preview");
+    v.muted = true;
+    v.playsInline = true;
+    cover.append(v);
+    const c = createPlayer(v, () => {});
+    preview = { controller: c, video: v };
+    c.play(i.url);
+  }, 1000);
+}
+function openPlayer(i) {
+  stopPreview();
+  nowPlaying = i;
+  $("#play-title").textContent = i.title;
+  $("#play-status").textContent = "";
+  showDialog(playDialog);
+  const v = $("#player");
+  v.muted = prefs.muted === "on";
+  player.play(i.url, prefs.autoplay === "on");
+  keyFor(i).then((k) => {
+    recent = [k, ...recent.filter((x) => x !== k)].slice(0, 70);
+    storePut("recents", recent);
+  });
+}
+function openItem(i) {
+  if (!i) return;
+  stopPreview();
+  if (i.kind === "live" || i.kind === "episode") {
+    openPlayer(i);
+    return;
+  }
+  if (i.kind === "series" && !i.url && source?.episodes) {
+    seriesScreen(i);
+    return;
+  }
+  filmSheet(i);
+}
+function sleeve(i, cls = "") {
+  const cover = el("span", null, "sleeve " + cls);
+  const src = safeImage(i.art);
+  if (src) cover.append(image(src));
+  else
+    cover.append(
+      icon(i.kind === "live" ? "live" : "movie"),
+      el("strong", i.title),
+    );
+  return cover;
+}
+function filmSheet(i) {
+  shownItem = i;
+  detailJob?.abort();
+  const job = (detailJob = new AbortController());
+  const box = $("#details");
+  showDialog(detail);
+  const renderDetail = (info) => {
+    box.replaceChildren();
+    const background = safeImage(info.backdrop || info.art);
+    if (background) box.append(image(background, "detail-bg"));
+    const top = el("div", null, "detail-top");
+    top.append(
+      button("Retour au catalogue", () => detail.close(), "back"),
+      badge(i.kind === "series" ? "SÉRIE" : "CINÉMA", "orange"),
+    );
+    box.append(top);
+    const col = el("section", null, "detail-copy");
+    col.append(el("h1", i.title));
+    const tags = el("div", null, "tags");
+    for (const t of [
+      info.year,
+      info.duration,
+      info.rating,
+      ...String(info.genre || "").split(/[,·]/),
+    ].filter((x) => String(x || "").trim()))
+      tags.append(badge(String(t).trim()));
+    col.append(tags);
+    const controls = el("div", null, "inline");
+    controls.append(
+      button(
+        i.kind === "series" ? "Regarder" : "Voir le film",
+        () => openPlayer(i),
+        "play",
+        "accent",
+      ),
+      button("Favoris", () => openCollection(i), "star"),
+    );
+    col.append(controls);
+    if (info.synopsis)
+      col.append(el("h3", "Synopsis", "eyebrow"), el("p", info.synopsis));
+    box.append(col);
+    const cast = el("section", null, "credits");
+    for (const [title, val] of [
+      ["Réalisation", info.director],
+      ["Production", info.producer],
+    ])
+      if (val) cast.append(el("p", title + "   " + val));
+    if (info.cast) {
+      cast.append(el("h3", "Distribution", "eyebrow"));
+      const list = el("div", null, "cast-row");
+      for (const person of (Array.isArray(info.cast)
+        ? info.cast
+        : String(info.cast).split(",")
+      ).slice(0, 18)) {
+        const p = el("div");
+        p.append(
+          el("strong", typeof person === "string" ? person : person.name),
+          el("small", person?.role || ""),
+        );
+        list.append(p);
+      }
+      cast.append(list);
+    }
+    box.append(cast);
+    const poster = el("aside", null, "detail-poster");
+    poster.append(sleeve(i), el("span", "D V D"));
+    box.append(poster);
+    const pool = currentRows.filter((x) => x.kind === i.kind),
+      idx = pool.findIndex((x) => x.id === i.id);
+    for (const [n, txt, ic] of [
+      [-1, "Film précédent", "back"],
+      [1, "Film suivant", "next"],
+    ])
+      if (pool[idx + n]) {
+        const b = namedButton(txt, () => filmSheet(pool[idx + n]), ic);
+        b.className = n < 0 ? "prev-film" : "next-film";
+        box.append(b);
+      }
+    const foot = el(
+      "p",
+      "Directions : choisir  ·  Valider : ouvrir  ·  Lecture : regarder  ·  Retour : fermer",
+      "detail-foot",
+    );
+    box.append(foot);
+  };
+  renderDetail(i);
+  if (source?.details) {
+    source
+      .details(i.id, job.signal)
+      .then((data) => {
+        if (data && !job.signal.aborted && detail.open && shownItem === i)
+          renderDetail({ ...i, ...data });
+      })
+      .catch(() => {});
+  }
+}
+async function seriesScreen(i) {
+  shownItem = i;
+  detailJob?.abort();
+  const job = (detailJob = new AbortController());
+  const box = $("#details");
+  showDialog(detail);
+  box.replaceChildren(el("p", "Chargement des saisons…", "loading"));
+  let entries;
+  try {
+    entries = await source.episodes(i.id, job.signal);
+  } catch {
+    if (!job.signal.aborted) {
+      box.replaceChildren(
+        button("Retour aux séries", () => detail.close(), "back"),
+        el("p", "Impossible de charger les épisodes."),
+      );
+    }
+    return;
+  }
+  if (job.signal.aborted || !detail.open) return;
+  const seasons = new Map();
+  for (const ep of entries) {
+    const n = String(ep.season ?? 1);
+    if (!seasons.has(n)) seasons.set(n, []);
+    seasons.get(n).push(ep);
+  }
+  function display(season) {
+    box.replaceChildren();
+    if (safeImage(i.backdrop))
+      box.append(image(i.backdrop, "detail-bg season-bg"));
+    const head = el("div", null, "shelf-head");
+    head.append(
+      button(
+        season ? "Retour aux saisons" : "Retour aux séries",
+        () => (season ? display(null) : detail.close()),
+        "back",
+      ),
+      el("h1", season ? "Saison " + season : i.title),
+      button("Favoris et listes", () => openCollection(i), "star"),
+    );
+    box.append(head);
+    const grid = el("div", null, "season-grid");
+    for (const n of season
+      ? seasons.get(season) || []
+      : [...seasons.keys()].sort((a, b) => Number(a) - Number(b))) {
+      const b = button("", () =>
+        season ? openPlayer({ ...n, kind: "episode" }) : display(n),
+      );
+      b.append(
+        sleeve(season ? { ...n, art: n.art || i.art } : i),
+        el("strong", season ? n.title : "Saison " + n),
+        el(
+          "small",
+          season
+            ? "Épisode " + (n.episode || "")
+            : textCount(seasons.get(n).length, "épisode", "épisodes"),
+        ),
+      );
+      grid.append(b);
+    }
+    if (!grid.children.length)
+      grid.append(el("p", "Aucun épisode disponible."));
+    box.append(grid);
+  }
+  display(null);
+}
+function sideRow(label, fn, sym, selected = false, n = null) {
+  const b = button(label, fn, sym, selected ? "side-row selected" : "side-row");
+  if (n !== null) b.append(el("small", String(n)));
+  if (selected) b.append(icon("check"));
+  return b;
+}
+async function browse(path) {
+  const gen = ++viewGeneration,
+    scope = rooms[path]?.kind ? path : activeScope,
+    r = rooms[scope],
+    kind = r.kind;
+  const frame = el(
+      "section",
+      null,
+      "workbench catalog" + (folded ? " folded" : ""),
+    ),
+    side = el("aside", null, "sidebar glass");
+  const content = el("section", null, "catalog-content"),
+    top = el("div", null, "catalog-top"),
+    titles = el("div", null, "title-block");
+  const header = el(
+      "h1",
+      path === "favoris"
+        ? "Favoris · " + (scope === "direct" ? "Chaînes TV" : r.title)
+        : path === "recherche"
+          ? "Recherche"
+          : r.screen,
+    ),
+    summary = el("small");
+  titles.append(header, summary);
+  const search = el("input");
+  search.type = "search";
+  search.value = query;
+  const placeholder = {
+    direct: "Rechercher une chaîne",
+    films: "Rechercher un film",
+    series: "Rechercher une série",
+  }[scope];
+  search.placeholder = placeholder;
+  search.setAttribute("aria-label", placeholder);
+  const searchBox = el("label", null, "catalog-search");
+  searchBox.append(icon("search"), search);
+  const paging = el("div", null, "pages");
+  const reveal = namedButton(
+    "Afficher les catégories",
+    () => {
+      folded = false;
+      browse(path);
+    },
+    "layout",
+  );
+  reveal.className = "reveal";
+  reveal.hidden = !folded;
+  top.append(reveal, titles, searchBox, paging);
+  if (scope !== "direct")
+    top.append(
+      namedButton(
+        "Changer l’ordre des titres",
+        () => {
+          sortAZ = !sortAZ;
+          page = 0;
+          draw();
+        },
+        "list",
+      ),
+    );
+  top.append(namedButton("Actualiser", refresh, "refresh"));
+  const banner = el("div", null, "catalog-banner");
+  const grid = el(
+    "div",
+    null,
+    "media-grid " + (kind === "live" ? "channels" : "posters"),
+  );
+  const stage = el("div", null, "grid-stage glass");
+  stage.append(grid);
+  content.append(top, banner, stage);
+  frame.append(side, content);
+  main.replaceChildren(frame);
+  const sideTop = el("div", null, "side-title");
+  sideTop.append(
+    el(
+      "h2",
+      path === "recherche"
+        ? "Recherche"
+        : path === "favoris"
+          ? "Favoris"
+          : r.title,
+      "eyebrow",
+    ),
+    namedButton(
+      "Replier la colonne",
+      () => {
+        folded = true;
+        browse(path);
+      },
+      "layout",
+    ),
+  );
+  side.append(sideTop);
+  const items = source.items.filter((i) => i.kind === kind);
+  let subset = items;
+  const keysNeeded = Boolean(sublist) || path === "favoris";
+  const listRows = el("div");
+  side.append(listRows);
+  function choose(fn) {
+    stopPreview();
+    page = 0;
+    lastFocus = "";
+    fn();
+    browse(path);
+  }
+  if (path === "recherche" || path === "favoris") {
+    for (const [k, which] of Object.entries(rooms).filter(([, v]) => v.kind)) {
+      if (path === "recherche") {
+        listRows.append(
+          sideRow(
+            k === "direct" ? "Chaînes" : which.title,
+            () =>
+              choose(() => {
+                activeScope = k;
+                subgroup = "";
+                sublist = "";
+              }),
+            which.icon,
+            k === scope,
+          ),
+        );
+      } else {
+        listRows.append(
+          el("h3", k === "direct" ? "Chaînes TV" : which.title, "eyebrow"),
+        );
+        for (const [name, ids] of Object.entries(favorites))
+          listRows.append(
+            sideRow(
+              name,
+              () =>
+                choose(() => {
+                  activeScope = k;
+                  sublist = name;
+                  subgroup = "";
+                }),
+              "star",
+              k === scope && (sublist || "Favoris") === name,
+              ids.length,
+            ),
+          );
+        listRows.append(
+          sideRow(
+            "Nouvelle liste",
+            () => {
+              const dialog = $("#message-dialog");
+              const f = el("form");
+              const name = el("input");
+              name.placeholder = "Nom de la liste";
+              name.required = true;
+              name.maxLength = 45;
+              f.append(
+                el("h2", "Nouvelle liste"),
+                name,
+                el("button", "Créer"),
+                button("Annuler", () => dialog.close()),
+              );
+              f.onsubmit = (e) => {
+                e.preventDefault();
+                const n = name.value.trim();
+                if (
+                  !n ||
+                  ["__proto__", "constructor", "prototype"].includes(n) ||
+                  Object.hasOwn(favorites, n)
+                )
+                  return;
+                Object.defineProperty(favorites, n, {
+                  value: [],
+                  writable: true,
+                  configurable: true,
+                  enumerable: true,
+                });
+                storePut("collections", favorites);
+                dialog.close();
+                choose(() => {
+                  sublist = n;
+                  activeScope = k;
+                });
+              };
+              $("#message-body").replaceChildren(f);
+              showDialog(dialog);
+            },
+            "plus",
+          ),
+        );
+      }
+    }
+    if (path === "recherche")
+      listRows.append(
+        sideRow(
+          "Effacer la recherche",
+          () => {
+            query = "";
+            search.value = "";
+            draw();
+            search.focus();
+          },
+          "refresh",
+        ),
+      );
+  } else {
+    const regions = [
+      ...new Set(
+        items
+          .map((i) =>
+            (i.group || "")
+              .match(/^([A-Z]{2})(?=\s*[-|·])/i)?.[1]
+              ?.toUpperCase(),
+          )
+          .filter(Boolean),
+      ),
+    ].sort();
+    const lang = button(
+      region || (kind === "live" ? "Tous les pays" : "Toutes les langues"),
+      () => {
+        const d = $("#message-dialog"),
+          b = $("#message-body");
+        b.replaceChildren(el("h2", kind === "live" ? "Pays" : "Langues"));
+        for (const v of ["", ...regions])
+          b.append(
+            button(
+              v || (kind === "live" ? "Tous les pays" : "Toutes les langues"),
+              () => {
+                region = v;
+                page = 0;
+                d.close();
+                browse(path);
+              },
+              v === region ? "check" : null,
+              "assign-row",
+            ),
+          );
+        showDialog(d);
+      },
+      "globe",
+      "region",
+    );
+    listRows.append(lang);
+    const catInput = el("input");
+    catInput.type = "search";
+    catInput.placeholder = "Filtrer les catégories";
+    catInput.value = categoryQuery;
+    catInput.setAttribute("aria-label", catInput.placeholder);
+    listRows.append(catInput);
+    listRows.append(
+      sideRow(
+        r.all,
+        () =>
+          choose(() => {
+            subgroup = "";
+            sublist = "";
+          }),
+        "grid",
+        !subgroup && !sublist,
+        items.length,
+      ),
+      sideRow(
+        "Favoris",
+        () =>
+          choose(() => {
+            sublist = "Favoris";
+            subgroup = "";
+          }),
+        "star",
+        sublist === "Favoris",
+      ),
+    );
+    if (kind === "movie")
+      listRows.append(
+        sideRow(
+          "À reprendre",
+          () =>
+            choose(() => {
+              sublist = ":recents";
+              subgroup = "";
+            }),
+          "clock",
+          sublist === ":recents",
+        ),
+      );
+    listRows.append(
+      sideRow(
+        "Gérer les listes",
+        () => {
+          activeScope = scope;
+          location.hash = "favoris";
+        },
+        "list",
+      ),
+      el("h3", "Catégories", "eyebrow"),
+    );
+    const cats = el("div");
+    listRows.append(cats);
+    const counts = new Map();
+    for (const i of items)
+      if (i.group) counts.set(i.group, (counts.get(i.group) || 0) + 1);
+    function categories() {
+      cats.replaceChildren();
+      for (const [g, n] of [...counts].sort(([a], [b]) =>
+        a.localeCompare(b, "fr"),
+      )) {
+        if (!normalized(g).includes(normalized(categoryQuery))) continue;
+        cats.append(
+          sideRow(
+            g,
+            () =>
+              choose(() => {
+                subgroup = g;
+                sublist = "";
+              }),
+            "folder",
+            g === subgroup,
+            n,
+          ),
+        );
+      }
+    }
+    catInput.oninput = () => {
+      categoryQuery = catInput.value;
+      categories();
+    };
+    categories();
+  }
+  if (keysNeeded) {
+    const map = await indexItems();
+    if (gen !== viewGeneration || route() !== path) return;
+    const ids =
+      sublist === ":recents" ? recent : favorites[sublist || "Favoris"] || [];
+    subset = ids.map((k) => map.get(k)).filter((i) => i && i.kind === kind);
+  }
+  const bannerEnabled =
+    kind !== "live" && path !== "recherche" && path !== "favoris";
+  banner.hidden = !bannerEnabled;
+  function selectItem(i) {
+    lastFocus = i.id;
+    grid
+      .querySelector('[aria-selected="true"]')
+      ?.removeAttribute("aria-selected");
+    const b = tileMap.get(i.id);
+    b?.setAttribute("aria-selected", "true");
+    if (!bannerEnabled) return;
+    banner.replaceChildren(
+      el("p", i.group || r.title, "eyebrow"),
+      el("h2", i.title),
+    );
+    const meta = [i.year, i.duration, i.genre].filter(Boolean).join(" · ");
+    if (meta) banner.append(el("p", meta));
+    if (i.synopsis) banner.append(el("p", i.synopsis, "synopsis"));
+    showAppearance(prefs, scope, i.backdrop || i.art);
+  }
+  const tileMap = new Map();
+  let rows = [];
+  function draw() {
+    stopPreview();
+    const needle = normalized(query.trim());
+    rows = subset.filter(
+      (i) =>
+        (!subgroup || i.group === subgroup) &&
+        (!region || normalized(i.group).startsWith(normalized(region))) &&
+        (!needle ||
+          normalized(i.title + " " + (i.group || "")).includes(needle)),
+    );
+    if (sortAZ)
+      rows = [...rows].sort((a, b) => a.title.localeCompare(b.title, "fr"));
+    currentRows = rows;
+    const perPage = kind === "live" ? 100 : 84,
+      pages = Math.ceil(rows.length / perPage);
+    page = Math.min(page, Math.max(0, pages - 1));
+    summary.textContent =
+      textCount(rows.length, r.one, r.many) + " · " + source.label;
+    paging.replaceChildren();
+    grid.replaceChildren();
+    tileMap.clear();
+    grid.scrollTop = 0;
+    if (pages > 1) {
+      const prev = namedButton(
+          "Page précédente",
+          () => {
+            page--;
+            lastFocus = "";
+            draw();
+          },
+          "back",
+        ),
+        next = namedButton(
+          "Page suivante",
+          () => {
+            page++;
+            lastFocus = "";
+            draw();
+          },
+          "next",
+        );
+      prev.disabled = page === 0;
+      next.disabled = page + 1 === pages;
+      paging.append(prev, el("span", page + 1 + " / " + pages), next);
+    }
+    if (!rows.length) {
+      banner.hidden = true;
+      grid.classList.add("empty-grid");
+      grid.append(
+        icon("search"),
+        el(
+          "h2",
+          query
+            ? "Rien pour « " + query + " »"
+            : path === "favoris"
+              ? "Aucun favori"
+              : "Aucun titre",
+        ),
+        el(
+          "p",
+          query
+            ? "Essayez un autre mot, ou cherchez ailleurs dans la colonne."
+            : "Choisissez une autre catégorie ou une autre source.",
+        ),
+      );
+      return;
+    }
+    grid.classList.remove("empty-grid");
+    banner.hidden = !bannerEnabled;
+    for (const [j, i] of rows
+      .slice(page * perPage, (page + 1) * perPage)
+      .entries()) {
+      const b = button("", () => openItem(i), null, "media-item");
+      b.setAttribute("aria-label", i.title);
+      const cover = sleeve(i);
+      b.append(cover);
+      if (kind === "live") {
+        cover.append(el("span", String(page * perPage + j + 1), "channel-no"));
+        b.append(el("strong", i.title), el("small", i.group || ""));
+      }
+      b.onfocus = () => selectItem(i);
+      b.onmouseenter = () => {
+        selectItem(i);
+        previewItem(i, cover);
+      };
+      b.onmouseleave = stopPreview;
+      b.oncontextmenu = (e) => {
+        e.preventDefault();
+        openCollection(i);
+      };
+      tileMap.set(i.id, b);
+      grid.append(b);
+    }
+    requestAnimationFrame(() => {
+      if (grid.isConnected) fitRows();
+    });
+    const active =
+      rows.find((i) => i.id === lastFocus && tileMap.has(i.id)) ||
+      rows[page * perPage];
+    if (active) selectItem(active);
+  }
+  gridObserver?.disconnect();
+  function fitRows() {
+    const first = grid.querySelector(".media-item");
+    if (!first || innerWidth <= 720) {
+      grid.style.height = "";
+      return;
+    }
+    const available =
+      stage.clientHeight - parseFloat(getComputedStyle(stage).paddingTop) * 2;
+    const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+    const row = first.offsetHeight + gap;
+    if (row > 0) {
+      const whole = Math.max(1, Math.floor((available + gap + 1) / row));
+      grid.style.height = Math.min(available, whole * row - gap + 1) + "px";
+    }
+  }
+  gridObserver = new ResizeObserver(fitRows);
+  gridObserver.observe(stage);
+  requestAnimationFrame(fitRows);
+  search.oninput = () => {
+    query = search.value;
+    page = 0;
+    draw();
+  };
+  draw();
+  if (path === "recherche" && !query) search.focus();
+}
+function render() {
+  gridObserver?.disconnect();
+  stopPreview();
+  viewGeneration++;
+  const p = route();
+  document.title =
+    (p === "accueil" ? "Accueil" : rooms[p].title) + " · FLUX IPTV";
+  const deskHome = p === "accueil" && Boolean(source);
+  const initial = !source && p !== "reglages";
+  document.body.classList.toggle("room-home", deskHome);
+  document.body.classList.toggle("is-welcome", initial);
+  $("#home-bar").hidden = !deskHome;
+  $("#back-tools").hidden = deskHome;
+  $("#zones").hidden = deskHome || initial || p === "reglages";
+  $("#go-home").hidden =
+    !roomHistory.length || roomHistory.at(-1) === "accueil";
+  $("#back").replaceChildren(
+    icon("back"),
+    document.createTextNode(sectionName(roomHistory.at(-1) || "accueil")),
+  );
+  showAppearance(prefs, p === "accueil" && !deskHome ? "direct" : p);
+  drawDock();
+  if (p === "reglages") {
+    main.replaceChildren(
+      settings(
+        {
+          source,
+          prefs,
+          save: savePref,
+          open: openSource,
+          refresh,
+          demo,
+          disconnect: () => {
+            setSource(null, "");
+          },
+        },
+        section,
+        (n) => {
+          section = n;
+          render();
+        },
+      ),
+    );
+  } else if (initial) {
+    welcome();
+  } else if (deskHome) {
+    home();
+  } else {
+    if (rooms[p]?.kind) activeScope = p;
+    browse(p);
+  }
+}
+function cycleZone() {
+  const nodes = [
+    main.querySelector(".sidebar button"),
+    main.querySelector(".catalog-search input"),
+    main.querySelector(".media-item"),
+    dock.querySelector("[aria-current]") || dock.querySelector("a"),
+  ].filter(Boolean);
+  const active = document.activeElement;
+  let n = nodes.findIndex(
+    (e) => e === active || e.parentElement?.contains(active),
+  );
+  nodes[(n + 1) % nodes.length]?.focus();
+}
+$("#zones").onclick = cycleZone;
+$("#back").onclick = goBack;
+document
+  .querySelectorAll("[data-dismiss]")
+  .forEach((b) => (b.onclick = () => b.closest("dialog").close()));
+detail.addEventListener("close", () => {
+  detailJob?.abort();
+  shownItem = null;
+});
+playDialog.addEventListener("close", () => {
+  player.stop();
+  nowPlaying = null;
+});
+const video = $("#player");
+mountControls(
+  playDialog,
+  video,
+  {
+    tracks: () => player.tracks(),
+    selectTrack: (k, n) => player.selectTrack(k, n),
+  },
+  {
+    favorites: () => {
+      if (nowPlaying) openCollection(nowPlaying);
+    },
+    settings: () => {
+      const d = $("#message-dialog"),
+        b = $("#message-body");
+      b.replaceChildren(el("h2", "Réglages de lecture"));
+      const row = el("label", "Vitesse de lecture", "setting-row"),
+        rate = el("select");
+      for (const n of [0.5, 0.75, 1, 1.25, 1.5, 2])
+        rate.add(new Option(n + " ×", String(n)));
+      rate.value = String(video.playbackRate);
+      rate.onchange = () => (video.playbackRate = Number(rate.value));
+      row.append(rate);
+      b.append(
+        row,
+        button("Fermer", () => d.close()),
+      );
+      showDialog(d);
+    },
+  },
+);
+video.addEventListener("loadedmetadata", () => {
+  for (const track of video.textTracks)
+    track.mode = prefs.subs === "on" ? "showing" : "disabled";
+});
+window.addEventListener("hashchange", () => {
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  if (location.hash === "#demo") {
+    demo();
+    return;
+  }
+  const p = route();
+  rememberRoom(originRoute);
+  if (roomHistory.at(-1) === p) roomHistory.pop();
+  else if (originRoute !== p) roomHistory.push(originRoute);
+  originRoute = p;
+  readRoom(p);
+  render();
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    e.altKey ||
+    e.metaKey ||
+    e.ctrlKey ||
+    e.target.closest("input,textarea,select")
+  )
+    return;
+  if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
+    e.preventDefault();
+    goBack();
+    return;
+  }
+  if (e.key === "/" && !document.querySelector("dialog[open]")) {
+    e.preventDefault();
+    location.hash = "recherche";
+    return;
+  }
+  const list = e.target.closest(".media-grid,.season-grid,#dock,.sidebar");
+  if (
+    !list ||
+    ![
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Home",
+      "End",
+    ].includes(e.key)
+  )
+    return;
+  const a = Array.from(list.querySelectorAll("a,button:not(:disabled)")).filter(
+    (x) => x.getClientRects().length,
+  );
+  const at = a.indexOf(e.target);
+  if (at < 0) return;
+  const isGrid = list.matches(".media-grid,.season-grid"),
+    cols = isGrid
+      ? getComputedStyle(list).gridTemplateColumns.split(" ").length
+      : 1;
+  if (isGrid && e.key === "ArrowLeft" && at % cols === 0) {
+    e.preventDefault();
+    if (!folded) {
+      (
+        main.querySelector(".sidebar button.selected") ||
+        main.querySelector(".sidebar button")
+      )?.focus();
+    } else {
+      folded = false;
+      browse(route()).then(() =>
+        (
+          main.querySelector(".sidebar button.selected") ||
+          main.querySelector(".sidebar button")
+        )?.focus(),
+      );
+    }
+    return;
+  }
+  if (list.matches(".sidebar") && e.key === "ArrowRight") {
+    e.preventDefault();
+    const focusGrid = () =>
+      (
+        main.querySelector('.media-item[aria-selected="true"]') ||
+        main.querySelector(".media-item")
+      )?.focus();
+    if (route() === "direct") focusGrid();
+    else {
+      folded = true;
+      browse(route()).then(focusGrid);
+    }
+    return;
+  }
+  const step = {
+    ArrowLeft: -1,
+    ArrowRight: 1,
+    ArrowUp: -cols,
+    ArrowDown: cols,
+    Home: -at,
+    End: a.length - at - 1,
+  }[e.key];
+  e.preventDefault();
+  a[Math.max(0, Math.min(a.length - 1, at + step))]?.focus();
+});
+applyPrefs();
+clock();
+setInterval(clock, 15000);
+originRoute = route();
+if (location.hash === "#demo") demo();
+else render();

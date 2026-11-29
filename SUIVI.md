@@ -9,6 +9,10 @@ Dans « Favoris, listes et dock », un bouton retire le titre de la liste indiqu
 Les 268 tests Swift passent. Le banc tvOS 27.2 vérifie l’entrée dans la grille TV, le retour à la catégorie active, le retrait direct d’une épingle et la navigation dans le Studio. Les cibles macOS et iOS compilent. La version tvOS signée utilise le profil valable jusqu’au 6 décembre à 21 h 52, heure de Paris.
 
 
+La version 0.9.21 (62) a été installée puis relue sur Chambre et Séjour le 29 novembre vers 22 h 42. Un essai supplémentaire à la télécommande vérifie le bouton « Retirer des favoris » depuis la fiche d’un film.
+
+La version navigateur reprend les écrans du Mac. Elle se publie avec `deploy/web/publier.sh` depuis la révision Git validée. Les essais locaux couvrent HLS, MP4, films, épisodes, favoris, personnalisation de Favoris, retrait des raccourcis et navigation au clavier, sur grand et petit écran. Les imports M3U et Xtream utilisent des catalogues de test. Les identifiants de connexion restent dans l’onglet.
+
 Ce fichier dit où en est le travail et comment le reprendre si une session s’arrête en route, par exemple faute de jetons (« assure un fichier suivi regulier sur le github pour continuer le boulot en cas de panne de tokens », David, 28 novembre). Il est mis à jour à chaque étape et poussé sur GitHub :
 
 - **`main`** porte la candidate demandée, poussée en avance rapide seulement ;

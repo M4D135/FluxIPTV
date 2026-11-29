@@ -1,0 +1,17 @@
+flux.estrasse.fr {
+    import security_headers
+    root * /home/ddd/apps/fluxiptv-web/current
+    encode zstd gzip
+    header {
+        Cache-Control "no-cache"
+        Referrer-Policy "no-referrer"
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; media-src 'self' https: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    }
+    @modules path *.mjs
+    header @modules Content-Type text/javascript
+    @segments path *.ts
+    header @segments Content-Type video/mp2t
+    @playlist path *.m3u8
+    header @playlist Content-Type application/vnd.apple.mpegurl
+    file_server
+}
