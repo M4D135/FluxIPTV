@@ -17,7 +17,7 @@ exec 9>"$root/.publication.lock"
 flock 9
 hostfile="$HOME/apps/caddy-shared/vhosts.d/flux.estrasse.fr.Caddyfile"
 release="$root/releases/$rev"
-test -s "$tmp/index.html" && test -s "$tmp/catalogue.mjs" && test -s "$tmp/app.mjs"
+for file in index.html catalogue.mjs app.mjs assets/direct.m3u8 assets/direct-0.ts; do test -s "$tmp/$file"; done
 mv -- "$tmp/.vhost" "$tmp.config"
 if [[ -e "$release" ]]; then
   diff -qr "$tmp" "$release" >/dev/null
