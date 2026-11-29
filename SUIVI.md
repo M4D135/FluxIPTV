@@ -36,9 +36,25 @@ Demandes complémentaires sur les captures du 29 novembre :
   garde une inclinaison légère calculée depuis le pointeur. Réduction des
   animations et réglage des mouvements respectés.
 
-La 0.9.20 (61) est poussée sur `main` à `2b033df` ; sa CI est
-<https://github.com/M4D135/FluxIPTV/actions/runs/46245266680>.
-Ses 269 tests du cœur passent. Les compilations et parcours Apple sont en cours.
+La 0.9.20 (61) est poussée sur `main` : lot initial `2b033df`, relief natif et
+bancs Mac `14d88bf`, garde de compatibilité tvOS 17 `870fd54`. La CI de ce
+dernier commit est
+<https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
+Ses 266 tests du cœur et les quatre compilations Apple passent. Les bancs
+Keychain, aperçu vidéo, décompte/lecture de bande-annonce et IFrame YouTube
+passent également. Les captures et parcours clavier Mac passent, y compris
+le retour au catalogue. Les 13 écrans du banc de pile tvOS restent sous
+768 Ko (maximum mesuré : 406 Ko). Les parcours de télécommande tvOS sont
+encore en cours ; leurs résultats ne sont pas présumés.
+
+La lecture des captures Mac a révélé deux finitions : les rôles d'acteurs
+trop longs et une bande de la troisième rangée du grand catalogue de films.
+Les rôles disposent désormais de deux lignes dans la même bande ; le portrait
+leur cède la place. Le catalogue Mac supprime la réserve du défileur qui
+rétrécissait les cartes. Le banc contrôle leurs vrais cadres AppKit et refuse
+toute carte partiellement visible de plus d'un point. Ce lot est préparé sur
+`work/three-rooms-navigation-polish-0.9.20` pour conserver le run tvOS de `main`.
+Sa capture native doit encore confirmer ces deux finitions.
 
 Le présent correctif remplace l'observateur Game Controller du relief par
 l'effet tvOS : Apple documente que la lecture des profils et le routage UIKit
@@ -47,6 +63,10 @@ essais du pavé physique. Les désactivations de focus qui bloquaient aussi les
 effets de survol sont retirées des commandes concernées sur tvOS.
 Ce correctif passe localement 266 tests du cœur et le contrôle de 137 fichiers
 Swift ; trois tests liés à l'observateur retiré disparaissent avec ce code.
+Le SDK Apple a confirmé que seule la forme de survol personnalisée requiert
+tvOS 18 ; elle est désormais gardée par `#available`. tvOS 17 conserve le même
+effet natif avec sa forme par défaut. Les runs précédents de la candidate ont
+été remplacés après leurs erreurs, sans prétendre avoir validé leurs parcours.
 
 La CI du correctif isolé `de82cf0` a confirmé les quatre compilations Apple,
 AVPlayer et les 13 écrans du banc de pile (299 à 406 Ko, seuil 768 Ko).

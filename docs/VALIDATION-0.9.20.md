@@ -42,6 +42,10 @@ actif de la scène. Sur Mac, le pointeur pilote une petite inclinaison sans êtr
 déplacé. La pose imposée aux captures est seulement une illustration : elle
 ne valide pas un geste physique de Siri Remote.
 
+Le SDK Apple exige tvOS 18 pour `ContentShapeKinds.hoverEffect`, contrairement
+à l'effet `HoverEffect.highlight` lui-même. La forme personnalisée est protégée
+par `#available(tvOS 18.0, *)` ; tvOS 17 garde la forme par défaut de l'effet.
+
 ### Fiche et bandes-annonces
 
 Le film s'ouvre plein écran, avec jaquette à droite, synopsis et crédits sur
@@ -91,6 +95,18 @@ n'est pas une garantie Google pour toute version de l'application YouTube tvOS.
 - Analyse syntaxique des vues modifiées pour tvOS, iOS et macOS, incluant les
   branches des fixtures ; garde SwiftSyntax sur 137 fichiers, sans erreur.
 - Contrôle des différences sans erreur d'espacement.
+- CI de `870fd54` : les quatre compilations Apple, les captures et parcours
+  clavier Mac, Keychain, aperçu local, cycle AVPlayer des bandes-annonces et
+  fixture IFrame YouTube passent. Le démarrage AVPlayer est mesuré à 3,07 s.
+- Banc de pile tvOS : 13 écrans réussis, maximum 406 Ko pour un seuil de 768 Ko.
+
+La revue des captures Mac a isolé deux finitions : les rôles d'acteurs sur une
+seule ligne et une bande de la troisième rangée du catalogue à 58 093 films.
+Le correctif réserve deux lignes aux rôles et supprime le défileur Mac dont la
+largeur modifiait celle des cartes. Un contrôle des vrais cadres et `visibleRect`
+AppKit exige deux rangées et aucune carte partielle de plus d'un point. Sa
+nouvelle capture native reste à confirmer sur
+`work/three-rooms-navigation-polish-0.9.20`.
 
 Les tests du cœur et l'analyse syntaxique ne remplacent pas la compilation avec
 les SDK Apple ni une exécution réelle du moteur de focus.
@@ -126,10 +142,14 @@ Deux erreurs de banc Mac ont été identifiées dans ses journaux :
 Les parcours d'interface de cette base continuent sur
 <https://github.com/M4D135/FluxIPTV/actions/runs/46243682283>.
 
-Le lot complet 0.9.20 est poussé sur `main` à `2b033df`. Ses 269 tests du cœur
-passent en CI ; les compilations et les parcours natifs sont en cours sur
-<https://github.com/M4D135/FluxIPTV/actions/runs/46245266680>.
-Les corrections des bancs et le relief natif doivent être confirmés par un
-nouveau passage après leur publication.
+Le lot complet 0.9.20 a été poussé à `2b033df` (269 tests du cœur et builds Mac,
+iOS et tvOS simulateur réussis avant son remplacement). `14d88bf` ajoute le
+relief natif et les corrections des bancs ; son SDK tvOS a signalé la forme de
+survol disponible seulement à partir de tvOS 18. La garde correspondante est
+poussée à `870fd54`. Ses 266 tests du cœur, les quatre compilations Apple, les
+bancs Keychain, aperçu vidéo local, décompte/lecture de bande-annonce, IFrame
+YouTube, captures/parcours clavier Mac et mesures de pile tvOS passent. Les
+parcours télécommande tvOS continuent sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
 L'ouverture réelle de YouTube et le ressenti du doigt sur une Siri Remote
 nécessitent une Apple TV physique ; aucun résultat matériel n'est revendiqué.

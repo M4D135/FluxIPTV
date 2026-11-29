@@ -2797,6 +2797,13 @@ struct FluxScreen: View, Equatable {
             // The pointer rides the grid as a scroll pointer (`fluxPointerList`).
             .fluxPointerList()
         }
+        #if os(macOS)
+        // A legacy Mac scroller reserves width only for a long catalogue.
+        // That narrows each poster while the banner still budgets whole rows
+        // from the full viewport, exposing a strip of the following row.
+        // Keyboard navigation, wheel scrolling and page controls remain.
+        .scrollIndicators(.never)
+        #endif
         #if os(tvOS)
         // Keep the scroll container itself inside the TV safe area. Placing
         // this existing gap only on the grid lets ScrollView expand its
@@ -2814,6 +2821,9 @@ struct FluxScreen: View, Equatable {
         .overlay(alignment: .leading) { columnReturnEdge }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("desk-catalog-viewport")
+        #endif
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        .background(CatalogDetailControlFrameProbe(identifier: "catalog-grid-viewport").allowsHitTesting(false))
         #endif
         .deskBoxed()
     }
@@ -2975,6 +2985,9 @@ struct FluxScreen: View, Equatable {
                 #endif
                 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
                 .background(TVCatalogControlFrameProbe(identifier: "catalog-card-\(item.id)").allowsHitTesting(false))
+                #endif
+                #if os(macOS) && FLUX_CATALOG_UI_TESTING
+                .background(CatalogDetailControlFrameProbe(identifier: "catalog-card-\(item.id)").allowsHitTesting(false))
                 #endif
                 #if os(tvOS)
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.65).onEnded { _ in chooseFavorites(item) })

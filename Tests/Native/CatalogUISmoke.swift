@@ -782,6 +782,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try verifyDetailBox(in: host, requireFullScreen: scenario.kind == .movie,
                                         reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-box.json")))
                 }
+                if filename == "catalog-films-pages.png" {
+                    try verifyWholeCatalogueRows(in: host,
+                        reportURL: output.appendingPathComponent("catalog-films-pages-grid.json"))
+                }
             }
             catch { captureFailures.append("\(filename): \(error)") }
             window.orderOut(nil)
@@ -907,6 +911,61 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try require(boxes.count == 1 && large && fullyVisible && playControls.count == 1 && playLarge && playVisible && forbidden.isEmpty && players == 0 && webViews == 0 && fullscreen,
                     "The detail must contain one large visible box and Play, without a trailer control, web player or video layer. See \(reportURL.lastPathComponent).")
         print("PASS: \(reportURL.lastPathComponent): large visible native box, Play present, no trailer control/web player/video layer.")
+    }
+
+    /// Judge the actual clipped AppKit views after the paginated catalogue
+    /// has rendered. A legacy scroller once narrowed its posters enough to
+    /// expose four points of a third row: recomputing the layout's formula
+    /// here would have repeated the mistake instead of observing that strip.
+    @MainActor private static func verifyWholeCatalogueRows(in host: NSView, reportURL: URL) throws {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func coordinates(_ frame: CGRect) -> [CGFloat] {
+            frame.isNull ? [] : [frame.minX, frame.minY, frame.width, frame.height]
+        }
+        let tolerance: CGFloat = 1
+        let probes = views(host).compactMap { $0 as? CatalogDetailControlProbeView }
+            .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
+        let viewports = probes.filter { $0.controlIdentifier == "catalog-grid-viewport" }
+        let viewportFrame = viewports.count == 1 ? viewports[0].convert(viewports[0].bounds, to: host) : CGRect.zero
+        let viewport = viewports.count == 1 ? viewports[0].convert(viewports[0].visibleRect, to: host)
+            .intersection(host.bounds) : CGRect.zero
+        let cards = probes.filter { $0.controlIdentifier.hasPrefix("catalog-card-") }.map { probe in
+            let frame = probe.convert(probe.bounds, to: host)
+            let nativeVisible = probe.convert(probe.visibleRect, to: host)
+            let visible = frame.intersection(viewport).intersection(nativeVisible)
+            return (id: probe.controlIdentifier, frame: frame, visible: visible,
+                    complete: !frame.isEmpty && viewport.insetBy(dx: -tolerance, dy: -tolerance).contains(frame)
+                        && nativeVisible.insetBy(dx: -tolerance, dy: -tolerance).contains(frame))
+        }.sorted { $0.frame.minY == $1.frame.minY ? $0.frame.minX < $1.frame.minX : $0.frame.minY < $1.frame.minY }
+        // Ignore subpoint antialiasing at a clipping boundary, but a visible
+        // strip over one point must belong to a fully visible native card.
+        let shown = cards.filter { !$0.visible.isNull && $0.visible.width > tolerance && $0.visible.height > tolerance }
+        let partial = shown.filter { !$0.complete }
+        var rowCentres: [CGFloat] = []
+        for card in shown where !rowCentres.contains(where: { abs($0 - card.frame.midY) <= tolerance }) {
+            rowCentres.append(card.frame.midY)
+        }
+        let report: [String: Any] = [
+            "observationMethod": "Noninteractive AppKit probes behind actual cards and the scroll viewport; frames and native visibleRect, no layout formula.",
+            "tolerancePoints": tolerance,
+            "viewportProbeCount": viewports.count, "viewportFrame": coordinates(viewportFrame),
+            "viewportVisibleFrame": coordinates(viewport), "mountedCardCount": cards.count,
+            "visibleCardCount": shown.count, "visibleRowCount": rowCentres.count,
+            "partialCardIDs": partial.map(\.id),
+            "cards": cards.map { card -> [String: Any] in
+                ["id": card.id, "frame": coordinates(card.frame), "visibleFrame": coordinates(card.visible),
+                 "fullyVisible": card.complete]
+            }
+        ]
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: reportURL, options: .atomic)
+        try require(viewports.count == 1 && !viewport.isEmpty
+                    && viewport.insetBy(dx: -tolerance, dy: -tolerance).contains(viewportFrame),
+                    "The catalogue needs one fully visible native scroll viewport. See \(reportURL.lastPathComponent).")
+        try require(rowCentres.count >= 2 && shown.count >= 4,
+                    "The catalogue did not render two complete rows of native cards. See \(reportURL.lastPathComponent).")
+        try require(partial.isEmpty,
+                    "The catalogue exposes partially clipped cards: \(partial.map(\.id).joined(separator: ", ")). See \(reportURL.lastPathComponent).")
+        print("PASS: \(reportURL.lastPathComponent): \(shown.count) visible cards in \(rowCentres.count) whole rows; no partial card over one point.")
     }
 
     private static func cache(_ image: CGImage, at url: URL) {
