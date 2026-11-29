@@ -836,14 +836,18 @@ final class TVRemoteNavigationTests: XCTestCase {
         let picture = element("flux-selection-backdrop", in: app)
         assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
         XCTAssertTrue(appears(banner), "The banner of the selection is missing above the films.")
-        assertCondition(NSPredicate(format: "label CONTAINS %@", "La dernière séance"), on: banner, in: app)
+        // The banner contains its Text children; its own label is not an
+        // aggregate of their content. Read the actual title inside it.
+        assertCondition("exists == true",
+                        on: banner.staticTexts.matching(NSPredicate(format: "label == %@", "La dernière séance")).firstMatch, in: app)
         assertCondition(NSPredicate(format: "value == %@", "fixture-movie-1"), on: picture, in: app)
         retainScreenshot("banner-01-wide-picture", in: app)
 
         // The next film has no wide picture: its poster is spread behind.
         XCUIRemote.shared.press(.right)
         assertFocus(element("catalog-card-fixture-movie-2", in: app), logical: "fixture-movie-2", in: app)
-        assertCondition(NSPredicate(format: "label CONTAINS %@", "Les lumières du port"), on: banner, in: app)
+        assertCondition("exists == true",
+                        on: banner.staticTexts.matching(NSPredicate(format: "label == %@", "Les lumières du port")).firstMatch, in: app)
         assertCondition(NSPredicate(format: "value == %@", "fixture-movie-2"), on: picture, in: app)
         retainScreenshot("banner-02-poster-spread", in: app)
 
@@ -852,14 +856,16 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.left)
         XCUIRemote.shared.press(.left)
         assertFocus(element("catalog-card-fixture-movie-0", in: app), logical: "fixture-movie-0", in: app)
-        assertCondition(NSPredicate(format: "label CONTAINS %@", "Au-delà des dunes"), on: banner, in: app)
+        assertCondition("exists == true",
+                        on: banner.staticTexts.matching(NSPredicate(format: "label == %@", "Au-delà des dunes")).firstMatch, in: app)
         assertCondition(NSPredicate(format: "value == %@", "fixture-movie-0"), on: picture, in: app)
 
         // The column keeps the banner and the picture of the film it left.
         XCUIRemote.shared.press(.left)
         Thread.sleep(forTimeInterval: 1.2)
         XCTAssertFalse(holdsFocus(element("catalog-card-fixture-movie-0", in: app)), "Left from the first film did not reach the column.")
-        assertCondition(NSPredicate(format: "label CONTAINS %@", "Au-delà des dunes"), on: banner, in: app)
+        assertCondition("exists == true",
+                        on: banner.staticTexts.matching(NSPredicate(format: "label == %@", "Au-delà des dunes")).firstMatch, in: app)
         assertCondition(NSPredicate(format: "value == %@", "fixture-movie-0"), on: picture, in: app)
         retainScreenshot("banner-03-column-keeps-the-film", in: app)
     }
@@ -1179,12 +1185,18 @@ final class TVRemoteNavigationTests: XCTestCase {
         for _ in 0..<24 {
             guard let page = seen(story) else { XCTFail("The expanded story disappeared."); return }
             let text = page.value as? String ?? ""
+            let containsFinalParagraph = text.contains("FIN_SYNOPSIS_COMPLET")
+            print("TV_REMOTE synopsis page: \(page.label), characters=\(text.count), final-marker=\(containsFinalParagraph)")
             XCTAssertFalse(text.isEmpty)
             pages.insert(text)
             XCTAssertTrue(banner.frame.insetBy(dx: -2, dy: -2).contains(page.frame),
                           "The expanded page extends outside its banner and is clipped.")
-            if text.contains("FIN_SYNOPSIS_COMPLET") { reachedEnd = true; break }
+            if containsFinalParagraph { reachedEnd = true; break }
+            let pageNumbers = page.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+            XCTAssertFalse(pageNumbers.count == 2 && pageNumbers[0] == pageNumbers[1],
+                           "The last synopsis page has no final paragraph marker: \(page.label), characters=\(text.count), final-marker=false.")
             XCUIRemote.shared.press(.select)
+            assertCondition(NSPredicate(format: "value != %@", text), on: story, in: app)
             assertFocus(next, in: app)
         }
         XCTAssertTrue(reachedEnd, "The synopsis remains truncated before its final paragraph.")

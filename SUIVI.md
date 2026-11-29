@@ -6,6 +6,8 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
 - `work/three-rooms-native-validation-0.9.20` réunit la candidate et les
   finitions parallèles pendant leur validation ; les anciennes branches et
   copies citées plus bas appartiennent aux étapes précédentes.
+- `work/tvos-navigation-check-native-0.9.20` porte le même code de production
+  et les observations ciblées des parcours tvOS, sur Apple silicon.
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
@@ -75,15 +77,36 @@ compilation de `14d88bf` venait uniquement du contour `ContentShapeKinds.hoverEf
 
 Les branches de travail peuvent avoir des runs remplacés. La passe de `main`
 reste en cours sur sa révision figée. La candidate réunie doit encore confirmer
-ses nouvelles captures Mac, son parcours Pays renforcé et ses 14 mesures de
-pile. Les seuils restent 512 Ko par défaut et 768 Ko sur Intel ; aucune assertion
+ses parcours de télécommande, dont Pays/Langue. Les seuils de pile restent
+512 Ko par défaut et 768 Ko sur Intel ; aucune assertion
 existante n'est abaissée. L'analyse syntaxique des trois cibles, production et
 fixtures, et la garde SwiftSyntax passent.
 
-L'archive intermédiaire `b44ec22` a été comparée aux 323 blobs du commit :
-projet Apple TV dédié et schéma `FluxIPTVTV` présents, version 0.9.20 / build 61.
-Elle précède les dernières corrections visuelles ; prendre l'archive du commit
-final validé pour la livraison.
+La fusion `80a14b0` est poussée ; sa CI est
+<https://github.com/M4D135/FluxIPTV/actions/runs/46250373791>.
+Les 266 tests du cœur, 137 fichiers Swift et projets Xcode passent. Le banc Mac
+complet passe, dont les deux nouvelles observations natives : quatre rangées TV
+et deux rangées films entières, sans carte supplémentaire partiellement visible.
+Les PNG ont été relus : rangées complètes et rôles des acteurs lisibles sur deux
+lignes. Le banc de pile passe ses 14 écrans entre 304 et 406 Ko ; la fiche film
+avec crédits et synopsis long mesure 386 Ko, sous le seuil Intel de 768 Ko.
+L'archive source a été comparée aux 323 blobs de ce commit : projet Apple TV
+dédié et schéma `FluxIPTVTV` présents, version 0.9.20 / build 61.
+
+`ff8353f` réunit le workflow ciblé Apple silicon avec exactement les mêmes
+sources de production, tests, scripts et projets que `80a14b0`. L'ancienne
+base `de82cf0` a depuis fini avec trois méthodes tvOS en échec. La bannière
+était interrogée comme un texte agrégé alors qu'elle contient désormais ses
+textes séparés : l'assertion vise maintenant le titre réellement affiché.
+Le parcours du synopsis attend et journalise chaque progression de page,
+sans changer sa borne ni renoncer à vérifier le dernier paragraphe. Aucun
+défaut de production de pagination n'est encore établi. L'ancien retour de
+bande-annonce vers le panneau de description est remplacé par la fiche
+intégrée en 0.9.20 ; son nouveau parcours reste à confirmer.
+
+Le banc ciblé couvre désormais onze parcours et conserve aussi un petit
+artefact de journaux, rapports et arbres d'accessibilité, séparé des captures
+et du bundle Xcode. Les longues passes Intel existantes restent intactes.
 
 Aucun appareil réel n'a été installé. Le geste physique de la Siri Remote et
 l'ouverture effective de la vidéo dans l'application YouTube restent des

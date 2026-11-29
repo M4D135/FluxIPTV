@@ -210,3 +210,48 @@ propre commit avant de déclarer ces finitions livrées.
 
 L'ouverture réelle de YouTube et le ressenti du doigt sur une Siri Remote
 nécessitent une Apple TV physique ; aucun résultat matériel n'est revendiqué.
+
+## Candidate réunie et observations natives
+
+`80a14b0` réunit les corrections et les rôles sur deux lignes. Sa passe :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46250373791>.
+Le cœur passe ses 266 tests, la garde ses 137 fichiers et les projets Xcode
+restent cohérents. Le banc Mac complet passe : trousseau, aperçu TV, décompte
+et lecture AVPlayer, pont IFrame local, captures, clavier et recherche.
+Les rapports `catalog-tv-rows.json` et `catalog-films-pages-rows.json` observent
+respectivement quatre et deux rangées entières, sans carte non sélectionnée
+partiellement visible. La relecture des PNG confirme ces rangées et les rôles
+de la distribution sur deux lignes, sans ellipse ni recouvrement sur la fixture.
+Le banc de pile étendu passe ses 14 écrans entre 304 et 406 Ko. La nouvelle fiche
+film avec crédits et synopsis long atteint 386 Ko, sous le seuil Intel de
+768 Ko. La compilation tvOS appareil et son paquet non signé sont réussis.
+
+L'archive source de `80a14b0` correspond à ses 323 blobs Git, avec le projet
+Apple TV dédié et son schéma, version 0.9.20 / build 61. SHA-256 du ZIP source
+interne : `e63e309e4bba180be83bc9ab6036cf18d3873c7d9474b74a98876db033f0dcef`.
+
+Le banc ciblé introduit par `d2d419d`, réuni dans `ff8353f`, utilise Apple
+silicon et les mêmes sources de production que `80a14b0`. Il conserve les
+délais et assertions de la suite complète. Les observations suivantes sont
+ajoutées après le résultat terminal de la base `de82cf0` :
+
+- `testTheBannerAndThePictureFollowTheSelection` lisait le label du conteneur
+  `selection-banner`, alors que `f383258` a remplacé `.combine` par `.contain`
+  pour exposer les pages du synopsis. Les quatre assertions lisent désormais
+  le `Text` enfant dont le titre correspond exactement ; le focus et l'image
+  de fond restent vérifiés comme avant. La production n'est pas modifiée.
+- `testTheExpandedSynopsisCanBeReadToItsEndAndFoldedAgain` attend désormais
+  une valeur différente après chaque validation et journalise le numéro de
+  page, sa longueur et la présence du marqueur final. La limite de 24 pages,
+  le marqueur `FIN_SYNOPSIS_COMPLET`, la géométrie et le pliage sont conservés.
+  Une dernière page annoncée sans marqueur échoue explicitement. Ce changement
+  améliore l'observation ; il ne prouve pas à lui seul une correction de produit.
+- L'ancien échec du retour manuel à la bande-annonce concernait le panneau de
+  description de 0.9.19. Le parcours 0.9.20 revient à la fiche intégrée et est
+  déjà adapté ; sa réussite reste à établir par exécution native.
+
+Le banc ciblé comprend onze méthodes, titre et fond de la sélection inclus.
+Il publie les journaux, JSON et pièces jointes texte dans un artefact séparé,
+car l'archive tvOS de la base atteint 850 Mo. L'archive complète, les captures
+et le bundle Xcode restent conservés. Aucune assertion ni limite mémoire n'est
+abaissée, et les longues passes Intel en cours ne sont pas annulées.
