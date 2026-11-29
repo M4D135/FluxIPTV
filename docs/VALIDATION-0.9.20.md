@@ -1,5 +1,16 @@
 # Validation 0.9.20 — build 61
 
+## Dernier passage
+
+Le lot corrigé est publié sur `main` à `f05895c`. Ses 266 tests du cœur,
+la garde de déclarations sur 137 fichiers Swift et la vérification des projets
+Xcode passent. La validation complète est suivie sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46258221618> et les douze
+parcours Apple TV sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46258219293>.
+Au relevé du 29 novembre 2026 à 12 h 50, heure de Paris, les jobs Apple sont
+encore en file d'attente ; aucun résultat natif de ce commit n'est revendiqué.
+
 ## Périmètre
 
 Suite des demandes du 29 novembre 2026, à partir de `f383258` : bande-annonce

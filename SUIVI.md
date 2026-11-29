@@ -11,6 +11,27 @@ Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<ver
 
 ## Correctifs en cours — 29 novembre 2026 — candidate 0.9.20 (61)
 
+### Dernier point de reprise
+
+Les corrections décrites ci-dessous sont poussées à `f05895c` sur `main`,
+`work/navigation-review-0.9.20` et `work/tvos-navigation-check-0.9.20`.
+Le commit GitHub et la copie locale ont le même arbre vérifié. La CI de ce
+commit confirme 266 tests du cœur sans échec, le contrôle de 137 fichiers Swift
+et la régénération identique des projets Xcode. Les cinq jobs Apple n'ont pas
+encore reçu de runner au relevé du 29 novembre à 12 h 50, heure de Paris.
+
+- Validation complète : <https://github.com/M4D135/FluxIPTV/actions/runs/46258221618>.
+- Douze parcours Apple TV : <https://github.com/M4D135/FluxIPTV/actions/runs/46258219293>.
+
+Ce point d'attente ne vaut pas validation native des dernières corrections.
+À la fin du ciblé, lire l'archive `tvos-navigation-readable` : vérifier les
+grilles et le retour du focus, puis comparer les pages de synopsis à la fixture
+complète et lire leurs captures finales. Le texte normalisé de la fixture
+comporte 3 670 caractères et le marqueur `FIN_SYNOPSIS_COMPLET`. Ne pas se
+contenter de la présence de ce marqueur pour exclure une coupure au milieu.
+
+### Demandes et corrections
+
 Demandes complémentaires sur les captures du 29 novembre :
 
 - TV, Cinéma et Séries : OK sur une catégorie ou Droite vers la grille masque
