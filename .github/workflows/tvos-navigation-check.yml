@@ -1,0 +1,82 @@
+name: Native tvOS navigation check
+
+on:
+  push:
+    branches: ['work/tvos-navigation-check-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  navigation:
+    runs-on: macos-26
+    # Keep the full workflow's bounds; selecting ten flows is the only
+    # reduction. The Intel-only stack measurement is not part of this job.
+    timeout-minutes: 170
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      TEST_RUNNER_FLUX_UI_PATIENCE: '3'
+      FLUX_TVOS_FLOWS: >-
+        testTheTelevisionSidebarSlidesAwayAndReturnsToItsCategory
+        testTheCinemaSidebarSlidesAwayAndReturnsToItsCategory
+        testTheSeriesSidebarSlidesAwayAndReturnsToItsCategory
+        testRestoredChannelCanLoseAndRegainRemoteFocus
+        testTheFilmFicheBrowsesNeighboursAndShowsItsCredits
+        testTheFilmTrailerPlaysAndReducesToTheCompleteDescription
+        testTheExpandedSynopsisCanBeReadToItsEndAndFoldedAgain
+        testAFilmRecognizesAndRemovesItsDockSectionFavorite
+        testAFilmRecognizesAndRemovesItsNestedDockFavorite
+        testThePointerKeepsItsPositionWhenAListOpensAndCloses
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the ARM Apple toolchain
+        timeout-minutes: 5
+        run: |
+          mkdir -p build/logs
+          uname -m | tee build/logs/host-architecture.log
+          test "$(uname -m)" = arm64
+          xcodebuild -version 2>&1 | tee build/logs/xcode-version.log
+          xcodebuild -showsdks 2>&1 | tee build/logs/xcode-sdks.log
+          xcrun swiftc --version 2>&1 | tee build/logs/swift-version.log
+          xcrun simctl list -j runtimes > build/logs/simulator-runtimes.json
+      - name: Verify the ten selected remote tests exist
+        run: |
+          python3 - <<'PY' 2>&1 | tee build/logs/selected-remote-flows.log
+          import os
+          import re
+          from pathlib import Path
+
+          flows = os.environ['FLUX_TVOS_FLOWS'].split()
+          if len(flows) != 10 or len(set(flows)) != 10:
+              raise SystemExit('Expected exactly ten distinct remote test names.')
+          source = Path('Tests/Native/TVRemoteNavigationTests.swift').read_text()
+          methods = set(re.findall(r'^\s*func\s+(test\w+)\s*\(', source, re.MULTILINE))
+          missing = [flow for flow in flows if flow not in methods]
+          if missing:
+              raise SystemExit('Remote tests not found: ' + ', '.join(missing))
+          print('\n'.join(flows))
+          print('PASS: all ten selected remote tests exist.')
+          PY
+      - name: Exercise the ten production remote flows
+        timeout-minutes: 145
+        run: bash scripts/test-tvos-catalog-ui.sh 2>&1 | tee build/logs/tvos-navigation-check.log
+      - name: Save native navigation diagnostics including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvos-navigation-check-${{ github.run_attempt }}
+          path: |
+            build/logs/
+            build/results/
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 14
