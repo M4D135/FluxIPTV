@@ -63,9 +63,30 @@ export function bindSourceForm(setSource) {
       );
     return u;
   }
+  // An HTTP subscription can also have TLS at the same address. Probe only
+  // its public API, without account data or redirects, before authenticating.
+  async function preferredXtreamURL(url, signal) {
+    if (url.protocol !== "http:" || location.protocol !== "https:") return url;
+    const secure = new URL(url);
+    secure.protocol = "https:";
+    secure.search = secure.hash = "";
+    const probe = new URL(secure);
+    probe.pathname = probe.pathname.replace(/\/(player_api|get)\.php\/?$/i, "").replace(/\/+$/, "") + "/player_api.php";
+    try {
+      const response = await fetch(probe, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+        credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", redirect: "error"
+      });
+      if (response.ok && (await response.json())?.user_info) return secure;
+    } catch {
+      if (signal.aborted) throw new DOMException("Chargement annulé.", "AbortError");
+    }
+    return url;
+  }
   function connectionError(url, reason) {
+    const phone = navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches;
     const hint = url.protocol === "http:" && location.protocol === "https:"
-      ? " Si votre navigateur bloque HTTP, dans Chrome sur ordinateur ouvrez les paramètres de ce site, autorisez le contenu non sécurisé puis rechargez Flux."
+      ? phone ? " Votre navigateur peut bloquer une source HTTP depuis cette page HTTPS. Vérifiez si votre fournisseur propose un accès HTTPS." : " Si votre navigateur bloque HTTP, dans Chrome sur ordinateur ouvrez les paramètres de ce site, autorisez le contenu non sécurisé puis rechargez Flux."
       : "";
     return new Error(reason + hint);
   }
@@ -86,7 +107,8 @@ export function bindSourceForm(setSource) {
         const tvFormat = $("#format-tv").value;
         const username = $("#username").value.trim(),
           password = $("#password").value;
-        const login = { server: u.href, username, password };
+        const endpoint = await preferredXtreamURL(u, job.signal);
+        const login = { server: endpoint.href, username, password };
         refresh = async (signal) => {
           const { loadXtream } = await import("./catalogue.mjs");
           const catalog = await loadXtream(login, signal);

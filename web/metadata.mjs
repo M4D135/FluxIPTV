@@ -25,6 +25,7 @@ export function filmDetails(items, login) {
     }).toString();
     endpoint.hash = "";
     const response = await fetch(endpoint, {
+      redirect: "error",
       signal,
       credentials: "omit",
       cache: "no-store",
@@ -49,6 +50,8 @@ export function filmDetails(items, login) {
         : text(v);
     const cast = info.credits?.cast || info.cast || info.actors;
     const fields = {
+      trailer: [info.trailer_url, info.trailer, info.movie_trailer, info.youtube_trailer, info.preview_url]
+        .find(url => typeof url === "string" && /\.(mp4|m3u8|mov|m4v|webm)(?:[?#]|$)/i.test(url)),
       synopsis: text(info.plot, info.description, info.overview),
       year: text(String(info.year || ""), info.release_date?.slice?.(0, 4)),
       duration: text(info.duration),

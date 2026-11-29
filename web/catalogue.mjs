@@ -188,6 +188,7 @@ export async function loadXtream({ server, username, password }, signal) {
       url.searchParams.set(key, value);
     try {
       const response = await fetch(url, {
+        redirect: "error",
         signal: activeSignal,
         credentials: "omit",
         cache: "no-store",
