@@ -12,6 +12,9 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
   après diagnostic, en laissant la passe précédente terminer ses observations.
 - `work/navigation-review-native-0.9.20` conserve la réconciliation et les
   résultats intermédiaires sans interrompre les exécutions natives du code.
+- `work/three-rooms-grid-restore-0.9.20` porte le dernier correctif de défilement
+  et ses observations natives ; le ciblé sur `work/tvos-navigation-check-native-0.9.20`
+  vérifie les mêmes sources.
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
@@ -220,6 +223,16 @@ dessiné sous le véritable viewport, après Gauche et après Droite.
 Les analyses syntaxiques tvOS ARM64/Intel, iOS et Mac et la garde sur 137 fichiers
 passent. **Cette correction visuelle attend encore son exécution native** ; le
 passage vert de `cf99549` ne suffit pas à la confirmer.
+
+Le correctif est poussé à `638d375`. Ses 266 tests du cœur, le contrôle des
+137 fichiers Swift et la régénération des projets passent aussi en CI :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46260855010>.
+Son archive source est publiée ; les quatre jobs Apple attendent leur runner.
+Les treize parcours ciblés sont sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46260853381> et attendent eux aussi.
+La passe `cf99549` continue séparément : iOS, tvOS simulateur et appareil sont
+compilés ; ses 14 mesures de pile passent entre 304 et 406 Ko sous la limite
+Intel de 768 Ko, dont la fiche film à 386 Ko. Son Mac attend encore un runner.
 
 Aucun appareil réel n'a été installé. Le geste physique de la Siri Remote et
 l'ouverture effective de la vidéo dans l'application YouTube restent des

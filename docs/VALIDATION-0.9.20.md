@@ -391,6 +391,15 @@ L'analyse syntaxique des cibles tvOS ARM64/Intel, iOS et Mac ainsi que la garde
 SwiftSyntax sur 137 fichiers passent. La compilation et la vérification natives
 de cette dernière correction restent à confirmer.
 
+Le correctif est publié à `638d375`. Sa passe complète
+<https://github.com/M4D135/FluxIPTV/actions/runs/46260855010> confirme les 266 tests,
+la garde SwiftSyntax et les projets Xcode ; son archive source est disponible.
+Les jobs Apple et le ciblé
+<https://github.com/M4D135/FluxIPTV/actions/runs/46260853381> attendent un runner.
+En parallèle, `cf99549` a terminé ses 14 mesures de pile avec succès : 304 à
+406 Ko, dont 386 Ko pour la fiche film, sous la limite Intel de 768 Ko. Ses builds
+iOS, tvOS simulateur et tvOS appareil passent ; son Mac reste en attente.
+
 Références primaires :
 
 - <https://developer.apple.com/documentation/swiftui/scrollviewproxy/scrollto(_:anchor:)>
