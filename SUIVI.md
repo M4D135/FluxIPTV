@@ -18,6 +18,23 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
+## Reprise du 29 novembre au soir — télécommande et fiche film
+
+La branche `work/reprise-focus-0.9.20` repart de `215e5fd` (0.9.20, build 61).
+Sur cette base, le [banc ciblé tvOS 26.5](https://github.com/M4D135/FluxIPTV/actions/runs/46263203319)
+a reproduit deux défauts. Dans la fiche, Gauche depuis « Film suivant » sautait
+à « Film précédent » au lieu de revenir sur « Favoris ». En quittant la fiche,
+la catégorie « Tous les films » pouvait prendre la sélection de la jaquette.
+Le [banc complet de cette base](https://github.com/M4D135/FluxIPTV/actions/runs/46263204979)
+a aussi signalé des échecs en navigation dans les chaînes et en bas de grille.
+
+Le premier défaut a été reproduit sur le simulateur local tvOS 27.2. Après
+correction, le même parcours revient sur « Favoris », ouvre et ferme les listes
+de favoris puis retrouve la jaquette choisie. Pour le second défaut, le dock
+reprend sa place pendant la fermeture de la fiche et la catégorie attend la
+fin de la restitution de la sélection. La compilation Release pour Apple TV
+physique réussit sur le Mac, ainsi que les 266 tests du cœur.
+
 ## Correctifs en cours — 29 novembre 2026 — candidate 0.9.20 (61)
 
 Demandes complémentaires sur les captures du 29 novembre :

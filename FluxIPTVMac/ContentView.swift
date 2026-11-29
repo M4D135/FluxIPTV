@@ -887,7 +887,8 @@ struct FluxScreen: View, Equatable {
         .onChange(of: liveGroupSearchFocus) { _, focused in
             // The filter of the categories is the control nearest to the top
             // of the catalogue: it is reached from the column, not from a title.
-            if focused, columnEntryRequest == nil, !pendingBrowseRestore, page == .catalogue, heldItem == nil, !modalOpen,
+            if focused, deskReturnTarget == nil, remoteHold == nil, columnEntryRequest == nil,
+               !pendingBrowseRestore, page == .catalogue, heldItem == nil, !modalOpen,
                !FluxPointerState.shared.active, visibleSlice.item(id: focusID) != nil { enterColumn() }
         }
         #endif
@@ -928,7 +929,8 @@ struct FluxScreen: View, Equatable {
         // Not while the catalogue hands the remote back to a title: the
         // system may then rest a moment on a control of the column.
         // Not under the pointer: it presses what it rests on.
-        if let id, columnEntryRequest == nil, !pendingBrowseRestore, page == .catalogue, heldItem == nil, !modalOpen,
+        if let id, deskReturnTarget == nil, columnEntryRequest == nil, !pendingBrowseRestore,
+           page == .catalogue, heldItem == nil, !modalOpen,
            !FluxPointerState.shared.active,
            isDeskSidebarID(id), id != deskScopeID, visibleSlice.item(id: focusID) != nil {
             enterColumn()
@@ -1819,6 +1821,7 @@ struct FluxScreen: View, Equatable {
             // Left until the fiche was gone, the remote rested a moment on the
             // first control of the screen, the filter of the column, which lit
             // up, then on the first row of the column (video of the bench, 28/11).
+            columnEntryRequest = nil
             deskReturnTarget = visibleSlice.item(id: destination) == nil ? nil : destination
             focusID=destination;caseReleasing=true
             #endif
@@ -5042,7 +5045,7 @@ extension FluxScreen {
     }
     private var dockVisible: Bool {
         page != .player && !cinema && entranceItem == nil && !showsHome && dockShown
-            && (heldItem == nil || heldItem?.isSeriesCollection == true)
+            && (heldItem == nil || caseReleasing || heldItem?.isSeriesCollection == true)
     }
     /// A fiche, the lists of a title or a message stand above the screen. A
     /// pointer cannot reach what is under them; on a television nothing under
@@ -5100,8 +5103,11 @@ extension FluxScreen {
     }
     /// Margins of a screen: its columns keep their own room for the dock.
     private var dockInsets: EdgeInsets { edgeInsets(strip: !dockInNavigation) }
-    /// A fiche never slides under the dock.
-    private var ficheInsets: EdgeInsets { edgeInsets(strip: true) }
+    /// A film stays full-screen while the catalogue and its dock return behind it.
+    private var ficheInsets: EdgeInsets {
+        if let heldItem, !heldItem.isSeriesCollection { return EdgeInsets() }
+        return edgeInsets(strip: true)
+    }
     private var dockSelection: Set<FluxDockItem> {
         var result: Set<FluxDockItem> = []
         if let current = FluxDockItem(focusID: currentDockID) { result.insert(current) }

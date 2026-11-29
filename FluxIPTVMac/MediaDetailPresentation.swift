@@ -263,8 +263,18 @@ struct MediaDetailPresentation: View {
             #if os(tvOS)
             if old != nil, focusedID != value, FluxPointerState.shared.isPointing(at: value) { cancelAutomaticTrailer() }
             #endif
-            if ["detail-previous", "detail-next"].contains(value),
-               let old, focusRows.joined().contains(old) { filmEdgeReturnID = old }
+            if let old, value == "detail-previous" || value == "detail-next" {
+                #if os(tvOS)
+                // Both arrows span the full height as focus sections. Moving
+                // inward can land on the opposite arrow across the film.
+                if old == (value == "detail-next" ? "detail-previous" : "detail-next"),
+                   !FluxPointerState.shared.isPointing(at: value) {
+                    setFocus(focusRows.joined().contains(filmEdgeReturnID) ? filmEdgeReturnID : openingFocus)
+                    return
+                }
+                #endif
+                if focusRows.joined().contains(old) { filmEdgeReturnID = old }
+            }
             focusedID = value
             if value.hasPrefix("episode:") { selectedEpisodeID = String(value.dropFirst("episode:".count)) }
             #if os(tvOS)
