@@ -993,6 +993,10 @@ enum MainStackWatermark {
             guard let item = library.catalogItem(id: id) else { throw TVCatalogUIFailure.assertion("Missing fixture title \(id).") }
             return item
         }
+        if ProcessInfo.processInfo.environment["FLUX_UI_RECENT_CHANNEL"] == "1" {
+            library.visitDock(DockShortcut(item: try title("fixture-live-0")))
+            return
+        }
         let series = try title("fixture-series")
         let episode = IPTVItem(id: "fixture-series-s12-e15", sourceID: source.id, name: "Le chemin du retour", group: series.group,
                                logoURL: nil, kind: .series, directURL: nil, xtreamStreamID: nil, fileExtension: nil,

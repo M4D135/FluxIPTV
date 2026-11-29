@@ -2298,6 +2298,26 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the film recognized its dock section from the catalogue and removed it through the checked menu entry")
     }
 
+    @MainActor
+    func testRemoveARecentChannelFromTheHomeDock() {
+        let app = launch("dock-home", environment: ["FLUX_UI_RECENT_CHANNEL":"1"])
+        defer { app.terminate() }
+        let recent = element("navigation-dock-recent-fixture-live-0", in: app)
+        XCTAssertTrue(appears(recent))
+        move(.right, to: recent, maximumPresses: 8, in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1.2)
+        let firstList = element("favorite-list-0", in: app)
+        assertFocus(firstList, in: app)
+        let remove = element("favorite-dock-remove-0", in: app)
+        move(.down, to: remove, maximumPresses: 6, in: app)
+        XCTAssertEqual(remove.label, "Retirer des récents du dock")
+        retainScreenshot("retirer-la-chaine-des-recents", in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: firstList, in: app)
+        assertCondition("exists == false", on: recent, in: app)
+        XCTAssertTrue(appears(element("navigation-tab-live", in: app)))
+    }
+
     /// The bar draws its selection, magnified with its neighbours, where the
     /// remote is: along the bar of a screen, along the bar of the home
     /// screen, and on the icon of a folder while its titles are walked. On
