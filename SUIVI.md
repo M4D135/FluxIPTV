@@ -3,6 +3,8 @@
 Ce fichier dit où en est le travail et comment le reprendre si une session s’arrête en route, par exemple faute de jetons (« assure un fichier suivi regulier sur le github pour continuer le boulot en cas de panne de tokens », David, 28 novembre). Il est mis à jour à chaque étape et poussé sur GitHub :
 
 - **`main`** porte la candidate demandée, poussée en avance rapide seulement ;
+- **`work/reprise-focus-0.9.20`** porte les correctifs du 29 novembre au soir.
+  La première section ci-dessous donne leur validation et leur état de livraison.
 - `work/three-rooms-native-validation-0.9.20` réunit la candidate et les
   finitions parallèles pendant leur validation ; les anciennes branches et
   copies citées plus bas appartiennent aux étapes précédentes.
@@ -48,6 +50,28 @@ douze rangées, atteint le pied de page depuis sa première jaquette et retrouv�
 le film après un tour des zones avec Lecture/Pause. Le parcours des chaînes
 mesure la première rangée avant de quitter le haut de la grille, pendant
 qu'elle est encore à l'écran. Ses contrôles de déplacement aux bords passent.
+
+Le banc complet du Mac avec le runtime tvOS 27.2 a terminé ses 45 exécutions
+de capture, reprises comprises, et ses 46 parcours actifs sans échec. Les sept mesures optionnelles
+étaient désactivées. Ce passage inclut les corrections de la fiche et des
+rangées. Après le dernier ajustement qui empêche le dock et la fiche sortante
+de reprendre la sélection, les cinq parcours de vérification de `ceaa663`
+(favori imbriqué, fiche, zones, dossier du dock et bande-annonce) passent
+tous au premier essai. Le banc de pile a mesuré 308 Ko au maximum sur ses
+14 écrans, pour une limite de 512 Ko sur ce Mac.
+
+Sur le code livré `ceaa663`, les [13 parcours ciblés sur tvOS 26.5](https://github.com/M4D135/FluxIPTV/actions/runs/46304699958)
+passent chacun au premier essai, y compris le retour à la jaquette après la
+fermeture des favoris. Un groupe a redémarré après un échec DNS pendant le
+téléchargement de VLCKit, avant le début des tests. Les compilations macOS
+et simulateur iOS passent également.
+
+Le 29 novembre, la 0.9.20 (build 61) a été installée sur les deux Apple TV
+sous tvOS 26.6.1. La chambre passe de la 0.9.15 (56) à la 0.9.20 (61) et
+le séjour de la 0.9.19 (60) à la 0.9.20 (61). Chaque appareil a confirmé la
+version et le build après installation. Le profil de développement utilisé
+expire le 2 décembre 2026 à 21 h 05 (heure de Paris). Le ressenti du relief
+des jaquettes reste à vérifier au doigt sur la Siri Remote.
 
 ## Correctifs en cours — 29 novembre 2026 — candidate 0.9.20 (61)
 
