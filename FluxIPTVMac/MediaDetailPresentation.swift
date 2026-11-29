@@ -1052,7 +1052,8 @@ struct MediaDetailPresentation: View {
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             if let role = TitleFacts.clean(person.role) {
                 Text(role).font(Desk.font(.caption2)).foregroundStyle(.white.opacity(0.62))
-                    .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(width: width, alignment: .topLeading)
@@ -1710,8 +1711,10 @@ extension MediaDetailPresentation {
                             .disabled(current == 0)
                     }
                     ForEach(indices, id: \.self) { index in
+                        // Keep two name and two role lines inside the existing
+                        // strip. The portrait gives this extra line its room.
                         castPortrait(all[index], index: index, width: cardWidth,
-                                     imageHeight: max(Desk.tv(48), geometry.size.height - Desk.tv(108)))
+                                     imageHeight: max(Desk.tv(28), geometry.size.height - Desk.tv(132)))
                     }
                     Spacer(minLength: 0)
                     if count > 1 {

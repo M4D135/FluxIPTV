@@ -3,9 +3,9 @@
 Ce fichier dit où en est le travail et comment le reprendre si une session s’arrête en route, par exemple faute de jetons (« assure un fichier suivi regulier sur le github pour continuer le boulot en cas de panne de tokens », David, 28 novembre). Il est mis à jour à chaque étape et poussé sur GitHub :
 
 - **`main`** porte la candidate demandée, poussée en avance rapide seulement ;
-- `work/three-rooms-navigation-0.9.20` garde le correctif de compilation isolé
-  pendant sa validation ; les anciennes branches et copies citées plus bas
-  appartiennent aux étapes précédentes.
+- `work/three-rooms-native-validation-0.9.20` réunit la candidate et les
+  finitions parallèles pendant leur validation ; les anciennes branches et
+  copies citées plus bas appartiennent aux étapes précédentes.
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
@@ -36,62 +36,60 @@ Demandes complémentaires sur les captures du 29 novembre :
   garde une inclinaison légère calculée depuis le pointeur. Réduction des
   animations et réglage des mouvements respectés.
 
-La 0.9.20 (61) est poussée sur `main` à `2b033df` ; sa CI est
-<https://github.com/M4D135/FluxIPTV/actions/runs/46245266680>.
-Ses 269 tests du cœur passent. Les compilations et parcours Apple sont en cours.
+### Base publiée et preuves acquises
 
-Le présent correctif remplace l'observateur Game Controller du relief par
-l'effet tvOS : Apple documente que la lecture des profils et le routage UIKit
-du focus sont exclusifs. Les captures de pose synthétique ne sont pas des
-essais du pavé physique. Les désactivations de focus qui bloquaient aussi les
-effets de survol sont retirées des commandes concernées sur tvOS.
-Ce correctif passe localement 266 tests du cœur et le contrôle de 137 fichiers
-Swift ; trois tests liés à l'observateur retiré disparaissent avec ce code.
+`main` porte `870fd54` : lot 0.9.20 initial `2b033df`, relief natif et bancs
+Mac `14d88bf`, puis compatibilité tvOS 17. Sa CI :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
 
-La CI du correctif isolé `de82cf0` a confirmé les quatre compilations Apple,
-AVPlayer et les 13 écrans du banc de pile (299 à 406 Ko, seuil 768 Ko).
-Elle a révélé deux erreurs du banc Mac, corrigées sans abaisser les assertions :
-les commandes JavaScript YouTube doivent renvoyer une valeur sérialisable ;
-chaque scénario clavier doit rétablir le défaut de la commande Retour dans
-le domaine enregistré de UserDefaults.
-Le lot complet de la 0.9.20 reste une candidate jusqu'à ses vérifications natives.
-Les derniers contrôles locaux réussis sont consignés dans
-`docs/VALIDATION-0.9.20.md`. Aucun appareil réel n'a été installé.
+- 266 tests du cœur réussis, 137 fichiers Swift contrôlés, projets Xcode cohérents.
+- Quatre compilations Apple réussies : Mac, iOS, tvOS simulateur et tvOS appareil.
+- Banc Mac complet réussi : trousseau silencieux, aperçu TV, décompte et décodage
+  de bande-annonce, API IFrame YouTube locale, captures et parcours clavier.
+- Banc de pile historique réussi : 13 écrans, 304 à 406 Ko, limite Intel 768 Ko.
+- Parcours de télécommande tvOS encore en cours ; ne pas présumer leur résultat.
 
-Reprise du 29 novembre : `14d88bf` est bien poussé sur `main`, et ses 266 tests
-du cœur passent dans la CI
-<https://github.com/M4D135/FluxIPTV/actions/runs/46246184647>.
-La compilation tvOS appareil échoue sur le contour personnalisé de survol,
-disponible seulement depuis tvOS 18 alors que la cible minimale est tvOS 17.
-Le correctif `870fd54`, arrivé sur `main` pendant la revue, protège ce contour
-par une condition de disponibilité ; tvOS 17 conserve le relief et le contour
-natifs. Sa CI : <https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
-Ses quatre compilations Apple passent désormais, ainsi que les bancs Mac
-du trousseau, de l'aperçu TV, de la bande-annonce native et de l'API YouTube
-simulée. Les parcours d'interface et le banc de pile poursuivent leur exécution.
-Le banc Mac a depuis terminé avec succès. Les 13 écrans du contrôle de pile
-historique sont également validés (304 à 406 Ko, limite Intel de 768 Ko).
+Le total initial était de 269 tests : trois tests de l'observateur Game Controller
+ont été retirés avec ce mécanisme remplacé par le relief natif. Le défaut de
+compilation de `14d88bf` venait uniquement du contour `ContentShapeKinds.hoverEffect`
+(tvOS 18), désormais protégé ; le survol lui-même reste compatible tvOS 17.
 
-La branche `work/three-rooms-native-validation-0.9.20` ajoute la fiche film au
-contrôle de pile, auparavant limité à 13 écrans qui ne comprenaient pas cette
-nouvelle hiérarchie. Ce quatorzième écran utilise la distribution et les
-portraits locaux, les crédits et un synopsis long. Les seuils restent inchangés
-(512 Ko par défaut, 768 Ko sur la CI Intel). La validation de cette extension
-se fait sur sa propre branche pour préserver la CI en cours de `main`.
-Le commit de cette branche est `b44ec22` ; sa CI est
-<https://github.com/M4D135/FluxIPTV/actions/runs/46247185128>.
-Ses 266 tests du cœur passent, et les 323 fichiers de l'archive source ont été
-comparés aux blobs du commit, projet Apple TV dédié et build 61 compris.
-La revue suivante corrige Droite depuis le bouton Pays/Langue sur tvOS,
-qui entrait dans la grille sans masquer la colonne. Le parcours de restauration
-vérifie maintenant le focus direct et le masquage, sans rattrapage par Bas.
-Cette correction remplace la candidate de la branche de validation ; la CI de
-`main` poursuit ses parcours complets de télécommande sur `870fd54`.
-Les captures Mac de cette base ont aussi révélé une bande de la rangée suivante
-sous les films et la TV. La largeur réservée par l'ascenseur des films est
-supprimée, et les légendes TV partagent maintenant leur hauteur réelle avec
-le calcul de grille. La nouvelle passe native doit confirmer ces corrections
-visuelles et vérifier directement les rectangles des rangées affichées.
+### Candidate réunie — branche de validation
+
+`work/three-rooms-native-validation-0.9.20` réunit les deux travaux parallèles :
+
+- `b44ec22` : contrôle de pile étendu à 14 écrans, dont la nouvelle fiche film
+  avec 12 acteurs, portrait local, réalisation/production et synopsis long.
+- `5f0a30f` : Droite depuis Pays/Langue masque aussi la colonne et revient
+  directement au titre mémorisé ; le test refuse un rattrapage par Bas.
+- Rangées entières : suppression de la largeur réservée par l'ascenseur des
+  films Mac, et hauteurs réelles des légendes TV alignées sur le calcul de grille.
+- Vérification native Mac sur les rectangles réellement montés : aucune carte
+  non sélectionnée ne doit montrer plus d'un point sans être entière en hauteur.
+  Les PNG sont conservés avant l'assertion et les rapports `*-rows.json` gardent
+  les cadres et intersections ; deux rangées films et quatre TV à 1440 × 900.
+- `faf1651`, arrivé sur `work/three-rooms-navigation-polish-0.9.20` : rôles des
+  acteurs sur deux lignes, avec un portrait ajusté dans la même bande. Son
+  correctif de largeur des films est identique ; un seul traitement est conservé,
+  avec le contrôle de rangées qui couvre aussi la TV.
+
+Les branches de travail peuvent avoir des runs remplacés. La passe de `main`
+reste en cours sur sa révision figée. La candidate réunie doit encore confirmer
+ses nouvelles captures Mac, son parcours Pays renforcé et ses 14 mesures de
+pile. Les seuils restent 512 Ko par défaut et 768 Ko sur Intel ; aucune assertion
+existante n'est abaissée. L'analyse syntaxique des trois cibles, production et
+fixtures, et la garde SwiftSyntax passent.
+
+L'archive intermédiaire `b44ec22` a été comparée aux 323 blobs du commit :
+projet Apple TV dédié et schéma `FluxIPTVTV` présents, version 0.9.20 / build 61.
+Elle précède les dernières corrections visuelles ; prendre l'archive du commit
+final validé pour la livraison.
+
+Aucun appareil réel n'a été installé. Le geste physique de la Siri Remote et
+l'ouverture effective de la vidéo dans l'application YouTube restent des
+vérifications matérielles. Les poses synthétiques et l'API IFrame locale ne les
+prouvent pas. Le détail historique, les sources et les liens de CI restent dans
+`docs/VALIDATION-0.9.20.md`.
 
 ## Candidate précédente — 0.9.19 (60)
 

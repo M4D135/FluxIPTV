@@ -199,5 +199,14 @@ les rectangles et intersections observés, sans recopier les formules de grille.
 Les nouvelles captures natives doivent confirmer ces assertions. Les formules
 du cœur, les polices, les limites de lignes et les seuils mémoire sont conservés.
 
+La candidate intègre aussi `faf1651`, arrivé en parallèle sur la branche
+`work/three-rooms-navigation-polish-0.9.20`. Les rôles de la distribution utilisent
+désormais deux lignes et les portraits laissent la place correspondante dans
+la même bande. Le correctif de largeur des films de cette branche est identique
+à celui déjà présent ; il n'est pas appliqué deux fois. Le contrôle natif des
+rangées retenu couvre les films et la TV, en excluant le relief de la sélection.
+La fusion conserve l'ascendance des deux branches et doit être validée sur son
+propre commit avant de déclarer ces finitions livrées.
+
 L'ouverture réelle de YouTube et le ressenti du doigt sur une Siri Remote
 nécessitent une Apple TV physique ; aucun résultat matériel n'est revendiqué.
