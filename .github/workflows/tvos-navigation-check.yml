@@ -32,7 +32,7 @@ jobs:
       TEST_RUNNER_FLUX_UI_PATIENCE: '3'
       FLUX_TVOS_SHARD: ${{ matrix.shard }}
       FLUX_TVOS_ALL_FLOWS: >-
-        testTheTelevisionSidebarSlidesAwayAndReturnsToItsCategory
+        testTheTelevisionSidebarStaysVisibleWhileBrowsingChannels
         testTheCinemaSidebarSlidesAwayAndReturnsToItsCategory
         testTheSeriesSidebarSlidesAwayAndReturnsToItsCategory
         testRestoredChannelCanLoseAndRegainRemoteFocus
@@ -41,6 +41,7 @@ jobs:
         testTheFilmTrailerPlaysAndReducesToTheCompleteDescription
         testTheExpandedSynopsisCanBeReadToItsEndAndFoldedAgain
         testAFilmRecognizesAndRemovesItsDockSectionFavorite
+        testRemoveARecentChannelFromTheHomeDock
         testAFilmRecognizesAndRemovesItsNestedDockFavorite
         testThePointerKeepsItsPositionWhenAListOpensAndCloses
         testFailedSourceReconnectHighlightFollowsRemoteFocus
