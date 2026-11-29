@@ -294,6 +294,15 @@ ses 266 tests du cœur et son banc Mac complet réussissent :
 <https://github.com/M4D135/FluxIPTV/actions/runs/46253516618>.
 Sa passe ciblée est distincte :
 <https://github.com/M4D135/FluxIPTV/actions/runs/46253514873>.
+Elle termine avec cinq méthodes réussies dès leur première tentative : retour
+Pays/restauration, bannière interrogée par son vrai texte, favoris de section,
+favoris imbriqués et pointeur conservé. Les six autres méthodes échouent deux
+fois, soit 17 exécutions et 12 échecs, sur les mêmes causes que le ciblé `dc9a446`.
+La relecture de ses captures TV et des dernières images décodées des deux
+vidéos confirme trois rangées entières, y compris après retour stabilisé de
+la colonne, sans début de quatrième rangée sous le dock. Ce constat porte sur
+les hauteurs de légendes déjà corrigées dans `90882a8` ; le défaut restant du
+test TV est le cadre d'accessibilité de la barre.
 
 La passe complète `870fd54` termine avec 62 exécutions, dont 7 mesures
 ignorées et 18 échecs correspondant à neuf méthodes répétées deux fois.
@@ -329,3 +338,21 @@ les exécutent en parallèle ; la garde vérifie treize noms uniques présents
 dans le même fichier que la suite complète. Les délais et assertions restent
 identiques. Les correctifs ne sont pas déclarés validés avant cette nouvelle
 exécution native.
+
+Ces corrections sont publiées à `cf99549`, dont les 266 tests du cœur passent
+en CI. Les treize parcours sont suivis sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46257818754> ; les quatre
+plateformes et la suite complète sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46257820007>.
+Le groupe 1 réussit ses quatre méthodes au premier essai, sans échec ni saut,
+en 318,846 secondes : cinéma/colonne, bannière, synopsis complet et pointeur.
+L'OCR de la dernière page contient 860 caractères et `FIN_SYNOPSIS_COMPLET`.
+Les trois valeurs AX de 512 caractères restent utilisées pour vérifier la
+progression ; elles ne servent plus à affirmer une fin qu'elles ne contiennent
+pas. Les deux autres groupes restent à confirmer.
+
+La finition documentaire parallèle `c33d192` est également réunie : le README
+décrit le relief natif depuis tvOS 17. Son resserrement du cadre observé par
+AppKit est déjà présent dans le contrôle TV/films retenu, qui intersecte le
+cadre du probe, son `visibleRect` et la fenêtre. Les sources et tests restent
+identiques à `cf99549` pour cette réconciliation.

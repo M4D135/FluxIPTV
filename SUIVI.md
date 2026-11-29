@@ -10,6 +10,8 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
   des parcours tvOS, désormais sur le même pool Intel que la CI complète.
 - `work/tvos-navigation-check-native-fixes-0.9.20` vérifie les treize parcours
   après diagnostic, en laissant la passe précédente terminer ses observations.
+- `work/navigation-review-native-0.9.20` conserve la réconciliation et les
+  résultats intermédiaires sans interrompre les exécutions natives du code.
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
@@ -124,8 +126,15 @@ dont la base `de82cf0` dépassait la limite de téléchargement du connecteur.
 La fusion `90882a8` est publiée sur les deux branches de validation. Ses quatre
 compilations Apple, ses 266 tests du cœur et tout le banc Mac passent :
 <https://github.com/M4D135/FluxIPTV/actions/runs/46253516618>.
-Sa passe ciblée de onze parcours est encore en cours :
+Sa passe ciblée de onze parcours est terminée : cinq méthodes passent dès
+la première tentative (Pays/restauration, bannière, favoris de section,
+favoris imbriqués et pointeur). Les six autres échouent deux fois sur les
+causes traitées ci-dessous, soit 17 exécutions et 12 échecs :
 <https://github.com/M4D135/FluxIPTV/actions/runs/46253514873>.
+Ses PNG et les dernières images décodées des deux vidéos TV montrent trois
+rangées entières avant masquage, en pleine largeur et après retour stabilisé
+de la colonne. Le débordement TV de la branche parallèle n'est pas reproduit
+avec les hauteurs de légendes corrigées.
 
 ### Corrections fondées sur les captures tvOS
 
@@ -168,6 +177,22 @@ répartition raccourcit l'attente et conserve séparément les diagnostics de
 chaque groupe. Les 266 tests du cœur, les 137 fichiers de la garde et les
 analyses syntaxiques des trois plateformes passent après ces corrections.
 Les correctifs doivent encore être confirmés nativement.
+
+Le correctif est publié à `cf99549`. Son cœur passe aussi en CI. La nouvelle
+passe ciblée est <https://github.com/M4D135/FluxIPTV/actions/runs/46257818754> ;
+la passe complète est <https://github.com/M4D135/FluxIPTV/actions/runs/46257820007>.
+Le premier groupe ciblé est réussi : cinéma/colonne, bannière, synopsis et
+pointeur passent tous au premier essai, sans saut ni échec (4 tests, 318,846 s).
+La dernière page de synopsis donne 860 caractères à l'OCR et son marqueur final
+est présent, alors que la valeur AX reste limitée à 512. Les deux autres
+groupes poursuivent leur exécution ou attendent leur runner.
+
+La finition parallèle `c33d192` est réconciliée : le README décrit désormais
+le relief natif de tvOS 17 et sa limite de validation sur télécommande physique.
+Son intersection du cadre de grille avec le `visibleRect` AppKit est déjà
+incluse dans notre contrôle commun TV/films ; celui-ci est conservé. Cette
+réconciliation ne modifie aucune source d'application ni aucun test de
+`cf99549`, en cours de validation native.
 
 Aucun appareil réel n'a été installé. Le geste physique de la Siri Remote et
 l'ouverture effective de la vidéo dans l'application YouTube restent des
