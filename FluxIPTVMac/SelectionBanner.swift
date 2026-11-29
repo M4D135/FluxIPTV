@@ -573,6 +573,7 @@ struct SelectionBanner: View {
         .frame(maxWidth: textWidth, alignment: .leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: low ? .bottomLeading : .topLeading)
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(item?.name ?? placeholder.title)
         .accessibilityIdentifier("selection-banner")
         .onChange(of: Pagination(itemID: item?.id, count: pages.count), initial: true) { _, next in
             paginationChanged(next.itemID, next.count)

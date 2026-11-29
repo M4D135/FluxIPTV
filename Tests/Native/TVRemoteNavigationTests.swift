@@ -1182,24 +1182,72 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.right, to: next, maximumPresses: 3, in: app)
         var reachedEnd = false
         var pages: Set<String> = []
-        for _ in 0..<24 {
-            guard let page = seen(story) else { XCTFail("The expanded story disappeared."); return }
+        var trace: [String] = []
+        var positions: [String] = []
+        var declaredPageCount: Int?
+        let maximumPages = 24
+        func failWithTrace(_ message: String) {
+            retainSynopsisTrace(trace)
+            retainScreenshot("synopsis-page-failure", in: app)
+            XCTFail(message)
+        }
+        for attempt in 0..<maximumPages {
+            guard let page = seen(story) else {
+                failWithTrace("The expanded story disappeared after \(positions.joined(separator: " → ")).")
+                return
+            }
             let text = page.value as? String ?? ""
-            let containsFinalParagraph = text.contains("FIN_SYNOPSIS_COMPLET")
-            print("TV_REMOTE synopsis page: \(page.label), characters=\(text.count), final-marker=\(containsFinalParagraph)")
-            XCTAssertFalse(text.isEmpty)
+            let numbers = page.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+            trace.append("\(page.label)\n\(text)")
+            guard page.label.hasPrefix("Résumé, page "), numbers.count == 2,
+                  numbers[0] > 0, numbers[0] <= numbers[1] else {
+                failWithTrace("The expanded synopsis has no usable native page index/count: \(page.label).")
+                return
+            }
+            let index = numbers[0], count = numbers[1]
+            positions.append("\(index)/\(count)")
+            print("TV_REMOTE synopsis \(index)/\(count): \(text.count) characters; suffix=\(text.suffix(90))")
+            guard count <= maximumPages else {
+                failWithTrace("The synopsis declares \(count) native pages, above the explicit defensive limit \(maximumPages); this is not evidence of truncated text.")
+                return
+            }
+            guard index == attempt + 1, declaredPageCount == nil || declaredPageCount == count else {
+                failWithTrace("The synopsis did not progress through one stable sequence of pages: \(positions.joined(separator: " → ")).")
+                return
+            }
+            declaredPageCount = count
+            guard !text.isEmpty else {
+                failWithTrace("The expanded synopsis page \(index)/\(count) exposes empty text.")
+                return
+            }
             pages.insert(text)
-            XCTAssertTrue(banner.frame.insetBy(dx: -2, dy: -2).contains(page.frame),
-                          "The expanded page extends outside its banner and is clipped.")
-            if containsFinalParagraph { reachedEnd = true; break }
-            let pageNumbers = page.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-            XCTAssertFalse(pageNumbers.count == 2 && pageNumbers[0] == pageNumbers[1],
-                           "The last synopsis page has no final paragraph marker: \(page.label), characters=\(text.count), final-marker=false.")
+            guard banner.frame.insetBy(dx: -2, dy: -2).contains(page.frame) else {
+                failWithTrace("The expanded synopsis page \(index)/\(count) extends outside its banner and is clipped.")
+                return
+            }
+            if text.contains("FIN_SYNOPSIS_COMPLET") {
+                reachedEnd = index == count
+                break
+            }
+            if index == count { break }
             XCUIRemote.shared.press(.select)
-            assertCondition(NSPredicate(format: "value != %@", text), on: story, in: app)
+            let expectedLabel = "Résumé, page \(index + 1) sur \(count)"
+            let changed = NSPredicate(format: "label == %@ AND value != %@ AND value != ''", expectedLabel, text)
+            let expectation = XCTNSPredicateExpectation(predicate: changed, object: story)
+            let result = XCTWaiter.wait(for: [expectation], timeout: 10 * Self.patience)
+            guard result == .completed else {
+                let latest = seen(story)
+                let latestText = latest?.value as? String ?? ""
+                trace.append("After OK from \(index)/\(count): \(latest?.label ?? "missing page")\n\(latestText)")
+                failWithTrace("Synopsis OK from \(index)/\(count) did not advance both index and text: label=\(latest?.label ?? "missing"), textChanged=\(latestText != text), suffix=\(latestText.suffix(90)).")
+                return
+            }
             assertFocus(next, in: app)
         }
-        XCTAssertTrue(reachedEnd, "The synopsis remains truncated before its final paragraph.")
+        retainSynopsisTrace(trace)
+        let finalSuffix = trace.last.map { String($0.suffix(90)) } ?? "none"
+        XCTAssertTrue(reachedEnd,
+                      "The synopsis never exposed its final paragraph on its last native page. Sequence: \(positions.joined(separator: " → ")); last suffix: \(finalSuffix).")
         XCTAssertGreaterThan(pages.count, 1, "This regression must read more than a single page.")
         retainScreenshot("synopsis-01-final-page", in: app)
         // The last page cannot strand the remote: Previous and Reduce stay
@@ -1220,6 +1268,14 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(fold, in: app)
         retainScreenshot("synopsis-02-folded-again", in: app)
         print("PASS: TV_REMOTE every synopsis page remained inside its banner through the last paragraph, and Previous, Reduce and reopening stayed reachable")
+    }
+
+    @MainActor
+    private func retainSynopsisTrace(_ pages: [String]) {
+        let attachment = XCTAttachment(string: pages.joined(separator: "\n\n---\n\n"))
+        attachment.name = "expanded-synopsis-native-pages"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     @MainActor

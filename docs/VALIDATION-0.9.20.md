@@ -216,7 +216,8 @@ nécessitent une Apple TV physique ; aucun résultat matériel n'est revendiqué
 `80a14b0` réunit les corrections et les rôles sur deux lignes. Sa passe :
 <https://github.com/M4D135/FluxIPTV/actions/runs/46250373791>.
 Le cœur passe ses 266 tests, la garde ses 137 fichiers et les projets Xcode
-restent cohérents. Le banc Mac complet passe : trousseau, aperçu TV, décompte
+restent cohérents. Les quatre compilations Apple passent : Mac, iOS, tvOS
+simulateur et tvOS appareil. Le banc Mac complet passe : trousseau, aperçu TV, décompte
 et lecture AVPlayer, pont IFrame local, captures, clavier et recherche.
 Les rapports `catalog-tv-rows.json` et `catalog-films-pages-rows.json` observent
 respectivement quatre et deux rangées entières, sans carte non sélectionnée
@@ -254,4 +255,33 @@ Le banc ciblé comprend onze méthodes, titre et fond de la sélection inclus.
 Il publie les journaux, JSON et pièces jointes texte dans un artefact séparé,
 car l'archive tvOS de la base atteint 850 Mo. L'archive complète, les captures
 et le bundle Xcode restent conservés. Aucune assertion ni limite mémoire n'est
-abaissée, et les longues passes Intel en cours ne sont pas annulées.
+abaissée. Les passes de `main` et des branches parallèles restent intactes.
+
+### Fusion des observations et du repli sur Intel
+
+La fusion de `a2a0ba4` et `dc9a446` conserve nos contrôles de rangées films/TV,
+le retour Pays/Langue, les 14 mesures de pile et les onze parcours ciblés.
+Le seul changement de production depuis `c5b82b2` nomme le groupe accessible
+de `SelectionBanner` avec le titre sélectionné ; `.accessibilityElement(children:
+.contain)` est conservé. Le test de bannière continue de lire le `Text` enfant
+avec son titre exact, et vérifie toujours le focus, le fond et leur conservation
+après le retour à la colonne.
+
+Le parcours du synopsis adopte l'observation plus détaillée de la branche
+parallèle : toutes les pages et leurs numéros sont joints comme texte, les
+indices doivent avancer un à un avec un total stable, et chaque OK doit changer
+à la fois l'indice et le contenu. La dernière page doit contenir le marqueur
+final. La limite de 24 pages, la géométrie, le focus et le pliage sont conservés.
+Ces assertions précisent le diagnostic sans présumer un défaut de pagination.
+
+Les bancs ciblés demandent maintenant `macos-26-intel` après plus de 25 minutes
+sans runner ARM. Le banc visuel Mac dispose des mêmes 20 minutes de capture
+que la CI complète. Les onze méthodes, la patience de 3 et les délais de focus
+restent inchangés. Le petit artefact texte ciblé est conservé et la CI complète
+ajoute `apple-text-diagnostics-tvOS-*` : uniquement les LOG, JSON et TXT sous
+`build/logs`, hors bundles `.xcresult`. L'archive complète est toujours publiée,
+avec une rétention de 14 jours pour les deux formats.
+
+La candidate réunie doit encore confirmer ces parcours. La prochaine passe
+complète remplace celle de `80a14b0`, dont les builds et bancs courts ont réussi
+mais dont la suite conserve l'ancienne assertion de bannière.

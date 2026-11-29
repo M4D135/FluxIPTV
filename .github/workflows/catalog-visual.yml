@@ -18,8 +18,8 @@ defaults:
 
 jobs:
   catalogue-capture:
-    runs-on: macos-26
-    timeout-minutes: 12
+    runs-on: macos-26-intel
+    timeout-minutes: 25
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -30,7 +30,8 @@ jobs:
           xcodebuild -version | tee build/logs/xcode-version.log
           xcrun swiftc --version | tee build/logs/swift-version.log
       - name: Capture the production catalogue with local fixture data
-        timeout-minutes: 8
+        # Match the native capture budget of the complete Apple workflow.
+        timeout-minutes: 20
         run: bash scripts/test-catalog-ui.sh 2>&1 | tee build/logs/catalog-ui-native.log
       - name: Save visual diagnostics including failed captures
         if: always()

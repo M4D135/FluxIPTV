@@ -6,8 +6,8 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
 - `work/three-rooms-native-validation-0.9.20` réunit la candidate et les
   finitions parallèles pendant leur validation ; les anciennes branches et
   copies citées plus bas appartiennent aux étapes précédentes.
-- `work/tvos-navigation-check-native-0.9.20` porte le même code de production
-  et les observations ciblées des parcours tvOS, sur Apple silicon.
+- `work/tvos-navigation-check-native-0.9.20` porte les observations ciblées
+  des parcours tvOS, désormais sur le même pool Intel que la CI complète.
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
@@ -87,6 +87,7 @@ La fusion `80a14b0` est poussée ; sa CI est
 Les 266 tests du cœur, 137 fichiers Swift et projets Xcode passent. Le banc Mac
 complet passe, dont les deux nouvelles observations natives : quatre rangées TV
 et deux rangées films entières, sans carte supplémentaire partiellement visible.
+Les quatre compilations Apple passent aussi : Mac, iOS, tvOS simulateur et appareil.
 Les PNG ont été relus : rangées complètes et rôles des acteurs lisibles sur deux
 lignes. Le banc de pile passe ses 14 écrans entre 304 et 406 Ko ; la fiche film
 avec crédits et synopsis long mesure 386 Ko, sous le seuil Intel de 768 Ko.
@@ -106,7 +107,21 @@ intégrée en 0.9.20 ; son nouveau parcours reste à confirmer.
 
 Le banc ciblé couvre désormais onze parcours et conserve aussi un petit
 artefact de journaux, rapports et arbres d'accessibilité, séparé des captures
-et du bundle Xcode. Les longues passes Intel existantes restent intactes.
+et du bundle Xcode. La fusion de `a2a0ba4` et `dc9a446` ajoute un nom accessible
+au groupe de la bannière, en conservant `.contain` et les assertions qui lisent
+le vrai `Text` enfant. Le synopsis conserve une trace de toutes les pages et
+exige des indices consécutifs, un nombre de pages stable, un texte différent
+après OK et le marqueur final sur la dernière page. La géométrie, le focus,
+le pliage et la limite de 24 pages restent contrôlés.
+
+Après plus de 25 minutes sans runner ARM, les bancs ciblés passent à
+`macos-26-intel` ; le banc visuel garde 20 minutes de capture. La CI complète
+sauvegarde elle aussi un petit artefact texte tvOS avant son archive intégrale,
+dont la base `de82cf0` dépassait la limite de téléchargement du connecteur.
+La candidate réunie doit confirmer ces onze parcours sur Intel. Sa publication
+remplacera la passe complète `80a14b0`, dont les quatre builds et bancs courts
+sont acquis mais qui contient encore l'ancienne assertion de bannière.
+La passe `main` à `870fd54` et les passes des branches parallèles restent intactes.
 
 Aucun appareil réel n'a été installé. Le geste physique de la Siri Remote et
 l'ouverture effective de la vidéo dans l'application YouTube restent des

@@ -171,6 +171,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - name: Save Apple TV text diagnostics including failures
+        if: ${{ always() && matrix.platform == 'tvOS' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-text-diagnostics-tvOS-${{ github.run_attempt }}
+          path: |
+            build/logs/**/*.log
+            build/logs/**/*.json
+            build/logs/**/*.txt
+            !build/logs/**/*.xcresult/**
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 14
       - name: Save Apple diagnostics
         if: always()
         uses: actions/upload-artifact@v4
