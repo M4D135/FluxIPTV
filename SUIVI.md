@@ -7,12 +7,12 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
-## État — 29 novembre 2026, 1 h 49
+## État — 29 novembre 2026, 2 h 38
 
 | | |
 |---|---|
-| En ligne (`main`) | **0.9.18 — build 59** (`64658b8` et ce suivi), poussée le 29/11 vers 1 h 49 sur `main` et `work/three-rooms-0.9.0`. |
-| CI | Celle de la 0.9.18 tourne sur `main` et `work/three-rooms-0.9.0` (une heure et demie environ) : ne rien pousser sur ces deux branches avant sa fin, un push annule la CI en cours de la même branche. Celle de `50f35bd` (0.9.17) a échoué sur le banc du Mac, et seulement là, sur les deux branches (`keys-folder` finissait sur Actualiser sur `main`, une capture lançait une lecture sur `work/three-rooms-0.9.0`) ; la 0.9.18 en corrige la cause la plus probable (`cc51162`), sa CI le dira. |
+| En ligne (`main`) | **0.9.18 — build 59** (`64658b8`), poussée le 29/11 vers 1 h 49 sur `main` et `work/three-rooms-0.9.0` ; sur `main` seulement, vers 2 h 38, la correction du banc du Mac (`0f19544`) et ce suivi. |
+| CI | Celle de la 0.9.17 (`50f35bd`) puis celle de la 0.9.18 (`7e5fc0d`) ont échoué sur le seul banc du Mac, sur les deux branches. La trace des touches a montré la cause : une flèche après une pause de 0,4 s franchit un bord, et sur la machine hébergée les touches du banc, enchaînées à 60 ms, attendaient parfois plus que cette pause. Reproduite en local sur un Mac ralenti et corrigée dans `0f19544` (`docs/VALIDATION-0.9.18.md`). La CI de `main` vérifie la correction ; celle de `7e5fc0d` finit sur `work/three-rooms-0.9.0` pour l’Apple TV, puis la branche reçoit `main` en avance rapide. Une heure et demie environ : ne rien pousser sur une branche dont la CI tourne, un push l’annule. |
 | **0.9.17 — build 58** | Validée et livrée dans `~/Downloads/FluxIPTV-0.9.17` (`docs/VALIDATION-0.9.17.md`) : demandes 3 à 8, 13 et 14, une partie de la 9. Pas encore installée sur l’Apple TV de la chambre. |
 | **0.9.18 — build 59** | Validée et livrée dans `~/Downloads/FluxIPTV-0.9.18` (`docs/VALIDATION-0.9.18.md`) : demandes 9, 10, 15 et 16 — la télévision en vignettes 16:9 comme Canal+, l’aperçu dans la vignette sélectionnée, des rangées entières sur toute la hauteur, une interface plus fine (colonne de 410 à 340 points, recherche de 83 à 52 de haut), et sur l’Apple TV toutes les touches qui grandissent, s’inclinent et brillent. Banc complet de l’Apple TV (45 captures, 37 parcours, dont deux corrigés pour les vignettes), pile sous 512 Ko, banc du Mac (103 captures, 31 parcours de touches). Mesurée contre la 0.9.17 en séries alternées, sans le dock : la télévision et l’accueil au repos à 2 % près, les films +2 % d’instructions ; vingt « Bas » puis vingt « Haut » dans les chaînes coûtent 30 % de moins, sur un chemin plus court (une page de vignettes tient huit rangées) ; la télévision au repos tient 77 Mo au lieu de 99. Les brouillons restent sur `work/tv-vignettes` (de `0c7e301` à `9e8750d`). |
 | Apple TV de la chambre | 0.9.15. La 0.9.17 ou la 0.9.18 ne s’y installe qu’avec l’accord de David (l’installation ferme l’application). |
@@ -43,7 +43,7 @@ Envoyées depuis l’iPhone pendant la préparation de la 0.9.16 ; les douze der
 
 ## Prochaines étapes, dans l’ordre
 
-1. **0.9.18** : lire la CI de `main` ; si le banc du Mac y échoue encore, la trace des touches du journal (`Keys trace`) dit où ; l’installer sur l’Apple TV de la chambre seulement avec l’accord de David, et y juger les vignettes, l’interface plus fine, l’inclinaison et la lumière sous le pouce (le simulateur n’a pas de surface tactile).
+1. **0.9.18** : lire la CI de `main` et celle de `7e5fc0d` sur `work/three-rooms-0.9.0`, puis pousser `main` sur la branche ; si le banc du Mac échoue encore, la trace des touches du journal (`Keys trace`) dit où ; l’installer sur l’Apple TV de la chambre seulement avec l’accord de David, et y juger les vignettes, l’interface plus fine, l’inclinaison et la lumière sous le pouce (le simulateur n’a pas de surface tactile).
 2. **Demande 11** (bande-annonce plein écran) : selon la réponse de David sur la source de la vidéo.
 3. Puis la feuille de route : l’iPhone et l’iPad sur le bureau commun, le dock en mode édition, les couleurs dans le thème, les saisons en onglets, le programme TV, le catalogue gardé sur l’appareil, la version web sur flux.estrasse.fr (après l’accord de David).
 
