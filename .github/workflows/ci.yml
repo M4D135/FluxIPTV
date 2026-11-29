@@ -119,10 +119,6 @@ jobs:
         if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
         timeout-minutes: 5
         run: bash scripts/test-youtube-trailer.sh 2>&1 | tee build/logs/youtube-trailer-native.log
-      - name: Exercise remote pose replay with native controller snapshots
-        if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
-        timeout-minutes: 3
-        run: bash scripts/test-remote-touch.sh 2>&1 | tee build/logs/remote-touch-native.log
       - name: Capture the native television and shelf catalogue
         if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
         # Eight and a half to nine and a half minutes on a hosted Intel Mac

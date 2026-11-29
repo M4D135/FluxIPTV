@@ -580,11 +580,11 @@ struct DeskKeyStyle: ButtonStyle {
 }
 
 private extension View {
-    /// The same binding as the controls of the screen: each one draws its own
-    /// highlight, without the ring of the system.
+    /// Keep native parallax on television labels. Mac controls draw their
+    /// own highlight instead of the system focus ring.
     @ViewBuilder func playerFocus(_ binding: FocusState<String?>.Binding, id: String) -> some View {
         #if os(tvOS)
-        self.focused(binding, equals: id).focusEffectDisabled().fluxPointerTarget(id, binding)
+        self.focused(binding, equals: id).fluxPointerTarget(id, binding)
         #else
         self.focusable().focused(binding, equals: id).focusEffectDisabled()
         #endif

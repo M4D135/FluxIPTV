@@ -566,7 +566,7 @@ struct FluxDock: View {
         .buttonStyle(FluxBareButtonStyle())
         #if os(tvOS)
         // A button already takes the focus of the remote.
-        .focused(systemFocus, equals: id).focusEffectDisabled()
+        .focused(systemFocus, equals: id)
         .fluxPointerTarget(id, systemFocus)
         #else
         .focusable().focused(systemFocus, equals: id).focusEffectDisabled()
@@ -959,7 +959,7 @@ private struct FluxDockFanView: View {
         }
         .buttonStyle(FluxBareButtonStyle())
         #if os(tvOS)
-        .focused(systemFocus, equals: id).focusEffectDisabled()
+        .focused(systemFocus, equals: id)
         .fluxPointerTarget(id, systemFocus)
         #else
         .focusable().focused(systemFocus, equals: id).focusEffectDisabled()
@@ -1549,7 +1549,7 @@ struct DeskColumnHeader: View {
     @ViewBuilder private func bound<V: View>(_ view: V, id: String) -> some View {
         if let systemFocus {
             #if os(tvOS)
-            view.focused(systemFocus, equals: id).focusEffectDisabled().fluxPointerTarget(id, systemFocus).id(id)
+            view.focused(systemFocus, equals: id).fluxPointerTarget(id, systemFocus).id(id)
             #else
             view.focusable().focused(systemFocus, equals: id).focusEffectDisabled().id(id)
             #endif

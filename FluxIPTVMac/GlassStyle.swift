@@ -153,15 +153,14 @@ struct FluxRaised<Content: View>: View {
     }
 }
 
-/// What has the focus of a remote grows, and leans with the thumb that
-/// rests on the remote, as the tiles of the system do. Only its layer
-/// moves: nothing is drawn again, whatever the television. The effect of
-/// the system itself draws the tile again for every picture it shows,
-/// which cost more than all the rest of a move of the remote.
+/// tvOS owns the focus projection and specular motion through its public
+/// highlight hover effect. This keeps the remote in UIKit's native focus
+/// path, without relying on Game Controller callbacks while UIKit owns input.
+/// macOS observes pointer position for a separate, bounded visual transform.
 struct FluxFocusLean: ViewModifier {
     let focused: Bool
     var grow: CGFloat = 1.06
-    /// Degrees and points when the thumb is at the edge of the remote.
+    /// Custom Mac/preview geometry. tvOS chooses its own native amplitude.
     var angle: Double = 5
     var shift: CGFloat = 3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -181,24 +180,32 @@ struct FluxFocusLean: ViewModifier {
         #endif
     }
     private var visibleLean: CGSize { active && leans ? lean : .zero }
-    #if os(tvOS)
-    /// Following the thumb is a new picture for each of its moves: an Apple
-    /// TV HD and the first Apple TV 4K showed it in jerks, and leaned
-    /// nothing until the 0.9.16. "je veux le genre de mouvement quand on
-    /// glisse pas fort que ça fait dans l'app tv au menu principal" (David,
-    /// 28/11, of the Apple TV HD of the bedroom): on them the thumb is read
-    /// twenty times a second, and the layer glides from one place to the next.
-    private var gentle: Bool { !FluxAppearance.systemGlass }
-    #endif
+    private var previewing: Bool {
+        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+        visibleLean != .zero
+        #else
+        false
+        #endif
+    }
 
     func body(content: Content) -> some View {
         #if os(tvOS)
-        transformed(content)
-            .onReceive(focused && leans ? (gentle ? RemoteTouch.shared.gentleLeans : RemoteTouch.shared.leans)
-                       : RemoteTouch.shared.still) { value in
+        content
+            // Native highlight supplies the lift, projection and specular
+            // offset. Do not multiply it by another custom scale/rotation.
+            .environment(\.fluxLean, previewing ? visibleLean : nil)
+            .hoverEffect(.highlight, isEnabled: leans && !previewing)
+            #if FLUX_CATALOG_UI_TESTING
+            // A deterministic screenshot can place a synthetic pose. This
+            // branch is not part of the production remote-input path and is
+            // not evidence of a gesture performed on a physical Siri Remote.
+            .rotation3DEffect(.degrees(Double(visibleLean.width) * min(5, max(0, angle))), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
+            .rotation3DEffect(.degrees(Double(-visibleLean.height) * min(5, max(0, angle))), axis: (x: 1, y: 0, z: 0), perspective: 0.35)
+            .offset(x: visibleLean.width * min(4, max(0, shift)), y: visibleLean.height * min(4, max(0, shift)))
+            .scaleEffect(previewing ? grow : 1)
+            .onReceive(focused && leans ? RemoteTouch.shared.leans : RemoteTouch.shared.still) { value in
                 guard focused && leans else { return }
                 if value == .zero { withAnimation(.easeOut(duration: 0.18)) { lean = .zero } }
-                else if gentle { withAnimation(.linear(duration: 0.05)) { lean = value } }
                 else { lean = value }
             }
             .onChange(of: focused) { _, now in
@@ -206,6 +213,7 @@ struct FluxFocusLean: ViewModifier {
             }
             .onChange(of: leans) { _, enabled in if !enabled { lean = .zero } }
             .onDisappear { lean = .zero }
+            #endif
         #elseif os(macOS)
         transformed(content)
             .background {
@@ -259,15 +267,15 @@ extension View {
 }
 
 extension View {
-    /// Every control under the remote grows a little, leans with the thumb
-    /// and the light runs over it, as the sleeves and the tiles (0.9.18):
-    /// "ça doit d'ailleurs faire cet effet grandir sur tout element
-    /// selectionné et brillance et effet mouvment 3d apple" (David, 28/11).
-    /// Its movement is that of `FluxFocusLean`, gentler for a key or a row.
+    /// Uses the native tvOS focus highlight, or the Mac's pointer effect,
+    /// for a shaped control. The custom shine is inactive in production tvOS.
     @ViewBuilder func fluxFocusLift<S: Shape>(_ focused: Bool, in shape: S, grow: CGFloat = 1.04,
                                               angle: Double = 3, shift: CGFloat = 3) -> some View {
         #if os(tvOS) || os(macOS)
         overlay { FluxFocusShine().clipShape(shape).allowsHitTesting(false) }
+            #if os(tvOS)
+            .contentShape(.hoverEffect, shape)
+            #endif
             .fluxFocusLean(focused, grow: grow, angle: angle, shift: shift)
         #else
         self
@@ -280,8 +288,8 @@ private struct FluxLeanKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Where the thumb leans what has the focus, from -1 to 1 on each axis;
-    /// nil for what does not have it, or when the movements are off.
+    /// Custom Mac/preview lean, from -1 to 1 on each axis. Production tvOS
+    /// leaves this nil because its native hover effect supplies the highlight.
     var fluxLean: CGSize? {
         get { self[FluxLeanKey.self] }
         set { self[FluxLeanKey.self] = newValue }
@@ -289,11 +297,8 @@ extension EnvironmentValues {
 }
 
 #if os(tvOS) || os(macOS)
-/// The light on what has the focus, as on the tiles of the system: it rests
-/// at the top and runs across with the thumb ("ça doit d'ailleurs faire cet
-/// effet grandir sur tout element selectionné et brillance et effet
-/// mouvment 3d apple", David, 28/11). Laid over a sleeve or a row in its own
-/// shape; only this view reads the thumb, so nothing else is drawn again.
+/// A custom light for the Mac pointer and deterministic screenshot poses.
+/// Production tvOS supplies its specular highlight through the hover effect.
 struct FluxFocusShine: View {
     @Environment(\.fluxLean) private var lean
 
@@ -377,9 +382,8 @@ enum FluxAppearance {
     /// keeps it for the second Apple TV 4K and the later ones; on an Apple
     /// TV HD and on the first Apple TV 4K the panels are drawn from the
     /// blur of the system, which those have had since their first days.
-    /// What only the newer chips draw well goes with it: a whole screen
-    /// put out of focus behind a panel, and what follows the thumb on the
-    /// remote, picture after picture.
+    /// The expensive full-screen blur behind a panel follows this setting.
+    /// Focus parallax is separate and uses the native tvOS hover effect.
     static let systemGlass: Bool = {
         #if FLUX_CATALOG_UI_TESTING
         // A bench shows the panels of an older Apple TV on any simulator.

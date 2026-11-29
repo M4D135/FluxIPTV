@@ -26,6 +26,22 @@ Les grilles TV, films et séries réduisent leurs marges et leurs écarts. Les
 jaquettes vintage gardent leur format visuel sans perdre de largeur dans leur
 cellule. Le calcul de hauteur continue de réserver des rangées entières.
 
+### Relief tactile
+
+Le relief tvOS utilise `hoverEffect(.highlight)`, disponible depuis tvOS 17,
+qui fournit une projection, un reflet et une parallaxe dans une vue ayant le
+focus. La télécommande conserve son routage UIKit : aucune navigation n'est
+simulée à partir des valeurs analogiques. L'observateur de profils Game
+Controller de la première candidate est retiré de la production, car Apple
+documente l'exclusivité de ces deux chemins d'entrée.
+
+Les commandes visibles concernées ne désactivent plus les effets de focus
+de leurs enfants. Les cibles de navigation transparentes restent sans effet.
+L'effet respecte le réglage des mouvements, Réduire les animations et l'état
+actif de la scène. Sur Mac, le pointeur pilote une petite inclinaison sans être
+déplacé. La pose imposée aux captures est seulement une illustration : elle
+ne valide pas un geste physique de Siri Remote.
+
 ### Fiche et bandes-annonces
 
 Le film s'ouvre plein écran, avec jaquette à droite, synopsis et crédits sur
@@ -57,18 +73,23 @@ Références primaires :
 - <https://developer.apple.com/design/human-interface-guidelines/web-views>
 - <https://developer.apple.com/documentation/uikit/uiapplication/open(_:options:completionhandler:)>
 - <https://developer.apple.com/documentation/gamecontroller/gcmicrogamepad/reportsabsolutedpadvalues>
+- <https://developer.apple.com/documentation/gamecontroller/gceventviewcontroller>
+- <https://developer.apple.com/documentation/swiftui/hovereffect/highlight>
+- <https://developer.apple.com/documentation/swiftui/view/focuseffectdisabled(_:)>
 
 Le lien YouTube est documenté par l'intégration Apple TV de Home Assistant ; ce
 n'est pas une garantie Google pour toute version de l'application YouTube tvOS.
 
 ## Vérifications effectuées
 
-- Swift 6.2 sur Linux : **269 tests du cœur, zéro échec**, dont la sélection de
+- Swift 6.2 sur Linux : **266 tests du cœur, zéro échec**, dont la sélection de
   bande-annonce native, la conservation des signatures, le lien tvOS, les crédits
-  structurés, le calcul des grilles TV denses et la position tactile (axes,
-  bornes, repos, plusieurs télécommandes et déconnexion).
+  structurés, le calcul des grilles TV denses et la position du pointeur (centre,
+  bornes et valeurs invalides). La première candidate avait 269 tests : les
+  trois tests de l'observateur Game Controller retiré n'évaluent plus un chemin
+  de production et sont supprimés avec lui.
 - Analyse syntaxique des vues modifiées pour tvOS, iOS et macOS, incluant les
-  branches des fixtures ; garde SwiftSyntax sans erreur.
+  branches des fixtures ; garde SwiftSyntax sur 137 fichiers, sans erreur.
 - Contrôle des différences sans erreur d'espacement.
 
 Les tests du cœur et l'analyse syntaxique ne remplacent pas la compilation avec
@@ -91,10 +112,24 @@ les SDK Apple ni une exécution réelle du moteur de focus.
 La 0.9.19 a échoué sur les compilateurs Apple à cause de l'inférence d'une seule
 expression de navigation. Le correctif isolé `de82cf0` compile désormais sur
 Mac, iOS, tvOS simulateur et tvOS appareil. Son banc AVPlayer de bande-annonce
-passe. Son banc IFrame YouTube a échoué et son diagnostic est en cours ; les
-parcours d'interface continuent sur
+passe. Son banc de pile a réussi sur 13 écrans (299 à 406 Ko, seuil 768 Ko).
+Deux erreurs de banc Mac ont été identifiées dans ses journaux :
+
+- WebKit renvoie `WKErrorDomain Code=5` pour le résultat JavaScript des commandes
+  de la fixture. Chaque commande renvoie désormais `true` après son callback et
+  une erreur éventuelle nomme l'étape. Les assertions du cycle de vie demeurent.
+- `keys-back.png` héritait du réglage Retour `.plan` du scénario précédent,
+  car effacer le domaine persistant de UserDefaults n'efface pas ses valeurs
+  enregistrées. Le banc rétablit désormais le défaut `.bar` à chaque scénario.
+  L'attente de focus sur `desk-back` est conservée.
+
+Les parcours d'interface de cette base continuent sur
 <https://github.com/M4D135/FluxIPTV/actions/runs/46243682283>.
 
-La validation native du lot complet 0.9.20 sera consignée ici après son push.
+Le lot complet 0.9.20 est poussé sur `main` à `2b033df`. Ses 269 tests du cœur
+passent en CI ; les compilations et les parcours natifs sont en cours sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46245266680>.
+Les corrections des bancs et le relief natif doivent être confirmés par un
+nouveau passage après leur publication.
 L'ouverture réelle de YouTube et le ressenti du doigt sur une Siri Remote
 nécessitent une Apple TV physique ; aucun résultat matériel n'est revendiqué.

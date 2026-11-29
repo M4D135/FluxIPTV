@@ -174,6 +174,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             LiveTVPreviewDelay.storageKey: LiveTVPreviewDelay.three.rawValue,
             TrailerPreviewDelay.automaticKey: false,
             "fluxiptv.desk.storyOpen.v1": false,
+            // Writable story scenarios register the plan behaviour. Registered
+            // defaults survive removal of the persistent domain: the next
+            // scenario must start with the application's actual Back default.
+            DeskBackBehavior.storageKey: DeskBackBehavior.defaultValue.rawValue,
             // Hidden by default since the 0.9.17: the screens of the bench
             // were drawn with the dock, and keep it unless a scenario hides it.
             FluxDockVisibility.storageKey: true

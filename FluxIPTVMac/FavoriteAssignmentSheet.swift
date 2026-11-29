@@ -538,7 +538,7 @@ private struct PanelFocus: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(tvOS)
-        content.focused(focus, equals: id).focusEffectDisabled().fluxPointerTarget(id, focus)
+        content.focused(focus, equals: id).fluxPointerTarget(id, focus)
         #else
         content.focusable().focused(focus, equals: id).focusEffectDisabled()
         #endif

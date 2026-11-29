@@ -95,7 +95,7 @@ struct SeriesSeasonShelf: View {
          .accessibilityHint("Ouvrir cette saison pour choisir un épisode.")
          .accessibilityIdentifier("season-sleeve-\(season.number)")
         #if os(tvOS)
-         .focused(systemFocus, equals: id).focusEffectDisabled()
+         .focused(systemFocus, equals: id)
          .fluxPointerTarget(id, systemFocus)
         #if FLUX_CATALOG_UI_TESTING
          .background(TVCatalogControlFrameProbe(identifier: "season-sleeve-\(season.number)").allowsHitTesting(false))

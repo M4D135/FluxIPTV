@@ -50,7 +50,7 @@ private enum TrailerWebSmokeFailure: Error, CustomStringConvertible {
         try await eventuallyJS("The page did not keep the official controls and referrer policy.", in: view,
                               "window.fluxFake.options.playerVars.controls === 1 && document.querySelector('meta[name=referrer]').content === 'strict-origin-when-cross-origin'")
 
-        _ = try await view.evaluateJavaScript("window.fluxFake.ready();")
+        try await commandJS("window.fluxFake.ready();", phase: "initial ready", in: view)
         try await eventually("The visible player did not autoplay once ready.") { events.contains(.playing) }
         try require(events.first == .ready, "The bridge conflated ready with playing.")
         let pause = TrailerWebCommand(action: .pause)
@@ -63,16 +63,16 @@ private enum TrailerWebSmokeFailure: Error, CustomStringConvertible {
         try require(coordinator.pageLoads == 1, "Updating SwiftUI reloaded the playing document.")
         coordinator.update(trailer: first, command: TrailerWebCommand(action: .play), event: record)
         try await eventually("The replay command did not resume.") { events.last == .playing }
-        _ = try await view.evaluateJavaScript("window.fluxFake.state(3);")
+        try await commandJS("window.fluxFake.state(3);", phase: "buffering", in: view)
         try await eventually("Buffering was not reported.") { events.last == .buffering }
-        _ = try await view.evaluateJavaScript("window.fluxFake.block();")
+        try await commandJS("window.fluxFake.block();", phase: "autoplay refusal", in: view)
         try await eventually("Autoplay refusal was not reported.") { events.last == .blocked }
-        _ = try await view.evaluateJavaScript("window.fluxFake.error(100);")
+        try await commandJS("window.fluxFake.error(100);", phase: "unavailable video", in: view)
         try await eventually("A removed/private video was not reported.") {
             guard case .failed(let message) = events.last else { return false }
             return message.contains("privée")
         }
-        _ = try await view.evaluateJavaScript("window.fluxFake.state(0);")
+        try await commandJS("window.fluxFake.state(0);", phase: "playback end", in: view)
         try await eventually("The end of the video was not reported.") { events.last == .ended }
 
         let oldSession = coordinator.testingSessionID
@@ -81,10 +81,11 @@ private enum TrailerWebSmokeFailure: Error, CustomStringConvertible {
         try await eventuallyJS("The replacement video did not load.", in: view,
                               "window.fluxFake && window.fluxFake.options.videoId === 'lmnopqrstuv'")
         try require(coordinator.pageLoads == 2, "A new trailer must load exactly once.")
-        _ = try await view.evaluateJavaScript("window.webkit.messageHandlers.fluxTrailer.postMessage({session:'\(oldSession)',event:'state',code:1});")
+        try await commandJS("window.webkit.messageHandlers.fluxTrailer.postMessage({session:'\(oldSession)',event:'state',code:1});",
+                            phase: "stale session", in: view)
         try await Task.sleep(nanoseconds: 100_000_000)
         try require(events.isEmpty, "A late event from the preceding trailer changed the replacement.")
-        _ = try await view.evaluateJavaScript("window.fluxFake.ready();")
+        try await commandJS("window.fluxFake.ready();", phase: "replacement ready", in: view)
         try await eventually("A command received before ready was lost.") { events.last == .paused }
         try await eventuallyJS("The replacement autoplayed despite a pending pause.", in: view,
                               "window.fluxFake.plays === 0 && window.fluxFake.pauses === 1")
@@ -109,6 +110,17 @@ private enum TrailerWebSmokeFailure: Error, CustomStringConvertible {
 
     private static func require(_ condition: Bool, _ message: String) throws {
         if !condition { throw TrailerWebSmokeFailure.assertion(message) }
+    }
+    /// Commands exercise the callback, not its JavaScript return value.
+    /// WebKit on the hosted Mac rejected the fixture's undefined result
+    /// with WKError 5. Return a supported value and identify any failed step.
+    @MainActor private static func commandJS(_ script: String, phase: String, in view: WKWebView) async throws {
+        do {
+            let result = try await view.evaluateJavaScript(script + "\ntrue;")
+            try require(result as? Bool == true, "The command did not acknowledge execution.")
+        } catch {
+            throw TrailerWebSmokeFailure.assertion("JavaScript step \(phase): \(error)")
+        }
     }
     @MainActor private static func eventually(_ message: String, _ predicate: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(8)

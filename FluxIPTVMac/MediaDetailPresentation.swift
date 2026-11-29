@@ -514,7 +514,10 @@ struct MediaDetailPresentation: View {
         #if os(macOS)
         .focusable()
         #endif
-        .focused($nativeFocus, equals: id).focusEffectDisabled()
+        .focused($nativeFocus, equals: id)
+        #if !os(tvOS)
+        .focusEffectDisabled()
+        #endif
         #if os(tvOS)
         .fluxPointerTarget(id, $nativeFocus)
         #endif
@@ -552,7 +555,10 @@ struct MediaDetailPresentation: View {
             #if os(macOS)
             .focusable()
             #endif
-            .focused($nativeFocus, equals: id).focusEffectDisabled()
+            .focused($nativeFocus, equals: id)
+            #if !os(tvOS)
+            .focusEffectDisabled()
+            #endif
             #if os(tvOS)
             .fluxPointerTarget(id, $nativeFocus)
             #endif
@@ -1803,7 +1809,10 @@ extension MediaDetailPresentation {
         #if os(macOS)
         .focusable()
         #endif
-        .focused($nativeFocus, equals: id).focusEffectDisabled()
+        .focused($nativeFocus, equals: id)
+        #if !os(tvOS)
+        .focusEffectDisabled()
+        #endif
         #if os(tvOS)
         .fluxPointerTarget(id, $nativeFocus)
         #endif
@@ -1922,7 +1931,10 @@ extension MediaDetailPresentation {
         #if os(macOS)
         .focusable()
         #endif
-        .focused($nativeFocus, equals: id).focusEffectDisabled()
+        .focused($nativeFocus, equals: id)
+        #if !os(tvOS)
+        .focusEffectDisabled()
+        #endif
         #if os(tvOS)
         .fluxPointerTarget(id, $nativeFocus)
         #endif

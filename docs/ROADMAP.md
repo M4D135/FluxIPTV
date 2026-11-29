@@ -6,8 +6,9 @@
   rétablie par Gauche au bord, dans TV, Cinéma et Séries ; catégorie et sélection
   conservées, commandes de retour accessibles.
 - Trois grilles plus denses, sans étirer les écarts entre les vignettes TV ; les
-  jaquettes utilisent toute leur cellule. Relief léger selon la position du
-  doigt sur le pavé tactile, avec navigation native inchangée.
+  jaquettes utilisent toute leur cellule. Relief tactile fourni par la
+  parallaxe native tvOS, en conservant la navigation du système ; mouvement
+  léger selon le pointeur sur Mac.
 - Fiche film plein écran avec synopsis intégré, réalisation, production et
   distribution : portraits et rôles quand le fournisseur les donne. Parcours
   film précédent/suivant dans les mêmes résultats filtrés.

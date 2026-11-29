@@ -235,9 +235,10 @@ enum MainStackWatermark {
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)
                 .task {
-                    // A capture has no thumb on the remote: "x,y" places one,
-                    // to show what has the focus leaning with it.
-                    // "movies-many-lean": the thumb rests up and right of where it landed.
+                    // Synthetic preview pose for screenshots only: "x,y"
+                    // selects its tilt. Physical tvOS focus projection uses
+                    // the native hover highlight, not this fixture injection.
+                    // "movies-many-lean" previews a pose up and to the right.
                     let lean = ProcessInfo.processInfo.environment["FLUX_UI_LEAN"]
                         ?? (fixture.scenario == "movies-many-lean" ? "0.9,-0.6" : "")
                     let parts = lean.split(separator: ",").compactMap { Double($0) }

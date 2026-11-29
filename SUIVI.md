@@ -2,8 +2,10 @@
 
 Ce fichier dit où en est le travail et comment le reprendre si une session s’arrête en route, par exemple faute de jetons (« assure un fichier suivi regulier sur le github pour continuer le boulot en cas de panne de tokens », David, 28 novembre). Il est mis à jour à chaque étape et poussé sur GitHub :
 
-- la branche **`work/dock`** porte le travail en cours ; elle ne déclenche pas la CI ;
-- **`main`** et `work/three-rooms-0.9.0` reçoivent chaque version validée, en avance rapide seulement.
+- **`main`** porte la candidate demandée, poussée en avance rapide seulement ;
+- `work/three-rooms-navigation-0.9.20` garde le correctif de compilation isolé
+  pendant sa validation ; les anciennes branches et copies citées plus bas
+  appartiennent aux étapes précédentes.
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
@@ -29,13 +31,29 @@ Demandes complémentaires sur les captures du 29 novembre :
   autre champ de métadonnées ; les URLs signées sont conservées intégralement.
   YouTube sur Apple TV utilise le lien de l'application `youtube://watch/<id>`.
   Il s'agit d'une ouverture explicite dans YouTube, pas d'une lecture intégrée.
-- Inclinaison selon la position absolue du doigt sur le pavé tactile analogique,
-  sans générer de déplacement de sélection. Retour au repos quand le contact
-  ou le focus disparaît ; réduction des animations respectée.
+- Inclinaison et reflet fournis par l'effet natif `hoverEffect(.highlight)` de
+  tvOS, qui conserve le moteur de focus de la télécommande. Le survol du Mac
+  garde une inclinaison légère calculée depuis le pointeur. Réduction des
+  animations et réglage des mouvements respectés.
 
-Le correctif de compilation isolé est poussé sur
-`work/three-rooms-navigation-0.9.20` à `de82cf0` ; sa CI Apple est en cours :
-<https://github.com/M4D135/FluxIPTV/actions/runs/46243682283>.
+La 0.9.20 (61) est poussée sur `main` à `2b033df` ; sa CI est
+<https://github.com/M4D135/FluxIPTV/actions/runs/46245266680>.
+Ses 269 tests du cœur passent. Les compilations et parcours Apple sont en cours.
+
+Le présent correctif remplace l'observateur Game Controller du relief par
+l'effet tvOS : Apple documente que la lecture des profils et le routage UIKit
+du focus sont exclusifs. Les captures de pose synthétique ne sont pas des
+essais du pavé physique. Les désactivations de focus qui bloquaient aussi les
+effets de survol sont retirées des commandes concernées sur tvOS.
+Ce correctif passe localement 266 tests du cœur et le contrôle de 137 fichiers
+Swift ; trois tests liés à l'observateur retiré disparaissent avec ce code.
+
+La CI du correctif isolé `de82cf0` a confirmé les quatre compilations Apple,
+AVPlayer et les 13 écrans du banc de pile (299 à 406 Ko, seuil 768 Ko).
+Elle a révélé deux erreurs du banc Mac, corrigées sans abaisser les assertions :
+les commandes JavaScript YouTube doivent renvoyer une valeur sérialisable ;
+chaque scénario clavier doit rétablir le défaut de la commande Retour dans
+le domaine enregistré de UserDefaults.
 Le lot complet de la 0.9.20 reste une candidate jusqu'à ses vérifications natives.
 Les derniers contrôles locaux réussis sont consignés dans
 `docs/VALIDATION-0.9.20.md`. Aucun appareil réel n'a été installé.

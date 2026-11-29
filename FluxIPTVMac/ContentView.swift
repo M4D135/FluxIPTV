@@ -3474,7 +3474,7 @@ struct FluxScreen: View, Equatable {
         #if os(tvOS)
         // The remote walks the list; Left and Right, which lead nowhere in
         // it, change the category.
-        .focused(nativeFocus, equals: "zap-\(item.id)").focusEffectDisabled()
+        .focused(nativeFocus, equals: "zap-\(item.id)")
         .onAppear { if zapFocusRequest == item.id { Task { @MainActor in await claimZapFocus(item.id) } } }
         .onMoveCommand { direction in
             switch direction {
@@ -4899,7 +4899,9 @@ struct ContentView: View {
 private extension View {
     @ViewBuilder func fluxFocus(_ binding: FocusState<String?>.Binding, id: String) -> some View {
         #if os(tvOS)
-        self.focused(binding, equals: id).focusEffectDisabled().fluxPointerTarget(id, binding)
+        // The label owns its native parallax. Disabling focus effects here
+        // would also disable that hover effect throughout the label.
+        self.focused(binding, equals: id).fluxPointerTarget(id, binding)
         #else
         // Every focusable control draws its own highlight; the system ring
         // would add a rectangle around rounded cards and rows.
