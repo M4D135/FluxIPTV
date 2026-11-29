@@ -162,13 +162,26 @@ struct FluxFocusLean: ViewModifier {
     let focused: Bool
     var grow: CGFloat = 1.06
     /// Degrees and points when the thumb is at the edge of the remote.
-    var angle: Double = 7
-    var shift: CGFloat = 8
+    var angle: Double = 5
+    var shift: CGFloat = 3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.fluxRichMotion) private var rich
-    #if os(tvOS)
+    @Environment(\.scenePhase) private var scenePhase
     @State private var lean: CGSize = .zero
-    private var leans: Bool { rich && !reduceMotion }
+    #if os(macOS)
+    @State private var hovered = false
+    @State private var size: CGSize = .zero
+    #endif
+    private var leans: Bool { rich && !reduceMotion && scenePhase == .active }
+    private var active: Bool {
+        #if os(macOS)
+        focused || hovered
+        #else
+        focused
+        #endif
+    }
+    private var visibleLean: CGSize { active && leans ? lean : .zero }
+    #if os(tvOS)
     /// Following the thumb is a new picture for each of its moves: an Apple
     /// TV HD and the first Apple TV 4K showed it in jerks, and leaned
     /// nothing until the 0.9.16. "je veux le genre de mouvement quand on
@@ -180,35 +193,67 @@ struct FluxFocusLean: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(tvOS)
-        content
-            // The light on it runs with the thumb (`FluxFocusShine`).
-            .environment(\.fluxLean, focused && leans ? lean : nil)
-            .rotation3DEffect(.degrees(Double(lean.width) * angle), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
-            .rotation3DEffect(.degrees(Double(-lean.height) * angle), axis: (x: 1, y: 0, z: 0), perspective: 0.45)
-            .offset(x: lean.width * shift, y: lean.height * shift)
-            .scaleEffect(focused && !reduceMotion ? grow : 1)
-            // Each picture of an animation walks the whole screen: a
-            // slow Apple TV shows the focus at once instead.
-            .animation(reduceMotion || !rich ? nil : .easeOut(duration: 0.14), value: focused)
+        transformed(content)
             .onReceive(focused && leans ? (gentle ? RemoteTouch.shared.gentleLeans : RemoteTouch.shared.leans)
                        : RemoteTouch.shared.still) { value in
-                // The layer follows the thumb at once, and comes back
-                // gently when the thumb lifts.
-                if value == .zero { withAnimation(rich ? .easeOut(duration: 0.22) : nil) { lean = .zero } }
+                guard focused && leans else { return }
+                if value == .zero { withAnimation(.easeOut(duration: 0.18)) { lean = .zero } }
                 else if gentle { withAnimation(.linear(duration: 0.05)) { lean = value } }
                 else { lean = value }
             }
             .onChange(of: focused) { _, now in
-                if !now, lean != .zero { withAnimation(rich ? .easeOut(duration: 0.14) : nil) { lean = .zero } }
+                if !now { lean = .zero }
             }
+            .onChange(of: leans) { _, enabled in if !enabled { lean = .zero } }
+            .onDisappear { lean = .zero }
+        #elseif os(macOS)
+        transformed(content)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { size = geometry.size }
+                        .onChange(of: geometry.size) { _, newSize in size = newSize }
+                }.allowsHitTesting(false)
+            }
+            // Observe pointer motion in the existing control. No drag gesture,
+            // focus reassignment, or cursor repositioning is introduced.
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point):
+                    hovered = true
+                    guard leans else { lean = .zero; return }
+                    let position = FocusLeanPosition.pointer(x: Double(point.x), y: Double(point.y),
+                                                              width: Double(size.width), height: Double(size.height))
+                    lean = CGSize(width: position.x, height: position.y)
+                case .ended:
+                    hovered = false
+                    withAnimation(leans ? .easeOut(duration: 0.18) : nil) { lean = .zero }
+                }
+            }
+            .onChange(of: active) { _, now in if !now { lean = .zero } }
+            .onChange(of: leans) { _, enabled in if !enabled { lean = .zero } }
+            .onDisappear { hovered = false; lean = .zero }
         #else
         content
         #endif
     }
+
+    private func transformed(_ content: Content) -> some View {
+        let pose = visibleLean
+        let degrees = min(5, max(0, angle))
+        let distance = min(4, max(0, shift))
+        return content
+            .environment(\.fluxLean, active && leans ? pose : nil)
+            .rotation3DEffect(.degrees(Double(pose.width) * degrees), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
+            .rotation3DEffect(.degrees(Double(-pose.height) * degrees), axis: (x: 1, y: 0, z: 0), perspective: 0.35)
+            .offset(x: pose.width * distance, y: pose.height * distance)
+            .scaleEffect(active && leans ? grow : 1)
+            .animation(leans ? .easeOut(duration: 0.14) : nil, value: active)
+    }
 }
 
 extension View {
-    func fluxFocusLean(_ focused: Bool, grow: CGFloat = 1.06, angle: Double = 7, shift: CGFloat = 8) -> some View {
+    func fluxFocusLean(_ focused: Bool, grow: CGFloat = 1.06, angle: Double = 5, shift: CGFloat = 3) -> some View {
         modifier(FluxFocusLean(focused: focused, grow: grow, angle: angle, shift: shift))
     }
 }
@@ -221,7 +266,7 @@ extension View {
     /// Its movement is that of `FluxFocusLean`, gentler for a key or a row.
     @ViewBuilder func fluxFocusLift<S: Shape>(_ focused: Bool, in shape: S, grow: CGFloat = 1.04,
                                               angle: Double = 3, shift: CGFloat = 3) -> some View {
-        #if os(tvOS)
+        #if os(tvOS) || os(macOS)
         overlay { FluxFocusShine().clipShape(shape).allowsHitTesting(false) }
             .fluxFocusLean(focused, grow: grow, angle: angle, shift: shift)
         #else
@@ -243,7 +288,7 @@ extension EnvironmentValues {
     }
 }
 
-#if os(tvOS)
+#if os(tvOS) || os(macOS)
 /// The light on what has the focus, as on the tiles of the system: it rests
 /// at the top and runs across with the thumb ("ça doit d'ailleurs faire cet
 /// effet grandir sur tout element selectionné et brillance et effet
@@ -254,8 +299,8 @@ struct FluxFocusShine: View {
 
     var body: some View {
         if let lean {
-            EllipticalGradient(colors: [.white.opacity(0.24), .white.opacity(0.07), .clear],
-                               center: UnitPoint(x: 0.5 + lean.width * 0.45, y: 0.08 + lean.height * 0.4),
+            EllipticalGradient(colors: [.white.opacity(0.18), .white.opacity(0.055), .clear],
+                               center: UnitPoint(x: 0.5 + lean.width * 0.32, y: 0.32 + lean.height * 0.28),
                                startRadiusFraction: 0, endRadiusFraction: 0.7)
                 .blendMode(.plusLighter)
                 .allowsHitTesting(false)

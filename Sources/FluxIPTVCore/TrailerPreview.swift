@@ -49,8 +49,9 @@ public struct YouTubeTrailer: Equatable, Sendable {
         self.init(videoID: candidate)
     }
 
-    /// Both URLs are valid by construction: identifiers contain only eleven URL-safe ASCII bytes.
+    /// These URLs are valid by construction: identifiers contain only eleven URL-safe ASCII bytes.
     public var watchURL: URL { URL(string: "https://www.youtube.com/watch?v=\(videoID)")! }
+    public var tvOSAppURL: URL { URL(string: "youtube://watch/\(videoID)")! }
     public var thumbnailURL: URL { URL(string: "https://i.ytimg.com/vi/\(videoID)/hqdefault.jpg")! }
 
     static func isYouTubeHost(_ host: String) -> Bool {
@@ -73,9 +74,31 @@ public enum TrailerPreviewRoute: Equatable, Sendable {
         let host = (url.host ?? "").lowercased()
         guard !host.isEmpty else { return .unavailable }
         if let youtube = YouTubeTrailer(url: url) { return .youtube(youtube) }
-        let webHosts = ["youtube.com", "youtu.be", "youtube-nocookie.com", "vimeo.com", "dailymotion.com", "dai.ly"]
-        if webHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return .external(url) }
-        if ["mp4", "m4v", "mov", "m3u8"].contains(url.pathExtension.lowercased()) { return .native(url) }
+        let youtubeHosts = ["youtube.com", "youtu.be", "youtube-nocookie.com"]
+        if youtubeHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return .external(url) }
+        // A provider can supply a direct media endpoint on the same host as
+        // a web player (for example Vimeo's /external/…mp4). Inspect its path,
+        // not an entire host blacklist. Matrix parameters belong to the URL
+        // and are preserved, but do not change the media file's extension.
+        let component = url.lastPathComponent.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        let fileExtension = (component as NSString).pathExtension.lowercased()
+        if ["mp4", "m4v", "mov", "m3u8"].contains(fileExtension) { return .native(url) }
         return .external(url)
+    }
+
+    /// Scan every provider field before falling back to YouTube or a web
+    /// page. Preserve provider order when two candidates have equal support.
+    public static func preferredURL(from candidates: [URL]) -> URL? {
+        var youtube: URL?
+        var external: URL?
+        for url in candidates {
+            switch resolve(url) {
+            case .native: return url
+            case .youtube(let video): if youtube == nil { youtube = video.watchURL }
+            case .external: if external == nil { external = url }
+            case .unavailable: break
+            }
+        }
+        return youtube ?? external
     }
 }

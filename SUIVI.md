@@ -7,7 +7,40 @@ Ce fichier dit où en est le travail et comment le reprendre si une session s’
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
-## Correctifs en cours — 29 novembre 2026 — candidate 0.9.19 (60)
+## Correctifs en cours — 29 novembre 2026 — candidate 0.9.20 (61)
+
+Demandes complémentaires sur les captures du 29 novembre :
+
+- TV, Cinéma et Séries : OK sur une catégorie ou Droite vers la grille masque
+  temporairement la colonne de gauche, avec glissement ; Gauche depuis la
+  première colonne la rétablit sur la catégorie active. Le titre sélectionné
+  reste le même quand la largeur et le nombre de colonnes changent. Les plis
+  manuels enregistrés restent distincts de ce masquage temporaire.
+- Grilles resserrées dans les trois sections, jaquettes occupant leur cellule,
+  écarts réduits et rangées entières. Le relief reste léger pour ne pas envahir
+  les titres voisins.
+- Fiche film plein écran inspirée des captures : jaquette à droite, synopsis
+  entier dans la fiche (pages sur place si nécessaire), réalisation/production,
+  distribution avec les noms, rôles et portraits réellement fournis. Le bouton
+  « Description complète » disparaît pour les films.
+- Film précédent/suivant dans le catalogue filtré, y compris au-delà de la page
+  courante ; commandes au bord, sans fermeture/réouverture de la grille.
+- Une vidéo native fournie est préférée à YouTube, même si elle figure dans un
+  autre champ de métadonnées ; les URLs signées sont conservées intégralement.
+  YouTube sur Apple TV utilise le lien de l'application `youtube://watch/<id>`.
+  Il s'agit d'une ouverture explicite dans YouTube, pas d'une lecture intégrée.
+- Inclinaison selon la position absolue du doigt sur le pavé tactile analogique,
+  sans générer de déplacement de sélection. Retour au repos quand le contact
+  ou le focus disparaît ; réduction des animations respectée.
+
+Le correctif de compilation isolé est poussé sur
+`work/three-rooms-navigation-0.9.20` à `de82cf0` ; sa CI Apple est en cours :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46243682283>.
+Le lot complet de la 0.9.20 reste une candidate jusqu'à ses vérifications natives.
+Les derniers contrôles locaux réussis sont consignés dans
+`docs/VALIDATION-0.9.20.md`. Aucun appareil réel n'a été installé.
+
+## Candidate précédente — 0.9.19 (60)
 
 La candidate a été poussée à la demande de David sur `main` (`f383258`).
 La CI a révélé une expression de navigation trop complexe pour le compilateur

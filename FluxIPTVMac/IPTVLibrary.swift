@@ -225,6 +225,16 @@ final class IPTVLibrary: ObservableObject {
                      && seasons.allSatisfy { $0.episodes.allSatisfy { $0.directURL == nil && $0.xtreamStreamID == nil } })
         keepSeasons(seasons, for: series.id)
     }
+    /// Fixture metadata never makes a network request, including its portraits.
+    func cacheFixtureInfo(_ info: IPTVTitleInfo, for item: IPTVItem) {
+        let people = info.credits.cast + info.credits.directors + info.credits.producers
+        precondition(item.sourceID == selectedSourceID
+                     && (info.backdropURL == nil || info.backdropURL?.isFileURL == true)
+                     && (info.details.trailerURL == nil || info.details.trailerURL?.isFileURL == true)
+                     && people.allSatisfy { $0.portraitURL == nil || $0.portraitURL?.isFileURL == true })
+        if detailCache[item.id] == nil { detailOrder.append(item.id) }
+        detailCache[item.id] = info
+    }
     #endif
 
     var selectedItem: IPTVItem? {

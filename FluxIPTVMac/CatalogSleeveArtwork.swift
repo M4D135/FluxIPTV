@@ -8,13 +8,15 @@ struct CatalogSleeveArtwork: View {
     /// Without artwork the sleeve says the name of its title: a sleeve
     /// without a caption would otherwise say nothing at all.
     var titled = false
+    /// A dense catalogue uses the whole cell, including vintage posters.
+    var fillsCell = false
 
     private var format: CasePackageFormat { .resolve(year: item.details.year) }
 
     var body: some View {
         GeometryReader { geometry in
-            let width = geometry.size.width * (format == .vhs ? 0.89 : 1)
-            let spine = max(format == .vhs ? 6 : 3, width * (format == .vhs ? 0.055 : 0.026))
+            let width = geometry.size.width * (format == .vhs && !fillsCell ? 0.89 : 1)
+            let spine = fillsCell ? max(1, width * 0.008) : max(format == .vhs ? 6 : 3, width * (format == .vhs ? 0.055 : 0.026))
             let radius: CGFloat = format == .vhs ? 6 : 4
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             HStack(spacing: 0) {

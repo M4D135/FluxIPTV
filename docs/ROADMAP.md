@@ -1,5 +1,23 @@
 # Feuille de route FLUX IPTV
 
+## Intégré dans les sources 0.9.20 — build 61 — validation Apple en cours
+
+- Colonne de catégories escamotée par glissement sur OK ou Droite vers la grille,
+  rétablie par Gauche au bord, dans TV, Cinéma et Séries ; catégorie et sélection
+  conservées, commandes de retour accessibles.
+- Trois grilles plus denses, sans étirer les écarts entre les vignettes TV ; les
+  jaquettes utilisent toute leur cellule. Relief léger selon la position du
+  doigt sur le pavé tactile, avec navigation native inchangée.
+- Fiche film plein écran avec synopsis intégré, réalisation, production et
+  distribution : portraits et rôles quand le fournisseur les donne. Parcours
+  film précédent/suivant dans les mêmes résultats filtrés.
+- Bandes-annonces : préférence pour les vidéos natives réellement fournies,
+  conservation des URLs signées, ouverture YouTube dédiée à tvOS. La lecture
+  intégrée après trois secondes reste réservée aux médias natifs sur Apple TV.
+- Les favoris/dossiers, le pointeur sans repositionnement et le synopsis paginé
+  de la 0.9.19 sont conservés. Correction du blocage de compilation de cette
+  candidate ; voir `VALIDATION-0.9.19.md` et `VALIDATION-0.9.20.md` pour les preuves.
+
 ## Intégré dans les sources 0.9.18 — build 59
 
 - **La télévision en vignettes** (« pour la tv notre systeme 3 colonnes avec apercu a part c nase … comme canal+ chaque chaine a sa vignette aperçu video qui demarre quand on est dessus … la vignette selectionné grandit comme on a fait sur le dock », puis « en gardant ma barre de gauche mais une interface moins imposante plus compacte … moins de vide inutile ») : une vignette 16:9 par chaîne, son numéro, son nom et son groupe dessous, plus petits et plus fins ; l’aperçu démarre dans la vignette sélectionnée, après une seconde, et le panneau d’aperçu de droite disparaît ; la colonne de gauche reste. La vignette sélectionnée grandit de 8 %, s’incline et brille sous le pouce.

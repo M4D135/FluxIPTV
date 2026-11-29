@@ -87,4 +87,11 @@ repli du résumé. Les données et la vidéo sont locales, sans compte IPTV.
 
 ## Résultats CI
 
-À compléter avec les liens et conclusions effectivement observés.
+Le run de `main` à `f383258` échoue en compilation sur les quatre cibles Apple :
+<https://github.com/M4D135/FluxIPTV/actions/runs/46242483712>.
+L'expression qui construisait la ligne de navigation de `ContentView.focusRows`
+dépasse le temps d'inférence du compilateur. Elle est décomposée en ajouts
+explicitement typés dans `de82cf0`, sans modifier l'ordre des commandes.
+Les tests du cœur passent ; les nouveaux bancs natifs n'ont pas été exécutés
+par ces jobs bloqués à la compilation. Le suivi de la suite est dans
+`VALIDATION-0.9.20.md`.

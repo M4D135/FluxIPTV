@@ -82,7 +82,8 @@ public struct XtreamClient: Sendable {
         let data = object["movie_data"] as? [String:Any] ?? [:]
         let details = Self.details(info).fillingMissing(from: Self.details(data)).fillingMissing(from: item.details)
         let backdrop = Self.backdrop(info["backdrop_path"]) ?? Self.backdrop(info["backdrop"]) ?? item.backdropURL
-        return IPTVTitleInfo(details: details, backdropURL: backdrop)
+        let credits = Self.credits(info).fillingMissing(from: Self.credits(data)).fillingMissing(from: Self.credits(object))
+        return IPTVTitleInfo(details: details, backdropURL: backdrop, credits: credits)
     }
 
     static func details(_ info: [String:Any]) -> IPTVDetails {
@@ -94,29 +95,72 @@ public struct XtreamClient: Sendable {
             }
             return nil
         }
-        // An empty, zero, or malformed first field must not hide a valid second
-        // field. Prefer a playable stream/embed over an external-page fallback.
-        let trailer: URL? = {
-            var external: URL?
-            for key in ["trailer_url", "youtube_trailer", "trailer"] {
-                guard let raw = value(key) else { continue }
-                if let youtube = YouTubeTrailer(videoID: raw) { return youtube.watchURL }
-                guard let url = try? IPTVURL.validated(raw) else { continue }
-                switch TrailerPreviewRoute.resolve(url) {
-                case .native:
-                    return url
-                case .youtube(let youtube):
-                    return youtube.watchURL
-                case .external:
-                    // A YouTube channel/search page or invalid ID is not a trailer.
-                    if !YouTubeTrailer.isYouTubeHost(url.host ?? ""), external == nil { external = url }
-                case .unavailable:
-                    break
-                }
-            }
-            return external
-        }()
+        // URLs must not use the synopsis text cap: cutting a signed address
+        // silently changes its signature. Native media wins even if an earlier
+        // field contains a valid YouTube ID.
+        let candidates = ["trailer_url", "youtube_trailer", "trailer"].compactMap { key -> URL? in
+            guard let raw = string(info[key])?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !raw.isEmpty, !isNull(raw) else { return nil }
+            if let youtube = YouTubeTrailer(videoID: raw) { return youtube.watchURL }
+            guard let url = try? IPTVURL.validated(raw) else { return nil }
+            // A YouTube channel/search page or invalid ID is not a trailer.
+            if YouTubeTrailer.isYouTubeHost(url.host ?? ""), YouTubeTrailer(url: url) == nil { return nil }
+            return url
+        }
+        let trailer = TrailerPreviewRoute.preferredURL(from: candidates)
         return IPTVDetails(synopsis: value("plot","description","overview"), year: value("year","releaseDate","release_date","releasedate","air_date"), duration: value("duration","episode_run_time"), rating: value("rating","rating_5based"), genre: value("genre"), cast: value("cast","actors"), director: value("director","directors"), trailerURL: trailer)
+    }
+
+    /// Accept credits actually embedded in the provider response. A relative
+    /// profile_path is not enough to identify an image server, so it remains
+    /// absent rather than being rewritten into a guessed third-party URL.
+    static func credits(_ info: [String: Any]) -> IPTVTitleCredits {
+        let nested = info["credits"] as? [String: Any] ?? [:]
+        let cast = people(nested["cast"], roleKeys: ["character", "role"])
+            + people(info["cast"], roleKeys: ["character", "role"])
+            + people(info["actors"], roleKeys: ["character", "role"])
+        var directors = people(nested["directors"], roleKeys: ["job", "role"])
+            + people(info["directors"], roleKeys: ["job", "role"])
+            + people(info["director"], roleKeys: ["job", "role"])
+        var producers = people(nested["producers"], roleKeys: ["job", "role"])
+            + people(info["producers"], roleKeys: ["job", "role"])
+            + people(info["producer"], roleKeys: ["job", "role"])
+        for entry in ((nested["crew"] as? [[String: Any]]) ?? []) + ((info["crew"] as? [[String: Any]]) ?? []) {
+            guard let job = creditText(entry["job"]) else { continue }
+            let normalized = job.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            let credit = people(entry, roleKeys: ["job", "role"])
+            if ["director", "realisation", "realisateur", "realisatrice"].contains(normalized) {
+                directors += credit
+            } else if ["producer", "executive producer", "co-producer", "associate producer", "co-executive producer", "line producer", "supervising producer", "producteur", "productrice", "producteur executif", "productrice executive"].contains(normalized) {
+                producers += credit
+            }
+        }
+        return IPTVTitleCredits(cast: cast, directors: directors, producers: producers)
+    }
+
+    private static func people(_ raw: Any?, roleKeys: [String]) -> [IPTVPersonCredit] {
+        if let entries = raw as? [Any] {
+            return entries.flatMap { people($0, roleKeys: roleKeys) }
+        }
+        if let entry = raw as? [String: Any] {
+            guard let name = creditText(entry["name"]) ?? creditText(entry["original_name"]) else { return [] }
+            let role = roleKeys.lazy.compactMap { creditText(entry[$0]) }.first
+            let portrait = ["portrait_url", "profile_url", "profile_path", "photo_url", "image_url", "portrait", "photo", "image", "picture"]
+                .lazy.compactMap { key -> URL? in
+                    guard let raw = entry[key] as? String else { return nil }
+                    return IPTVURL.remoteImage(raw)
+                }.first
+            return [IPTVPersonCredit(name: name, role: role, portraitURL: portrait)]
+        }
+        guard let text = creditText(raw) else { return [] }
+        return TitleFacts.people(text, limit: Int.max).map { IPTVPersonCredit(name: $0) }
+    }
+
+    private static func creditText(_ raw: Any?) -> String? {
+        guard let raw = raw as? String else { return nil }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text != "0", !isNull(text) else { return nil }
+        return native(capped(text))
     }
 
     private func request(server: URL, username: String, password: String, action: String?, parameters: [URLQueryItem] = []) async throws -> Any {

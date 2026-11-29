@@ -92,8 +92,75 @@ public struct IPTVDetails: Hashable, Sendable {
     }
     public func fillingMissing(from fallback: IPTVDetails) -> IPTVDetails {
         var filled = IPTVDetails(synopsis: synopsis ?? fallback.synopsis, year: year ?? fallback.year, duration: duration ?? fallback.duration, rating: rating ?? fallback.rating, genre: genre ?? fallback.genre, cast: cast ?? fallback.cast, director: director ?? fallback.director)
-        filled.trailer = trailer ?? fallback.trailer
+        filled.trailer = TrailerPreviewRoute.preferredURL(from: [trailerURL, fallback.trailerURL].compactMap { $0 })?.absoluteString
+            ?? trailer ?? fallback.trailer
         return filled
+    }
+}
+
+/// One credit explicitly supplied by the source. A missing character, job,
+/// or portrait stays absent; the app never infers a person from a film title.
+public struct IPTVPersonCredit: Identifiable, Hashable, Sendable {
+    public let name: String
+    public let role: String?
+    private let portrait: String?
+    public var portraitURL: URL? { portrait.flatMap { URL(string: $0) } }
+    public var id: String { StableID.hash(name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
+
+    public init(name: String, role: String? = nil, portraitURL: URL? = nil) {
+        self.name = name
+        self.role = role
+        portrait = portraitURL?.absoluteString
+    }
+}
+
+/// Rich credits live on the few fetched title details, not on every item of
+/// a large catalogue. The order within a category is the provider's order.
+public struct IPTVTitleCredits: Hashable, Sendable {
+    public var cast: [IPTVPersonCredit]
+    public var directors: [IPTVPersonCredit]
+    public var producers: [IPTVPersonCredit]
+    public var isEmpty: Bool { cast.isEmpty && directors.isEmpty && producers.isEmpty }
+
+    public init(cast: [IPTVPersonCredit] = [], directors: [IPTVPersonCredit] = [], producers: [IPTVPersonCredit] = []) {
+        self.cast = Self.merge(cast, [])
+        self.directors = Self.merge(directors, [])
+        self.producers = Self.merge(producers, [])
+    }
+
+    /// Legacy Xtream responses contain only comma-separated names. These
+    /// are still useful credits, without invented characters or portraits.
+    public init(details: IPTVDetails) {
+        func names(_ text: String?) -> [IPTVPersonCredit] {
+            TitleFacts.people(text, limit: Int.max).filter { $0.lowercased() != "null" }
+                .map { IPTVPersonCredit(name: $0) }
+        }
+        self.init(cast: names(details.cast), directors: names(details.director))
+    }
+
+    public func fillingMissing(from fallback: IPTVTitleCredits) -> IPTVTitleCredits {
+        IPTVTitleCredits(cast: Self.merge(cast, fallback.cast),
+                         directors: Self.merge(directors, fallback.directors),
+                         producers: Self.merge(producers, fallback.producers))
+    }
+
+    private static func merge(_ preferred: [IPTVPersonCredit], _ fallback: [IPTVPersonCredit]) -> [IPTVPersonCredit] {
+        var result: [IPTVPersonCredit] = []
+        var positions: [String: Int] = [:]
+        for person in preferred + fallback {
+            let name = person.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name != "0", name.lowercased() != "null" else { continue }
+            let key = name.lowercased()
+            if let index = positions[key] {
+                let existing = result[index]
+                result[index] = IPTVPersonCredit(name: existing.name, role: existing.role ?? person.role,
+                                                portraitURL: existing.portraitURL ?? person.portraitURL)
+            } else {
+                positions[key] = result.count
+                result.append(IPTVPersonCredit(name: name, role: person.role, portraitURL: person.portraitURL))
+            }
+        }
+        return result
     }
 }
 
@@ -103,14 +170,16 @@ public struct IPTVDetails: Hashable, Sendable {
 /// in `IPTVDetails` would weigh on each of the tens of thousands of titles.
 public struct IPTVTitleInfo: Hashable, Sendable {
     public var details: IPTVDetails
+    public var credits: IPTVTitleCredits
     /// Kept as its text, as the addresses of a title are.
     private var backdrop: String?
     public var backdropURL: URL? {
         get { backdrop.flatMap { URL(string: $0) } }
         set { backdrop = newValue?.absoluteString }
     }
-    public init(details: IPTVDetails, backdropURL: URL? = nil) {
+    public init(details: IPTVDetails, backdropURL: URL? = nil, credits: IPTVTitleCredits = IPTVTitleCredits()) {
         self.details = details
+        self.credits = credits.fillingMissing(from: IPTVTitleCredits(details: details))
         backdrop = backdropURL?.absoluteString
     }
     /// What a title of a list knows of itself.

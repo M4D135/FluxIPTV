@@ -100,6 +100,49 @@ final class XtreamClientTests: XCTestCase {
         XCTAssertEqual(XtreamClient.details(["trailer_url": external]).trailerURL?.absoluteString, external)
     }
 
+    func testNativeTrailerInAnyMetadataFieldWinsOverAnEarlierYouTubeVideo() {
+        let native = "https://cdn.example.test/trailer.mp4?signature=fixture"
+        let youtube = "M7lc1UVf-VE"
+        for key in ["trailer_url", "youtube_trailer", "trailer"] {
+            var fields = ["trailer_url": youtube, "youtube_trailer": youtube, "trailer": youtube]
+            fields[key] = native
+            XCTAssertEqual(XtreamClient.details(fields).trailerURL?.absoluteString, native, key)
+        }
+    }
+
+    func testNativeTrailerSurvivesTheDetailsMergeAndTitleInfoFallbacks() throws {
+        let native = try XCTUnwrap(URL(string: "https://cdn.example.test/trailer.mp4?signature=fixture"))
+        let youtube = XtreamClient.details(["youtube_trailer": "M7lc1UVf-VE"])
+        let direct = IPTVDetails(trailerURL: native)
+        XCTAssertEqual(youtube.fillingMissing(from: direct).trailerURL, native)
+        XCTAssertEqual(direct.fillingMissing(from: youtube).trailerURL, native)
+        let item = IPTVItem(id: "fixture", sourceID: id, name: "Fixture", group: "Test", logoURL: nil,
+                            kind: .movie, directURL: nil, xtreamStreamID: "1", fileExtension: "mp4", details: direct)
+        let fromData = XtreamClient.titleInfo(["info": ["youtube_trailer": "M7lc1UVf-VE"],
+                                             "movie_data": ["trailer": native.absoluteString]], item: item)
+        let fromCatalogue = XtreamClient.titleInfo(["info": ["youtube_trailer": "M7lc1UVf-VE"]], item: item)
+        XCTAssertEqual(fromData.details.trailerURL, native)
+        XCTAssertEqual(fromCatalogue.details.trailerURL, native)
+    }
+
+    func testNativeEpisodeTrailerIsNotHiddenByNestedYouTubeMetadata() throws {
+        let series = IPTVItem(id: "s", sourceID: id, name: "Série", group: "Test", logoURL: nil,
+                              kind: .series, directURL: nil, xtreamStreamID: "1", fileExtension: nil, isSeriesCollection: true)
+        let native = "https://cdn.example.test/episode.m3u8?signature=fixture"
+        let episode = try XCTUnwrap(XtreamClient.decodeSeasons(["episodes": ["1": [[
+            "id": 7, "trailer_url": native, "info": ["youtube_trailer": "M7lc1UVf-VE"]
+        ]]]], series: series).first?.episodes.first)
+        XCTAssertEqual(episode.details.trailerURL?.absoluteString, native)
+    }
+
+    func testSignedTrailerURLIsNotCutByTheSynopsisTextLimit() {
+        let address = "https://cdn.example.test/trailer.MP4?signature=" + String(repeating: "a%2Bb", count: 1400) + "&expires=fixture"
+        let details = XtreamClient.details(["trailer_url": "  " + address + "\n", "plot": String(repeating: "x", count: 4100)])
+        XCTAssertEqual(details.trailerURL?.absoluteString, address)
+        XCTAssertEqual(TrailerPreviewRoute.resolve(details.trailerURL), .native(URL(string: address)!))
+        XCTAssertEqual(details.synopsis?.count, 4000)
+    }
+
     func testMissingMalformedOrUnsafeTrailerMetadataDoesNotInventAVideo() {
         XCTAssertNil(XtreamClient.details([:]).trailerURL)
         for value in ["", "0", "null", "123", "not a link", "file:///tmp/trailer.mp4", "javascript:alert(1)", "https://youtube.com/watch?v=123", "https://youtube.com/watch?v=M7lc1UVf-VE&v=abcdefghijk", "https://user:password@youtube.com/watch?v=M7lc1UVf-VE"] {

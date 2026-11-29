@@ -127,9 +127,9 @@ public struct DeskChannelTiles: Equatable, Sendable {
     ///   - smallest: the narrowest tile.
     ///   - largest: the widest tile.
     public static func layout(width: Double, height: Double, gap: Double, caption: Double, rowGap: Double,
-                              smallest: Double, largest: Double) -> DeskChannelTiles {
+                              smallest: Double, largest: Double, maximumGapMultiplier: Double = 2.5) -> DeskChannelTiles {
         /// A gap grows to two and a half times its least, and no further.
-        let stretch = 2.5
+        let stretch = maximumGapMultiplier.isFinite ? max(1, maximumGapMultiplier) : 1
         func laid(_ count: Int, tile: Double, rows: Int) -> DeskChannelTiles {
             let tall = tile * 9 / 16 + caption
             let share = rows > 1 ? (height - Double(rows) * tall) / Double(rows - 1) : rowGap

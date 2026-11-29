@@ -243,11 +243,9 @@ struct LiveTVChannelTile: View {
     let preview: LiveTVPreviewController
 
     /// The growth of the tile under the remote, as the icons of the dock:
-    /// 8 %, which the margins of the frame hold whole at its edges, the tile
-    /// leaning with the thumb included (`ContentView.tileInset`). At 10 %
-    /// the widest tile, in the top left corner, ran into the rounded corner
-    /// of the frame (first captures of the 0.9.18).
-    static let grow: CGFloat = 1.08
+    /// 4 %, which the dense grid's margins hold whole at its edges, the tile
+    /// leaning gently with the thumb included (`ContentView.tileInset`).
+    static let grow: CGFloat = 1.04
     private static var nameSize: CGFloat { Desk.tv(17) }
     private static var groupSize: CGFloat { Desk.tv(14) }
     private static var gap: CGFloat { Desk.tv(5) }
@@ -298,9 +296,9 @@ struct LiveTVChannelTile: View {
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
         #if os(tvOS)
-        .fluxFocusLean(highlighted, grow: Self.grow, angle: 3, shift: 6)
+        .fluxFocusLean(highlighted, grow: Self.grow, angle: 4, shift: 3)
         #else
-        .scaleEffect(highlighted && !reduceMotion ? Self.grow : 1)
+        .fluxFocusLean(highlighted, grow: Self.grow, angle: 4, shift: 3)
         // The tiles left alone draw no blur: a page shows dozens of them.
         .shadow(color: .black.opacity(highlighted ? 0.42 : 0), radius: highlighted ? 14 : 0, x: 0, y: highlighted ? 9 : 0)
         #endif

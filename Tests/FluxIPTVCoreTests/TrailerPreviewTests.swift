@@ -19,6 +19,46 @@ final class TrailerPreviewTests: XCTestCase {
         }
     }
 
+    func testDirectMediaWithPathParametersOrAWebPlayerHostKeepsItsCompleteURL() {
+        for address in [
+            "https://cdn.example.test/trailer.mp4;session=fixture?signature=a%2Bb%2Fc",
+            "https://cdn.example.test/master.M3U8;token=fixture?expires=12",
+            "https://player.vimeo.com/external/123.hd.mp4?s=fixture",
+            "https://www.dailymotion.com/cdn/trailer.m3u8?token=fixture"
+        ] {
+            let url = URL(string: address)!
+            XCTAssertEqual(TrailerPreviewRoute.resolve(url), .native(url))
+        }
+    }
+
+    func testMediaWordsInQueriesAndHTMLPathsDoNotProveNativePlayback() {
+        for address in [
+            "https://example.test/watch?file=trailer.mp4",
+            "https://example.test/stream.php?format=m3u8",
+            "https://example.test/trailer.mp4.html",
+            "https://example.test/watch;file=trailer.mp4",
+            "https://example.test/redirect?url=https%3A%2F%2Fcdn.example.test%2Ftrailer.mp4",
+            "https://www.youtube.com/preview.mp4;token=fixture"
+        ] {
+            let url = URL(string: address)!
+            XCTAssertEqual(TrailerPreviewRoute.resolve(url), .external(url))
+        }
+    }
+
+    func testNativeCandidateWinsAcrossEveryPositionAndTiesKeepProviderOrder() {
+        let native = URL(string: "https://example.test/trailer.mp4?signature=fixture")!
+        let another = URL(string: "https://example.test/other.m3u8")!
+        let youtube = URL(string: "https://youtu.be/M7lc1UVf-VE")!
+        let external = URL(string: "https://example.test/watch")!
+        for candidates in [[native, youtube, external], [youtube, native, external], [external, youtube, native]] {
+            XCTAssertEqual(TrailerPreviewRoute.preferredURL(from: candidates), native)
+        }
+        XCTAssertEqual(TrailerPreviewRoute.preferredURL(from: [youtube, native, another]), native)
+        XCTAssertEqual(TrailerPreviewRoute.preferredURL(from: [external, youtube]), YouTubeTrailer(url: youtube)?.watchURL)
+        XCTAssertEqual(TrailerPreviewRoute.preferredURL(from: [external]), external)
+        XCTAssertNil(TrailerPreviewRoute.preferredURL(from: [URL(string: "javascript:alert(1)")!]))
+    }
+
     func testYouTubeFormatsResolveToOneEmbeddedVideoInsteadOfAnExternalPage() throws {
         let expected = try XCTUnwrap(YouTubeTrailer(videoID: "M7lc1UVf-VE"))
         for address in [
@@ -37,6 +77,9 @@ final class TrailerPreviewTests: XCTestCase {
             XCTAssertEqual(TrailerPreviewRoute.resolve(URL(string: address)), .youtube(expected), address)
         }
         XCTAssertEqual(expected.watchURL.absoluteString, "https://www.youtube.com/watch?v=M7lc1UVf-VE")
+        XCTAssertEqual(expected.tvOSAppURL.absoluteString, "youtube://watch/M7lc1UVf-VE")
+        XCTAssertEqual(expected.tvOSAppURL.host, "watch")
+        XCTAssertEqual(expected.tvOSAppURL.path, "/M7lc1UVf-VE")
         XCTAssertEqual(expected.thumbnailURL.absoluteString, "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg")
     }
 

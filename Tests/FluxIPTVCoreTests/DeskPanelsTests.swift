@@ -120,4 +120,22 @@ final class DeskPanelsTests: XCTestCase {
         XCTAssertEqual(layout(0, 0).columns, 1)
         XCTAssertEqual(layout(0, 0).rows, 1)
     }
+
+    func testDenseTilesKeepSmallGapsAndWholeRowsWhenTheColumnSlides() {
+        for width in [1_400.0, 1_740.0] {
+            for height in [740.0, 900.0] {
+                let tiles = DeskChannelTiles.layout(width: width, height: height, gap: 4, caption: 50,
+                                                     rowGap: 12, smallest: 255, largest: 374,
+                                                     maximumGapMultiplier: 1)
+                XCTAssertGreaterThanOrEqual(tiles.rows, 2)
+                XCTAssertGreaterThanOrEqual(tiles.tileWidth, 255)
+                XCTAssertLessThanOrEqual(tiles.tileWidth, 374)
+                XCTAssertEqual(tiles.columnGap, 4, accuracy: 0.001)
+                XCTAssertEqual(tiles.rowGap, 12, accuracy: 0.001)
+                XCTAssertLessThanOrEqual(tiles.rowsHeight, height + 0.001)
+                XCTAssertEqual(Double(tiles.columns) * tiles.tileWidth + Double(tiles.columns - 1) * tiles.columnGap,
+                               width, accuracy: 0.001)
+            }
+        }
+    }
 }

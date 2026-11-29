@@ -31,6 +31,8 @@ if [[ "$sdk" != iphonesimulator ]]; then
 fi
 xcrun swiftc "${swift_args[@]}" \
   "$repo_root/Sources/FluxIPTVCore/IPTVModels.swift" \
+  "$repo_root/Sources/FluxIPTVCore/TrailerPreview.swift" \
+  "$repo_root/Sources/FluxIPTVCore/TitleFacts.swift" \
   "$repo_root/Sources/FluxIPTVCore/PrivateCredentialStore.swift" \
   "$repo_root/FluxIPTVMac/SourcePersistence.swift"
 printf 'PASS: silent Keychain APIs compile without warnings for %s; no credentials accessed.\n' "$1"

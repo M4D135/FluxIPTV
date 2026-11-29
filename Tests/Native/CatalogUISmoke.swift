@@ -658,6 +658,19 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             }
             defer { playback.clearFixtureProgress() }
             let selected = library.catalogResults.all.items.first
+            if scenario.detail, kind == .movie, let selected {
+                let portrait = artworkRoot.appendingPathComponent("fixture-person-camille.png")
+                cache(try fixtureArtwork(width: 120, height: 180, index: 1,
+                                         title: "CAMILLE", subtitle: "PORTRAIT LOCAL"), at: portrait)
+                let credits = IPTVTitleCredits(
+                    cast: [IPTVPersonCredit(name: "Camille Morel", role: "La projectionniste", portraitURL: portrait),
+                           IPTVPersonCredit(name: "Gabriel Martin", role: "Le musicien"),
+                           IPTVPersonCredit(name: "Louise Perrin", role: "L’ancienne comédienne")],
+                    directors: [IPTVPersonCredit(name: "Alexandre Laurent")],
+                    producers: [IPTVPersonCredit(name: "Marion Dumas")])
+                library.cacheFixtureInfo(IPTVTitleInfo(details: selected.details, backdropURL: selected.backdropURL,
+                                                       credits: credits), for: selected)
+            }
             if let mode = scenario.player, let item = selected {
                 // The published state of a media that plays, and nothing else:
                 // no engine starts and no connection opens.

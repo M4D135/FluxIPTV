@@ -158,6 +158,10 @@ enum MainStackWatermark {
                     }
                 }
             }
+            if ProcessInfo.processInfo.environment["FLUX_UI_CREDITS"] == "1",
+               let film = library.catalogItem(id: "fixture-movie-1") {
+                library.cacheFixtureInfo(try TVCatalogFixture.creditedInfo(for: film), for: film)
+            }
             self.fixture = fixture
             self.restoredDefaultsSuite = restoredDefaultsSuite
             _library = StateObject(wrappedValue: library)
@@ -457,6 +461,45 @@ enum MainStackWatermark {
                                     selection: nil, seasons: [], openSeason: nil, episodeID: nil)
         }
         let artworkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("FluxTVUIArtwork", isDirectory: true)
+        if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
+            // Enough whole rows to measure a grid with its column shown and
+            // hidden, without making three more large-subscription fixtures.
+            // Even and odd titles belong to different categories, so the
+            // remote flow can distinguish selection from merely highlighting.
+            let kind: IPTVMediaKind
+            let prefix: String
+            let categories: [String]
+            switch scenario {
+            case "live": kind = .live; prefix = "live"; categories = ["Actualités", "Sports"]
+            case "movies": kind = .movie; prefix = "movie"; categories = ["Aventure", "Drame"]
+            case "series-many": kind = .series; prefix = "show"; categories = ["Comédie", "Drame"]
+            default: throw TVCatalogUIFailure.assertion("The sidebar fixture requires live, movies or series-many.")
+            }
+            let wide = artworkRoot.appendingPathComponent("sidebar-\(prefix)-wide.png")
+            cache(try scenery(width: 640, height: 360, palette: 1), at: wide)
+            let items: [IPTVItem] = try (0..<120).map { (index: Int) in
+                let category = categories[index % categories.count]
+                let name = "\(category) · titre \(index + 1)"
+                var logo: URL?
+                if index < 48 {
+                    let url = artworkRoot.appendingPathComponent("sidebar-\(prefix)-\(index).png")
+                    cache(try artwork(width: kind == .live ? 240 : 180,
+                                      height: kind == .live ? 135 : 270, index: index,
+                                      title: name.uppercased(), subtitle: "CATALOGUE LOCAL"), at: url)
+                    logo = url
+                }
+                return IPTVItem(id: "fixture-\(prefix)-\(index)", sourceID: source.id,
+                                name: name, group: category, logoURL: logo, kind: kind,
+                                directURL: nil, xtreamStreamID: nil, fileExtension: nil,
+                                isSeriesCollection: kind == .series,
+                                backdropURL: kind == .live ? nil : wide,
+                                details: IPTVDetails(synopsis: "Un titre local destiné au parcours des catégories.",
+                                                     year: "2024", genre: category))
+            }
+            return TVCatalogFixture(scenario: scenario, source: source, items: items, kind: kind,
+                                    selection: items[kind == .live ? 0 : 1],
+                                    seasons: [], openSeason: nil, episodeID: nil)
+        }
         if ["live-fr", "live-es", "country-picker", "live-restored"].contains(scenario) {
             // Mixed provider prefixes share one catalogue. Unclassified rows
             // must remain selectable through the country picker, and must not
@@ -492,7 +535,7 @@ enum MainStackWatermark {
             let titles = ["Au-delà des dunes", "La dernière séance", "Les lumières du port"]
             let synopsis = "À la veille de la fermeture de son cinéma, une projectionniste retrouve une bobine oubliée. Les images la conduisent vers une petite ville du littoral, où personne ne semble se souvenir du tournage. Avec un jeune musicien et une ancienne comédienne, elle remonte le fil d’une histoire qui relie trois générations. Un voyage entre mémoire, transmission et promesses, porté par les paysages de la côte et les lumières de la dernière séance."
             let longSynopsis = (1...8).map { "Chapitre \($0). " + synopsis }.joined(separator: "\n\n")
-                + "\n\nFIN_SYNOPSIS_COMPLET — les voyageurs retrouvent enfin le cinéma."
+                + "\n\nLes voyageurs retrouvent enfin le cinéma. FIN_SYNOPSIS_COMPLET"
             var trailerURL: URL?
             if ProcessInfo.processInfo.environment["FLUX_UI_TRAILER"] == "1" {
                 guard let local = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
@@ -691,6 +734,27 @@ enum MainStackWatermark {
                                 openSeason: scenario == "series" ? 12 : nil,
                                 episodeID: scenario == "series" ? episodeID : nil,
                                 dockSeasons: dockScenarios.contains(scenario) ? seasons : [])
+    }
+
+    /// Explicit local metadata exercises rich credits and the absence of a
+    /// portrait independently. The coloured portrait is a deterministic
+    /// fixture image; no actor photograph or provider address is downloaded.
+    static func creditedInfo(for item: IPTVItem) throws -> IPTVTitleInfo {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FluxTVUIArtwork", isDirectory: true)
+        let portrait = root.appendingPathComponent("fixture-person-camille.png")
+        cache(try artwork(width: 120, height: 180, index: 1, title: "CAMILLE", subtitle: "PORTRAIT LOCAL"), at: portrait)
+        var cast = [
+            IPTVPersonCredit(name: "Camille Morel", role: "La projectionniste", portraitURL: portrait),
+            IPTVPersonCredit(name: "Gabriel Martin", role: "Le musicien"),
+            IPTVPersonCredit(name: "Louise Perrin", role: "L’ancienne comédienne")
+        ]
+        for index in 4...12 {
+            cast.append(IPTVPersonCredit(name: "Artiste local \(index)", role: "Personnage \(index)"))
+        }
+        return IPTVTitleInfo(details: item.details, backdropURL: item.backdropURL,
+                             credits: IPTVTitleCredits(cast: cast,
+                                                      directors: [IPTVPersonCredit(name: "Alexandre Laurent")],
+                                                      producers: [IPTVPersonCredit(name: "Marion Dumas")]))
     }
 
     private static func cache(_ image: CGImage, at url: URL) {
