@@ -511,7 +511,14 @@ if python3 "$repo_root/scripts/add-tvos-remote-test-target.py" \
     -resultBundlePath "$capture_root/remote-navigation.xcresult" \
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG FLUX_CATALOG_UI_TESTING' \
     CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ${only_testing[@]+"${only_testing[@]}"} ${retry[@]+"${retry[@]}"} test \
-    > "$capture_root/remote-navigation.log" 2>&1; then
+    2>&1 | tee "$capture_root/remote-navigation.log" | python3 -u -c '
+import sys
+for line in sys.stdin:
+    if (line.startswith("Test Case ") or "error: -[" in line
+            or "TV_REMOTE rendered synopsis" in line or "TV_REMOTE native frame" in line
+            or "TV_REMOTE grid " in line or ("TV_REMOTE " in line and " OCR" in line)):
+        print(line.rstrip()[:1400], flush=True)
+'; then
     if [[ -n "$selected_flows" ]]; then
       printf 'PASS: the selected remote flows: %s\n' "$selected_flows"
     else

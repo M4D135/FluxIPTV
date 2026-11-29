@@ -18,20 +18,29 @@ private enum TVCatalogUIFailure: Error, CustomStringConvertible {
 /// window as the real focused item. It never takes focus or handles input.
 struct TVCatalogControlFrameProbe: UIViewRepresentable {
     let identifier: String
+    var reportsGeometry = false
 
     func makeUIView(context: Context) -> TVCatalogControlProbeView {
         let view = TVCatalogControlProbeView()
         view.controlIdentifier = identifier
+        view.reportsGeometry = reportsGeometry
         view.backgroundColor = .clear
         view.isOpaque = false
         view.isUserInteractionEnabled = false
-        view.isAccessibilityElement = false
-        view.accessibilityElementsHidden = true
+        view.isAccessibilityElement = reportsGeometry
+        view.accessibilityElementsHidden = !reportsGeometry
+        view.accessibilityIdentifier = reportsGeometry ? "\(identifier)-native-frame" : nil
+        view.accessibilityLabel = reportsGeometry ? "Cadre natif de \(identifier)" : nil
         return view
     }
 
     func updateUIView(_ view: TVCatalogControlProbeView, context: Context) {
         view.controlIdentifier = identifier
+        view.reportsGeometry = reportsGeometry
+        view.isAccessibilityElement = reportsGeometry
+        view.accessibilityElementsHidden = !reportsGeometry
+        view.accessibilityIdentifier = reportsGeometry ? "\(identifier)-native-frame" : nil
+        view.accessibilityLabel = reportsGeometry ? "Cadre natif de \(identifier)" : nil
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: TVCatalogControlProbeView, context: Context) -> CGSize? {
@@ -42,7 +51,109 @@ struct TVCatalogControlFrameProbe: UIViewRepresentable {
 
 final class TVCatalogControlProbeView: UIView {
     var controlIdentifier = ""
+    var reportsGeometry = false
     override var canBecomeFocused: Bool { false }
+
+    /// A SwiftUI accessibility container can union descendants beyond a
+    /// scroll viewport. Read the actual laid-out UIKit bounds instead; this
+    /// transparent probe still never takes focus or intercepts the remote.
+    override var accessibilityValue: String? {
+        get {
+            guard reportsGeometry, let window else { return super.accessibilityValue }
+            let frame = convert(bounds, to: window)
+            return [frame.minX, frame.minY, frame.width, frame.height]
+                .map { String(Double($0)) }.joined(separator: ";")
+        }
+        set { super.accessibilityValue = newValue }
+    }
+}
+
+/// The exact string given to the production Text, exposed only in the test
+/// build. XCTest's tvOS snapshots returned just the first 512 characters of
+/// each long value; smaller fragments let a remote flow read every character
+/// without shortening the story or moving its final paragraph in the fixture.
+struct TVCatalogSynopsisProbe: UIViewRepresentable {
+    let identifier: String
+    let text: String
+    let page: Int
+    let count: Int
+
+    func makeUIView(context: Context) -> TVCatalogSynopsisProbeView {
+        let view = TVCatalogSynopsisProbeView()
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        view.accessibilityElementsHidden = false
+        return view
+    }
+
+    func updateUIView(_ view: TVCatalogSynopsisProbeView, context: Context) {
+        view.update(identifier: identifier, text: text, page: page, count: count)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: TVCatalogSynopsisProbeView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height else { return nil }
+        return CGSize(width: width, height: height)
+    }
+}
+
+final class TVCatalogSynopsisProbeView: UIView {
+    private var readingID = ""
+    private var readingText = ""
+    private var readingPage = -1
+    private var readingCount = 0
+    private var readings: [UIAccessibilityElement] = []
+    override var canBecomeFocused: Bool { false }
+
+    func update(identifier: String, text: String, page: Int, count: Int) {
+        guard identifier != readingID || text != readingText || page != readingPage || count != readingCount else { return }
+        readingID = identifier
+        readingText = text
+        readingPage = page
+        readingCount = count
+        var fragments: [String] = []
+        var fragment = ""
+        var units = 0
+        // Bound UTF-16 units, including emoji and composed graphemes, while
+        // preserving every Unicode scalar when the pieces are joined again.
+        for scalar in text.unicodeScalars {
+            let width = scalar.value > 0xFFFF ? 2 : 1
+            if units + width > 256 {
+                fragments.append(fragment)
+                fragment = ""
+                units = 0
+            }
+            fragment.unicodeScalars.append(scalar)
+            units += width
+        }
+        if !fragment.isEmpty { fragments.append(fragment) }
+        let summary = UIAccessibilityElement(accessibilityContainer: self)
+        summary.accessibilityIdentifier = "\(identifier)-rendered"
+        summary.accessibilityLabel = "\(page + 1)/\(count)"
+        summary.accessibilityValue = "\(text.utf16.count)|\(fragments.count)"
+        summary.accessibilityTraits = .staticText
+        readings = [summary]
+        for (index, fragment) in fragments.enumerated() {
+            let part = UIAccessibilityElement(accessibilityContainer: self)
+            part.accessibilityIdentifier = "\(identifier)-rendered-part-\(index)"
+            part.accessibilityLabel = "Fragment \(index + 1)"
+            part.accessibilityValue = fragment
+            part.accessibilityTraits = .staticText
+            readings.append(part)
+        }
+        accessibilityElements = readings
+        updateFrames()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateFrames()
+    }
+
+    private func updateFrames() {
+        for reading in readings { reading.accessibilityFrameInContainerSpace = bounds }
+    }
 }
 
 /// What the screen has rebuilt since it started, as the value of an element

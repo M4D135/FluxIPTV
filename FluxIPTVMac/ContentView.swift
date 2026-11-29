@@ -414,6 +414,9 @@ struct FluxScreen: View, Equatable {
     /// Control of the player that is being handed the remote, until it
     /// says it has it.
     @State private var remoteHold: String?
+    /// Two handoffs can request the same title while a fiche closes. Only
+    /// the newest request may write focus or release that destination.
+    @State private var remoteHoldToken = UUID()
     #endif
     /// What Back does inside a screen: by default it first hands the remote
     /// to Back on the bar (David, 26/11 at night), then leaves the screen.
@@ -812,12 +815,18 @@ struct FluxScreen: View, Equatable {
         .onChange(of: heldItem?.id) { _, id in
             if id != nil { pendingCatalogFocus = nil }
             if id == nil, page == .catalogue, pendingBrowseRestore { restoreBrowsingContext(); return }
-            guard id == nil, page != .player, let target=focusID else{return}
+            #if os(tvOS)
+            let returnTarget = deskReturnTarget ?? focusID
+            #else
+            let returnTarget = focusID
+            #endif
+            guard id == nil, page != .player, let target=returnTarget else{return}
             if page == .catalogue {revealCatalogItem(target)}
+            let token = caseToken
             Task { @MainActor in
                 await Task.yield()
-                guard heldItem == nil, page != .player, !searchFocus else{return}
-                sendRemote(to: target, reader: reader) { heldItem == nil && page != .player && !searchFocus }
+                guard caseToken == token, heldItem == nil, page != .player, !searchFocus else{return}
+                sendRemote(to: target, reader: reader) { caseToken == token && heldItem == nil && page != .player && !searchFocus }
             }
         }
         .onChange(of: focusChange) { _, change in
@@ -888,7 +897,8 @@ struct FluxScreen: View, Equatable {
     private func nativeFocusMoved(to id: String?) {
         #if os(tvOS)
         if id == Self.columnRevealEdgeID { revealColumnForNavigation(); return }
-        if id != nil, deskReturnTarget != nil { deskReturnTarget = nil }
+        if let id, id == deskReturnTarget, heldItem == nil,
+           FluxFocusLedger.shared.real == id { deskReturnTarget = nil }
         // The remote found a strip at an edge: nothing else lay that way.
         if let id, let side = DeskEdges.Side(id: id) { crossEdge(side); return }
         deskEdges.moved(to: id)
@@ -1369,11 +1379,12 @@ struct FluxScreen: View, Equatable {
             // An icon that the lists have just taken out of the dock is
             // no longer there to take the remote back.
             if let held = focusID, DockEntry.isShelfID(held), !dockEntryIDs(hero: showsHome).contains(held) { focusID = currentDockID }
-            let id = focusID
+            let id = deskReturnTarget ?? focusID
+            let token = caseToken
             Task { @MainActor in
                 await Task.yield()
-                guard !deskCovered, focusID == id else { return }
-                if let id { sendRemote(to: id) { !deskCovered } } else { systemFocus = id }
+                guard caseToken == token, !deskCovered, (deskReturnTarget ?? focusID) == id else { return }
+                if let id { sendRemote(to: id) { caseToken == token && !deskCovered } } else { systemFocus = id }
             }
         }
         #endif
@@ -1754,6 +1765,9 @@ struct FluxScreen: View, Equatable {
         searchFocus=false
         heldSeasonNumber=season;heldEpisodeID=episodeID
         heldDetails=item.details;heldCredits=library.knownInfo(for: item)?.credits ?? IPTVTitleInfo(item: item).credits
+        #if os(tvOS)
+        deskReturnTarget = nil
+        #endif
         caseExpanded=false;caseReleasing=false;caseRemoteEvent=nil;heldItem=item
         caseTransitionTask = Task { @MainActor in
             await Task.yield()
@@ -1805,6 +1819,7 @@ struct FluxScreen: View, Equatable {
             // Left until the fiche was gone, the remote rested a moment on the
             // first control of the screen, the filter of the column, which lit
             // up, then on the first row of the column (video of the bench, 28/11).
+            deskReturnTarget = visibleSlice.item(id: destination) == nil ? nil : destination
             focusID=destination;caseReleasing=true
             #endif
             withAnimation(caseClosing) {caseExpanded=false}
@@ -1818,18 +1833,30 @@ struct FluxScreen: View, Equatable {
             let reached = FluxFocusLedger.shared.real.flatMap { visibleSlice.item(id: $0) == nil ? nil : $0 }
             #endif
             guard !Task.isCancelled,caseToken==token else{return}
-            focusID=destination;heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;caseReleasing=false
+            #if os(tvOS)
+            let returnTarget = reached ?? destination
+            // Keep one destination across uncovering the desk, removing the
+            // fiche and restoring the dock; a temporary native fallback is
+            // not a new choice of the user.
+            deskReturnTarget = visibleSlice.item(id: returnTarget) == nil ? nil : returnTarget
+            #else
+            let returnTarget = destination
+            #endif
+            focusID=returnTarget;heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;caseReleasing=false
             // Recreate only the catalogue being returned to, then restore its
             // selected poster. No hidden grid or neighboring cases stay mounted.
             await Task.yield()
             guard !Task.isCancelled,caseToken==token,heldItem == nil else{return}
-            #if os(tvOS)
-            if let reached, reached != destination { nativeFocusMoved(to: reached); return }
-            #endif
-            sendRemote(to: destination, reader: reader) { heldItem == nil && page != .player }
+            sendRemote(to: returnTarget, reader: reader) { heldItem == nil && page != .player && caseToken == token }
         }
     }
-    private func dismissCaseImmediately() {caseDetailTask?.cancel();caseTransitionTask?.cancel();caseToken=UUID();heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;caseExpanded=false;caseReleasing=false}
+    private func dismissCaseImmediately() {
+        caseDetailTask?.cancel();caseTransitionTask?.cancel();caseToken=UUID()
+        #if os(tvOS)
+        deskReturnTarget = nil
+        #endif
+        heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;caseExpanded=false;caseReleasing=false
+    }
     private func playHeld() {
         guard let item=heldItem else{return}
         guard !item.isSeriesCollection else {return}
@@ -2337,6 +2364,8 @@ struct FluxScreen: View, Equatable {
         let selected: Bool
         /// Selected with the keyboard; a television shows its own focus.
         let keyboard: Bool
+        /// Without titles, native focus must still reach the empty-state actions.
+        let hasGrid: Bool
         let theme: VideoClubTheme
     }
     /// `identified`: the row carries its id for the tests, where no other
@@ -2344,7 +2373,7 @@ struct FluxScreen: View, Equatable {
     private func liveScopeButton(_ title: String, symbol: String, id: String, count: Int? = nil, identified: Bool = false,
                                  action: @escaping () -> Void) -> some View {
         let key = ScopeKey(title: title, symbol: symbol, id: id, count: count, selected: liveScopeSelected(id),
-                           keyboard: selectedByKeyboard(id), theme: theme)
+                           keyboard: selectedByKeyboard(id), hasGrid: !visible.isEmpty, theme: theme)
         return FluxStable(key) {
             let row = Button {
                 pointerSelect(id); action()
@@ -2360,11 +2389,11 @@ struct FluxScreen: View, Equatable {
                 #endif
             }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: id).id(id)
                 #if os(tvOS)
-                .onMoveCommand { direction in
+                .onMoveCommand(perform: key.hasGrid ? { direction in
                     if direction == .right, FluxPointerState.shared.movesSelection {
                         requestColumnGridEntry()
                     }
-                }
+                } : nil)
                 #endif
                 .accessibilityLabel(title)
                 .accessibilityValue(key.selected ? "Sélectionné" : "")
@@ -2859,7 +2888,7 @@ struct FluxScreen: View, Equatable {
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background {
             if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
-                TVCatalogControlFrameProbe(identifier: "catalog-grid-viewport").allowsHitTesting(false)
+                TVCatalogControlFrameProbe(identifier: "catalog-grid-viewport", reportsGeometry: true).allowsHitTesting(false)
             }
         }
         #endif
@@ -3965,21 +3994,26 @@ struct FluxScreen: View, Equatable {
     /// selected. Only for controls that report to the ledger: the keys of
     /// the player, the picture, the titles of the catalogue.
     private func holdRemote(on id: String, inCatalogue: Bool = false, while valid: @escaping () -> Bool) {
+        let token = UUID()
+        remoteHoldToken = token
         remoteHold = id
         Task { @MainActor in
             for _ in 0..<15 {
                 await Task.yield()
-                guard remoteHold == id, valid() else { break }
+                guard remoteHoldToken == token, remoteHold == id, valid() else { break }
                 if FluxFocusLedger.shared.real == id { break }
                 // A lazy list has to build the cell before it can answer.
                 if inCatalogue { scrolls.pane?.scrollTo(id, anchor: catalogueFocusAnchor(for: id)) }
                 systemFocus = nil
                 await Task.yield()
-                guard remoteHold == id, valid() else { break }
+                guard remoteHoldToken == token, remoteHold == id, valid() else { break }
                 systemFocus = id
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
-            if remoteHold == id { remoteHold = nil }
+            if remoteHoldToken == token, remoteHold == id {
+                remoteHold = nil
+                if heldItem == nil, deskReturnTarget == id { deskReturnTarget = nil }
+            }
         }
     }
     #endif
@@ -4213,6 +4247,12 @@ struct FluxScreen: View, Equatable {
     private func cancelBrowsingRestore() {
         browseRestoreTask?.cancel()
         browseRestoreTask = nil
+        #if os(tvOS)
+        // A cancelled stream/series restoration may never reach holdRemote.
+        // Release its default-focus preference without clearing an unrelated
+        // fiche handoff, which has no pending browsing restoration.
+        if pendingBrowseRestore || pendingBrowseFocus != nil { deskReturnTarget = nil }
+        #endif
         pendingBrowseRestore = false
         #if os(tvOS)
         pendingBrowseFocus = nil
@@ -7187,6 +7227,9 @@ extension FluxScreen {
         // of the zones belong to what each glass panel shows.
         .overlay { zoneFrame(.column, radius: Desk.pt(25)) }
         .fluxWindow(radius: Desk.pt(25))
+        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+        .background(TVCatalogControlFrameProbe(identifier: "catalog-sidebar", reportsGeometry: true).allowsHitTesting(false))
+        #endif
         .padding(.bottom, navigationFootRoom)
         .accessibilityElement(children: .contain)
         .contentShape(.accessibility, Rectangle())
@@ -8020,6 +8063,8 @@ extension FluxScreen {
                     .clipped()
                     #if os(macOS) && FLUX_CATALOG_UI_TESTING
                     .background(CatalogDetailControlFrameProbe(identifier: "catalog-grid-viewport").allowsHitTesting(false))
+                    #elseif os(tvOS) && FLUX_CATALOG_UI_TESTING
+                    .background(TVCatalogControlFrameProbe(identifier: "catalog-grid-viewport", reportsGeometry: true).allowsHitTesting(false))
                     #endif
                     .onChange(of: geometry.size, initial: true) { _, size in
                         if liveChannelArea != size { liveChannelArea = size }

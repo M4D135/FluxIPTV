@@ -97,6 +97,20 @@ jobs:
           if-no-files-found: warn
           include-hidden-files: true
           retention-days: 14
+      - name: Save compact navigation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvos-navigation-readable-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: |
+            build/logs/*.log
+            build/logs/tvos-catalog-ui/*.log
+            build/logs/tvos-catalog-ui/*.json
+            build/logs/tvos-catalog-ui/remote-navigation-attachments/*.txt
+            build/logs/tvos-catalog-ui/remote-navigation-attachments/*.json
+            build/logs/tvos-catalog-ui/remote-navigation-attachments/*.png
+          if-no-files-found: warn
+          retention-days: 14
       - name: Save native navigation diagnostics including failures
         if: always()
         uses: actions/upload-artifact@v4

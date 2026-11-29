@@ -1595,7 +1595,7 @@ extension MediaDetailPresentation {
         .accessibilityIdentifier("media-detail-fullscreen")
         #if FLUX_CATALOG_UI_TESTING
         #if os(tvOS)
-        .background(TVCatalogControlFrameProbe(identifier: "media-detail-fullscreen").allowsHitTesting(false))
+        .background(TVCatalogControlFrameProbe(identifier: "media-detail-fullscreen", reportsGeometry: true).allowsHitTesting(false))
         #elseif os(macOS)
         .background(CatalogDetailControlFrameProbe(identifier: "media-detail-fullscreen").allowsHitTesting(false))
         #endif
@@ -1686,6 +1686,10 @@ extension MediaDetailPresentation {
                     .deskFocusSection()
                 }
             }
+            #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+            .background(TVCatalogSynopsisProbe(identifier: "media-detail-synopsis", text: pages[current],
+                                               page: current, count: pages.count).allowsHitTesting(false))
+            #endif
             .onChange(of: pages.count, initial: true) { _, count in
                 filmSynopsisPageCount = count
                 filmSynopsisPage = min(filmSynopsisPage, count - 1)

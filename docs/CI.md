@@ -102,6 +102,12 @@ conservés, y compris en cas d'échec. Un artefact séparé
 `tvos-navigation-check-text-<groupe>-<tentative>` regroupe les journaux, rapports JSON et pièces
 jointes TXT, dont le manifeste, sans images ni bundle `.xcresult`, pour garder
 les diagnostics consultables lorsque l'archive complète est trop volumineuse.
+Un deuxième artefact `tvos-navigation-readable-<groupe>-<tentative>` ajoute
+les captures PNG aux journaux et traces, sans les vidéos ni le bundle XCTest.
+Les noms distinguent les trois groupes. Les deux archives légères sont
+publiées avant l'archive native complète, y compris après un échec : deux
+archives complètes précédentes avaient dépassé la limite de 512 Mio du
+téléchargement par connecteur.
 Le banc de pile reste exécuté par le workflow complet sur Intel. Les parcours
 ciblés utilisent les mêmes méthodes, assertions et délais que la suite complète.
 
@@ -111,16 +117,22 @@ lue par Vision dans la capture du `Text` de la dernière page. Le PNG et l'OCR
 brut sont joints au résultat. Le texte, le nombre de pages et les dimensions
 du produit ne sont pas modifiés pour le banc.
 
+Le script affiche désormais le début et le résultat de chaque test pendant
+son exécution, ainsi que les mesures natives de grille et les contrôles OCR.
+Le journal complet est conservé par `tee` ; `pipefail` maintient l'échec de
+la commande native même lorsque le filtre d'affichage réussit.
+
 Les bancs ciblés de cette candidate ont d'abord demandé `macos-26` ARM, puis
 sont passés au même pool Intel que la CI complète après plus de 25 minutes
 sans runner. Le banc visuel Mac dispose des mêmes 20 minutes de capture que
 la CI complète. Cette affectation ne modifie aucune attente de focus ou de
 géométrie.
 
-La CI complète sauvegarde aussi `apple-text-diagnostics-tvOS-*` avant son
-archive Apple TV intégrale : les journaux, JSON et TXT restent accessibles
-sans télécharger le bundle Xcode et toutes les captures. Les deux artefacts
-sont conservés 14 jours, y compris après un échec.
+La CI complète sauvegarde aussi `apple-text-diagnostics-tvOS-*` puis
+`tvos-navigation-readable-*` avant son archive Apple TV intégrale : les
+journaux, JSON et TXT restent accessibles dans la première, les captures PNG
+des parcours dans la deuxième, sans télécharger le bundle Xcode et les
+vidéos. Ces artefacts sont conservés 14 jours, y compris après un échec.
 
 ## Télécharger
 

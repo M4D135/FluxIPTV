@@ -47,7 +47,7 @@ Demandes complémentaires sur les captures du 29 novembre :
 
 ### Base publiée et preuves acquises
 
-`main` porte `870fd54` : lot 0.9.20 initial `2b033df`, relief natif et bancs
+La première base publiée `870fd54` réunit le lot 0.9.20 initial `2b033df`, relief natif et bancs
 Mac `14d88bf`, puis compatibilité tvOS 17. Sa CI :
 <https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
 
@@ -187,8 +187,10 @@ la passe complète est <https://github.com/M4D135/FluxIPTV/actions/runs/46257820
 Le premier groupe ciblé est réussi : cinéma/colonne, bannière, synopsis et
 pointeur passent tous au premier essai, sans saut ni échec (4 tests, 318,846 s).
 La dernière page de synopsis donne 860 caractères à l'OCR et son marqueur final
-est présent, alors que la valeur AX reste limitée à 512. Les deux autres
-groupes poursuivent leur exécution ou attendent leur runner.
+est présent, alors que la valeur AX reste limitée à 512. Le groupe séries,
+crédits/précédent-suivant, favori de section et reconnexion passe lui aussi au
+premier essai, sans saut ni échec (4 tests, 572,060 s). Le groupe TV, restauration,
+bande-annonce, favori imbriqué et retour de fiche poursuit son exécution.
 
 La finition parallèle `c33d192` est réconciliée : le README décrit désormais
 le relief natif de tvOS 17 et sa limite de validation sur télécommande physique.
@@ -199,10 +201,12 @@ réconciliation ne modifie aucune source d'application ni aucun test de
 
 ### Défilement après retour de la colonne — contrôle renforcé
 
-La relecture des PNG du groupe cinéma réussi révèle un défaut supplémentaire :
+La relecture des PNG des groupes cinéma et séries réussis révèle un défaut supplémentaire :
 après Bas vers la deuxième rangée puis Gauche, une troisième rangée est dessinée
 sous le dock. La capture `sidebar-movies-03-active-category-restored`, prise
 plus de huit secondes après Gauche, exclut une simple image de transition.
+La capture équivalente des séries présente le même débordement. La dernière
+page d'acteurs a aussi été relue : noms et rôles 10 à 12 sont entiers et lisibles.
 Le test vérifiait les deux rangées immédiatement après masquage, puis seulement
 le focus et la barre lors de son retour : sa réussite ne validait pas cet état.
 
@@ -233,6 +237,37 @@ Les treize parcours ciblés sont sur
 La passe `cf99549` continue séparément : iOS, tvOS simulateur et appareil sont
 compilés ; ses 14 mesures de pile passent entre 304 et 406 Ko sous la limite
 Intel de 768 Ko, dont la fiche film à 386 Ko. Son Mac attend encore un runner.
+
+### Réunion avec la nouvelle branche principale
+
+`main` a entre-temps avancé à `f05895c`, depuis la finition `c33d192` déjà
+intégrée ici. Ce commit apporte un correctif indépendant du défilement : les
+restitutions simultanées de télécommande lors de la fermeture d'une fiche ont
+chacune une identité ; seule la plus récente peut écrire ou libérer le focus.
+La destination de retour est conservée pendant le fondu. Les tâches devenues
+périmées après une autre ouverture/fermeture ne reprennent plus la main.
+
+La fusion conserve ce correctif, notre ancre minimale et le clipping. Le
+handler Droite d'une catégorie est également absent lorsque la grille est
+vide ; le retour explicite à Reconnecter reste disponible sur les autres
+chemins d'entrée. Les deux travaux convergent sur le nombre de colonnes calculé.
+
+Les observations de synopsis sont réunies : les petits fragments UIKit de
+`f05895c` donnent toute la chaîne passée au vrai `Text`, avec longueur UTF-16,
+index, total stable et préfixe AX contrôlés. Notre OCR de la dernière page
+reste exigé, ainsi que les cadres, le changement de texte et Précédent/Suivant.
+Les cadres UIKit s'ajoutent aux contrôles AX corrigés ; noms et rôles du dernier
+acteur restent contrôlés. Les treize parcours, les trois groupes et le banc
+de pile à quatorze écrans sont conservés. Les archives PNG/texte lisibles de
+`main` sont ajoutées avant les bundles complets.
+
+Le code réuni passe localement les 266 tests du cœur, la garde sur 137 fichiers
+et l'analyse syntaxique des cibles Apple, y compris les fixtures tvOS ARM64/Intel.
+Il attend sa compilation et ses parcours natifs. Les huit
+succès ciblés de `cf99549` restent des preuves de cette révision seulement ;
+son défaut visuel après retour de colonne est traité dans `638d375` et ne doit
+pas être oublié lors de la relecture de la fusion. La CI iOS de `638d375` a
+réussi ; son code cœur, sa garde Swift et ses projets Xcode passent aussi.
 
 Aucun appareil réel n'a été installé. Le geste physique de la Siri Remote et
 l'ouverture effective de la vidéo dans l'application YouTube restent des

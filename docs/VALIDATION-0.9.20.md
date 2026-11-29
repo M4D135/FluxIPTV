@@ -349,7 +349,9 @@ en 318,846 secondes : cinéma/colonne, bannière, synopsis complet et pointeur.
 L'OCR de la dernière page contient 860 caractères et `FIN_SYNOPSIS_COMPLET`.
 Les trois valeurs AX de 512 caractères restent utilisées pour vérifier la
 progression ; elles ne servent plus à affirmer une fin qu'elles ne contiennent
-pas. Les deux autres groupes restent à confirmer.
+pas. Le groupe 2 passe aussi ses quatre méthodes dès la première tentative,
+sans échec ni saut, en 572,060 secondes : Séries/colonne, crédits et voisins,
+favori de section et reconnexion. Le groupe 0 reste à confirmer.
 
 La finition documentaire parallèle `c33d192` est également réunie : le README
 décrit le relief natif depuis tvOS 17. Son resserrement du cadre observé par
@@ -365,6 +367,9 @@ plus de huit secondes après Gauche ; les cartes commencent à environ y=270,
 521 et 773, la dernière rangée descendant vers y=1012. Le test contrôlait les
 rangées seulement juste après masquage. Après retour de la colonne, il contrôlait
 le focus et le rectangle de la barre, ce qui laissait ce défaut visuel passer.
+La capture Séries/retour de colonne du groupe 2 reproduit les mêmes trois
+rangées jusque sous le dock. Les captures de la fiche confirment en revanche
+les noms et rôles des derniers acteurs entièrement visibles dans la page.
 
 Le journal indique que Bas recentrait la deuxième rangée déjà visible, dont
 la jaquette passait vers y=517. Cet offset était conservé après redimensionnement.
@@ -404,3 +409,37 @@ Références primaires :
 
 - <https://developer.apple.com/documentation/swiftui/scrollviewproxy/scrollto(_:anchor:)>
 - <https://developer.apple.com/documentation/swiftui/view/scrollclipdisabled(_:)>
+
+### Réconciliation de la restitution du focus et des observations de texte
+
+`main` a avancé à `f05895c`, parent `c33d192` déjà intégré dans notre historique.
+Sa correction de restitution de la télécommande est conservée dans la fusion :
+`remoteHoldToken` différencie deux demandes portant sur le même identifiant,
+`caseToken` invalide les tâches d'une fiche périmée, et la destination de retour
+reste partagée pendant sa fermeture. Les quinze essais et leurs délais restent
+inchangés. Le défilement utilise toujours l'ancre minimale pour les jaquettes
+tvOS et l'ancre précédente ailleurs.
+
+Pour une source vide, `ScopeKey.hasGrid` invalide le cache de la catégorie et
+retire son handler Droite afin de laisser le moteur natif rejoindre les actions.
+Notre résolution explicite de Reconnecter dans la demande d'entrée reste en
+place pour les autres chemins ; aucune catégorie ne disparaît.
+
+Les observations natives sont complémentaires :
+
+- les probes UIKit de panneaux donnent leurs vrais cadres et s'ajoutent aux
+  assertions des cadres accessibles corrigés, sans réduire leurs minima ;
+- le probe de contenu conserve le vrai ScrollView, son offset et son clipping,
+  avec les contrôles de pixels au retour de la colonne ;
+- les fragments de synopsis de `f05895c`, limités à 256 unités UTF-16, permettent
+  de reconstituer chaque chaîne passée au `Text`, au-delà de la limite AX de
+  512 caractères. Le banc vérifie longueur, index, total, stabilité et accord
+  avec le préfixe exposé par le texte de production ;
+- l'OCR de la dernière page reste exigé pour prouver que la fin est réellement
+  rendue. Les traces intégrales permettent aussi de comparer l'ensemble des
+  pages au texte complet de la fixture, afin de repérer une coupure intermédiaire.
+
+Les treize parcours en trois groupes et les quatorze mesures de pile restent
+requis. Les archives compactes PNG/texte sont publiées avant les archives
+complètes, et le journal conserve les lectures de géométrie et d'OCR. Cette
+fusion doit encore être compilée et exécutée avec les SDK Apple.
