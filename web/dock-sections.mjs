@@ -67,7 +67,7 @@ export function sectionChoices(list, sections, key, remove, refresh) {
         field.reportValidity();
         return;
       }
-      sections.push({ id: crypto.randomUUID(), name, folder, keys: [key] });
+      sections.push({ id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""), name, folder, keys: [key] });
       refresh();
     };
     list.append(form);

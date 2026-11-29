@@ -17,3 +17,40 @@ flux.estrasse.fr {
     header @playlist Content-Type application/vnd.apple.mpegurl
     file_server
 }
+
+# The same static app inside the existing WireGuard tunnel. A phone can
+# reach its own HTTP Xtream provider without mixed content or an IPTV proxy.
+http://10.66.66.1 {
+    @privateFlux {
+        path /flux /flux/*
+        remote_ip 10.66.66.0/24
+        expression `{http.request.local.host} == "10.66.66.1"`
+        method GET HEAD
+    }
+    handle @privateFlux {
+        redir /flux /flux/ 308
+        uri strip_prefix /flux
+        root * /home/ddd/apps/fluxiptv-web/current
+        header {
+            Referrer-Policy "no-referrer"
+            Cache-Control "no-cache"
+            X-Content-Type-Options "nosniff"
+            X-Frame-Options "DENY"
+            Permissions-Policy "camera=(), microphone=(), geolocation=()"
+            Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; img-src 'self' https: http: data:; media-src 'self' https: http: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        }
+        @js path *.mjs
+        header @js Content-Type text/javascript
+        @ts path *.ts
+        header @ts Content-Type video/mp2t
+        @hls path *.m3u8
+        header @hls Content-Type application/vnd.apple.mpegurl
+        file_server
+    }
+    handle /flux* {
+        respond 404
+    }
+    handle {
+        redir https://{host}{uri} permanent
+    }
+}

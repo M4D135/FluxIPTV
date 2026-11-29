@@ -135,6 +135,10 @@ function readRoom(path) {
   lastFocus = v.lastFocus || "";
 }
 async function digest(s) {
+  if (!crypto.subtle) {
+    await import("./vendor/js-sha256/sha256-0.11.1.min.js");
+    return window.sha256(s);
+  }
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(b), (x) =>
     x.toString(16).padStart(2, "0"),
