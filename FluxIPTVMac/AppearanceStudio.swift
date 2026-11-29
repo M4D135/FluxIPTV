@@ -121,7 +121,7 @@ struct AppearanceStudio: View {
         case .live: .live
         case .movie: .movie
         case .series: .series
-        case .home, .search, .settings: kind
+        case .home, .search, .favorites, .settings: kind
         }
     }
     private func spaceTheme(_ kind: IPTVMediaKind) -> VideoClubTheme {
@@ -539,13 +539,22 @@ struct AppearanceStudio: View {
                     interactive(item, line: .header, index: index) { chip(item) }
                 }
             }
-            HStack(spacing: Desk.pt(10)) {
-                ForEach(Array(items(.scope).enumerated()), id: \.element) { index, item in
-                    if item == .follow || (item == .same && !items(.scope).contains(.follow)) {
-                        Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: Desk.pt(30)).padding(.horizontal, Desk.pt(4))
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Desk.pt(10)) {
+                        ForEach(Array(items(.scope).enumerated()), id: \.element) { index, item in
+                            if item == .follow || (item == .same && !items(.scope).contains(.follow)) {
+                                Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: Desk.pt(30)).padding(.horizontal, Desk.pt(4))
+                            }
+                            interactive(item, line: .scope, index: index) { chip(item).fixedSize() }
+                        }
                     }
-                    interactive(item, line: .scope, index: index) { chip(item) }
+                    .padding(.horizontal, Desk.pt(6)).padding(.vertical, Desk.pt(5))
                 }
+                .onChange(of: cursor) { _, item in
+                    if row == .scope { proxy.scrollTo(item) }
+                }
+                .onAppear { proxy.scrollTo(StudioItem.scope(scope)) }
             }
         }
     }
@@ -899,6 +908,7 @@ struct AppearanceStudio: View {
         case .scope(.movie?): "film"
         case .scope(.series?): "film.stack"
         case .scope(.search?): "magnifyingglass"
+        case .scope(.favorites?): "star.fill"
         case .scope(.settings?): "gearshape"
         case .follow: "arrow.uturn.backward"
         case .same: "equal.circle"
@@ -1095,6 +1105,7 @@ private struct StudioDock: View {
         case .movie: .movie
         case .series: .series
         case .search: .search
+        case .favorites: .favorites
         case .settings: .settings
         case .home, .live: .live
         }

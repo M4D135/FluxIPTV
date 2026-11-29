@@ -15,6 +15,12 @@ struct FavoriteAssignmentSheet: View {
     var dockChoices: [DockShortcut] = []
     /// The choice shown first: the one whose icon was asked about.
     var dockPreferred: String? = nil
+    struct DockRemoval {
+        let shortcutID: String
+        let title: String
+        let perform: () -> Void
+    }
+    var dockRemoval: DockRemoval? = nil
     @EnvironmentObject private var library: IPTVLibrary
     @Environment(\.dismiss) private var dismiss
     @State private var selectedIDs: Set<String> = []
@@ -43,6 +49,17 @@ struct FavoriteAssignmentSheet: View {
     #endif
 
     private var lists: [FavoritePreset] { library.presets.lists(for: item.kind) }
+
+    private var savedLists: [FavoritePreset] { lists.filter { $0.itemIDs.contains(item.id) } }
+
+    private func removalTitle(_ preset: FavoritePreset) -> String {
+        preset.isDefault ? "Retirer des favoris" : "Retirer de la liste « " + preset.name + " »"
+    }
+
+    private func removeFromList(_ preset: FavoritePreset) {
+        let kept = library.favoriteMembership(of: item).listIDs.subtracting([preset.id])
+        if library.assignFavorites(item, to: kept) { finish() }
+    }
 
     var body: some View {
         #if os(iOS)
@@ -91,6 +108,23 @@ struct FavoriteAssignmentSheet: View {
     private func selectedSections(for shortcut: DockShortcut) -> Set<String> {
         dockSelected[shortcut.id] ?? library.dockShelf.sections(holding: shortcut.id)
     }
+    private var dockRemovals: [DockRemoval] {
+        guard let choice else { return [] }
+        if let dockRemoval, dockRemoval.shortcutID == choice.id { return [dockRemoval] }
+        let kept = library.dockShelf.sections(holding: choice.id)
+        if !kept.isEmpty {
+            return sections.filter { kept.contains($0.id) }.map { section in
+                DockRemoval(shortcutID: choice.id, title: "Retirer le raccourci de « " + sectionTitle(section) + " »",
+                            perform: { library.removeDockShortcut(choice.id, from: section.id) })
+            }
+        }
+        if library.dockShelf.recents.contains(where: { $0.id == choice.id }) {
+            return [DockRemoval(shortcutID: choice.id, title: "Retirer des récents du dock",
+                                perform: { library.forgetDockRecent(choice.id) })]
+        }
+        return []
+    }
+
     /// A folder is named with those above it: « Films › Action ».
     private func sectionTitle(_ section: DockSection) -> String {
         section.isFolder ? library.dockShelf.path(to: section.id).map(\.name).joined(separator: " › ") : section.name
@@ -123,10 +157,14 @@ struct FavoriteAssignmentSheet: View {
     /// The controls, row by row, for the arrows of a keyboard. A remote
     /// finds them by where they stand.
     private var grid: [[String]] {
-        var rows = lists.indices.map { ["list-\($0)"] } + [["create"]]
+        var rows = lists.indices.map { ["list-\($0)"] }
+        rows += savedLists.indices.map { ["remove-list-\($0)"] }
+        rows.append(["create"])
         if !dockChoices.isEmpty {
             if dockChoices.count > 1 { rows.append(dockChoices.indices.map { "dock-choice-\($0)" }) }
-            rows += sections.indices.map { ["dock-\($0)"] } + [["dock-create"], ["dock-create-folder"]]
+            rows += sections.indices.map { ["dock-\($0)"] }
+            rows += dockRemovals.indices.map { ["dock-remove-\($0)"] }
+            rows += [["dock-create"], ["dock-create-folder"]]
             if creatingSection && creatingFolder && folderParents.count > 1 { rows.append(["dock-parent"]) }
         }
         return rows + [["open", "cancel", "save"]]
@@ -151,6 +189,11 @@ struct FavoriteAssignmentSheet: View {
                                 tint: chosen ? .cyan : .secondary, title: preset.name,
                                 mark: preset.isDefault ? "star.fill" : nil) { toggle(preset) }
                                 .accessibilityValue(chosen ? "Sélectionnée" : "Non sélectionnée")
+                        }
+                        ForEach(Array(savedLists.enumerated()), id: \.element.id) { i, preset in
+                            row("remove-list-\(i)", symbol: "minus.circle", tint: .orange, title: removalTitle(preset), mark: nil) {
+                                removeFromList(preset)
+                            }
                         }
                         row("create", symbol: creating ? "minus.circle" : "plus.circle", tint: .secondary,
                             title: creating ? "Annuler la nouvelle liste" : "Créer une nouvelle liste", mark: nil) {
@@ -245,6 +288,11 @@ struct FavoriteAssignmentSheet: View {
                     validationError = nil
                 }
                 .accessibilityValue(chosen ? "Sélectionnée" : "Non sélectionnée")
+            }
+            ForEach(Array(dockRemovals.enumerated()), id: \.offset) { i, removal in
+                row("dock-remove-\(i)", symbol: "minus.circle", tint: .orange, title: removal.title, mark: nil) {
+                    removal.perform(); finish()
+                }
             }
             let section = creatingSection && !creatingFolder, folder = creatingSection && creatingFolder
             row("dock-create", symbol: section ? "minus.circle" : "plus.circle", tint: .secondary,
@@ -430,6 +478,8 @@ struct FavoriteAssignmentSheet: View {
             dockSelected[choice.id] = set; validationError = nil
         }
         else if id == "create" { creating.toggle(); validationError = nil; nameFocused = creating }
+        else if let i = index("remove-list-"), savedLists.indices.contains(i) { removeFromList(savedLists[i]) }
+        else if let i = index("dock-remove-"), dockRemovals.indices.contains(i) { dockRemovals[i].perform(); finish() }
         else if id == "dock-create" { toggleCreation(folder: false) }
         else if id == "dock-create-folder" { toggleCreation(folder: true) }
         else if id == "dock-parent" { cycleFolderParent() }
@@ -459,6 +509,9 @@ struct FavoriteAssignmentSheet: View {
                             }.padding(12)
                         }.buttonStyle(.bordered)
                             .accessibilityValue(selectedIDs.contains(preset.id) ? "Sélectionnée" : "Non sélectionnée")
+                    }
+                    ForEach(savedLists) { preset in
+                        Button(removalTitle(preset)) { removeFromList(preset) }.buttonStyle(.bordered)
                     }
                     Button {
                         creating.toggle(); validationError = nil

@@ -319,7 +319,7 @@ struct PlaybackSettingsView: View {
                                     LiveTVScopeLabel(title: destination.title, symbol: destination.icon,
                                                      selected: page == destination, focused: false, accent: .cyan)
                                 }
-                                .buttonStyle(DeskFocusStyle(radius: Desk.tv(13)))
+                                .buttonStyle(DeskFocusStyle(radius: Desk.tv(13), stationary: true))
                                 #if os(tvOS)
                                 .focused($focusedPage, equals: destination)
                                 .fluxPointerTarget(destination, id: Self.pointerID(destination), $focusedPage)

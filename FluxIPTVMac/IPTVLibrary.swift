@@ -894,6 +894,10 @@ final class IPTVLibrary: ObservableObject {
         persistDock()
     }
 
+    func removeDockShortcut(_ id: String, from sectionID: String) {
+        if dockShelf.remove(shortcutID: id, from: sectionID) { persistDock() }
+    }
+
     func forgetDockRecent(_ id: String) {
         guard dockShelf.recents.contains(where: { $0.id == id }) else { return }
         dockShelf.forget(recentID: id)

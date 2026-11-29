@@ -14,6 +14,21 @@ final class SpaceAppearanceTests: XCTestCase {
         XCTAssertEqual(Set(FluxSpace.allCases.map(\.title)).count, FluxSpace.allCases.count)
     }
 
+    func testFavoritesCanKeepAndReleaseTheirOwnBackdropAndTheme() {
+        for kind in IPTVMediaKind.allCases {
+            XCTAssertEqual(FluxSpace.current(home: false, settings: false, searching: false, favorites: true, kind: kind), .favorites)
+        }
+        var choices = FluxBackdropChoices.defaults
+        let before = choices
+        choices.set(.picture("tv-3"), for: .favorites)
+        XCTAssertEqual(FluxBackdropChoices(stored: choices.stored).plan(for: .favorites), .picture("tv-3"))
+        choices.follow(.favorites)
+        XCTAssertEqual(choices, before)
+        let themes = FluxDockThemeChoices.setting(.neon, for: .favorites, in: "movie=gel")
+        XCTAssertEqual(FluxDockThemeChoices.theme(for: .favorites, all: .glass, stored: themes), .neon)
+        XCTAssertEqual(FluxDockThemeChoices.setting(nil, for: .favorites, in: themes), "movie=gel")
+    }
+
     func testAScreenKeepsItsOwnDockThemeAndTheOthersFollowAllScreens() {
         let stored = FluxDockThemeChoices.stored([.home: .phosphor, .live: .gel])
         XCTAssertEqual(stored, "home=phosphor,live=gel")
@@ -49,7 +64,7 @@ final class SpaceAppearanceTests: XCTestCase {
         // Each screen but the home screen has pictures of its own; the home
         // screen shows those of the screen of what it holds.
         for space in FluxSpace.allCases {
-            XCTAssertEqual(FluxBackdropLibrary.pictures(for: space).isEmpty, space == .home, space.rawValue)
+            XCTAssertEqual(FluxBackdropLibrary.pictures(for: space).isEmpty, space == .home || space == .favorites, space.rawValue)
             XCTAssertFalse(FluxBackdropLibrary.pictures(for: space, holding: .series).isEmpty, space.rawValue)
         }
         XCTAssertEqual(FluxBackdropLibrary.pictures(for: .home, holding: .series), FluxBackdropLibrary.pictures(for: .series))
@@ -215,7 +230,9 @@ final class SpaceAppearanceTests: XCTestCase {
         XCTAssertEqual(defaults.all, .automatic)
         let chosen: [FluxSpace: String] = [.home: "recherche-2", .live: "tv-1", .movie: "films-1",
                                            .series: "series-2", .search: "recherche-1", .settings: "reglages-3"]
-        for space in FluxSpace.allCases {
+        XCTAssertFalse(defaults.keepsOwn(.favorites))
+        XCTAssertEqual(defaults.plan(for: .favorites), defaults.all)
+        for space in chosen.keys {
             let plan = defaults.plan(for: space)
             XCTAssertTrue(defaults.keepsOwn(space), "\(space)")
             XCTAssertEqual(plan.mode, .pictures, "\(space)")

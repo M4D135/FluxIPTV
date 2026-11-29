@@ -381,6 +381,7 @@ struct FluxScreen: View, Equatable {
     /// What the lists of a title were asked for: an episode chosen in its
     /// fiche, or the shortcut of the dock whose icon was held.
     @State private var itemDockExtra: DockShortcut?
+    @State private var itemDockOrigin: DockEntry?
     @AppStorage(DockShelf.recentsKey) private var dockRecents = true
     @State private var homeKind: IPTVMediaKind?
     /// Settings asked for during playback: glass panels above the picture.
@@ -582,7 +583,7 @@ struct FluxScreen: View, Equatable {
     /// favourites keep theirs: it is what they show.
     private var columnFoldable: Bool { usesDesk && !library.searchScreen && !favoritesMode }
     private var columnFolded: Bool { columnFoldable && deskFolds.isFolded(.column, in: library.contentKind) }
-    private var columnAutoHidden: Bool { columnFoldable && columnHiddenForGrid }
+    private var columnAutoHidden: Bool { columnFoldable && library.contentKind != .live && columnHiddenForGrid }
     /// The keys at the foot of a page, under its last row: "quand arrive en
     /// bas de liste on doit tout remonter jusqu'au debut pour pouvoir
     /// atteindre les boutons de changement de page" (David, 28/11).
@@ -658,7 +659,7 @@ struct FluxScreen: View, Equatable {
                 }
                 return
             }
-            enterGridHidingColumn(item)
+            enterGridFromColumn(item)
         }
         #endif
     }
@@ -1528,7 +1529,7 @@ struct FluxScreen: View, Equatable {
         // that Back leaves for that section.
         .onChange(of: library.searchScreen) { _, open in if open { recordPlace() } }
         #endif
-        .onChange(of: itemOptions?.id) { _, id in if id == nil { itemDockExtra = nil } }
+        .onChange(of: itemOptions?.id) { _, id in if id == nil { itemDockExtra = nil; itemDockOrigin = nil } }
     }
 
     private var resultsObservedCatalogue: some View {
@@ -4084,7 +4085,22 @@ struct FluxScreen: View, Equatable {
         FavoriteAssignmentSheet(item: item, open: {
             itemOptions = nil; openItem(item)
         }, saved: favoritesSaved, inlineClose: usesDesk ? { itemOptions = nil } : nil,
-        dockChoices: dockChoices(for: item), dockPreferred: itemDockExtra?.id).environmentObject(library)
+        dockChoices: dockChoices(for: item), dockPreferred: itemDockExtra?.id,
+        dockRemoval: itemDockRemoval).environmentObject(library)
+    }
+    private var itemDockRemoval: FavoriteAssignmentSheet.DockRemoval? {
+        #if os(macOS) || os(tvOS)
+        guard let entry = itemDockOrigin, let shortcut = entry.shortcut else { return nil }
+        let title: String
+        switch entry {
+        case .shortcut: title = "Retirer de cette section du dock"
+        case .recent: title = "Retirer des récents du dock"
+        default: return nil
+        }
+        return .init(shortcutID: shortcut.id, title: title, perform: { removeDock(entry) })
+        #else
+        return nil
+        #endif
     }
     private var enginesPanel: some View {
         PlaybackSettingsView(playback: playback, startAtDiagnostic: diagnosticSettings) { showingEngines = false }
@@ -5055,7 +5071,7 @@ extension FluxScreen {
     /// of its dock.
     var currentSpace: FluxSpace {
         FluxSpace.current(home: showsHome, settings: page == .settings, searching: library.searchScreen,
-                          kind: library.contentKind)
+                          favorites: favoritesMode, kind: library.contentKind)
     }
     private var dockVisible: Bool {
         page != .player && !cinema && entranceItem == nil && !showsHome && dockShown
@@ -6008,6 +6024,7 @@ extension FluxScreen {
         // What the catalogue no longer holds can only leave the bar.
         guard let item = dockItem(shortcut) else { removeDock(entry); return }
         focusID = entry.id
+        itemDockOrigin = entry
         itemDockExtra = shortcut.target == .season || shortcut.target == .episode ? shortcut : nil
         itemOptions = item
     }
@@ -6016,7 +6033,7 @@ extension FluxScreen {
         switch entry {
         case .shortcut(let shortcut, let section):
             // From this section only: another one may keep it.
-            _ = library.assignDock(shortcut, to: library.dockShelf.sections(holding: shortcut.id).subtracting([section]))
+            library.removeDockShortcut(shortcut.id, from: section)
         case .recent(let shortcut): library.forgetDockRecent(shortcut.id)
         case .stack(let listID): library.setDockStack(listID, shown: false)
         case .destination, .resume, .folder, .more: break
@@ -6713,7 +6730,7 @@ extension FluxScreen {
             }
             if action == .right, let from = focusID, isDeskSidebarID(from), columnFoldable, !columnFolded {
                 if let item = visibleSlice.item(id: previewID ?? library.browseItemID) ?? visible.first {
-                    enterGridHidingColumn(item)
+                    enterGridFromColumn(item)
                     return item.id
                 }
             }
@@ -6792,13 +6809,13 @@ extension FluxScreen {
         if reduceMotion || !focusMotion { change() }
         else { withAnimation(.easeInOut(duration: 0.24), change) }
     }
-    private func enterGridHidingColumn(_ item: IPTVItem) {
+    private func enterGridFromColumn(_ item: IPTVItem) {
         guard page == .catalogue, heldItem == nil, !modalOpen, !library.isFiltering else { return }
         columnEntryRequest = nil; columnGridRequest = nil
         searchFocus = false; liveGroupSearchFocus = false
         cancelBrowsingRestore()
         setPreview(item)
-        if !columnFolded { slideColumn(hidden: true) }
+        if library.contentKind != .live && !columnFolded { slideColumn(hidden: true) }
         revealCatalogItem(item.id)
         handDeskFocus(to: item.id)
     }
@@ -7011,7 +7028,7 @@ extension FluxScreen {
         case .series: .series
         case .search: .search
         case .settings: .settings
-        case .favorites: FluxSpace(kind: homeRoomKind)
+        case .favorites: .favorites
         }
     }
     /// The home screen shows pictures of its own, or none, instead of
@@ -7025,7 +7042,7 @@ extension FluxScreen {
     /// opening the screen keeps the very same view.
     private var mountedSpaces: [FluxSpace] {
         let kinds: [FluxSpace] = [.live, .movie, .series]
-        if showsHome { return (homeKeepsItsOwn ? [.home] : []) + kinds + [.search, .settings] }
+        if showsHome { return (homeKeepsItsOwn ? [.home] : []) + kinds + [.search, .favorites, .settings] }
         return kinds.contains(currentSpace) ? kinds : kinds + [currentSpace]
     }
     /// A destination under the pointer, or holding the remote or the keys.
@@ -7049,7 +7066,7 @@ extension FluxScreen {
         case .live: .live
         case .movie: .movie
         case .series: .series
-        case .home, .search, .settings: showsHome ? homeRoomKind : library.contentKind
+        case .home, .search, .favorites, .settings: showsHome ? homeRoomKind : library.contentKind
         }
     }
     /// The pictures behind the screens, as the studio of the appearance

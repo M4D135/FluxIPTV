@@ -143,6 +143,7 @@ struct DockPackDestination: View {
         }
         .frame(width: side, height: side)
         .brightness(selected ? 0.05 : 0)
+        .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(focused ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
     }

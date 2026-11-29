@@ -39,7 +39,7 @@ private extension DeskChoice {
         let selected = option.value == selection
         let choose = { selection = option.value }
         return Button(action: choose) { DeskChoiceKey(title: option.title, selected: selected) }
-            .buttonStyle(DeskFocusStyle(radius: Desk.pt(22)))
+            .buttonStyle(DeskFocusStyle(radius: Desk.pt(22), stationary: true))
             .accessibilityLabel(title + " : " + option.title)
             .accessibilityValue(selected ? "Sélectionné" : "")
             .accessibilityAddTraits(selected ? .isSelected : [])

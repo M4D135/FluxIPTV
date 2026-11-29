@@ -73,6 +73,21 @@ final class DockShelfTests: XCTestCase {
         XCTAssertFalse(shelf.contains("c1"))
     }
 
+    func testRemovingTheLastDockShortcutDoesNotExposeTheSameRecent() throws {
+        var shelf = DockShelf()
+        let channel = DockShortcut(item: item("c1", .live))
+        let other = DockShortcut(item: item("c2", .live))
+        let section = try XCTUnwrap(shelf.createSection(name: "Sport"))
+        shelf.visit(other)
+        shelf.visit(channel)
+        shelf.assign(channel, to: [DockShelf.defaultSectionID, section])
+        XCTAssertTrue(shelf.remove(shortcutID: channel.id, from: section))
+        XCTAssertEqual(shelf.sections(holding: channel.id), [DockShelf.defaultSectionID])
+        XCTAssertTrue(shelf.remove(shortcutID: channel.id, from: DockShelf.defaultSectionID))
+        XCTAssertFalse(shelf.remove(shortcutID: channel.id, from: section))
+        XCTAssertEqual(shelf.recents, [other])
+    }
+
     func testShortcutsMoveInsideTheirSection() {
         var shelf = DockShelf()
         for id in ["a", "b", "c"] { shelf.assign(DockShortcut(item: item(id, .live)), to: [DockShelf.defaultSectionID]) }

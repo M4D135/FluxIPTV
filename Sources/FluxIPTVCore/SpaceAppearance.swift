@@ -4,7 +4,7 @@ import Foundation
 /// its dock. What is chosen for all screens holds for those that keep no
 /// choice of their own.
 public enum FluxSpace: String, CaseIterable, Identifiable, Codable, Sendable {
-    case home, live, movie, series, search, settings
+    case home, live, movie, series, search, favorites, settings
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -13,6 +13,7 @@ public enum FluxSpace: String, CaseIterable, Identifiable, Codable, Sendable {
         case .movie: "Films"
         case .series: "Séries"
         case .search: "Recherche"
+        case .favorites: "Favoris"
         case .settings: "Réglages"
         }
     }
@@ -27,9 +28,10 @@ public enum FluxSpace: String, CaseIterable, Identifiable, Codable, Sendable {
     /// from the dock or by typing in a field; moving to a field alone
     /// changes nothing behind it, and a section never shows the pictures
     /// of the search.
-    public static func current(home: Bool, settings: Bool, searching: Bool, kind: IPTVMediaKind) -> FluxSpace {
+    public static func current(home: Bool, settings: Bool, searching: Bool, favorites: Bool = false, kind: IPTVMediaKind) -> FluxSpace {
         if home { return .home }
         if settings { return .settings }
+        if favorites { return .favorites }
         if searching { return .search }
         return FluxSpace(kind: kind)
     }

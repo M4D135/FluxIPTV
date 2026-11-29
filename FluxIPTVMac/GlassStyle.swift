@@ -25,14 +25,16 @@ extension EnvironmentValues {
 /// white ring shows where the remote stands; elsewhere it is the bare style.
 struct DeskFocusStyle: ButtonStyle {
     var radius: CGFloat = 12
+    var stationary = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Ring(configuration: configuration, radius: radius)
+        Ring(configuration: configuration, radius: radius, stationary: stationary)
     }
 
     private struct Ring: View {
         let configuration: ButtonStyleConfiguration
         let radius: CGFloat
+        let stationary: Bool
         @Environment(\.isFocused) private var isFocused
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         #if os(macOS)
@@ -42,15 +44,18 @@ struct DeskFocusStyle: ButtonStyle {
         #endif
 
         var body: some View {
-            configuration.label
-                .opacity(configuration.isPressed ? 0.82 : 1)
-                #if os(tvOS)
-                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(.white.opacity(isFocused ? 0.92 : 0), lineWidth: 3).allowsHitTesting(false))
-                // It grows, leans and catches the light, as every control
-                // under the remote (0.9.18).
-                .fluxFocusLift(isFocused, in: RoundedRectangle(cornerRadius: radius, style: .continuous), grow: 1.02, angle: 2)
-                #elseif os(macOS)
+            let label = configuration.label.opacity(configuration.isPressed ? 0.82 : 1)
+            #if os(tvOS)
+            let marked = label.overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(.white.opacity(isFocused ? 0.92 : 0), lineWidth: 3).allowsHitTesting(false))
+            if stationary {
+                marked.focusEffectDisabled()
+            } else {
+                marked.fluxFocusLift(isFocused, in: RoundedRectangle(cornerRadius: radius, style: .continuous), grow: 1.02, angle: 2)
+            }
+            #else
+            label
+                #if os(macOS)
                 // A pointer shows what it is on, as the remote does; the
                 // keyboard shows the ring of a television.
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -59,6 +64,7 @@ struct DeskFocusStyle: ButtonStyle {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: targeted)
                 .onHover { hovered = $0 }
                 #endif
+            #endif
         }
     }
 }

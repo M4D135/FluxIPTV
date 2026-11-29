@@ -547,7 +547,11 @@ struct LiveTVScopeLabel: View {
         .background(selected ? accent.opacity(0.16) : .white.opacity(focused ? 0.09 : 0), in: shape)
         .overlay { shape.strokeBorder(focused ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
         .contentShape(shape)
+        #if os(tvOS)
+        .focusEffectDisabled()
+        #else
         .fluxFocusLift(focused, in: shape, grow: 1.03, angle: 2)
+        #endif
     }
 
     /// The finer lines of the column since the 0.9.18, in points of a

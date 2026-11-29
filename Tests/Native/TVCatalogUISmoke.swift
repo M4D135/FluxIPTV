@@ -1101,6 +1101,9 @@ enum MainStackWatermark {
         if let theme = ProcessInfo.processInfo.environment["FLUX_UI_THEME"].flatMap(FluxDockTheme.init(rawValue:)) {
             themed[FluxDockTheme.storageKey] = theme.rawValue
         }
+        if let look = ProcessInfo.processInfo.environment["FLUX_UI_DOCK_LOOK"].flatMap(FluxDockSelectionLook.init(rawValue:)) {
+            themed[FluxDockSelectionLook.storageKey] = look.rawValue
+        }
         UserDefaults.standard.setVolatileDomain(themed.merging([
             // Liquid Glass is what the application shows by default: the
             // captures and the focus checks run on it.

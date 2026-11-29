@@ -1,5 +1,14 @@
 # Suivi du travail — FLUX IPTV
 
+## 29 novembre au soir · 0.9.21 (62)
+
+La branche `work/fluxiptv-web` reprend la 0.9.20. En Télévision, la colonne des catégories garde sa largeur quand la télécommande entre dans les chaînes. Le Studio propose désormais Favoris dans Fonds et Thème. Le choix du fond et du thème se conserve par écran. Le mode Halo dessine un dégradé autour de l’icône du dock. Les lignes de catégories et les commandes rapprochées des réglages gardent leur contour dans leurs limites.
+
+Dans « Favoris, listes et dock », un bouton retire le titre de la liste indiquée, de sa section du dock ou des récents du dock. Retirer la dernière épingle écarte aussi sa copie dans les récents du dock. Les autres listes et les autres sections gardent le titre.
+
+Les 268 tests Swift passent. Le banc tvOS 27.2 vérifie l’entrée dans la grille TV, le retour à la catégorie active, le retrait direct d’une épingle et la navigation dans le Studio. Les cibles macOS et iOS compilent. La version tvOS signée utilise le profil valable jusqu’au 6 décembre à 21 h 52, heure de Paris.
+
+
 Ce fichier dit où en est le travail et comment le reprendre si une session s’arrête en route, par exemple faute de jetons (« assure un fichier suivi regulier sur le github pour continuer le boulot en cas de panne de tokens », David, 28 novembre). Il est mis à jour à chaque étape et poussé sur GitHub :
 
 - **`main`** porte la candidate demandée, poussée en avance rapide seulement ;

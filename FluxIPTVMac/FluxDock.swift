@@ -550,8 +550,6 @@ struct FluxDock: View {
             FluxDockCell(tile: tile, selected: tile.destination.map(selection.contains) ?? open, focused: focused,
                          theme: theme, position: placement, metrics: metrics, look: look)
                 #if os(tvOS)
-                // The magnifier already grows the icon: it only follows the thumb.
-                .fluxFocusLean(focused, grow: 1, angle: 8, shift: 5)
                 // What is drawn grows, not the button: tvOS finds the
                 // neighbours of an icon by the frames of the buttons, and the
                 // larger loupe of the 0.9.4 reached the rows of the screen
@@ -565,7 +563,8 @@ struct FluxDock: View {
         }
         .buttonStyle(FluxBareButtonStyle())
         #if os(tvOS)
-        // A button already takes the focus of the remote.
+        // The tile owns the visual feedback.
+        .focusEffectDisabled()
         .focused(systemFocus, equals: id)
         .fluxPointerTarget(id, systemFocus)
         #else
@@ -1189,7 +1188,8 @@ struct FluxDockCell: View {
 
     var body: some View {
         VStack(spacing: metrics.labelSpacing) {
-            face.modifier(DockFocusLook(look: look, focused: focused, tint: tint, side: metrics.tile, position: position))
+            focusedFace
+                .modifier(DockFocusLook(look: look, focused: focused, tint: tint, side: metrics.tile, position: position))
             if !metrics.compact {
                 if theme.skinned {
                     DockSkinLabel(text: tile.name, theme: theme, selected: selected, size: metrics.label,
@@ -1222,6 +1222,18 @@ struct FluxDockCell: View {
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    @ViewBuilder private var focusedFace: some View {
+        #if os(tvOS)
+        if look == .halo {
+            face.focusEffectDisabled()
+        } else {
+            face.fluxFocusLift(focused, in: tileShape, grow: 1, angle: 8, shift: 5)
+        }
+        #else
+        face
+        #endif
     }
 
     private var indicatorAlignment: Alignment {
@@ -1389,9 +1401,17 @@ private struct DockFocusLook: ViewModifier {
         case .ring:
             content
         case .halo:
-            content
-                .shadow(color: tint.opacity(focused ? 0.95 : 0), radius: focused ? side * 0.14 : 0)
-                .shadow(color: tint.opacity(focused ? 0.55 : 0), radius: focused ? side * 0.34 : 0)
+            content.background {
+                if focused {
+                    Circle()
+                        .fill(RadialGradient(stops: [.init(color: tint.opacity(0.85), location: 0.52),
+                                                     .init(color: tint.opacity(0.35), location: 0.75),
+                                                     .init(color: .clear, location: 1)],
+                                             center: .center, startRadius: 0, endRadius: side * 0.76))
+                        .frame(width: side * 1.52, height: side * 1.52)
+                        .allowsHitTesting(false)
+                }
+            }
         case .lift:
             let rise = focused ? side * 0.10 : 0
             content

@@ -564,6 +564,14 @@ public struct DockShelf: Codable, Equatable, Sendable {
         return true
     }
 
+    @discardableResult public mutating func remove(shortcutID: String, from sectionID: String) -> Bool {
+        guard let i = sections.firstIndex(where: { $0.id == sectionID }),
+              let j = sections[i].shortcuts.firstIndex(where: { $0.id == shortcutID }) else { return false }
+        sections[i].shortcuts.remove(at: j)
+        if !contains(shortcutID) { forget(recentID: shortcutID) }
+        return true
+    }
+
     public mutating func remove(shortcutID: String) {
         for index in sections.indices { sections[index].shortcuts.removeAll { $0.id == shortcutID } }
     }
