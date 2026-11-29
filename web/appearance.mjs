@@ -58,7 +58,7 @@ const packs = {
   artDeco: "art-deco",
 };
 const defaultArt = {
-  accueil: "recherche-2",
+  accueil: "direct",
   direct: "direct",
   films: "cinema",
   series: "series",
