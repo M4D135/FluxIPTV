@@ -169,6 +169,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertGreaterThan(expanded.width, shownWidth + 50,
                              "The grid did not recover the space occupied by its sidebar.")
         retainScreenshot("sidebar-\(scenario)-02-category-grid-full-width", in: app)
+        let initialGrid = scenario == "live" ? nil : catalogGridGeometry(in: app)
 
         // Left from the first column of another row reopens the active
         // category. Right closes it and restores that exact title after
@@ -176,15 +177,32 @@ final class TVRemoteNavigationTests: XCTestCase {
         let rememberedIndex = row * 2
         XCUIRemote.shared.press(.down)
         assertFocus(title(rememberedIndex), logical: "\(logicalPrefix)\(rememberedIndex)", in: app)
+        if let initialGrid {
+            let secondRowGrid = catalogGridGeometry(in: app)
+            if let secondRowGrid {
+                XCTAssertEqual(secondRowGrid.offset[1], initialGrid.offset[1], accuracy: 2,
+                               "Down moved the grid although its second row already fitted in the viewport.")
+                XCTAssertTrue(secondRowGrid.viewportRect.insetBy(dx: -2, dy: -2).contains(title(rememberedIndex).frame),
+                              "The selected second-row title is not entirely inside the native viewport.")
+            }
+        }
         XCUIRemote.shared.press(.left)
         assertFocus(chosen, logical: "live-category-\(category)", in: app)
         XCTAssertTrue(sidebar.exists)
         assertCondition(NSPredicate(format: "value == %@", "Sélectionné"), on: chosen, in: app)
         XCTAssertTrue(app.frame.contains(sidebar.frame), "The revealed sidebar is clipped by the screen.")
         retainScreenshot("sidebar-\(scenario)-03-active-category-restored", in: app)
+        if scenario != "live" {
+            assertCatalogGridClipped(prefix, selectedIndex: rememberedIndex,
+                                     name: "sidebar-\(scenario)-03-native-grid", in: app)
+        }
         XCUIRemote.shared.press(.right)
         assertFocus(title(rememberedIndex), logical: "\(logicalPrefix)\(rememberedIndex)", in: app)
         assertSidebarHidden(sidebar, in: app)
+        if scenario != "live" {
+            assertCatalogGridClipped(prefix, selectedIndex: rememberedIndex,
+                                     name: "sidebar-\(scenario)-03b-native-grid-reentered", in: app)
+        }
 
         // A second category follows the same route, and Left must now
         // restore it rather than the previous category or the first row.
@@ -2843,6 +2861,110 @@ final class TVRemoteNavigationTests: XCTestCase {
             !sidebar.exists || !sidebar.frame.intersects(app.frame)
         }
         assertCondition(hidden, on: sidebar, in: app, file: file, line: line)
+    }
+
+    private struct CatalogGridGeometry: Decodable {
+        let ready: Bool
+        let viewport: [Double]
+        let scroll: [Double]
+        let offset: [Double]
+        let contentSize: [Double]
+        let clips: Bool
+        let probes: [Int]
+        var viewportRect: CGRect { CGRect(x: viewport[0], y: viewport[1], width: viewport[2], height: viewport[3]) }
+        var scrollRect: CGRect { CGRect(x: scroll[0], y: scroll[1], width: scroll[2], height: scroll[3]) }
+    }
+
+    /// Accessibility containers can report their children's union instead of
+    /// their viewport. These fixture-only probes read the laid-out UIKit views.
+    @MainActor
+    private func catalogGridGeometry(in app: XCUIApplication,
+                                     file: StaticString = #filePath, line: UInt = #line) -> CatalogGridGeometry? {
+        let readout = element("flux-catalog-grid-geometry", in: app)
+        func read() -> CatalogGridGeometry? {
+            guard let value = seen(readout)?.value as? String, let data = value.data(using: .utf8),
+                  let geometry = try? JSONDecoder().decode(CatalogGridGeometry.self, from: data), geometry.ready,
+                  geometry.viewport.count == 4, geometry.scroll.count == 4, geometry.offset.count == 2,
+                  geometry.contentSize.count == 2, geometry.probes == [1, 1] else { return nil }
+            return geometry
+        }
+        assertCondition(NSPredicate { _, _ in read() != nil }, on: readout, in: app, file: file, line: line)
+        guard let geometry = read() else {
+            XCTFail("Native catalogue geometry is unavailable: \(String(describing: seen(readout)?.value))", file: file, line: line)
+            return nil
+        }
+        print("TV_REMOTE grid viewport=\(geometry.viewportRect) scroll=\(geometry.scrollRect) offset=\(geometry.offset) contentSize=\(geometry.contentSize) clips=\(geometry.clips)")
+        return geometry
+    }
+
+    /// The old sidebar flow passed while an extra row was visibly drawn under
+    /// the dock. Check both native clipping and the captured pixels after the
+    /// grid has scrolled and changed width; no layout formula supplies bounds.
+    @MainActor
+    private func assertCatalogGridClipped(_ prefix: String, selectedIndex: Int, name: String,
+                                          in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        guard let geometry = catalogGridGeometry(in: app, file: file, line: line) else { return }
+        let viewport = geometry.viewportRect
+        XCTAssertFalse(viewport.isEmpty, file: file, line: line)
+        XCTAssertTrue(app.frame.insetBy(dx: -2, dy: -2).contains(viewport),
+                      "The native grid viewport escapes the screen: \(viewport)", file: file, line: line)
+        XCTAssertTrue(geometry.clips, "The native scroll view does not clip its content.", file: file, line: line)
+        XCTAssertTrue(viewport.insetBy(dx: -2, dy: -2).contains(geometry.scrollRect),
+                      "The scroll view escapes its laid-out viewport: \(geometry.scrollRect)", file: file, line: line)
+        let dockFilm = element("navigation-tab-movie", in: app)
+        XCTAssertTrue(dockFilm.exists, file: file, line: line)
+        XCTAssertLessThanOrEqual(viewport.maxY, dockFilm.frame.minY + 2,
+                                 "The native grid viewport extends behind the dock.", file: file, line: line)
+        let sidebar = element("desk-sidebar", in: app)
+        if sidebar.exists, sidebar.frame.intersects(app.frame) {
+            XCTAssertEqual(viewport.maxY, sidebar.frame.maxY, accuracy: 2,
+                           "The grid and the restored sidebar no longer share the same lower edge.", file: file, line: line)
+        }
+        let selected = element("\(prefix)\(selectedIndex)", in: app)
+        XCTAssertTrue(viewport.insetBy(dx: -2, dy: -2).contains(selected.frame),
+                      "Restoring the sidebar clipped the remembered title: \(selected.frame)", file: file, line: line)
+
+        let screenshot = app.screenshot()
+        let image = XCTAttachment(screenshot: screenshot)
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["fr-FR"]
+        request.usesLanguageCorrection = false
+        do {
+            try VNImageRequestHandler(data: screenshot.pngRepresentation, options: [:]).perform([request])
+            var visibleTitles = 0
+            var escapedTitles: [String] = []
+            var lines = ["viewport=\(viewport); scroll=\(geometry.scrollRect); offset=\(geometry.offset); clips=\(geometry.clips)"]
+            for observation in request.results ?? [] {
+                guard let text = observation.topCandidates(1).first?.string else { continue }
+                let bounds = observation.boundingBox
+                let frame = CGRect(x: app.frame.minX + bounds.minX * app.frame.width,
+                                   y: app.frame.minY + (1 - bounds.maxY) * app.frame.height,
+                                   width: bounds.width * app.frame.width, height: bounds.height * app.frame.height)
+                lines.append("\(frame): \(text)")
+                guard text.uppercased().contains("TITRE"), frame.maxX > viewport.minX, frame.minX < viewport.maxX else { continue }
+                // The selected title also appears in the banner above the
+                // grid. Only text below that banner belongs to these rows.
+                if frame.minY >= viewport.minY {
+                    visibleTitles += 1
+                    if frame.maxY > viewport.maxY + 2 { escapedTitles.append("\(text), \(frame)") }
+                }
+            }
+            let trace = XCTAttachment(string: lines.joined(separator: "\n"))
+            trace.name = "\(name)-ocr"
+            trace.lifetime = .keepAlways
+            add(trace)
+            XCTAssertGreaterThanOrEqual(visibleTitles, 2,
+                                         "OCR did not read enough real card titles to check the captured grid.", file: file, line: line)
+            XCTAssertTrue(escapedTitles.isEmpty,
+                          "Rendered titles escaped below the grid: \(escapedTitles.joined(separator: "; "))", file: file, line: line)
+            print("TV_REMOTE \(name) OCR checked \(visibleTitles) rendered titles against the native grid foot")
+        } catch {
+            XCTFail("Grid screenshot OCR failed: \(error)", file: file, line: line)
+        }
     }
 
     /// The layout is judged by the real native buttons. With the sidebar

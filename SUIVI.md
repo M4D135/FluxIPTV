@@ -194,6 +194,33 @@ incluse dans notre contrôle commun TV/films ; celui-ci est conservé. Cette
 réconciliation ne modifie aucune source d'application ni aucun test de
 `cf99549`, en cours de validation native.
 
+### Défilement après retour de la colonne — contrôle renforcé
+
+La relecture des PNG du groupe cinéma réussi révèle un défaut supplémentaire :
+après Bas vers la deuxième rangée puis Gauche, une troisième rangée est dessinée
+sous le dock. La capture `sidebar-movies-03-active-category-restored`, prise
+plus de huit secondes après Gauche, exclut une simple image de transition.
+Le test vérifiait les deux rangées immédiatement après masquage, puis seulement
+le focus et la barre lors de son retour : sa réussite ne validait pas cet état.
+
+Le défilement recentrait chaque nouvelle rangée, même déjà entièrement visible.
+Les demandes de focus d'une jaquette tvOS utilisent désormais une ancre minimale
+(`nil`), y compris lors du retour dans le catalogue. Le clipping du ScrollView
+est aussi explicitement activé, en plus du masque extérieur existant.
+
+Les parcours cinéma et séries observent maintenant le vrai UIScrollView : cadre
+dans la fenêtre, offset, taille du contenu et `clipsToBounds`. Deux probes et un
+readout sont compilés uniquement dans la fixture, activés par son drapeau de
+barre latérale ; ils ne modifient ni défilement ni focus. Le banc exige que Bas
+ne déplace pas une deuxième rangée déjà visible, puis contrôle la jaquette
+mémorisée, la limite du dock et le bord inférieur commun avec la barre restaurée.
+Une capture avec OCR doit reconnaître au moins deux titres et refuser tout titre
+dessiné sous le véritable viewport, après Gauche et après Droite.
+
+Les analyses syntaxiques tvOS ARM64/Intel, iOS et Mac et la garde sur 137 fichiers
+passent. **Cette correction visuelle attend encore son exécution native** ; le
+passage vert de `cf99549` ne suffit pas à la confirmer.
+
 Aucun appareil réel n'a été installé. Le geste physique de la Siri Remote et
 l'ouverture effective de la vidéo dans l'application YouTube restent des
 vérifications matérielles. Les poses synthétiques et l'API IFrame locale ne les

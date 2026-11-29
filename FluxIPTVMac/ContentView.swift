@@ -847,7 +847,7 @@ struct FluxScreen: View, Equatable {
                       let from = visibleSlice.index(of: previous), let to = visibleSlice.index(of: id) else { return false }
                 return from / max(1, columns) == to / max(1, columns)
             }()
-            if !sameRow { reader.scrollTo(id, anchor: .center) }
+            if !sameRow { reader.scrollTo(id, anchor: catalogueFocusAnchor(for: id)) }
             #else
             if remoteNavigationActive && !searchFocus && !liveGroupSearchFocus {
                 systemFocus = id
@@ -864,7 +864,7 @@ struct FluxScreen: View, Equatable {
             }
             Task { @MainActor in
                 await Task.yield()
-                reader.scrollTo(id,anchor:.center)
+                reader.scrollTo(id, anchor: catalogueFocusAnchor(for: id))
                 if heldItem == nil && remoteNavigationActive && !pendingBrowseRestore { systemFocus=id }
             }
         }
@@ -1001,7 +1001,7 @@ struct FluxScreen: View, Equatable {
         // A move along a row of sleeves leaves the list where it is.
         if library.contentKind != .live, let start = visibleSlice.index(of: from), let end = visibleSlice.index(of: id),
            start / max(1, columns) == end / max(1, columns) { return }
-        reader.scrollTo(id, anchor: .center)
+        reader.scrollTo(id, anchor: catalogueFocusAnchor(for: id))
     }
 
     /// Whether a move of the remote to this title can leave the screen as
@@ -1652,7 +1652,7 @@ struct FluxScreen: View, Equatable {
     /// catalogue comes back with the update that asks for it, and a slow
     /// Apple TV has not built it yet: it is asked until it answers.
     private func sendRemote(to id: String, reader: ScrollViewProxy? = nil, while valid: @escaping () -> Bool) {
-        reader?.scrollTo(id, anchor: .center)
+        reader?.scrollTo(id, anchor: catalogueFocusAnchor(for: id))
         #if os(tvOS)
         if visibleSlice.item(id: id) != nil {
             holdRemote(on: id, inCatalogue: true, while: valid)
@@ -1665,6 +1665,15 @@ struct FluxScreen: View, Equatable {
         }
         #endif
         systemFocus = id
+    }
+    /// A sleeve already fits on one of the two complete rows. Centering it
+    /// shifts both rows unnecessarily and keeps that offset when the sidebar
+    /// returns. A nil anchor scrolls only as far as visibility requires.
+    private func catalogueFocusAnchor(for id: String) -> UnitPoint? {
+        #if os(tvOS)
+        if page == .catalogue, library.contentKind != .live, visibleSlice.item(id: id) != nil { return nil }
+        #endif
+        return .center
     }
     #if os(tvOS)
     /// The dock is on screen, at the foot of a section or in the middle of
@@ -2809,6 +2818,13 @@ struct FluxScreen: View, Equatable {
             }
             // The pointer rides the grid as a scroll pointer (`fluxPointerList`).
             .fluxPointerList()
+            #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+            .background {
+                if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
+                    TVCatalogControlFrameProbe(identifier: "catalog-grid-content").allowsHitTesting(false)
+                }
+            }
+            #endif
         }
         #if os(macOS)
         // A reserved scroller narrows the cards below the width used by
@@ -2817,6 +2833,9 @@ struct FluxScreen: View, Equatable {
         .scrollIndicators(.never)
         #endif
         #if os(tvOS)
+        // Keep native scroll clipping explicit as focus and the sidebar
+        // resize the grid. The outside mask also clips the padded viewport.
+        .scrollClipDisabled(false)
         // Keep the scroll container itself inside the TV safe area. Placing
         // this existing gap only on the grid lets ScrollView expand its
         // backing container across the leading safe-area inset, separating
@@ -2836,6 +2855,13 @@ struct FluxScreen: View, Equatable {
         #endif
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
         .background(CatalogDetailControlFrameProbe(identifier: "catalog-grid-viewport").allowsHitTesting(false))
+        #endif
+        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+        .background {
+            if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
+                TVCatalogControlFrameProbe(identifier: "catalog-grid-viewport").allowsHitTesting(false)
+            }
+        }
         #endif
         .deskBoxed()
     }
@@ -3946,7 +3972,7 @@ struct FluxScreen: View, Equatable {
                 guard remoteHold == id, valid() else { break }
                 if FluxFocusLedger.shared.real == id { break }
                 // A lazy list has to build the cell before it can answer.
-                if inCatalogue { scrolls.pane?.scrollTo(id, anchor: .center) }
+                if inCatalogue { scrolls.pane?.scrollTo(id, anchor: catalogueFocusAnchor(for: id)) }
                 systemFocus = nil
                 await Task.yield()
                 guard remoteHold == id, valid() else { break }
@@ -4134,7 +4160,7 @@ struct FluxScreen: View, Equatable {
             // A return to the same remembered item does not change the
             // selection: its cell, which a lazy list has yet to build, is
             // brought on screen all the same.
-            scrolls.pane?.scrollTo(target, anchor: .center)
+            scrolls.pane?.scrollTo(target, anchor: catalogueFocusAnchor(for: target))
             resolveBrowseRestoreFocus()
             #else
             focusID = target

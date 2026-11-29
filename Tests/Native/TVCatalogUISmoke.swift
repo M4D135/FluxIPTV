@@ -59,6 +59,19 @@ private struct TVProbeReadout: View {
     }
 }
 
+/// The sidebar regression reads UIKit's actual viewport and scroll state;
+/// this one-point readout neither joins the layout nor handles remote input.
+@MainActor private struct TVCatalogGridGeometryReadout: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+            Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+                .accessibilityElement().accessibilityLabel("Géométrie native de la grille")
+                .accessibilityIdentifier("flux-catalog-grid-geometry")
+                .accessibilityValue(TVCatalogCapture.gridGeometryJSON())
+        }
+    }
+}
+
 @MainActor private final class TVCatalogSearchObservations: ObservableObject {
     var snapshots: [CatalogSearchFocusSnapshot] = []
 }
@@ -251,6 +264,9 @@ enum MainStackWatermark {
                 // What the screen rebuilds, for the flow that counts it.
                 .overlay(alignment: .topLeading) {
                     if ProcessInfo.processInfo.environment["FLUX_UI_PROBE"] == "1" { TVProbeReadout() }
+                    if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
+                        TVCatalogGridGeometryReadout()
+                    }
                 }
                 .task {
                     // XCUIRemote owns readiness and subsequent input during
@@ -1455,6 +1471,51 @@ enum MainStackWatermark {
             "detailTrailerControlIDs": forbidden, "detailPlayerLayerCount": players, "detailWebViewCount": web,
             "detailFullScreenProbeCount": screens.count, "detailFullScreenLargeEnough": screenLarge,
             "detailFullScreenFullyVisible": screenVisible, "detailFullScreenFrame": coordinates(screenFrame)
+        ])
+    }
+
+    /// Both probes are laid out by the production view. The content probe
+    /// finds its own UIScrollView ancestor rather than guessing from frames.
+    /// No property of the scroll view is changed while taking this reading.
+    static func gridGeometryJSON() -> String {
+        func bounds(_ frame: CGRect) -> [CGFloat] {
+            [frame.origin.x, frame.origin.y, frame.width, frame.height]
+        }
+        func encode(_ report: [String: Any]) -> String {
+            guard let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]),
+                  data.count < 512, let text = String(data: data, encoding: .utf8) else {
+                return #"{"ready":false,"error":"encoding"}"#
+            }
+            return text
+        }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }.flatMap(\.windows)
+        guard let window = windows.first(where: { $0.isKeyWindow && !$0.isHidden }) else {
+            return encode(["ready": false, "error": "window", "probes": [0, 0]])
+        }
+        let probes = controlProbes(in: window).filter { $0.window === window }
+        let viewports = probes.filter { $0.controlIdentifier == "catalog-grid-viewport" }
+        let contents = probes.filter { $0.controlIdentifier == "catalog-grid-content" }
+        let counts = [viewports.count, contents.count]
+        guard viewports.count == 1, contents.count == 1 else {
+            return encode(["ready": false, "error": "probe-count", "probes": counts])
+        }
+        var ancestor = contents[0].superview
+        var scrollView: UIScrollView?
+        while let view = ancestor {
+            if let scroll = view as? UIScrollView { scrollView = scroll; break }
+            ancestor = view.superview
+        }
+        guard let scroll = scrollView, scroll.window === window else {
+            return encode(["ready": false, "error": "scroll-ancestor", "probes": counts])
+        }
+        return encode([
+            "ready": true, "probes": counts,
+            "viewport": bounds(viewports[0].convert(viewports[0].bounds, to: window)),
+            "scroll": bounds(scroll.convert(scroll.bounds, to: window)),
+            "offset": [scroll.contentOffset.x, scroll.contentOffset.y],
+            "contentSize": [scroll.contentSize.width, scroll.contentSize.height],
+            "clips": scroll.clipsToBounds
         ])
     }
 

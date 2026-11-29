@@ -356,3 +356,42 @@ décrit le relief natif depuis tvOS 17. Son resserrement du cadre observé par
 AppKit est déjà présent dans le contrôle TV/films retenu, qui intersecte le
 cadre du probe, son `visibleRect` et la fenêtre. Les sources et tests restent
 identiques à `cf99549` pour cette réconciliation.
+
+### État de la grille après retour de la colonne
+
+Le PNG cinéma `sidebar-movies-03-active-category-restored` de `cf99549` montre
+une troisième rangée sous le dock, malgré le succès du parcours. Il est pris
+plus de huit secondes après Gauche ; les cartes commencent à environ y=270,
+521 et 773, la dernière rangée descendant vers y=1012. Le test contrôlait les
+rangées seulement juste après masquage. Après retour de la colonne, il contrôlait
+le focus et le rectangle de la barre, ce qui laissait ce défaut visuel passer.
+
+Le journal indique que Bas recentrait la deuxième rangée déjà visible, dont
+la jaquette passait vers y=517. Cet offset était conservé après redimensionnement.
+Les scrolls liés au focus des jaquettes tvOS utilisent maintenant `anchor: nil` :
+SwiftUI ne déplace alors que ce qui est nécessaire pour rendre la cible visible.
+Les autres sections, contrôles et plateformes gardent leur ancre précédente.
+Le ScrollView tvOS active aussi explicitement son clipping natif avec
+`scrollClipDisabled(false)`, en conservant le masque de son cadre extérieur.
+
+L'observation ajoutée à la fixture n'impose aucun état UIKit. Deux probes
+identifient le viewport extérieur et le premier UIScrollView ancêtre du contenu.
+Leur readout expose des rectangles convertis dans la fenêtre, l'offset réel,
+la taille du contenu et `clipsToBounds`. Il n'est actif que sous
+`FLUX_UI_SIDEBAR_FIXTURE=1`. Les parcours cinéma/séries ajoutent :
+
+- stabilité de l'offset lors du passage à la deuxième rangée déjà visible ;
+- containment de la jaquette mémorisée dans le viewport natif ;
+- clipping actif, viewport au-dessus du dock et bord inférieur aligné sur celui
+  de la colonne lorsque celle-ci est revenue ;
+- OCR de la capture après Gauche et après Droite, avec au moins deux vrais titres
+  reconnus et aucun titre rendu sous la grille ; PNG et transcription conservés.
+
+L'analyse syntaxique des cibles tvOS ARM64/Intel, iOS et Mac ainsi que la garde
+SwiftSyntax sur 137 fichiers passent. La compilation et la vérification natives
+de cette dernière correction restent à confirmer.
+
+Références primaires :
+
+- <https://developer.apple.com/documentation/swiftui/scrollviewproxy/scrollto(_:anchor:)>
+- <https://developer.apple.com/documentation/swiftui/view/scrollclipdisabled(_:)>
