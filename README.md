@@ -1,6 +1,6 @@
 # FLUX IPTV 0.9.18 — build 59 — Bureau Mac : dock, colonnes et panneaux de verre
 
-[Ouvrir FLUX IPTV dans le navigateur](https://flux.estrasse.fr/). Chacun ajoute sa source dans **Réglages › Sources**. Les identifiants restent dans l’onglet. La lecture et le chargement du catalogue se font directement auprès du fournisseur en HTTPS. Le catalogue de démonstration s’ouvre depuis les mêmes réglages.
+[Ouvrir FLUX IPTV dans le navigateur](https://flux.estrasse.fr/). Chacun ajoute sa source dans **Réglages › Sources**. Les identifiants restent dans l’onglet. La lecture et le chargement du catalogue se font directement auprès du fournisseur en HTTP ou HTTPS. Pour une source HTTP dans Chrome sur ordinateur, autorisez le contenu non sécurisé dans les paramètres du site Flux si le navigateur le bloque. Le catalogue de démonstration s’ouvre depuis les mêmes réglages.
 
 
 Application native SwiftUI pour macOS, iOS et tvOS.

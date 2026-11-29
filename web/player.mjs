@@ -39,11 +39,10 @@ export function createPlayer(video, message) {
       return;
     }
     if (
-      !["https:", "http:"].includes(url.protocol) ||
-      (location.protocol === "https:" && url.protocol !== "https:")
+      !["https:", "http:"].includes(url.protocol)
     ) {
       message(
-        "Ce flux nécessite une adresse HTTPS pour être lu depuis ce site.",
+        "Le flux doit utiliser une adresse HTTP ou HTTPS.",
       );
       return;
     }

@@ -53,20 +53,21 @@ export function bindSourceForm(setSource) {
     try {
       u = new URL(value.includes("://") ? value : "https://" + value);
     } catch {
-      throw new Error("Saisissez une adresse HTTPS complète.");
+      throw new Error("Saisissez une adresse HTTP ou HTTPS complète.");
     }
-    if (
-      u.protocol !== "https:" &&
-      !(location.protocol === "http:" && u.protocol === "http:")
-    )
-      throw new Error(
-        "Depuis ce site sécurisé, le fournisseur doit proposer une adresse HTTPS.",
-      );
+    if (!["http:", "https:"].includes(u.protocol))
+      throw new Error("Saisissez une adresse HTTP ou HTTPS.");
     if (u.username || u.password)
       throw new Error(
         "Utilisez les champs prévus pour les identifiants Xtream.",
       );
     return u;
+  }
+  function connectionError(url, reason) {
+    const hint = url.protocol === "http:" && location.protocol === "https:"
+      ? " Si votre navigateur bloque HTTP, dans Chrome sur ordinateur ouvrez les paramètres de ce site, autorisez le contenu non sécurisé puis rechargez Flux."
+      : "";
+    return new Error(reason + hint);
   }
   $("#source-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -102,8 +103,8 @@ export function bindSourceForm(setSource) {
         try {
           ({ items, episodes, details } = await refresh(job.signal));
         } catch {
-          throw new Error(
-            "Connexion Xtream impossible. Vérifiez vos identifiants, HTTPS et l’autorisation CORS du fournisseur.",
+          throw connectionError(u,
+            "Connexion Xtream impossible. Vérifiez vos identifiants et l’autorisation CORS du fournisseur.",
           );
         }
         label = u.hostname;
@@ -132,8 +133,8 @@ export function bindSourceForm(setSource) {
               cache: "no-store",
             });
           } catch {
-            throw new Error(
-              "Playlist inaccessible. Vérifiez HTTPS et l’autorisation CORS, ou importez le fichier M3U.",
+            throw connectionError(u,
+              "Playlist inaccessible. Vérifiez l’autorisation CORS du fournisseur ou importez le fichier M3U.",
             );
           }
           if (!response.ok)

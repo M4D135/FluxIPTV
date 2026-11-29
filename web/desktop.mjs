@@ -112,8 +112,7 @@ export function safeImage(s) {
   if (!s) return "";
   try {
     const u = new URL(s);
-    return u.protocol === "https:" ||
-      (location.protocol === "http:" && u.protocol === "http:")
+    return ["http:", "https:"].includes(u.protocol)
       ? u.href
       : "";
   } catch {

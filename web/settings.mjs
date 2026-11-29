@@ -159,7 +159,7 @@ export function settings(ctx, section, change) {
     ]);
   } else if (section === "Réseau") {
     info(
-      "Les connexions IPTV vont directement du navigateur au fournisseur. Le serveur doit proposer HTTPS et autoriser les requêtes depuis ce site.",
+      "Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Flux.",
     );
     if (source)
       panel.append(button("Actualiser la source", ctx.refresh, "refresh"));
