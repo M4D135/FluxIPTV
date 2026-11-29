@@ -1,10 +1,12 @@
 flux.estrasse.fr {
-    import security_headers
+    route {
+        header >Referrer-Policy "no-referrer"
+        import security_headers
+    }
     root * /home/ddd/apps/fluxiptv-web/current
     encode zstd gzip
     header {
         Cache-Control "no-cache"
-        Referrer-Policy "no-referrer"
         Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; media-src 'self' https: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
     }
     @modules path *.mjs
