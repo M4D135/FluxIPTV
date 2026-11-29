@@ -120,6 +120,53 @@ modification concerne le banc, pas la géométrie de l'application capturée.
 Les tests du cœur et l'analyse syntaxique ne remplacent pas la compilation avec
 les SDK Apple ni une exécution réelle du moteur de focus.
 
+### Diagnostics télécommande et corrections suivantes
+
+Le passage ciblé de `dc9a446`,
+<https://github.com/M4D135/FluxIPTV/actions/runs/46252944151>, a exécuté les dix
+parcours : quatre réussissent, dont le favori de section après une relance ;
+six échouent aux deux tentatives. Le bandeau, le favori de dossier imbriqué et
+la conservation du pointeur passent dès la première tentative.
+
+La vidéo confirme un débordement réel de la seconde rangée en Cinéma/Séries :
+le calcul demandait onze colonnes, mais une seconde borne en imposait dix.
+Cette borne est retirée ; les dimensions calculées d'environ 162 × 244 points
+restent au-dessus du minimum du banc avec dock, 130 × 195. La colonne TV et
+la dernière page d'acteurs sont visuellement entières ; leurs vérifications
+utilisent maintenant le cadre UIKit du panneau, et attendent la stabilisation
+de la page d'acteurs. Les limites de visibilité ne sont pas réduites.
+
+Le retour de fiche peut déclencher trois restitutions sur le même identifiant.
+Elles portent désormais une identité de requête ; seule la dernière peut écrire
+ou libérer sa destination. Le titre de retour reste partagé entre les observers
+pendant le fondu. Une restauration de catalogue annulée libère sa préférence
+de focus. Les durées d'attente existantes restent inchangées.
+
+Les valeurs du synopsis retournées par les snapshots mesurent exactement
+512 caractères sur chaque page, alors que les pages couvrent les chapitres
+1–3, 4–6 et 7–8. La fixture expose donc, en petits fragments UIKit, la chaîne
+exactement donnée au `Text` de production. Les tests reconstituent cette chaîne,
+vérifient sa longueur UTF-16, son index, le préfixe AX et sa stabilité pendant
+la lecture, puis conservent leurs exigences sur la dernière phrase, les cadres
+et les commandes. Le découpage des fragments a aussi été vérifié avec accents,
+graphèmes composés et emoji ; aucune unité UTF-16 n'est perdue et chaque fragment
+reste sous 256 unités. Cette instrumentation n'est pas compilée dans l'application
+livrée et ne modifie pas la pagination de production.
+
+Le run complet de `870fd54` se termine avec 37 parcours réussis, 7 mesures
+optionnelles ignorées et 9 parcours échoués chacun deux fois (62 exécutions,
+18 échecs). Il révèle aussi le retour vers Reconnecter : la commande Droite de
+la colonne interceptait le geste même sans titres, puis rendait le focus à la
+même ligne. Le handler est maintenant absent dans ce cas, et `ScopeKey.hasGrid`
+invalide correctement le cache quand les titres apparaissent ou disparaissent.
+Le clic OK conserve son entrée différée. Le contrôle plein écran de la fiche
+utilise lui aussi le cadre UIKit, avec les mêmes minima de largeur et de hauteur.
+
+Ces deux parcours rejoignent le ciblé, qui compte désormais douze tests. Les
+corrections restent à confirmer par une nouvelle exécution Apple. Les archives
+complètes sont conservées, accompagnées de journaux, traces et PNG dans une
+archive plus petite pour éviter la limite de téléchargement du connecteur.
+
 ## Parcours natifs à confirmer
 
 - Les trois sections : OK sur catégorie, colonne masquée, grille élargie,
@@ -162,8 +209,8 @@ Les quatre compilations Apple et les bancs vidéo/pile passent aussi sur les
 finitions `faf1651`. Leur nouvelle observation de grille Mac a révélé une
 expression de banc trop complexe pour le compilateur ; `d2d419d` la décompose
 en champs explicitement typés. Les nouvelles captures et tous les parcours
-clavier Mac passent à `dc9a446`. Le passage tvOS ciblé sur dix parcours reste
-en cours sur <https://github.com/M4D135/FluxIPTV/actions/runs/46252944151>.
+clavier Mac passent à `dc9a446`. Les résultats du ciblé tvOS sur dix parcours
+et du passage complet sont détaillés ci-dessus, avec leurs corrections.
 Ces deux bancs utilisent le pool Intel après plus de 25 minutes sans runner
 ARM. Ils complètent les runs complets et ne les remplacent pas.
 
@@ -174,7 +221,8 @@ survol disponible seulement à partir de tvOS 18. La garde correspondante est
 poussée à `870fd54`. Ses 266 tests du cœur, les quatre compilations Apple, les
 bancs Keychain, aperçu vidéo local, décompte/lecture de bande-annonce, IFrame
 YouTube, captures/parcours clavier Mac et mesures de pile tvOS passent. Les
-parcours télécommande tvOS continuent sur
-<https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>.
+parcours télécommande tvOS ont échoué sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46246913773>, selon le bilan
+détaillé ci-dessus ; une nouvelle validation est nécessaire.
 L'ouverture réelle de YouTube et le ressenti du doigt sur une Siri Remote
 nécessitent une Apple TV physique ; aucun résultat matériel n'est revendiqué.

@@ -3,9 +3,9 @@
 Ce fichier dit où en est le travail et comment le reprendre si une session s’arrête en route, par exemple faute de jetons (« assure un fichier suivi regulier sur le github pour continuer le boulot en cas de panne de tokens », David, 28 novembre). Il est mis à jour à chaque étape et poussé sur GitHub :
 
 - **`main`** porte la candidate demandée, poussée en avance rapide seulement ;
-- `work/three-rooms-navigation-0.9.20` garde le correctif de compilation isolé
-  pendant sa validation ; les anciennes branches et copies citées plus bas
-  appartiennent aux étapes précédentes.
+- `work/navigation-review-0.9.20` conserve les corrections et leur compte rendu ;
+  `work/tvos-navigation-check-0.9.20` porte le passage natif ciblé. Les anciennes
+  branches et copies citées plus bas appartiennent aux étapes précédentes.
 
 Le détail de chaque version est dans `docs/ROADMAP.md` et `docs/VALIDATION-<version>.md`.
 
@@ -44,8 +44,10 @@ Ses 266 tests du cœur et les quatre compilations Apple passent. Les bancs
 Keychain, aperçu vidéo, décompte/lecture de bande-annonce et IFrame YouTube
 passent également. Les captures et parcours clavier Mac passent, y compris
 le retour au catalogue. Les 13 écrans du banc de pile tvOS restent sous
-768 Ko (maximum mesuré : 406 Ko). Les parcours de télécommande tvOS sont
-encore en cours ; leurs résultats ne sont pas présumés.
+768 Ko (maximum mesuré : 406 Ko). Le passage complet tvOS s'est terminé :
+37 parcours passent, 7 mesures optionnelles sont ignorées, 9 parcours échouent
+chacun deux fois. Les causes et les corrections ci-dessous motivent une
+nouvelle validation ; ce passage n'est pas déclaré réussi.
 
 La lecture des captures Mac a révélé deux finitions : les rôles d'acteurs
 trop longs et une bande de la troisième rangée du grand catalogue de films.
@@ -71,9 +73,37 @@ et le catalogue à 58 093 films montre 14 cartes sur deux rangées complètes,
 sans bande de troisième rangée. Leurs cadres réels sont tous contenus dans
 celui de la grille. L'assertion intersecte aussi explicitement cette borne avec
 le `visibleRect` du probe ; le calcul rejoué sur ces cadres natifs passe même
-sans tolérance. Le passage Apple TV ciblé compile sa fixture puis joue
-les dix parcours sur <https://github.com/M4D135/FluxIPTV/actions/runs/46252944151> ;
-son résultat final reste attendu.
+sans tolérance. Le compte rendu Mac est poussé à `c33d192`.
+
+Le ciblé Apple TV de `dc9a446` est terminé sur
+<https://github.com/M4D135/FluxIPTV/actions/runs/46252944151> : 4 parcours sur
+10 réussissent, dont le favori de section après relance ; 6 échouent deux fois.
+La lecture des vidéos, cadres et textes a permis ces corrections :
+
+- Grille Cinéma/Séries : le calcul demandait onze colonnes, puis un plafond de
+  dix le contredisait et faisait dépasser la seconde rangée d'environ 11 points.
+  Le résultat du calcul est maintenant conservé.
+- Retour de fiche : les demandes concurrentes de restitution disposent d'une
+  identité distincte et partagent la bonne destination pendant le fondu. Une
+  ancienne demande ne peut plus libérer la nouvelle ; une restauration annulée
+  libère sa préférence de focus. Aucune temporisation n'a été ajoutée.
+- Catalogue vide : Droite n'est plus intercepté par l'entrée de grille ; la
+  navigation native peut retrouver « Reconnecter la source ».
+- Géométrie des panneaux : les bancs lisent leurs cadres UIKit, au lieu des
+  conteneurs AX qui peuvent englober des descendants hors de leur zone visible.
+  La dernière page d'acteurs est mesurée après stabilisation du focus. Les
+  minima et les exigences de visibilité sont conservés.
+- Synopsis : les trois valeurs de snapshot étaient chacune limitées à 512
+  caractères. Une sonde réservée à la fixture expose le texte exact donné à
+  `Text` en fragments de 256 unités UTF-16 au plus. Le banc les reconstitue et
+  vérifie longueur, index, stabilité, préfixe AX et dernière phrase. Le texte
+  et la pagination de production ne sont pas raccourcis.
+
+Le prochain ciblé porte sur douze parcours, avec la reconnexion et le contrôle
+plein écran de la fiche signalés par le run complet. Les journaux affichent
+les résultats des tests au fil de l'exécution ; une archive de diagnostics
+plus petite complète l'archive native intégrale. La validation de ces derniers
+correctifs reste attendue. Aucun appareil physique n'a été installé.
 
 Le run isolé `de82cf0` s'est terminé naturellement. Ses 39 autres parcours
 de télécommande passent, dont favoris imbriqués/sections et pointeur libre ;

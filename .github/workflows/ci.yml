@@ -182,6 +182,20 @@ jobs:
           if-no-files-found: warn
           include-hidden-files: true
           retention-days: 14
+      - name: Save readable tvOS navigation diagnostics
+        if: always() && matrix.platform == 'tvOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvos-navigation-readable-${{ github.run_attempt }}
+          path: |
+            build/logs/*.log
+            build/logs/tvos-catalog-ui/*.log
+            build/logs/tvos-catalog-ui/*.json
+            build/logs/tvos-catalog-ui/remote-navigation-attachments/*.txt
+            build/logs/tvos-catalog-ui/remote-navigation-attachments/*.json
+            build/logs/tvos-catalog-ui/remote-navigation-attachments/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
   source-pack:
     name: Complete source pack

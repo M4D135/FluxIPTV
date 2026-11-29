@@ -547,6 +547,7 @@ struct SelectionBanner: View {
     var body: some View {
         let pages = visiblePages
         let page = max(0, min(storyPage, pages.count - 1))
+        let renderedStory = story
         VStack(alignment: .leading, spacing: Self.gap) {
             if let item {
                 let details = stage.info(for: item).details
@@ -555,7 +556,7 @@ struct SelectionBanner: View {
                 Text(item.name)
                     .font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
                 facts(details)
-                if let story {
+                if let story = renderedStory {
                     Text(low ? pages[page] : story).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.9))
                         .lineLimit(low ? nil : storyLines).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("selection-banner-story")
@@ -575,6 +576,14 @@ struct SelectionBanner: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(item?.name ?? placeholder.title)
         .accessibilityIdentifier("selection-banner")
+        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+        .background {
+            if let story = renderedStory {
+                TVCatalogSynopsisProbe(identifier: "selection-banner-story", text: low ? pages[page] : story,
+                                       page: page, count: pages.count).allowsHitTesting(false)
+            }
+        }
+        #endif
         .onChange(of: Pagination(itemID: item?.id, count: pages.count), initial: true) { _, next in
             paginationChanged(next.itemID, next.count)
         }

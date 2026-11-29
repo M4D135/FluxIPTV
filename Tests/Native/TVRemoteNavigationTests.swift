@@ -174,7 +174,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(chosen, logical: "live-category-\(category)", in: app)
         XCTAssertTrue(sidebar.exists)
         assertCondition(NSPredicate(format: "value == %@", "Sélectionné"), on: chosen, in: app)
-        XCTAssertTrue(app.frame.contains(sidebar.frame), "The revealed sidebar is clipped by the screen.")
+        let sidebarFrame = nativeFrame("catalog-sidebar", in: app)
+        print("TV_REMOTE sidebar bounds: AX=\(sidebar.frame), UIKit=\(sidebarFrame)")
+        XCTAssertTrue(app.frame.contains(sidebarFrame), "The revealed sidebar is clipped by the screen: \(sidebarFrame)")
         retainScreenshot("sidebar-\(scenario)-03-active-category-restored", in: app)
         XCUIRemote.shared.press(.right)
         assertFocus(title(rememberedIndex), logical: "\(logicalPrefix)\(rememberedIndex)", in: app)
@@ -219,6 +221,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.left)
         assertCondition("hasFocus == false", on: reconnect, in: app)
         retainScreenshot("error-02-reconnect-highlight-released", in: app)
+        let destination = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        let nativeDestination = seen(destination)
+        let logicalDestination = seen(element("flux-catalog-logical-focus", in: app))?.value as? String ?? "none"
+        let focusTrace = "After Left from Reconnect: native=\(nativeDestination?.identifier ?? "none"), logical=\(logicalDestination), frame=\(nativeDestination?.frame ?? .zero)"
+        print("TV_REMOTE \(focusTrace)")
+        let attachment = XCTAttachment(string: "\(focusTrace)\n\n\(app.debugDescription)")
+        attachment.name = "error-02-reconnect-focus-destination"
+        attachment.lifetime = .keepAlways
+        add(attachment)
         move(.right, to: reconnect, maximumPresses: 3, in: app)
         assertFocus(reconnect, logical: "reconnect-source", in: app)
         retainScreenshot("error-03-reconnect-highlight-restored", in: app)
@@ -876,8 +887,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(play, in: app)
         let fullscreen = element("media-detail-fullscreen", in: app)
         XCTAssertTrue(appears(fullscreen), "The film must open a full-screen page.")
-        XCTAssertGreaterThanOrEqual(fullscreen.frame.width, app.frame.width * 0.9)
-        XCTAssertGreaterThanOrEqual(fullscreen.frame.height, app.frame.height * 0.8)
+        let fullscreenFrame = nativeFrame("media-detail-fullscreen", in: app)
+        print("TV_REMOTE film page bounds: AX=\(fullscreen.frame), UIKit=\(fullscreenFrame)")
+        XCTAssertGreaterThanOrEqual(fullscreenFrame.width, app.frame.width * 0.9)
+        XCTAssertGreaterThanOrEqual(fullscreenFrame.height, app.frame.height * 0.8)
         XCTAssertFalse(element("navigation-tab-movie", in: app).exists, "The dock must not cover the full-screen film page.")
         retainScreenshot("fiche-01-film", in: app)
 
@@ -986,8 +999,32 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
         XCTAssertTrue(finalActor.exists, "The final actor is inaccessible from the remote.")
         XCTAssertEqual(finalActor.label, "Artiste local 12")
-        XCTAssertTrue(element("media-detail-fullscreen", in: app).frame.contains(finalActor.frame))
+        // Accessibility can publish the new actors before their page has
+        // finished laying out. The native handoff to Previous must settle
+        // before its visible content is judged, and containment still has
+        // to become true within the ordinary bounded focus deadline.
         assertFocus(castPrevious, in: app)
+        let filmScreen = element("media-detail-fullscreen", in: app)
+        let screenFrame = nativeFrame("media-detail-fullscreen", in: app)
+        print("TV_REMOTE film bounds: AX=\(filmScreen.frame), UIKit=\(screenFrame)")
+        let actorContained = NSPredicate { _, _ in
+            guard filmScreen.exists, finalActor.exists else { return false }
+            let actorFrame = finalActor.frame
+            return !screenFrame.isEmpty && !actorFrame.isEmpty && screenFrame.contains(actorFrame)
+        }
+        let actorExpectation = XCTNSPredicateExpectation(predicate: actorContained, object: finalActor)
+        let actorResult = XCTWaiter.wait(for: [actorExpectation], timeout: 10 * Self.patience)
+        guard actorResult == .completed else {
+            let accessibilityFrame = seen(filmScreen)?.frame ?? .zero
+            let actorFrame = seen(finalActor)?.frame ?? .zero
+            retainScreenshot("film-neighbours-final-actor-outside-frame", in: app)
+            let attachment = XCTAttachment(string: "Film UIKit frame: \(screenFrame)\nFilm AX frame: \(accessibilityFrame)\nFinal actor frame: \(actorFrame)\n\n\(app.debugDescription)")
+            attachment.name = "film-neighbours-final-actor-geometry"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            XCTFail("The final actor did not settle inside the film: actor=\(actorFrame), film=\(screenFrame), waiter=\(actorResult.rawValue).")
+            return
+        }
         retainScreenshot("film-neighbours-02-last-cast-page", in: app)
         for _ in 0..<12 where !actor.exists {
             assertFocus(castPrevious, in: app)
@@ -1117,35 +1154,56 @@ final class TVRemoteNavigationTests: XCTestCase {
     @MainActor
     private func readCompleteFilmSynopsis(in app: XCUIApplication) {
         let story = element("media-detail-synopsis", in: app)
+        let rendered = element("media-detail-synopsis-rendered", in: app)
         let next = element("media-detail-synopsis-next", in: app)
         let previous = element("media-detail-synopsis-previous", in: app)
-        let screen = element("media-detail-fullscreen", in: app)
+        let screenFrame = nativeFrame("media-detail-fullscreen", in: app)
         XCTAssertTrue(appears(next), "The long film synopsis has no inline continuation.")
         move(.down, to: next, maximumPresses: 3, in: app)
         var pages: Set<String> = []
+        var trace: [String] = []
+        var pageCount: Int?
         var reachedEnd = false
-        for _ in 0..<24 {
+        for attempt in 0..<24 {
+            guard let reading = readNativeSynopsis("media-detail-synopsis", expectedPage: attempt + 1,
+                                                   expectedCount: pageCount, in: app) else { return }
             guard let page = seen(story) else { XCTFail("The film synopsis disappeared."); return }
-            let text = page.value as? String ?? ""
+            pageCount = reading.count
+            let text = reading.text
+            trace.append("Synopsis, page \(reading.index) sur \(reading.count)\n\(text)")
             XCTAssertFalse(text.isEmpty)
             pages.insert(text)
-            XCTAssertTrue(screen.frame.insetBy(dx: -2, dy: -2).contains(page.frame),
+            XCTAssertTrue(screenFrame.insetBy(dx: -2, dy: -2).contains(page.frame),
                           "The synopsis page extends outside the film fiche.")
             XCTAssertLessThanOrEqual(page.frame.maxY, next.frame.minY + 2,
                                      "The synopsis overlaps its own navigation controls.")
-            if text.contains("FIN_SYNOPSIS_COMPLET") { reachedEnd = true; break }
-            XCTAssertTrue(next.isEnabled, "The synopsis stopped before its final paragraph.")
+            if text.contains("FIN_SYNOPSIS_COMPLET") {
+                reachedEnd = reading.index == reading.count
+                break
+            }
+            guard next.isEnabled else {
+                retainSynopsisTrace(trace, name: "film-synopsis-native-pages")
+                retainScreenshot("film-synopsis-missing-end", in: app)
+                XCTFail("The synopsis stopped before its final paragraph: \(reading.index)/\(reading.count), suffix=\(text.suffix(100)).")
+                return
+            }
             assertFocus(next, in: app)
             XCUIRemote.shared.press(.select)
-            assertCondition(NSPredicate(format: "value != %@", text), on: story, in: app)
+            assertCondition(NSPredicate(format: "label == %@", "\(reading.index + 1)/\(reading.count)"), on: rendered, in: app)
         }
+        retainSynopsisTrace(trace, name: "film-synopsis-native-pages")
+        retainScreenshot("film-synopsis-last-page", in: app)
         XCTAssertTrue(reachedEnd, "The complete film synopsis cannot be read through its final paragraph.")
         XCTAssertGreaterThan(pages.count, 1)
         XCTAssertFalse(next.isEnabled)
         assertFocus(previous, in: app)
         // Going back remains possible at the end, where Next is disabled.
         XCUIRemote.shared.press(.select)
-        assertCondition(NSPredicate(format: "NOT (value CONTAINS %@)", "FIN_SYNOPSIS_COMPLET"), on: story, in: app)
+        if let count = pageCount,
+           let earlier = readNativeSynopsis("media-detail-synopsis", expectedPage: count - 1,
+                                             expectedCount: count, in: app) {
+            XCTAssertFalse(earlier.text.contains("FIN_SYNOPSIS_COMPLET"))
+        }
         XCTAssertTrue(next.isEnabled)
     }
 
@@ -1185,15 +1243,18 @@ final class TVRemoteNavigationTests: XCTestCase {
                 failWithTrace("The expanded story disappeared after \(positions.joined(separator: " → ")).")
                 return
             }
-            let text = page.value as? String ?? ""
             let numbers = page.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-            trace.append("\(page.label)\n\(text)")
             guard page.label.hasPrefix("Résumé, page "), numbers.count == 2,
                   numbers[0] > 0, numbers[0] <= numbers[1] else {
                 failWithTrace("The expanded synopsis has no usable native page index/count: \(page.label).")
                 return
             }
             let index = numbers[0], count = numbers[1]
+            guard let reading = readNativeSynopsis("selection-banner-story", expectedPage: index,
+                                                   expectedCount: count, in: app) else { return }
+            let text = reading.text
+            let snapshotText = page.value as? String ?? ""
+            trace.append("\(page.label)\n\(text)")
             positions.append("\(index)/\(count)")
             print("TV_REMOTE synopsis \(index)/\(count): \(text.count) characters; suffix=\(text.suffix(90))")
             guard count <= maximumPages else {
@@ -1221,24 +1282,24 @@ final class TVRemoteNavigationTests: XCTestCase {
             if index == count { break }
             XCUIRemote.shared.press(.select)
             let expectedLabel = "Résumé, page \(index + 1) sur \(count)"
-            let changed = NSPredicate(format: "label == %@ AND value != %@ AND value != ''", expectedLabel, text)
+            let changed = NSPredicate(format: "label == %@ AND value != %@ AND value != ''", expectedLabel, snapshotText)
             let expectation = XCTNSPredicateExpectation(predicate: changed, object: story)
             let result = XCTWaiter.wait(for: [expectation], timeout: 10 * Self.patience)
             guard result == .completed else {
                 let latest = seen(story)
                 let latestText = latest?.value as? String ?? ""
                 trace.append("After OK from \(index)/\(count): \(latest?.label ?? "missing page")\n\(latestText)")
-                failWithTrace("Synopsis OK from \(index)/\(count) did not advance both index and text: label=\(latest?.label ?? "missing"), textChanged=\(latestText != text), suffix=\(latestText.suffix(90)).")
+                failWithTrace("Synopsis OK from \(index)/\(count) did not advance both index and text: label=\(latest?.label ?? "missing"), textChanged=\(latestText != snapshotText), snapshotSuffix=\(latestText.suffix(90)).")
                 return
             }
             assertFocus(next, in: app)
         }
         retainSynopsisTrace(trace)
+        retainScreenshot("synopsis-01-final-page", in: app)
         let finalSuffix = trace.last.map { String($0.suffix(90)) } ?? "none"
         XCTAssertTrue(reachedEnd,
                       "The synopsis never exposed its final paragraph on its last native page. Sequence: \(positions.joined(separator: " → ")); last suffix: \(finalSuffix).")
         XCTAssertGreaterThan(pages.count, 1, "This regression must read more than a single page.")
-        retainScreenshot("synopsis-01-final-page", in: app)
         // The last page cannot strand the remote: Previous and Reduce stay
         // on the top row, even though the expanded banner fills the height.
         XCUIRemote.shared.press(.left)
@@ -1260,11 +1321,65 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func retainSynopsisTrace(_ pages: [String]) {
+    private func retainSynopsisTrace(_ pages: [String], name: String = "expanded-synopsis-native-pages") {
         let attachment = XCTAttachment(string: pages.joined(separator: "\n\n---\n\n"))
-        attachment.name = "expanded-synopsis-native-pages"
+        attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    private struct NativeSynopsisReading {
+        let index: Int
+        let count: Int
+        let text: String
+    }
+
+    /// Reads the very string passed to Text, through noninteractive UIKit
+    /// probes compiled only into the fixture. Long snapshot values stop at
+    /// 512 characters on the hosted tvOS runtime, so every small fragment is
+    /// read and its combined length is checked. No source page is shortened.
+    @MainActor
+    private func readNativeSynopsis(_ identifier: String, expectedPage: Int,
+                                    expectedCount: Int?, in app: XCUIApplication,
+                                    file: StaticString = #filePath, line: UInt = #line) -> NativeSynopsisReading? {
+        let summary = element("\(identifier)-rendered", in: app)
+        XCTAssertTrue(appears(summary), "The rendered synopsis probe is missing.", file: file, line: line)
+        if let count = expectedCount {
+            assertCondition(NSPredicate(format: "label == %@", "\(expectedPage)/\(count)"), on: summary, in: app, file: file, line: line)
+        } else {
+            assertCondition(NSPredicate(format: "label BEGINSWITH %@", "\(expectedPage)/"), on: summary, in: app, file: file, line: line)
+        }
+        guard let before = seen(summary) else {
+            XCTFail("The rendered synopsis probe disappeared.", file: file, line: line)
+            return nil
+        }
+        let position = before.label.split(separator: "/").compactMap { Int($0) }
+        let value = before.value as? String ?? ""
+        let lengths = value.split(separator: "|").compactMap { Int($0) }
+        guard position.count == 2, lengths.count == 2, position[0] == expectedPage,
+              position[1] >= position[0], lengths[0] > 0, (1...128).contains(lengths[1]) else {
+            XCTFail("Invalid rendered synopsis metadata: \(before.label), \(value).", file: file, line: line)
+            return nil
+        }
+        var text = ""
+        for index in 0..<lengths[1] {
+            let fragment = element("\(identifier)-rendered-part-\(index)", in: app)
+            guard appears(fragment), let part = seen(fragment)?.value as? String, !part.isEmpty else {
+                XCTFail("Missing rendered synopsis fragment \(index + 1)/\(lengths[1]).", file: file, line: line)
+                return nil
+            }
+            text += part
+        }
+        XCTAssertEqual(text.utf16.count, lengths[0], "The native probe lost synopsis characters.", file: file, line: line)
+        guard let after = seen(summary), after.label == before.label, (after.value as? String) == value else {
+            XCTFail("The synopsis changed while its rendered text was read.", file: file, line: line)
+            return nil
+        }
+        let exposedPrefix = seen(element(identifier, in: app))?.value as? String ?? ""
+        XCTAssertFalse(exposedPrefix.isEmpty, file: file, line: line)
+        XCTAssertTrue(text.hasPrefix(exposedPrefix), "The production text and its probe disagree.", file: file, line: line)
+        print("TV_REMOTE rendered synopsis \(position[0])/\(position[1]): \(text.count) characters, \(lengths[1]) fragments; AX prefix \(exposedPrefix.count); suffix=\(text.suffix(100))")
+        return NativeSynopsisReading(index: position[0], count: position[1], text: text)
     }
 
     @MainActor
@@ -2760,6 +2875,27 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition(hidden, on: sidebar, in: app, file: file, line: line)
     }
 
+    /// Read a UIKit probe laid out behind the production panel. The frame
+    /// of its SwiftUI AX container may include offscreen scroll descendants;
+    /// it is not the panel's visible bounds and cannot establish clipping.
+    @MainActor
+    private func nativeFrame(_ identifier: String, in app: XCUIApplication,
+                             file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        let probe = element("\(identifier)-native-frame", in: app)
+        guard appears(probe), let value = seen(probe)?.value as? String else {
+            XCTFail("The native frame probe is missing: \(identifier)", file: file, line: line)
+            return .null
+        }
+        let parts = value.split(separator: ";").compactMap { Double($0) }
+        guard parts.count == 4, parts.allSatisfy(\.isFinite), parts[2] > 0, parts[3] > 0 else {
+            XCTFail("The native frame probe is invalid: \(identifier) = \(value)", file: file, line: line)
+            return .null
+        }
+        let frame = CGRect(x: parts[0], y: parts[1], width: parts[2], height: parts[3])
+        print("TV_REMOTE native frame: \(identifier), frame=\(frame)")
+        return frame
+    }
+
     /// The layout is judged by the real native buttons. With the sidebar
     /// gone the two first rows must fit, and their ordinary neighbours must
     /// stay close together even when the first title has focus relief.
@@ -2772,6 +2908,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
         let viewport = element("desk-catalog-viewport", in: app)
         XCTAssertTrue(appears(viewport), "The grid viewport is missing.", file: file, line: line)
+        let viewportFrame = nativeFrame("catalog-grid-viewport", in: app, file: file, line: line)
+        print("TV_REMOTE viewport bounds: AX=\(viewport.frame), UIKit=\(viewportFrame)")
         var frames: [CGRect] = []
         for index in 0..<(2 * count) {
             let control = element("\(prefix)\(index * stride)", in: app)
@@ -2782,8 +2920,8 @@ final class TVRemoteNavigationTests: XCTestCase {
             XCTAssertFalse(state.frame.isEmpty, file: file, line: line)
             XCTAssertTrue(app.frame.insetBy(dx: -2, dy: -2).contains(state.frame),
                           "A title of the first two rows is cut by the screen: \(state.frame)", file: file, line: line)
-            XCTAssertTrue(viewport.frame.insetBy(dx: -2, dy: -2).contains(state.frame),
-                          "A title of the first two rows is cut by the grid viewport: \(state.frame)", file: file, line: line)
+            XCTAssertTrue(viewportFrame.insetBy(dx: -2, dy: -2).contains(state.frame),
+                          "A title of the first two rows is cut by the grid viewport \(viewportFrame): \(state.frame)", file: file, line: line)
             frames.append(state.frame)
         }
         let firstRow = frames.prefix(count).reduce(CGRect.null) { $0.union($1) }

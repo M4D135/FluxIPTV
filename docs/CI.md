@@ -86,15 +86,24 @@ Le workflow dispose uniquement de la permission GitHub `contents: read`. Il ne p
 Le workflow `Native tvOS navigation check` réutilise
 `scripts/test-tvos-catalog-ui.sh` sur `macos-26-intel`, avec Xcode
 26.3 et la même patience de 3 que la CI complète. Il démarre sur les branches
-`work/tvos-navigation-check-*` ou manuellement. La sélection de dix parcours
+`work/tvos-navigation-check-*` ou manuellement. La sélection de douze parcours
 vérifie les trois colonnes coulissantes, le bandeau de sélection, la fiche et ses films voisins, les
 crédits, la bande-annonce, le synopsis complet, les favoris du dock et la
-position du pointeur. Une garde refuse tout nom de test absent ou dupliqué.
+position du pointeur, ainsi que la reconnexion d'une source et les commandes
+de la fiche plein écran. Une garde refuse tout nom de test absent ou dupliqué.
 
 Ce passage ne produit pas les captures initiales de catalogue ni les autres
 parcours de la suite complète. Les pièces jointes XCUIRemote et journaux sont
 conservés, y compris en cas d'échec. Le banc de pile reste exécuté par le
-workflow complet sur Intel ; aucun seuil ni test partagé n'est modifié.
+workflow complet sur Intel ; les exigences de focus et de géométrie restent
+communes aux deux passages.
+
+Le script affiche désormais le début et le résultat de chaque test pendant
+son exécution, en conservant son journal complet. Un second artefact
+`tvos-navigation-readable-*` contient les journaux, traces et PNG, sans dupliquer
+les vidéos et le bundle XCTest : les archives complètes de deux passages ont
+dépassé la limite de 512 Mio du téléchargement par connecteur. L'archive native
+complète reste également publiée.
 
 Les bancs ciblés de cette candidate ont d'abord demandé `macos-26` ARM, puis
 sont passés au même pool Intel que la CI complète après plus de 25 minutes
