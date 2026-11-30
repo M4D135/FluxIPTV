@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="./style.css" />
     <script defer src="./boot.js"></script>
   </head>
-  <body data-space="direct">
+  <body>
     <a class="skip" href="#main">Aller au contenu</a>
     <div id="wall" aria-hidden="true"></div>
     <div id="shade" aria-hidden="true"></div>
@@ -65,23 +65,18 @@
             </button>
           </div>
           <small
-            >Votre navigateur se connecte directement au fournisseur.
-            Vos identifiants restent en mémoire dans cet onglet.</small
+            >Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.</small
           >
         </section>
         <form id="source-form" class="glass">
-          <label for="source-name">Nom de la source (facultatif)</label
-          ><input
-            id="source-name"
-            placeholder="Ex. Mon abonnement"
-            autocomplete="off"
-            maxlength="85"
-          />
           <fieldset data-panel="xtream">
             <label for="server">Serveur</label
             ><input
               id="server"
               type="text"
+              inputmode="url"
+              autocapitalize="none"
+              enterkeyhint="next"
               placeholder="https://serveur.exemple:port"
               spellcheck="false"
               autocomplete="off"
@@ -92,6 +87,8 @@
             ><label for="username">Identifiant</label
             ><input
               id="username"
+              autocapitalize="none"
+              enterkeyhint="next"
               placeholder="Votre identifiant"
               required
               autocomplete="off"
@@ -112,16 +109,13 @@
                 <i data-icon="eye"></i>
               </button>
             </div>
-            <label for="format-tv">Format TV</label
-            ><select id="format-tv">
-              <option value="m3u8">HLS (.m3u8) — recommandé</option>
-              <option value="ts">MPEG-TS (.ts)</option>
-            </select>
           </fieldset>
           <fieldset data-panel="url" hidden disabled>
             <label for="address">Adresse de la playlist</label
             ><input
-              type="url"
+              type="text"
+              inputmode="url"
+              autocapitalize="none"
               id="address"
               placeholder="https://…"
               required
@@ -140,11 +134,24 @@
           </fieldset>
           <div role="status" id="source-result"></div>
           <div class="source-actions">
-            <button type="button" data-dismiss>Annuler</button
-            ><button id="connect" type="submit" class="accent">
+            <button id="connect" type="submit" class="accent">
               Vérifier et ajouter
             </button>
+            <button type="button" data-dismiss>Annuler</button>
           </div>
+          <details id="source-options">
+            <summary>Options</summary>
+            <label for="source-name">Nom de la source (facultatif)</label>
+            <input id="source-name" placeholder="Ex. Mon abonnement" autocomplete="off" maxlength="85">
+            <fieldset data-panel="xtream">
+              <label for="format-tv">Format TV</label>
+              <select id="format-tv">
+                <option value="m3u8">HLS (.m3u8) — recommandé</option>
+                <option value="ts">MPEG-TS (.ts)</option>
+              </select>
+            </fieldset>
+            <label id="remember-source-row" hidden><input type="checkbox" id="remember-source"> Mémoriser la source sur cet appareil</label>
+          </details>
         </form>
       </div>
     </dialog>

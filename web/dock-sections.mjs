@@ -109,7 +109,7 @@ export function dockSlotCount(length, cell, gap, padding, zoom) {
   return Math.max(1, Math.floor((length - padding - zoomAllowance + gap) / (cell + gap)));
 }
 
-function dockSide() {
+export function dockSide() {
   return document.body.matches(".room-home,.is-welcome") ? "bottom" : document.body.dataset.dockPosition || "bottom";
 }
 
@@ -258,11 +258,20 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
   fit();
   const observer = new ResizeObserver(fit);
   for (const node of document.querySelectorAll("#desk-bar,#zones")) observer.observe(node);
+  const dockSize = new ResizeObserver(() => {
+    const box = dock.getBoundingClientRect();
+    if (box.width && box.height) {
+      document.body.style.setProperty("--dock-width", box.width + "px");
+      document.body.style.setProperty("--dock-height", box.height + "px");
+    }
+  });
+  dockSize.observe(dock);
   const prefs = new MutationObserver(fit);
   prefs.observe(document.body, { attributes: true, attributeFilter: ["data-dock-position", "data-magnify", "data-dock"] });
   window.addEventListener("resize", fit);
   return () => {
     observer.disconnect();
+    dockSize.disconnect();
     prefs.disconnect();
     window.removeEventListener("resize", fit);
     document.querySelector("dialog.dock-fan[open]")?.close();

@@ -1,5 +1,5 @@
 import { t as uiText } from "./interface-language.mjs";
-import { button, el } from "./desktop.mjs";
+import { button, el, namedButton } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 import { trailerRoute } from "./metadata.mjs";
 
@@ -7,6 +7,7 @@ export function filmPreview(item, dialog, signal) {
   const delay = 3000;
   let movie = item, timer, frame, cancelled = false, overlay, player, mediaSlot;
   let releaseEmbed;
+  const nav = el("div", null, "preview-toolbar");
   const controls = el("div", null, "preview-actions");
   const trigger = button(uiText("Extrait du film"), () => start(false), "play");
   const indicator = el("span", null, "preview-progress");
@@ -14,9 +15,9 @@ export function filmPreview(item, dialog, signal) {
   bar.max = delay;
   indicator.hidden = true;
   indicator.append(bar, label);
-  const stay = button(uiText("Rester sur la fiche"), cancel, "pause");
+  const stay = button(uiText("Rester sur la fiche"), cancel);
   stay.hidden = true;
-  controls.append(trigger, indicator, stay);
+  controls.append(trigger, stay, nav);
 
   function progress(text, value) {
     label.textContent = text;
@@ -43,7 +44,8 @@ export function filmPreview(item, dialog, signal) {
     current?.remove();
     mediaSlot?.classList.remove("is-previewing");
     progress("");
-    trigger.disabled = false;
+    nav.replaceChildren();
+    trigger.hidden = false;
     if (restore && dialog.open && trigger.isConnected) trigger.focus();
   }
   function start(automatic, forceExcerpt = false) {
@@ -53,19 +55,29 @@ export function filmPreview(item, dialog, signal) {
     if (!trailer && !movie.url) return;
     const current = overlay = el("section", null, "film-preview");
     current.setAttribute("aria-label", trailer ? uiText("Bande-annonce") : uiText("Extrait du film"));
-    const back = button(uiText("Revoir la jaquette"), () => close(true), "back");
-    const nav = el("div", null, "preview-toolbar");
+    const back = button(uiText("Revoir la jaquette"), () => close(true));
+    const screen = el("div", null, "preview-screen");
+    current.append(screen);
     mediaSlot.classList.add("is-previewing");
     mediaSlot.append(current);
-    trigger.disabled = true;
-    progress("Chargement…");
+    trigger.hidden = true;
+    progress(uiText("Chargement…"));
     if (trailer?.youtube) {
       const embed = el("iframe");
+      embed.tabIndex = -1;
       embed.title = uiText("Bande-annonce YouTube");
       embed.allow = "autoplay; encrypted-media; fullscreen";
       embed.allowFullscreen = true;
       embed.referrerPolicy = "origin";
       const origin = "https://www.youtube-nocookie.com";
+      let playing = false, muted = automatic;
+      const play = button(uiText("Lecture"), () => send({event:"command",func:playing ? "pauseVideo" : "playVideo"}));
+      const sound = namedButton(muted ? uiText("Activer le son") : uiText("Couper le son"), () => {
+        muted = !muted;
+        send({event:"command",func:muted ? "mute" : "unMute"});
+        sound.title = muted ? uiText("Activer le son") : uiText("Couper le son");
+        sound.setAttribute("aria-label", sound.title);
+      }, "audio");
       const fallback = () => {
         if (overlay !== current) return;
         if (movie.url) {
@@ -73,7 +85,7 @@ export function filmPreview(item, dialog, signal) {
           start(automatic, true);
         } else {
           releaseEmbed?.();
-          progress("Bande-annonce indisponible.");
+          progress(uiText("Bande-annonce indisponible."));
         }
       };
       function send(message) { embed.contentWindow?.postMessage(JSON.stringify(message), origin); }
@@ -88,7 +100,12 @@ export function filmPreview(item, dialog, signal) {
           for (const name of ["onError", "onStateChange"]) send({event:"command",func:"addEventListener",args:[name]});
         }
         const state = data?.event === "onStateChange" ? data.info : data?.info?.playerState;
-        if (state === 1 || state === 2) { clearTimeout(deadline); progress(""); }
+        if (state === 1 || state === 2) {
+          playing = state === 1;
+          play.textContent = playing ? uiText("Pause") : uiText("Lecture");
+          clearTimeout(deadline);
+          progress("");
+        }
       }
       const deadline = setTimeout(fallback, 15000);
       const handshake = setInterval(() => send({event:"listening",id:"flux-preview"}), 500);
@@ -97,10 +114,10 @@ export function filmPreview(item, dialog, signal) {
       embed.onerror = fallback;
       embed.src = "https://www.youtube-nocookie.com/embed/" + trailer.youtube +
         "?enablejsapi=1&origin=" + encodeURIComponent(location.origin) + "&autoplay=1&playsinline=1&mute=" + (automatic ? "1" : "0");
-      if (movie.url) nav.append(button(uiText("Extrait du film"), () => { close(false); start(false, true); }, "play"));
-      nav.append(back);
-      current.append(embed, nav);
-      if (!automatic) back.focus({preventScroll:true});
+      nav.append(play, sound, back);
+      if (movie.url) nav.append(namedButton(uiText("Extrait du film"), () => { close(false); start(false, true); }, "movie"));
+      screen.append(embed);
+      if (!automatic) play.focus({preventScroll:true});
       return;
     }
     const video = el("video");
@@ -110,7 +127,7 @@ export function filmPreview(item, dialog, signal) {
     status.setAttribute("role", "status");
     let excerpt = !trailer;
     function load() {
-      progress("Chargement…");
+      progress(uiText("Chargement…"));
       play.textContent = uiText("Lecture");
       player.play(excerpt ? movie.url : trailer.url, true, excerpt ? movie.alternatives : []);
     }
@@ -119,17 +136,19 @@ export function filmPreview(item, dialog, signal) {
       else if (video.paused) video.play().catch(() => { status.textContent = uiText("Lecture indisponible."); });
       else video.pause();
     });
-    const sound = button(video.muted ? uiText("Activer le son") : uiText("Couper le son"), () => {
+    const sound = namedButton(video.muted ? uiText("Activer le son") : uiText("Couper le son"), () => {
       video.muted = !video.muted;
-      sound.textContent = video.muted ? uiText("Activer le son") : uiText("Couper le son");
-    });
-    function finish() { close(current.contains(document.activeElement)); }
+      sound.title = video.muted ? uiText("Activer le son") : uiText("Couper le son");
+      sound.setAttribute("aria-label", sound.title);
+    }, "audio");
+    function finish() { close(nav.contains(document.activeElement)); }
     video.ontimeupdate = () => { if (excerpt && video.currentTime >= 30) finish(); };
     video.onplaying = () => { play.textContent = uiText("Pause"); progress(""); status.textContent = ""; };
     video.onpause = () => { if (!video.dataset.failed) play.textContent = uiText("Lecture"); };
     video.onended = finish;
     nav.append(play, sound, back);
-    current.append(video, nav, status);
+    screen.append(video);
+    current.append(status);
     if (!automatic) play.focus({preventScroll:true});
     player = createPlayer(video, message => {
       if (overlay !== current) return;
@@ -151,7 +170,9 @@ export function filmPreview(item, dialog, signal) {
     mediaSlot = slot;
     movie = info;
     const trailer = trailerRoute(info.trailer);
-    trigger.lastChild.textContent = trailer ? uiText("Regarder la bande-annonce") : uiText("Extrait du film");
+    trigger.lastChild.textContent = trailer ? uiText("Bande-annonce") : uiText("Extrait du film");
+    trigger.title = trailer ? uiText("Regarder la bande-annonce") : uiText("Extrait du film");
+    if (indicator.parentNode !== slot) slot.append(indicator);
     controls.hidden = !movie.url && !trailer;
     if (controls.parentNode !== host) host.append(controls);
     if (!ready || cancelled || controls.hidden || timer) return;
@@ -170,14 +191,22 @@ export function filmPreview(item, dialog, signal) {
     if (e.type === "keydown" && !["ArrowDown","ArrowUp","ArrowLeft","ArrowRight","Tab","Enter"," ","Escape"].includes(e.key)) return;
     cancel();
   }
-  for (const type of ["pointerdown","keydown","wheel","touchstart"])
-    dialog.addEventListener(type, interaction, {capture:true, signal});
-  document.addEventListener("visibilitychange", () => {
+  const gestures = ["pointerdown","keydown","wheel","touchstart"];
+  for (const type of gestures) dialog.addEventListener(type, interaction, true);
+  function visibility() {
     if (document.hidden) { cancel(); close(false); }
-  }, {signal});
-  document.addEventListener("toggle", event => {
+  }
+  function otherDialog(event) {
     if (event.target instanceof HTMLDialogElement && event.target !== dialog && event.target.open) { cancel(); close(false); }
-  }, {capture:true, signal});
-  signal.addEventListener("abort", () => { cancel(); close(false); }, {once:true});
+  }
+  document.addEventListener("visibilitychange", visibility);
+  document.addEventListener("toggle", otherDialog, true);
+  signal.addEventListener("abort", () => {
+    for (const type of gestures) dialog.removeEventListener(type, interaction, true);
+    document.removeEventListener("visibilitychange", visibility);
+    document.removeEventListener("toggle", otherDialog, true);
+    cancel();
+    close(false);
+  }, {once:true});
   return { update, stop() { cancel(); close(false); } };
 }

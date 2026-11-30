@@ -30,12 +30,21 @@ async function readRelease(url) {
   } finally { clearTimeout(timeout); }
 }
 
+let installed;
+export function installedRelease() {
+  if (!installed) installed = readRelease("./version.json").catch(error => {
+    installed = undefined;
+    throw error;
+  });
+  return installed;
+}
+
 export async function checkPlatformUpdate() {
   const desktop = location.protocol === "flux:" && location.hostname === "app";
   const android = location.origin === "https://appassets.androidplatform.net";
   if (!desktop && !android) return;
-  const [installed, latest] = await Promise.all([readRelease("./version.json"), readRelease(releaseURL)]);
-  if (!shouldOfferRelease(installed, latest, storeGet(lastOffer, ""))) return;
+  const [current, latest] = await Promise.all([installedRelease(), readRelease(releaseURL)]);
+  if (!shouldOfferRelease(current, latest, storeGet(lastOffer, ""))) return;
 
   // A source picker or a player may have opened while the manifest was loading.
   for (let opened; (opened = document.querySelector("dialog[open]"));) {

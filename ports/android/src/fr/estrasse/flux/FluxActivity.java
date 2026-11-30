@@ -6,6 +6,8 @@ import android.content.ActivityNotFoundException;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.content.res.Configuration;
+import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.*;
 import android.widget.FrameLayout;
@@ -21,6 +23,7 @@ public final class FluxActivity extends Activity {
     private View fullscreen;
     private WebChromeClient.CustomViewCallback exitFullscreen;
     private ValueCallback<Uri[]> files;
+    private boolean television;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -34,7 +37,8 @@ public final class FluxActivity extends Activity {
         setContentView(frame);
         web = new WebView(this);
         frame.addView(web);
-        boolean television = getPackageManager().hasSystemFeature("android.software.leanback");
+        television = getPackageManager().hasSystemFeature("android.software.leanback")
+            || (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
         if (television) {
             web.setFocusable(true);
             web.setFocusableInTouchMode(true);
@@ -49,11 +53,6 @@ public final class FluxActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WebViewClient() {
-            @Override public void onPageFinished(WebView view, String url) {
-                if (television && START.equals(url)) {
-                    view.evaluateJavascript("if(document.activeElement===document.body)document.querySelector('.welcome-load,#dock a')?.focus()", null);
-                }
-            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 if (!req.isForMainFrame()) return false;
                 Uri url = req.getUrl();
@@ -104,7 +103,7 @@ public final class FluxActivity extends Activity {
             }
             @Override public void onHideCustomView() { leaveFullscreen(); }
         });
-        web.loadUrl(START);
+        web.loadUrl(television ? START + "?platform=androidtv" : START);
     }
     private static WebResourceResponse missing() {
         return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Collections.emptyMap(), null);
@@ -127,11 +126,19 @@ public final class FluxActivity extends Activity {
     }
     @Override public void onBackPressed() {
         if (fullscreen != null) { leaveFullscreen(); return; }
-        web.evaluateJavascript("(()=>{const d=[...document.querySelectorAll('dialog[open]')].pop();if(d){d.close();return true}return false})()", closed -> {
+        web.evaluateJavascript("(()=>{if(!document.dispatchEvent(new Event('flux-remote-back',{cancelable:true})))return true;const d=[...document.querySelectorAll('dialog[open]')].pop();if(d){d.close();return true}return false})()", closed -> {
             if ("true".equals(closed)) return;
             if (web.canGoBack()) web.goBack();
             else finish();
         });
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        // WebView consumes DPAD_CENTER on text fields before the page can open the TV keyboard.
+        if (television && fullscreen == null && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER)
+            return super.dispatchKeyEvent(new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(),
+                KeyEvent.KEYCODE_ENTER, event.getRepeatCount(), event.getMetaState(), event.getDeviceId(),
+                event.getScanCode(), event.getFlags(), event.getSource()));
+        return super.dispatchKeyEvent(event);
     }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }

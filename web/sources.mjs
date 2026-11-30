@@ -1,3 +1,4 @@
+import { canSaveSource, saveSource, forgetSource, hasSavedSource } from "./saved-source.mjs";
 import { t as uiText } from "./interface-language.mjs";
 // Some Xtream APIs return an empty authentication challenge even over valid TLS.
 export async function probeXtreamHTTPS(url, signal) {
@@ -39,6 +40,65 @@ export async function probeXtreamHTTPS(url, signal) {
   return null;
 }
 
+function usableURL(value) {
+  let u;
+  try {
+    u = new URL(value.includes("://") ? value : "https://" + value);
+  } catch {
+    throw new Error(uiText("Saisissez une adresse HTTP ou HTTPS complète."));
+  }
+  if (!["http:", "https:"].includes(u.protocol))
+    throw new Error(uiText("Saisissez une adresse HTTP ou HTTPS."));
+  if (u.username || u.password)
+    throw new Error(
+      uiText("Utilisez les champs prévus pour les identifiants Xtream."),
+    );
+  return u;
+}
+
+export async function openPlaylist(config, signal) {
+  const { loadXtream, parseM3U } = await import("./catalogue.mjs");
+  const { format, name } = config;
+  let key = "m3u", label, type, refresh;
+  if (format === "xtream") {
+    const server = usableURL(config.server);
+    key = "xtream:" + server.origin + server.pathname + ":" + config.username;
+    label = server.hostname;
+    type = "Xtream Codes";
+    refresh = signal => loadXtream({ server: config.endpoint, username: config.username,
+      password: config.password, tvFormat: config.tvFormat }, signal);
+  } else {
+    const url = format === "url" ? usableURL(config.address) : null;
+    label = url?.hostname || "Playlist locale";
+    type = url ? "URL M3U" : "Fichier M3U";
+    refresh = async signal => {
+      let text = config.text, base;
+      if (url) {
+        let response;
+        try {
+          response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          const hint = url.protocol === "http:" && location.protocol === "https:"
+            ? " Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
+            : " Vérifiez l’adresse et l’autorisation d’accès depuis Flux, ou importez le fichier M3U.";
+          throw new Error(uiText("Playlist inaccessible.") + hint);
+        }
+        if (!response.ok) throw new Error(uiText("Le fournisseur a refusé la playlist ou ne la trouve pas."));
+        text = await response.text();
+        base = response.url;
+      }
+      if (/^[ \t]*#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/im.test(text))
+        throw new Error(uiText("Ce fichier est un flux HLS. Importez une playlist M3U de titres qui contient son adresse."));
+      try { return { items: parseM3U(text, base) }; }
+      catch { throw new Error(uiText("La playlist M3U est illisible.")); }
+    };
+  }
+  const data = await refresh(signal);
+  if (!data.items?.length) throw new Error(uiText("Cette source ne contient aucun titre lisible."));
+  return { source: { ...data, label: name || label, type, refresh }, key };
+}
+
 export function bindSourceForm(setSource) {
   const $ = (s) => document.querySelector(s);
   let pending,
@@ -46,7 +106,7 @@ export function bindSourceForm(setSource) {
   function cancelImport() {
     pending?.abort();
     pending = null;
-    $("#connect").disabled = false;
+    $("#connect").removeAttribute("aria-disabled");
   }
   function clearPrivateInputs() {
     for (const id of [
@@ -62,8 +122,13 @@ export function bindSourceForm(setSource) {
   $("#source-dialog").addEventListener("close", () => {
     cancelImport();
     clearPrivateInputs();
+    $("#source-options").open = false;
     $("#password").type = "password";
+    $("#show-password").setAttribute("aria-label", uiText("Afficher le mot de passe"));
   });
+  $("#remember-source-row").hidden = !canSaveSource;
+  $("#remember-source").checked = canSaveSource && location.origin === "https://appassets.androidplatform.net";
+  const tvForm = document.body.classList.contains("tv-remote");
   document.querySelectorAll("[data-format]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -76,8 +141,70 @@ export function bindSourceForm(setSource) {
         document.querySelectorAll("[data-panel]").forEach((p) => {
           p.hidden = p.disabled = p.dataset.panel !== format;
         });
+        if (tvForm) $("#source-form fieldset:not([hidden]) input").focus();
       }),
   );
+  if (tvForm) {
+    const dialog = $("#source-dialog");
+    // Let the remote browse the fields. Open the TV keyboard only when a field is activated.
+    const keyboardFields = document.body.classList.contains("android-tv")
+      ? dialog.querySelectorAll("input:not([type=file]):not([type=checkbox])") : [];
+    for (const field of keyboardFields) {
+      const mode = field.inputMode || "text";
+      field.inputMode = "none";
+      function edit() {
+        if (field.inputMode !== "none") return;
+        field.blur();
+        field.inputMode = mode;
+        field.focus();
+      }
+      field.addEventListener("blur", () => { field.inputMode = "none"; });
+      field.addEventListener("click", edit);
+      field.addEventListener("keydown", event => {
+        if (event.key === "Enter" && field.inputMode === "none") {
+          event.preventDefault();
+          edit();
+        }
+      });
+    }
+    dialog.addEventListener("keydown", event => {
+      if (event.key === "Enter" && event.target.type === "checkbox") {
+        event.preventDefault();
+        if (!event.repeat) event.target.click();
+        return;
+      }
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key) || event.isComposing) return;
+      const current = event.target;
+      const selectors = [
+        "[data-format]", "#server,#address,#playlist", "#username", "#password,#show-password",
+        "#source-result a,#source-result button", ".source-actions button", "#source-options summary",
+        "#source-name", "#format-tv", "#remember-source",
+      ];
+      const rows = selectors.map(selector => [...dialog.querySelectorAll(selector)].filter(node =>
+        !node.disabled && node.getClientRects().length &&
+        (!node.closest("details:not([open])") || node.tagName === "SUMMARY")
+      )).filter(row => row.length);
+      const i = rows.findIndex(row => row.includes(current));
+      if (i < 0) return;
+      const row = rows[i], col = row.indexOf(current);
+      if (event.key === "ArrowDown" && current.dataset.format) {
+        event.preventDefault();
+        current.click();
+        return;
+      }
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        const target = rows[i + (event.key === "ArrowUp" ? -1 : 1)];
+        (target?.find(node => node.getAttribute("aria-pressed") === "true") || target?.[0])?.focus();
+        return;
+      }
+      const forward = event.key === (document.documentElement.dir === "rtl" ? "ArrowLeft" : "ArrowRight");
+      if (current.matches("input") &&
+          !(current.id === "password" && forward && current.selectionStart === current.value.length)) return;
+      event.preventDefault();
+      row[col + (forward ? 1 : -1)]?.focus();
+    });
+  }
   $("#show-password").onclick = () => {
     const field = $("#password");
     field.type = field.type === "password" ? "text" : "password";
@@ -88,21 +215,6 @@ export function bindSourceForm(setSource) {
         : uiText("Masquer le mot de passe"),
     );
   };
-  function usableURL(value) {
-    let u;
-    try {
-      u = new URL(value.includes("://") ? value : "https://" + value);
-    } catch {
-      throw new Error(uiText("Saisissez une adresse HTTP ou HTTPS complète."));
-    }
-    if (!["http:", "https:"].includes(u.protocol))
-      throw new Error(uiText("Saisissez une adresse HTTP ou HTTPS."));
-    if (u.username || u.password)
-      throw new Error(
-        uiText("Utilisez les champs prévus pour les identifiants Xtream."),
-      );
-    return u;
-  }
   $("#source-form").addEventListener("input", () => {
     cancelImport();
     $("#source-result").textContent = "";
@@ -128,7 +240,7 @@ export function bindSourceForm(setSource) {
   }
   $("#source-form").onsubmit = (event) => {
     event.preventDefault();
-    importSource();
+    if (!pending) importSource();
   };
   async function importSource(directHTTP) {
     cancelImport();
@@ -136,16 +248,14 @@ export function bindSourceForm(setSource) {
     pending = job;
     const result = $("#source-result");
     result.textContent = uiText("Ouverture de la source…");
-    $("#connect").disabled = true;
-    let label, key, items, episodes, details, refresh;
+    $("#connect").setAttribute("aria-disabled", "true");
+    const config = { format, name: $("#source-name").value.trim() };
+    const remember = $("#remember-source").checked && canSaveSource;
     try {
       if (format === "xtream") {
         const u = usableURL($("#server").value.trim());
         if (u.origin === location.origin)
           throw new Error(uiText("Indiquez le serveur de votre fournisseur IPTV."));
-        const tvFormat = $("#format-tv").value;
-        const username = $("#username").value.trim(),
-          password = $("#password").value;
         let endpoint = u;
         if (
           location.protocol === "https:" &&
@@ -160,110 +270,33 @@ export function bindSourceForm(setSource) {
         }
         if (endpoint.origin === location.origin)
           throw new Error(uiText("Indiquez le serveur de votre fournisseur IPTV."));
-        const login = { server: endpoint.href, username, password, tvFormat };
-        refresh = async (signal) => {
-          const { loadXtream } = await import("./catalogue.mjs");
-          return loadXtream(login, signal);
-        };
-        ({ items, episodes, details } = await refresh(job.signal));
-        label = u.hostname;
-        key = "xtream:" + u.origin + u.pathname + ":" + username;
+        Object.assign(config, { server: u.href, endpoint: endpoint.href, username: $("#username").value.trim(),
+          password: $("#password").value, tvFormat: $("#format-tv").value });
+      } else if (format === "file") {
+        const file = $("#playlist").files[0];
+        if (!file) throw new Error(uiText("Choisissez un fichier M3U."));
+        config.text = typeof file.text === "function" ? await file.text() : await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error(uiText("La playlist M3U est illisible.")));
+          reader.readAsText(file);
+        });
       } else {
-        let text, base;
-        if (format === "file") {
-          const file = $("#playlist").files[0];
-          if (!file) throw new Error(uiText("Choisissez un fichier M3U."));
-          text = await file.text();
-          refresh = async () => ({
-            items: (await import("./catalogue.mjs")).parseM3U(
-              await file.text(),
-            ),
-          });
-          label = "Playlist locale";
-          key = "m3u";
-        } else {
-          const u = usableURL($("#address").value.trim());
-          let response;
-          try {
-            response = await fetch(u, {
-              signal: job.signal,
-              credentials: "omit",
-              referrerPolicy: "no-referrer",
-              cache: "no-store",
-            });
-          } catch {
-            const hint =
-              u.protocol === "http:" && location.protocol === "https:"
-                ? " Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
-                : " Vérifiez l’adresse et l’autorisation d’accès depuis Flux, ou importez le fichier M3U.";
-            throw new Error(uiText("Playlist inaccessible.") + hint);
-          }
-          if (!response.ok)
-            throw new Error(
-              uiText("Le fournisseur a refusé la playlist ou ne la trouve pas."),
-            );
-          text = await response.text();
-          base = response.url;
-          refresh = async (signal) => {
-            const r = await fetch(u, {
-              signal,
-              credentials: "omit",
-              referrerPolicy: "no-referrer",
-              cache: "no-store",
-            });
-            if (!r.ok) throw new Error();
-            return {
-              items: (await import("./catalogue.mjs")).parseM3U(
-                await r.text(),
-                r.url,
-              ),
-            };
-          };
-          label = u.hostname;
-          key = "m3u";
-        }
-        if (
-          /^[ \t]*#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/im.test(
-            text,
-          )
-        )
-          throw new Error(
-            uiText("Ce fichier est un flux HLS. Importez une playlist M3U de titres qui contient son adresse."),
-          );
-        try {
-          const { parseM3U } = await import("./catalogue.mjs");
-          items = parseM3U(text, base);
-        } catch {
-          throw new Error(uiText("La playlist M3U est illisible."));
-        }
+        config.address = usableURL($("#address").value.trim()).href;
       }
-      if (!items?.length)
-        throw new Error(uiText("Cette source ne contient aucun titre lisible."));
+      const { source, key } = await openPlaylist(config, job.signal);
       if (job.signal.aborted || pending !== job) return;
-      label = $("#source-name").value.trim() || label;
+      if (remember) await saveSource(config, job.signal);
+      else if (canSaveSource && await hasSavedSource()) await forgetSource(job.signal);
+      if (job.signal.aborted || pending !== job) return;
       $("#source-dialog").close();
-      setSource(
-        {
-          label,
-          items,
-          episodes,
-          details,
-          refresh,
-          type:
-            format === "xtream"
-              ? "Xtream Codes"
-              : format === "url"
-                ? "URL M3U"
-                : "Fichier M3U",
-        },
-        key,
-      );
+      setSource(source, key);
     } catch (err) {
       if (!job.signal.aborted) result.textContent = err.message;
     } finally {
       if (pending === job) {
         pending = null;
-        $("#connect").disabled = false;
+        $("#connect").removeAttribute("aria-disabled");
       }
     }
   }

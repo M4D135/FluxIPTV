@@ -1,6 +1,7 @@
 import { t as uiText, interfaceLanguages } from "./interface-language.mjs";
 import { readSections, saveSections, focusFolderWhenReady } from "./dock-sections.mjs";
 import { openStudio } from "./appearance.mjs";
+import { installedRelease } from "./platform-update.mjs";
 import {
   $,
   rooms, dockOrder, screenNavigation,
@@ -45,7 +46,8 @@ export function settings(ctx, section, change) {
     }
     nav.append(item);
   }
-  nav.append(downloadsLink(), el("small", "FLUX 0.9.31", "version"));
+  const version = el("small", "FLUX", "version");
+  nav.append(downloadsLink(), version);
   const panel = el("section", null, "settings-panel glass");
   panel.append(el("h1", uiText(section)));
   const { source, prefs, save } = ctx;
@@ -147,7 +149,7 @@ export function settings(ctx, section, change) {
     add.append(text, icon("next"));
     panel.append(add);
     panel.append(
-      el("small", uiText("Les identifiants restent dans cet onglet."), "note"),
+      el("small", uiText("Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source."), "note"),
     );
     if (!source)
       panel.append(
@@ -368,7 +370,6 @@ export function settings(ctx, section, change) {
       button(uiText("Ouvrir les favoris"), () => (location.hash = "favoris"), "star"),
     );
   } else {
-    info(uiText("FLUX IPTV Web · interface macOS 0.9.31"));
     info(uiText("Connexion sécurisée · %@", isSecureContext ? uiText("oui") : uiText("non")));
     info(
       uiText("Lecture HLS · %@", document
@@ -378,6 +379,9 @@ export function settings(ctx, section, change) {
           : uiText("hls.js si disponible")),
     );
   }
+  installedRelease().then(release => {
+    version.textContent = "FLUX " + release.version + " (" + release.build + ")";
+  }).catch(() => {});
   layout.append(nav, panel);
   return layout;
 }

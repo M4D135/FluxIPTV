@@ -1681,6 +1681,10 @@ struct FluxScreen: View, Equatable {
 
     // Generated stage and artwork exist only in catalogue/series mode.
     // No decorative render passes or backdrop downloads behind video.
+    private var showsWelcomeBackdrop: Bool {
+        library.sources.isEmpty && page != .settings && page != .player
+    }
+
     private var background: some View {
         ZStack {
             if page == .player || (heldItem != nil && !usesDesk) {
@@ -1691,7 +1695,7 @@ struct FluxScreen: View, Equatable {
                     spaceStages
                     #else
                     FluxBackdrop(theme: theme)
-                    FluxSpaceStage(space: FluxSpace(kind: library.contentKind), kind: library.contentKind)
+                    FluxSpaceStage(space: showsWelcomeBackdrop ? .home : FluxSpace(kind: library.contentKind), kind: library.contentKind)
                     #endif
                 }
                 // A fiche or the settings float over the same room, out of focus.
@@ -7165,6 +7169,7 @@ extension FluxScreen {
     /// open. Pointing at an icon brings its pictures forward at once, and
     /// opening the screen keeps the very same view.
     private var mountedSpaces: [FluxSpace] {
+        if showsWelcomeBackdrop { return [.home] }
         let kinds: [FluxSpace] = [.live, .movie, .series]
         if showsHome { return (homeKeepsItsOwn ? [.home] : []) + kinds + [.search, .favorites, .settings] }
         return kinds.contains(currentSpace) ? kinds : kinds + [currentSpace]
@@ -7180,6 +7185,7 @@ extension FluxScreen {
     /// keeps its own. Those stay behind what is kept in the bar and its
     /// folders.
     private var shownSpace: FluxSpace {
+        if showsWelcomeBackdrop { return .home }
         guard showsHome else { return currentSpace }
         return homeKeepsItsOwn && !homePointsAtDestination ? .home : homeSpace
     }

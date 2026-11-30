@@ -31773,6 +31773,58 @@
     }
    }
   },
+  "Mémoriser la source sur cet appareil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mémoriser la source sur cet appareil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Remember the source on this device"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Recordar la fuente en este dispositivo"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guardar a fonte neste dispositivo"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Запомнить источник на этом устройстве"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在此设备上记住此来源"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "このデバイスにソースを保存"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تذكّر المصدر على هذا الجهاز"
+     }
+    }
+   }
+  },
   "Mise à jour disponible": {
    "localizations": {
     "fr": {

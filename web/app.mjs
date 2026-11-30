@@ -5,6 +5,7 @@ import {
   saveSections,
   sectionChoices,
   renderSections,
+  dockSide,
 } from "./dock-sections.mjs";
 import { localeFor, localeName } from "./media-locale.mjs";
 import { showAppearance } from "./appearance.mjs";
@@ -28,16 +29,23 @@ import {
   notice,
   sample,
 } from "./desktop.mjs";
-import { bindSourceForm } from "./sources.mjs";
+import { bindSourceForm, openPlaylist } from "./sources.mjs";
+import { hasSavedSource, savedSource, forgetSource } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
+import { navigateTV } from "./tv-navigation.mjs";
 import { dockOrder, screenNavigation } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 import { settings } from "./settings.mjs";
 import { mountControls, playbackTime } from "./controls.mjs";
 
-const webOSApp = new URLSearchParams(location.search).get("platform") === "webos";
+const platform = new URLSearchParams(location.search).get("platform");
+const androidTV = platform === "androidtv";
+if (androidTV) document.body.classList.add("android-tv");
+const webOSApp = platform === "webos";
 const webOSTV = webOSApp || /\bweb[o0]s\b/i.test(navigator.userAgent);
+const tvRemote = androidTV || webOSTV || /Android TV|Google[ -]?TV|Smart[ -]?TV|BRAVIA|SHIELD Android TV|\bAFT[A-Z0-9]+\b|HbbTV|\bCrKey\b|\bMiTV/i.test(navigator.userAgent);
+document.body.classList.toggle("tv-remote", tvRemote);
 const focusSelector = CSS.supports("selector(:focus-visible)") ? ":focus-visible" : ":focus";
 
 const main = $("#main"),
@@ -208,6 +216,7 @@ function openSource(destination) {
   d.dataset.destination = typeof destination === "string" && rooms[destination] ? destination : "accueil";
   $("#source-result").textContent = "";
   showDialog(d);
+  if (tvRemote) d.querySelector('[data-format][aria-pressed="true"]')?.focus();
 }
 function setSource(next, key, destination = "accueil") {
   refreshJob?.abort();
@@ -225,6 +234,43 @@ function setSource(next, key, destination = "accueil") {
   render();
 }
 bindSourceForm((next, key) => setSource(next, key, $("#source-dialog").dataset.destination || "accueil"));
+async function disconnectSource() {
+  try {
+    await forgetSource();
+    setSource(null, "");
+  } catch (error) { notice(uiText("Déconnecter la source"), error.message); }
+}
+
+async function restoreSource() {
+  if (!await hasSavedSource() || source || document.querySelector("dialog[open]")) return;
+  const dialog = el("dialog", "", "sheet compact");
+  const job = new AbortController();
+  const status = el("p", uiText("Ouverture de la source…"));
+  status.setAttribute("role", "status");
+  dialog.setAttribute("aria-label", uiText("Ouverture de la source…"));
+  dialog.append(status, button(uiText("Annuler"), () => dialog.close()));
+  dialog.addEventListener("close", () => { job.abort(); dialog.remove(); }, { once: true });
+  document.body.append(dialog);
+  showDialog(dialog);
+  $("#remember-source").checked = true;
+  try {
+    const config = await savedSource();
+    if (!config) { dialog.close(); return; }
+    const { source: restored, key } = await openPlaylist(config, job.signal);
+    if (job.signal.aborted || !dialog.open) return;
+    dialog.close();
+    setSource(restored, key, route());
+  } catch (error) {
+    if (!dialog.open) return;
+    status.textContent = error.message;
+    const retry = button(uiText("Réessayer"), () => { dialog.close(); void restoreSource(); });
+    dialog.replaceChildren(status, retry, button(uiText("Charger une liste"), () => {
+      dialog.close(); openSource();
+    }), button(uiText("Déconnecter la source"), () => { dialog.close(); void disconnectSource(); }));
+    retry.focus();
+  }
+}
+
 function demo() {
   setSource(sample(), "demo");
 }
@@ -416,8 +462,8 @@ function goBack() {
     !dock.contains(document.activeElement) &&
     route() !== "accueil"
   ) {
-    dock.querySelector("[aria-current]")?.focus();
-    return;
+    const target = preferredDockItem();
+    if (target) { target.focus(); return; }
   }
   const prior = roomHistory.at(-1);
   if (prior) {
@@ -466,7 +512,8 @@ function pickHome(room, initial = false) {
 function highlightDock(target) {
   const items = [...dock.querySelectorAll(".dock-item")];
   const home = route() === "accueil" || document.body.classList.contains("is-welcome");
-  const selected = target || (home && items.find(item => item.dataset.room === homeRoom));
+  const selected = target || items.find(item => item === document.activeElement) ||
+    (home && source && !document.querySelector("dialog[open]") && items.find(item => item.dataset.room === homeRoom));
   const index = items.indexOf(selected);
   const zoom = {off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7}[prefs.magnify] ?? 1.55;
   const strength = zoom * (home ? 0.36 : 0.42);
@@ -481,9 +528,11 @@ function pointDock(item) {
   if (item?.dataset.room) pickHome(item.dataset.room);
   highlightDock(item);
 }
-dock.addEventListener("pointerover", e => {
+// A stationary pointer can cross a tile boundary when keyboard focus resizes the dock.
+dock.addEventListener("pointermove", e => {
+  if (e.pointerType === "touch") return;
   const item = e.target.closest(".dock-item");
-  if (item && !item.contains(e.relatedTarget)) pointDock(item);
+  if (item && !item.classList.contains("magnified")) pointDock(item);
 });
 dock.addEventListener("focusin", e => pointDock(e.target.closest(".dock-item")));
 dock.addEventListener("pointerleave", () => highlightDock(dock.querySelector(".dock-item" + focusSelector)));
@@ -652,7 +701,14 @@ function recordPosition() {
     if (marker.dataset.watchKey === resumeKey) watchMarker(marker, resumeKey);
   }
 }
+let detailLauncher, playerLauncher;
+function restoreLauncher(node) {
+  if (!tvRemote || !node?.isConnected || !node.getClientRects().length) return;
+  const opened = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
+  if (!opened || opened.contains(node)) node.focus();
+}
 async function openPlayer(i) {
+  if (!playDialog.open) playerLauncher = document.activeElement;
   const request = ++playRequest;
   const origin = source, generation = viewGeneration;
   const key = await keyFor(i);
@@ -701,6 +757,7 @@ function openItem(i) {
     openPlayer(i);
     return;
   }
+  detailLauncher = document.activeElement;
   if (i.kind === "series" && !i.url && source?.episodes) {
     seriesScreen(i);
     return;
@@ -718,7 +775,7 @@ function sleeve(i, cls = "") {
     );
   return cover;
 }
-function filmSheet(i) {
+function filmSheet(i, focusOffset) {
   let playable = i;
   shownItem = i;
   detailJob?.abort();
@@ -728,15 +785,18 @@ function filmSheet(i) {
   const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal) : null;
   const top = el("div", null, "detail-top");
   const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
-  top.append(back);
+  top.append(back, badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
   const pool = currentRows.filter(row => row.kind === i.kind);
   const index = pool.findIndex(row => row.id === i.id);
-  const neighbours = el("div", null, "inline");
+  const neighbours = el("div", null, "film-neighbours");
+  let nextFocus;
   for (const [offset, label, glyph] of [[-1,"Film précédent","back"], [1,"Film suivant","next"]]) {
-    if (index >= 0 && pool[index + offset])
-      neighbours.append(namedButton(uiText(label), () => filmSheet(pool[index + offset]), glyph));
+    if (index < 0 || !pool[index + offset]) continue;
+    const neighbour = namedButton(uiText(label), () => filmSheet(pool[index + offset], offset), glyph);
+    neighbour.className = offset < 0 ? "prev-film" : "next-film";
+    neighbours.append(neighbour);
+    if (focusOffset === offset) nextFocus = neighbour;
   }
-  top.append(neighbours);
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
@@ -745,14 +805,48 @@ function filmSheet(i) {
   actions.classList.add("film-actions");
   actions.append(previewControls);
   const synopsis = el("section", null, "film-synopsis");
-  col.append(el("h1", i.title), tags, actions, synopsis);
+  const title = el("h1", i.title);
+  title.title = i.title;
+  col.append(title, tags, actions, synopsis);
   const media = el("aside", null, "detail-poster");
   media.append(sleeve(i));
   const credits = el("section", null, "credits");
   box.dataset.layout = "film";
-  box.replaceChildren(top, col, media, credits);
-  back.focus({preventScroll:true});
+  box.replaceChildren(top, col, media, credits, neighbours);
+  (nextFocus || actions.firstElementChild).focus({preventScroll:true});
+  const observers = [];
+  function disconnectReaders() {
+    for (const observer of observers) observer.disconnect();
+    observers.length = 0;
+  }
+  job.signal.addEventListener("abort", disconnectReaders, {once:true});
+  function pageControls(scroller, horizontal) {
+    const nav = el("div", null, "film-pages");
+    const keys = [-1, 1].map(step => namedButton(uiText(step < 0 ? "Page précédente" : "Page suivante"), () => {
+      if (horizontal) scroller.scrollLeft += step * scroller.clientWidth * (document.documentElement.dir === "rtl" ? -1 : 1);
+      else scroller.scrollTop += step * Math.max(1, scroller.clientHeight - parseFloat(getComputedStyle(scroller).lineHeight));
+    }, step < 0 ? "back" : "next"));
+    nav.append(...keys);
+    nav.hidden = true;
+    function update() {
+      const room = horizontal ? scroller.clientWidth : scroller.clientHeight;
+      const extent = horizontal ? scroller.scrollWidth : scroller.scrollHeight;
+      nav.hidden = !room || extent <= room + 1;
+      const pos = horizontal ? Math.abs(scroller.scrollLeft) : scroller.scrollTop;
+      const focused = keys.indexOf(document.activeElement);
+      keys[0].disabled = pos <= 1;
+      keys[1].disabled = pos + room >= extent - 1;
+      if (!nav.hidden && focused >= 0 && keys[focused].disabled)
+        keys[1 - focused].focus({preventScroll:true});
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    observers.push(observer);
+    scroller.addEventListener("scroll", update, {passive:true});
+    return nav;
+  }
   const renderDetail = (info, ready) => {
+    disconnectReaders();
     playable = info;
     const bg = safeImage(info.backdrop || info.art);
     if (bg && box.querySelector(".detail-bg")?.src !== bg) {
@@ -764,10 +858,13 @@ function filmSheet(i) {
       if (String(tag || "").trim()) tags.append(badge(String(tag).trim()));
     keyFor(i).then(key => { if (!job.signal.aborted && !tags.querySelector(".watch-marker")) markItem(tags, key); });
     preview?.update(info, previewControls, media, ready);
-    if (info.synopsis) synopsis.replaceChildren(el("h3", uiText("Synopsis"), "eyebrow"), el("p", info.synopsis));
+    if (info.synopsis) {
+      const story = el("p", info.synopsis);
+      synopsis.replaceChildren(el("h3", uiText("Synopsis"), "eyebrow"), story, pageControls(story, false));
+    }
     credits.replaceChildren();
     for (const [label, val] of [["Réalisation", info.director], ["Production", info.producer]]) {
-      if (val) credits.append(el("p", label + "   " + val));
+      if (val) credits.append(el("p", uiText(label) + "   " + val));
     }
     const cast = Array.isArray(info.cast) ? info.cast : String(info.cast || "").split(/[,;]/).filter(name => name.trim());
     if (!cast.length) return;
@@ -791,7 +888,9 @@ function filmSheet(i) {
         portrait.append(photo);
       } else lookup();
     }
-    credits.append(el("h3", uiText("Distribution"), "eyebrow"), list);
+    const heading = el("div", null, "film-cast-heading");
+    heading.append(el("h3", uiText("Distribution"), "eyebrow"), pageControls(list, true));
+    credits.append(heading, list);
   };
   renderDetail(i, !source?.details);
   if (source?.details) {
@@ -1047,7 +1146,10 @@ async function browse(path) {
     page = 0;
     lastFocus = "";
     fn();
-    browse(path);
+    browse(path).then(() => {
+      if (tvRemote && route() === path && document.activeElement === document.body)
+        (main.querySelector(".side-row.selected") || roomEntry())?.focus();
+    });
   }
   if (path === "recherche" || path === "favoris") {
     for (const [k, which] of Object.entries(rooms).filter(([, v]) => v.kind)) {
@@ -1423,33 +1525,14 @@ async function browse(path) {
       tileMap.set(i.id, b);
       grid.append(b);
     }
-    requestAnimationFrame(() => {
-      if (grid.isConnected) fitRows();
-    });
     const active =
       rows.find((i) => i.id === lastFocus && tileMap.has(i.id)) ||
       rows[page * perPage];
     if (active) selectItem(active);
   }
   gridObserver?.disconnect();
-  function fitRows() {
-    const first = grid.querySelector(".media-item");
-    if (!first || innerWidth <= 720) {
-      grid.style.height = "";
-      return;
-    }
-    const available =
-      stage.clientHeight - parseFloat(getComputedStyle(stage).paddingTop) * 2;
-    const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
-    const row = first.offsetHeight + gap;
-    if (row > 0) {
-      const whole = Math.max(1, Math.floor((available + gap + 1) / row));
-      grid.style.height = Math.min(available, whole * row - gap + 1) + "px";
-    }
-  }
-  gridObserver = new ResizeObserver(() => { fitRows(); positionZoom(); });
+  gridObserver = new ResizeObserver(positionZoom);
   gridObserver.observe(stage);
-  requestAnimationFrame(fitRows);
   search.oninput = () => {
     query = search.value;
     page = 0;
@@ -1458,7 +1541,14 @@ async function browse(path) {
   draw();
   if (path === "recherche" && !query) search.focus();
 }
-function render() {
+function preferredDockItem() {
+  return dock.querySelector("[aria-current]") || dock.querySelector('[data-room="' + homeRoom + '"]') || dock.querySelector(".dock-item");
+}
+function roomEntry() {
+  return main.querySelector(".welcome-load") || main.querySelector('.media-item[aria-selected="true"]') ||
+    main.querySelector(".media-item") || main.querySelector(".sidebar button.selected") || main.querySelector("button");
+}
+function render(returnToDock = false) {
   clearCatalogFront();
   gridObserver?.disconnect();
   stopPreview();
@@ -1472,7 +1562,7 @@ function render() {
   document.body.classList.toggle("is-welcome", initial);
   $("#home-bar").hidden = !deskHome;
   $("#zones").hidden = deskHome || initial || p === "reglages";
-  showAppearance(prefs, p === "accueil" && !deskHome ? "direct" : p);
+  showAppearance(prefs, initial ? "accueil" : p);
   drawDock();
   if (p === "reglages") {
     main.replaceChildren(
@@ -1486,9 +1576,7 @@ function render() {
           open: openSource,
           refresh,
           demo,
-          disconnect: () => {
-            setSource(null, "");
-          },
+          disconnect: disconnectSource,
         },
         section,
         (n) => {
@@ -1503,7 +1591,14 @@ function render() {
     home();
   } else {
     if (rooms[p]?.kind) activeScope = p;
-    browse(p);
+    browse(p).then(() => {
+      if (tvRemote && route() === p && document.activeElement === document.body) roomEntry()?.focus();
+    });
+  }
+  if (tvRemote && p === "reglages" && document.activeElement === document.body) roomEntry()?.focus();
+  if (androidTV && document.activeElement === document.body) {
+    if (deskHome || (initial && returnToDock)) preferredDockItem()?.focus();
+    else if (initial || p === "reglages") roomEntry()?.focus();
   }
 }
 function cycleZone() {
@@ -1524,10 +1619,16 @@ document
   .querySelectorAll("[data-dismiss]")
   .forEach((b) => (b.onclick = () => b.closest("dialog").close()));
 detail.addEventListener("close", () => {
+  if (detail.open) return;
   detailJob?.abort();
   shownItem = null;
+  restoreLauncher(detailLauncher);
+  detailLauncher = null;
 });
 playDialog.addEventListener("close", () => {
+  if (playDialog.open) return;
+  restoreLauncher(playerLauncher);
+  playerLauncher = null;
   recordPosition();
   resumeKey = "";
   player.stop();
@@ -1599,17 +1700,35 @@ window.addEventListener("hashchange", () => {
   else if (originRoute !== p) roomHistory.push(originRoute);
   originRoute = p;
   readRoom(p);
-  render();
+  render(p === "accueil");
+});
+document.addEventListener("flux-remote-back", e => {
+  if (androidTV && (document.querySelector("dialog[open]") || route() !== "accueil")) {
+    e.preventDefault();
+    goBack();
+  }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.keyCode === 461 && webOSTV) {
+  if (e.defaultPrevented || e.isComposing) return;
+  if (tvRemote && (e.keyCode === 461 || e.key === "BrowserBack" || e.key === "GoBack")) {
     e.preventDefault();
+    if (e.repeat) return;
     if (!document.querySelector("dialog[open]") && route() === "accueil") {
       if (webOSApp) window.close();
       else history.back();
     }
     else goBack();
     return;
+  }
+  if (tvRemote && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    const modal = e.target.closest("dialog[open]") || Array.from(document.querySelectorAll("dialog[open]")).at(-1);
+    const inRoom = route() !== "accueil" && !document.body.classList.contains("is-welcome") && !e.target.closest("#dock");
+    if (modal ? modal.id !== "source-dialog" && !modal.classList.contains("dock-fan") : inRoom) {
+      if (navigateTV(e, { main, dialog: modal, roomEntry, showCategories() {
+        folded = false;
+        browse(route()).then(() => (main.querySelector(".sidebar button.selected") || roomEntry())?.focus());
+      }})) return;
+    }
   }
   if (
     e.altKey ||
@@ -1629,8 +1748,9 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const dialog = e.target.closest("dialog");
+  if (tvRemote && dialog?.id === "source-dialog") return;
   if (dialog && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
-    const buttons = [...dialog.querySelectorAll("button:not(:disabled),a[href],input,select")].filter(b => b.getClientRects().length);
+    const buttons = [...dialog.querySelectorAll("button:not(:disabled),a[href],input,select,summary")].filter(b => b.getClientRects().length);
     const active = buttons.indexOf(e.target);
     if (!buttons.length) return;
     e.preventDefault();
@@ -1642,6 +1762,11 @@ document.addEventListener("keydown", (e) => {
   const horizontalKey = document.documentElement.dir === "rtl"
     ? ({ ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft" }[e.key] || e.key)
     : e.key;
+  if (androidTV && e.target.matches(".welcome-load") && e.key.startsWith("Arrow")) {
+    e.preventDefault();
+    if (e.key === "ArrowDown") preferredDockItem()?.focus();
+    return;
+  }
   const list = e.target.closest(".media-grid,.season-grid,#dock,.sidebar");
   if (
     !list ||
@@ -1660,6 +1785,24 @@ document.addEventListener("keydown", (e) => {
   );
   const at = a.indexOf(e.target);
   if (at < 0) return;
+  if (list === dock) {
+    e.preventDefault();
+    const side = dockSide();
+    const vertical = side === "leading" || side === "trailing";
+    const previous = vertical ? "ArrowUp" : "ArrowLeft";
+    const next = vertical ? "ArrowDown" : "ArrowRight";
+    const key = vertical ? e.key : horizontalKey;
+    if (key === previous || key === next) {
+      const index = at + (key === previous ? -1 : 1);
+      if (!e.repeat || (index >= 0 && index < a.length)) a[(index + a.length) % a.length].focus();
+    } else if (key === "Home" || key === "End") {
+      a[key === "Home" ? 0 : a.length - 1].focus();
+    } else {
+      const inward = {leading:"ArrowRight", trailing:"ArrowLeft", top:"ArrowDown"}[side] || "ArrowUp";
+      if (e.key === inward) roomEntry()?.focus();
+    }
+    return;
+  }
   const isGrid = list.matches(".media-grid,.season-grid"),
     cols = isGrid
       ? getComputedStyle(list).gridTemplateColumns.split(" ").length
@@ -1684,6 +1827,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (list.matches(".sidebar") && horizontalKey === "ArrowRight") {
     e.preventDefault();
+    if (main.querySelector(".settings-panel")) {
+      main.querySelector(".settings-panel :is(button,input,select):not(:disabled)")?.focus();
+      return;
+    }
     const focusGrid = () =>
       (
         main.querySelector('.media-item[aria-selected="true"]') ||
@@ -1739,7 +1886,10 @@ clock();
 setInterval(clock, 15000);
 originRoute = route();
 if (location.hash === "#demo") demo();
-else render();
+else {
+  render();
+  void restoreSource();
+}
 const installURL = new URL(location.href);
 if (installURL.searchParams.get("installer") === "ios") {
   installURL.searchParams.delete("installer");
