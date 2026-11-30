@@ -445,7 +445,7 @@ function pickHome(room, initial = false) {
 function highlightDock(target) {
   const items = [...dock.querySelectorAll(".dock-item")];
   const home = route() === "accueil" || document.body.classList.contains("is-welcome");
-  const selected = target || items.find(item => item.dataset.room === (route() === "accueil" ? homeRoom : route()));
+  const selected = target || (home && items.find(item => item.dataset.room === homeRoom));
   const index = items.indexOf(selected);
   const zoom = {off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7}[prefs.magnify] ?? 1.55;
   const strength = zoom * (home ? 0.36 : 0.42);

@@ -30,12 +30,20 @@ export function settings(ctx, section, change) {
   const nav = el("aside", null, "sidebar glass");
   const cap = el("h2", "Réglages", "eyebrow");
   const heading = el("div", null, "side-title");
-  heading.append(screenNavigation(ctx.goBack), cap);
+  const settingsIcon = icon("gear");
+  settingsIcon.classList.add("settings-symbol");
+  heading.append(screenNavigation(ctx.goBack), settingsIcon, cap);
   nav.append(heading);
-  for (const [name, sym] of pages)
-    nav.append(
-      button(name, () => change(name), sym, name === section ? "selected" : ""),
-    );
+  for (const [name, sym] of pages) {
+    const item = button(name, () => change(name), sym, name === section ? "selected" : "");
+    if (name === section) {
+      item.setAttribute("aria-current", "page");
+      const check = icon("check");
+      check.classList.add("settings-check");
+      item.append(check);
+    }
+    nav.append(item);
+  }
   nav.append(downloadsLink(), el("small", "FLUX 0.9.27", "version"));
   const panel = el("section", null, "settings-panel glass");
   panel.append(el("h1", section));
