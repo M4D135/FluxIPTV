@@ -63,7 +63,7 @@ export function filmDetails(items, login) {
             typeof p === "string"
               ? [p]
               : typeof p?.name === "string"
-                ? [{ name: p.name, role: text(p.character, p.role) }]
+                ? [{ name: p.name, role: text(p.character, p.role), photo: [p.portrait_url, p.profile_url, p.photo_url, p.image_url, p.photo, p.image, p.picture, p.profile_path].find(url => typeof url === "string" && /^https?:\/\//i.test(url)) }]
                 : [],
           )
         : text(cast),
@@ -76,4 +76,48 @@ export function filmDetails(items, login) {
     };
     return Object.fromEntries(Object.entries(fields).filter(([, v]) => v));
   };
+}
+
+const portraitCache = new Map();
+const personKey = name => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+async function publicPortrait(name, signal) {
+  const key = personKey(name);
+  if (!key || name.length > 100 || /[\/@?=:#]/.test(name)) return;
+  if (portraitCache.has(key)) return portraitCache.get(key);
+  const address = new URL("https://api.tvmaze.com/search/people");
+  address.searchParams.set("q", name);
+  const result = await fetch(address, {signal, credentials:"omit", referrerPolicy:"no-referrer"});
+  if (!result.ok) return;
+  const exact = (await result.json()).filter(hit => personKey(hit.person.name) === key);
+  const photo = exact.length === 1 ? exact[0].person.image?.medium : null;
+  const url = photo && new URL(photo);
+  const portrait = url?.origin === "https://static.tvmaze.com" ? url.href : null;
+  if (portraitCache.size >= 2048) portraitCache.clear();
+  portraitCache.set(key, portrait);
+  return portrait;
+}
+
+export function observeCastPortrait(slot, name, signal) {
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    signal.removeEventListener("abort", stop);
+    publicPortrait(name, signal).then(url => {
+      if (!url || signal.aborted || !slot.isConnected) return;
+      const image = new Image();
+      image.alt = "";
+      image.referrerPolicy = "no-referrer";
+      image.onload = () => {
+        if (!slot.isConnected || signal.aborted) return;
+        const credit = document.createElement("small");
+        credit.textContent = "TVmaze";
+        slot.append(image, credit);
+      };
+      image.src = url;
+    }).catch(() => {});
+  });
+  const stop = () => observer.disconnect();
+  observer.observe(slot);
+  signal.addEventListener("abort", stop, {once:true});
 }

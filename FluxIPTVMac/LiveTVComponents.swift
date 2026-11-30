@@ -231,7 +231,6 @@ struct LiveTVChannelRow: View {
 /// le dock" (David, 28/11). The tile under the remote grows over its
 /// neighbours, leans with the thumb, and the light runs over its picture.
 struct LiveTVChannelTile: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: IPTVItem
     let number: Int
     let favorite: Bool
@@ -240,12 +239,8 @@ struct LiveTVChannelTile: View {
     /// The width of the tile and of its picture (`DeskChannelTiles`).
     let width: CGFloat
     /// The single preview of the screen: only the tile it belongs to shows it.
-    let preview: LiveTVPreviewController
+    let preview: LiveTVPreviewController?
 
-    /// The growth of the tile under the remote, as the icons of the dock:
-    /// 4 %, which the dense grid's margins hold whole at its edges, the tile
-    /// leaning gently with the thumb included (`ContentView.tileInset`).
-    static let grow: CGFloat = 1.04
     private static var nameSize: CGFloat { Desk.tv(17) }
     private static var groupSize: CGFloat { Desk.tv(14) }
     private static var nameHeight: CGFloat { nameSize * 1.25 }
@@ -267,7 +262,7 @@ struct LiveTVChannelTile: View {
                 }
                 .frame(width: width * 0.48, height: width * 9 / 16 * 0.5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                LiveTVTilePreview(preview: preview, itemID: item.id)
+                if let preview { LiveTVTilePreview(preview: preview, itemID: item.id) }
                 HStack(spacing: Desk.tv(5)) {
                     Text("\(number)").font(.system(size: Desk.tv(13), weight: .medium).monospacedDigit())
                     if favorite { Image(systemName: "star.fill").font(.system(size: Desk.tv(11))).foregroundStyle(.yellow) }
@@ -280,11 +275,6 @@ struct LiveTVChannelTile: View {
             .frame(width: width, height: width * 9 / 16)
             .clipShape(shape)
             .overlay { shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8).allowsHitTesting(false) }
-            // The ring of the focus is drawn once, then shown or hidden.
-            .overlay { shape.strokeBorder(Color.white.opacity(0.9), lineWidth: Desk.tv(2.5)).opacity(highlighted ? 1 : 0).allowsHitTesting(false) }
-            #if os(tvOS)
-            .overlay { FluxFocusShine().clipShape(shape) }
-            #endif
             Text(item.name)
                 .font(.system(size: Self.nameSize, weight: highlighted ? .semibold : .medium))
                 .foregroundStyle(.white.opacity(highlighted ? 1 : 0.88))
@@ -303,13 +293,7 @@ struct LiveTVChannelTile: View {
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
         .background(CatalogDetailControlFrameProbe(identifier: "live-channel-\(item.id)", selected: highlighted).allowsHitTesting(false))
         #endif
-        #if os(tvOS)
-        .fluxFocusLean(highlighted, grow: Self.grow, angle: 4, shift: 3)
-        #else
-        .fluxFocusLean(highlighted, grow: Self.grow, angle: 4, shift: 3)
-        // The tiles left alone draw no blur: a page shows dozens of them.
-        .shadow(color: .black.opacity(highlighted ? 0.42 : 0), radius: highlighted ? 14 : 0, x: 0, y: highlighted ? 9 : 0)
-        #endif
+        .background(highlighted ? Color(red: 0.035, green: 0.045, blue: 0.065) : Color.clear, in: shape)
     }
 }
 

@@ -157,13 +157,11 @@ struct MediaDetailPresentation: View {
         "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")|\(seasonReload)"
     }
     private var focusRows: [[String]] {
-        if trailer.isPresented {
-            return [["trailer-back", trailer.phase == .failed ? "trailer-retry" : "trailer-playpause"]]
-        }
         if !item.isSeriesCollection {
             var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite"]
                         + (trailerRoute != .unavailable ? ["trailer"] : [])]
             if trailer.phase == .countdown { rows.append(["trailer-cancel"]) }
+            if trailer.isPresented { rows.append(["trailer-back"]) }
             #if os(macOS) || os(tvOS)
             if filmSynopsisPageCount > 1 {
                 rows.append((filmSynopsisPage > 0 ? ["synopsis-previous"] : [])
@@ -192,10 +190,7 @@ struct MediaDetailPresentation: View {
 
     var body: some View {
         ZStack {
-            if trailer.isPresented {
-                trailerScreen
-                    .transition(.opacity)
-            } else if expandedDescription {
+            if expandedDescription {
                 descriptionScreen
                     .transition(.opacity)
             } else {
@@ -316,16 +311,10 @@ struct MediaDetailPresentation: View {
         }
         #endif
         .onChange(of: trailer.isPresented) { _, shown in
-            guard shown else { return }
-            automaticTrailerCancelled = true
-            setFocus("trailer-back")
-            #if os(tvOS)
-            claimFocus()
-            #endif
+            if shown { automaticTrailerCancelled = true }
         }
         .onChange(of: trailer.phase) { _, phase in
             if phase == .finished { returnFromTrailer() }
-            if phase == .failed, focusedID == "trailer-playpause" { setFocus("trailer-retry") }
         }
         .onAppear {
             setFocus(openingFocus)
@@ -373,9 +362,12 @@ struct MediaDetailPresentation: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 topBar(compact: true)
+                if !item.isSeriesCollection { caseSection(metrics) }
                 titleInformation(metrics)
-                caseSection(metrics)
-                if item.isSeriesCollection { episodeSection(metrics).frame(height: metrics.episodeHeight) }
+                if item.isSeriesCollection {
+                    caseSection(metrics)
+                    episodeSection(metrics).frame(height: metrics.episodeHeight)
+                }
                 controlsHint
             }.padding(.horizontal, metrics.horizontalPadding).padding(.vertical, metrics.verticalPadding)
         }
@@ -450,7 +442,10 @@ struct MediaDetailPresentation: View {
     }
     #if !os(tvOS)
     private func caseSection(_ metrics: MediaDetailMetrics) -> some View {
-        MediaDetailCaseArtwork(item: item, year: details.year ?? item.details.year)
+        Group {
+            if item.isSeriesCollection { MediaDetailCaseArtwork(item: item, year: details.year ?? item.details.year) }
+            else { filmMedia }
+        }
             .frame(height: metrics.caseHeight)
             .frame(maxWidth: .infinity)
     }
@@ -571,9 +566,7 @@ struct MediaDetailPresentation: View {
             .focusable()
             #endif
             .focused($nativeFocus, equals: id)
-            #if !os(tvOS)
             .focusEffectDisabled()
-            #endif
             #if os(tvOS)
             .fluxPointerTarget(id, $nativeFocus)
             #endif
@@ -737,20 +730,6 @@ struct MediaDetailPresentation: View {
     }
     private func handle(_ action: RemoteAction) {
         guard !suspended, scenePhase == .active else { return }
-        if trailer.isPresented {
-            switch action {
-            case .back, .home: returnFromTrailer()
-            case .playPause: trailer.togglePlayback()
-            case .up, .down, .left, .right:
-                if let target = RemoteNavigation.move(from: focusedID, action: action, rows: focusRows) { setFocus(target) }
-            case .select:
-                if focusedID == "trailer-back" { returnFromTrailer() }
-                else if focusedID == "trailer-retry" { startTrailer() }
-                else { trailer.togglePlayback() }
-            default: break
-            }
-            return
-        }
         cancelAutomaticTrailer()
         if expandedDescription {
             switch action {
@@ -779,7 +758,7 @@ struct MediaDetailPresentation: View {
         }
         switch action {
         case .back, .home: dismiss()
-        case .playPause: startPlayback()
+        case .playPause: if trailer.isPresented { trailer.togglePlayback() } else { startPlayback() }
         case .up, .down, .left, .right:
                 if let target = RemoteNavigation.move(from: focusedID, action: action, rows: focusRows) {
                 setFocus(target)
@@ -789,7 +768,8 @@ struct MediaDetailPresentation: View {
             switch focusedID {
             case "back": dismiss()
             case "favorite": askFavorites()
-            case "trailer": startTrailer()
+            case "trailer": operateTrailer()
+            case "trailer-back": returnFromTrailer()
             case "trailer-cancel": cancelAutomaticTrailer(); setFocus("trailer")
             case "detail-previous": moveToNeighbour(previous: true)
             case "detail-next": moveToNeighbour(previous: false)
@@ -833,7 +813,7 @@ struct MediaDetailPresentation: View {
     }
 
     private func moveToNeighbour(previous: Bool) {
-        guard !suspended, !startingPlayback, !trailer.isPresented,
+        guard !suspended, !startingPlayback,
               let change = previous ? onPrevious : onNext else { return }
         cancelHandoff(); cancelAutomaticTrailer(); trailer.stop()
         change()
@@ -888,37 +868,21 @@ struct MediaDetailPresentation: View {
     }
 
     private func suspendTrailer() {
-        let wasPresented = trailer.isPresented
-        cancelAutomaticTrailer()
-        trailer.stop()
-        if wasPresented { restoreTrailerFiche() }
+        returnFromTrailer()
     }
 
-    private func startTrailer() {
-        cancelAutomaticTrailer()
-        guard TrailerPreviewController.supports(trailerRoute) else { return }
-        trailer.start(trailerRoute)
-        setFocus("trailer-back")
-        #if os(tvOS)
-        claimFocus()
-        #endif
+    private func operateTrailer() {
+        if trailer.isPresented && trailer.phase != .failed { trailer.togglePlayback() }
+        else {
+            cancelAutomaticTrailer()
+            trailer.start(trailerRoute)
+        }
     }
 
     private func returnFromTrailer() {
         cancelAutomaticTrailer()
         trailer.stop()
-        restoreTrailerFiche()
-        #if os(tvOS)
-        claimFocus()
-        #endif
-    }
-
-    private func restoreTrailerFiche() {
-        // Films keep their synopsis and credits in the fiche itself. Its
-        // current page survives a trailer; returning never starts it again.
-        expandedDescription = item.isSeriesCollection
-        if item.isSeriesCollection { descriptionPage = 0; setFocus("description-back") }
-        else { setFocus(trailerRoute == .unavailable ? openingFocus : "trailer") }
+        if focusedID == "trailer-back" { setFocus("trailer") }
     }
 
     private var trailerActionTitle: String {
@@ -927,7 +891,14 @@ struct MediaDetailPresentation: View {
     }
 
     private var trailerControl: some View {
-        control("trailer", title: trailerActionTitle, icon: "play.rectangle", action: startTrailer)
+        let title = !trailer.isPresented ? trailerActionTitle : trailer.phase == .failed ? "Réessayer" : trailer.phase == .paused ? "Reprendre" : "Pause"
+        return control("trailer", title: title, icon: trailer.isPresented && trailer.phase == .playing ? "pause.fill" : "play.rectangle", action: operateTrailer)
+    }
+
+    @ViewBuilder private var restoreCoverControl: some View {
+        if trailer.isPresented {
+            control("trailer-back", title: "Revoir la jaquette", icon: "photo", action: returnFromTrailer)
+        }
     }
 
     @ViewBuilder private var trailerStatus: some View {
@@ -947,6 +918,7 @@ struct MediaDetailPresentation: View {
                         }
                     }
                 }
+                restoreCoverControl
                 trailerStatus
             }
         }
@@ -1008,20 +980,9 @@ struct MediaDetailPresentation: View {
 
     private func castPortrait(_ person: IPTVPersonCredit, index: Int, width: CGFloat, imageHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Desk.tv(4)) {
-            Group {
-                if let portrait = person.portraitURL {
-                    ArtworkView(url: portrait, fit: false) {
-                        castPlaceholder
-                    }
-                    .accessibilityElement()
-                    .accessibilityLabel("Portrait de \(person.name)")
-                    .accessibilityIdentifier("media-detail-cast-portrait-\(index)")
-                } else { castPlaceholder.accessibilityHidden(true) }
-            }
-            .frame(width: width, height: imageHeight)
-            .clipped()
-            .clipShape(RoundedRectangle(cornerRadius: Desk.tv(12)))
-            .overlay(RoundedRectangle(cornerRadius: Desk.tv(12)).strokeBorder(.white.opacity(0.16), lineWidth: 1))
+            FilmCastPhoto(person: person, index: index)
+                .frame(width: width, height: imageHeight)
+                .clipShape(RoundedRectangle(cornerRadius: Desk.tv(12)))
             Text(person.name).font(Desk.font(.caption, .semibold))
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             if let role = TitleFacts.clean(person.role) {
@@ -1038,49 +999,27 @@ struct MediaDetailPresentation: View {
         .accessibilityIdentifier("media-detail-cast-\(index)")
     }
 
-    private var castPlaceholder: some View {
-        ZStack {
-            Color.white.opacity(0.06)
-            Image(systemName: "person.fill").font(Desk.font(.largeTitle))
-                .foregroundStyle(.white.opacity(0.30))
-        }
-    }
-
-    private var trailerScreen: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: Desk.tv(18)) {
-                control("trailer-back", title: "Réduire l’aperçu", icon: "arrow.down.right.and.arrow.up.left", action: returnFromTrailer)
-                Text(item.name).font(Desk.font(.headline)).lineLimit(1)
-                Spacer(minLength: 0)
-                if trailer.phase == .failed {
-                    control("trailer-retry", title: "Réessayer", icon: "arrow.clockwise", action: startTrailer)
-                } else {
-                    control("trailer-playpause", title: trailer.phase == .paused ? "Lecture" : "Pause",
-                            icon: trailer.phase == .paused ? "play.fill" : "pause.fill") { trailer.togglePlayback() }
+    private var filmMedia: some View {
+        VStack(spacing: Desk.tv(12)) {
+            GeometryReader { slot in
+                ZStack {
+                    if trailer.isPresented {
+                        Color.black.aspectRatio(16 / 9.0, contentMode: .fit)
+                            .overlay { trailerPicture }
+                            .clipShape(RoundedRectangle(cornerRadius: Desk.tv(14)))
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("media-detail-trailer-inline")
+                            .accessibilityValue(trailer.phase.rawValue)
+                            #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+                            .background(TVCatalogControlFrameProbe(identifier: "media-detail-trailer-inline", reportsGeometry: true).allowsHitTesting(false))
+                            #endif
+                    } else {
+                        MediaDetailCaseArtwork(item: item, year: details.year ?? item.details.year, showsFormat: false)
+                    }
                 }
+                .frame(width: slot.size.width, height: slot.size.height)
             }
-            .deskFocusSection()
-            .padding(Desk.tv(24))
-            .background(.black)
-            if let message = trailer.errorMessage, trailer.phase != .failed {
-                Text(message).font(Desk.font(.callout))
-                    .padding(.horizontal, Desk.tv(24)).padding(.bottom, Desk.tv(12))
-                    .frame(maxWidth: .infinity).background(.black)
-            }
-            trailerPicture
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(.black)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("media-detail-trailer-fullscreen")
-        .accessibilityValue(trailer.phase.rawValue)
-        #if FLUX_CATALOG_UI_TESTING
-        #if os(tvOS)
-        .background(TVCatalogControlFrameProbe(identifier: "media-detail-trailer-fullscreen").allowsHitTesting(false))
-        #elseif os(macOS)
-        .background(CatalogDetailControlFrameProbe(identifier: "media-detail-trailer-fullscreen").allowsHitTesting(false))
-        #endif
-        #endif
     }
 
     @ViewBuilder private var trailerPicture: some View {
@@ -1392,21 +1331,19 @@ private struct MediaDetailControlStyle: ButtonStyle {
             .padding(.horizontal, compact ? 12 : 19).padding(.vertical, compact ? 12 : 14)
             #else
             // The keys of a television, at the size of the window of a Mac.
-            .font(.system(size: Desk.tv(25), weight: .semibold))
-            .padding(.horizontal, Desk.tv(compact ? 16 : 24)).padding(.vertical, Desk.tv(12))
+            .font(.system(size: Desk.tv(22), weight: .semibold))
+            .padding(.horizontal, Desk.tv(compact ? 14 : 18)).padding(.vertical, Desk.tv(12))
             .frame(minWidth: compact ? Desk.tv(66) : nil, minHeight: Desk.tv(66))
             #endif
             .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.5))
             .background(primary ? Color.cyan.opacity(highlighted ? 0.4 : 0.28) : .white.opacity(highlighted ? 0.16 : 0.05), in: RoundedRectangle(cornerRadius: Desk.tv(16)))
-            .fluxMediaGlass(radius: Desk.tv(16))
+            .fluxWindow(radius: Desk.tv(16))
             .overlay(RoundedRectangle(cornerRadius: Desk.tv(16)).strokeBorder(highlighted && isEnabled ? .white : .white.opacity(0.2), lineWidth: highlighted && isEnabled ? 3 : 1))
             .opacity(configuration.isPressed ? 0.82 : 1)
             .contentShape(RoundedRectangle(cornerRadius: Desk.tv(16)))
-            .scaleEffect(configuration.isPressed ? 0.98 : highlighted && isEnabled ? 1.025 : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
-            // It leans and catches the light, as every control under the remote (0.9.18).
-            .fluxFocusLift(highlighted && isEnabled, in: RoundedRectangle(cornerRadius: Desk.tv(16)), grow: 1, angle: 3)
     }
 }
 
@@ -1537,7 +1474,7 @@ extension MediaDetailPresentation {
     private func filmSheet(_ sheet: CGSize) -> some View {
         let padding = Desk.tv(28)
         let edgeWidth = Desk.tv(66)
-        let caseWidth = min(Desk.tv(450), max(Desk.tv(230), sheet.width * 0.25))
+        let mediaWidth = max(1, (sheet.width - 2 * padding - 2 * edgeWidth) * 0.40)
         return HStack(spacing: Desk.tv(14)) {
             filmNeighbourControl(previous: true)
                 .frame(width: edgeWidth).frame(maxHeight: .infinity)
@@ -1551,13 +1488,11 @@ extension MediaDetailPresentation {
                 .deskFocusSection()
                 HStack(alignment: .top, spacing: Desk.tv(36)) {
                     filmInformation
-                    MediaDetailCaseArtwork(item: item, year: caseYear, expanded: expanded, hero: nil,
-                                           sideMargin: Desk.tv(32))
-                        .frame(width: caseWidth)
+                    filmMedia.frame(width: mediaWidth)
                 }
                 .frame(maxHeight: .infinity)
                 if !titleCredits.cast.isEmpty {
-                    filmCastStrip.frame(height: min(Desk.tv(218), max(Desk.tv(160), sheet.height * 0.20)))
+                    filmCastStrip.frame(height: min(Desk.tv(292), max(Desk.tv(170), sheet.height * 0.25)))
                 }
                 controlsHint
             }
@@ -1605,7 +1540,7 @@ extension MediaDetailPresentation {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("media-detail-title")
             chips
-            DeskFlow(spacing: Desk.tv(12)) {
+            DeskFlow(spacing: Desk.tv(20)) {
                 playbackControl
                 control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 if trailerRoute != .unavailable { trailerControl }
@@ -1619,7 +1554,7 @@ extension MediaDetailPresentation {
                         cancelAutomaticTrailer(); setFocus("trailer")
                     }
                 }
-            } else { trailerStatus }
+            } else { restoreCoverControl }
             progressNote(for: item.id)
             Divider().overlay(.white.opacity(0.18))
             filmSynopsisReader.frame(minHeight: Desk.tv(150), maxHeight: .infinity).layoutPriority(1)
@@ -2081,3 +2016,83 @@ extension MediaDetailPresentation {
 }
 
 #endif
+
+
+private struct FilmCastPhoto: View {
+    let person: IPTVPersonCredit
+    let index: Int
+    @Environment(\.fluxArtwork) private var artworkEnabled
+    @State private var bitmap: FluxBitmap?
+    @State private var fromDirectory = false
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            if let bitmap {
+                Image(decorative: bitmap.image, scale: 1).resizable().scaledToFill()
+                    .accessibilityElement().accessibilityLabel("Portrait de \(person.name)")
+                    .accessibilityIdentifier("media-detail-cast-portrait-\(index)")
+                if fromDirectory {
+                    Text("TVmaze").font(Desk.font(.caption2)).padding(3).background(.black.opacity(0.74))
+                }
+            } else {
+                let initials = person.name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
+                ZStack {
+                    Color.white.opacity(0.05)
+                    Text(initials).font(Desk.font(.title2, .semibold)).foregroundStyle(.secondary)
+                }.accessibilityHidden(true)
+            }
+        }
+        .task(id: artworkEnabled ? person : nil) {
+            bitmap = nil
+            fromDirectory = false
+            guard artworkEnabled else { return }
+            if let supplied = person.portraitURL, let picture = await ArtworkLoader.load(supplied) {
+                if !Task.isCancelled { bitmap = picture }
+                return
+            }
+            #if !FLUX_CATALOG_UI_TESTING
+            guard !Task.isCancelled, let url = await FilmCastDirectory.shared.photo(named: person.name),
+                  let picture = await ArtworkLoader.load(url), !Task.isCancelled else { return }
+            fromDirectory = true
+            bitmap = picture
+            #endif
+        }
+    }
+}
+
+/// Send only the credited name. A single exact match is required for a public portrait.
+private actor FilmCastDirectory {
+    static let shared = FilmCastDirectory()
+    private struct Hit: Decodable {
+        struct Person: Decodable {
+            struct Image: Decodable { let medium: URL? }
+            let name: String
+            let image: Image?
+        }
+        let person: Person
+    }
+    private var cache: [String: [URL]] = [:]
+    private let session = URLSession(configuration: .ephemeral)
+
+    func photo(named name: String) async -> URL? {
+        func normalized(_ text: String) -> String {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                .filter { $0.isLetter || $0.isNumber }
+        }
+        let key = normalized(name)
+        guard !key.isEmpty, name.count <= 100, name.rangeOfCharacter(from: CharacterSet(charactersIn: "/@?=:#")) == nil else { return nil }
+        if let cached = cache[key] { return cached.first }
+        var address = URLComponents(string: "https://api.tvmaze.com/search/people")!
+        address.queryItems = [URLQueryItem(name: "q", value: name)]
+        guard let url = address.url,
+              let (data, response) = try? await session.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled,
+              let hits = try? JSONDecoder().decode([Hit].self, from: data) else { return nil }
+        let exact = hits.filter { normalized($0.person.name) == key }
+        let image = exact.count == 1 ? exact[0].person.image?.medium : nil
+        let safe = image?.scheme == "https" && image?.host == "static.tvmaze.com" ? image : nil
+        if cache.count >= 2048 { cache.removeAll(keepingCapacity: true) }
+        cache[key] = safe.map { [$0] } ?? []
+        return safe
+    }
+}

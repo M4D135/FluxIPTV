@@ -40,6 +40,42 @@ extension View {
     }
 }
 
+extension View {
+    func fluxThemedMedia(radius: CGFloat) -> some View {
+        modifier(FluxThemedMedia(radius: radius))
+    }
+
+    func fluxThemedNavigation(selected: Bool = false, tint: Color = .cyan, radius: CGFloat = 22) -> some View {
+        modifier(FluxThemedNavigation(selected: selected, tint: tint, radius: radius))
+    }
+}
+
+private struct FluxThemedMedia: ViewModifier {
+    @Environment(\.fluxWindowLook) private var look
+    let radius: CGFloat
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if look != nil { content.fluxWindow(radius: radius) }
+        else { content.fluxMediaGlass(radius: radius) }
+    }
+}
+
+private struct FluxThemedNavigation: ViewModifier {
+    @Environment(\.fluxWindowLook) private var look
+    let selected: Bool
+    let tint: Color
+    let radius: CGFloat
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if look != nil {
+            content.background(selected ? tint.opacity(0.22) : Color.clear,
+                               in: RoundedRectangle(cornerRadius: radius)).fluxWindow(radius: radius)
+        } else {
+            content.fluxNavigationGlass(selected: selected, tint: tint, radius: radius)
+        }
+    }
+}
+
 private struct FluxWindowChrome: ViewModifier {
     @Environment(\.fluxWindowLook) private var look
     let radius: CGFloat

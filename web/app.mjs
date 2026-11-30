@@ -25,6 +25,7 @@ import {
   sample,
 } from "./desktop.mjs";
 import { bindSourceForm } from "./sources.mjs";
+import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { createPlayer } from "./player.mjs";
 import { settings } from "./settings.mjs";
@@ -239,6 +240,8 @@ function filmFavorite(item) {
   return action;
 }
 function openCollection(item) {
+  clearCatalogFront();
+  stopPreview();
   const d = $("#lists-dialog"),
     box = $("#lists-body");
   box.replaceChildren(el("h2", "Favoris, listes et dock"), el("p", item.title));
@@ -485,6 +488,11 @@ function home() {
   $("#home-source").textContent = source.label;
   pickHome(homeRoom, true);
 }
+let catalogFront;
+function clearCatalogFront() {
+  catalogFront?.remove();
+  catalogFront = null;
+}
 function stopPreview() {
   clearTimeout(previewTimer);
   if (preview) {
@@ -528,6 +536,7 @@ function openPlayer(i) {
   });
 }
 function openItem(i) {
+  clearCatalogFront();
   if (!i) return;
   stopPreview();
   if (i.kind === "live" || i.kind === "episode") {
@@ -557,89 +566,68 @@ function filmSheet(i) {
   const job = (detailJob = new AbortController());
   const box = $("#details");
   showDialog(detail);
-  const updatePreview = i.kind === "movie" ? filmPreview(i, detail, job.signal) : null;
+  const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal) : null;
+  const top = el("div", null, "detail-top");
+  const back = button("Retour au catalogue", () => detail.close(), "back");
+  top.append(back);
+  const pool = currentRows.filter(row => row.kind === i.kind);
+  const index = pool.findIndex(row => row.id === i.id);
+  const neighbours = el("div", null, "inline");
+  for (const [offset, label, glyph] of [[-1,"Film précédent","back"], [1,"Film suivant","next"]]) {
+    if (index >= 0 && pool[index + offset])
+      neighbours.append(namedButton(label, () => filmSheet(pool[index + offset]), glyph));
+  }
+  top.append(neighbours);
+  const col = el("section", null, "detail-copy");
+  const tags = el("div", null, "tags");
+  const actions = el("div", null, "inline");
+  actions.append(button(i.kind === "series" ? "Regarder" : "Voir le film", () => { preview?.stop(); openPlayer(i); }, "play", "accent"), filmFavorite(i));
+  const previewControls = el("div");
+  const synopsis = el("section", null, "film-synopsis");
+  col.append(el("h1", i.title), tags, actions, previewControls, synopsis);
+  const media = el("aside", null, "detail-poster");
+  media.append(sleeve(i));
+  const credits = el("section", null, "credits");
+  box.replaceChildren(top, col, media, credits);
+  back.focus({preventScroll:true});
   const renderDetail = (info) => {
-    const active = box.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") || document.activeElement.textContent : null;
-    box.replaceChildren();
-    const background = safeImage(info.backdrop || info.art);
-    if (background) box.append(image(background, "detail-bg"));
-    const top = el("div", null, "detail-top");
-    top.append(
-      button("Retour au catalogue", () => detail.close(), "back"),
-      badge(i.kind === "series" ? "SÉRIE" : "CINÉMA", "orange"),
-    );
-    box.append(top);
-    const col = el("section", null, "detail-copy");
-    col.append(el("h1", i.title));
-    const tags = el("div", null, "tags");
-    for (const t of [
-      info.year,
-      info.duration,
-      info.rating,
-      ...String(info.genre || "").split(/[,·]/),
-    ].filter((x) => String(x || "").trim()))
-      tags.append(badge(String(t).trim()));
-    col.append(tags);
-    const controls = el("div", null, "inline");
-    controls.append(
-      button(
-        i.kind === "series" ? "Regarder" : "Voir le film",
-        () => openPlayer(i),
-        "play",
-        "accent",
-      ),
-      filmFavorite(i),
-    );
-    col.append(controls);
-    updatePreview?.(info, col);
-    if (info.synopsis)
-      col.append(el("h3", "Synopsis", "eyebrow"), el("p", info.synopsis));
-    box.append(col);
-    const cast = el("section", null, "credits");
-    for (const [title, val] of [
-      ["Réalisation", info.director],
-      ["Production", info.producer],
-    ])
-      if (val) cast.append(el("p", title + "   " + val));
-    if (info.cast) {
-      cast.append(el("h3", "Distribution", "eyebrow"));
-      const list = el("div", null, "cast-row");
-      for (const person of (Array.isArray(info.cast)
-        ? info.cast
-        : String(info.cast).split(",")
-      ).slice(0, 18)) {
-        const p = el("div");
-        p.append(
-          el("strong", typeof person === "string" ? person : person.name),
-          el("small", person?.role || ""),
-        );
-        list.append(p);
-      }
-      cast.append(list);
+    const bg = safeImage(info.backdrop || info.art);
+    if (bg && box.querySelector(".detail-bg")?.src !== bg) {
+      box.querySelector(".detail-bg")?.remove();
+      box.prepend(image(bg, "detail-bg"));
     }
-    box.append(cast);
-    const poster = el("aside", null, "detail-poster");
-    poster.append(sleeve(i), el("span", "D V D"));
-    box.append(poster);
-    const pool = currentRows.filter((x) => x.kind === i.kind),
-      idx = pool.findIndex((x) => x.id === i.id);
-    for (const [n, txt, ic] of [
-      [-1, "Film précédent", "back"],
-      [1, "Film suivant", "next"],
-    ])
-      if (pool[idx + n]) {
-        const b = namedButton(txt, () => filmSheet(pool[idx + n]), ic);
-        b.className = n < 0 ? "prev-film" : "next-film";
-        box.append(b);
-      }
-    const foot = el(
-      "p",
-      "Directions : choisir  ·  Valider : ouvrir  ·  Lecture : regarder  ·  Retour : fermer",
-      "detail-foot",
-    );
-    box.append(foot);
-    if (active) [...box.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") || b.textContent) === active)?.focus({preventScroll:true});
-    if (document.activeElement === detail || document.activeElement === document.body) top.querySelector("button")?.focus({preventScroll:true});
+    tags.replaceChildren();
+    for (const tag of [info.year, info.duration, info.rating, ...String(info.genre || "").split(/[,·]/)])
+      if (String(tag || "").trim()) tags.append(badge(String(tag).trim()));
+    preview?.update(info, previewControls, media);
+    if (info.synopsis) synopsis.replaceChildren(el("h3", "Synopsis", "eyebrow"), el("p", info.synopsis));
+    credits.replaceChildren();
+    for (const [label, val] of [["Réalisation", info.director], ["Production", info.producer]]) {
+      if (val) credits.append(el("p", label + "   " + val));
+    }
+    const cast = Array.isArray(info.cast) ? info.cast : String(info.cast || "").split(/[,;]/).filter(name => name.trim());
+    if (!cast.length) return;
+    const list = el("div", null, "cast-row");
+    for (const person of cast) {
+      const name = (typeof person === "string" ? person : person.name)?.trim();
+      if (!name) continue;
+      const card = el("div");
+      const initials = name.split(/\s+/).slice(0,2).map(word => word[0]).join("");
+      const portrait = el("div", initials, "cast-photo");
+      card.append(portrait, el("strong", name));
+      if (person.role) card.append(el("small", person.role));
+      list.append(card);
+      const supplied = safeImage(person.photo);
+      const lookup = () => {
+        if (sourceKey !== "demo" && !job.signal.aborted) observeCastPortrait(portrait, name, job.signal);
+      };
+      if (supplied) {
+        const photo = image(supplied);
+        photo.onerror = () => { photo.remove(); lookup(); };
+        portrait.append(photo);
+      } else lookup();
+    }
+    credits.append(el("h3", "Distribution", "eyebrow"), list);
   };
   renderDetail(i);
   if (source?.details) {
@@ -725,6 +713,7 @@ function sideRow(label, fn, sym, selected = false, n = null) {
   return b;
 }
 async function browse(path) {
+  clearCatalogFront();
   const gen = ++viewGeneration,
     scope = rooms[path]?.kind ? path : activeScope,
     r = rooms[scope],
@@ -1056,6 +1045,31 @@ async function browse(path) {
   const bannerEnabled =
     kind !== "live" && path !== "recherche" && path !== "favoris";
   banner.hidden = !bannerEnabled;
+  let raisedTile;
+  function positionZoom() {
+    if (!raisedTile || !catalogFront) return;
+    const r = raisedTile.getBoundingClientRect(), viewport = grid.getBoundingClientRect();
+    catalogFront.hidden = r.bottom <= viewport.top || r.top >= viewport.bottom;
+    Object.assign(catalogFront.style, {
+      width: r.width + "px", height: r.height + "px", left: r.left + "px", top: r.top + "px"
+    });
+  }
+  function raise(tile) {
+    if (tile === raisedTile && catalogFront?.isConnected) return;
+    clearCatalogFront();
+    raisedTile = tile;
+    if (!tile) return;
+    const layer = el("div", null, "catalog-foreground " + (kind === "live" ? "channels" : "posters"));
+    layer.setAttribute("aria-hidden", "true");
+    const face = el("div", null, "media-item" + (tile.classList.contains("is-favorite") ? " is-favorite" : ""));
+    for (const node of tile.children) face.append(node.cloneNode(true));
+    face.querySelector(".channel-preview")?.remove();
+    layer.append(face);
+    document.body.append(layer);
+    catalogFront = layer;
+    positionZoom();
+  }
+  grid.onscroll = positionZoom;
   function selectItem(i) {
     lastFocus = i.id;
     grid
@@ -1077,6 +1091,7 @@ async function browse(path) {
   let rows = [];
   function draw() {
     stopPreview();
+    raise(null);
     const needle = normalized(query.trim());
     rows = subset.filter(
       (i) =>
@@ -1161,12 +1176,17 @@ async function browse(path) {
         cover.append(el("span", String(page * perPage + j + 1), "channel-no"));
         b.append(el("strong", i.title), el("small", i.group || ""));
       }
-      b.onfocus = () => selectItem(i);
+      b.onfocus = () => {
+        selectItem(i); raise(b);
+        if (kind === "live") previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
+      };
+      b.onblur = () => { if (raisedTile === b) { raise(null); stopPreview(); } };
       b.onmouseenter = () => {
         selectItem(i);
-        previewItem(i, cover);
+        raise(b);
+        previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
       };
-      b.onmouseleave = stopPreview;
+      b.onmouseleave = () => { stopPreview(); if (document.activeElement !== b && raisedTile === b) raise(null); };
       b.oncontextmenu = (e) => {
         e.preventDefault();
         openCollection(i);
@@ -1198,7 +1218,7 @@ async function browse(path) {
       grid.style.height = Math.min(available, whole * row - gap + 1) + "px";
     }
   }
-  gridObserver = new ResizeObserver(fitRows);
+  gridObserver = new ResizeObserver(() => { fitRows(); positionZoom(); });
   gridObserver.observe(stage);
   requestAnimationFrame(fitRows);
   search.oninput = () => {
@@ -1210,6 +1230,7 @@ async function browse(path) {
   if (path === "recherche" && !query) search.focus();
 }
 function render() {
+  clearCatalogFront();
   gridObserver?.disconnect();
   stopPreview();
   viewGeneration++;

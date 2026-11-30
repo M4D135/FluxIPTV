@@ -112,7 +112,7 @@ struct PlayerSurface: View {
                     }
                 }
                 .foregroundStyle(.white)
-                .padding(Desk.pt(22)).fluxMediaGlass(radius: Desk.pt(22))
+                .padding(Desk.pt(22)).fluxThemedMedia(radius: Desk.pt(22))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
             }

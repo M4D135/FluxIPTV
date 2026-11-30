@@ -1730,30 +1730,78 @@ body[data-focus-look="lift"]
 .preview-countdown { margin: .5em 0; }
 .preview-countdown[hidden], .preview-actions[hidden] { display: none; }
 .preview-countdown progress { accent-color: #61d7ef; width: 7em; }
-.film-preview[open] { display: flex; flex-direction: column; background: #07090c; }
-.preview-toolbar { padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left)); }
-.preview-toolbar strong { flex: 1; }
-.film-preview video { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
-.preview-message { text-align: center; margin-bottom: env(safe-area-inset-bottom); }
-.detail-copy .preview-actions button, .preview-toolbar button { padding: .5em .8em; }
-@media (max-width: 720px) {
-  #details:has(.detail-copy) { padding: max(14px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0,1fr) minmax(75px,28%); align-content: start; column-gap: 12px; }
-  #details .detail-top { grid-column: 1 / -1; grid-row: 1; }
-  #details .detail-copy { display: contents; }
-  .detail-copy h1, .detail-copy .tags { grid-column: 1; align-self: center; overflow-wrap: anywhere; }
-  #details .detail-poster { position: static; width: 100%; grid-column: 2; grid-row: 2 / 4; margin-top: 12px; }
-  .detail-copy > .inline, .preview-actions, .detail-copy > h3, .detail-copy > p, #details .credits { grid-column: 1 / -1; }
-  #details .detail-copy > .inline { flex-wrap: wrap; }
-  #details .detail-copy > p { white-space: pre-line; overflow-wrap: anywhere; }
-  #details .prev-film, #details .next-film { position: static; transform: none; align-self: end; justify-self: start; margin-top: 12px; }
-  #details .next-film { justify-self: end; }
-  .preview-toolbar strong { flex-basis: 100%; order: -1; }
-  .preview-toolbar button, .preview-actions button, #source-form button { min-height: 44px; }
-  #source-form input, #source-form select { font-size: 16px; }
-}
 
-@media (min-width: 721px) {
-  #details:has(.detail-copy) .credits { position: static; margin-top: 1.6em; }
-  #details:has(.detail-copy) .detail-foot { position: static; margin-top: 2em; }
-  .detail-copy > p { white-space: pre-line; overflow-wrap: anywhere; }
+.preview-actions button { padding: .5em .8em; }
+.media-grid { position: relative; isolation: isolate; }
+.media-grid .media-item:is(:focus-visible, .raised),
+.media-grid .media-item:is([aria-selected="true"], :focus-visible) .sleeve { outline: none; }
+.catalog-foreground {
+  position: fixed; z-index: 5; pointer-events: none; display: block; overflow: visible;
+  transform-origin: center; transform: scale(1.5);
+}
+.catalog-foreground[hidden] { display: none; }
+.catalog-foreground .media-item { width: 100%; height: 100%; }
+.catalog-foreground.channels .media-item { background: #10141c; }
+
+.catalog-top :is(.catalog-search, .pages, button), .sidebar input[type="search"],
+#details button, #details .tags > span {
+  background-color: var(--glass);
+  border-color: color-mix(in srgb, var(--cyan) 35%, transparent);
+}
+.catalog-top .catalog-search input { background: transparent; }
+body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-search, .catalog-top .pages, .catalog-top > button, #details button) {
+  border-color: var(--cyan);
+  box-shadow: inset 0 -2px 4px #b437d86b, 0 0 5px #49dcff66;
+}
+#details:has(.detail-copy) {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-areas: "head head" "copy media" "credits credits";
+  align-content: start;
+  align-items: start;
+  gap: clamp(16px, 2.4vw, 40px);
+  padding: clamp(20px, 3vw, 50px) clamp(24px, 4vw, 80px);
+}
+#details .detail-top { grid-area: head; }
+#details .detail-copy { grid-area: copy; width: auto; min-width: 0; margin: 0; }
+.detail-copy h1 { line-height: 1.08; overflow-wrap: anywhere; }
+#details .detail-copy .inline, #details .tags, .preview-toolbar {
+  display: flex; gap: .65em; flex-wrap: wrap;
+}
+#details button { min-height: 44px; }
+.film-synopsis { margin-top: 1.2em; }
+.film-synopsis p { white-space: pre-line; line-height: 1.5; overflow-wrap: anywhere; }
+#details .detail-poster {
+  grid-area: media; position: relative; inset: auto; width: 100%;
+  aspect-ratio: 4 / 3; display: grid; place-items: center; align-self: start;
+}
+#details .detail-poster .sleeve {
+  aspect-ratio: 2 / 3; width: auto; max-width: 100%; height: 100%; border: 0;
+}
+#details .detail-poster .sleeve img { object-fit: contain; }
+#details .detail-poster.is-previewing .sleeve { visibility: hidden; }
+.film-preview { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: .6em; }
+.film-preview video { display:block; width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #090b10; border-radius: .65em; }
+.preview-toolbar { justify-content: center; }
+.preview-message { margin: 0; }
+.preview-message:empty { display: none; }
+#details .credits { grid-area: credits; position: static; max-width: none; font-size: .92em; }
+#details .cast-row { flex-wrap: nowrap; gap: .9em; overflow-x: auto; padding-bottom: .6em; }
+#details .cast-row > div { flex: 0 0 clamp(78px, 7.4vw, 144px); min-width: 0; }
+#details .cast-row > div::before { content: none; }
+.cast-photo {
+  position: relative; display: grid; place-items: center; border-radius: .65em; overflow: hidden;
+  aspect-ratio: 1; background: var(--glass); color: var(--muted); font-size: 1.3em;
+}
+.cast-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cast-photo small { position: absolute; bottom: 0; right: 0; padding: .2em; background: #000a; font-size: .55em; }
+@media (max-width: 720px) {
+  #details:has(.detail-copy) {
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "media" "copy" "credits";
+    padding: max(14px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  }
+  #details .detail-poster { height: clamp(190px, 32dvh, 310px); aspect-ratio: auto; }
+  .film-preview video { min-height: 0; flex: 1; }
+  #source-form button { min-height: 44px; }
+  #source-form input, #source-form select { font-size: 16px; }
 }

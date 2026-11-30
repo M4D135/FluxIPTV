@@ -2144,7 +2144,7 @@ struct FluxScreen: View, Equatable {
                     .font(.system(size: televisionLayout ? 29 : 20, weight: .semibold))
                     .padding(.horizontal, televisionLayout ? 34 : 24)
                     .padding(.vertical, televisionLayout ? 23 : 16)
-                    .fluxNavigationGlass(selected: true, tint: .cyan, radius: 24)
+                    .fluxThemedNavigation(selected: true, tint: .cyan, radius: 24)
                     .overlay(FluxFocused(id: "add-source", logical: selectedByKeyboard("add-source")) { focused in
                         RoundedRectangle(cornerRadius: 24).strokeBorder(focused ? .white : .clear, lineWidth: 3)
                     })
@@ -2187,7 +2187,7 @@ struct FluxScreen: View, Equatable {
                 Spacer(minLength: 0)
                 if compactNavigation {
                     navButton("Navigation", icon: "ellipsis", id: "navigation-more", iconOnly: true) { showingNavigationMenu = true }
-                        .fluxNavigationGlass(radius: 20)
+                        .fluxThemedNavigation(radius: 20)
                 } else {
                     HStack(spacing: 2) {
                         navButton("Sources", icon: "square.stack", id: "sources", iconOnly: true) { showingSources = true }
@@ -2198,7 +2198,7 @@ struct FluxScreen: View, Equatable {
                             navButton("Listes", icon: "star", id: "lists", active: library.selectedPresetID != nil, iconOnly: true) { showingLists = true }
                         }
                         navButton("Réglages", icon: "gearshape", id: "settings", iconOnly: true) { showingEngines = true }
-                    }.padding(4).fluxNavigationGlass(radius: 23)
+                    }.padding(4).fluxThemedNavigation(radius: 23)
                 }
             }
         }
@@ -2226,7 +2226,7 @@ struct FluxScreen: View, Equatable {
             .frame(minWidth: televisionLayout ? 130 : compactNavigation ? 48 : 88, minHeight: televisionLayout ? 94 : nil)
             .padding(.horizontal, televisionLayout ? 16 : compactNavigation ? 5 : 12)
             .padding(.vertical, televisionLayout ? 16 : 12)
-            .fluxNavigationGlass(selected: selected, tint: tint, radius: 21)
+            .fluxThemedNavigation(selected: selected, tint: tint, radius: 21)
             .overlay {
                 RoundedRectangle(cornerRadius: 21)
                     .strokeBorder(focused ? .white.opacity(0.95) : .clear, lineWidth: televisionLayout ? 3 : 2)
@@ -2484,13 +2484,13 @@ struct FluxScreen: View, Equatable {
                     Image(systemName: "chevron.down").font(.caption2)
                 }.padding(.horizontal, 13).padding(.vertical, 10)
             }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "categories").id("categories")
-                .fluxNavigationGlass(selected: group != nil, tint: themeAccent, radius: 17)
+                .fluxThemedNavigation(selected: group != nil, tint: themeAccent, radius: 17)
             Spacer(minLength: 0)
             navButton("Favoris", icon: "star.fill", id: "favorites-quick", active: library.selectedPresetID == FavoritePresets.defaultID(for: .live), iconOnly: true) {
                 toggleLiveFavorites()
-            }.fluxNavigationGlass(radius: 17)
+            }.fluxThemedNavigation(radius: 17)
             navButton("Listes", icon: "text.badge.star", id: "lists", active: library.selectedPresetID != nil, iconOnly: true) { showingLists = true }
-                .fluxNavigationGlass(radius: 17)
+                .fluxThemedNavigation(radius: 17)
         }
     }
     @ViewBuilder private var liveCatalogue: some View {
@@ -2526,7 +2526,7 @@ struct FluxScreen: View, Equatable {
                     TextField("Rechercher une chaîne", text: $library.search)
                         .focused($searchFocus).onSubmit { library.rememberSearch(); searchFocus = false; focusFirstItem() }
                     Button("Fermer") { showingSearch = false; searchFocus = false; focusFirstItem() }
-                }.font(.system(size: 25)).padding(18).fluxGlass(radius: 20)
+                }.font(.system(size: 25)).padding(18).fluxWindow(radius: 20)
             }
             ScrollViewReader { categoryReader in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -2590,7 +2590,7 @@ struct FluxScreen: View, Equatable {
                         Spacer(minLength: 0)
                         navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true) { library.reloadSelected() }
                             .disabled(library.selectedSourceID == nil || library.isLoading)
-                            .fluxNavigationGlass(radius: 18)
+                            .fluxThemedNavigation(radius: 18)
                     }.padding(.horizontal, 3)
                     }
                     HStack(spacing: 10) {
@@ -2610,7 +2610,7 @@ struct FluxScreen: View, Equatable {
                             navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true) { library.reloadSelected() }
                                 .disabled(library.selectedSourceID == nil || library.isLoading)
                         }
-                    }.padding(.horizontal, 16).padding(.vertical, browserHeight < 700 ? 5 : 13).fluxGlass(radius: 20)
+                    }.padding(.horizontal, 16).padding(.vertical, browserHeight < 700 ? 5 : 13).fluxWindow(radius: 20)
                     if !liveSidebarVisible && browserHeight >= 580 { liveCompactScopes }
                     liveNotices
                     if let item = previewItem, item.kind == .live, visibleSlice.index(of: item.id) != nil {
@@ -2742,7 +2742,7 @@ struct FluxScreen: View, Equatable {
                 Button { playItem(item) } label: {
                     Label("Regarder", systemImage: "play.fill").font((compactNavigation ? Font.caption : .callout).weight(.semibold))
                         .padding(.horizontal, compactNavigation ? 10 : 15).padding(.vertical, browserHeight < 700 ? 7 : 10)
-                        .fluxNavigationGlass(selected: true, tint: themeAccent, radius: 17)
+                        .fluxThemedNavigation(selected: true, tint: themeAccent, radius: 17)
                 }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "live-watch").id("live-watch")
                 if !compactNavigation && browserHeight >= 580 {
                 navButton("Favoris", icon: library.isFavorite(item) ? "star.fill" : "star", id: "live-favorite", iconOnly: true) { chooseFavorites(item) }
@@ -2787,7 +2787,7 @@ struct FluxScreen: View, Equatable {
                         .focused($searchFocus).fluxFieldStyle().onSubmit { library.rememberSearch(); searchFocus = false; focusFirstItem() }
                     Button("Effacer") { library.search = "" }
                     Button("Fermer") { showingSearch = false; searchFocus = false }
-                }.padding(14).fluxGlass().padding(.horizontal, 26)
+                }.padding(14).fluxWindow().padding(.horizontal, 26)
             }
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -2960,20 +2960,12 @@ struct FluxScreen: View, Equatable {
                           favorite: library.isFavorite(item), progress: entry.flatMap { $0.resumable ? $0.fraction : nil },
                           watched: entry != nil, held: held, expanded: held && caseExpanded, theme: theme,
                           desk: usesDesk, television: televisionLayout, reduceMotion: reduceMotion, caption: !usesDesk)
-        #if os(tvOS)
-        // The sleeve under the remote grows over its neighbours.
-        return FluxRaised { report in
-            FluxStable(key) { cardBody(item, key: key, report: report) }.equatable()
-        }
-        #else
-        return FluxStable(key) { cardBody(item, key: key, report: { _ in }) }.equatable()
-            .zIndex(key.selected ? 1 : 0)
-        #endif
+        return FluxStable(key) { cardBody(item, key: key) }.equatable()
     }
 
     /// Rebuilt only when `key` changes: a move of the remote leaves every
     /// sleeve alone but the two it concerns, which read the focus themselves.
-    private func cardBody(_ item: IPTVItem, key: CardKey, report: @escaping (Bool) -> Void) -> some View {
+    private func cardBody(_ item: IPTVItem, key: CardKey) -> some View {
         FluxProbe.hit("sleeve")
         let favorite = key.favorite
         return ZStack(alignment: .topTrailing) {
@@ -2982,6 +2974,9 @@ struct FluxScreen: View, Equatable {
                     VStack(alignment: .leading, spacing: Desk.tv(8)) {
                         CatalogSleeveArtwork(item: item, titled: !key.caption, fillsCell: key.desk)
                         .aspectRatio(2.0/3.0, contentMode: .fit)
+                        .anchorPreference(key: CatalogLiftAnchor.self, value: .bounds) {
+                            focused && key.desk && !key.held ? CatalogLiftAnchor.Entry(item: item, bounds: $0) : nil
+                        }
                         // Without a caption, what was watched of it reads on the sleeve.
                         .overlay(alignment: .bottom) {
                             if !key.caption, let progress = key.progress {
@@ -2995,13 +2990,7 @@ struct FluxScreen: View, Equatable {
                                                isSource: !key.expanded)
                         .opacity(key.held ? 0 : 1)
                         #endif
-                        #if os(tvOS)
-                        // The sleeve under the remote grows and follows the thumb.
-                        .fluxFocusLean(focused, grow: 1.04, angle: 5, shift: 2)
                         .frame(maxWidth: .infinity)
-                        #else
-                        .fluxFocusLean(focused, grow: key.desk ? 1.04 : 1.025, angle: 5, shift: 2)
-                        #endif
                         if key.caption {
                             Text(item.name).font(Desk.font(.callout, .semibold)).lineLimit(2, reservesSpace: true).frame(maxWidth: .infinity, alignment: .leading)
                             #if os(tvOS)
@@ -3032,28 +3021,12 @@ struct FluxScreen: View, Equatable {
                     .frame(height: key.height.map { max(0, $0 - 2 * Self.sleeveCardVertical) }, alignment: .top)
                     #endif
                     .padding(.horizontal, Self.sleeveCardHorizontal).padding(.vertical, Self.sleeveCardVertical)
-                    #if os(tvOS)
-                    // The plate and the ring of the focus are drawn once and
-                    // only shown or hidden: a colour or a width that changes
-                    // is drawn again for every picture of its animation.
-                    .background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 21))
-                    .background(RoundedRectangle(cornerRadius: 21).fill(.white.opacity(0.11)).opacity(focused ? 1 : 0))
-                    .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(.white.opacity(0.08), lineWidth: 1).allowsHitTesting(false))
-                    .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(.white.opacity(0.88), lineWidth: 2)
-                        .opacity(focused ? 1 : 0).allowsHitTesting(false))
-                    .animation(key.reduceMotion || !key.rich ? nil : .easeOut(duration: 0.12), value: focused)
-                    #else
-                    .background(.white.opacity(focused ? 0.13 : 0.025), in: RoundedRectangle(cornerRadius: Desk.tv(21)))
-                    .overlay(RoundedRectangle(cornerRadius: Desk.tv(21)).strokeBorder(focused ? Color.white.opacity(0.88) : .white.opacity(0.08), lineWidth: focused ? 2 : 1).allowsHitTesting(false))
-                    .animation(key.reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: focused)
-                    #endif
+                    .scaleEffect(!key.desk && focused ? 1.5 : 1)
+                    .animation(key.reduceMotion || !key.rich ? nil : .easeOut(duration: 0.14), value: focused)
                     #if os(macOS) && FLUX_CATALOG_UI_TESTING
                     .background(CatalogDetailControlFrameProbe(identifier: "catalog-card-\(item.id)", selected: focused).allowsHitTesting(false))
                     #endif
                 }
-                #if os(tvOS)
-                .background(DeskFocusReport(report: report))
-                #endif
             }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: item.id).id(item.id)
                 .accessibilityIdentifier("catalog-card-\(item.id)")
                 #if os(tvOS)
@@ -3505,7 +3478,7 @@ struct FluxScreen: View, Equatable {
         }
         .padding(Desk.pt(12)).frame(width: Desk.pt(460))
         .frame(maxHeight: .infinity)
-        .fluxMediaGlass(radius: Desk.pt(28))
+        .fluxThemedMedia(radius: Desk.pt(28))
         .padding(playerChromeInset)
         #if !os(tvOS)
         // A drawer: it stays under the pointer and retracts soon after it.
@@ -3666,7 +3639,7 @@ struct FluxScreen: View, Equatable {
                     Text(context.date.formatted(.dateTime.hour().minute()))
                         .font(Desk.font(.callout, .bold).monospacedDigit())
                         .padding(.horizontal, Desk.pt(15)).frame(height: Desk.pt(40))
-                        .fluxMediaGlass(radius: Desk.pt(20))
+                        .fluxThemedMedia(radius: Desk.pt(20))
                 }
                 .accessibilityHidden(true)
             }
@@ -3739,7 +3712,7 @@ struct FluxScreen: View, Equatable {
                 .foregroundStyle(lit ? Color.black : .white)
                 .padding(.horizontal, Desk.pt(title == nil ? 12 : 15)).frame(minWidth: Desk.pt(40), minHeight: Desk.pt(40))
                 .background(lit ? Color.white : Color.clear, in: Capsule())
-                .fluxMediaGlass(radius: Desk.pt(20))
+                .fluxThemedMedia(radius: Desk.pt(20))
                 .scaleEffect(lit && !reduceMotion ? 1.06 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: lit)
             }
@@ -3774,7 +3747,7 @@ struct FluxScreen: View, Equatable {
             }
         }
         .padding(.horizontal, narrowPlayer ? 8 : Desk.pt(16)).padding(.top, Desk.pt(12)).padding(.bottom, Desk.pt(9))
-        .fluxMediaGlass(radius: Desk.pt(30))
+        .fluxThemedMedia(radius: Desk.pt(30))
         #if os(tvOS)
         .frame(maxWidth: .infinity)
         .focusSection()
@@ -5459,7 +5432,7 @@ extension FluxScreen {
                         if let title { Text(title).font(Desk.font(.callout, .semibold)).lineLimit(1) }
                     }
                     .padding(.horizontal, Desk.pt(title == nil ? 12 : 15)).frame(minWidth: Desk.pt(40), minHeight: Desk.pt(40))
-                    .fluxGlass(radius: Desk.pt(20))
+                    .fluxWindow(radius: Desk.pt(20))
                     .overlay(Capsule().strokeBorder(.white.opacity(focused ? 0.9 : 0), lineWidth: 2).allowsHitTesting(false))
                     .scaleEffect(focused && !reduceMotion ? 1.06 : 1)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: focused)
@@ -5556,7 +5529,7 @@ extension FluxScreen {
                     Spacer()
                     Button { library.alertMessage = nil } label: {
                         Text("OK").font(Desk.font(.headline)).padding(.horizontal, Desk.pt(28)).padding(.vertical, Desk.pt(10))
-                            .fluxNavigationGlass(selected: true, tint: themeAccent, radius: Desk.pt(15))
+                            .fluxThemedNavigation(selected: true, tint: themeAccent, radius: Desk.pt(15))
                     }.buttonStyle(FluxBareButtonStyle())
                     #if os(tvOS)
                     // What a message covers is only put out of reach: the
@@ -7248,7 +7221,7 @@ extension FluxScreen {
                     Text(source.name).font(Desk.font(.callout, .medium)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                 }
             }
-            .padding(.horizontal, Desk.pt(16)).frame(height: Desk.pt(38)).fluxGlass(radius: Desk.pt(19))
+            .padding(.horizontal, Desk.pt(16)).frame(height: Desk.pt(38)).fluxWindow(radius: Desk.pt(19))
             Spacer(minLength: Desk.pt(12))
             TimelineView(.everyMinute) { context in
                 HStack(spacing: Desk.pt(12)) {
@@ -7257,7 +7230,7 @@ extension FluxScreen {
                     Text(context.date.formatted(.dateTime.hour().minute()))
                         .font(Desk.font(.callout, .bold).monospacedDigit())
                 }
-                .padding(.horizontal, Desk.pt(16)).frame(height: Desk.pt(38)).fluxGlass(radius: Desk.pt(19))
+                .padding(.horizontal, Desk.pt(16)).frame(height: Desk.pt(38)).fluxWindow(radius: Desk.pt(19))
             }
         }
         .padding(.horizontal, Desk.pt(24)).padding(.top, Desk.pt(14)).frame(height: Self.homeBarHeight, alignment: .top)
@@ -7372,7 +7345,7 @@ extension FluxScreen {
         // Empty, the field shows a platter of the system taller than the
         // fine field: it stays inside it, as in the search field.
         .clipShape(RoundedRectangle(cornerRadius: Desk.tv(14)))
-        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: Desk.tv(14)))
+        .fluxWindow(radius: Desk.tv(14))
         .overlay {
             RoundedRectangle(cornerRadius: Desk.tv(14))
                 .strokeBorder(.white.opacity(liveGroupSearchFocus ? 0.8 : 0), lineWidth: 2).allowsHitTesting(false)
@@ -7395,7 +7368,7 @@ extension FluxScreen {
         }
         .font(LiveTVScopeLabel.font(19, .callout)).padding(.horizontal, Desk.tv(12))
         .frame(minHeight: Self.fineFieldHeight + 2 * Desk.tv(3))
-        .background(.black.opacity(0.15), in: RoundedRectangle(cornerRadius: Desk.tv(14)))
+        .fluxWindow(radius: Desk.tv(14))
         #endif
         ScrollViewReader { reader in
             let _ = (scrolls.column = reader)
@@ -7817,19 +7790,19 @@ extension FluxScreen {
             // to three lines (0.9.17, "texte tronqué faut pouvoir lire la suite").
             navButton(storyOpen ? "Replier le résumé" : "Lire tout le résumé",
                       icon: storyOpen ? "chevron.up" : "text.alignleft", id: "story", iconOnly: true, compact: true, action: toggleStory)
-                .fluxNavigationGlass(radius: Desk.tv(16))
+                .fluxThemedNavigation(radius: Desk.tv(16))
             if storyOpen && storyPageCount > 1 {
                 navButton("Page précédente du résumé", icon: "chevron.left", id: "story-previous", iconOnly: true, compact: true) { turnStoryPage(-1) }
-                    .fluxNavigationGlass(radius: Desk.tv(16))
+                    .fluxThemedNavigation(radius: Desk.tv(16))
                 Text("\(storyPage + 1) / \(storyPageCount)").font(Desk.font(.caption)).monospacedDigit()
                     .accessibilityIdentifier("story-page-count")
                 navButton("Lire la suite du résumé", icon: "chevron.right", id: "story-next", iconOnly: true, compact: true) { turnStoryPage(1) }
-                    .fluxNavigationGlass(radius: Desk.tv(16))
+                    .fluxThemedNavigation(radius: Desk.tv(16))
             }
         }
         navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true, compact: true) { library.reloadSelected() }
             .disabled(library.selectedSourceID == nil || library.isLoading)
-            .fluxNavigationGlass(radius: Desk.tv(16))
+            .fluxThemedNavigation(radius: Desk.tv(16))
     }
     private var deskPager: some View {
         HStack(spacing: Desk.pt(4)) {
@@ -7841,7 +7814,7 @@ extension FluxScreen {
             navButton("Page suivante", icon: "chevron.right", id: "page-next", iconOnly: true, compact: true) { changeCatalogPage(1) }
                 .disabled(catalogPage + 1 >= catalogPageCount)
         }
-        .fluxNavigationGlass(radius: Desk.tv(16))
+        .fluxThemedNavigation(radius: Desk.tv(16))
     }
     private var deskTitleRow: some View {
         HStack(alignment: .center, spacing: Desk.pt(10)) {
@@ -7882,7 +7855,7 @@ extension FluxScreen {
         // Empty, the field shows a platter of the system some 74 points
         // high, which would pass above and below the glass: it stays inside.
         .clipShape(RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous))
-        .fluxGlass(radius: Desk.tv(26))
+        .fluxWindow(radius: Desk.tv(26))
         .overlay {
             RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous)
                 .strokeBorder(.white.opacity(searchFocus ? 0.85 : 0), lineWidth: 2).allowsHitTesting(false)
@@ -7905,7 +7878,7 @@ extension FluxScreen {
         // As tall as the field of a television.
         .font(LiveTVScopeLabel.font(20, .body)).padding(.horizontal, Desk.tv(16))
         .frame(minHeight: Self.searchFieldHeight + 2 * Desk.tv(4))
-        .fluxGlass(radius: Desk.tv(26))
+        .fluxWindow(radius: Desk.tv(26))
         .overlay {
             RoundedRectangle(cornerRadius: Desk.tv(26), style: .continuous)
                 .strokeBorder(.white.opacity(selected ? 0.85 : 0), lineWidth: 2).allowsHitTesting(false)
@@ -8056,7 +8029,66 @@ extension FluxScreen {
             }
         }
         .padding(.horizontal, Desk.pt(6))
+        .overlayPreferenceValue(CatalogLiftAnchor.self) { entry in
+            if let entry { catalogForeground(entry) }
+        }
         .deskBoxed()
+    }
+
+    /// The visual selection is painted once above the entire catalogue. Its cell keeps
+    /// the actual focus and hit target, and scroll clipping still applies to ordinary rows.
+    private func catalogForeground(_ entry: CatalogLiftAnchor.Entry) -> some View {
+        GeometryReader { proxy in
+            let cell = proxy[entry.bounds]
+            let item = entry.item
+            let size = CGSize(width: cell.width * 1.5, height: cell.height * 1.5)
+            ZStack(alignment: .topTrailing) {
+                if item.kind == .live {
+                    LiveTVChannelTile(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1,
+                                      favorite: library.isFavorite(item), highlighted: true, accent: themeAccent,
+                                      width: cell.width, preview: livePreview)
+                        .frame(width: cell.width, height: cell.height)
+                        .scaleEffect(1.5)
+                        .frame(width: size.width, height: size.height)
+                } else {
+                    CatalogSleeveArtwork(item: item, titled: true, fillsCell: true)
+                        .frame(width: size.width, height: size.height)
+                        .overlay(alignment: .bottom) {
+                            if let history = playback.history.entries[item.id], history.resumable {
+                                ProgressView(value: history.fraction).tint(themeAccent)
+                                    .padding(.horizontal, Desk.tv(12)).padding(.bottom, Desk.tv(10))
+                            }
+                        }
+                    if library.isFavorite(item) {
+                        Image(systemName: "star.fill").foregroundStyle(.yellow)
+                            .padding(Desk.tv(9)).background(.black.opacity(0.75), in: Circle()).padding(Desk.tv(13))
+                    }
+                }
+            }
+            .id(item.id)
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .frame(width: size.width, height: size.height)
+            #if os(macOS)
+            .overlay(alignment: .topTrailing) {
+                if item.kind != .live {
+                    HStack(spacing: Desk.tv(8)) {
+                        Button { chooseFavorites(item) } label: {
+                            Image(systemName: library.isFavorite(item) ? "star.fill" : "star")
+                        }.accessibilityLabel("Choisir les favoris et les listes")
+                        Button { chooseFavorites(item) } label: { Image(systemName: "ellipsis") }
+                            .accessibilityLabel("Listes et options")
+                    }.font(Desk.font(.headline)).buttonStyle(.bordered).padding(Desk.tv(12))
+                }
+            }
+            #endif
+            #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+            .background(TVCatalogControlFrameProbe(identifier: "catalog-magnified", reportsGeometry: true).allowsHitTesting(false))
+            #endif
+            .position(x: cell.midX, y: cell.midY)
+        }
+        #if os(tvOS)
+        .allowsHitTesting(false)
+        #endif
     }
 
     /// The column of the section, or the strip it folds to.
@@ -8174,13 +8206,7 @@ extension FluxScreen {
     /// at the foot of the frame once the rows filled its height over the
     /// dock (captures of the 0.9.18).
     static var tileRowGap: CGFloat { tileEdge }
-    /// Around the tiles, in the frame: room for the tile under the remote at
-    /// the edges, where the frame cuts. The widest tile (374 points, 255 with
-    /// its lines) grows by 15 points on each side and by 10 above and below
-    /// (`LiveTVChannelTile.grow`), and the thumb moves it by 6 more: whole
-    /// in the frame, as far as its rounded corners unless the thumb leans it
-    /// right into one. Under the last row shown, the frame keeps a point
-    /// less than `tileEdge`.
+    /// Insets for regular tiles. The selected tile is drawn above the viewport.
     static var tileInset: CGFloat { Desk.tv(12) }
     static var tileEdge: CGFloat { Desk.tv(12) }
 
@@ -8228,20 +8254,12 @@ extension FluxScreen {
     private func liveDeskChannel(_ item: IPTVItem, width: CGFloat) -> some View {
         let key = ChannelKey(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1, rich: focusMotion, favorite: library.isFavorite(item),
                              selected: selectedByKeyboard(item.id), theme: theme, reduceMotion: reduceMotion, width: width)
-        #if os(tvOS)
-        // The row under the remote grows over its neighbours.
-        return FluxRaised { report in
-            FluxStable(key) { liveDeskChannelBody(item, key: key, report: report) }.equatable()
-        }
-        #else
-        return FluxStable(key) { liveDeskChannelBody(item, key: key, report: { _ in }) }.equatable()
-            .zIndex(key.selected ? 1 : 0)
-        #endif
+        return FluxStable(key) { liveDeskChannelBody(item, key: key) }.equatable()
     }
 
     /// Rebuilt only when `key` changes: a move of the remote leaves every
     /// row alone but the two it concerns, which read the focus themselves.
-    private func liveDeskChannelBody(_ item: IPTVItem, key: ChannelKey, report: @escaping (Bool) -> Void) -> some View {
+    private func liveDeskChannelBody(_ item: IPTVItem, key: ChannelKey) -> some View {
         FluxProbe.hit("channel")
         return Button {
             guard !modalOpen else { return }
@@ -8252,16 +8270,16 @@ extension FluxScreen {
         } label: {
             FluxFocused(id: item.id, logical: key.selected) { highlighted in
                 LiveTVChannelTile(item: item, number: key.number, favorite: key.favorite, highlighted: highlighted, accent: themeAccent,
-                                  width: key.width, preview: livePreview)
+                                  width: key.width, preview: highlighted ? nil : livePreview)
+                    .anchorPreference(key: CatalogLiftAnchor.self, value: .bounds) {
+                        highlighted ? CatalogLiftAnchor.Entry(item: item, bounds: $0) : nil
+                    }
                     #if os(tvOS)
                     .animation(key.reduceMotion || !key.rich ? nil : .easeOut(duration: 0.12), value: highlighted)
                     #else
                     .animation(key.reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.8), value: highlighted)
                     #endif
             }
-            #if os(tvOS)
-            .background(DeskFocusReport(report: report))
-            #endif
         }
         .buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: item.id).id(item.id)
         .accessibilityLabel(item.name)
@@ -8323,6 +8341,9 @@ extension FluxScreen {
             }
         }
         .padding(.horizontal, Desk.pt(6))
+        .overlayPreferenceValue(CatalogLiftAnchor.self) { entry in
+            if let entry { catalogForeground(entry) }
+        }
         .deskBoxed()
     }
 
@@ -8430,3 +8451,14 @@ extension FluxScreen {
     }
 }
 #endif
+
+private struct CatalogLiftAnchor: PreferenceKey {
+    struct Entry {
+        let item: IPTVItem
+        let bounds: Anchor<CGRect>
+    }
+    static var defaultValue: Entry? { nil }
+    static func reduce(value: inout Entry?, nextValue: () -> Entry?) {
+        if let next = nextValue() { value = next }
+    }
+}

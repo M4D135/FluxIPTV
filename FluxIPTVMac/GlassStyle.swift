@@ -146,19 +146,6 @@ struct FluxFocused<Content: View>: View {
     }
 }
 
-/// Draws above its neighbours the control that has the focus of a remote:
-/// what it shows grows over them. The control tells it by itself, and the
-/// list that holds it is not rebuilt.
-struct FluxRaised<Content: View>: View {
-    @ViewBuilder let content: (_ focused: @escaping (Bool) -> Void) -> Content
-    @State private var raised = false
-
-    var body: some View {
-        content { focused in if raised != focused { raised = focused } }
-            .zIndex(raised ? 1 : 0)
-    }
-}
-
 /// tvOS owns the focus projection and specular motion through its public
 /// highlight hover effect. This keeps the remote in UIKit's native focus
 /// path, without relying on Game Controller callbacks while UIKit owns input.

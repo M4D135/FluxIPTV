@@ -12,7 +12,7 @@ struct TrailerWebCommand: Equatable {
     let token = UUID()
 }
 
-/// The official YouTube player, created only once the full-screen trailer
+/// The official YouTube player, created only once the inline trailer
 /// is visible. Its own controls, branding and links remain unobscured.
 /// Apple TV has no WebKit player; its trailers use native video URLs.
 struct YouTubeTrailerView: View {

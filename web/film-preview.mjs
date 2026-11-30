@@ -1,9 +1,9 @@
-import { button, el, showDialog } from "./desktop.mjs";
+import { button, el } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 
 export function filmPreview(item, dialog, signal) {
   const delay = 3000;
-  let movie = item, timer, frame, cancelled = false, overlay, player;
+  let movie = item, timer, frame, cancelled = false, overlay, player, mediaSlot;
   const controls = el("div", null, "preview-actions");
   const trigger = button("Extrait du film", () => start(false), "play");
   const label = el("span"), bar = el("progress");
@@ -36,8 +36,9 @@ export function filmPreview(item, dialog, signal) {
     if (!current) return;
     player?.stop();
     player = null;
-    current.close();
+    mediaSlot.classList.remove("is-previewing");
     current.remove();
+    trigger.disabled = false;
     if (restore && dialog.open && trigger.isConnected) trigger.focus();
   }
   function start(automatic) {
@@ -45,9 +46,9 @@ export function filmPreview(item, dialog, signal) {
     if (signal.aborted || !dialog.open || overlay || document.querySelector("dialog[open]:not(#detail-dialog)")) return;
     const trailer = trailerURL(), url = trailer || item.url;
     if (!url) return;
-    overlay = el("dialog", null, "sheet full film-preview");
+    overlay = el("section", null, "film-preview");
     overlay.setAttribute("aria-label", trailer ? "Bande-annonce" : "Extrait du film");
-    const back = button("Réduire l’aperçu", () => close(true), "back");
+    const back = button("Revoir la jaquette", () => close(true), "back");
     const nav = el("div", null, "preview-toolbar");
     const video = el("video");
     video.playsInline = true;
@@ -63,12 +64,13 @@ export function filmPreview(item, dialog, signal) {
     const status = el("p", null, "preview-message");
     status.setAttribute("role", "status");
     const current = overlay;
+    function finish() { close(current.contains(document.activeElement)); }
     function load(address, excerpt) {
-      let capped = excerpt;
-      video.ontimeupdate = () => { if (capped && video.currentTime >= 30) close(true); };
+      const capped = excerpt;
+      video.ontimeupdate = () => { if (capped && video.currentTime >= 30) finish(); };
       player = createPlayer(video, message => {
         if (overlay !== current) return;
-        if (message && !capped && item.url && video.error && address !== item.url) {
+        if (message && !capped && item.url && (video.error || message.startsWith("Lecture impossible")) && address !== item.url) {
           player.stop();
           load(item.url, true);
           return;
@@ -79,21 +81,21 @@ export function filmPreview(item, dialog, signal) {
     }
     video.onplaying = () => { play.textContent = "Pause"; status.textContent = ""; };
     video.onpause = () => { play.textContent = "Lecture"; };
-    video.onended = () => close(true);
-    nav.append(back, el("strong", item.title), play, sound);
-    overlay.append(nav, video, status);
-    overlay.addEventListener("cancel", e => { e.preventDefault(); close(true); });
-    overlay.addEventListener("close", () => { if (overlay === current) close(true); }, {once:true});
-    document.body.append(overlay);
-    showDialog(overlay);
-    back.focus();
+    video.onended = finish;
+    nav.append(play, sound, back);
+    overlay.append(video, nav, status);
+    mediaSlot.classList.add("is-previewing");
+    mediaSlot.append(overlay);
+    if (!automatic) play.focus({preventScroll:true});
+    trigger.disabled = true;
     load(url, !trailer);
   }
-  function update(info, host) {
+  function update(info, host, slot) {
+    mediaSlot = slot;
     movie = info;
     trigger.lastChild.textContent = trailerURL() ? "Bande-annonce" : "Extrait du film";
     controls.hidden = !item.url && !trailerURL();
-    host.append(controls);
+    if (controls.parentNode !== host) host.append(controls);
     if (cancelled || controls.hidden || timer) return;
     const startTime = performance.now();
     function tick() {
@@ -112,6 +114,12 @@ export function filmPreview(item, dialog, signal) {
   }
   for (const type of ["pointerdown","keydown","wheel","touchstart"])
     dialog.addEventListener(type, interaction, {capture:true, signal});
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { cancel(); close(false); }
+  }, {signal});
+  document.addEventListener("toggle", event => {
+    if (event.target instanceof HTMLDialogElement && event.target !== dialog && event.target.open) { cancel(); close(false); }
+  }, {capture:true, signal});
   signal.addEventListener("abort", () => { cancel(); close(false); }, {once:true});
-  return update;
+  return { update, stop() { cancel(); close(false); } };
 }

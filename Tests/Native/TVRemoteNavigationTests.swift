@@ -1,5 +1,6 @@
 import XCTest
 import Vision
+import CoreImage
 
 /// These tests observe accessibility state and rendered text. Every navigation/activation
 /// comes from XCUIRemote, through the real tvOS focus engine and production UI.
@@ -106,6 +107,61 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertFalse(element("live-channel-fixture-country-fr-0", in: app).exists)
         retainScreenshot("restored-03-returned-to-remembered-channel", in: app)
         print("PASS: TV_REMOTE Right from Pays kept the sidebar and restored the saved FR/[FR] Cinéma channel directly; Left restored its category, Right reentered it, and the query saved by 0.9.6 stayed out")
+    }
+
+    @MainActor
+    func testThemedCatalogueRaisesMovieAndChannelOverNeighbours() throws {
+        for (scenario, prefix, initial) in [("movies", "catalog-card-fixture-movie-", 1),
+                                             ("live", "live-channel-fixture-live-", 0)] {
+            let app = launch(scenario, environment: ["FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_THEME": "neon90"])
+            let first = element(prefix + String(initial), in: app)
+            assertFocus(first, in: app)
+            XCUIRemote.shared.press(.right)
+            let second = element(prefix + String(initial + 1), in: app)
+            assertFocus(second, in: app)
+            XCUIRemote.shared.press(.down)
+            let columns = perRow(prefix, in: app)
+            let selected = element(prefix + String(initial + 1 + columns), in: app)
+            let neighbour = element(prefix + String(initial + 2 + columns), in: app)
+            assertFocus(selected, in: app)
+            let actual = nativeFrame("catalog-magnified", in: app)
+            let cell = selected.frame
+            XCTAssertEqual(actual.midX, cell.midX, accuracy: 2)
+            XCTAssertEqual(actual.midY, cell.midY, accuracy: 2)
+            XCTAssertEqual(actual.height / cell.height, 1.5, accuracy: 0.04)
+            XCTAssertEqual(actual.width / neighbour.frame.width, 1.5, accuracy: 0.04)
+            XCTAssertGreaterThan(actual.maxX, neighbour.frame.minX + 5)
+            // Inspect the displayed pixels where the next tile would otherwise paint over the selection.
+            let shot = try XCTUnwrap(app.screenshot().image.cgImage)
+            let ci = CIImage(cgImage: shot), raster = CIContext()
+            func pixels(_ rect: CGRect) -> [UInt8] {
+                let area = CGRect(x: floor(rect.minX), y: CGFloat(shot.height) - floor(rect.maxY),
+                                  width: rect.width, height: rect.height)
+                var rgba = [UInt8](repeating: 0, count: Int(area.width * area.height) * 4)
+                rgba.withUnsafeMutableBytes {
+                    raster.render(ci, toBitmap: $0.baseAddress!, rowBytes: Int(area.width) * 4,
+                                  bounds: area, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                }
+                return rgba
+            }
+            let next = neighbour.frame
+            if scenario == "movies" {
+                let y = next.minY + next.height * 0.2
+                let middle = pixels(CGRect(x: actual.midX, y: y, width: 1, height: 1))
+                let overlap = pixels(CGRect(x: actual.maxX - 9, y: y, width: 1, height: 1))
+                XCTAssertGreaterThan(Int(middle[2]), Int(middle[0]) + 8, "The reference patch must be the purple cover.")
+                for channel in 0..<3 {
+                    XCTAssertLessThan(abs(Int(middle[channel]) - Int(overlap[channel])), 8,
+                                      "The following poster covers the right edge of the focused film.")
+                }
+            } else {
+                let badge = pixels(CGRect(x: next.minX + 8, y: next.minY + 8, width: 28, height: 22))
+                XCTAssertLessThan(stride(from: 0, to: badge.count, by: 4).map { badge[$0] }.max() ?? 255, 100,
+                                  "The following channel number is painted on top of the selected tile.")
+            }
+            retainScreenshot("catalogue-64-" + scenario + "-zoom-theme", in: app)
+            app.terminate()
+        }
     }
 
     @MainActor
@@ -1151,13 +1207,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         defer { app.terminate() }
         assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
         XCUIRemote.shared.press(.select)
-        let screen = element("media-detail-trailer-fullscreen", in: app)
-        assertCondition(NSPredicate(format: "value == %@", "playing"), on: screen, in: app)
-        assertFocus(element("media-detail-trailer-back", in: app), in: app)
-        XCUIRemote.shared.press(.right)
-        assertFocus(element("media-detail-trailer-playpause", in: app), in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocus(element("media-detail-trailer-back", in: app), in: app)
+        let inline = element("media-detail-trailer-inline", in: app)
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        let movie = element("media-detail-title", in: app)
+        XCTAssertTrue(movie.exists)
+        let restore = element("media-detail-trailer-back", in: app)
+        move(.down, to: restore, maximumPresses: 2, in: app)
         XCUIRemote.shared.press(.select)
         let excerpt = element("media-detail-trailer", in: app)
         assertFocus(excerpt, in: app)
@@ -1165,71 +1221,45 @@ final class TVRemoteNavigationTests: XCTestCase {
         readCompleteFilmSynopsis(in: app)
     }
 
-    /// The fixture has a real local H.264 trailer. This flow waits for the
-    /// production controller to say playing, then operates its actual
-    /// buttons and Menu; the separate native smoke checks the three-second
-    /// deadline and that the AVPlayer time really advances.
     @MainActor
     func testTheFilmTrailerPlaysAndReducesToTheCompleteDescription() {
         let app = launch("movies", environment: ["FLUX_UI_TRAILER": "1", "FLUX_UI_LONG_SYNOPSIS": "1"])
         defer { app.terminate() }
         let card = element("catalog-card-fixture-movie-1", in: app)
-        let screen = element("media-detail-trailer-fullscreen", in: app)
-        let reduce = element("media-detail-trailer-back", in: app)
-        let pause = element("media-detail-trailer-playpause", in: app)
-        let manual = element("media-detail-trailer", in: app)
         assertFocus(card, logical: "fixture-movie-1", in: app)
         XCUIRemote.shared.press(.select)
-        // Observe the short-lived display when available. Its exact duration
-        // is tested in-process, so slow XCTest queries cannot skip a timer
-        // and falsely label successful automatic playback as a failure.
-        if let countdown = seen(element("media-detail-trailer-countdown", in: app)) {
-            let remaining = Int(countdown.value as? String ?? "")
-            XCTAssertTrue(remaining.map { (0...3).contains($0) } == true)
-            print("TV_REMOTE visible trailer countdown: \(remaining ?? -1)")
-        }
-        XCTAssertTrue(appears(screen, timeout: 15 * Self.patience), "The local trailer did not open automatically.")
-        assertCondition(NSPredicate(format: "value == %@", "playing"), on: screen, in: app)
-        XCTAssertTrue(element("media-detail-trailer-video", in: app).exists)
-        XCTAssertGreaterThanOrEqual(screen.frame.width, app.frame.width * 0.9)
-        XCTAssertGreaterThanOrEqual(screen.frame.height, app.frame.height * 0.8)
-        assertFocus(reduce, in: app)
+        let inline = element("media-detail-trailer-inline", in: app)
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
+        let play = element("media-detail-play", in: app)
+        let favorite = element("media-detail-favorite", in: app)
+        let trailer = element("media-detail-trailer", in: app)
+        assertFocus(play, in: app)
+        let video = nativeFrame("media-detail-trailer-inline", in: app)
+        XCTAssertLessThan(video.width, app.frame.width * 0.5)
+        XCTAssertEqual(video.width / max(1,video.height), 16.0 / 9, accuracy: 0.03)
+        XCTAssertGreaterThanOrEqual(favorite.frame.minX, play.frame.maxX)
+        XCTAssertGreaterThanOrEqual(trailer.frame.minX, favorite.frame.maxX)
         XCUIRemote.shared.press(.right)
-        assertFocus(pause, in: app)
+        assertFocus(favorite, in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(trailer, in: app)
         XCUIRemote.shared.press(.select)
-        assertCondition(NSPredicate(format: "value == %@", "paused"), on: screen, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "paused"), on: inline, in: app)
+        retainScreenshot("film-64-extrait-incruste", in: app)
         XCUIRemote.shared.press(.playPause)
-        assertCondition(NSPredicate(format: "value == %@", "playing"), on: screen, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
+        let restore = element("media-detail-trailer-back", in: app)
         XCUIRemote.shared.press(.left)
-        assertFocus(reduce, in: app)
-        retainScreenshot("trailer-01-playing-reduce-accessible", in: app)
+        XCUIRemote.shared.press(.left)
+        move(.down, to: restore, maximumPresses: 2, in: app)
         XCUIRemote.shared.press(.select)
-        assertCondition("exists == false", on: screen, in: app)
-        assertFocus(manual, in: app)
-        XCTAssertTrue(element("media-detail-fullscreen", in: app).exists)
-        XCTAssertFalse(element("media-detail-description-back", in: app).exists,
-                       "Reducing the trailer must return to the film, not open another description screen.")
+        assertFocus(trailer, in: app)
+        assertCondition("exists == false", on: inline, in: app)
         readCompleteFilmSynopsis(in: app)
-        retainScreenshot("trailer-02-reduced-integrated-synopsis", in: app)
-        RunLoop.current.run(until: Date().addingTimeInterval(3.3))
-        XCTAssertFalse(screen.exists, "Returning to the film started its trailer again without a request.")
-        XCTAssertFalse(element("media-detail-trailer-countdown", in: app).exists)
-
-        // After cancellation/return the explicit trailer button still works.
-        XCUIRemote.shared.press(.up)
-        assertOneHasFocus([element("media-detail-play", in: app), element("media-detail-favorite", in: app), manual], in: app)
-        move(.right, to: manual, maximumPresses: 3, in: app)
-        assertFocus(manual, in: app)
-        XCUIRemote.shared.press(.select)
-        assertCondition(NSPredicate(format: "value == %@", "playing"), on: screen, in: app)
-        assertFocus(reduce, in: app)
-        XCUIRemote.shared.press(.menu)
-        assertCondition("exists == false", on: screen, in: app)
-        assertFocus(manual, in: app)
+        retainScreenshot("film-64-synopsis-et-jaquette", in: app)
         XCUIRemote.shared.press(.menu)
         assertFocus(card, logical: "fixture-movie-1", in: app)
-        XCTAssertFalse(element("media-detail-trailer-video", in: app).exists)
-        print("PASS: TV_REMOTE the real local trailer started automatically full-screen, paused and resumed, returned to the film with every synopsis page readable inline, stayed stopped and reopened only on request")
+        print("PASS: TV_REMOTE inline trailer preserves focus, geometry and access to the complete synopsis")
     }
 
     @MainActor
@@ -3045,7 +3075,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         var count = 1
         while count < 24 {
             let next = element("\(prefix)\(count * stride)", in: app)
-            guard next.exists, abs(next.frame.midY - first.midY) < 4 else { break }
+            guard next.exists else { break }
+            let frame = next.frame
+            // The edge of a magnified tile stays inside the viewport, shifting its centre.
+            guard abs(frame.midY - first.midY) < min(frame.height, first.height) * 0.45 else { break }
             count += 1
         }
         return count
@@ -3236,7 +3269,8 @@ final class TVRemoteNavigationTests: XCTestCase {
             XCTAssertLessThanOrEqual(gap, min(22, frames[index].width * 0.12),
                                      "Neighbouring titles leave too much of the row unused.", file: file, line: line)
         }
-        XCTAssertGreaterThan(frames[count].midY, frames[0].maxY,
+        XCTAssertEqual(nativeFrame("catalog-magnified", in: app).width / frames[0].width, 1.5, accuracy: 0.04, file: file, line: line)
+        XCTAssertGreaterThan(frames[count].midY, frames[1].maxY,
                              "The second row does not stand below the first one.", file: file, line: line)
         return firstRow
     }

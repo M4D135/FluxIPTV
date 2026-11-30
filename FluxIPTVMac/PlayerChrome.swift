@@ -221,7 +221,7 @@ struct PlayerChannelBanner: View {
         .foregroundStyle(.white)
         .padding(.horizontal, Desk.pt(compact ? 14 : 24)).padding(.vertical, Desk.pt(compact ? 10 : 15))
         .frame(maxWidth: Desk.pt(900))
-        .fluxMediaGlass(radius: Desk.pt(compact ? 20 : 30))
+        .fluxThemedMedia(radius: Desk.pt(compact ? 20 : 30))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(number.map { "Chaîne \($0), \(name)" } ?? name)
         .accessibilityValue(spoken)
@@ -455,7 +455,7 @@ struct PlayerTracksPanel: View {
         }
         .padding(Desk.pt(18))
         .frame(width: Desk.pt(700))
-        .fluxMediaGlass(radius: Desk.pt(28))
+        .fluxThemedMedia(radius: Desk.pt(28))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Audio et sous-titres")
     }
