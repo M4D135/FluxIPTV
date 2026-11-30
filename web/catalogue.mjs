@@ -173,7 +173,7 @@ function extension(value, fallback) {
     : fallback;
 }
 export async function loadXtream(
-  { server, username, password, tvFormat = "m3u8" },
+  { server, username, password, tvFormat = "m3u8", transportOrigin, androidMedia = false },
   signal,
 ) {
   const base = address(server);
@@ -185,6 +185,21 @@ export async function loadXtream(
     base.pathname
       .replace(/\/(player_api|get)\.php\/?$/i, "")
       .replace(/\/+$/, "") + "/";
+  // The Android HTTP transport grants one provider origin. Preserve encoded paths and query strings.
+  function transport(url) {
+    if (!transportOrigin || !url || url.origin !== base.origin) return url;
+    const routed = new URL(transportOrigin);
+    routed.pathname = url.pathname;
+    routed.search = url.search;
+    routed.hash = url.hash;
+    return routed;
+  }
+  function artwork(value) {
+    return transport(address(value, base))?.href || "";
+  }
+  function routeTrailer(value) {
+    return transportOrigin && value?.startsWith("http://") ? artwork(value) : value;
+  }
   const auth = new URLSearchParams({ username, password });
   async function request(action, params = {}, activeSignal = signal) {
     const url = new URL("player_api.php", base);
@@ -194,7 +209,7 @@ export async function loadXtream(
       url.searchParams.set(key, value);
     let response;
     try {
-      response = await fetch(url, {
+      response = await fetch(transport(url), {
         redirect: "error",
         signal: activeSignal,
         credentials: "omit",
@@ -254,14 +269,15 @@ export async function loadXtream(
   }
   function mediaURLs(path, id, ext) {
     const relative = [path, username, password, id + "." + ext].map(encodeURIComponent).join("/");
-    return endpoints.map(endpoint => new URL(relative, endpoint).href);
+    return endpoints.map(endpoint => transport(new URL(relative, endpoint)).href);
   }
   function directURL(value) {
     const url = address(value, base);
     if (!url || url.username || url.password) return null;
-    if (base.protocol === "https:" && url.protocol === "http:" && url.host === base.host)
+    if (!androidMedia && base.protocol === "https:" && url.protocol === "http:" && url.host === base.host)
       url.protocol = "https:";
-    return base.protocol === "https:" && url.protocol !== "https:" ? null : url.href;
+    if (!androidMedia && (base.protocol === "https:" || transportOrigin) && url.protocol === "http:" && url.origin !== base.origin) return null;
+    return transport(url).href;
   }
   function playback(candidates) {
     const [url, ...alternatives] = new Set(candidates.filter(Boolean));
@@ -309,15 +325,7 @@ export async function loadXtream(
           category?.name ||
           stream.category_name ||
           "",
-        art:
-          address(
-            stream.stream_icon ||
-              stream.cover ||
-              stream.logo ||
-              category?.category_icon ||
-              category?.icon,
-            base,
-          )?.href || "",
+        art: artwork(stream.stream_icon || stream.cover || stream.logo || category?.category_icon || category?.icon),
       };
       if (type.kind === "series") seriesIDs.set(item.id, id);
       else {
@@ -330,7 +338,7 @@ export async function loadXtream(
           if (!item.url) continue;
         } else {
           Object.assign(item, vodPlayback(type.path, id, stream));
-          item.trailer = preferredTrailer(stream);
+          item.trailer = routeTrailer(preferredTrailer(stream));
           movies.set(item.id, item);
         }
         item.streamId = id;
@@ -355,8 +363,16 @@ export async function loadXtream(
       const item = movies.get(id);
       if (!item) return null;
       const data = await request("get_vod_info", { vod_id: item.streamId }, detailSignal);
+      const metadata = filmMetadata(data?.info || {});
+      if (transportOrigin) {
+        if (metadata.backdrop) metadata.backdrop = artwork(metadata.backdrop);
+        if (metadata.trailer) metadata.trailer = routeTrailer(metadata.trailer);
+        if (Array.isArray(metadata.cast)) {
+          for (const person of metadata.cast) if (person?.photo) person.photo = artwork(person.photo);
+        }
+      }
       return {
-        ...filmMetadata(data?.info || {}),
+        ...metadata,
         ...vodPlayback("movie", item.streamId, data?.movie_data || {}, item),
       };
     },
@@ -389,11 +405,7 @@ export async function loadXtream(
           title: record.title || record.name || "Épisode " + episode,
           season,
           episode,
-          art:
-            address(
-              record.info?.movie_image || record.cover || record.info?.cover,
-              base,
-            )?.href || "",
+          art: artwork(record.info?.movie_image || record.cover || record.info?.cover),
           duration: typeof record.info?.duration === "string" ? record.info.duration : "",
           synopsis: typeof record.info?.plot === "string" ? record.info.plot : "",
           ...vodPlayback("series", id, record),

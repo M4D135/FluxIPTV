@@ -29,7 +29,7 @@ import {
   notice,
   sample,
 } from "./desktop.mjs";
-import { bindSourceForm, openPlaylist } from "./sources.mjs";
+import { bindSourceForm, forgetAndroidHTTP, openPlaylist } from "./sources.mjs";
 import { hasSavedSource, savedSource, forgetSource } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
@@ -237,6 +237,7 @@ bindSourceForm((next, key) => setSource(next, key, $("#source-dialog").dataset.d
 async function disconnectSource() {
   try {
     await forgetSource();
+    forgetAndroidHTTP();
     setSource(null, "");
   } catch (error) { notice(uiText("Déconnecter la source"), error.message); }
 }
@@ -665,11 +666,12 @@ function previewItem(i, cover) {
     if (!cover.isConnected || document.querySelector("dialog[open]")) return;
     const v = el("video", null, "channel-preview");
     v.muted = true;
+    v.dataset.kind = i.kind;
     v.playsInline = true;
     cover.append(v);
     const c = createPlayer(v, () => {});
     preview = { controller: c, video: v };
-    c.play(i.url, true, i.alternatives);
+    c.play(i.url, true, i.alternatives, 0, false);
   }, 1000 * ([1, 3, 5, 10].includes(Number(prefs.previewDelay)) ? Number(prefs.previewDelay) : 1));
 }
 const viewed = storeGet("viewed", {});

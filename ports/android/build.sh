@@ -12,7 +12,7 @@ export PATH="${JAVA_HOME:?}/bin:$PATH"
 mkdir -p "$work/classes" "$work/dex"
 "$sdk_tools/aapt2" compile --dir "$here/res" -o "$work/resources.zip"
 "$sdk_tools/aapt2" link -o "$work/app.apk" -I "$platform" --manifest "$here/AndroidManifest.xml" -A "$repo/web" "$work/resources.zip"
-javac --release 8 -classpath "$platform" -d "$work/classes" "$here/src/fr/estrasse/flux/FluxActivity.java"
+javac --release 8 -classpath "$platform" -d "$work/classes" "$here"/src/fr/estrasse/flux/*.java
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$sdk_tools/d8" --min-api 26 --lib "$platform" --output "$work/dex" "$work/classes.jar"
 (cd "$work/dex" && zip -q "$work/app.apk" classes.dex)

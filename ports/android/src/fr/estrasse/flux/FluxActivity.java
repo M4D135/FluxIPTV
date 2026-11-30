@@ -24,6 +24,8 @@ public final class FluxActivity extends Activity {
     private WebChromeClient.CustomViewCallback exitFullscreen;
     private ValueCallback<Uri[]> files;
     private boolean television;
+    private HttpSourceAccess httpSources;
+    private MediaAccess media;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -36,6 +38,8 @@ public final class FluxActivity extends Activity {
         });
         setContentView(frame);
         web = new WebView(this);
+        httpSources = new HttpSourceAccess(this);
+        media = new MediaAccess(this, httpSources);
         frame.addView(web);
         television = getPackageManager().hasSystemFeature("android.software.leanback")
             || (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
@@ -64,6 +68,11 @@ public final class FluxActivity extends Activity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 Uri url = req.getUrl();
+                if ("http".equalsIgnoreCase(url.getScheme())) return missing();
+                if (url.getHost() != null && url.getHost().toLowerCase(Locale.ROOT).endsWith(MediaSource.SUFFIX))
+                    return media.intercept(req);
+                if (url.getHost() != null && url.getHost().toLowerCase(Locale.ROOT).endsWith(HttpSource.SUFFIX))
+                    return httpSources.intercept(req);
                 if (!HOST.equals(url.getHost())) return null;
                 if (!"https".equals(url.getScheme()) || !HOST.equals(url.getEncodedAuthority()) || !"GET".equals(req.getMethod()))
                     return missing();
@@ -80,12 +89,23 @@ public final class FluxActivity extends Activity {
                     Map<String,String> headers = new HashMap<>();
                     headers.put("X-Content-Type-Options", "nosniff");
                     if (name.endsWith(".html")) headers.put("Content-Security-Policy",
-                        "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; media-src 'self' https: blob:; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'none'");
+                        "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; media-src 'self' https: blob:; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
                     return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, 200, "OK", headers, input);
                 } catch (IOException ignored) { return missing(); }
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
+                boolean mediaCommand = MediaAccess.COMMAND.equals(message);
+                if (!mediaCommand && !HttpSourceAccess.COMMAND.equals(message)) return super.onJsPrompt(view, url, message, value, result);
+                // Chromium supplies the origin/document that invoked prompt, including for a subframe.
+                // Only the bundled index may call this, and its CSP permits only an external video frame.
+                if (localIndex(url) && localIndex(view.getUrl())) {
+                    if (mediaCommand) media.command(value, result); else httpSources.command(value, result);
+                }
+                else result.confirm("{\"ok\":false}");
+                return true;
+            }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (files != null) files.onReceiveValue(null);
                 files = callback;
@@ -104,6 +124,13 @@ public final class FluxActivity extends Activity {
             @Override public void onHideCustomView() { leaveFullscreen(); }
         });
         web.loadUrl(television ? START + "?platform=androidtv" : START);
+    }
+    private static boolean localIndex(String address) {
+        if (address == null) return false;
+        Uri url = Uri.parse(address);
+        String path = url.getEncodedPath();
+        return "https".equals(url.getScheme()) && HOST.equals(url.getEncodedAuthority()) &&
+            (path == null || path.isEmpty() || "/".equals(path) || "/index.html".equals(path));
     }
     private static WebResourceResponse missing() {
         return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Collections.emptyMap(), null);
@@ -143,6 +170,8 @@ public final class FluxActivity extends Activity {
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
     @Override protected void onDestroy() {
+        media.close();
+        httpSources.close();
         if (files != null) files.onReceiveValue(null);
         frame.removeAllViews();
         web.destroy();

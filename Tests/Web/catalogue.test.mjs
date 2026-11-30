@@ -188,6 +188,8 @@ test("le direct Xtream suit les formats annoncés et les adresses de repli sécu
     "https://fixture.invalid/live/simulcast.ts",
   ]);
   assert.deepEqual(catalog.items[1].alternatives, []);
+  const android = await loadXtream({ ...login, androidMedia: true });
+  assert.deepEqual(android.items[1].alternatives, ["http://different.invalid/live.ts"]);
   formats = ["hls", "ts"];
   catalog = await loadXtream({ ...login, tvFormat: "ts" });
   assert(catalog.items[1].url.endsWith("/8.ts"));
@@ -244,4 +246,30 @@ test("les sources vidéo de la fiche complètent celles du catalogue", async t =
   assert(details.url.endsWith("12.m3u8"));
   assert(details.alternatives.includes(item.url));
   assert(details.alternatives.includes("https://fixture.invalid/movie/direct.mp4"));
+});
+
+test("routes the authorized HTTP provider's catalog, artwork and playback through the Android transport", async (t) => {
+  const provider = "http://iptv.example:8080";
+  const proxy = "https://local-test.flux-source.invalid";
+  const poster = provider + "/covers/2.jpg";
+  const stream = { stream_id: 2, name: "Film", stream_icon: poster, direct_source: provider + "/direct.mp4", container_extension: "mp4" };
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url.origin, proxy);
+    assert.equal(url.pathname, "/catalog/player_api.php");
+    assert.equal(url.searchParams.get("password"), "a+b");
+    switch (url.searchParams.get("action")) {
+      case null: return Response.json({ user_info: { auth: 1 } });
+      case "get_vod_streams": return Response.json([stream]);
+      case "get_vod_info": return Response.json({ info: { backdrop_path: [poster], trailer_url: "https://media.example/trailer.mp4" } });
+      default: return Response.json([]);
+    }
+  });
+  const result = await loadXtream({ server: provider + "/catalog", username: "A/B", password: "a+b", transportOrigin: proxy });
+  const [film] = result.items;
+  assert.equal(film.art, proxy + "/covers/2.jpg");
+  assert.equal(film.url, proxy + "/catalog/movie/A%2FB/a%2Bb/2.mp4");
+  assert.ok(film.alternatives.includes(proxy + "/direct.mp4"));
+  const details = await result.details(film.id);
+  assert.equal(details.backdrop, proxy + "/covers/2.jpg");
+  assert.equal(details.trailer, "https://media.example/trailer.mp4");
 });

@@ -39,29 +39,42 @@ export function installedRelease() {
   return installed;
 }
 
-export async function checkPlatformUpdate() {
+export async function checkPlatformUpdate({ manual = false } = {}) {
   const desktop = location.protocol === "flux:" && location.hostname === "app";
   const android = location.origin === "https://appassets.androidplatform.net";
-  if (!desktop && !android) return;
+  const hosted = !desktop && !android;
+  if (hosted && !manual) {
+    await installedRelease();
+    return;
+  }
   const [current, latest] = await Promise.all([installedRelease(), readRelease(releaseURL)]);
-  if (!shouldOfferRelease(current, latest, storeGet(lastOffer, ""))) return;
+  if (!versionParts(current) || !versionParts(latest)) throw new Error("release");
+  if (!shouldOfferRelease(current, latest)) return t("FLUX est à jour.");
+  const versionID = versionParts(latest).join(".");
+  if (!manual && storeGet(lastOffer, "") === versionID) return;
 
   // A source picker or a player may have opened while the manifest was loading.
   for (let opened; (opened = document.querySelector("dialog[open]"));) {
+    if (opened.querySelector("#platform-update-title")) return;
     await new Promise(resolve => opened.addEventListener("close", resolve, { once: true }));
   }
+  if (!manual && storeGet(lastOffer, "") === versionID) return;
   const dialog = el("dialog", "", "sheet compact");
   dialog.setAttribute("aria-labelledby", "platform-update-title");
   const title = el("h2", t("Mise à jour disponible"));
   title.id = "platform-update-title";
-  const download = el("a", t("Télécharger la mise à jour"), "action");
-  download.href = android ? "https://flux.estrasse.fr/tv" : downloadPage;
-  download.addEventListener("click", () => dialog.close());
-  dialog.append(title, el("p", "FLUX " + latest.version + " (" + latest.build + ")"),
-    el("p", android ? "flux.estrasse.fr/tv" : "flux.estrasse.fr/applications.html"),
-    download, button(t("Plus tard"), () => dialog.close()));
+  dialog.append(title, el("p", "FLUX " + latest.version + " (" + latest.build + ")"));
+  if (hosted) {
+    dialog.append(button(t("Actualiser"), () => location.reload(), "refresh", "action"));
+  } else {
+    const download = el("a", t("Télécharger la mise à jour"), "action");
+    download.href = android ? "https://flux.estrasse.fr/tv" : downloadPage;
+    download.addEventListener("click", () => dialog.close());
+    dialog.append(el("p", android ? "flux.estrasse.fr/tv" : "flux.estrasse.fr/applications.html"), download);
+  }
+  dialog.append(button(t("Plus tard"), () => dialog.close()));
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
-  storePut(lastOffer, versionParts(latest).join("."));
+  storePut(lastOffer, versionID);
 }

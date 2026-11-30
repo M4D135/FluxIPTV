@@ -2,13 +2,17 @@
 import AppKit
 import Sparkle
 import OSLog
+import SwiftUI
+import Combine
 
 @MainActor
-final class FluxMacUpdate: NSObject, SPUUpdaterDelegate {
+final class FluxMacUpdate: NSObject, ObservableObject, SPUUpdaterDelegate {
     static let shared = FluxMacUpdate()
     private let logger = Logger(subsystem: "com.m4d135.FluxIPTV", category: "updates")
     private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
     private var started = false
+    @Published fileprivate(set) var waitingForUserCheck = false
+    private var pendingCheck: AnyCancellable?
     private var downloadCredential: URLCredential?
 
     func start() {
@@ -22,7 +26,21 @@ final class FluxMacUpdate: NSObject, SPUUpdaterDelegate {
 
     func check() {
         start()
-        if controller.updater.canCheckForUpdates { controller.checkForUpdates(nil) }
+        guard !waitingForUserCheck else { return }
+        if controller.updater.canCheckForUpdates {
+            controller.checkForUpdates(nil)
+        } else {
+            // Sparkle cannot start an interactive check while the launch check downloads its feed.
+            waitingForUserCheck = true
+            pendingCheck = controller.updater.publisher(for: \.canCheckForUpdates)
+                .first(where: { $0 }).receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    self.pendingCheck = nil
+                    self.waitingForUserCheck = false
+                    self.check()
+                }
+        }
     }
 
     func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
@@ -52,6 +70,15 @@ final class FluxMacUpdate: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: Error) {
         downloadCredential = nil
+    }
+}
+struct FluxMacUpdateButton: View {
+    @ObservedObject private var updater = FluxMacUpdate.shared
+    var body: some View {
+        Button(InterfaceLanguage.text(updater.waitingForUserCheck ? "Vérification…" : "Rechercher une mise à jour…"), action: updater.check)
+            .deskKey()
+            .deskTarget("settings-check-update", perform: updater.check)
+            .accessibilityIdentifier("settings-check-update")
     }
 }
 #endif

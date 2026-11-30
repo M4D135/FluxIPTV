@@ -1,7 +1,7 @@
 import { t as uiText, interfaceLanguages } from "./interface-language.mjs";
 import { readSections, saveSections, focusFolderWhenReady } from "./dock-sections.mjs";
 import { openStudio } from "./appearance.mjs";
-import { installedRelease } from "./platform-update.mjs";
+import { checkPlatformUpdate, installedRelease } from "./platform-update.mjs";
 import {
   $,
   rooms, dockOrder, screenNavigation,
@@ -370,6 +370,17 @@ export function settings(ctx, section, change) {
       button(uiText("Ouvrir les favoris"), () => (location.hash = "favoris"), "star"),
     );
   } else {
+    const status = el("p");
+    status.setAttribute("role", "status");
+    const check = button(uiText("Rechercher une mise à jour…"), async () => {
+      if (check.getAttribute("aria-disabled") === "true") return;
+      check.setAttribute("aria-disabled", "true");
+      status.textContent = uiText("Vérification…");
+      try { status.textContent = await checkPlatformUpdate({ manual: true }) || ""; }
+      catch { status.textContent = uiText("Vérification interrompue. Vous pouvez réessayer."); }
+      finally { check.removeAttribute("aria-disabled"); }
+    }, "refresh");
+    panel.append(check, status);
     info(uiText("Connexion sécurisée · %@", isSecureContext ? uiText("oui") : uiText("non")));
     info(
       uiText("Lecture HLS · %@", document

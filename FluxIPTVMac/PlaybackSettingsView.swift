@@ -606,6 +606,11 @@ struct PlaybackSettingsView: View {
                     Text("Les identifiants restent dans le stockage choisi pour chaque source. Les sources et les favoris ne sont pas supprimés par cette action.").font(Desk.font(.caption)).foregroundStyle(.secondary)
                 }
             case .diagnostic:
+                #if os(macOS) && canImport(Sparkle) && !FLUX_APP_STORE
+                FluxMacUpdateButton()
+                #elseif os(iOS) || os(tvOS)
+                FluxManualUpdateButton()
+                #endif
                 section("État du lecteur", "Aucune adresse de flux ni aucun mot de passe ne sont affichés ici.") {
                     Label("Moteur : \(playback.engine.title)", systemImage: "play.rectangle")
                     Text("Reconnexions : \(playback.reconnectCount)")

@@ -16693,6 +16693,162 @@
     }
    }
   },
+  "HTTPS est indisponible. Vous pouvez autoriser une connexion HTTP à ce serveur.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTTPS est indisponible. Vous pouvez autoriser une connexion HTTP à ce serveur."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTTPS is unavailable. You can allow an HTTP connection to this server."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTTPS no está disponible. Puedes permitir una conexión HTTP a este servidor."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTTPS indisponível. Pode autorizar uma ligação HTTP a este servidor."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTTPS недоступен. Вы можете разрешить подключение к этому серверу по HTTP."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "无法使用 HTTPS。你可以允许通过 HTTP 连接此服务器。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTTPS を利用できません。このサーバーへの HTTP 接続を許可できます。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يتعذر الاتصال عبر HTTPS. يمكنك السماح باتصال HTTP بهذا الخادم."
+     }
+    }
+   }
+  },
+  "L’accès HTTP à ce serveur n’a pas été autorisé.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "L’accès HTTP à ce serveur n’a pas été autorisé."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTTP access to this server was not authorized."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No se ha autorizado el acceso HTTP a este servidor."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O acesso HTTP a este servidor não foi autorizado."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Доступ к этому серверу по HTTP не разрешён."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未获准通过 HTTP 访问此服务器。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "このサーバーへの HTTP 接続は許可されていません。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "لم يُسمح بالوصول إلى هذا الخادم عبر HTTP."
+     }
+    }
+   }
+  },
+  "FLUX est à jour.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX est à jour."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX is up to date."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX está al día."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O FLUX está atualizado."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Установлена последняя версия FLUX."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX 已是最新版本。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX は最新です。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "لديك أحدث إصدار من FLUX."
+     }
+    }
+   }
+  },
   "Essayer directement en HTTP": {
    "localizations": {
     "fr": {

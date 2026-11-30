@@ -29,51 +29,119 @@ struct FluxPlatformRelease: Codable, Equatable {
 import SwiftUI
 
 @MainActor
-struct FluxPlatformUpdate: ViewModifier {
+private enum FluxReleaseCheck {
+    static let manifest = URL(string: "https://flux.estrasse.fr/version.json")!
     private static var checkedAtLaunch = false
-    private static let manifest = URL(string: "https://flux.estrasse.fr/version.json")!
-    private static let downloads = URL(string: "https://flux.estrasse.fr/applications.html")!
-    @AppStorage("fluxiptv.lastOfferedRelease") private var lastOffered = ""
-    @State private var offer: FluxPlatformRelease?
-    @State private var showingOffer = false
+    private static var manualRequested = false
+    private static var pending: Task<FluxPlatformRelease, Error>?
+
+    static func offer(manual: Bool) async throws -> FluxPlatformRelease? {
+        if manual {
+            manualRequested = true
+        } else {
+            guard !checkedAtLaunch else { return nil }
+            checkedAtLaunch = true
+        }
+        guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              let rawBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              let build = Int(rawBuild) else { throw URLError(.cannotParseResponse) }
+        let installed = FluxPlatformRelease(version: version, build: build)
+        let latest = try await latestRelease()
+        try Task.checkCancellation()
+        guard installed.identifier != nil, let identifier = latest.identifier else { throw URLError(.cannotParseResponse) }
+        // A manual check that joins the launch request owns its result.
+        guard manual || !manualRequested else { return nil }
+        let key = "fluxiptv.lastOfferedRelease"
+        let previous = manual ? nil : UserDefaults.standard.string(forKey: key)
+        guard latest.shouldOffer(over: installed, lastOffered: previous) else { return nil }
+        UserDefaults.standard.set(identifier, forKey: key)
+        return latest
+    }
+
+    private static func latestRelease() async throws -> FluxPlatformRelease {
+        if let pending { return try await pending.value }
+        let task = Task {
+            let session = URLSession(configuration: .ephemeral)
+            defer { session.finishTasksAndInvalidate() }
+            var request = URLRequest(url: manifest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 7)
+            request.httpShouldHandleCookies = false
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.url == manifest, http.statusCode == 200 else {
+                throw URLError(.badServerResponse)
+            }
+            return try JSONDecoder().decode(FluxPlatformRelease.self, from: data)
+        }
+        pending = task
+        defer { pending = nil }
+        return try await task.value
+    }
+}
+
+private struct FluxUpdatePrompt: ViewModifier {
+    @Binding var offer: FluxPlatformRelease?
     #if os(iOS)
     @Environment(\.openURL) private var openURL
     #endif
 
     func body(content: Content) -> some View {
-        content.task { await check() }
-            .alert(Text(verbatim: InterfaceLanguage.text("Mise à jour disponible")), isPresented: $showingOffer, presenting: offer) { _ in
-                #if os(iOS)
-                Button(InterfaceLanguage.text("Télécharger la mise à jour")) { openURL(Self.downloads) }
-                #endif
-                Button(InterfaceLanguage.text("Plus tard"), role: .cancel) {}
-            } message: { release in
-                #if os(tvOS)
-                Text(verbatim: "FLUX " + release.version + " (" + String(release.build) + ")\n" + InterfaceLanguage.text("Pour mettre à jour FLUX sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur."))
-                #else
-                Text(verbatim: "FLUX " + release.version + " (" + String(release.build) + ")")
-                #endif
+        let presented = Binding(get: { offer != nil }, set: { if !$0 { offer = nil } })
+        content.alert(Text(verbatim: InterfaceLanguage.text("Mise à jour disponible")), isPresented: presented, presenting: offer) { _ in
+            #if os(iOS)
+            Button(InterfaceLanguage.text("Télécharger la mise à jour")) {
+                openURL(URL(string: "https://flux.estrasse.fr/applications.html")!)
             }
+            #endif
+            Button(InterfaceLanguage.text("Plus tard"), role: .cancel) {}
+        } message: { release in
+            let version = "FLUX " + release.version + " (" + String(release.build) + ")"
+            #if os(tvOS)
+            Text(verbatim: version + "\n" + InterfaceLanguage.text("Pour mettre à jour FLUX sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur."))
+            #else
+            Text(verbatim: version)
+            #endif
+        }
     }
+}
 
-    private func check() async {
-        guard !Self.checkedAtLaunch,
-              let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-              let rawBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
-              let build = Int(rawBuild) else { return }
-        Self.checkedAtLaunch = true
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.finishTasksAndInvalidate() }
-        var request = URLRequest(url: Self.manifest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 7)
-        request.httpShouldHandleCookies = false
-        guard let (data, response) = try? await session.data(for: request), !Task.isCancelled,
-              let http = response as? HTTPURLResponse, http.url == Self.manifest, http.statusCode == 200,
-              let latest = try? JSONDecoder().decode(FluxPlatformRelease.self, from: data),
-              latest.shouldOffer(over: .init(version: version, build: build), lastOffered: lastOffered),
-              let identifier = latest.identifier else { return }
-        offer = latest
-        showingOffer = true
-        lastOffered = identifier
+struct FluxPlatformUpdate: ViewModifier {
+    @State private var offer: FluxPlatformRelease?
+
+    func body(content: Content) -> some View {
+        content.modifier(FluxUpdatePrompt(offer: $offer)).task {
+            offer = try? await FluxReleaseCheck.offer(manual: false)
+        }
+    }
+}
+
+struct FluxManualUpdateButton: View {
+    @State private var checking = false
+    @State private var feedback: String?
+    @State private var offer: FluxPlatformRelease?
+
+    private func check() { checking = true }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Button(InterfaceLanguage.text(checking ? "Vérification…" : "Rechercher une mise à jour…"), action: check)
+                .deskKey()
+                .deskTarget("settings-check-update", perform: check)
+                .accessibilityIdentifier("settings-check-update")
+            if let feedback, !checking {
+                Text(verbatim: InterfaceLanguage.text(feedback)).font(.callout).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("settings-update-status")
+            }
+        }
+        .modifier(FluxUpdatePrompt(offer: $offer))
+        .task(id: checking) {
+            guard checking else { return }
+            do {
+                offer = try await FluxReleaseCheck.offer(manual: true)
+                feedback = offer == nil ? "FLUX est à jour." : nil
+            } catch {
+                feedback = "Vérification interrompue. Vous pouvez réessayer."
+            }
+            checking = false
+        }
     }
 }
 #endif

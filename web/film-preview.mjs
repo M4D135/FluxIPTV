@@ -126,13 +126,13 @@ export function filmPreview(item, dialog, signal) {
     const status = el("p", null, "preview-message");
     status.setAttribute("role", "status");
     let excerpt = !trailer;
-    function load() {
+    function load(interactive = !automatic) {
       progress(uiText("Chargement…"));
       play.textContent = uiText("Lecture");
-      player.play(excerpt ? movie.url : trailer.url, true, excerpt ? movie.alternatives : []);
+      player.play(excerpt ? movie.url : trailer.url, true, excerpt ? movie.alternatives : [], 0, interactive);
     }
     const play = button(uiText("Lecture"), () => {
-      if (video.dataset.failed) load();
+      if (video.dataset.failed) load(true);
       else if (video.paused) video.play().catch(() => { status.textContent = uiText("Lecture indisponible."); });
       else video.pause();
     });

@@ -21,6 +21,17 @@ function loadLibrary(name, file) {
   return libraries.get(name);
 }
 
+function androidMediaURL(url) {
+  return globalThis.location?.origin === "https://appassets.androidplatform.net" &&
+    url.origin !== location.origin && ["http:", "https:"].includes(url.protocol);
+}
+
+function androidMedia(command) {
+  try {
+    return JSON.parse(window.prompt("flux-android-media-v1", JSON.stringify(command)) || "{}");
+  } catch { return {}; }
+}
+
 function attempts(video, addresses) {
   const list = [];
   for (const value of new Set(addresses)) {
@@ -41,6 +52,15 @@ function attempts(video, addresses) {
       /\.m3u8$/i.test(url.pathname) || /^(m3u8|hls)$/i.test(output || "");
     const ts =
       /\.(?:ts|m2ts)$/i.test(url.pathname) || /^ts$/i.test(output || "");
+    if (androidMediaURL(url)) {
+      // The bundled JS demuxers read segments through Android, including provider CDN redirects.
+      if (hls || ts) list.push({ url, method: hls ? "hls" : "ts" });
+      list.push({ url, method: "native" });
+      if (!hls && !ts && video.dataset.kind === "live") {
+        list.push({ url, method: "hls" }, { url, method: "ts" });
+      }
+      continue;
+    }
     if (!hls || video.canPlayType("application/vnd.apple.mpegurl"))
       list.push({ url, method: "native" });
     if (hls || ts) list.push({ url, method: hls ? "hls" : "ts" });
@@ -88,12 +108,18 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
     video.load();
     video.disableRemotePlayback = initialRemotePlayback;
   }
+  let mediaSession;
+  function closeMediaSession() {
+    if (mediaSession?.session) androidMedia({ action: "close", session: mediaSession.session });
+    mediaSession = null;
+  }
   function stop() {
     reset();
+    closeMediaSession();
     delete video.dataset.failed;
     video.hidden = true;
   }
-  function play(address, autoplay = true, alternatives = [], startAt = 0) {
+  function play(address, autoplay = true, alternatives = [], startAt = 0, interactive = true) {
     stop();
     video.hidden = false;
     const queue = attempts(video, [address, ...alternatives]);
@@ -103,6 +129,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
       const current = generation;
       const attempt = queue.shift();
       if (!attempt) {
+        closeMediaSession();
         video.dataset.failed = "true";
         video.dispatchEvent(new Event("fluxplaystate"));
         const denied = [...failures.values()].some(f => f.status === 511);
@@ -124,6 +151,16 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
         if (http || !failures.get(format)?.http)
           failures.set(format, { http, status, text: format + " — " + (http ? "HTTP " + status : reason) });
         next();
+      }
+      if (mediaSession && mediaSession.original !== url.href) closeMediaSession();
+      let playbackURL = url.href;
+      if (androidMediaURL(url)) {
+        if (!mediaSession) mediaSession = { ...androidMedia({ action: "open", url: url.href, interactive }), original: url.href };
+        if (!mediaSession.ok || !mediaSession.url) {
+          failed("Android n’a pas pu ouvrir cette source vidéo.");
+          return;
+        }
+        playbackURL = mediaSession.url;
       }
       const start = () => {
         if (!autoplay || current !== generation) return;
@@ -182,7 +219,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
       }, timeout);
       if (method === "native") {
         if (startAt > 0) video.preload = "auto";
-        video.src = url.href;
+        video.src = playbackURL;
         start();
         return;
       }
@@ -197,7 +234,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
           }
           ts.LoggingControl.enableAll = false;
           engine = ts.createPlayer(
-            { type: "mpegts", isLive: true, url: url.href },
+            { type: "mpegts", isLive: video.dataset.kind !== "movie" && video.dataset.kind !== "episode", url: playbackURL },
             { enableWorker: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 1800, autoCleanupMinBackwardDuration: 1500 },
           );
           engine.on(ts.Events.ERROR, (type, _detail, info) =>
@@ -244,7 +281,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
               );
           });
           engine.on(Hls.Events.MANIFEST_PARSED, start);
-          engine.loadSource(url.href);
+          engine.loadSource(playbackURL);
           engine.attachMedia(video);
         }
       }

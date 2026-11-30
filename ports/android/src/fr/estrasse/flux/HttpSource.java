@@ -1,0 +1,274 @@
+package fr.estrasse.flux;
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** One authorized provider. The WebView sees a private HTTPS hostname, including inside HLS playlists. */
+class HttpSource implements Closeable {
+    static final String SUFFIX = ".flux-source.invalid";
+    static final String APP = "https://appassets.androidplatform.net";
+    private static final Pattern HLS_URI = Pattern.compile("([,:]\\s*(?:URI|SERVER-URI|X-ASSET-URI|X-ASSET-LIST)=\")([^\"]*)(\")");
+    private static final int MAX_PLAYLIST = 2 * 1024 * 1024;
+    final URI origin;
+    final String token, proxy;
+    private final Set<HttpURLConnection> connections = new HashSet<>();
+    private boolean closed;
+
+    HttpSource(URI origin, String token) {
+        this(origin, token, SUFFIX);
+    }
+
+    HttpSource(URI origin, String token, String suffix) {
+        this.origin = origin;
+        this.token = token;
+        proxy = "https://" + token + suffix;
+    }
+
+    static URI originOf(URI url) {
+        if (!"http".equalsIgnoreCase(url.getScheme()) || url.getHost() == null ||
+            url.getRawUserInfo() != null || url.getPort() == 0 || url.getPort() > 65535)
+            throw new IllegalArgumentException("Invalid provider origin");
+        try {
+            int port = url.getPort() == 80 ? -1 : url.getPort();
+            return new URI("http", null, url.getHost().toLowerCase(Locale.ROOT), port, null, null, null);
+        } catch (URISyntaxException e) { throw new IllegalArgumentException(e); }
+    }
+
+    boolean accepts(URI url) {
+        return "https".equals(url.getScheme()) && proxy.equals("https://" + url.getRawAuthority());
+    }
+
+    static String pathAndQuery(URI url) {
+        String path = url.getRawPath();
+        return (path == null || path.isEmpty() ? "/" : path) + (url.getRawQuery() == null ? "" : "?" + url.getRawQuery());
+    }
+
+    static class Forbidden extends IOException {}
+
+    static final class Resource {
+        final URI url;
+        final boolean parentHTTPS;
+        Resource(URI url, boolean parentHTTPS) { this.url = url; this.parentHTTPS = parentHTTPS; }
+    }
+
+    Resource resource(URI requested) throws Forbidden {
+        return new Resource(URI.create(origin + pathAndQuery(requested)), false);
+    }
+
+    HttpURLConnection connect(URI url, boolean parentHTTPS) throws IOException {
+        if (!origin.equals(originOf(url))) throw new Forbidden();
+        return (HttpURLConnection) url.toURL().openConnection();
+    }
+
+    static URI resolve(URI base, String reference) {
+        String value = reference.trim().replace(" ", "%20");
+        if (value.startsWith("?")) return URI.create(base.getScheme() + "://" + base.getRawAuthority() + base.getRawPath() + value);
+        return base.resolve(value);
+    }
+
+    static final class Response {
+        final int code;
+        final String type;
+        final Map<String,String> headers = new HashMap<>();
+        InputStream body;
+        InputStream webViewBody() {
+            if (body == null || code != 206) return body;
+            String range = headers.get("Content-Range");
+            if (range == null) return body;
+            Matcher parsed = Pattern.compile("^bytes (\\d+)-\\d+/(\\d+|\\*)$", Pattern.CASE_INSENSITIVE).matcher(range);
+            if (!parsed.matches()) return body;
+            long first, total;
+            try {
+                first = Long.parseLong(parsed.group(1));
+                total = "*".equals(parsed.group(2)) ? 0 : Long.parseLong(parsed.group(2));
+            } catch (NumberFormatException ignored) { return body; }
+            // WebView's InputStreamReader seeks the original request's range even when the
+            // provider has already supplied a 206. Advertise the file size for that first
+            // seek and acknowledge its skipped prefix without fetching or discarding it.
+            final int size = total <= Integer.MAX_VALUE ? (int)total : 0;
+            return new FilterInputStream(body) {
+                private boolean initial = true;
+                private long prefix = first;
+                @Override public int available() throws IOException { return initial ? size : super.available(); }
+                @Override public long skip(long n) throws IOException {
+                    if (prefix == 0) return super.skip(n);
+                    long skipped = Math.max(0, Math.min(n, prefix));
+                    prefix -= skipped;
+                    if (prefix == 0) initial = false;
+                    return skipped;
+                }
+                @Override public int read() throws IOException { initial = false; prefix = 0; return super.read(); }
+                @Override public int read(byte[] b, int off, int len) throws IOException {
+                    initial = false; prefix = 0; return super.read(b, off, len);
+                }
+            };
+        }
+        Response(int status, String mime) {
+            code = status; type = mime;
+            headers.put("Access-Control-Allow-Origin", APP);
+            headers.put("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+            headers.put("Cache-Control", "no-store");
+            headers.put("Referrer-Policy", "no-referrer");
+            headers.put("X-Content-Type-Options", "nosniff");
+            // Provider bytes are data, even when a server sends an HTML error or an SVG logo.
+            headers.put("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox");
+        }
+    }
+
+    Response fetch(URI webURL, String method, Map<String,String> requestHeaders) {
+        if (!accepts(webURL)) return new Response(403, "text/plain");
+        for (Map.Entry<String,String> h : requestHeaders.entrySet())
+            if (h.getKey().equalsIgnoreCase("Origin") && !APP.equals(h.getValue())) return new Response(403, "text/plain");
+        if ("OPTIONS".equals(method)) {
+            Response options = new Response(204, "text/plain");
+            options.headers.put("Access-Control-Allow-Methods", "GET, HEAD");
+            options.headers.put("Access-Control-Allow-Headers", "Range, If-Range, If-None-Match, If-Modified-Since");
+            return options;
+        }
+        if (!"GET".equals(method) && !"HEAD".equals(method)) return new Response(405, "text/plain");
+        HttpURLConnection conn = null;
+        try {
+            Resource resource = resource(webURL);
+            URI url = resource.url;
+            boolean parentHTTPS = resource.parentHTTPS;
+            for (int hops = 0; hops <= 6; hops++) {
+                synchronized (this) { if (closed) return new Response(403, "text/plain"); }
+                conn = connect(url, parentHTTPS);
+                synchronized (this) {
+                    if (closed || connections.size() >= 32) return new Response(503, "text/plain");
+                    connections.add(conn);
+                }
+                conn.setInstanceFollowRedirects(false);
+                conn.setUseCaches(false);
+                conn.setRequestMethod(method);
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("Accept-Encoding", "identity");
+                for (Map.Entry<String,String> h : requestHeaders.entrySet()) {
+                    String k = h.getKey().toLowerCase(Locale.ROOT);
+                    if (k.equals("range") || k.equals("if-range") || k.equals("user-agent") || k.equals("accept"))
+                        conn.setRequestProperty(h.getKey(), h.getValue());
+                }
+                int status = conn.getResponseCode();
+                if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                    String location = conn.getHeaderField("Location");
+                    if (location == null) return new Response(502, "text/plain");
+                    parentHTTPS = "https".equalsIgnoreCase(url.getScheme());
+                    url = resolve(url, location);
+                    release(conn);
+                    conn = null;
+                    continue;
+                }
+                if (status < 200 || status > 599 || status / 100 == 3) return new Response(502, "text/plain");
+                String mime = conn.getContentType();
+                mime = mime == null ? "application/octet-stream" : mime.split(";", 2)[0].trim();
+                Response response = new Response(status, mime);
+                for (String name : new String[]{"Accept-Ranges", "Content-Range", "Content-Length"}) {
+                    String value = conn.getHeaderField(name);
+                    if (value != null) response.headers.put(name, value);
+                }
+                if ("HEAD".equals(method) || status == 204) return response;
+                InputStream raw = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                if (raw == null) return response;
+                BufferedInputStream stream = new BufferedInputStream(raw);
+                if (status == 200 && isPlaylist(url, mime, stream)) {
+                    byte[] data;
+                    try (InputStream input = stream) { data = rewritePlaylist(url, input); }
+                    Response list = new Response(status, "application/vnd.apple.mpegurl");
+                    list.headers.put("Content-Length", String.valueOf(data.length));
+                    list.body = new ByteArrayInputStream(data);
+                    return list;
+                }
+                // Android closes this stream when the browser cancels, including a channel change.
+                final HttpURLConnection owner = conn;
+                response.body = new FilterInputStream(stream) {
+                    private boolean done;
+                    @Override public int read() throws IOException {
+                        return done ? -1 : super.read();
+                    }
+                    @Override public int read(byte[] b, int off, int len) throws IOException {
+                        return len == 0 ? 0 : done ? -1 : super.read(b, off, len);
+                    }
+                    @Override public int available() throws IOException { return done ? 0 : super.available(); }
+                    @Override public long skip(long n) throws IOException { return done ? 0 : super.skip(n); }
+                    @Override public void close() throws IOException {
+                        if (done) return;
+                        done = true;
+                        try { super.close(); } finally { release(owner); }
+                    }
+                };
+                conn = null;
+                return response;
+            }
+        } catch (Forbidden denied) {
+            return new Response(403, "text/plain");
+        } catch (IllegalArgumentException | IOException ignored) {
+            // Provider URLs can contain credentials. Do not copy upstream exceptions into logs or the UI.
+        } finally { if (conn != null) release(conn); }
+        return new Response(502, "text/plain");
+    }
+
+    private static boolean isPlaylist(URI url, String mime, BufferedInputStream stream) throws IOException {
+        if (mime.toLowerCase(Locale.ROOT).contains("mpegurl") || url.getPath().toLowerCase(Locale.ROOT).endsWith(".m3u8"))
+            return true;
+        stream.mark(8);
+        byte[] prefix = "#EXTM3U".getBytes(StandardCharsets.US_ASCII);
+        boolean matches = true;
+        for (byte b : prefix) if (stream.read() != b) { matches = false; break; }
+        stream.reset();
+        return matches;
+    }
+
+    private byte[] rewritePlaylist(URI base, InputStream input) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        for (int size; (size = input.read(buffer)) != -1;) {
+            if (bytes.size() + size > MAX_PLAYLIST) throw new IOException("Playlist too large");
+            bytes.write(buffer, 0, size);
+        }
+        String text = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        StringBuilder out = new StringBuilder(text.length());
+        for (String line : text.split("\\r?\\n")) {
+            if (line.startsWith("#")) {
+                Matcher match = HLS_URI.matcher(line);
+                StringBuffer replaced = new StringBuffer();
+                while (match.find()) match.appendReplacement(replaced, Matcher.quoteReplacement(
+                    match.group(1) + resourceURL(base, match.group(2)) + match.group(3)));
+                match.appendTail(replaced);
+                line = replaced.toString();
+            } else if (!line.trim().isEmpty()) line = resourceURL(base, line.trim());
+            out.append(line).append('\n');
+            if (out.length() > MAX_PLAYLIST * 4) throw new IOException("Expanded playlist too large");
+        }
+        return out.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    String resourceURL(URI base, String value) {
+        URI url = resolve(base, value);
+        if ("https".equalsIgnoreCase(url.getScheme()) && url.getHost() != null && url.getRawUserInfo() == null)
+            return url.toASCIIString();
+        if (!origin.equals(originOf(url))) throw new IllegalArgumentException("Playlist changes provider");
+        return proxy + pathAndQuery(url);
+    }
+
+    private void release(HttpURLConnection conn) {
+        synchronized (this) { connections.remove(conn); }
+        conn.disconnect();
+    }
+
+    @Override public void close() {
+        List<HttpURLConnection> pending;
+        synchronized (this) {
+            closed = true;
+            pending = new ArrayList<>(connections);
+            connections.clear();
+        }
+        if (!pending.isEmpty()) new Thread(() -> {
+            for (HttpURLConnection conn : pending) conn.disconnect();
+        }, "FLUX HTTP close").start();
+    }
+}

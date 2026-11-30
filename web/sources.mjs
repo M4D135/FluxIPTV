@@ -56,17 +56,43 @@ function usableURL(value) {
   return u;
 }
 
-export async function openPlaylist(config, signal) {
+const androidApp = () => globalThis.location?.origin === "https://appassets.androidplatform.net";
+const httpUnavailable = "L’accès HTTP à ce serveur n’a pas été autorisé.";
+function androidHTTP(action, origin, remember = false) {
+  const reply = window.prompt("flux-android-http-v1", JSON.stringify({ action, origin, remember }));
+  const result = JSON.parse(reply || "{}");
+  if (!result.ok) throw new Error(uiText(httpUnavailable));
+  return result.proxyOrigin;
+}
+
+export function forgetAndroidHTTP() {
+  if (androidApp()) androidHTTP("forget");
+}
+
+export async function openPlaylist(config, signal, transportOrigin) {
   const { loadXtream, parseM3U } = await import("./catalogue.mjs");
   const { format, name } = config;
-  let key = "m3u", label, type, refresh;
+  let key = "m3u", label, type, refresh, restoredGrant;
   if (format === "xtream") {
     const server = usableURL(config.server);
     key = "xtream:" + server.origin + server.pathname + ":" + config.username;
     label = server.hostname;
     type = "Xtream Codes";
-    refresh = signal => loadXtream({ server: config.endpoint, username: config.username,
-      password: config.password, tvFormat: config.tvFormat }, signal);
+    const endpoint = usableURL(config.endpoint || config.server);
+    if (androidApp() && endpoint.protocol === "http:") {
+      if (!transportOrigin) {
+        try { transportOrigin = androidHTTP("restore", endpoint.origin); }
+        catch {
+          transportOrigin = androidHTTP("authorize", endpoint.origin);
+          restoredGrant = endpoint.origin;
+        }
+      }
+      const route = new URL(transportOrigin);
+      if (route.protocol !== "https:" || !route.hostname.endsWith(".flux-source.invalid") ||
+          route.origin !== transportOrigin) throw new Error(uiText(httpUnavailable));
+    }
+    refresh = signal => loadXtream({ server: endpoint.href, username: config.username,
+      password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal);
   } else {
     const url = format === "url" ? usableURL(config.address) : null;
     label = url?.hostname || "Playlist locale";
@@ -94,17 +120,30 @@ export async function openPlaylist(config, signal) {
       catch { throw new Error(uiText("La playlist M3U est illisible.")); }
     };
   }
-  const data = await refresh(signal);
-  if (!data.items?.length) throw new Error(uiText("Cette source ne contient aucun titre lisible."));
-  return { source: { ...data, label: name || label, type, refresh }, key };
+  try {
+    const data = await refresh(signal);
+    if (!data.items?.length) throw new Error(uiText("Cette source ne contient aucun titre lisible."));
+    if (restoredGrant) androidHTTP("commit", restoredGrant, true);
+    return { source: { ...data, label: name || label, type, refresh }, key };
+  } catch (error) {
+    if (restoredGrant) androidHTTP("discard", restoredGrant);
+    throw error;
+  }
 }
 
 export function bindSourceForm(setSource) {
   const $ = (s) => document.querySelector(s);
   let pending,
     format = "xtream";
+  let candidateOrigin;
+  function discardCandidate() {
+    if (!candidateOrigin) return;
+    androidHTTP("discard", candidateOrigin);
+    candidateOrigin = undefined;
+  }
   function cancelImport() {
     pending?.abort();
+    discardCandidate();
     pending = null;
     $("#connect").removeAttribute("aria-disabled");
   }
@@ -127,7 +166,7 @@ export function bindSourceForm(setSource) {
     $("#show-password").setAttribute("aria-label", uiText("Afficher le mot de passe"));
   });
   $("#remember-source-row").hidden = !canSaveSource;
-  $("#remember-source").checked = canSaveSource && location.origin === "https://appassets.androidplatform.net";
+  $("#remember-source").checked = canSaveSource && androidApp();
   const tvForm = document.body.classList.contains("tv-remote");
   document.querySelectorAll("[data-format]").forEach(
     (b) =>
@@ -220,16 +259,17 @@ export function bindSourceForm(setSource) {
     $("#source-result").textContent = "";
   });
   function showHttpOptions(result, address) {
-    result.textContent =
-      "Flux n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez ";
-    const link = document.createElement("a");
-    link.href = "http://10.66.66.1/flux/";
-    link.textContent = uiText("Flux sur le VPN");
-    link.referrerPolicy = "no-referrer";
-    result.append(
-      link,
-      ". En HTTP, la liaison avec le fournisseur est en clair.",
-    );
+    if (androidApp()) {
+      result.textContent = uiText("HTTPS est indisponible. Vous pouvez autoriser une connexion HTTP à ce serveur.");
+    } else {
+      result.textContent =
+        "Flux n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez ";
+      const link = document.createElement("a");
+      link.href = "http://10.66.66.1/flux/";
+      link.textContent = uiText("Flux sur le VPN");
+      link.referrerPolicy = "no-referrer";
+      result.append(link, ". En HTTP, la liaison avec le fournisseur est en clair.");
+    }
     const direct = document.createElement("button");
     direct.type = "button";
     direct.onclick = () => {
@@ -237,6 +277,7 @@ export function bindSourceForm(setSource) {
     };
     direct.textContent = uiText("Essayer directement en HTTP");
     result.append(document.createElement("br"), direct);
+    if (tvForm && androidApp()) direct.focus();
   }
   $("#source-form").onsubmit = (event) => {
     event.preventDefault();
@@ -251,6 +292,7 @@ export function bindSourceForm(setSource) {
     $("#connect").setAttribute("aria-disabled", "true");
     const config = { format, name: $("#source-name").value.trim() };
     const remember = $("#remember-source").checked && canSaveSource;
+    let transportOrigin;
     try {
       if (format === "xtream") {
         const u = usableURL($("#server").value.trim());
@@ -268,6 +310,10 @@ export function bindSourceForm(setSource) {
             return;
           }
         }
+        if (androidApp() && endpoint.protocol === "http:" && directHTTP === u.href) {
+          transportOrigin = androidHTTP("authorize", endpoint.origin, remember);
+          candidateOrigin = endpoint.origin;
+        }
         if (endpoint.origin === location.origin)
           throw new Error(uiText("Indiquez le serveur de votre fournisseur IPTV."));
         Object.assign(config, { server: u.href, endpoint: endpoint.href, username: $("#username").value.trim(),
@@ -284,17 +330,22 @@ export function bindSourceForm(setSource) {
       } else {
         config.address = usableURL($("#address").value.trim()).href;
       }
-      const { source, key } = await openPlaylist(config, job.signal);
+      const { source, key } = await openPlaylist(config, job.signal, transportOrigin);
       if (job.signal.aborted || pending !== job) return;
       if (remember) await saveSource(config, job.signal);
       else if (canSaveSource && await hasSavedSource()) await forgetSource(job.signal);
       if (job.signal.aborted || pending !== job) return;
+      if (candidateOrigin) {
+        androidHTTP("commit", candidateOrigin, remember);
+        candidateOrigin = undefined;
+      } else forgetAndroidHTTP();
       $("#source-dialog").close();
       setSource(source, key);
     } catch (err) {
       if (!job.signal.aborted) result.textContent = err.message;
     } finally {
       if (pending === job) {
+        discardCandidate();
         pending = null;
         $("#connect").removeAttribute("aria-disabled");
       }
