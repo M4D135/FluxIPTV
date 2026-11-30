@@ -153,6 +153,7 @@ jobs:
           FLUX_STACK_LIMIT_KB: '768'
         run: bash scripts/test-tvos-stack.sh 2>&1 | tee build/logs/tvos-stack-native.log
       - name: Package the unsigned application
+        if: github.event.repository.private
         run: |
           app='build/${{ matrix.platform }}/Build/Products/${{ matrix.products }}/${{ matrix.app }}.app'
           test -d "$app"
@@ -164,6 +165,7 @@ jobs:
             shasum -a 256 'FluxIPTV-${{ matrix.artifact }}.zip' > 'FluxIPTV-${{ matrix.artifact }}.zip.sha256'
           )
       - name: Save the unsigned application
+        if: github.event.repository.private
         uses: actions/upload-artifact@v4
         with:
           name: FluxIPTV-${{ matrix.artifact }}-${{ github.run_attempt }}
