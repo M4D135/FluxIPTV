@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { probeXtreamHTTPS } from "../../web/sources.mjs";
 import { parseM3U, loadXtream } from "../../web/catalogue.mjs";
 
 test("un M3U conserve les noms, les URL relatives et les identifiants stables", () => {
@@ -94,4 +95,59 @@ test("Xtream garde le préfixe du fournisseur, encode les chemins et retrouve le
   assert.equal(episodes[0].episode, 3);
   assert(new URL(episodes[0].url).pathname.endsWith("/9.mp4"));
   assert(seen.has("get_series_info"));
+});
+
+test("la sonde HTTPS accepte le défi Xtream 511 vide sans transmettre de données privées", async (t) => {
+  const url = new URL(
+    "http://fixture.invalid:8443/abo/get.php?private=fixture#fragment",
+  );
+  const request = t.mock.method(globalThis, "fetch", async (probe, options) => {
+    assert.equal(probe.href, "https://fixture.invalid:8443/abo/player_api.php");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.referrerPolicy, "no-referrer");
+    assert.equal(options.redirect, "error");
+    return new Response(null, {
+      status: 511,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+  const endpoint = await probeXtreamHTTPS(url, new AbortController().signal);
+  assert.equal(endpoint.href, "https://fixture.invalid:8443/abo/get.php");
+  assert.equal(request.mock.callCount(), 1);
+});
+
+test("une page HTML de refus ne valide pas une API Xtream", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response("Connexion", {
+        status: 403,
+        headers: { "Content-Type": "text/html" },
+      }),
+  );
+  assert.equal(
+    await probeXtreamHTTPS(
+      new URL("http://fixture.invalid"),
+      new AbortController().signal,
+    ),
+    null,
+  );
+});
+
+test("un refus du fournisseur après identification conserve le statut sans réessai", async (t) => {
+  const request = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status: 511 }),
+  );
+  await assert.rejects(
+    loadXtream({
+      server: "https://fixture.invalid",
+      username: "fixture",
+      password: "fixture",
+    }),
+    /refusé l’accès .*511/,
+  );
+  assert.equal(request.mock.callCount(), 1);
 });

@@ -1,4 +1,36 @@
 import { filmDetails } from "./metadata.mjs";
+// Some Xtream APIs return an empty authentication challenge even over valid TLS.
+export async function probeXtreamHTTPS(url, signal) {
+  const secure = new URL(url);
+  secure.protocol = "https:";
+  secure.search = secure.hash = "";
+  const probe = new URL(secure);
+  probe.pathname =
+    probe.pathname
+      .replace(/\/(player_api|get)\.php\/?$/i, "")
+      .replace(/\/+$/, "") + "/player_api.php";
+  try {
+    const response = await fetch(probe, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+    });
+    if (
+      [401, 403, 511].includes(response.status) &&
+      /^application\/json(?:\s*;|$)/i.test(
+        response.headers.get("Content-Type") || "",
+      )
+    )
+      return secure;
+    if (response.ok && (await response.json())?.user_info) return secure;
+  } catch {
+    signal.throwIfAborted();
+  }
+  return null;
+}
+
 export function bindSourceForm(setSource) {
   const $ = (s) => document.querySelector(s);
   let pending,
@@ -63,35 +95,34 @@ export function bindSourceForm(setSource) {
       );
     return u;
   }
-  // An HTTP subscription can also have TLS at the same address. Probe only
-  // its public API, without account data or redirects, before authenticating.
-  async function preferredXtreamURL(url, signal) {
-    if (url.protocol !== "http:" || location.protocol !== "https:") return url;
-    const secure = new URL(url);
-    secure.protocol = "https:";
-    secure.search = secure.hash = "";
-    const probe = new URL(secure);
-    probe.pathname = probe.pathname.replace(/\/(player_api|get)\.php\/?$/i, "").replace(/\/+$/, "") + "/player_api.php";
-    try {
-      const response = await fetch(probe, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
-        credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", redirect: "error"
-      });
-      if (response.ok && (await response.json())?.user_info) return secure;
-    } catch {
-      if (signal.aborted) throw new DOMException("Chargement annulé.", "AbortError");
-    }
-    return url;
+  $("#source-form").addEventListener("input", () => {
+    cancelImport();
+    $("#source-result").textContent = "";
+  });
+  function showHttpOptions(result, address) {
+    result.textContent =
+      "Flux n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez ";
+    const link = document.createElement("a");
+    link.href = "http://10.66.66.1/flux/";
+    link.textContent = "Flux sur le VPN";
+    link.referrerPolicy = "no-referrer";
+    result.append(
+      link,
+      ". En HTTP, la liaison avec le fournisseur est en clair.",
+    );
+    const direct = document.createElement("button");
+    direct.type = "button";
+    direct.onclick = () => {
+      if ($("#source-form").reportValidity()) importSource(address);
+    };
+    direct.textContent = "Essayer directement en HTTP";
+    result.append(document.createElement("br"), direct);
   }
-  function connectionError(url, reason) {
-    const phone = navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches;
-    const hint = url.protocol === "http:" && location.protocol === "https:"
-      ? phone ? " Votre navigateur peut bloquer une source HTTP depuis cette page HTTPS. Vérifiez si votre fournisseur propose un accès HTTPS." : " Si votre navigateur bloque HTTP, dans Chrome sur ordinateur ouvrez les paramètres de ce site, autorisez le contenu non sécurisé puis rechargez Flux."
-      : "";
-    return new Error(reason + hint);
-  }
-  $("#source-form").onsubmit = async (e) => {
-    e.preventDefault();
+  $("#source-form").onsubmit = (event) => {
+    event.preventDefault();
+    importSource();
+  };
+  async function importSource(directHTTP) {
     cancelImport();
     const job = new AbortController();
     pending = job;
@@ -107,7 +138,20 @@ export function bindSourceForm(setSource) {
         const tvFormat = $("#format-tv").value;
         const username = $("#username").value.trim(),
           password = $("#password").value;
-        const endpoint = await preferredXtreamURL(u, job.signal);
+        let endpoint = u;
+        if (
+          location.protocol === "https:" &&
+          u.protocol === "http:" &&
+          directHTTP !== u.href
+        ) {
+          endpoint = await probeXtreamHTTPS(u, job.signal);
+          if (!endpoint) {
+            if (!job.signal.aborted) showHttpOptions(result, u.href);
+            return;
+          }
+        }
+        if (endpoint.origin === location.origin)
+          throw new Error("Indiquez le serveur de votre fournisseur IPTV.");
         const login = { server: endpoint.href, username, password };
         refresh = async (signal) => {
           const { loadXtream } = await import("./catalogue.mjs");
@@ -122,13 +166,7 @@ export function bindSourceForm(setSource) {
           catalog.details ||= filmDetails(catalog.items, login);
           return catalog;
         };
-        try {
-          ({ items, episodes, details } = await refresh(job.signal));
-        } catch {
-          throw connectionError(u,
-            "Connexion Xtream impossible. Vérifiez vos identifiants et l’autorisation CORS du fournisseur.",
-          );
-        }
+        ({ items, episodes, details } = await refresh(job.signal));
         label = u.hostname;
         key = "xtream:" + u.origin + u.pathname + ":" + username;
       } else {
@@ -155,9 +193,11 @@ export function bindSourceForm(setSource) {
               cache: "no-store",
             });
           } catch {
-            throw connectionError(u,
-              "Playlist inaccessible. Vérifiez l’autorisation CORS du fournisseur ou importez le fichier M3U.",
-            );
+            const hint =
+              u.protocol === "http:" && location.protocol === "https:"
+                ? " Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
+                : " Vérifiez l’adresse et l’autorisation d’accès depuis Flux, ou importez le fichier M3U.";
+            throw new Error("Playlist inaccessible." + hint);
           }
           if (!response.ok)
             throw new Error(
@@ -227,5 +267,5 @@ export function bindSourceForm(setSource) {
         $("#connect").disabled = false;
       }
     }
-  };
+  }
 }

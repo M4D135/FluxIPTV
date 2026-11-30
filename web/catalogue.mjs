@@ -186,20 +186,36 @@ export async function loadXtream({ server, username, password }, signal) {
     if (action) url.searchParams.set("action", action);
     for (const [key, value] of Object.entries(params))
       url.searchParams.set(key, value);
+    let response;
     try {
-      const response = await fetch(url, {
+      response = await fetch(url, {
         redirect: "error",
         signal: activeSignal,
         credentials: "omit",
         cache: "no-store",
         referrerPolicy: "no-referrer",
       });
-      if (!response.ok) throw new Error();
+    } catch {
+      activeSignal?.throwIfAborted();
+      const protocol = base.protocol === "https:" ? "HTTPS" : "HTTP";
+      throw new Error(
+        `Impossible de joindre le fournisseur en ${protocol}. Vérifiez l’adresse et l’autorisation d’accès depuis Flux.`,
+      );
+    }
+    if (!response.ok) {
+      if (!action && [401, 403, 511].includes(response.status))
+        throw new Error(
+          `Le fournisseur a refusé l’accès (HTTP ${response.status}). Vérifiez vos identifiants et l’état de votre abonnement.`,
+        );
+      throw new Error(
+        `Le fournisseur a renvoyé une erreur HTTP ${response.status}.`,
+      );
+    }
+    try {
       return await response.json();
-    } catch (error) {
-      if (activeSignal?.aborted)
-        throw new DOMException("Chargement annulé.", "AbortError");
-      throw new Error("Le fournisseur ne répond pas à la demande Xtream.");
+    } catch {
+      activeSignal?.throwIfAborted();
+      throw new Error("Le serveur a renvoyé une réponse Xtream illisible.");
     }
   }
   const info = await request();

@@ -1015,6 +1015,12 @@ fieldset {
 #source-result {
   margin: 0.6em 0;
 }
+#source-result a {
+  text-decoration: underline;
+}
+#source-result button {
+  margin-top: 0.5em;
+}
 .source-actions {
   margin-top: auto;
 }
