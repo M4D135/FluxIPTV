@@ -34,7 +34,7 @@ import { filmPreview } from "./film-preview.mjs";
 import { dockOrder, screenNavigation } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 import { settings } from "./settings.mjs";
-import { mountControls } from "./controls.mjs";
+import { mountControls, playbackTime } from "./controls.mjs";
 
 const main = $("#main"),
   dock = $("#dock"),
@@ -142,6 +142,9 @@ function applyPrefs() {
 }
 function sectionName(p) {
   return rooms[p]?.title || uiText("Accueil");
+}
+function backLabel() {
+  return uiText("Retour : %@", sectionName(roomHistory.at(-1) || "accueil"));
 }
 function rememberRoom(path) {
   byRoom.set(path, {
@@ -629,34 +632,51 @@ function markItem(container, key) {
   watchMarker(marker, key);
   container.append(marker);
 }
-let resumeKey = "", lastProgressWrite = 0, resumed = false;
-function resumeWhenReady() {
-  const media = $("#player");
-  if (!resumeKey || resumed || media.readyState < 1 || !Number.isFinite(media.duration)) return;
-  resumed = true;
-  const seconds = Number(storeGet("progress", {})[resumeKey]);
-  if (prefs.resume === "on" && seconds >= 5 && seconds < media.duration - 15)
-    media.currentTime = seconds;
-}
+let resumeKey = "", lastProgressWrite = 0, requestedStart = 0, playRequest = 0;
+const resumeDialog = $("#resume-dialog");
 function recordPosition() {
   const media = $("#player");
-  if (!resumeKey || !resumed || !Number.isFinite(media.duration) || media.currentTime < 1) return;
+  if (!resumeKey || media.seeking || media.dataset.positioning === "true" || !Number.isFinite(media.duration) || media.currentTime < 1) return;
   const saved = storeGet("progress", {});
   const complete = media.ended || media.currentTime / media.duration >= 0.95;
   const resumable = !complete && media.currentTime >= 30 && media.duration - media.currentTime >= 30;
   if (complete) delete saved[resumeKey];
   else saved[resumeKey] = Math.floor(media.currentTime);
-  viewed[resumeKey] = { completed: viewed[resumeKey]?.completed || complete, resumable, time: Date.now() };
+  viewed[resumeKey] = { completed: viewed[resumeKey]?.completed || complete, resumable, fraction: media.currentTime / media.duration, time: Date.now() };
   storePut("progress", saved);
   storePut("viewed", viewed);
   for (const marker of document.querySelectorAll("[data-watch-key]")) {
     if (marker.dataset.watchKey === resumeKey) watchMarker(marker, resumeKey);
   }
 }
-function openPlayer(i) {
+async function openPlayer(i) {
+  const request = ++playRequest;
+  const origin = source, generation = viewGeneration;
+  const key = await keyFor(i);
+  if (request !== playRequest || source !== origin || generation !== viewGeneration) return;
+  const position = Number(storeGet("progress", {})[key]);
+  if (i.kind !== "live" && prefs.resume === "on" && Number.isFinite(position) &&
+      position >= 30 && (viewed[key]?.resumable ?? true)) {
+    $("#resume-title").textContent = i.title;
+    const choose = seconds => {
+      resumeDialog.close();
+      if (request === playRequest && source === origin) startPlayer(i, key, seconds);
+    };
+    const resume = button(uiText("Reprendre à %@", playbackTime(position)), () => choose(position), "play", "accent");
+    $("#resume-actions").replaceChildren(resume,
+      button(uiText("Lire depuis le début"), () => choose(0)),
+      button(uiText("Annuler"), () => resumeDialog.close()));
+    showDialog(resumeDialog);
+    resume.focus();
+    return;
+  }
+  startPlayer(i, key, 0);
+}
+
+function startPlayer(i, key, seconds) {
   recordPosition();
-  resumeKey = "";
-  resumed = false;
+  resumeKey = i.kind === "live" ? "" : key;
+  requestedStart = seconds;
   lastProgressWrite = Date.now();
   stopPreview();
   nowPlaying = i;
@@ -666,15 +686,9 @@ function openPlayer(i) {
   const v = $("#player");
   v.muted = prefs.muted === "on";
   v.dataset.kind = i.kind;
-  player.play(i.url, prefs.autoplay === "on", i.alternatives);
-  keyFor(i).then((k) => {
-    recent = [k, ...recent.filter((x) => x !== k)].slice(0, 70);
-    storePut("recents", recent);
-    if (nowPlaying === i && i.kind !== "live") {
-      resumeKey = k;
-      resumeWhenReady();
-    }
-  });
+  player.play(i.url, prefs.autoplay === "on", i.alternatives, seconds);
+  recent = [key, ...recent.filter(x => x !== key)].slice(0, 70);
+  storePut("recents", recent);
 }
 function openItem(i) {
   clearCatalogFront();
@@ -827,49 +841,87 @@ async function seriesScreen(i) {
   box.replaceChildren();
   const art = safeImage(i.backdrop || i.art);
   if (art) box.append(image(art, "detail-bg season-bg"));
-  const head = el("div", null, "shelf-head");
-  head.append(button(uiText("Retour aux séries"), () => detail.close(), "back"), el("h1", i.title),
-    button(uiText("Favoris et listes"), () => openCollection(i), "star"));
-  const picker = el("select");
-  picker.setAttribute("aria-label", uiText("Saison"));
-  for (const number of numbers) {
-    const opt = el("option", number === "0" ? uiText("Spéciaux") : uiText("Saison %@", number));
-    opt.value = number;
-    picker.append(opt);
-  }
+  const rail = el("aside", null, "series-rail");
+  const back = button(uiText("Retour"), () => detail.close(), "back");
+  const picker = el("div", null, "series-seasons");
+  picker.setAttribute("aria-label", uiText("Saisons"));
+  rail.append(back, sleeve(i, "series-cover"), picker);
+  const column = el("section", null, "series-episodes");
+  const heading = el("div", null, "series-count");
   const grid = el("div", null, "episode-list");
-  box.append(head);
-  if (numbers.length) box.append(picker);
-  box.append(grid);
+  column.append(badge(uiText("Série"), "kind-series"), el("h1", i.title), heading, grid);
+  const panel = el("aside", null, "series-preview");
+  box.append(rail, column, panel);
+  const seasonName = n => n === "0" ? uiText("Spéciaux") : uiText("Saison %@", n);
+  let selectedRow;
+  for (const number of numbers) {
+    const tab = button(seasonName(number), () => display(number));
+    tab.dataset.season = number;
+    tab.append(el("small", String(seasons.get(number).length)));
+    picker.append(tab);
+  }
+  function select(ep, row) {
+    if (selectedRow === row) return;
+    selectedRow?.removeAttribute("aria-current");
+    selectedRow = row;
+    row.setAttribute("aria-current", "true");
+    const still = el("div", null, "series-still");
+    const photo = safeImage(ep.art || i.backdrop || i.art);
+    if (photo) still.append(image(photo));
+    const code = "S" + ep.season + " · E" + ep.episode;
+    still.append(badge(code));
+    const tags = el("div", null, "tags");
+    for (const tag of [ep.duration, i.year, ...String(i.genre || "").split(/[,·]/)]) {
+      if (tag?.trim()) tags.append(badge(tag.trim()));
+    }
+    const actions = el("div", null, "inline");
+    actions.append(button(uiText("Regarder") + " " + code, () => openPlayer({ ...ep, kind: "episode" }), "play", "accent"),
+      namedButton(uiText("Favoris et listes"), () => openCollection(i), "star"));
+    const synopsis = ep.synopsis || i.synopsis;
+    if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
+    panel.replaceChildren(still, el("h2", ep.title), tags, actions);
+    if (synopsis) panel.append(el("p", synopsis));
+  }
   function display(number, preferred) {
-    picker.value = number;
+    for (const tab of picker.children) tab.setAttribute("aria-pressed", String(tab.dataset.season === number));
+    const list = seasons.get(number) || [];
+    heading.replaceChildren(el("strong", seasonName(number)), el("span", textCount(list.length, "épisode", "épisodes")));
     grid.replaceChildren();
     let target;
-    for (const ep of seasons.get(number) || []) {
+    for (const ep of list) {
       const row = button("", () => openPlayer({ ...ep, kind: "episode" }));
-      const art = safeImage(ep.art || i.art);
-      if (art) row.append(image(art, "episode-art"));
-      const title = el("span");
+      const photo = safeImage(ep.art || i.art);
+      if (photo) row.append(image(photo, "episode-art"));
+      const title = el("span", null, "episode-name");
       title.append(el("small", uiText("Épisode %@", ep.episode)), el("strong", ep.title));
       row.append(title);
       markItem(row, keys.get(ep.id));
+      const entry = state(ep);
+      if (entry.resumable && Number.isFinite(entry.fraction)) {
+        const progress = el("progress");
+        progress.value = entry.fraction;
+        progress.setAttribute("aria-label", uiText("Position de lecture"));
+        title.append(progress);
+      }
+      if (ep.duration) row.append(el("small", ep.duration, "episode-duration"));
+      row.onfocus = row.onpointerenter = () => select(ep, row);
       grid.append(row);
       if (ep.id === preferred) target = row;
     }
-    (target || grid.querySelector("button"))?.focus();
-    if (!grid.childElementCount) grid.append(el("p", uiText("Aucun épisode disponible.")));
+    const activeSeason = picker.querySelector('[aria-pressed="true"]');
+    activeSeason?.scrollIntoView({block:"nearest"});
+    (target || grid.firstElementChild)?.focus();
+    if (!list.length) { panel.replaceChildren(); grid.append(el("p", uiText("Aucun épisode disponible."))); }
   }
-  picker.onchange = () => display(picker.value);
   grid.onkeydown = event => {
     const row = event.target.closest("button");
     if (!row) return;
-    if (event.key === "ArrowLeft") { event.preventDefault(); event.stopPropagation(); picker.focus(); }
-    if (["ArrowUp","ArrowDown"].includes(event.key)) {
-      event.preventDefault();
-      event.stopPropagation();
-      const next = event.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling || picker;
-      next?.focus();
-    }
+    const rtl = document.documentElement.dir === "rtl";
+    const season = picker.querySelector('[aria-pressed="true"]');
+    const dest = {ArrowUp: row.previousElementSibling || season, ArrowDown: row.nextElementSibling,
+      [rtl ? "ArrowRight" : "ArrowLeft"]: season,
+      [rtl ? "ArrowLeft" : "ArrowRight"]: panel.querySelector("button")}[event.key];
+    if (dest) { event.preventDefault(); event.stopPropagation(); dest.focus(); }
   };
   display(String(first?.season ?? numbers[0] ?? 1), first?.id);
 }
@@ -927,7 +979,7 @@ async function browse(path) {
   );
   reveal.className = "reveal";
   reveal.hidden = !folded;
-  if (folded) top.append(screenNavigation(goBack));
+  if (folded) top.append(screenNavigation(goBack, backLabel()));
   top.append(reveal, titles, searchBox, paging);
   if (scope !== "direct")
     top.append(
@@ -942,6 +994,10 @@ async function browse(path) {
       ),
     );
   top.append(namedButton(uiText("Actualiser"), refresh, "refresh"));
+  const zones = namedButton(uiText("Parcourir les zones"), cycleZone, "layout");
+  zones.className = "pill catalog-zones";
+  zones.append(icon("remote"));
+  top.append(zones);
   const banner = el("div", null, "catalog-banner");
   const grid = el(
     "div",
@@ -955,7 +1011,7 @@ async function browse(path) {
   main.replaceChildren(frame);
   const sideTop = el("div", null, "side-title");
   sideTop.append(
-    screenNavigation(goBack),
+    screenNavigation(goBack, backLabel()),
     el(
       "h2",
       path === "recherche"
@@ -1409,14 +1465,7 @@ function render() {
   document.body.classList.toggle("room-home", deskHome || initial);
   document.body.classList.toggle("is-welcome", initial);
   $("#home-bar").hidden = !deskHome;
-  $("#back-tools").hidden = deskHome || initial;
   $("#zones").hidden = deskHome || initial || p === "reglages";
-  $("#go-home").hidden =
-    !roomHistory.length || roomHistory.at(-1) === "accueil";
-  $("#back").replaceChildren(
-    icon("back"),
-    document.createTextNode(sectionName(roomHistory.at(-1) || "accueil")),
-  );
   showAppearance(prefs, p === "accueil" && !deskHome ? "direct" : p);
   drawDock();
   if (p === "reglages") {
@@ -1426,6 +1475,7 @@ function render() {
           source,
           prefs,
           goBack,
+          backLabel: backLabel(),
           save: savePref,
           open: openSource,
           refresh,
@@ -1464,7 +1514,6 @@ function cycleZone() {
   nodes[(n + 1) % nodes.length]?.focus();
 }
 $("#zones").onclick = cycleZone;
-$("#back").onclick = goBack;
 document
   .querySelectorAll("[data-dismiss]")
   .forEach((b) => (b.onclick = () => b.closest("dialog").close()));
@@ -1480,7 +1529,7 @@ playDialog.addEventListener("close", () => {
 });
 const video = $("#player");
 video.addEventListener("ended", recordPosition);
-video.addEventListener("loadedmetadata", resumeWhenReady);
+
 video.addEventListener("timeupdate", () => {
   if (Date.now() - lastProgressWrite > 15000) {
     recordPosition();
@@ -1492,7 +1541,8 @@ mountControls(
   playDialog,
   video,
   {
-    retry: () => nowPlaying && player.play(nowPlaying.url, true, nowPlaying.alternatives),
+    liveRange: player.liveRange,
+    retry: () => nowPlaying && player.play(nowPlaying.url, true, nowPlaying.alternatives, requestedStart),
     tracks: () => player.tracks(),
     selectTrack: (k, n) => player.selectTrack(k, n),
   },
@@ -1546,6 +1596,12 @@ window.addEventListener("hashchange", () => {
   render();
 });
 document.addEventListener("keydown", (e) => {
+  if (e.keyCode === 461 && new URLSearchParams(location.search).get("platform") === "webos") {
+    e.preventDefault();
+    if (!document.querySelector("dialog[open]") && route() === "accueil") window.close();
+    else goBack();
+    return;
+  }
   if (
     e.altKey ||
     e.metaKey ||
@@ -1638,6 +1694,37 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   a[Math.max(0, Math.min(a.length - 1, at + step))]?.focus();
 });
+// A Magic Remote also generates directional presses before anything has keyboard focus.
+if (new URLSearchParams(location.search).get("platform") === "webos") {
+  document.addEventListener("keydown", e => {
+    if (e.defaultPrevented || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) ||
+        e.target.closest("input,textarea,select")) return;
+    const scope = [...document.querySelectorAll("dialog[open]")].at(-1) || document;
+    const buttons = [...scope.querySelectorAll("button:not(:disabled),a[href],input,select")].filter(n => n.getClientRects().length);
+    const current = document.activeElement;
+    if (!buttons.includes(current)) {
+      const first = scope.querySelector(".load-list,.media-item,[aria-current=page]") || buttons[0];
+      if (first) { e.preventDefault(); first.focus(); }
+      return;
+    }
+    const center = n => {
+      const b = n.getBoundingClientRect();
+      return [b.left + b.width / 2, b.top + b.height / 2];
+    };
+    const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";
+    const sign = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
+    const [x, y] = center(current);
+    let nearest, score = Infinity;
+    for (const button of buttons) {
+      const [bx, by] = center(button);
+      const ahead = sign * (horizontal ? bx - x : by - y);
+      if (ahead <= 1) continue;
+      const distance = ahead + 3 * Math.abs(horizontal ? by - y : bx - x);
+      if (distance < score) { score = distance; nearest = button; }
+    }
+    if (nearest) { e.preventDefault(); nearest.focus(); }
+  });
+}
 applyPrefs();
 clock();
 setInterval(clock, 15000);

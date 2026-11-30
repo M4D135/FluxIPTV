@@ -290,6 +290,10 @@ enum MainStackWatermark {
             self.restoredDefaultsSuite = restoredDefaultsSuite
             _library = StateObject(wrappedValue: library)
             let playback = PlaybackController()
+            if ProcessInfo.processInfo.environment["FLUX_UI_RESUME_CHOICE"] == "1" {
+                playback.recordFixtureProgress(id: "fixture-movie-1", seconds: 64, duration: 3600)
+                playback.simulateFixturePlayback()
+            }
             // The film that the dock offers to go on with.
             if fixture.fillsDock {
                 playback.recordFixtureProgress(id: "fixture-movie-2", seconds: 2_520, duration: 6_480)

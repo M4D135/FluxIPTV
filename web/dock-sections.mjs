@@ -222,7 +222,7 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
     const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
     const css = getComputedStyle(dock), pad = 8;
     let length = vertical ? Math.min(h - 2 * pad, parseFloat(css.maxHeight) || h) : Math.min(w - 2 * pad, parseFloat(css.maxWidth) || w);
-    for (const control of document.querySelectorAll("#zones,#back-tools")) {
+    for (const control of document.querySelectorAll("#zones")) {
       const r = control.getBoundingClientRect();
       if (!r.width || !r.height) continue;
       if (vertical && r.left < box.right + pad && r.right > box.left - pad)
@@ -257,7 +257,7 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
   }
   fit();
   const observer = new ResizeObserver(fit);
-  for (const node of document.querySelectorAll("#desk-bar,#zones,#back-tools")) observer.observe(node);
+  for (const node of document.querySelectorAll("#desk-bar,#zones")) observer.observe(node);
   const prefs = new MutationObserver(fit);
   prefs.observe(document.body, { attributes: true, attributeFilter: ["data-dock-position", "data-magnify", "data-dock"] });
   window.addEventListener("resize", fit);

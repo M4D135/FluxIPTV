@@ -1,6 +1,214 @@
 {
  "sourceLanguage": "fr",
  "strings": {
+  "Proposer de reprendre les films et les épisodes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Proposer de reprendre les films et les épisodes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Offer to resume movies and episodes"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ofrecer continuar películas y episodios"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sugerir retomar filmes e episódios"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Предлагать продолжить просмотр фильмов и серий"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "询问是否继续播放电影和剧集"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "映画やエピソードの再生時に続きを見るか確認"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "اقتراح متابعة مشاهدة الأفلام والحلقات"
+     }
+    }
+   }
+  },
+  "Revenir au direct": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Revenir au direct"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Return to live"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Volver al directo"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Voltar à emissão em direto"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Вернуться к прямому эфиру"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "返回直播"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ライブに戻る"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "العودة إلى البث المباشر"
+     }
+    }
+   }
+  },
+  "Reprendre à %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reprendre à %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Resume at %@"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Continuar desde %@"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Retomar em %@"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Продолжить с %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "从 %@ 继续播放"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ から再開"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "متابعة من %@"
+     }
+    }
+   }
+  },
+  "Lire depuis le début": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lire depuis le début"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play from the beginning"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reproducir desde el principio"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reproduzir desde o início"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Смотреть с начала"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "从头播放"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "最初から再生"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تشغيل من البداية"
+     }
+    }
+   }
+  },
   "%@ chaînes en direct": {
    "localizations": {
     "fr": {
@@ -15757,54 +15965,54 @@
     }
    }
   },
-  "Empreintes SHA-256 de la version 0.9.30": {
+  "Empreintes SHA-256 de la version 0.9.31": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Empreintes SHA-256 de la version 0.9.30"
+      "value": "Empreintes SHA-256 de la version 0.9.31"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "SHA-256 fingerprints of version 0.9.30"
+      "value": "SHA-256 fingerprints of version 0.9.31"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Huellas SHA-256 de la versión 0.9.30"
+      "value": "Huellas SHA-256 de la versión 0.9.31"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Empreintes SHA-256 da versão 0.9.30"
+      "value": "Empreintes SHA-256 da versão 0.9.31"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Отпечатки SHA-256 версии 0.9.30"
+      "value": "Отпечатки SHA-256 версии 0.9.31"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "版本 0.9.30 的 SHA-256 指纹"
+      "value": "版本 0.9.31 的 SHA-256 指纹"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "バージョン 0.9.30 の SHA-256 指紋"
+      "value": "バージョン 0.9.31 の SHA-256 指紋"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "بصمات SHA-256 للإصدار 0.9.30"
+      "value": "بصمات SHA-256 للإصدار 0.9.31"
      }
     }
    }
@@ -16901,54 +17109,54 @@
     }
    }
   },
-  "FLUX IPTV Web · interface macOS 0.9.30": {
+  "FLUX IPTV Web · interface macOS 0.9.31": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · interface macOS 0.9.30"
+      "value": "FLUX IPTV Web · interface macOS 0.9.31"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · macOS interface 0.9.30"
+      "value": "FLUX IPTV Web · macOS interface 0.9.31"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · interfaz macOS 0.9.30"
+      "value": "FLUX IPTV Web · interfaz macOS 0.9.31"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · interface macOS 0.9.30"
+      "value": "FLUX IPTV Web · interface macOS 0.9.31"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · интерфейс macOS 0.9.30"
+      "value": "FLUX IPTV Web · интерфейс macOS 0.9.31"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · macOS 界面 0.9.30"
+      "value": "FLUX IPTV Web · macOS 界面 0.9.31"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · macOS インターフェース 0.9.30"
+      "value": "FLUX IPTV Web · macOS インターフェース 0.9.31"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · واجهة macOS 0.9.30"
+      "value": "FLUX IPTV Web · واجهة macOS 0.9.31"
      }
     }
    }

@@ -11,7 +11,7 @@ flux.estrasse.fr {
             import /home/ddd/.config/fluxiptv/download-users
         }
         @androidTV path /tv /tv/
-        redir @androidTV /telechargements/0.9.30/FLUX-Android.apk 302
+        redir @androidTV /telechargements/0.9.31/FLUX-Android.apk 302
         @iphone path /iphone /iphone/
         redir @iphone /?installer=ios 302
     }

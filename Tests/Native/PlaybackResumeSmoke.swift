@@ -1,0 +1,227 @@
+#if os(macOS) && FLUX_MAC_VLC && FLUX_PLAYBACK_RESUME_SMOKE
+import AppKit
+import AVFoundation
+import CoreImage
+import MediaToolbox
+import SwiftUI
+import VLCKit
+
+// The real PlayerSurface is mounted in quiet mode. Its loading and error
+// panels are hidden, so the smoke need not compile the catalogue's theme.
+enum Desk {
+    static func pt(_ value: CGFloat) -> CGFloat { value }
+    static func font(_ style: Font.TextStyle) -> Font { .system(style) }
+}
+extension View {
+    func fluxThemedMedia(radius: CGFloat) -> some View { self }
+    func fluxWindow(radius: CGFloat) -> some View { self }
+    func deskKey(prominent: Bool) -> some View { self }
+}
+
+private struct SmokeFailure: Error, CustomStringConvertible {
+    let description: String
+    init(_ message: String) { description = message }
+}
+
+private final class AudioEvidence: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var blocks: Int { lock.withLock { count } }
+
+    func attach(to item: AVPlayerItem, track: AVAssetTrack) throws {
+        let retained = Unmanaged.passRetained(self)
+        var callbacks = MTAudioProcessingTapCallbacks(
+            version: kMTAudioProcessingTapCallbacksVersion_0, clientInfo: retained.toOpaque(),
+            init: { _, info, storage in storage.pointee = info }, finalize: { tap in
+                Unmanaged<AudioEvidence>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
+            }, prepare: nil, unprepare: nil, process: { tap, requested, _, buffers, produced, flags in
+                guard MTAudioProcessingTapGetSourceAudio(tap, requested, buffers, flags, nil, produced) == noErr,
+                      produced.pointee > 0 else { return }
+                let hasSound = UnsafeMutableAudioBufferListPointer(buffers).contains { buffer in
+                    guard let data = buffer.mData else { return false }
+                    return UnsafeRawBufferPointer(start: data, count: min(128, Int(buffer.mDataByteSize))).contains { $0 != 0 }
+                }
+                if hasSound {
+                    let evidence = Unmanaged<AudioEvidence>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+                    evidence.lock.withLock { evidence.count += 1 }
+                }
+            })
+        var tap: MTAudioProcessingTap?
+        let status = MTAudioProcessingTapCreate(nil, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap)
+        guard status == noErr, let tap else {
+            retained.release()
+            throw SmokeFailure("Cannot observe native PCM audio (OSStatus \(status))")
+        }
+        let input = AVMutableAudioMixInputParameters(track: track)
+        input.audioTapProcessor = tap
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [input]
+        item.audioMix = mix
+    }
+}
+
+@main private struct PlaybackResumeSmoke {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 240) {
+            fputs("Playback resume smoke exceeded four minutes.\n", stderr)
+            exit(1)
+        }
+        Task { @MainActor in
+            do { try await run(); exit(0) }
+            catch { fputs("FAIL: \(error)\n", stderr); exit(1) }
+        }
+        app.run()
+    }
+
+    // The checked-in trailer provides the moving picture. Add a generated tone
+    // using Apple's media frameworks so a clean checkout needs no media encoder.
+    private static func writeMedia(video: URL, to movie: URL) async throws {
+        let tone = movie.deletingLastPathComponent().appendingPathComponent("tone.caf")
+        let format = AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1)!
+        let block = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_000)!
+        block.frameLength = block.frameCapacity
+        for n in 0..<Int(block.frameLength) { block.floatChannelData![0][n] = Float(sin(Double(n) * 2 * .pi * 440 / 8_000)) * 0.25 }
+        do {
+            let audio = try AVAudioFile(forWriting: tone, settings: format.settings)
+            for _ in 0..<110 { try audio.write(from: block) }
+        }
+        let composition = AVMutableComposition()
+        let range = CMTimeRange(start: .zero, duration: CMTime(value: 110, timescale: 1))
+        for (url, type) in [(video, AVMediaType.video), (tone, .audio)] {
+            let asset = AVURLAsset(url: url)
+            guard let source = try await asset.loadTracks(withMediaType: type).first,
+                  let target = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { throw SmokeFailure("Missing \(type.rawValue) fixture track") }
+            try target.insertTimeRange(range, of: source, at: .zero)
+        }
+        guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough)
+        else { throw SmokeFailure("Cannot create the local test movie") }
+        export.outputURL = movie
+        export.outputFileType = .mov
+        export.shouldOptimizeForNetworkUse = true
+        await export.export()
+        guard export.status == .completed else { throw export.error ?? SmokeFailure("Media export failed") }
+    }
+
+    @MainActor private static func wait(_ message: String, seconds: Double = 35, until predicate: () -> Bool) async throws {
+        let deadline = ProcessInfo.processInfo.systemUptime + seconds
+        while !predicate() {
+            guard ProcessInfo.processInfo.systemUptime < deadline else { throw SmokeFailure(message) }
+            try await Task.sleep(nanoseconds: 60_000_000)
+        }
+    }
+
+    @MainActor private static func checkAV(_ controller: PlaybackController, expected: Double) async throws {
+        guard let item = controller.player.currentItem,
+              let track = item.tracks.first(where: { $0.isEnabled && $0.assetTrack?.mediaType == .audio })?.assetTrack
+        else { throw SmokeFailure("The native audio track is missing or disabled") }
+        let audio = AudioEvidence()
+        try audio.attach(to: item, track: track)
+        let output: AVPlayerItemVideoOutput
+        if let attached = item.outputs.compactMap({ $0 as? AVPlayerItemVideoOutput }).first { output = attached }
+        else { output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil); item.add(output) }
+        let context = CIContext()
+        var samples = Set<Data>()
+        var timestamps: [Double] = []
+        try await wait("AVPlayer did not render distinct pictures near \(expected) s", seconds: 10) {
+            let time = output.itemTime(forHostTime: CACurrentMediaTime())
+            guard output.hasNewPixelBuffer(forItemTime: time) else { return false }
+            var stamp = CMTime.invalid
+            guard let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &stamp),
+                  stamp.seconds >= expected - 1, stamp.seconds <= expected + 10,
+                  controller.pictureLayer?.isReadyForDisplay == true else { return false }
+            let image = CIImage(cvPixelBuffer: frame)
+            let sample = image.transformed(by: CGAffineTransform(scaleX: 16 / image.extent.width, y: 12 / image.extent.height))
+            var pixels = [UInt8](repeating: 0, count: 16 * 12 * 4)
+            context.render(sample, toBitmap: &pixels, rowBytes: 64, bounds: CGRect(x: 0, y: 0, width: 16, height: 12),
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            samples.insert(Data(pixels))
+            timestamps.append(stamp.seconds)
+            return samples.count >= 3 && timestamps.last! > timestamps.first! && audio.blocks > 0
+        }
+        print(String(format: "AVPlayer %.3f–%.3f s, %d distinct frames, %d non-silent PCM blocks",
+                     timestamps.first!, timestamps.last!, samples.count, audio.blocks))
+    }
+
+    @MainActor private static func checkVLC(_ controller: PlaybackController, expected: Double) async throws {
+        // VLCKit keeps the actual decoder private to the app. Inspect its public
+        // output statistics without adding test accessors to the shipping controller.
+        guard let decoder = Mirror(reflecting: controller).children.first(where: { $0.label == "vlcPlayer" })?.value as? VLCMediaPlayer,
+              let media = decoder.media else { throw SmokeFailure("Cannot observe the active VLC decoder") }
+        let initial = media.statistics
+        try await wait("VLC audio or displayed-picture counters did not advance at \(expected) s", seconds: 10) {
+            let current = (decoder.time.value?.doubleValue ?? -1000) / 1000
+            let stats = media.statistics
+            return current >= expected - 1 && current <= expected + 10 && decoder.hasVideoOut &&
+                stats.displayedPictures >= initial.displayedPictures + 4 && stats.decodedAudio > initial.decodedAudio
+        }
+        let stats = media.statistics
+        print("VLC \((decoder.time.value?.doubleValue ?? 0) / 1000) s, pictures \(initial.displayedPictures)→\(stats.displayedPictures), audio \(initial.decodedAudio)→\(stats.decodedAudio)")
+    }
+
+    private static func checkRetention(_ fixture: URL) throws {
+        let bytes = try Data(contentsOf: fixture)
+        let capacity = bytes.count / 2
+        let buffer = LiveTransportBuffer(capacity: capacity, retention: 600)
+        defer { buffer.stop() }
+        for start in stride(from: 0, to: bytes.count, by: 1_093) {
+            buffer.append(bytes[start..<min(start + 1_093, bytes.count)])
+        }
+        guard let range = buffer.available, range.lowerBound > 0, range.upperBound > range.lowerBound,
+              buffer.reader(at: 0).startTime == range.lowerBound else {
+            throw SmokeFailure("A keyframe outside the retained TS bytes was still seekable")
+        }
+        print("TS retained \(range) s after \(bytes.count) bytes in a \(capacity)-byte ring")
+    }
+
+    @MainActor private static func run() async throws {
+        let args = CommandLine.arguments
+        guard args.count == 5, let mediaURL = URL(string: args[3]) else { throw SmokeFailure("Invalid smoke fixture arguments") }
+        try await writeMedia(video: URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]))
+        try checkRetention(URL(fileURLWithPath: args[4]))
+        let defaults = UserDefaults.standard
+        let domain = Bundle.main.bundleIdentifier!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 320, height: 180), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.level = .floating
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+
+        // Seed ordinary persisted history before constructing each fresh controller.
+        // A previously completed title can be in the middle of a second viewing.
+        for engine in [PlaybackSettings.Engine.native, .vlc] {
+            for kind in [IPTVMediaKind.movie, .series] {
+                let id = "smoke-\(engine.rawValue)-\(kind.rawValue)"
+                let item = IPTVItem(id: id, sourceID: UUID(), name: id, group: "Integration", logoURL: nil,
+                                    kind: kind, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov", isSeriesCollection: false,
+                                    seasonNumber: kind == .series ? 1 : nil, episodeNumber: kind == .series ? 2 : nil)
+                var history = ViewingHistory()
+                history.record(id: id, seconds: 109, duration: 110)
+                history.record(id: id, seconds: 64, duration: 110)
+                UserDefaults.standard.set(try JSONEncoder().encode(history), forKey: "fluxiptv.history.v1")
+                let playback = PlaybackController()
+                playback.setVolume(0)
+                var settings = playback.settings
+                settings.engine = engine
+                playback.saveSettings(settings, restart: false)
+                window.contentView = NSHostingView(rootView: PlayerSurface(playback: playback, quiet: true))
+                defer { playback.stop() }
+                for fromBeginning in [false, true] {
+                    print("\(kind.rawValue) · \(engine.rawValue) · \(fromBeginning ? "restart" : "resume")")
+                    playback.play(item, urls: [mediaURL], fromBeginning: fromBeginning)
+                    if fromBeginning { playback.retry(preferred: engine.preferred) }
+                    try await wait("Playback did not open") { !playback.opening && (playback.isPlaying || playback.playbackError != nil) }
+                    guard playback.playbackError == nil, playback.engine == engine.preferred, playback.history.entries[id]?.completed == true
+                    else { throw SmokeFailure(playback.playbackError ?? "Engine or watched state changed") }
+                    if engine == .native { try await checkAV(playback, expected: fromBeginning ? 0 : 64) }
+                    else { try await checkVLC(playback, expected: fromBeginning ? 0 : 64) }
+                    playback.stop()
+                }
+            }
+        }
+    }
+}
+#endif

@@ -17,7 +17,7 @@ web = Path(__file__).resolve().parents[2] / "web"
 release = json.loads((web / "version.json").read_text())
 version = release["version"]
 files = ["FLUX-macOS.zip", "FLUX-Windows-x64.zip", f"flux-iptv_{version}_amd64.deb",
-         "FLUX-Android.apk", "FLUX-tvOS-non-signe.ipa"]
+         "FLUX-Android.apk", "FLUX-tvOS-non-signe.ipa", "FLUX-LG-webOS.ipk"]
 paths = [args.packages / name for name in files]
 if any(not path.is_file() for path in paths):
     parser.error("Un fichier de distribution manque.")

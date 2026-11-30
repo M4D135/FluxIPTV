@@ -10,6 +10,9 @@ import Combine
 import Foundation
 #if !os(macOS) || FLUX_MAC_VLC
 import VLCKit
+@MainActor protocol VLCOutputHost: AnyObject {
+    func renewVideoOutput() -> PlatformVideoView
+}
 #endif
 
 /// One audio or subtitle track of the media on screen, whichever engine
@@ -29,6 +32,65 @@ final class PlaybackProgress: ObservableObject {
     @Published fileprivate(set) var position = 0.0
     @Published fileprivate(set) var elapsed = "0:00"
     @Published fileprivate(set) var duration = "–:––"
+    @Published fileprivate(set) var liveWindowSeconds = 0.0
+    @Published fileprivate(set) var secondsBehindLive = 0.0
+}
+
+/// Times are in the decoder's media timeline. Only the intersection of the
+/// available ranges and the time spent on this channel belongs to the slider.
+struct LivePlaybackWindow {
+    private var joinedAt: TimeInterval?
+    private var arrivalTime: Double?
+    private var edgeAtJoin: Double?
+    private(set) var ranges: [ClosedRange<Double>] = []
+    var start: Double { ranges.first?.lowerBound ?? 0 }
+    var end: Double { ranges.last?.upperBound ?? 0 }
+    var duration: Double { end - start }
+
+    mutating func newAttempt() {
+        arrivalTime = nil
+        edgeAtJoin = nil
+        ranges = []
+    }
+
+    mutating func update(current: Double, available: [ClosedRange<Double>], uptime: TimeInterval, playing: Bool) {
+        guard !available.isEmpty, current.isFinite, current >= 0, playing || arrivalTime != nil else {
+            ranges = []
+            return
+        }
+        // Some live decoders report playing with a zero clock before locating
+        // their first segment. It cannot be used as this viewer’s arrival time.
+        guard arrivalTime != nil || (current > 0 && available.contains(where: { $0.contains(current) })) else { return }
+        let joined = joinedAt ?? uptime
+        joinedAt = joined
+        let age = max(0, uptime - joined)
+        // A fresh decoder or a timestamp discontinuity can start a new timeline.
+        if arrivalTime == nil || available.last.map({ $0.upperBound < (arrivalTime ?? 0) }) == true {
+            arrivalTime = current - age
+            edgeAtJoin = arrivalTime
+        }
+        let arrival = arrivalTime ?? current
+        if current > (edgeAtJoin ?? arrival) + age { edgeAtJoin = current - age }
+        let edge = (edgeAtJoin ?? arrival) + age
+        ranges = available.compactMap { range in
+            let lower = max(arrival, range.lowerBound)
+            let upper = min(edge, range.upperBound)
+            return upper > lower ? lower...upper : nil
+        }
+    }
+
+    mutating func useCapturedRange(_ range: ClosedRange<Double>?) {
+        // Every byte of this range arrived on the connection opened for this channel.
+        ranges = range.map { [$0] } ?? []
+    }
+
+    func target(at fraction: Double) -> Double? {
+        guard fraction.isFinite, duration > 0 else { return nil }
+        let requested = start + min(1, max(0, fraction)) * duration
+        // A playlist can contain discontinuities. Snap to the nearest playable point.
+        return ranges.map { min($0.upperBound, max($0.lowerBound, requested)) }
+            .min { abs($0 - requested) < abs($1 - requested) }
+    }
 }
 
 @MainActor
@@ -37,6 +99,14 @@ final class PlaybackController: ObservableObject {
     // Defer VideoLAN engine initialization until a VLC stream is actually selected.
     #if !os(macOS) || FLUX_MAC_VLC
     private var vlcPlayer: VLCMediaPlayer?
+    private var transportBuffer: LiveTransportBuffer?
+    private var transportReader: LiveTransportBuffer.Reader?
+    private var transportClockBase: Double?
+    private var transportSeekTask: Task<Void, Never>?
+    private var pauseAfterTransportSeek = false
+    private var openingTransportReader = false
+    private var transportCatchUpUntil: TimeInterval?
+    private var directTransportURL: URL?
     #endif
     #if FLUX_MAC_VLC
     private static let recoveryKey = "fluxiptv.mac.vlc3.unclean.v1"
@@ -60,9 +130,15 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var localVolume = 1.0
     @Published private(set) var muted = false
     private var durationSeconds = 0.0
+    private var liveWindow = LivePlaybackWindow()
     @Published private(set) var history = (UserDefaults.standard.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory())
     @Published var resumeEnabled = UserDefaults.standard.object(forKey: "fluxiptv.resumeEnabled") as? Bool ?? true
+    // Kept across attempts until the decoder confirms a picture at the bookmark.
     private var pendingResume: Double?
+    private var resumeSeekIssued = false
+    private var displayedAtResume: Int?
+    private var nativeResumeOutput: AVPlayerItemVideoOutput?
+    private var pictureDeadline: Date?
     private var lastHistoryWrite = Date.distantPast
     private var currentSeconds = 0.0
     private var hasPlayed = false
@@ -70,8 +146,11 @@ final class PlaybackController: ObservableObject {
     func clearHistory() { history.clear(); pendingResume = nil; persistHistory() }
     func forgetProgress(_ id: String) { history.remove(id: id); persistHistory() }
     private func persistHistory() { if let data = try? JSONEncoder().encode(history) { UserDefaults.standard.set(data, forKey: "fluxiptv.history.v1") } }
+    private func rewindHistory(_ id: String) {
+        if let entry = history.entries[id] { history.record(id: id, seconds: 0, duration: entry.duration) }
+    }
     private func saveProgress() {
-        guard hasPlayed, pendingResume == nil, let item = playingItem, item.kind != .live, currentSeconds >= 5, durationSeconds > 0 else { return }
+        guard hasPlayed, !opening, pendingResume == nil, let item = playingItem, item.kind != .live, currentSeconds >= 5, durationSeconds > 0 else { return }
         history.record(id: item.id, seconds: currentSeconds, duration: durationSeconds)
         persistHistory(); lastHistoryWrite = Date()
     }
@@ -330,10 +409,8 @@ final class PlaybackController: ObservableObject {
     private var generation = UUID()
     private var pendingVLCURL: URL?
     private weak var surface: PlatformVideoView?
-    #if os(tvOS)
     weak var pictureLayer: AVPlayerLayer?
     private var softwareVideoRetry = false
-    #endif
     private var vlcActive = false
     private var lastDiagnostic = ""
     #if os(macOS)
@@ -341,16 +418,24 @@ final class PlaybackController: ObservableObject {
     var accountDiagnostic: (() async -> String?)?
     #endif
 
-    func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil) {
+    func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil, fromBeginning: Bool = false) {
         #if FLUX_CATALOG_UI_TESTING
         // The fixture changes channel as an engine would, without a connection:
         // the stream opens for a moment, then plays.
         if fixtureTracks {
-            showFixture(item, playing: false, opening: true, audio: audioTracks, subtitles: subtitleTracks)
+            if fromBeginning { rewindHistory(item.id) }
+            let entry = history.entries[item.id]
+            let seconds = resumeEnabled ? history.resumeSeconds(for: item.id) ?? 0 : 0
+            let total = entry?.duration ?? 0
+            generation = UUID()
+            let token = generation
+            showFixture(item, playing: false, opening: true, fraction: total > 0 ? seconds / total : 0,
+                        elapsed: Self.timeLabel(seconds), duration: total > 0 ? Self.timeLabel(total) : "–:––",
+                        audio: audioTracks, subtitles: subtitleTracks)
             let fails = fixtureFailing.contains(item.id)
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 400_000_000)
-                guard let self, self.playingItem?.id == item.id, self.opening else { return }
+                guard let self, self.generation == token, self.playingItem?.id == item.id, self.opening else { return }
                 self.opening = false
                 if fails { self.playbackError = "Le flux de démonstration ne répond pas." } else { self.isPlaying = true }
             }
@@ -360,7 +445,11 @@ final class PlaybackController: ObservableObject {
         stop()
         playingItem = item
         self.urls = PlaybackPlan.candidateURLs(urls)
-        pendingResume = resumeEnabled ? history.resumeSeconds(for: item.id) : nil
+        if fromBeginning, history.entries[item.id] != nil {
+            rewindHistory(item.id)
+            persistHistory()
+        }
+        pendingResume = resumeEnabled && item.kind != .live ? history.resumeSeconds(for: item.id) : nil
         startPlan(preview: preview)
     }
 
@@ -371,7 +460,9 @@ final class PlaybackController: ObservableObject {
         if fixtureTracks { objectWillChange.send(); activeSettings = settings; return }
         #endif
         saveProgress()
-        if resumeEnabled, let item = playingItem { pendingResume = history.resumeSeconds(for: item.id) }
+        if pendingResume == nil, resumeEnabled, let item = playingItem, item.kind != .live {
+            pendingResume = history.resumeSeconds(for: item.id)
+        }
         preferredEngine = preferred
         startPlan()
     }
@@ -388,12 +479,13 @@ final class PlaybackController: ObservableObject {
         attempts = PlaybackPlan.attempts(urls: urls, preferred: recovery.preferredEngine(preferredEngine ?? activeSettings.engine.preferred))
         #endif
         index = 0
-        #if os(tvOS)
         softwareVideoRetry = false
+        #if !os(macOS) || FLUX_MAC_VLC
+        directTransportURL = nil
         #endif
         lastDiagnostic = ""
         #if os(macOS)
-        if let preview, let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
+        if playingItem?.kind == .live, let preview, let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
            let playing = attempts.firstIndex(where: { $0.url == asset.url && $0.engine == .native }) {
             let currentAttempt = attempts.remove(at: playing)
             attempts.insert(currentAttempt, at: 0)
@@ -497,6 +589,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func configureNative(_ media: AVPlayerItem, url: URL, token: UUID) {
+        if playingItem?.kind == .live { media.canUseNetworkResourcesForLiveStreamingWhilePaused = true }
         media.preferredForwardBufferDuration = activeSettings.nativeBufferSeconds
         media.preferredPeakBitRate = activeSettings.nativePeakBitrate
         #if os(tvOS)
@@ -517,6 +610,11 @@ final class PlaybackController: ObservableObject {
                     self.fail(token: token, reason: "\(variant) : \(description)")
                 }
             }
+        if pendingResume != nil {
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+            media.add(output)
+            nativeResumeOutput = output
+        }
         if player.currentItem !== media { player.replaceCurrentItem(with: media) }
         loadNativeSelection(for: media, token: token)
         applyVolume()
@@ -542,7 +640,7 @@ final class PlaybackController: ObservableObject {
         guard engine == .vlc, playingItem != nil, view.window != nil, view.bounds.width >= 32, view.bounds.height >= 32 else { return }
         guard surface !== view else { startVLCIfReady(); return }
         surface = view
-        if vlcActive && engine == .vlc { vlcPlayer?.drawable = view }
+        if vlcActive && engine == .vlc { vlcPlayer?.drawable = (view as? VLCOutputHost)?.renewVideoOutput() ?? view }
         startVLCIfReady()
     }
 
@@ -550,30 +648,85 @@ final class PlaybackController: ObservableObject {
         guard engine == .vlc, let view = surface, view.window != nil, view.bounds.width >= 32, view.bounds.height >= 32,
               let url = pendingVLCURL else { return }
         pendingVLCURL = nil
-        #if FLUX_MAC_VLC
-        let media = VLCMedia(url: url)
-        #else
-        guard let media = VLCMedia(url: url) else {
+        let media: VLCMedia?
+        if playingItem?.kind == .live, url.pathExtension.lowercased() == "ts", directTransportURL != url {
+            let buffer = LiveTransportBuffer()
+            let reader = buffer.reader()
+            transportBuffer = buffer
+            transportReader = reader
+            media = VLCMedia(stream: reader)
+            buffer.start(url)
+        } else { media = VLCMedia(url: url) }
+        guard let media else {
             fail(token: generation, reason: "VLC : adresse média refusée.")
             return
         }
-        #endif
+        playVLC(media, on: view)
+    }
+
+    private func playVLC(_ media: VLCMedia, on view: PlatformVideoView, software: Bool = false) {
+        if transportBuffer != nil { media.addOption(":demux=ts") }
         var decoderSettings = activeSettings
-        #if os(tvOS)
-        if softwareVideoRetry { decoderSettings.hardware = false }
-        #endif
+        if softwareVideoRetry || software { decoderSettings.hardware = false }
+        if !decoderSettings.hardware { media.addOption(":codec=avcodec,all") }
         for option in decoderSettings.vlcOptions { media.addOption(option) }
         // Keep the marker until the VLC attempt is cleanly stopped. It contains no credentials.
         UserDefaults.standard.set(true, forKey: Self.recoveryKey)
         let vlcPlayer = self.vlcPlayer ?? VLCMediaPlayer()
         self.vlcPlayer = vlcPlayer
-        vlcPlayer.drawable = view
+        vlcPlayer.drawable = (view as? VLCOutputHost)?.renewVideoOutput() ?? view
         vlcPlayer.media = media
         vlcActive = true
         vlcPlayer.play()
         applyVolume()
     }
 
+    /// Switching the local reader releases its blocking read before stopping VLC.
+    /// The incoming HTTP body keeps filling the same ring while paused or delayed.
+    private func seekTransport(to target: Double, catchUp: Bool = false, retry: Bool = false) {
+        transportSeekTask?.cancel()
+        transportCatchUpUntil = nil
+        let token = generation
+        transportSeekTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 160_000_000)
+            guard !Task.isCancelled, let self, self.generation == token, let buffer = self.transportBuffer,
+                  let view = self.surface, view.window != nil else { return }
+            let reader = buffer.reader(at: target)
+            let media: VLCMedia? = VLCMedia(stream: reader)
+            guard let media else { return }
+            self.openingTransportReader = true
+            self.transportReader?.close()
+            // Both VLCKit versions stop asynchronously. A fresh decoder cannot
+            // inherit the old clock, pictures or a late stop while opening this reader.
+            let previous = self.vlcPlayer
+            self.vlcPlayer = nil
+            self.vlcActive = false
+            previous?.stop()
+            previous?.drawable = nil
+            for _ in 0..<10 where previous?.hasVideoOut == true {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard !Task.isCancelled, self.generation == token else { return }
+            }
+            self.transportReader = reader
+            self.transportClockBase = nil
+            self.transportCatchUpUntil = catchUp ? ProcessInfo.processInfo.systemUptime + 10 : nil
+            self.pauseAfterTransportSeek = self.userPaused
+            self.playVLC(media, on: view, software: retry)
+            for _ in 0..<24 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, self.generation == token else { return }
+                if let decoder = self.vlcPlayer, decoder.hasVideoOut, media.statistics.displayedPictures > 0 {
+                    self.openingTransportReader = false
+                    if self.pauseAfterTransportSeek, self.userPaused { decoder.pause() }
+                    self.pauseAfterTransportSeek = false
+                    return
+                }
+            }
+            self.openingTransportReader = false
+            if retry { self.fail(token: token, reason: "L’image du direct différé ne s’affiche pas.") }
+            else { self.seekTransport(to: target, catchUp: catchUp, retry: true) }
+        }
+    }
     #endif
 
     private func startMonitor(token: UUID) {
@@ -589,7 +742,7 @@ final class PlaybackController: ObservableObject {
                 guard let self, self.generation == token else { return }
                 #if os(macOS) && !FLUX_MAC_VLC
                 let playing = self.player.timeControlStatus == .playing
-                self.updateTime(current: self.player.currentTime().seconds, total: self.player.currentItem?.duration.seconds ?? 0)
+                self.updateTime(current: self.player.currentTime().seconds, total: self.player.currentItem?.duration.seconds ?? 0, playing: playing)
                 #else
                 if self.engine == .vlc { self.startVLCIfReady() }
                 let playing: Bool
@@ -597,24 +750,24 @@ final class PlaybackController: ObservableObject {
                     playing = self.player.timeControlStatus == .playing
                     let current = self.player.currentTime().seconds
                     let total = self.player.currentItem?.duration.seconds ?? 0
-                    self.updateTime(current: current, total: total)
+                    self.updateTime(current: current, total: total, playing: playing)
                 } else if let vlcPlayer = self.vlcPlayer {
                     let state = vlcPlayer.state
                     playing = vlcPlayer.isPlaying
-                    if self.vlcActive && state == .error {
+                    if self.vlcActive && state == .error && !self.openingTransportReader {
                         self.fail(token: token, reason: "VLC : ouverture ou décodage impossible."); return
                     }
                     if self.vlcActive {
-                        let current = Double(vlcPlayer.time.intValue) / 1000
-                        let total = Double(vlcPlayer.media?.length.intValue ?? 0) / 1000
-                        self.updateTime(current: current, total: total, canSeek: vlcPlayer.isSeekable)
+                        let current = (vlcPlayer.time.value?.doubleValue ?? .nan) / 1000
+                        let total = (vlcPlayer.media?.length.value?.doubleValue ?? 0) / 1000
+                        self.updateTime(current: current, total: total, canSeek: vlcPlayer.isSeekable, playing: playing)
                     }
                 } else {
                     playing = false
                 }
                 #endif
                 #if os(tvOS)
-                if playing && !self.userPaused && !Task.isCancelled && self.expectsMissingPicture {
+                if (!self.opening || self.playingItem?.kind == .live) && playing && !self.userPaused && self.expectsMissingPicture {
                     if let since = audioWithoutPictureSince, Date().timeIntervalSince(since) >= 12 {
                         self.recoverMissingPicture()
                         return
@@ -636,18 +789,22 @@ final class PlaybackController: ObservableObject {
                     if !started { self.applyVolume() }
                     started = true
                     self.hasPlayed = true
-                    if let target = self.pendingResume, self.seekable, self.durationSeconds > target + 15 {
-                        self.pendingResume = nil
-                        self.seek(target / self.durationSeconds)
-                        self.lastHistoryWrite = Date()
-                    } else if self.seekable { self.pendingResume = nil }
-                    if Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
-                    #if os(tvOS)
-                    if self.opening && audioWithoutPictureSince == nil { self.opening = false }
-                    #else
-                    if self.opening { self.opening = false }
-                    #endif
+                    if self.playingItem?.kind == .live && self.opening {
+                        #if os(tvOS)
+                        if audioWithoutPictureSince == nil { self.opening = false }
+                        #else
+                        self.opening = false
+                        #endif
+                    }
                 }
+                if started && self.opening && self.playingItem?.kind != .live {
+                    if playing { self.checkOpeningPicture() }
+                    if self.pictureDeadline.map({ Date() >= $0 }) == true {
+                        self.recoverMissingPicture()
+                        return
+                    }
+                }
+                if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
                 if started && self.userPaused { lastPlaying = Date() }
                 if started && !playing && !self.userPaused && self.playingItem?.kind == .live && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
                     self.fail(token: token, reason: "Flux direct interrompu."); return
@@ -676,37 +833,147 @@ final class PlaybackController: ObservableObject {
         guard let stats = decoder.media?.statistics else { return false }
         return stats.displayedPictures == 0
     }
+    #endif
+
+    // A running audio clock and a layer which rendered before the seek can both
+    // look healthy while the picture at the bookmark is still black.
+    private func hasOpeningPicture() -> Bool {
+        let targetRange = pendingResume.map { ($0 - 2)...($0 + 8) }
+        if resumeSeekIssued, let targetRange, !targetRange.contains(currentSeconds) { return false }
+        if engine == .native {
+            guard let layer = pictureLayer, layer.player === player, layer.isReadyForDisplay else { return false }
+            guard let targetRange else { return true }
+            guard let output = nativeResumeOutput else { return false }
+            let time = player.currentTime()
+            var displayTime = CMTime.invalid
+            guard output.hasNewPixelBuffer(forItemTime: time),
+                  output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &displayTime) != nil else { return false }
+            return !resumeSeekIssued || targetRange.contains(displayTime.seconds)
+        }
+        #if !os(macOS) || FLUX_MAC_VLC
+        guard let decoder = vlcPlayer, vlcActive, surface?.window != nil, decoder.hasVideoOut,
+              let displayed = decoder.media?.statistics.displayedPictures, displayed > 0 else { return false }
+        guard resumeSeekIssued, targetRange != nil else { return true }
+        // Sample once the clock has landed, then wait for the next picture.
+        let previous = displayedAtResume
+        displayedAtResume = Int(displayed)
+        return previous.map { Int(displayed) > $0 } ?? false
+        #else
+        return false
+        #endif
+    }
+
+    private func checkOpeningPicture() {
+        if pictureDeadline == nil { pictureDeadline = Date().addingTimeInterval(12) }
+        guard hasOpeningPicture() else { return }
+        if let target = pendingResume, !resumeSeekIssued {
+            guard seekable, durationSeconds > target else { return }
+            resumeSeekIssued = true
+            pictureDeadline = Date().addingTimeInterval(Double(activeSettings.timeout))
+            if engine == .native {
+                let time = CMTime(seconds: target, preferredTimescale: 600)
+                player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+            } else {
+                #if !os(macOS) || FLUX_MAC_VLC
+                vlcPlayer?.position = .init(target / durationSeconds)
+                #endif
+            }
+            return
+        }
+        if pendingResume != nil { lastHistoryWrite = Date() }
+        pendingResume = nil
+        pictureDeadline = nil
+        // The item releases its output on replacement. Removing it while
+        // video is rendering makes AVFoundation rebuild the active compositor.
+        nativeResumeOutput = nil
+        opening = false
+    }
 
     private func recoverMissingPicture() {
-        if seekable && currentSeconds > 0 { pendingResume = currentSeconds }
+        if !opening, playingItem?.kind != .live, seekable, currentSeconds > 0 { pendingResume = currentSeconds }
         if engine == .vlc && activeSettings.hardware && !softwareVideoRetry {
             softwareVideoRetry = true
         } else {
             softwareVideoRetry = false
             index += 1
         }
-        lastDiagnostic = "La piste audio joue mais le lecteur ne reçoit aucune image vidéo."
+        lastDiagnostic = pendingResume == nil ? "La piste audio joue mais le lecteur ne reçoit aucune image vidéo."
+            : "Le lecteur ne reçoit aucune image vidéo au point de reprise."
         startAttempt()
     }
-    #endif
 
-    private func updateTime(current: Double, total: Double, canSeek: Bool = true) {
+    private func updateTime(current: Double, total: Double, canSeek: Bool = true, playing: Bool = false) {
+        if playingItem?.kind == .live {
+            updateLiveTime(current: current, total: total, canSeek: canSeek, playing: playing)
+            return
+        }
         currentSeconds = current.isFinite ? max(0, current) : 0
         durationSeconds = total.isFinite && total > 0 ? total : 0
-        let newSeekable = playingItem?.kind != .live && canSeek && total.isFinite && total > 0
+        let newSeekable = canSeek && total.isFinite && total > 0
         if seekable != newSeekable { seekable = newSeekable }
         let newPosition = seekable && current.isFinite ? min(1, max(0, current / total)) : 0
         if abs(position - newPosition) >= 0.0001 || newPosition == 0 && position != 0 { progress.position = newPosition }
         let newElapsed = Self.timeLabel(current), newDuration = Self.timeLabel(total)
-        // Live streams do not display a timeline. Avoid invalidating the
-        // entire view tree for live-only elapsed time changes.
-        if playingItem?.kind != .live {
-            if elapsed != newElapsed { progress.elapsed = newElapsed }
-            if duration != newDuration { progress.duration = newDuration }
-        }
+        if elapsed != newElapsed { progress.elapsed = newElapsed }
+        if duration != newDuration { progress.duration = newDuration }
     }
 
-    private static func timeLabel(_ seconds: Double) -> String {
+    private func updateLiveTime(current: Double, total: Double, canSeek: Bool, playing: Bool) {
+        var available: [ClosedRange<Double>] = []
+        if engine == .native, let media = player.currentItem {
+            available = media.seekableTimeRanges.compactMap { value in
+                let range = value.timeRangeValue
+                let start = range.start.seconds, end = range.end.seconds
+                guard start.isFinite, end.isFinite, end > start else { return nil }
+                // CMTimeRange excludes its end point.
+                return start...max(start, end - 0.05)
+            }.sorted { $0.lowerBound < $1.lowerBound }
+        }
+        #if !os(macOS) || FLUX_MAC_VLC
+        var clock = current
+        if let buffer = transportBuffer, let reader = transportReader {
+            if transportClockBase == nil, playing, current.isFinite, current >= 0 { transportClockBase = current }
+            clock = reader.startTime + max(0, current - (transportClockBase ?? current))
+            liveWindow.useCapturedRange(buffer.available)
+            if let deadline = transportCatchUpUntil, playing, let decoder = vlcPlayer,
+               (decoder.media?.statistics.displayedPictures ?? 0) > 0 {
+                let catchUp = !userPaused && liveWindow.end - clock > 1.5 && ProcessInfo.processInfo.systemUptime < deadline
+                let rate: Float = catchUp ? 1.5 : 1
+                if decoder.rate != rate { decoder.rate = rate }
+                if !catchUp { transportCatchUpUntil = nil }
+            }
+        } else if engine == .vlc, canSeek, let decoder = vlcPlayer,
+           let range = vlcLiveRange(current: current, total: total, fraction: Double(decoder.position)) {
+            available = [range]
+        }
+        if transportBuffer == nil {
+            liveWindow.update(current: clock, available: available, uptime: ProcessInfo.processInfo.systemUptime, playing: playing)
+        }
+        #else
+        let clock = current
+        liveWindow.update(current: clock, available: available, uptime: ProcessInfo.processInfo.systemUptime, playing: playing)
+        #endif
+        currentSeconds = clock.isFinite ? clock : 0
+        durationSeconds = liveWindow.duration
+        let enabled = durationSeconds >= 1
+        if seekable != enabled { seekable = enabled }
+        let behind = enabled ? min(durationSeconds, max(0, liveWindow.end - currentSeconds)) : 0
+        let fraction = enabled ? 1 - behind / durationSeconds : 0
+        if abs(position - fraction) > 0.0001 { progress.position = fraction }
+        if progress.liveWindowSeconds != durationSeconds.rounded(.down) { progress.liveWindowSeconds = durationSeconds.rounded(.down) }
+        if progress.secondsBehindLive != behind.rounded() { progress.secondsBehindLive = behind.rounded() }
+    }
+
+    #if !os(macOS) || FLUX_MAC_VLC
+    private func vlcLiveRange(current: Double, total: Double, fraction: Double) -> ClosedRange<Double>? {
+        guard current.isFinite, current >= 0, total.isFinite, total > 0, (0...1).contains(fraction) else { return nil }
+        // VLCKit reports position relative to its current playlist window.
+        let start = current - total * fraction
+        return start...(start + total)
+    }
+    #endif
+
+    static func timeLabel(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0, seconds < 1_000_000_000 else { return "–:––" }
         let s = Int(seconds)
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
@@ -719,13 +986,41 @@ final class PlaybackController: ObservableObject {
         }
         #if !os(macOS) || FLUX_MAC_VLC
         if engine == .vlc, vlcActive, let vlcPlayer {
-            if !userPaused { userPaused = true; vlcPlayer.pause() } else { userPaused = false; vlcPlayer.play() }
+            if openingTransportReader {
+                userPaused.toggle()
+                pauseAfterTransportSeek = userPaused
+                return
+            }
+            if !userPaused { userPaused = true; vlcPlayer.pause() }
+            else {
+                userPaused = false
+                if let floor = transportBuffer?.available?.lowerBound, currentSeconds < floor {
+                    seekTransport(to: floor)
+                } else { vlcPlayer.play() }
+            }
         }
         #endif
     }
 
     func seek(_ fraction: Double) {
-        guard seekable else { return }
+        guard seekable, !opening, fraction.isFinite else { return }
+        if playingItem?.kind == .live {
+            guard let target = liveWindow.target(at: fraction) else { return }
+            if engine == .native {
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+            #if !os(macOS) || FLUX_MAC_VLC
+            if transportBuffer != nil { seekTransport(to: target); return }
+            if engine == .vlc, vlcActive, let decoder = vlcPlayer, decoder.isSeekable {
+                let now = (decoder.time.value?.doubleValue ?? .nan) / 1000
+                let total = (decoder.media?.length.value?.doubleValue ?? 0) / 1000
+                if let range = vlcLiveRange(current: now, total: total, fraction: Double(decoder.position)) {
+                    decoder.position = .init(min(1, max(0, (target - range.lowerBound) / total)))
+                }
+            }
+            #endif
+            return
+        }
         let f = min(1, max(0, fraction))
         progress.position = f
         if engine == .native, let total = player.currentItem?.duration.seconds, total.isFinite, total > 0 {
@@ -739,6 +1034,27 @@ final class PlaybackController: ObservableObject {
     func skip(seconds: Double) {
         guard seekable, durationSeconds > 0 else { return }
         seek(position + seconds / durationSeconds)
+    }
+
+    func goLive() {
+        guard playingItem?.kind == .live, seekable, !opening else { return }
+        #if !os(macOS) || FLUX_MAC_VLC
+        if let edge = transportBuffer?.available?.upperBound {
+            userPaused = false
+            seekTransport(to: edge, catchUp: true)
+            return
+        }
+        if engine == .vlc, attempts.indices.contains(index), attempts[index].url.pathExtension.lowercased() == "m3u8",
+           let decoder = vlcPlayer, decoder.isSeekable {
+            // HLS seeks land on segment boundaries. The final segment of the
+            // current playlist is the live edge, including after a lengthy pause.
+            decoder.position = 0.99
+            if userPaused { togglePause() }
+            return
+        }
+        #endif
+        seek(1)
+        if userPaused { togglePause() }
     }
 
     func setVolume(_ value: Double) {
@@ -765,8 +1081,19 @@ final class PlaybackController: ObservableObject {
     private func fail(token: UUID, reason: String) {
         guard generation == token else { return }
         lastDiagnostic = reason
+        #if !os(macOS) || FLUX_MAC_VLC
+        if transportBuffer != nil, attempts.indices.contains(index),
+           opening || (!userPaused && activeSettings.canReconnect(isLive: true, attempt: reconnectCount)) {
+            if !opening { reconnectCount += 1 }
+            // A source labelled TS can use another container or require VLC's HTTP access module.
+            directTransportURL = attempts[index].url
+            startAttempt()
+            return
+        }
+        #endif
         // Do not silently restart a movie after it was already playing.
         if opening {
+            softwareVideoRetry = false
             index += 1
             startAttempt()
         } else if !userPaused && activeSettings.canReconnect(isLive: playingItem?.kind == .live, attempt: reconnectCount) {
@@ -790,14 +1117,30 @@ final class PlaybackController: ObservableObject {
         transition?.cancel(); transition = nil
         observation = nil
         cancelNativeSelection()
+        nativeResumeOutput = nil
+        resumeSeekIssued = false
+        displayedAtResume = nil
+        pictureDeadline = nil
+        liveWindow.newAttempt()
+        if progress.liveWindowSeconds != 0 { progress.liveWindowSeconds = 0 }
+        if progress.secondsBehindLive != 0 { progress.secondsBehindLive = 0 }
         pendingVLCURL = nil
         player.pause(); player.replaceCurrentItem(with: nil)
         #if !os(macOS) || FLUX_MAC_VLC
+        let cleanVLCStop = vlcActive || transportBuffer != nil
+        transportSeekTask?.cancel(); transportSeekTask = nil
+        transportReader?.close()
+        transportBuffer?.stop()
+        transportReader = nil; transportBuffer = nil
+        transportClockBase = nil; pauseAfterTransportSeek = false; openingTransportReader = false
+        if transportCatchUpUntil != nil { vlcPlayer?.rate = 1 }
+        transportCatchUpUntil = nil
         if vlcActive {
             vlcPlayer?.stop(); vlcActive = false
+            vlcPlayer?.media = nil
             vlcPlayer?.drawable = nil
-            if !recoveryMode { UserDefaults.standard.removeObject(forKey: Self.recoveryKey) }
         } else { vlcPlayer?.drawable = nil }
+        if cleanVLCStop && !recoveryMode { UserDefaults.standard.removeObject(forKey: Self.recoveryKey) }
         #endif
         opening = false; isPlaying = false; seekable = false; progress.position = 0
         progress.elapsed = "0:00"; progress.duration = "–:––"; durationSeconds = 0; currentSeconds = 0; hasPlayed = false
@@ -836,6 +1179,7 @@ final class PlaybackController: ObservableObject {
         saveProgress()
         pendingResume = nil
         cancelEngine()
+        liveWindow = LivePlaybackWindow()
         playingItem = nil; playbackError = nil; attemptLabel = ""
         urls = []; attempts = []; index = 0; userPaused = false; preferredEngine = nil; reconnectCount = 0
     }

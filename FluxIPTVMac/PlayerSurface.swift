@@ -6,7 +6,7 @@ import AppKit
 import VLCKit
 #endif
 private final class AVLayerView: NSView {
-    private let videoLayer = AVPlayerLayer()
+    let videoLayer = AVPlayerLayer()
     override init(frame: CGRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -20,12 +20,29 @@ private final class AVLayerView: NSView {
 }
 private struct NativeVideoSurface: NSViewRepresentable {
     let player: AVPlayer
-    func makeNSView(context: Context) -> AVLayerView { let v = AVLayerView(frame: .zero); v.setPlayer(player); return v }
-    func updateNSView(_ view: AVLayerView, context: Context) { view.setPlayer(player) }
+    var playback: PlaybackController? = nil
+    func makeNSView(context: Context) -> AVLayerView {
+        let view = AVLayerView(frame: .zero)
+        updateNSView(view, context: context)
+        return view
+    }
+    func updateNSView(_ view: AVLayerView, context: Context) {
+        view.setPlayer(player)
+        playback?.pictureLayer = view.videoLayer
+    }
 }
 #if FLUX_MAC_VLC
-private final class MacVideoView: VLCVideoView {
+private final class MacVideoView: NSView, VLCOutputHost {
     weak var playback: PlaybackController?
+    private var output: VLCVideoView?
+    func renewVideoOutput() -> NSView {
+        output?.removeFromSuperview()
+        let view = VLCVideoView(frame: bounds)
+        view.autoresizingMask = [.width, .height]
+        addSubview(view)
+        output = view
+        return view
+    }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         connect()
@@ -67,13 +84,20 @@ private struct NativeVideoSurface: UIViewRepresentable {
     }
     func updateUIView(_ view: AVLayerView, context: Context) {
         view.setPlayer(player)
-        #if os(tvOS)
         playback?.pictureLayer = view.layer as? AVPlayerLayer
-        #endif
     }
 }
-private final class VLCWindowView: UIView {
+private final class VLCWindowView: UIView, VLCOutputHost {
     weak var controller: PlaybackController?
+    private var output: UIView?
+    func renewVideoOutput() -> UIView {
+        output?.removeFromSuperview()
+        let view = UIView(frame: bounds)
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(view)
+        output = view
+        return view
+    }
     override func didMoveToWindow() { super.didMoveToWindow(); connect() }
     override func layoutSubviews() { super.layoutSubviews(); connect() }
     private func connect() {
@@ -132,15 +156,11 @@ struct PlayerSurface: View {
         ZStack {
             Color.black
             #if os(macOS) && !FLUX_MAC_VLC
-            NativeVideoSurface(player: playback.player)
+            NativeVideoSurface(player: playback.player, playback: playback)
             #else
             Group {
                 if playback.engine == .native {
-                    #if os(tvOS)
                     NativeVideoSurface(player: playback.player, playback: playback)
-                    #else
-                    NativeVideoSurface(player: playback.player)
-                    #endif
                 }
                 else { VLCVideoSurface(playback: playback) }
             }

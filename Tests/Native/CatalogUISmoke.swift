@@ -368,8 +368,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                      expectedFocus: "story", expectedDefaults: ["fluxiptv.desk.storyOpen.v1": false],
                      defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue,
                                 "fluxiptv.desk.storyOpen.v1": true]),
-            Scenario(kind: .movie, filename: "keys-bar.png", actions: [.back, .down, .left, .left],
-                     expectedFocus: DeskZone.backID, defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue]),
+            Scenario(kind: .movie, filename: "keys-bar.png", actions: [.back, .right],
+                     expectedFocus: DeskZone.homeID),
             Scenario(kind: .movie, filename: "keys-home.png", actions: [.back, .back],
                      expectedFocus: FluxDockItem.movie.focusID, defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue]),
             // As the application starts: Back first leaves the titles for the
@@ -444,12 +444,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // search, and Left from the column of the settings to Back.
             Scenario(kind: .live, filename: "keys-edge-back.png", actions: [.left, .left],
                      expectedFocus: DeskZone.backID, defaults: [Self.keyGap: 0.6]),
-            Scenario(kind: .live, filename: "keys-edge-back-up.png", actions: [.left, .left, .up],
-                     expectedFocus: "group-all", defaults: [Self.keyGap: 0.6]),
-            Scenario(kind: .live, filename: "keys-edge-ring.png", actions: [.left, .left, .left],
+            Scenario(kind: .live, filename: "keys-edge-back-down.png", actions: [.left, .left, .down],
+                     expectedFocus: "countries", defaults: [Self.keyGap: 0.6]),
+            Scenario(kind: .live, filename: "keys-edge-ring.png", zone: .content, actions: [.down, .left],
                      expectedFocus: FluxDockItem.settings.focusID, defaults: [Self.keyGap: 0.6]),
-            Scenario(kind: .live, filename: "keys-edge-ring-back.png", actions: [.left, .left, .left, .right],
-                     expectedFocus: DeskZone.backID, defaults: [Self.keyGap: 0.6]),
+            Scenario(kind: .live, filename: "keys-edge-ring-back.png", zone: .content, actions: [.down, .left, .right],
+                     expectedFocus: FluxDockItem.live.focusID, defaults: [Self.keyGap: 0.6]),
             // A run of presses stops at the edge: the second Left, close
             // behind the first that reached the column, stays in it.
             Scenario(kind: .live, filename: "keys-edge-run.png", actions: [.left, .left],
@@ -464,7 +464,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // it, at the top of the column; OK folds it, and the table has
             // the remote on its first channel. Up from that channel goes to
             // the search above it, not to the key of the column.
-            Scenario(kind: .live, filename: "keys-fold-column.png", actions: [.left, .up, .up, .select],
+            Scenario(kind: .live, filename: "keys-fold-column.png", actions: [.left, .up, .up, .right, .right, .select],
                      expectedFocus: "fixture-live-0", expectedDefaults: [DeskFolds.storageKey: "column-live"]),
             Scenario(kind: .live, filename: "keys-up-search.png", actions: [.up],
                      expectedFocus: DeskZone.searchID),
@@ -506,6 +506,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let folder = DockEntry.stack(listID: FavoritePresets.defaultID(for: .movie)).id
         scenarios.append(Scenario(kind: .movie, filename: "dock-shortcuts.png", dock: "light",
                                   defaults: ["fluxiptv.fixture.dockPointer": 7]))
+        for position in [FluxDockPosition.corner, .leading, .trailing, .top, .bottom] {
+            scenarios.append(Scenario(kind: .live, filename: "catalog-navigation-\(position.rawValue).png",
+                                      defaults: [FluxDockPosition.storageKey: position.rawValue]))
+        }
+        scenarios.append(Scenario(kind: .movie, filename: "catalog-navigation-folded.png",
+                                  defaults: [FluxDockPosition.storageKey: FluxDockPosition.trailing.rawValue, DeskFolds.storageKey: "column-movie"]))
         scenarios.append(Scenario(kind: .movie, filename: "dock-full.png", dock: "full"))
         scenarios.append(Scenario(kind: .movie, filename: "dock-folder.png", dock: "light",
                                   defaults: ["fluxiptv.fixture.dockFan": folder]))
@@ -810,6 +816,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try await verifyCatalogPointer(in: host, window: window, live: kind == .live)
                 }
                 try await capture(host, window: window, to: output.appendingPathComponent(filename))
+                if filename.hasPrefix("catalog-navigation-") {
+                    try verifyCatalogNavigation(in: host, bottom: filename == "catalog-navigation-bottom.png")
+                }
                 if filename == "dock-overflow.png" || filename == "dock-full.png" {
                     try verifyDockClearance(in: host)
                 }
@@ -952,6 +961,30 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try await Task.sleep(nanoseconds: 450_000_000)
         try require(lifts().isEmpty, "Leaving the grid kept the last tile enlarged.")
         print("PASS: two fixed AppKit hit areas selected their \(live ? "TV" : "film") tiles and leaving the grid cleared the zoom.")
+    }
+
+    @MainActor private static func verifyCatalogNavigation(in host: NSView, bottom: Bool) throws {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let probes = views(host).compactMap { $0 as? CatalogDetailControlProbeView }
+            .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
+        func frame(_ id: String) throws -> CGRect {
+            let matches = probes.filter { $0.controlIdentifier == id }
+            guard matches.count == 1, let view = matches.first else { throw CatalogUIFailure.assertion("Expected one " + id) }
+            return view.convert(view.bounds, to: host)
+        }
+        let back = try frame(DeskZone.backID), home = try frame(DeskZone.homeID)
+        let map = try frame("desk-zone-hint"), grid = try frame("catalog-grid-viewport")
+        func above(_ a: CGRect, _ b: CGRect) -> Bool { host.isFlipped ? a.maxY <= b.minY : a.minY >= b.maxY }
+        try require(above(back, grid) && abs(back.midY - home.midY) < 1
+                    && home.minX >= back.maxX && home.minX - back.maxX < back.width,
+                    "Back and Home must be adjacent in the header.")
+        try require(map.midX > grid.midX && (bottom ? above(grid, map) : above(map, grid)),
+                    "Zone indicator must have a separate space on the right.")
+        let icons = probes.filter { $0.controlIdentifier.hasPrefix("navigation-") }
+        try require(!icons.isEmpty && icons.allSatisfy {
+            let icon = $0.convert($0.bounds, to: host)
+            return !icon.intersects(grid) && !icon.intersects(map)
+        }, "A dock item intersects the grid or the zone indicator.")
     }
 
     @MainActor private static func verifyDockClearance(in host: NSView) throws {

@@ -1,0 +1,11 @@
+{
+  "id": "fr.estrasse.fluxiptv",
+  "version": "0.9.31",
+  "type": "web",
+  "main": "index.html",
+  "title": "FLUX IPTV",
+  "vendor": "FLUX IPTV",
+  "requiredACG": [],
+  "icon": "icon.png",
+  "disableBackHistoryAPI": true
+}

@@ -40,9 +40,9 @@ export function dockOrder(saved) {
   return [...new Set([...chosen, ...Object.keys(rooms)])];
 }
 
-export function screenNavigation(back) {
+export function screenNavigation(back, backLabel = uiText("Retour")) {
   const nav = el("div", null, "screen-navigation");
-  nav.append(namedButton(uiText("Retour"), back, "back"),
+  nav.append(namedButton(backLabel, back, "back"),
     namedButton(uiText("Accueil"), () => { location.hash = "accueil"; }, "home"));
   return nav;
 }
@@ -284,6 +284,8 @@ export function sample() {
     episodes: async () =>
       Array.from({ length: 192 }, (_, i) => ({
         id: "demo-ep-" + i,
+        duration: "42 min",
+        synopsis: "Épisode de démonstration locale.",
         kind: "episode",
         title: "Épisode " + ((i % 16) + 1),
         season: Math.floor(i / 16) + 1,

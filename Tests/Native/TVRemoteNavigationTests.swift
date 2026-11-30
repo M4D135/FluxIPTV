@@ -390,7 +390,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertOneHasFocus(dock, in: app)
         assertPreviewStays(preview, with: left, on: "the dock")
         retainScreenshot("zones-02-dock", in: app)
-        move(.left, to: element("desk-back", in: app), maximumPresses: 8, in: app)
+        move(.left, to: dock[0], maximumPresses: 8, in: app)
         // Up from the dock: back in the screen.
         XCUIRemote.shared.press(.right)
         XCUIRemote.shared.press(.up)
@@ -425,10 +425,21 @@ final class TVRemoteNavigationTests: XCTestCase {
         afterAPause(.left)
         assertFocus(back, in: app)
         retainScreenshot("edges-01-column-to-back", in: app)
+        afterAPause(.right)
+        assertFocus(element("desk-home", in: app), in: app)
+        afterAPause(.left)
+        assertFocus(back, in: app)
+        afterAPause(.down)
+        afterAPause(.right)
+        for _ in 0..<12 where !(holdsFocus(television) || holdsFocus(settings)) {
+            afterAPause(.down)
+            if (logical.value as? String)?.hasPrefix("tab-") == true { break }
+        }
+        move(.left, to: television, maximumPresses: 8, in: app)
         afterAPause(.left)
         assertFocus(settings, in: app)
         afterAPause(.right)
-        assertFocus(back, in: app)
+        assertFocus(television, in: app)
         afterAPause(.down)
         assertCondition("hasFocus == true", on: search, in: app)
         retainScreenshot("edges-02-bar-to-search", in: app)
@@ -855,11 +866,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         // The pointer takes the settings at once: the column follows it.
         XCTAssertTrue(appears(video, timeout: 10), "The arrows did not open the settings.")
         let trace = pointerTrace(until: "end=", on: state)
-        XCTAssertEqual(trace, ["settings-page-network", "settings-page-video", "end=toggle-Reprendre automatiquement films et épisodes"],
+        XCTAssertEqual(trace, ["settings-page-network", "settings-page-video", "end=toggle-Proposer de reprendre les films et les épisodes"],
                        "The pointer did not walk the column and rest on the switch: \(trace)")
         XCTAssertEqual(seen(video)?.value as? String, "Sélectionné", "The column does not show the page the pointer rested on.")
         XCTAssertFalse(catcher.exists, "Nothing invisible stands under the settings.")
-        let resume = app.buttons["Reprendre automatiquement films et épisodes"]
+        let resume = app.buttons["Proposer de reprendre les films et les épisodes"]
         let before = seen(resume)?.value as? String ?? ""
         retainScreenshot("pointer-player-settings-01-switch", in: app)
         XCUIRemote.shared.press(.select)
@@ -953,6 +964,26 @@ final class TVRemoteNavigationTests: XCTestCase {
                         on: banner.staticTexts.matching(NSPredicate(format: "label == %@", "Au-delà des dunes")).firstMatch, in: app)
         assertCondition(NSPredicate(format: "value == %@", "fixture-movie-0"), on: picture, in: app)
         retainScreenshot("banner-03-column-keeps-the-film", in: app)
+    }
+
+    @MainActor
+    func testSavedFilmOffersResumeRestartAndCancel() {
+        let app = launch("movies", environment: ["FLUX_UI_RESUME_CHOICE": "1"])
+        defer { app.terminate() }
+        assertFocus(element("catalog-card-fixture-movie-1", in: app), in: app)
+        XCUIRemote.shared.press(.select)
+        let play = element("media-detail-play", in: app)
+        assertFocus(play, in: app)
+        XCUIRemote.shared.press(.select)
+        let prompt = app.alerts.firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        XCTAssertTrue(prompt.buttons["Reprendre à 1:04"].exists)
+        XCTAssertTrue(prompt.buttons["Lire depuis le début"].exists)
+        XCTAssertTrue(prompt.buttons["Annuler"].exists)
+        retainScreenshot("reprise-choix", in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: prompt, in: app)
+        assertFocus(play, in: app)
     }
 
     @MainActor
@@ -2499,14 +2530,14 @@ final class TVRemoteNavigationTests: XCTestCase {
         let channel = element("live-channel-fixture-live-0", in: app)
         assertFocus(channel, logical: "fixture-live-0", in: app)
 
-        // Back and Home stand at the foot of the navigation column: the
-        // column leads to Home, the last of the two, and Left to Back.
-        XCUIRemote.shared.press(.left)
-        assertCondition("hasFocus == false", on: channel, in: app)
-        move(.down, to: element("desk-home", in: app), maximumPresses: 24, in: app)
+        // Menu reaches Back in the column header; Home is immediately beside it.
+        XCUIRemote.shared.press(.menu)
+        assertFocus(back, logical: "desk-back", in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(element("desk-home", in: app), logical: "desk-home", in: app)
         XCUIRemote.shared.press(.left)
         assertFocus(back, logical: "desk-back", in: app)
-        XCTAssertEqual(back.label, "Retour : Films — maintenir : Accueil")
+        XCTAssertEqual(back.label, "Retour : Films")
         retainScreenshot("back-01-key-of-the-bar", in: app)
         // A press would show the films. Held, it shows the home screen.
         XCUIRemote.shared.press(.select, forDuration: 1.2)

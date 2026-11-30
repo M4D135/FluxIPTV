@@ -102,7 +102,7 @@ struct PlayerTimeline: View {
 
     var body: some View {
         HStack(spacing: Desk.pt(12)) {
-            Text(progress.elapsed).font(Desk.font(.caption).monospacedDigit())
+            Text(progress.liveWindowSeconds > 0 ? "−" + PlaybackController.timeLabel(progress.secondsBehindLive) : progress.elapsed).font(Desk.font(.caption).monospacedDigit())
             #if os(tvOS)
             PlayerProgressTrack(fraction: progress.position)
                 .accessibilityElement()
@@ -117,7 +117,7 @@ struct PlayerTimeline: View {
                 .accessibilityLabel("Position de lecture")
                 .onChange(of: progress.position) { _, position in if !scrubbing { scrubPosition = position } }
             #endif
-            Text(progress.duration).font(Desk.font(.caption).monospacedDigit())
+            Text(progress.liveWindowSeconds > 0 ? InterfaceLanguage.text("Direct") : progress.duration).font(Desk.font(.caption).monospacedDigit())
         }
         .foregroundStyle(.white)
     }

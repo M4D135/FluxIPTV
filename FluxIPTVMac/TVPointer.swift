@@ -1567,7 +1567,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         // Vidéo again, and a switch of that page.
         case "player-flow":
             return [SweepStep(via: ["settings-page-network", "settings-page-video"],
-                              rests: below + "toggle-Reprendre automatiquement films et épisodes")]
+                              rests: below + "toggle-Proposer de reprendre les films et les épisodes")]
         // A message over the catalogue: its OK, then a channel under it,
         // which the pointer must not reach, and its OK again.
         case "player-deep":
@@ -1791,7 +1791,7 @@ private final class FluxPointerCursor: UIView {
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowRadius = 6
         layer.shadowOffset = CGSize(width: 0, height: 3)
-        style(shape: .arrow, color: .white, height: 44, riding: false)
+        style(shape: chosen.shape, color: chosen.color, height: chosen.height, riding: chosen.riding)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -1802,7 +1802,8 @@ private final class FluxPointerCursor: UIView {
         if window != nil { style(shape: chosen.shape, color: chosen.color, height: chosen.height, riding: chosen.riding) }
     }
 
-    private var chosen = (shape: FluxPointerShape.arrow, color: FluxPointerColor.white, height: CGFloat(44), riding: false)
+    private var chosen = (shape: FluxPointerShape.defaultValue, color: FluxPointerColor.defaultValue,
+                          height: CGFloat(FluxPointerSize.defaultValue.height), riding: false)
 
     func style(shape: FluxPointerShape, color: FluxPointerColor, height: CGFloat, riding: Bool) {
         chosen = (shape, color, height, riding)

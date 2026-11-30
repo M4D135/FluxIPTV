@@ -88,11 +88,11 @@ struct PlaybackSettingsView: View {
     /// Shows or hides the on-screen remote of the catalogue.
     var remoteVisible: Binding<Bool>? = nil
     /// Room kept under the navigation column for a dock placed there.
-    var navigationFootRoom: CGFloat = 0
     /// Back and the home screen, at the top of the navigation column.
     var backTitle = "Retour"
     var goBack: (() -> Void)?
     var goHome: (() -> Void)?
+    var navigationFocus: String?
     var close: () -> Void
     var sourceSaved: () -> Void = {}
     /// Opens the studio of the appearance over the whole window of a Mac.
@@ -350,7 +350,6 @@ struct PlaybackSettingsView: View {
                 .padding(Desk.tv(13)).frame(width: navigationWidth)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .fluxWindow(radius: Desk.pt(25))
-                .padding(.bottom, navigationFootRoom)
                 #if os(tvOS)
                 .focusSection()
                 #endif
@@ -423,7 +422,7 @@ struct PlaybackSettingsView: View {
         if overPlayback {
             DeskColumnHeader(title: "RÉGLAGES", close: close, systemFocus: headerFocusBinding)
         } else if let goBack, let goHome {
-            DeskColumnHeader(title: "RÉGLAGES", backTitle: backTitle, back: goBack, home: goHome, systemFocus: headerFocusBinding)
+            DeskColumnHeader(title: "RÉGLAGES", backTitle: backTitle, back: goBack, home: goHome, focusedID: navigationFocus, systemFocus: headerFocusBinding)
         } else { plainNavigationHeading }
         #else
         plainNavigationHeading
@@ -544,7 +543,7 @@ struct PlaybackSettingsView: View {
                     DeskToggle(title: "Décodage matériel VLC (si disponible)", isOn: $draft.hardware)
                     #endif
                     choice("Saut avant / arrière", value: $draft.skipSeconds, values: [5, 10, 15, 30, 60, 120], unit: "s")
-                    DeskToggle(title: "Reprendre automatiquement films et épisodes", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
+                    DeskToggle(title: "Proposer de reprendre les films et les épisodes", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
                     Text("Le format et les codecs du fournisseur déterminent les possibilités de lecture.").font(Desk.font(.caption)).foregroundStyle(.secondary)
                 }
             case .network:

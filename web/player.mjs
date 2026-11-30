@@ -52,11 +52,32 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
   let generation = 0,
     engine,
     timer;
+  let joinedAt = 0;
+  let arrival = null;
+  function liveRange() {
+    if (!joinedAt || video.dataset.kind !== "live" || video.readyState < 2) return null;
+    const ranges = video.seekable.length ? video.seekable : video.buffered;
+    const now = video.currentTime;
+    if (!Number.isFinite(now)) return null;
+    for (let i = ranges.length - 1; i >= 0; i--) {
+      const start = ranges.start(i), end = ranges.end(i);
+      if (now < start - 0.5 || now > end + 0.5) continue;
+      if (arrival === null) arrival = Math.max(start, now - (performance.now() - joinedAt) / 1000);
+      const earliest = Math.max(start, arrival, end - 1800);
+      // The stream may announce a much longer DVR, or present a finite test clip as live.
+      const latest = Math.min(end - 0.1, Math.max(now, arrival + (performance.now() - joinedAt) / 1000));
+      return latest - earliest >= 1 ? [earliest, latest] : null;
+    }
+    return null;
+  }
   const initialRemotePlayback = video.disableRemotePlayback;
   function reset() {
     generation++;
     clearTimeout(timer);
-    video.onerror = video.onloadeddata = null;
+    video.onerror = video.onloadeddata = video.onseeked = null;
+    delete video.dataset.positioning;
+    joinedAt = 0;
+    arrival = null;
     if (engine) {
       const old = engine;
       engine = null;
@@ -72,7 +93,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
     delete video.dataset.failed;
     video.hidden = true;
   }
-  function play(address, autoplay = true, alternatives = []) {
+  function play(address, autoplay = true, alternatives = [], startAt = 0) {
     stop();
     video.hidden = false;
     const queue = attempts(video, [address, ...alternatives]);
@@ -91,6 +112,8 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
         return;
       }
       message("");
+      if (video.dataset.kind === "live") joinedAt = performance.now();
+      if (startAt > 0) video.dataset.positioning = "true";
       const { url, method } = attempt;
       function failed(reason, status) {
         if (current !== generation) return;
@@ -123,18 +146,42 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
               : "Le navigateur n’a pas pu ouvrir cette vidéo.",
         );
       };
-      video.onloadeddata = () => {
-        if (current === generation) {
-          clearTimeout(timer);
-          message("");
-        }
+      const timeout = 1000 * Math.min(90, Math.max(5, Number(timeoutSeconds()) || 20));
+      const ready = () => {
+        if (current !== generation) return;
+        clearTimeout(timer);
+        delete video.dataset.positioning;
+        message("");
       };
-      if (autoplay)
-        timer = setTimeout(() => {
-          if (current === generation && video.readyState < 2)
-            failed("Le serveur vidéo ne fournit aucune image.");
-        }, 1000 * Math.min(90, Math.max(5, Number(timeoutSeconds()) || 20)));
+      video.onloadeddata = () => {
+        if (current !== generation) return;
+        if (!(startAt > 0) || !Number.isFinite(video.duration) || startAt >= video.duration - 1) {
+          ready();
+          return;
+        }
+        video.onloadeddata = null;
+        clearTimeout(timer);
+        timer = setTimeout(() => failed("Aucune image après la reprise."), timeout);
+        video.onseeked = () => {
+          if (current !== generation || Math.abs(video.currentTime - startAt) > 2 || !video.videoWidth) return;
+          video.onseeked = null;
+          if (autoplay && !video.paused && video.requestVideoFrameCallback) {
+            const confirmFrame = (_now, frame) => {
+              if (current !== generation) return;
+              if (frame.mediaTime >= startAt - 2) ready();
+              else video.requestVideoFrameCallback(confirmFrame);
+            };
+            video.requestVideoFrameCallback(confirmFrame);
+          } else ready();
+        };
+        try { video.currentTime = startAt; }
+        catch { failed("La position de reprise est indisponible."); }
+      };
+      if (autoplay) timer = setTimeout(() => {
+        if (current === generation && video.readyState < 2) failed("Le serveur vidéo ne fournit aucune image.");
+      }, timeout);
       if (method === "native") {
+        if (startAt > 0) video.preload = "auto";
         video.src = url.href;
         start();
         return;
@@ -151,7 +198,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
           ts.LoggingControl.enableAll = false;
           engine = ts.createPlayer(
             { type: "mpegts", isLive: true, url: url.href },
-            { enableWorker: false },
+            { enableWorker: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 1800, autoCleanupMinBackwardDuration: 1500 },
           );
           engine.on(ts.Events.ERROR, (type, _detail, info) =>
             failed(
@@ -186,7 +233,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
               super.load(context, config, callbacks);
             }
           }
-          engine = new Hls({ maxBufferLength: 30, loader: ProviderLoader });
+          engine = new Hls({ maxBufferLength: 30, backBufferLength: video.dataset.kind === "live" ? 1800 : 90, loader: ProviderLoader });
           engine.on(Hls.Events.ERROR, (_event, error) => {
             if (error.fatal)
               failed(
@@ -244,5 +291,5 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
         (t, n) => (t.mode = n === id ? "showing" : "disabled"),
       );
   }
-  return { stop, play, tracks, selectTrack };
+  return { stop, play, tracks, selectTrack, liveRange };
 }

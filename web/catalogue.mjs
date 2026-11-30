@@ -394,6 +394,8 @@ export async function loadXtream(
               record.info?.movie_image || record.cover || record.info?.cover,
               base,
             )?.href || "",
+          duration: typeof record.info?.duration === "string" ? record.info.duration : "",
+          synopsis: typeof record.info?.plot === "string" ? record.info.plot : "",
           ...vodPlayback("series", id, record),
         });
       };

@@ -120,6 +120,10 @@ final class RemoteChoicesTests: XCTestCase {
     /// "plus de choix de pointeurs, de taille et de vitesse" (David, 27/11);
     /// what was saved before keeps its name.
     func testThePointerOffersMoreChoicesAndKeepsTheOldOnes() {
+        XCTAssertEqual(FluxPointerShape.defaultValue, .hand)
+        XCTAssertEqual(FluxPointerColor.defaultValue, .cyan)
+        XCTAssertEqual(FluxPointerSize.defaultValue, .huge)
+        XCTAssertEqual(FluxPointerSpeed.defaultValue, .slow)
         XCTAssertEqual(FluxPointerSpeed.allCases.count, 5)
         XCTAssertEqual(FluxPointerSize.allCases.count, 6)
         XCTAssertEqual(FluxPointerShape.allCases.count, 6)

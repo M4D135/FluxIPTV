@@ -1,5 +1,13 @@
 import { t as uiText, interfaceLocale } from "./interface-language.mjs";
 import { el, button, icon, namedButton, showDialog } from "./desktop.mjs";
+export function playbackTime(n) {
+  n = Math.max(0, Math.floor(n) || 0);
+  const h = Math.floor(n / 3600),
+    m = Math.floor(n / 60) % 60,
+    s = String(n % 60).padStart(2, "0");
+  return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
+}
+
 export function mountControls(
   dialog,
   video,
@@ -31,29 +39,24 @@ export function mountControls(
   scrub.max = "1000";
   scrub.value = "0";
   scrub.setAttribute("aria-label", uiText("Position de lecture"));
-  function seconds(n) {
-    n = Math.max(0, Math.floor(n) || 0);
-    const h = Math.floor(n / 3600),
-      m = Math.floor(n / 60) % 60,
-      s = String(n % 60).padStart(2, "0");
-    return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
+  function seekRange() {
+    if (video.dataset.kind === "live") return controller.liveRange();
+    return Number.isFinite(video.duration) && video.duration > 0 ? [0, video.duration] : null;
   }
   function refresh() {
     const live = video.dataset.kind === "live";
-    progress.hidden = live;
+    const range = seekRange();
+    progress.hidden = live && !range;
     channelList.hidden = !live;
     previous.hidden = next.hidden = !live;
-    rewind.hidden = forward.hidden = live;
+    rewind.hidden = forward.hidden = live && !range;
+    direct.hidden = !live || !range;
     rewind.lastChild.textContent = "−" + skipSeconds() + " s";
     forward.lastChild.textContent = "+" + skipSeconds() + " s";
-    const finite = Number.isFinite(video.duration) && video.duration > 0;
-    first.textContent = seconds(video.currentTime);
-    end.textContent = finite ? seconds(video.duration) : uiText("Direct");
-    scrub.disabled = !finite;
-    if (finite)
-      scrub.value = String(
-        Math.round((1000 * video.currentTime) / video.duration),
-      );
+    first.textContent = live && range ? "−" + playbackTime(range[1] - video.currentTime) : playbackTime(video.currentTime);
+    end.textContent = live || !range ? uiText("Direct") : playbackTime(range[1]);
+    scrub.disabled = !range;
+    if (range) scrub.value = String(Math.round(1000 * (video.currentTime - range[0]) / (range[1] - range[0])));
     const failed = video.dataset.failed === "true";
     playback.lastChild.textContent = failed ? uiText("Réessayer") : video.paused ? uiText("Lecture") : uiText("Pause");
     playback.firstChild.textContent = failed ? "↻" : video.paused ? "▶" : "Ⅱ";
@@ -64,11 +67,8 @@ export function mountControls(
     }).format(new Date());
   }
   function seek(delta) {
-    if (Number.isFinite(video.duration))
-      video.currentTime = Math.max(
-        0,
-        Math.min(video.duration, video.currentTime + delta),
-      );
+    const range = seekRange();
+    if (range) video.currentTime = Math.max(range[0], Math.min(range[1], video.currentTime + delta));
   }
   function toggle() {
     if (video.dataset.failed === "true") controller.retry();
@@ -98,7 +98,7 @@ export function mountControls(
       stop();
       repeated = false;
       const repeat = () => {
-        if (!dialog.open || key.hidden || video.dataset.kind === "live") { stop(); return; }
+        if (!dialog.open || key.hidden) { stop(); return; }
         repeated = true;
         jump();
         timer = setTimeout(repeat, 250);
@@ -134,6 +134,10 @@ export function mountControls(
   const playback = control("Lecture", "▶", toggle);
   const next = control("Suivante", "▶", () => changeChannel(1));
   const forward = seekButton("+15 s", "↷", 1);
+  const direct = control("Revenir au direct", "●", () => {
+    const range = controller.liveRange();
+    if (range) { video.currentTime = range[1]; video.play().catch(() => {}); }
+  });
   control("Favori", icon("star"), favorites);
   control("Langues", icon("list"), () => {
     const d = document.querySelector("#message-dialog"),
@@ -169,8 +173,8 @@ export function mountControls(
     refresh();
   });
   scrub.oninput = () => {
-    if (Number.isFinite(video.duration))
-      video.currentTime = (Number(scrub.value) * video.duration) / 1000;
+    const range = seekRange();
+    if (range) video.currentTime = range[0] + Number(scrub.value) * (range[1] - range[0]) / 1000;
   };
   progress.append(first, scrub, end);
   foot.append(progress, actions);
@@ -210,6 +214,8 @@ export function mountControls(
     "fluxplaystate",
     "loadedmetadata",
     "timeupdate",
+    "progress",
+    "durationchange",
     "volumechange",
   ])
     video.addEventListener(ev, () => {

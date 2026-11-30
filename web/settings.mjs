@@ -33,7 +33,7 @@ export function settings(ctx, section, change) {
   const heading = el("div", null, "side-title");
   const settingsIcon = icon("gear");
   settingsIcon.classList.add("settings-symbol");
-  heading.append(screenNavigation(ctx.goBack), settingsIcon, cap);
+  heading.append(screenNavigation(ctx.goBack, ctx.backLabel), settingsIcon, cap);
   nav.append(heading);
   for (const [name, sym] of pages) {
     const item = button(uiText(name), () => change(name), sym, name === section ? "selected" : "");
@@ -45,7 +45,7 @@ export function settings(ctx, section, change) {
     }
     nav.append(item);
   }
-  nav.append(downloadsLink(), el("small", "FLUX 0.9.30", "version"));
+  nav.append(downloadsLink(), el("small", "FLUX 0.9.31", "version"));
   const panel = el("section", null, "settings-panel glass");
   panel.append(el("h1", uiText(section)));
   const { source, prefs, save } = ctx;
@@ -331,7 +331,7 @@ export function settings(ctx, section, change) {
   } else if (section === "Vidéo") {
     card("Lecture et décodage", "Choisissez les déplacements et la reprise dans la vidéo.");
     numericChoice("Saut avant / arrière", "skipSeconds", [5,10,15,30,60,120], "s");
-    toggle("Reprendre automatiquement films et épisodes", "resume");
+    toggle("Proposer de reprendre les films et les épisodes", "resume");
     choice("Lecture automatique", "autoplay", [
       ["on", "Activée"],
       ["off", "Attendre Lecture"],
@@ -368,7 +368,7 @@ export function settings(ctx, section, change) {
       button(uiText("Ouvrir les favoris"), () => (location.hash = "favoris"), "star"),
     );
   } else {
-    info(uiText("FLUX IPTV Web · interface macOS 0.9.30"));
+    info(uiText("FLUX IPTV Web · interface macOS 0.9.31"));
     info(uiText("Connexion sécurisée · %@", isSecureContext ? uiText("oui") : uiText("non")));
     info(
       uiText("Lecture HLS · %@", document

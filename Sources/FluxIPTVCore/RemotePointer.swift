@@ -54,7 +54,7 @@ public enum FluxRemoteMode: String, CaseIterable, Identifiable, Sendable {
 public enum FluxPointerSpeed: String, CaseIterable, Identifiable, Sendable {
     case verySlow, slow, normal, fast, veryFast
     public static let storageKey = "fluxiptv.remote.pointerSpeed.v1"
-    public static let defaultValue: Self = .normal
+    public static let defaultValue: Self = .slow
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -111,7 +111,7 @@ public enum FluxPointerAcceleration: String, CaseIterable, Identifiable, Sendabl
 public enum FluxPointerSize: String, CaseIterable, Identifiable, Sendable {
     case tiny, small, normal, large, huge, giant
     public static let storageKey = "fluxiptv.remote.pointerSize.v1"
-    public static let defaultValue: Self = .normal
+    public static let defaultValue: Self = .huge
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -151,7 +151,7 @@ public enum FluxPointerShape: String, CaseIterable, Identifiable, Sendable {
     /// A soft light, as a torch on the screen.
     case halo
     public static let storageKey = "fluxiptv.remote.pointerShape.v1"
-    public static let defaultValue: Self = .arrow
+    public static let defaultValue: Self = .hand
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -172,7 +172,7 @@ public enum FluxPointerShape: String, CaseIterable, Identifiable, Sendable {
 public enum FluxPointerColor: String, CaseIterable, Identifiable, Sendable {
     case white, black, cyan, yellow, pink, green
     public static let storageKey = "fluxiptv.remote.pointerColor.v1"
-    public static let defaultValue: Self = .white
+    public static let defaultValue: Self = .cyan
     public var id: String { rawValue }
     public var title: String {
         switch self {

@@ -1471,18 +1471,31 @@ struct DeskHeaderButton: View {
     let identifier: String
     /// Selected with the keyboard or a remote.
     var focused = false
+    var hold: (() -> Void)?
     let action: () -> Void
+    @State private var heldAt: Date?
     @State private var hovered = false
     private var side: CGFloat { 28 * FluxDockMetrics.screenUnit }
 
     var body: some View {
-        Button(action: action) { Glyph(symbol: symbol, side: side, lit: hovered || focused, ringed: focused, identifier: identifier) }
+        let button = Button {
+            if let heldAt, Date().timeIntervalSince(heldAt) < 1 { return }
+            action()
+        } label: { Glyph(symbol: symbol, side: side, lit: hovered || focused, ringed: focused, identifier: identifier) }
+        Group {
+            if let hold {
+                button.simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in heldAt = Date(); hold() })
+            } else { button }
+        }
         .buttonStyle(FluxBareButtonStyle())
         #if os(macOS)
         .onHover { hovered = $0 }
         .help(title)
         #endif
         .accessibilityLabel(title).accessibilityIdentifier(identifier)
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        .background(CatalogDetailControlFrameProbe(identifier: identifier).allowsHitTesting(false))
+        #endif
     }
 
     /// Where nothing tells this button that it is selected, the remote of a
@@ -1555,6 +1568,7 @@ struct DeskColumnHeader: View {
     var backTitle = "Retour"
     var back: (() -> Void)?
     var home: (() -> Void)?
+    var holdBack: (() -> Void)?
     /// A panel above another screen closes; it has no screen to go back to.
     var close: (() -> Void)?
     /// The column of a section folds away to a strip along the edge (0.9.12).
@@ -1571,20 +1585,22 @@ struct DeskColumnHeader: View {
         HStack(spacing: Desk.tv(8)) {
             if let back {
                 bound(DeskHeaderButton(symbol: "chevron.backward", title: backTitle, identifier: DeskZone.backID,
-                                       focused: focusedID == DeskZone.backID, action: back), id: DeskZone.backID)
+                                       focused: focusedID == DeskZone.backID, hold: holdBack, action: back), id: DeskZone.backID)
+            }
+            if let home {
+                bound(DeskHeaderButton(symbol: "house.fill", title: InterfaceLanguage.text("Accueil"), identifier: DeskZone.homeID,
+                                       focused: focusedID == DeskZone.homeID, action: home), id: DeskZone.homeID)
             }
             // The name of the column, in points of a television at the size
             // of the window: 21 since the 0.9.18, as the column grew finer
             // ("barre gauche … moins epais et moins large", David, 28/11),
             // 25 before, the caption of a television.
-            Text(title).font(.system(size: Desk.tv(21), weight: .semibold))
-                .tracking(1.5).foregroundStyle(.secondary)
-                .lineLimit(1).minimumScaleFactor(0.75)
-                .padding(.leading, back == nil ? 8 : 0)
-            Spacer(minLength: 0)
-            if let home {
-                bound(DeskHeaderButton(symbol: "house.fill", title: "Accueil", identifier: DeskZone.homeID,
-                                       focused: focusedID == DeskZone.homeID, action: home), id: DeskZone.homeID)
+            if !title.isEmpty {
+                Text(title).font(.system(size: Desk.tv(21), weight: .semibold))
+                    .tracking(1.5).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .padding(.leading, back == nil ? 8 : 0)
+                Spacer(minLength: 0)
             }
             if let fold {
                 let panel = DeskPanel.column
