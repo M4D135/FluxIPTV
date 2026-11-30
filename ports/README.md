@@ -1,0 +1,22 @@
+# Versions Windows, Linux et Android de FLUX
+
+Les trois applications embarquent le dossier `web/` de la révision compilée. L’accueil, le dock, les thèmes, les filtres et les fiches utilisent donc les mêmes fichiers que le site. Le programme démarre avec ses ressources locales. Les catalogues, flux, images du fournisseur et bandes-annonces distantes nécessitent une connexion.
+
+## Windows et Linux
+
+Depuis `ports/desktop`, avec Node.js 24 et Python 3, exécuter `npm ci --ignore-scripts`, puis construire le paquet voulu.
+
+```shell
+npm run package -- win32 x64 out
+python3 archive.py "out/FLUX IPTV-win32-x64" out/downloads
+npm run package -- linux x64 out
+python3 archive.py "out/FLUX IPTV-linux-x64" out/downloads
+```
+
+Le ZIP Windows contient l’exécutable et son moteur Chromium. Le DEB installe le lecteur dans `/opt/flux-iptv` et ajoute une entrée au menu. Le workflow **FLUX Windows et Linux** extrait le ZIP ou installe le DEB sur son système cible, ouvre l’application et vérifie le décodage d’une vidéo de démonstration.
+
+## Android
+
+Le build utilise un JDK 17, le SDK Android 35 et les Build Tools 35.0.0. Définir `JAVA_HOME` et `ANDROID_HOME`, puis lancer `bash ports/android/build.sh` depuis la racine du projet. Le fichier produit est `build/android/FLUX-Android-unsigned.apk`. Une installation et ses futures mises à jour doivent porter la même signature de diffusion. Les tests sur émulateur utilisent une signature distincte.
+
+Le lecteur charge ses fichiers embarqués dans Android System WebView. Le sélecteur de documents ouvre les playlists locales. Les requêtes aux fournisseurs passent par HTTPS. Les codecs et les pistes audio disponibles dépendent du moteur du système. macOS, iOS et tvOS conservent leurs lecteurs Apple et utilisent le matériau Liquid Glass du système lorsqu’il est disponible.
