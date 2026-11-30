@@ -68,13 +68,13 @@ if [[ -z "$IDENTITY" ]]; then
   IDENTITY="$(printf '%s\n' "$IDENTITIES" | awk '/"(Apple Development|Developer ID Application):/ {print $2; exit}')"
 fi
 IDENTITY="${IDENTITY:--}"
-printf '\nFLUX IPTV 0.9.4 — installation macOS\n\n'
+printf '\nFLUX IPTV — installation macOS\n\n'
 if [[ "$IDENTITY" == '-' ]]; then
   printf 'Signature locale ad hoc : stable tant que cette application installée n’est pas remplacée.\nSi vous utilisez le Trousseau, une nouvelle compilation peut nécessiter une autorisation. Le stockage local privé optionnel évite cet accès.\n'
 else
   printf 'Signature avec un certificat de développement/distribution Apple existant.\n'
 fi
-printf '\nCompilation Debug du lecteur Apple natif (VLC intégré exclu du Mac)…\n'
+printf '\nCompilation du lecteur Apple et du décodeur VLC stable…\n'
 xcodebuild \
   -project "$ROOT/FluxIPTV.xcodeproj" -scheme FluxIPTV \
   -configuration Debug -destination 'platform=macOS' \
@@ -93,7 +93,7 @@ BIN="$STAGE/FluxIPTV.app/Contents/MacOS/FluxIPTV"
 # Inspect actual linkage and validate the bundled runtime before installation.
 otool -L "$BIN"
 otool -l "$BIN" | awk '/cmd LC_RPATH/{n=3} n>0{print;n--}'
-if otool -L "$BIN" | grep -i 'VLCKit' >/dev/null || [[ -d "$STAGE/FluxIPTV.app/Contents/Frameworks/VLCKit.framework" ]]; then echo 'Le candidat Mac charge encore VLCKit : installation annulée.'; exit 1; fi
+test -s "$STAGE/FluxIPTV.app/Contents/Frameworks/VLCKit.framework/VLCKit"
 codesign --verify --deep --strict --verbose=2 "$STAGE/FluxIPTV.app"
 if pgrep -x FluxIPTV >/dev/null 2>&1; then
   printf 'FLUX IPTV a été relancé durant la compilation : fermez-le et réessayez.\n'

@@ -128,8 +128,8 @@ final class TVRemoteNavigationTests: XCTestCase {
             let cell = selected.frame
             XCTAssertEqual(actual.midX, cell.midX, accuracy: 2)
             XCTAssertEqual(actual.midY, cell.midY, accuracy: 2)
-            XCTAssertEqual(actual.height / cell.height, 1.5, accuracy: 0.04)
-            XCTAssertEqual(actual.width / neighbour.frame.width, 1.5, accuracy: 0.04)
+            XCTAssertEqual(actual.height / cell.height, 1.12, accuracy: 0.03)
+            XCTAssertEqual(actual.width / neighbour.frame.width, 1.12, accuracy: 0.03)
             XCTAssertGreaterThan(actual.maxX, neighbour.frame.minX + 5)
             // Inspect the displayed pixels where the next tile would otherwise paint over the selection.
             let shot = try XCTUnwrap(app.screenshot().image.cgImage)
@@ -3269,7 +3269,7 @@ final class TVRemoteNavigationTests: XCTestCase {
             XCTAssertLessThanOrEqual(gap, min(22, frames[index].width * 0.12),
                                      "Neighbouring titles leave too much of the row unused.", file: file, line: line)
         }
-        XCTAssertEqual(nativeFrame("catalog-magnified", in: app).width / frames[0].width, 1.5, accuracy: 0.04, file: file, line: line)
+        XCTAssertEqual(nativeFrame("catalog-magnified", in: app).width / frames[0].width, 1.12, accuracy: 0.03, file: file, line: line)
         XCTAssertGreaterThan(frames[count].midY, frames[1].maxY,
                              "The second row does not stand below the first one.", file: file, line: line)
         return firstRow

@@ -173,7 +173,8 @@ struct PlaybackSettingsView: View {
     private var pages: [Page] {
         Page.allCases.filter { destination in
             switch destination {
-            case .sources, .dock: inline && !overPlayback
+            case .sources: inline && !overPlayback
+            case .dock: (inline || !Self.walked) && !overPlayback
             case .remote: Self.walked && inline && !overPlayback
             default: true
             }
@@ -515,9 +516,9 @@ struct PlaybackSettingsView: View {
                 remoteSettings
             case .video:
                 section("Lecture et décodage", "Choisissez le moteur, le décodage et les déplacements dans la vidéo.") {
-                    #if os(macOS)
+                    #if os(macOS) && !FLUX_MAC_VLC
                     Label("AVPlayer natif · mode sécurisé", systemImage: "shield.checkered")
-                    Text("VLC intégré désactivé sur Mac après le plantage OpenGL. Les flux incompatibles peuvent être ouverts dans VLC externe, sur demande.").font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    Text("Cette compilation utilise le lecteur Apple.").font(Desk.font(.caption)).foregroundStyle(.secondary)
                     #else
                     DeskChoice(title: "Moteur de lecture", options: PlaybackSettings.Engine.allCases.map { ($0, $0.title) },
                                selection: $draft.engine)
@@ -600,7 +601,7 @@ struct PlaybackSettingsView: View {
                     Text("Si l’app se ferme brutalement, conservez le rapport de crash macOS (.ips) pour identifier la cause exacte.").font(Desk.font(.caption)).foregroundStyle(.secondary)
                 }
                 section("Licences", "Les composants libres que contient l’application, et l’adresse de leur code.") {
-                    #if !os(macOS)
+                    #if !os(macOS) || FLUX_MAC_VLC
                     licenceRow("VLCKit", "LGPL 2.1 · lecture des flux", "code.videolan.org/videolan/VLCKit")
                     #endif
                     Text("Le code de FLUX IPTV est public. VLCKit reste un framework séparé, que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application.")
@@ -778,8 +779,16 @@ struct PlaybackSettingsView: View {
                      ? "Masqué, il laisse toute la fenêtre aux écrans : Retour et Accueil passent en haut de leur colonne, et l’accueil garde son dock pour aller partout."
                      : "Les écrans prennent toute la fenêtre ; Retour et Accueil sont en haut de leur colonne. L’accueil garde son dock pour aller partout.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: Desk.pt(12)) {
-                    ForEach(FluxDockPosition.allCases) { choice in positionTile(choice) }
+                Group {
+                    #if os(iOS)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 116))], spacing: Desk.pt(12)) {
+                        ForEach(FluxDockPosition.allCases) { choice in positionTile(choice) }
+                    }
+                    #else
+                    HStack(spacing: Desk.pt(12)) {
+                        ForEach(FluxDockPosition.allCases) { choice in positionTile(choice) }
+                    }
+                    #endif
                 }
                 // Where a bar that is not shown would stand does not matter.
                 .disabled(!dockShown).opacity(dockShown ? 1 : 0.4)

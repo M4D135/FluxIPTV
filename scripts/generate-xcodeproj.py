@@ -126,12 +126,20 @@ def generate(platforms, project_name):
         catalog, icon = ASSETS[p['suffix']]
         objects.append(item(k(p,'assets-build'), 'PBXBuildFile', f'fileRef = {uid(catalog)}'))
         objects.append(item(k(p,'resources-phase'), 'PBXResourcesBuildPhase', f'buildActionMask = 2147483647; files = ({u("backdrop-build")}, {u("dockpack-build")}, {u("privacy-build")}, {u("assets-build")},); runOnlyForDeploymentPostprocessing = 0'))
-        objects.append(item(k(p,'target'), 'PBXNativeTarget', f'buildConfigurationList = {u("target-configs")}; buildPhases = ({u("sources-phase")}, {u("frameworks-phase")}, {u("resources-phase")},); buildRules = (); dependencies = (); packageProductDependencies = ({ref_list(product_keys)}); name = {n}; productName = {n}; productReference = {u("product")}; productType = "com.apple.product-type.application"'))
+        prepare = ''
+        if p['suffix'] == 'mac':
+            objects.append(item('prepare-mac-decoder', 'PBXShellScriptBuildPhase',
+                'buildActionMask = 2147483647; files = (); inputPaths = ("$(SRCROOT)/scripts/prepare-mac-decoder.sh",); '
+                'outputPaths = ("$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/VLCKit.framework/Versions/A/VLCKit",); '
+                'name = "Prepare stable macOS decoder"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; '
+                r'shellScript = "/bin/bash \"$SRCROOT/scripts/prepare-mac-decoder.sh\"";'))
+            prepare = uid('prepare-mac-decoder') + ', '
+        objects.append(item(k(p,'target'), 'PBXNativeTarget', f'buildConfigurationList = {u("target-configs")}; buildPhases = ({prepare}{u("sources-phase")}, {u("frameworks-phase")}, {u("resources-phase")},); buildRules = (); dependencies = (); packageProductDependencies = ({ref_list(product_keys)}); name = {n}; productName = {n}; productReference = {u("product")}; productType = "com.apple.product-type.application"'))
         for config in ['Debug','Release']:
             settings = f"""
             ASSETCATALOG_COMPILER_APPICON_NAME = {icon};
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 67;
+            CURRENT_PROJECT_VERSION = 68;
             GENERATE_INFOPLIST_FILE = NO;
             INFOPLIST_FILE = FluxIPTVMac/{p['plist']};
             SDKROOT = {p['sdk']};
@@ -139,8 +147,8 @@ def generate(platforms, project_name):
             {p['family']}
             {p['extra']}
             LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/{'../Frameworks' if p['suffix'] == 'mac' else 'Frameworks'}";
-            {'ENABLE_DEBUG_DYLIB = NO;' if p['suffix'] == 'mac' else ''}
-            MARKETING_VERSION = 0.9.26;
+            {'ENABLE_DEBUG_DYLIB = NO; ENABLE_USER_SCRIPT_SANDBOXING = NO; FRAMEWORK_SEARCH_PATHS = "$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)"; OTHER_SWIFT_FLAGS = "$(inherited) -D FLUX_MAC_VLC";' if p['suffix'] == 'mac' else ''}
+            MARKETING_VERSION = 0.9.27;
             PRODUCT_BUNDLE_IDENTIFIER = {p['bundle']};
             PRODUCT_NAME = "$(TARGET_NAME)";
             SWIFT_VERSION = 5.0;

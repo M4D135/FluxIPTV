@@ -133,7 +133,7 @@ struct FluxScreen: View, Equatable {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage(FluxDockSelectionLook.storageKey) private var touchDockLook: FluxDockSelectionLook = .defaultValue
     #endif
-    #if (os(macOS) || os(tvOS)) && !FLUX_CATALOG_UI_TESTING
+    #if !FLUX_CATALOG_UI_TESTING
     @State private var page: FluxPage = .home
     #else
     @State private var page: FluxPage = .catalogue
@@ -172,7 +172,7 @@ struct FluxScreen: View, Equatable {
     @AppStorage(DeskFolds.storageKey) private var deskFolds = DeskFolds()
     @State private var remoteNavigationActive = false
     #if os(macOS)
-    @State private var hoveredLiveChannelID: String?
+    @State private var hoveredCatalogItemID: String?
     @State private var livePlayerOpenedWithKeyboard = false
     /// The keyboard in the settings: the screen gives it to them from the dock.
     @State private var settingsKeys = DeskKeys()
@@ -608,7 +608,7 @@ struct FluxScreen: View, Equatable {
     /// preview with it.
     private var livePreviewAllowed: Bool {
         #if os(macOS)
-        if usesDesk, (remoteNavigationActive ? focusID : hoveredLiveChannelID) != previewItem?.id { return false }
+        if usesDesk, (remoteNavigationActive ? focusID : hoveredCatalogItemID) != previewItem?.id { return false }
         #endif
         return page == .catalogue && library.contentKind == .live && heldItem == nil && entranceItem == nil
             && !modalOpen && scenePhase == .active
@@ -786,8 +786,23 @@ struct FluxScreen: View, Equatable {
                 VStack(spacing: 0) {
                     firstSourceWelcome
                     #if os(iOS)
-                    touchDock
+                    Button { presentSettings() } label: { Label("Réglages", systemImage: "gearshape") }
+                        .buttonStyle(.bordered).padding(.bottom, 12)
                     #endif
+                }
+            } else if page == .home {
+                VStack {
+                    HStack {
+                        Label("FLUX", systemImage: "play.tv.fill").font(.headline)
+                        if let name = library.selectedSource?.name { Text(name).foregroundStyle(.secondary) }
+                        Spacer()
+                        Text(Date.now, style: .time).monospacedDigit()
+                    }.padding()
+                    Spacer()
+                    Text("Télévision").font(.largeTitle.bold())
+                    Text("\(library.catalogCount(.live).formatted()) chaînes en direct").foregroundStyle(.secondary)
+                    Spacer()
+                    touchDock
                 }
             } else if let heldItem {
                 heldOverlay(heldItem, reader: reader)
@@ -805,7 +820,16 @@ struct FluxScreen: View, Equatable {
                 }
                 #if os(iOS)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if dockShown && page != .player && !cinema { touchDock }
+                    if touchDockVisible && (dockPosition == .bottom || dockPosition == .corner) { touchDock }
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if touchDockVisible && dockPosition == .top { touchDock }
+                }
+                .safeAreaInset(edge: .leading, spacing: 0) {
+                    if touchDockVisible && dockPosition == .leading { touchDock }
+                }
+                .safeAreaInset(edge: .trailing, spacing: 0) {
+                    if touchDockVisible && dockPosition == .trailing { touchDock }
                 }
                 #endif
                 .opacity(entranceItem == nil ? 1 : 0)
@@ -2186,23 +2210,32 @@ struct FluxScreen: View, Equatable {
     }
 
     #if os(iOS)
+    private var touchDockVisible: Bool { dockShown && page != .player && !cinema }
+
     private var touchDock: some View {
         let items = FluxDockItem.order(from: dockOrder)
         let current: FluxDockItem = showingEngines ? .settings : showingLists ? .favorites :
             (showingSearch || searchFocus ? .search : FluxDockItem(kind: library.contentKind))
         let space = FluxSpace(kind: library.contentKind)
         let theme = themeScope.dockTheme(FluxDockThemeChoices.theme(for: space, all: allScreensTheme, stored: spaceThemes))
-        let metrics = FluxDockMetrics(.bottom)
+        let placement: FluxDockPosition = page == .home ? .bottom : dockPosition
+        let vertical = placement.isVertical
+        let metrics = page == .home ? FluxDockMetrics(hero: 1) : FluxDockMetrics(placement)
         let index = items.firstIndex(of: current) ?? 0
-        let magnifier = FluxDockMagnifier(count: items.count, cell: metrics.cell.width, spacing: metrics.spacing,
+        let magnifier = FluxDockMagnifier(count: items.count, cell: vertical ? metrics.cell.height : metrics.cell.width, spacing: metrics.spacing,
                                            maximumScale: dockZoom.maximumScale(base: metrics.maximumScale),
                                            radius: (metrics.cell.width + metrics.spacing) * 2.2)
         let layout = magnifier.layout(pointer: magnifier.center(index))
         return GeometryReader { geometry in
-            let width = magnifier.length + layout.trailing - layout.leading
-            let fit = min(1, (geometry.size.width - 12) / (width + 2 * metrics.platePadding),
-                          (geometry.size.height - 4) / (metrics.cell.height * (layout.scales.max() ?? 1)))
-            HStack(alignment: .bottom, spacing: metrics.spacing * fit) {
+            let length = magnifier.length + layout.trailing - layout.leading
+            let available = vertical ? geometry.size.height : geometry.size.width
+            let cross = vertical ? geometry.size.width : geometry.size.height
+            let thickness = vertical ? metrics.cell.width : metrics.cell.height
+            let fit = min(1, max(1, available - 12) / (length + 2 * metrics.platePadding),
+                          max(1, cross - 4) / (thickness * (layout.scales.max() ?? 1)))
+            let stack = vertical ? AnyLayout(VStackLayout(spacing: metrics.spacing * fit))
+                                 : AnyLayout(HStackLayout(alignment: .bottom, spacing: metrics.spacing * fit))
+            stack {
                 ForEach(Array(items.enumerated()), id: \.element) { i, item in
                     let scale = layout.scales[i] * fit
                     Button {
@@ -2211,11 +2244,11 @@ struct FluxScreen: View, Equatable {
                             if library.sources.isEmpty { showingSources = true }
                         }
                         else if item == .favorites { presentLists() }
-                        else if item == .search { search() }
+                        else if item == .search { page = .catalogue; search() }
                         else { presentSettings() }
                     } label: {
                         FluxDockCell(tile: DockTile(entry: .destination(item), name: item.title, full: item.title, face: .destination(item)),
-                                     selected: current == item, focused: current == item, theme: theme, position: .bottom,
+                                     selected: current == item, focused: current == item, theme: theme, position: placement,
                                      metrics: metrics, look: touchDockLook)
                             .frame(width: metrics.cell.width, height: metrics.cell.height)
                             .scaleEffect(scale, anchor: .bottom)
@@ -2229,15 +2262,19 @@ struct FluxScreen: View, Equatable {
             .padding(.horizontal, metrics.platePadding * fit)
             .padding(.vertical, 2)
             .background { FluxDockPlate(theme: theme, accent: themeAccent, second: .purple, radius: 16) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: placement == .corner ? .bottomLeading : .center)
         }
-        .frame(height: library.sources.isEmpty ? 92 : compactChrome ? 74 : 82)
+        .frame(width: vertical ? 75 : nil, height: vertical ? nil : (page == .home ? 96 : compactChrome ? 74 : 82))
     }
     #endif
 
     private var header: some View {
         FluxGlassGroup {
             HStack(spacing: compactNavigation ? 8 : 18) {
+                #if os(iOS)
+                Button { page = .home } label: { Image(systemName: "house") }
+                    .accessibilityLabel("Accueil").buttonStyle(.bordered)
+                #endif
                 if !compactNavigation { HStack(spacing: 8) {
                     Image(systemName: "waveform.path").font(.title2.weight(.semibold)).foregroundStyle(themeAccent)
                         VStack(alignment: .leading, spacing: 2) {
@@ -3031,10 +3068,12 @@ struct FluxScreen: View, Equatable {
         let entry = playback.history.entries[item.id]
         #if os(macOS)
         let held = sleeveHeld(item)
+        let selected = remoteNavigationActive ? focusID == item.id : hoveredCatalogItemID == item.id
         #else
+        let selected = selectedByKeyboard(item.id)
         let held = false
         #endif
-        let key = CardKey(item: item, height: height, rich: focusMotion, selected: selectedByKeyboard(item.id),
+        let key = CardKey(item: item, height: height, rich: focusMotion, selected: selected,
                           favorite: library.isFavorite(item), progress: entry.flatMap { $0.resumable ? $0.fraction : nil },
                           watched: entry != nil, held: held, expanded: held && caseExpanded, theme: theme,
                           desk: usesDesk, television: televisionLayout, reduceMotion: reduceMotion, caption: !usesDesk)
@@ -3134,7 +3173,8 @@ struct FluxScreen: View, Equatable {
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.65, maximumDistance: 14).onEnded { _ in chooseFavorites(item) })
                 #endif
                 #if os(macOS)
-                .onHover { inside in if inside { deskHover(item) } }
+                .background { catalogPointerArea(item) }
+                .onDisappear { if hoveredCatalogItemID == item.id { hoveredCatalogItemID = nil } }
                 .contextMenu {
                     Button("Favoris et listes…") { chooseFavorites(item) }
                     if key.watched {
@@ -4160,7 +4200,7 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     private var enginesPanel: some View {
-        PlaybackSettingsView(playback: playback, startAtDiagnostic: diagnosticSettings) { showingEngines = false }
+        PlaybackSettingsView(playback: playback, startAtDiagnostic: diagnosticSettings, overPlayback: page == .player) { showingEngines = false }
             .environmentObject(library)
     }
     private func panel<V: View>(_ title: String, @ViewBuilder content: () -> V) -> some View {
@@ -4524,7 +4564,7 @@ struct FluxScreen: View, Equatable {
             #if os(macOS)
             if entering, item.kind == .live {
                 livePlayerOpenedWithKeyboard = remoteNavigationActive
-                hoveredLiveChannelID = nil
+                hoveredCatalogItemID = nil
                 if let preview = livePreview.takePlayingPlayer(for: item.id) {
                     startPlayback(item, urls: urls, entering: true, preview: preview)
                     return
@@ -8138,12 +8178,12 @@ extension FluxScreen {
         }
         #if os(macOS)
         .onChange(of: modalOpen) { _, open in
-            if open { hoveredLiveChannelID = nil }
+            if open { hoveredCatalogItemID = nil }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { hoveredLiveChannelID = nil }
+            if phase != .active { hoveredCatalogItemID = nil }
         }
-        .onDisappear { hoveredLiveChannelID = nil }
+        .onDisappear { hoveredCatalogItemID = nil }
         #endif
         .deskBoxed()
     }
@@ -8166,6 +8206,9 @@ extension FluxScreen {
                 } else {
                     CatalogSleeveArtwork(item: item, titled: true, fillsCell: true)
                         .frame(width: size.width, height: size.height)
+                        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+                        .background(CatalogDetailControlFrameProbe(identifier: "sleeve-lift-" + item.id).allowsHitTesting(false))
+                        #endif
                         .overlay(alignment: .bottom) {
                             if let history = playback.history.entries[item.id], history.resumable {
                                 ProgressView(value: history.fraction).tint(themeAccent)
@@ -8302,7 +8345,7 @@ extension FluxScreen {
         let items = displayedItems
         let count = max(1, layout.columns)
         #if os(macOS)
-        let selectedID = remoteNavigationActive ? focusID : hoveredLiveChannelID
+        let selectedID = remoteNavigationActive ? focusID : hoveredCatalogItemID
         #else
         let selectedID: String? = nil
         #endif
@@ -8444,13 +8487,8 @@ extension FluxScreen {
         .onLongPressGesture(minimumDuration: 0.65, maximumDistance: 12) { chooseFavorites(item) }
         .contentShape(Rectangle())
         .accessibilityAddTraits(key.selected ? .isSelected : [])
-        .background {
-            LiveChannelPointerArea { inside in
-                if inside { deskHover(item) }
-                else if hoveredLiveChannelID == item.id { hoveredLiveChannelID = nil }
-            }
-        }
-        .onDisappear { if hoveredLiveChannelID == item.id { hoveredLiveChannelID = nil } }
+        .background { catalogPointerArea(item) }
+        .onDisappear { if hoveredCatalogItemID == item.id { hoveredCatalogItemID = nil } }
         #endif
     }
 
@@ -8458,11 +8496,18 @@ extension FluxScreen {
     /// The row or sleeve under the pointer becomes the selection. During
     /// keyboard navigation the list scrolls under a pointer that has not
     /// moved: that pointer selects nothing.
+    private func catalogPointerArea(_ item: IPTVItem) -> some View {
+        CatalogCellPointerArea { inside in
+            if inside { deskHover(item) }
+            else if hoveredCatalogItemID == item.id { hoveredCatalogItemID = nil }
+        }
+    }
+
     func deskHover(_ item: IPTVItem) {
         // Under an open folder of the dock the screen is out of reach.
         guard !modalOpen, heldItem == nil, entranceItem == nil, page == .catalogue, dockFan == nil else { return }
         if remoteNavigationActive, let rest = keyboardPointer, rest == NSEvent.mouseLocation { return }
-        if item.kind == .live, hoveredLiveChannelID != item.id { hoveredLiveChannelID = item.id }
+        if hoveredCatalogItemID != item.id { hoveredCatalogItemID = item.id }
         guard remoteNavigationActive || focusID != item.id || previewID != item.id else { return }
         pointerSelect(item.id); setPreview(item)
     }
@@ -8488,6 +8533,12 @@ extension FluxScreen {
         .overlayPreferenceValue(CatalogLiftAnchor.self) { entry in
             if let entry { catalogForeground(entry) }
         }
+        #if os(macOS)
+        .onChange(of: heldItem?.id) { _, id in if id != nil { hoveredCatalogItemID = nil } }
+        .onChange(of: modalOpen) { _, open in if open { hoveredCatalogItemID = nil } }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { hoveredCatalogItemID = nil } }
+        .onDisappear { hoveredCatalogItemID = nil }
+        #endif
         .deskBoxed()
     }
 

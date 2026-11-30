@@ -1341,8 +1341,8 @@ private struct MediaDetailControlStyle: ButtonStyle {
             #else
             // The keys of a television, at the size of the window of a Mac.
             .font(.system(size: Desk.tv(22), weight: .semibold))
-            .padding(.horizontal, Desk.tv(compact ? 14 : 18)).padding(.vertical, Desk.tv(12))
-            .frame(minWidth: compact ? Desk.tv(66) : nil, minHeight: Desk.tv(66))
+            .padding(.horizontal, Desk.tv(compact ? 8 : 18)).padding(.vertical, Desk.tv(12))
+            .frame(minWidth: compact ? Desk.tv(48) : nil, minHeight: Desk.tv(66))
             #endif
             .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.5))
             .background(primary ? Color.cyan.opacity(highlighted ? 0.4 : 0.28) : .white.opacity(highlighted ? 0.16 : 0.05), in: RoundedRectangle(cornerRadius: Desk.tv(16)))
@@ -1481,10 +1481,12 @@ extension MediaDetailPresentation {
     // MARK: Film
 
     private func filmSheet(_ sheet: CGSize) -> some View {
-        let padding = Desk.tv(28)
-        let edgeWidth = Desk.tv(66)
-        let mediaWidth = max(1, (sheet.width - 2 * padding - 2 * edgeWidth) * 0.40)
-        return HStack(spacing: Desk.tv(14)) {
+        let padding = Desk.tv(20)
+        let edgeWidth = Desk.tv(48)
+        let gap = Desk.tv(12)
+        let columnWidth = max(1, sheet.width - 2 * (padding + edgeWidth + gap) - gap)
+        let mediaWidth = min(columnWidth * 0.57, max(columnWidth * 0.44, columnWidth - Desk.tv(620)))
+        return HStack(spacing: gap) {
             filmNeighbourControl(previous: true)
                 .frame(width: edgeWidth).frame(maxHeight: .infinity)
                 .deskFocusSection()
@@ -1495,13 +1497,13 @@ extension MediaDetailPresentation {
                     kindBadge
                 }
                 .deskFocusSection()
-                HStack(alignment: .top, spacing: Desk.tv(36)) {
+                HStack(alignment: .top, spacing: gap) {
                     filmInformation
                     filmMedia.frame(width: mediaWidth)
                 }
                 .frame(maxHeight: .infinity)
                 if !titleCredits.cast.isEmpty {
-                    filmCastStrip.frame(height: min(Desk.tv(292), max(Desk.tv(170), sheet.height * 0.25)))
+                    filmCastStrip.frame(height: min(Desk.tv(240), max(Desk.tv(154), sheet.height * 0.21)))
                 }
                 controlsHint
             }
@@ -1542,14 +1544,14 @@ extension MediaDetailPresentation {
     }
 
     private var filmInformation: some View {
-        VStack(alignment: .leading, spacing: Desk.tv(14)) {
+        VStack(alignment: .leading, spacing: Desk.tv(10)) {
             Text(item.name)
                 .font(.system(size: Desk.tv(46), weight: .bold, design: .rounded)).tracking(-0.4)
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("media-detail-title")
             chips
-            DeskFlow(spacing: Desk.tv(20)) {
+            DeskFlow(spacing: Desk.tv(10)) {
                 playbackControl
                 control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 if trailerRoute != .unavailable { trailerControlWithStatus }
@@ -1628,7 +1630,7 @@ extension MediaDetailPresentation {
             let all = titleCredits.cast
             let gap = Desk.tv(18)
             let cardWidth = Desk.tv(148)
-            let capacity = max(1, Int((geometry.size.width - Desk.tv(132) - gap) / (cardWidth + gap)))
+            let capacity = max(1, Int((geometry.size.width - Desk.tv(96) - gap * 2) / (cardWidth + gap)))
             let count = max(1, (all.count + capacity - 1) / capacity)
             let current = max(0, min(castPage, count - 1))
             let first = current * capacity

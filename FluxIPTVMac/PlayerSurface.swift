@@ -2,6 +2,9 @@ import SwiftUI
 import AVKit
 #if os(macOS)
 import AppKit
+#if FLUX_MAC_VLC
+import VLCKit
+#endif
 private final class AVLayerView: NSView {
     private let videoLayer = AVPlayerLayer()
     override init(frame: CGRect) {
@@ -20,6 +23,34 @@ private struct NativeVideoSurface: NSViewRepresentable {
     func makeNSView(context: Context) -> AVLayerView { let v = AVLayerView(frame: .zero); v.setPlayer(player); return v }
     func updateNSView(_ view: AVLayerView, context: Context) { view.setPlayer(player) }
 }
+#if FLUX_MAC_VLC
+private final class MacVideoView: VLCVideoView {
+    weak var playback: PlaybackController?
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        connect()
+    }
+    override func layout() {
+        super.layout()
+        connect()
+    }
+    func connect() {
+        DispatchQueue.main.async { [weak self] in
+            if let self { self.playback?.attachVLC(self) }
+        }
+    }
+}
+
+private struct VLCVideoSurface: NSViewRepresentable {
+    let playback: PlaybackController
+    func makeNSView(context: Context) -> MacVideoView {
+        let view = MacVideoView(frame: .zero)
+        view.playback = playback
+        return view
+    }
+    func updateNSView(_ view: MacVideoView, context: Context) { view.connect() }
+}
+#endif
 #else
 import UIKit
 private final class AVLayerView: UIView {
@@ -86,7 +117,7 @@ struct PlayerSurface: View {
     var body: some View {
         ZStack {
             Color.black
-            #if os(macOS)
+            #if os(macOS) && !FLUX_MAC_VLC
             NativeVideoSurface(player: playback.player)
             #else
             Group {

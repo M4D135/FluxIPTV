@@ -9,26 +9,26 @@ import UIKit
 
 #if os(macOS)
 /// Track the fixed cell in its scroll view while SwiftUI draws the enlarged tile above it.
-struct LiveChannelPointerArea: NSViewRepresentable {
+struct CatalogCellPointerArea: NSViewRepresentable {
     let hover: (Bool) -> Void
 
-    func makeNSView(context: Context) -> LiveChannelPointerView {
-        let view = LiveChannelPointerView()
+    func makeNSView(context: Context) -> CatalogCellPointerView {
+        let view = CatalogCellPointerView()
         view.clipsToBounds = true
         return view
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LiveChannelPointerView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: CatalogCellPointerView, context: Context) -> CGSize? {
         guard let width = proposal.width, let height = proposal.height else { return nil }
         return CGSize(width: width, height: height)
     }
 
-    func updateNSView(_ view: LiveChannelPointerView, context: Context) {
+    func updateNSView(_ view: CatalogCellPointerView, context: Context) {
         view.hover = hover
     }
 }
 
-final class LiveChannelPointerView: NSView {
+final class CatalogCellPointerView: NSView {
     var hover: ((Bool) -> Void)?
     private var area: NSTrackingArea?
 

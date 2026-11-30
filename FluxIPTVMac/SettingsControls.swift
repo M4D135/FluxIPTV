@@ -6,7 +6,7 @@ import SwiftUI
 // size, cuts their values when they are many and leaves their names out. The
 // desk draws them itself: keys that are read from a sofa, never cut, with a
 // ring under the remote. A Mac shows the same desk, so the same keys, which
-// a pointer lights. On a phone the controls of the system remain.
+// a pointer lights. A phone wraps the same controls to its available width.
 
 /// One setting among a few values.
 struct DeskChoice<Value: Hashable>: View {
@@ -16,7 +16,6 @@ struct DeskChoice<Value: Hashable>: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        #if os(tvOS) || os(macOS)
         VStack(alignment: .leading, spacing: Desk.pt(7)) {
             Text(title).font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.78))
             DeskFlow(spacing: Desk.pt(7)) {
@@ -24,15 +23,9 @@ struct DeskChoice<Value: Hashable>: View {
             }
         }
         .opacity(isEnabled ? 1 : 0.4)
-        #else
-        Picker(title, selection: $selection) {
-            ForEach(options.indices, id: \.self) { index in Text(options[index].title).tag(options[index].value) }
-        }
-        #endif
     }
 }
 
-#if os(tvOS) || os(macOS)
 private extension DeskChoice {
     func key(_ index: Int) -> some View {
         let option = options[index]
@@ -63,7 +56,6 @@ private struct DeskChoiceKey: View {
             .contentShape(Capsule())
     }
 }
-#endif
 
 /// A setting that is on or off.
 struct DeskToggle: View {
@@ -72,7 +64,6 @@ struct DeskToggle: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        #if os(tvOS) || os(macOS)
         let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
         Button { isOn.toggle() } label: {
             HStack(spacing: Desk.pt(12)) {
@@ -93,9 +84,6 @@ struct DeskToggle: View {
         .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(title).accessibilityValue(isOn ? "Activé" : "Désactivé")
         .deskTarget("toggle-\(title)") { isOn.toggle() }
-        #else
-        Toggle(title, isOn: $isOn)
-        #endif
     }
 }
 

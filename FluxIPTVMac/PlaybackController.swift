@@ -8,7 +8,7 @@ typealias PlatformVideoView = UIView
 #endif
 import Combine
 import Foundation
-#if !os(macOS)
+#if !os(macOS) || FLUX_MAC_VLC
 import VLCKit
 #endif
 
@@ -35,11 +35,15 @@ final class PlaybackProgress: ObservableObject {
 final class PlaybackController: ObservableObject {
     @Published private(set) var player = AVPlayer()
     // Defer VideoLAN engine initialization until a VLC stream is actually selected.
-    #if !os(macOS)
+    #if !os(macOS) || FLUX_MAC_VLC
     private var vlcPlayer: VLCMediaPlayer?
     #endif
+    #if FLUX_MAC_VLC
+    private static let recoveryKey = "fluxiptv.mac.vlc3.unclean.v1"
+    #else
     private static let recoveryKey = "fluxiptv.vlc.unclean.v1"
-    @Published private(set) var recoveryMode = UserDefaults.standard.bool(forKey: "fluxiptv.vlc.unclean.v1")
+    #endif
+    @Published private(set) var recoveryMode = UserDefaults.standard.bool(forKey: PlaybackController.recoveryKey)
     func resumeNormalMode() {
         // Explicit action only; next playback may try VLC again.
         guard playingItem == nil || engine == .native else { return }
@@ -112,7 +116,9 @@ final class PlaybackController: ObservableObject {
             guard let group = nativeGroup(.audible), let index = Self.nativeIndex(id), group.options.indices.contains(index) else { return }
             selectTrack(group.options[index], characteristic: .audible)
         }
-        #if !os(macOS)
+        #if FLUX_MAC_VLC
+        if engine == .vlc, vlcActive, let index = Int32(id) { vlcPlayer?.currentAudioTrackIndex = index }
+        #elseif !os(macOS)
         if engine == .vlc, vlcActive, let track = vlcPlayer?.audioTracks.first(where: { $0.trackId == id }) {
             track.isSelectedExclusively = true
         }
@@ -131,7 +137,9 @@ final class PlaybackController: ObservableObject {
                 selectTrack(group.options[index], characteristic: .legible)
             } else { selectTrack(nil, characteristic: .legible) }
         }
-        #if !os(macOS)
+        #if FLUX_MAC_VLC
+        if engine == .vlc, vlcActive { vlcPlayer?.currentVideoSubTitleIndex = id.flatMap(Int32.init) ?? -1 }
+        #elseif !os(macOS)
         if engine == .vlc, vlcActive, let vlcPlayer {
             if let id, let track = vlcPlayer.textTracks.first(where: { $0.trackId == id }) { track.isSelectedExclusively = true }
             else if id == nil { vlcPlayer.deselectAllTextTracks() }
@@ -162,7 +170,12 @@ final class PlaybackController: ObservableObject {
                 audio = nativeTracks(.audible); subtitles = nativeTracks(.legible)
                 canBeOff = nativeGroup(.legible)?.allowsEmptySelection ?? true
             }
-            #if !os(macOS)
+            #if FLUX_MAC_VLC
+            if engine == .vlc, vlcActive, let vlcPlayer {
+                audio = Self.vlcTracks(vlcPlayer.audioTrackIndexes, vlcPlayer.audioTrackNames, selected: vlcPlayer.currentAudioTrackIndex)
+                subtitles = Self.vlcTracks(vlcPlayer.videoSubTitlesIndexes, vlcPlayer.videoSubTitlesNames, selected: vlcPlayer.currentVideoSubTitleIndex)
+            }
+            #elseif !os(macOS)
             if engine == .vlc, vlcActive, let vlcPlayer {
                 audio = Self.vlcTracks(vlcPlayer.audioTracks); subtitles = Self.vlcTracks(vlcPlayer.textTracks)
             }
@@ -173,7 +186,14 @@ final class PlaybackController: ObservableObject {
         if subtitlesCanBeOff != canBeOff { subtitlesCanBeOff = canBeOff }
     }
 
-    #if !os(macOS)
+    #if FLUX_MAC_VLC
+    private static func vlcTracks(_ ids: [Any], _ names: [Any], selected: Int32) -> [PlaybackTrack] {
+        zip(ids, names).compactMap { id, name in
+            guard let index = id as? NSNumber, index.int32Value >= 0, let title = name as? String else { return nil }
+            return PlaybackTrack(id: index.stringValue, title: title, selected: index.int32Value == selected)
+        }
+    }
+    #elseif !os(macOS)
     private static func vlcTracks(_ tracks: [VLCMediaPlayer.Track]) -> [PlaybackTrack] {
         tracks.enumerated().map { index, track in
             // A provider names its tracks, describes them, or only gives a language code.
@@ -344,9 +364,8 @@ final class PlaybackController: ObservableObject {
         reconnectCount = 0
         userPaused = false
         let recovery = PlaybackRecovery(uncleanVLCSession: recoveryMode)
-        #if os(macOS)
-        // The experimental VideoLAN 4 build crashed in vlc_gl_filter_ApplyOutputSize.
-        // Never instantiate its decoder in this process on Mac. External VLC is opt-in.
+        #if os(macOS) && !FLUX_MAC_VLC
+        // Standalone test harnesses can also exercise AVPlayer without the bundled decoder.
         attempts = PlaybackPlan.attempts(urls: urls, preferred: .native)
         #else
         attempts = PlaybackPlan.attempts(urls: urls, preferred: recovery.preferredEngine(preferredEngine ?? activeSettings.engine.preferred))
@@ -355,7 +374,7 @@ final class PlaybackController: ObservableObject {
         lastDiagnostic = ""
         #if os(macOS)
         if let preview, let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
-           let playing = attempts.firstIndex(where: { $0.url == asset.url }) {
+           let playing = attempts.firstIndex(where: { $0.url == asset.url && $0.engine == .native }) {
             let currentAttempt = attempts.remove(at: playing)
             attempts.insert(currentAttempt, at: 0)
             engine = .native
@@ -381,9 +400,9 @@ final class PlaybackController: ObservableObject {
             opening = false
             #if os(macOS)
             playbackError = lastDiagnostic.isEmpty
-                ? "Le lecteur Apple ne dispose d’aucune adresse de lecture utilisable."
+                ? "Aucune adresse de lecture utilisable."
                 : lastDiagnostic
-            attemptLabel = "Échec avec Apple AVPlayer"
+            attemptLabel = "Échec des tentatives de lecture"
             if playingItem?.kind == .live, let url = urls.first {
                 let token = generation
                 diagnosticTask = Task { [weak self] in
@@ -412,7 +431,7 @@ final class PlaybackController: ObservableObject {
             // Release the previous connection before starting another one.
             try? await Task.sleep(nanoseconds: 450_000_000)
             guard let self, !Task.isCancelled, self.generation == token else { return }
-            #if os(macOS)
+            #if os(macOS) && !FLUX_MAC_VLC
             self.startNative(attempt.url, token: token)
             #else
             if attempt.engine == .native { self.startNative(attempt.url, token: token) }
@@ -494,7 +513,7 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    #if !os(macOS)
+    #if !os(macOS) || FLUX_MAC_VLC
     func attachVLC(_ view: PlatformVideoView) {
         guard engine == .vlc, playingItem != nil, view.window != nil, view.bounds.width >= 32, view.bounds.height >= 32 else { return }
         guard surface !== view else { startVLCIfReady(); return }
@@ -507,10 +526,14 @@ final class PlaybackController: ObservableObject {
         guard engine == .vlc, let view = surface, view.window != nil, view.bounds.width >= 32, view.bounds.height >= 32,
               let url = pendingVLCURL else { return }
         pendingVLCURL = nil
+        #if FLUX_MAC_VLC
+        let media = VLCMedia(url: url)
+        #else
         guard let media = VLCMedia(url: url) else {
             fail(token: generation, reason: "VLC : adresse média refusée.")
             return
         }
+        #endif
         for option in activeSettings.vlcOptions { media.addOption(option) }
         // Keep the marker until the VLC attempt is cleanly stopped. It contains no credentials.
         UserDefaults.standard.set(true, forKey: Self.recoveryKey)
@@ -534,7 +557,7 @@ final class PlaybackController: ObservableObject {
             var round = 0, playedRounds = 0
             while !Task.isCancelled {
                 guard let self, self.generation == token else { return }
-                #if os(macOS)
+                #if os(macOS) && !FLUX_MAC_VLC
                 let playing = self.player.timeControlStatus == .playing
                 self.updateTime(current: self.player.currentTime().seconds, total: self.player.currentItem?.duration.seconds ?? 0)
                 #else
@@ -621,7 +644,7 @@ final class PlaybackController: ObservableObject {
         if engine == .native {
             if !userPaused { userPaused = true; player.pause() } else { userPaused = false; player.play() }
         }
-        #if !os(macOS)
+        #if !os(macOS) || FLUX_MAC_VLC
         if engine == .vlc, vlcActive, let vlcPlayer {
             if !userPaused { userPaused = true; vlcPlayer.pause() } else { userPaused = false; vlcPlayer.play() }
         }
@@ -634,8 +657,8 @@ final class PlaybackController: ObservableObject {
         if engine == .native, let total = player.currentItem?.duration.seconds, total.isFinite, total > 0 {
             player.seek(to: CMTime(seconds: total * f, preferredTimescale: 600))
         }
-        #if !os(macOS)
-        if engine == .vlc && vlcActive { vlcPlayer?.position = f }
+        #if !os(macOS) || FLUX_MAC_VLC
+        if engine == .vlc && vlcActive { vlcPlayer?.position = .init(f) }
         #endif
     }
 
@@ -657,7 +680,7 @@ final class PlaybackController: ObservableObject {
     private func applyVolume() {
         player.volume = Float(localVolume); player.isMuted = muted
         // VLCKit imports audio as VLCAudio?. It can be nil before playback.
-        #if !os(macOS)
+        #if !os(macOS) || FLUX_MAC_VLC
         if let audio = vlcPlayer?.audio {
             audio.volume = Int32((localVolume * 100).rounded())
             audio.isMuted = muted
@@ -695,7 +718,7 @@ final class PlaybackController: ObservableObject {
         cancelNativeSelection()
         pendingVLCURL = nil
         player.pause(); player.replaceCurrentItem(with: nil)
-        #if !os(macOS)
+        #if !os(macOS) || FLUX_MAC_VLC
         if vlcActive {
             vlcPlayer?.stop(); vlcActive = false
             vlcPlayer?.drawable = nil
