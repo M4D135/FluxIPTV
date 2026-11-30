@@ -1,3 +1,5 @@
+import { t as uiText, interfaceLocale, setInterfaceLanguage, staticTranslations } from "./interface-language.mjs";
+import {checkPlatformUpdate} from "./platform-update.mjs";
 import {
   readSections,
   saveSections,
@@ -60,6 +62,11 @@ const prefs = Object.assign(
   storeGet("preferences", {}),
 );
 
+const translateTemplate = staticTranslations(document.body);
+await setInterfaceLanguage(prefs.interfaceLanguage || "system");
+translateTemplate();
+void checkPlatformUpdate().catch(() => {});
+
 if (prefs.magnify === "on") prefs.magnify = "normal";
 
 let source = null,
@@ -96,7 +103,7 @@ if (!Array.isArray(favorites.Favoris)) favorites.Favoris = [];
 const itemKeys = new Map();
 let indexed = null;
 const player = createPlayer($("#player"), (m) => {
-  $("#play-status").textContent = m;
+  $("#play-status").textContent = uiText(m);
 }, () => Number(prefs.timeout));
 for (const i of document.querySelectorAll("[data-icon]"))
   i.replaceWith(icon(i.dataset.icon));
@@ -113,6 +120,17 @@ function count(kind) {
 function savePref(k, v) {
   prefs[k] = v;
   storePut("preferences", prefs);
+  if (k === "interfaceLanguage") {
+    void setInterfaceLanguage(v).then(changed => {
+      if (!changed) return;
+      translateTemplate();
+      document.dispatchEvent(new Event("flux-language-change"));
+      render();
+      clock();
+      document.querySelector("#interface-language")?.focus();
+    });
+    return;
+  }
   applyPrefs();
   if (k === "dockOrder" || k === "dockRecents") drawDock();
   if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
@@ -123,7 +141,7 @@ function applyPrefs() {
     document.body.dataset[k] = prefs[k];
 }
 function sectionName(p) {
-  return rooms[p]?.title || "Accueil";
+  return rooms[p]?.title || uiText("Accueil");
 }
 function rememberRoom(path) {
   byRoom.set(path, {
@@ -224,8 +242,8 @@ async function refresh() {
   } catch {
     if (!job.signal.aborted)
       notice(
-        "Actualiser",
-        "Impossible de mettre à jour le catalogue. La source précédente reste disponible.",
+        uiText("Actualiser"),
+        uiText("Impossible de mettre à jour le catalogue. La source précédente reste disponible."),
       );
   }
 }
@@ -243,13 +261,13 @@ function updateStars() {
     const on = kept.has(element.dataset.favoriteKey);
     element.classList.toggle("is-favorite", on);
     if (element.classList.contains("favorite-control")) {
-      element.setAttribute("aria-label", on ? "Dans les favoris" : "Favoris");
-      element.lastChild.textContent = on ? "Dans les favoris" : "Favoris";
+      element.setAttribute("aria-label", on ? uiText("Dans les favoris") : uiText("Favoris"));
+      element.lastChild.textContent = on ? uiText("Dans les favoris") : uiText("Favoris");
     }
   }
 }
 function filmFavorite(item) {
-  const action = button("Favoris", () => openCollection(item), "star", "favorite-control");
+  const action = button(uiText("Favoris"), () => openCollection(item), "star", "favorite-control");
   keyFor(item).then((key) => { action.dataset.favoriteKey = key; updateStars(); });
   return action;
 }
@@ -258,7 +276,7 @@ function openCollection(item) {
   stopPreview();
   const d = $("#lists-dialog"),
     box = $("#lists-body");
-  box.replaceChildren(el("h2", "Favoris, listes et dock"), el("p", item.title));
+  box.replaceChildren(el("h2", uiText("Favoris, listes et dock")), el("p", item.title));
   showDialog(d);
   keyFor(item).then((key) => {
     if (!d.open) return;
@@ -267,7 +285,7 @@ function openCollection(item) {
     );
     const sections = readSections();
     const held = sections.filter((section) => section.keys.includes(key));
-    if (held.length) box.append(el("p", "En favori dans le dock · " + held.map((section) => section.name).join(", "), "pinned-info"));
+    if (held.length) box.append(el("p", uiText("En favori dans le dock · %@", held.map((section) => section.name).join(", ")), "pinned-info"));
     const listNames = Object.keys(favorites);
     const list = el("div");
     function finishRemoval() {
@@ -277,10 +295,10 @@ function openCollection(item) {
       else drawDock();
     }
     const draw = () => {
-      list.replaceChildren(el("small", "Listes", "eyebrow"));
+      list.replaceChildren(el("small", uiText("Listes"), "eyebrow"));
       for (const name of listNames) {
         const b = button(
-          name,
+          name === "Favoris" ? uiText("Favoris") : name,
           () => {
             if (selected.has(name)) selected.delete(name);
             else selected.add(name);
@@ -297,8 +315,8 @@ function openCollection(item) {
         list.append(
           button(
             name === "Favoris"
-              ? "Retirer des favoris"
-              : "Retirer de la liste « " + name + " »",
+              ? uiText("Retirer des favoris")
+              : uiText("Retirer de la liste « %@ »", name),
             () => {
               favorites[name] = favorites[name].filter((id) => id !== key);
               storePut("collections", favorites);
@@ -311,14 +329,14 @@ function openCollection(item) {
       }
       list.append(
         button(
-          "Créer une nouvelle liste",
+          uiText("Créer une nouvelle liste"),
           () => {
             const f = el("form", null, "inline");
             const t = el("input");
             t.required = true;
             t.maxLength = 45;
-            t.placeholder = "Nom de la liste";
-            f.append(t, el("button", "Créer"));
+            t.placeholder = uiText("Nom de la liste");
+            f.append(t, el("button", uiText("Créer")));
             f.onsubmit = (e) => {
               e.preventDefault();
               const n = t.value.trim();
@@ -356,9 +374,9 @@ function openCollection(item) {
     draw();
     const action = el("div", null, "actions");
     action.append(
-      button("Annuler", () => d.close()),
+      button(uiText("Annuler"), () => d.close()),
       button(
-        "Enregistrer",
+        uiText("Enregistrer"),
         () => {
           for (const name of listNames) {
             const v = (
@@ -404,7 +422,7 @@ function goBack() {
 }
 function clock() {
   const now = new Date(),
-    fmt = (opts) => new Intl.DateTimeFormat("fr-FR", opts).format(now);
+    fmt = (opts) => new Intl.DateTimeFormat(interfaceLocale, opts).format(now);
   $("#clock").replaceChildren(
     document.createTextNode(
       fmt({ weekday: "long", day: "numeric", month: "long" }) + " ",
@@ -421,10 +439,7 @@ function describeHome(room) {
     );
   if (room === "recherche")
     return (
-      "Trouver " +
-      { live: "une chaîne", series: "une série", movie: "un film" }[
-        activeKind()
-      ]
+      uiText({ live: "Rechercher une chaîne", series: "Rechercher une série", movie: "Rechercher un film" }[activeKind()])
     );
   if (room === "favoris")
     return (
@@ -432,7 +447,7 @@ function describeHome(room) {
       " · " +
       textCount(new Set([...Object.values(favorites).flat(), ...pinnedKeys()]).size, "titre", "titres")
     );
-  return "Sources, interface, dock et lecture";
+  return uiText("Sources, interface, dock et lecture");
 }
 function pickHome(room, initial = false) {
   if (!rooms[room]) return;
@@ -470,9 +485,11 @@ dock.addEventListener("focusout", e => {
   if (!dock.contains(e.relatedTarget)) highlightDock();
 });
 let dockRevision = 0;
+let disposeDockLayout;
 async function drawDock() {
   const revision = ++dockRevision;
   const path = route();
+  disposeDockLayout?.();
   dock.replaceChildren();
   for (const k of dockOrder(prefs.dockOrder)) {
     const r = rooms[k];
@@ -506,33 +523,40 @@ async function drawDock() {
         openSource(k);
       });
     }
-    a.setAttribute("aria-label", r.label);
+    a.setAttribute("aria-label", uiText(r.label));
     if (k === path)
       a.setAttribute("aria-current", "page");
     const tile = el("span", null, "dock-tile");
     tile.append(icon(r.icon));
-    a.append(tile, el("span", r.label, "dock-label"));
+    a.append(tile, el("span", uiText(r.label), "dock-label"));
     dock.append(a);
   }
-  highlightDock();
+  const roomButtons = [...dock.children];
+  function install(sections, items) {
+    disposeDockLayout?.();
+    disposeDockLayout = renderSections(dock, roomButtons, sections, items, openItem, openCollection, () => {
+      section = "Dock";
+      if (route() === "reglages") render();
+      else location.hash = "reglages";
+    }, () => prefs.magnify);
+    highlightDock();
+  }
+  install([], new Map());
   const sections = readSections();
   if (prefs.dockRecents === "on" && recent.length && prefs.dockPosition !== "corner")
     sections.push({id:"recents", name:"Récents", folder:false, keys:recent.slice(0, 3)});
-  if (source && sections.some((s) => s.keys.length)) {
+  if (source && sections.some(s => s.folder || s.keys.length)) {
     const token = source;
-    const items = await indexItems();
-    if (revision === dockRevision && source === token && path === route()) {
-      renderSections(dock, sections, items, openItem, openCollection);
-      highlightDock(dock.querySelector(".magnified"));
-    }
+    const items = sections.some(s => s.keys.length) ? await indexItems() : new Map();
+    if (revision === dockRevision && source === token && path === route()) install(sections, items);
   }
 }
 function welcome() {
   const box = el("section", null, "welcome");
   box.append(
     icon("flux"),
-    el("h1", "Bienvenue dans FLUX"),
-    el("p", "Chargez votre liste pour retrouver vos chaînes, films et séries."),
+    el("h1", uiText("Bienvenue dans FLUX")),
+    el("p", uiText("Chargez votre liste pour retrouver vos chaînes, films et séries.")),
   );
   const types = el("div", null, "welcome-types");
   for (const [ic, s] of [
@@ -540,12 +564,11 @@ function welcome() {
     ["link", "Lien M3U"],
     ["file", "Fichier M3U"],
   ]) {
-    types.append(icon(ic), el("span", s));
+    types.append(icon(ic), el("span", uiText(s)));
   }
   box.append(
     types,
-    button("Charger une liste", openSource, "plusbox", "accent welcome-load"),
-    button("Réglages", () => { location.hash = "reglages"; }, "gear", "welcome-settings"),
+    button(uiText("Charger une liste"), openSource, "plusbox", "accent welcome-load"),
     downloadsLink(),
   );
   main.replaceChildren(box);
@@ -594,6 +617,18 @@ function previewItem(i, cover) {
     c.play(i.url, true, i.alternatives);
   }, 1000 * ([1, 3, 5, 10].includes(Number(prefs.previewDelay)) ? Number(prefs.previewDelay) : 1));
 }
+const viewed = storeGet("viewed", {});
+function watchMarker(node, key) {
+  node.dataset.watchKey = key;
+  const entry = viewed[key];
+  node.textContent = entry?.completed ? uiText("✓ Vu") : entry?.resumable ? uiText("À reprendre") : "";
+  node.hidden = !node.textContent;
+}
+function markItem(container, key) {
+  const marker = el("span", null, "watch-marker");
+  watchMarker(marker, key);
+  container.append(marker);
+}
 let resumeKey = "", lastProgressWrite = 0, resumed = false;
 function resumeWhenReady() {
   const media = $("#player");
@@ -607,9 +642,16 @@ function recordPosition() {
   const media = $("#player");
   if (!resumeKey || !resumed || !Number.isFinite(media.duration) || media.currentTime < 1) return;
   const saved = storeGet("progress", {});
-  if (media.currentTime >= media.duration - 8) delete saved[resumeKey];
+  const complete = media.ended || media.currentTime / media.duration >= 0.95;
+  const resumable = !complete && media.currentTime >= 30 && media.duration - media.currentTime >= 30;
+  if (complete) delete saved[resumeKey];
   else saved[resumeKey] = Math.floor(media.currentTime);
+  viewed[resumeKey] = { completed: viewed[resumeKey]?.completed || complete, resumable, time: Date.now() };
   storePut("progress", saved);
+  storePut("viewed", viewed);
+  for (const marker of document.querySelectorAll("[data-watch-key]")) {
+    if (marker.dataset.watchKey === resumeKey) watchMarker(marker, resumeKey);
+  }
 }
 function openPlayer(i) {
   recordPosition();
@@ -668,23 +710,25 @@ function filmSheet(i) {
   showDialog(detail);
   const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal) : null;
   const top = el("div", null, "detail-top");
-  const back = button("Retour au catalogue", () => detail.close(), "back");
+  const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
   top.append(back);
   const pool = currentRows.filter(row => row.kind === i.kind);
   const index = pool.findIndex(row => row.id === i.id);
   const neighbours = el("div", null, "inline");
   for (const [offset, label, glyph] of [[-1,"Film précédent","back"], [1,"Film suivant","next"]]) {
     if (index >= 0 && pool[index + offset])
-      neighbours.append(namedButton(label, () => filmSheet(pool[index + offset]), glyph));
+      neighbours.append(namedButton(uiText(label), () => filmSheet(pool[index + offset]), glyph));
   }
   top.append(neighbours);
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
-  actions.append(button(i.kind === "series" ? "Regarder" : "Voir le film", () => { preview?.stop(); openPlayer(playable); }, "play", "accent"), filmFavorite(i));
-  const previewControls = el("div");
+  actions.append(button(i.kind === "series" ? uiText("Regarder") : uiText("Voir le film"), () => { preview?.stop(); openPlayer(playable); }, "play", "accent"), filmFavorite(i));
+  const previewControls = el("div", null, "film-action-slot");
+  actions.classList.add("film-actions");
+  actions.append(previewControls);
   const synopsis = el("section", null, "film-synopsis");
-  col.append(el("h1", i.title), tags, actions, previewControls, synopsis);
+  col.append(el("h1", i.title), tags, actions, synopsis);
   const media = el("aside", null, "detail-poster");
   media.append(sleeve(i));
   const credits = el("section", null, "credits");
@@ -700,8 +744,9 @@ function filmSheet(i) {
     tags.replaceChildren();
     for (const tag of [info.year, info.duration, info.rating, ...String(info.genre || "").split(/[,·]/)])
       if (String(tag || "").trim()) tags.append(badge(String(tag).trim()));
+    keyFor(i).then(key => { if (!job.signal.aborted && !tags.querySelector(".watch-marker")) markItem(tags, key); });
     preview?.update(info, previewControls, media, ready);
-    if (info.synopsis) synopsis.replaceChildren(el("h3", "Synopsis", "eyebrow"), el("p", info.synopsis));
+    if (info.synopsis) synopsis.replaceChildren(el("h3", uiText("Synopsis"), "eyebrow"), el("p", info.synopsis));
     credits.replaceChildren();
     for (const [label, val] of [["Réalisation", info.director], ["Production", info.producer]]) {
       if (val) credits.append(el("p", label + "   " + val));
@@ -728,7 +773,7 @@ function filmSheet(i) {
         portrait.append(photo);
       } else lookup();
     }
-    credits.append(el("h3", "Distribution", "eyebrow"), list);
+    credits.append(el("h3", uiText("Distribution"), "eyebrow"), list);
   };
   renderDetail(i, !source?.details);
   if (source?.details) {
@@ -751,15 +796,15 @@ async function seriesScreen(i) {
   const job = (detailJob = new AbortController());
   const box = $("#details");
   showDialog(detail);
-  box.replaceChildren(el("p", "Chargement des saisons…", "loading"));
+  box.replaceChildren(el("p", uiText("Chargement des saisons…"), "loading"));
   let entries;
   try {
     entries = await source.episodes(i.id, job.signal);
   } catch {
     if (!job.signal.aborted) {
       box.replaceChildren(
-        button("Retour aux séries", () => detail.close(), "back"),
-        el("p", "Impossible de charger les épisodes."),
+        button(uiText("Retour aux séries"), () => detail.close(), "back"),
+        el("p", uiText("Impossible de charger les épisodes.")),
       );
     }
     return;
@@ -771,45 +816,62 @@ async function seriesScreen(i) {
     if (!seasons.has(n)) seasons.set(n, []);
     seasons.get(n).push(ep);
   }
-  function display(season) {
-    box.replaceChildren();
-    if (safeImage(i.backdrop))
-      box.append(image(i.backdrop, "detail-bg season-bg"));
-    const head = el("div", null, "shelf-head");
-    head.append(
-      button(
-        season ? "Retour aux saisons" : "Retour aux séries",
-        () => (season ? display(null) : detail.close()),
-        "back",
-      ),
-      el("h1", season ? "Saison " + season : i.title),
-      button("Favoris et listes", () => openCollection(i), "star"),
-    );
-    box.append(head);
-    const grid = el("div", null, "season-grid");
-    for (const n of season
-      ? seasons.get(season) || []
-      : [...seasons.keys()].sort((a, b) => Number(a) - Number(b))) {
-      const b = button("", () =>
-        season ? openPlayer({ ...n, kind: "episode" }) : display(n),
-      );
-      b.append(
-        sleeve(season ? { ...n, art: n.art || i.art } : i),
-        el("strong", season ? n.title : "Saison " + n),
-        el(
-          "small",
-          season
-            ? "Épisode " + (n.episode || "")
-            : textCount(seasons.get(n).length, "épisode", "épisodes"),
-        ),
-      );
-      grid.append(b);
-    }
-    if (!grid.children.length)
-      grid.append(el("p", "Aucun épisode disponible."));
-    box.append(grid);
+  const numbers = [...seasons.keys()].sort((a,b) => Number(a) - Number(b));
+  const keys = new Map(await Promise.all(entries.map(async ep => [ep.id, await keyFor(ep)])));
+  if (job.signal.aborted || !detail.open) return;
+  const legacy = storeGet("progress", {});
+  const state = ep => viewed[keys.get(ep.id)] || { resumable: Number(legacy[keys.get(ep.id)]) >= 30 };
+  const ordered = numbers.flatMap(number => seasons.get(number));
+  const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
+  const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
+  box.replaceChildren();
+  const art = safeImage(i.backdrop || i.art);
+  if (art) box.append(image(art, "detail-bg season-bg"));
+  const head = el("div", null, "shelf-head");
+  head.append(button(uiText("Retour aux séries"), () => detail.close(), "back"), el("h1", i.title),
+    button(uiText("Favoris et listes"), () => openCollection(i), "star"));
+  const picker = el("select");
+  picker.setAttribute("aria-label", uiText("Saison"));
+  for (const number of numbers) {
+    const opt = el("option", number === "0" ? uiText("Spéciaux") : uiText("Saison %@", number));
+    opt.value = number;
+    picker.append(opt);
   }
-  display(null);
+  const grid = el("div", null, "episode-list");
+  box.append(head);
+  if (numbers.length) box.append(picker);
+  box.append(grid);
+  function display(number, preferred) {
+    picker.value = number;
+    grid.replaceChildren();
+    let target;
+    for (const ep of seasons.get(number) || []) {
+      const row = button("", () => openPlayer({ ...ep, kind: "episode" }));
+      const art = safeImage(ep.art || i.art);
+      if (art) row.append(image(art, "episode-art"));
+      const title = el("span");
+      title.append(el("small", uiText("Épisode %@", ep.episode)), el("strong", ep.title));
+      row.append(title);
+      markItem(row, keys.get(ep.id));
+      grid.append(row);
+      if (ep.id === preferred) target = row;
+    }
+    (target || grid.querySelector("button"))?.focus();
+    if (!grid.childElementCount) grid.append(el("p", uiText("Aucun épisode disponible.")));
+  }
+  picker.onchange = () => display(picker.value);
+  grid.onkeydown = event => {
+    const row = event.target.closest("button");
+    if (!row) return;
+    if (event.key === "ArrowLeft") { event.preventDefault(); event.stopPropagation(); picker.focus(); }
+    if (["ArrowUp","ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const next = event.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling || picker;
+      next?.focus();
+    }
+  };
+  display(String(first?.season ?? numbers[0] ?? 1), first?.id);
 }
 function sideRow(label, fn, sym, selected = false, n = null) {
   const b = button(label, fn, sym, selected ? "side-row selected" : "side-row");
@@ -835,9 +897,9 @@ async function browse(path) {
   const header = el(
       "h1",
       path === "favoris"
-        ? "Favoris · " + (scope === "direct" ? "Chaînes TV" : r.title)
+        ? uiText("Favoris") + " · " + (scope === "direct" ? uiText("Chaînes TV") : r.title)
         : path === "recherche"
-          ? "Recherche"
+          ? uiText("Recherche")
           : r.screen,
     ),
     summary = el("small");
@@ -845,18 +907,18 @@ async function browse(path) {
   const search = el("input");
   search.type = "search";
   search.value = query;
-  const placeholder = {
+  const placeholder = uiText({
     direct: "Rechercher une chaîne",
     films: "Rechercher un film",
     series: "Rechercher une série",
-  }[scope];
+  }[scope]);
   search.placeholder = placeholder;
   search.setAttribute("aria-label", placeholder);
   const searchBox = el("label", null, "catalog-search");
   searchBox.append(icon("search"), search);
   const paging = el("div", null, "pages");
   const reveal = namedButton(
-    "Afficher les catégories",
+    uiText("Afficher les catégories"),
     () => {
       folded = false;
       browse(path);
@@ -870,7 +932,7 @@ async function browse(path) {
   if (scope !== "direct")
     top.append(
       namedButton(
-        "Changer l’ordre des titres",
+        uiText("Changer l’ordre des titres"),
         () => {
           sortAZ = !sortAZ;
           page = 0;
@@ -879,7 +941,7 @@ async function browse(path) {
         "list",
       ),
     );
-  top.append(namedButton("Actualiser", refresh, "refresh"));
+  top.append(namedButton(uiText("Actualiser"), refresh, "refresh"));
   const banner = el("div", null, "catalog-banner");
   const grid = el(
     "div",
@@ -897,14 +959,14 @@ async function browse(path) {
     el(
       "h2",
       path === "recherche"
-        ? "Recherche"
+        ? uiText("Recherche")
         : path === "favoris"
-          ? "Favoris"
+          ? uiText("Favoris")
           : r.title,
       "eyebrow",
     ),
     namedButton(
-      "Replier la colonne",
+      uiText("Replier la colonne"),
       () => {
         folded = true;
         browse(path);
@@ -930,7 +992,7 @@ async function browse(path) {
       if (path === "recherche") {
         listRows.append(
           sideRow(
-            k === "direct" ? "Chaînes" : which.title,
+            k === "direct" ? uiText("Chaînes") : which.title,
             () =>
               choose(() => {
                 activeScope = k;
@@ -943,7 +1005,7 @@ async function browse(path) {
         );
       } else {
         listRows.append(
-          el("h3", k === "direct" ? "Chaînes TV" : which.title, "eyebrow"),
+          el("h3", k === "direct" ? uiText("Chaînes TV") : which.title, "eyebrow"),
         );
         for (const [name, ids] of Object.entries(favorites))
           listRows.append(
@@ -962,19 +1024,19 @@ async function browse(path) {
           );
         listRows.append(
           sideRow(
-            "Nouvelle liste",
+            uiText("Nouvelle liste"),
             () => {
               const dialog = $("#message-dialog");
               const f = el("form");
               const name = el("input");
-              name.placeholder = "Nom de la liste";
+              name.placeholder = uiText("Nom de la liste");
               name.required = true;
               name.maxLength = 45;
               f.append(
-                el("h2", "Nouvelle liste"),
+                el("h2", uiText("Nouvelle liste")),
                 name,
-                el("button", "Créer"),
-                button("Annuler", () => dialog.close()),
+                el("button", uiText("Créer")),
+                button(uiText("Annuler"), () => dialog.close()),
               );
               f.onsubmit = (e) => {
                 e.preventDefault();
@@ -1009,7 +1071,7 @@ async function browse(path) {
     if (path === "recherche")
       listRows.append(
         sideRow(
-          "Effacer la recherche",
+          uiText("Effacer la recherche"),
           () => {
             query = "";
             search.value = "";
@@ -1029,15 +1091,15 @@ async function browse(path) {
       if (i.group) counts.set(i.group, (counts.get(i.group) || 0) + 1);
     if (subgroup && !counts.has(subgroup)) subgroup = "";
     const lang = button(
-      region ? localeName(region, kind) : (kind === "live" ? "Tous les pays" : "Toutes les langues"),
+      region ? localeName(region, kind) : (kind === "live" ? uiText("Tous les pays") : uiText("Toutes les langues")),
       () => {
         const d = $("#message-dialog"),
           b = $("#message-body");
-        b.replaceChildren(el("h2", kind === "live" ? "Pays" : "Langues"));
+        b.replaceChildren(el("h2", kind === "live" ? uiText("Pays") : uiText("Langues")));
         for (const v of ["", ...regions])
           b.append(
             button(
-              v ? localeName(v, kind) : (kind === "live" ? "Tous les pays" : "Toutes les langues"),
+              v ? localeName(v, kind) : (kind === "live" ? uiText("Tous les pays") : uiText("Toutes les langues")),
               () => {
                 region = v;
                 categoryQuery = "";
@@ -1058,7 +1120,7 @@ async function browse(path) {
     listRows.append(lang);
     const catInput = el("input");
     catInput.type = "search";
-    catInput.placeholder = "Filtrer les catégories";
+    catInput.placeholder = uiText("Filtrer les catégories");
     catInput.value = categoryQuery;
     catInput.setAttribute("aria-label", catInput.placeholder);
     listRows.append(catInput);
@@ -1075,7 +1137,7 @@ async function browse(path) {
         subset.length,
       ),
       sideRow(
-        "Favoris",
+        uiText("Favoris"),
         () =>
           choose(() => {
             sublist = "Favoris";
@@ -1088,7 +1150,7 @@ async function browse(path) {
     if (kind === "movie")
       listRows.append(
         sideRow(
-          "À reprendre",
+          uiText("À reprendre"),
           () =>
             choose(() => {
               sublist = ":recents";
@@ -1100,14 +1162,14 @@ async function browse(path) {
       );
     listRows.append(
       sideRow(
-        "Gérer les listes",
+        uiText("Gérer les listes"),
         () => {
           activeScope = scope;
           location.hash = "favoris";
         },
         "list",
       ),
-      el("h3", "Catégories", "eyebrow"),
+      el("h3", uiText("Catégories"), "eyebrow"),
     );
     const cats = el("div");
     listRows.append(cats);
@@ -1203,7 +1265,7 @@ async function browse(path) {
           normalized(i.title + " " + (i.group || "")).includes(needle)),
     );
     if (sortAZ)
-      rows = [...rows].sort((a, b) => a.title.localeCompare(b.title, "fr"));
+      rows = [...rows].sort((a, b) => a.title.localeCompare(b.title, interfaceLocale));
     currentRows = rows;
     const perPage = kind === "live" ? 100 : 84,
       pages = Math.ceil(rows.length / perPage);
@@ -1216,7 +1278,7 @@ async function browse(path) {
     grid.scrollTop = 0;
     if (pages > 1) {
       const prev = namedButton(
-          "Page précédente",
+          uiText("Page précédente"),
           () => {
             page--;
             lastFocus = "";
@@ -1225,7 +1287,7 @@ async function browse(path) {
           "back",
         ),
         next = namedButton(
-          "Page suivante",
+          uiText("Page suivante"),
           () => {
             page++;
             lastFocus = "";
@@ -1245,16 +1307,16 @@ async function browse(path) {
         el(
           "h2",
           query
-            ? "Rien pour « " + query + " »"
+            ? uiText("Rien pour « %@ »", query)
             : path === "favoris"
-              ? "Aucun favori"
-              : "Aucun titre",
+              ? uiText("Aucun favori")
+              : uiText("Aucun titre"),
         ),
         el(
           "p",
           query
-            ? "Essayez un autre mot, ou cherchez ailleurs dans la colonne."
-            : "Choisissez une autre catégorie ou une autre source.",
+            ? uiText("Essayez un autre mot, ou cherchez ailleurs dans la colonne.")
+            : uiText("Choisissez une autre catégorie ou une autre source."),
         ),
       );
       return;
@@ -1271,6 +1333,7 @@ async function browse(path) {
       b.append(cover);
       cover.append(el("span", "★", "saved-star"));
       keyFor(i).then((key) => {
+        if (i.kind === "movie") markItem(cover, key);
         b.dataset.favoriteKey = key;
         b.classList.toggle("is-favorite", kept.has(key));
       });
@@ -1340,10 +1403,10 @@ function render() {
   viewGeneration++;
   const p = route();
   document.title =
-    (p === "accueil" ? "Accueil" : rooms[p].title) + " · FLUX IPTV";
+    (p === "accueil" ? uiText("Accueil") : rooms[p].title) + " · FLUX IPTV";
   const deskHome = p === "accueil" && Boolean(source);
   const initial = !source && p !== "reglages";
-  document.body.classList.toggle("room-home", deskHome);
+  document.body.classList.toggle("room-home", deskHome || initial);
   document.body.classList.toggle("is-welcome", initial);
   $("#home-bar").hidden = !deskHome;
   $("#back-tools").hidden = deskHome || initial;
@@ -1416,6 +1479,7 @@ playDialog.addEventListener("close", () => {
   nowPlaying = null;
 });
 const video = $("#player");
+video.addEventListener("ended", recordPosition);
 video.addEventListener("loadedmetadata", resumeWhenReady);
 video.addEventListener("timeupdate", () => {
   if (Date.now() - lastProgressWrite > 15000) {
@@ -1447,8 +1511,8 @@ mountControls(
     settings: () => {
       const d = $("#message-dialog"),
         b = $("#message-body");
-      b.replaceChildren(el("h2", "Réglages de lecture"));
-      const row = el("label", "Vitesse de lecture", "setting-row"),
+      b.replaceChildren(el("h2", uiText("Réglages de lecture")));
+      const row = el("label", uiText("Vitesse de lecture"), "setting-row"),
         rate = el("select");
       for (const n of [0.5, 0.75, 1, 1.25, 1.5, 2])
         rate.add(new Option(n + " ×", String(n)));
@@ -1457,7 +1521,7 @@ mountControls(
       row.append(rate);
       b.append(
         row,
-        button("Fermer", () => d.close()),
+        button(uiText("Fermer"), () => d.close()),
       );
       showDialog(d);
     },
@@ -1505,10 +1569,14 @@ document.addEventListener("keydown", (e) => {
     const active = buttons.indexOf(e.target);
     if (!buttons.length) return;
     e.preventDefault();
-    const direction = ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 1;
+    const previousArrow = document.documentElement.dir === "rtl" ? "ArrowRight" : "ArrowLeft";
+    const direction = [previousArrow, "ArrowUp"].includes(e.key) ? -1 : 1;
     buttons[Math.max(0, Math.min(buttons.length - 1, active + direction))].focus();
     return;
   }
+  const horizontalKey = document.documentElement.dir === "rtl"
+    ? ({ ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft" }[e.key] || e.key)
+    : e.key;
   const list = e.target.closest(".media-grid,.season-grid,#dock,.sidebar");
   if (
     !list ||
@@ -1531,7 +1599,7 @@ document.addEventListener("keydown", (e) => {
     cols = isGrid
       ? getComputedStyle(list).gridTemplateColumns.split(" ").length
       : 1;
-  if (isGrid && e.key === "ArrowLeft" && at % cols === 0) {
+  if (isGrid && horizontalKey === "ArrowLeft" && at % cols === 0) {
     e.preventDefault();
     if (!folded) {
       (
@@ -1549,7 +1617,7 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (list.matches(".sidebar") && e.key === "ArrowRight") {
+  if (list.matches(".sidebar") && horizontalKey === "ArrowRight") {
     e.preventDefault();
     const focusGrid = () =>
       (
@@ -1566,7 +1634,7 @@ document.addEventListener("keydown", (e) => {
     ArrowDown: cols,
     Home: -at,
     End: a.length - at - 1,
-  }[e.key];
+  }[horizontalKey];
   e.preventDefault();
   a[Math.max(0, Math.min(a.length - 1, at + step))]?.focus();
 });
@@ -1583,9 +1651,9 @@ if (installURL.searchParams.get("installer") === "ios") {
   if (!matchMedia("(display-mode: standalone)").matches && !navigator.standalone) {
     const dialog = $("#message-dialog");
     $("#message-body").replaceChildren(
-      el("h2", "Installer FLUX sur iPhone ou iPad"),
-      el("p", "Dans Safari, ouvrez le menu Partager, choisissez « Sur l’écran d’accueil », puis « Ajouter »."),
-      button("Continuer dans FLUX", () => dialog.close(), "check"),
+      el("h2", uiText("Installer FLUX sur iPhone ou iPad")),
+      el("p", uiText("Dans Safari, ouvrez le menu Partager, choisissez « Sur l’écran d’accueil », puis « Ajouter ».")),
+      button(uiText("Continuer dans FLUX"), () => dialog.close(), "check"),
     );
     showDialog(dialog);
   }

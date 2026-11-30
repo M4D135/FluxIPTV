@@ -9,8 +9,51 @@ final class FluxBitmap: NSObject, @unchecked Sendable {
     init(_ image: CGImage) { self.image = image }
 }
 
+/// Episode rows and their detail pane can share one poster. Only cancel the
+/// underlying transfer when every view waiting for that bitmap has moved on.
+private actor ArtworkFlights {
+    private struct Flight {
+        let id: UUID
+        let worker: Task<Void, Never>
+        var waiters: [UUID: CheckedContinuation<FluxBitmap?, Never>]
+    }
+
+    private var flights: [String: Flight] = [:]
+
+    func value(for key: String, load: @escaping @Sendable () async -> FluxBitmap?) async -> FluxBitmap? {
+        guard !Task.isCancelled else { return nil }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if flights[key] != nil {
+                    flights[key]?.waiters[id] = continuation
+                    return
+                }
+                let worker = Task {
+                    let bitmap = await load()
+                    // A cancelled flight may have been replaced while awaiting I/O.
+                    guard flights[key]?.id == id, let flight = flights.removeValue(forKey: key) else { return }
+                    for waiter in flight.waiters.values { waiter.resume(returning: bitmap) }
+                }
+                flights[key] = Flight(id: id, worker: worker, waiters: [id: continuation])
+            }
+        } onCancel: {
+            Task { await self.cancel(key: key, id: id) }
+        }
+    }
+
+    private func cancel(key: String, id: UUID) {
+        guard let waiter = flights[key]?.waiters.removeValue(forKey: id) else { return }
+        if flights[key]?.waiters.isEmpty == true {
+            flights.removeValue(forKey: key)?.worker.cancel()
+        }
+        waiter.resume(returning: nil)
+    }
+}
+
 enum ArtworkLoader {
     private static let gate = ArtworkGate(limit:4)
+    private static let flights = ArtworkFlights()
     static let cache: NSCache<NSString, FluxBitmap> = {
         let cache = NSCache<NSString, FluxBitmap>()
         cache.countLimit = 120
@@ -62,10 +105,13 @@ enum ArtworkLoader {
 
     static func load(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) async -> FluxBitmap? {
         if let image = cached(url, wallpaper: wallpaper, caseHD: caseHD) { return image }
-        guard await gate.acquire() else { return nil }
-        let result = await loadWithinBudget(url,wallpaper:wallpaper,caseHD:caseHD)
-        await gate.release()
-        return result
+        let key = (caseHD ? "case:" : wallpaper ? "wall:" : "thumb:") + url.absoluteString
+        return await flights.value(for: key) {
+            guard await gate.acquire() else { return nil }
+            let result = await loadWithinBudget(url, wallpaper: wallpaper, caseHD: caseHD)
+            await gate.release()
+            return result
+        }
     }
 
     private static func loadWithinBudget(_ url:URL,wallpaper:Bool,caseHD:Bool) async -> FluxBitmap? {

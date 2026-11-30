@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>FLUX IPTV</title>
+    <item>
+      <title>FLUX IPTV 0.9.30</title>
+      <sparkle:version>72</sparkle:version>
+      <sparkle:shortVersionString>0.9.30</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://flux.estrasse.fr/telechargements/0.9.30/FLUX-macOS.zip" type="application/octet-stream" length="59442357" sparkle:edSignature="u0MoRUDxll6se16JdhDP+yrVNj+9JRIA0m9CopvVB57AKrJBodc8yuGh1Y1zSs73iWwY/OqW2zoxAzlb9qO1Bg=="></enclosure>
+    </item>
+  </channel>
+</rss><!-- sparkle-signatures:
+edSignature: B14CtTyoPmRAmjqXAgK7+nhAGun5jG3Kw2U8FN08hFIyelRgjo8755jqnuk7cYPne3RlauNihxsdkJDozTFjBA==
+length: 946
+-->

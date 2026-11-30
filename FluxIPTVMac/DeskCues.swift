@@ -46,6 +46,9 @@ struct DeskMiniMap: View, Equatable {
         .help("Tab passe d’une partie de l’écran à la suivante, dans le sens des aiguilles d’une montre : contenu, aperçu, barre, colonne, recherche. ⌘ + flèche va droit à la partie de ce côté.")
         #endif
         .accessibilityIdentifier("desk-zone-hint")
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        .background(CatalogDetailControlFrameProbe(identifier: "desk-zone-hint").allowsHitTesting(false))
+        #endif
     }
 
     /// The key, drawn small as a key.

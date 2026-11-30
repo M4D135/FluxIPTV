@@ -337,11 +337,10 @@ public struct FluxBackdropChoices: Equatable, Codable, Sendable {
         return choices
     }
     @MainActor private static var lastRead: (stored: String, choices: FluxBackdropChoices)?
-    /// The pictures of a new install: those David chose on his Apple TV,
-    /// one for each screen ("garde mes preset d'images de fond pour le par
-    /// defaut", 27/11). All the screens together stay on their own pictures.
+    /// The seven default selections from the macOS appearance studio.
     public static let defaults = FluxBackdropChoices(own: [
-        FluxSpace.home.rawValue: .picture("recherche-2"),
+        FluxSpace.home.rawValue: .picture("reglages-1"),
+        FluxSpace.favorites.rawValue: .picture("recherche-2"),
         FluxSpace.live.rawValue: .picture("tv-1"),
         FluxSpace.movie.rawValue: .picture("films-1"),
         FluxSpace.series.rawValue: .picture("series-2"),

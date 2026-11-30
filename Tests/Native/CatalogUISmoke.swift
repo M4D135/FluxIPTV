@@ -558,6 +558,16 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         scenarios.append(Scenario(kind: .movie, filename: "keys-dossier-back.png",
                                   actions: [.down, .down, .down] + Array(repeating: .right, count: 9) + [.select, .select, .back],
                                   expectedFocus: DockEntry.fanFolderPrefix + "*", dock: "folders", gallery: true))
+        // All eighteen folders are usable even when just a few fit beside the
+        // destinations. Select from Autres, then Back restores that hidden row.
+        let overflowStart = ["fluxiptv.fixture.dockFan": DockEntry.moreID]
+        scenarios.append(Scenario(kind: .movie, filename: "keys-overflow-folder.png",
+                                  actions: [.select], expectedFocus: DockEntry.fanPrefix + "fixture-movie-7",
+                                  dock: "overflow-folders", defaults: overflowStart))
+        // Exercise a later page, which must also be restored on Back.
+        scenarios.append(Scenario(kind: .movie, filename: "keys-overflow-folder-back.png",
+                                  actions: Array(repeating: .up, count: 9) + [.select, .select, .back], expectedFocus: DockEntry.fanPrefix + DockEntry.folderPrefix + "*",
+                                  dock: "overflow-folders", defaults: overflowStart))
         // The favourites hold what the bar keeps too: under each kind,
         // after its lists, the sections and the folders of the dock.
         scenarios.append(Scenario(kind: .movie, filename: "favorites-dock.png", favorites: true, dock: "folders"))
@@ -609,7 +619,14 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 for _ in 0..<100 where library.isFiltering { try await Task.sleep(nanoseconds: 20_000_000) }
                 try require(library.catalogResults.all.items.count == 5, "The favourites fixture did not filter the catalogue.")
             }
-            if let dock = scenario.dock {
+            if scenario.dock == "overflow-folders" {
+                guard let item = library.catalogItem(id: "fixture-movie-7") else {
+                    throw CatalogUIFailure.assertion("Missing film for the overflow folders.")
+                }
+                let ids = (1...18).compactMap { library.createDockSection(name: "Dossier \($0)", folded: true) }
+                try require(ids.count == 18 && library.assignDock(DockShortcut(item: item), to: Set(ids)),
+                            "All overflow folders must contain the film reached by the keyboard.")
+            } else if let dock = scenario.dock {
                 // What a user keeps in the dock, through the production model:
                 // shortcuts in two sections, a film left unfinished, a
                 // channel watched, and a list of favourites as a folder.
@@ -665,6 +682,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 playback.recordFixtureProgress(id: "fixture-movie-4", seconds: 2_520, duration: 6_480)
                 try require(library.dockShelf.contains("fixture-live-0") && library.dockShelf.showsStack(list)
                             && library.dockShelf.recents.first?.id == "fixture-movie-4", "The dock fixture is not what the scenario expects.")
+            }
+            if kind == .series {
+                playback.recordFixtureProgress(id: "fixture-series-s12-e13", seconds: 2510, duration: 2520)
+                playback.recordFixtureProgress(id: "fixture-series-s12-e14", seconds: 900, duration: 2520)
+                playback.recordFixtureProgress(id: "fixture-series-s1-e1", seconds: 2510, duration: 2520)
+                playback.recordFixtureProgress(id: "fixture-series-s1-e2", seconds: 900, duration: 2520)
             }
             defer { playback.clearFixtureProgress() }
             let selected = library.catalogResults.all.items.first
@@ -787,8 +810,11 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try await verifyCatalogPointer(in: host, window: window, live: kind == .live)
                 }
                 try await capture(host, window: window, to: output.appendingPathComponent(filename))
+                if filename == "dock-overflow.png" || filename == "dock-full.png" {
+                    try verifyDockClearance(in: host)
+                }
                 if scenario.detail {
-                    try verifyDetailBox(in: host, requireFullScreen: scenario.kind == .movie,
+                    try verifyDetailBox(in: host, requireFullScreen: true,
                                         reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-box.json")))
                 }
                 if filename == "catalog-films-pages.png" || filename == "catalog-tv.png" {
@@ -926,6 +952,21 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try await Task.sleep(nanoseconds: 450_000_000)
         try require(lifts().isEmpty, "Leaving the grid kept the last tile enlarged.")
         print("PASS: two fixed AppKit hit areas selected their \(live ? "TV" : "film") tiles and leaving the grid cleared the zoom.")
+    }
+
+    @MainActor private static func verifyDockClearance(in host: NSView) throws {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let probes = views(host).compactMap { $0 as? CatalogDetailControlProbeView }
+            .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
+        guard let map = probes.first(where: { $0.controlIdentifier == "desk-zone-hint" }) else {
+            throw CatalogUIFailure.assertion("Zone indicator missing from the dock fixture.")
+        }
+        let icons = probes.filter { $0.controlIdentifier.hasPrefix("navigation-") }
+        try require((1...12).contains(icons.count), "Visible dock icons: \(icons.count)")
+        let boundary = map.convert(map.bounds, to: host).minX
+        let edge = icons.map { $0.convert($0.bounds, to: host).maxX }.max() ?? boundary
+        try require(boundary > edge, "Dock overlaps zone indicator by \(edge - boundary) pt")
+        print("PASS: \(icons.count) dock icons, \(Int(boundary - edge)) pt clearance before zone indicator.")
     }
 
     @MainActor private static func verifyWholeCatalogRows(in host: NSView, kind: IPTVMediaKind,

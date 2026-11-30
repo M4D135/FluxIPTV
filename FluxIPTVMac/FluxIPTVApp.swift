@@ -6,6 +6,7 @@ import AppKit
 
 @main
 struct FluxIPTVApp: App {
+    @AppStorage(InterfaceLanguage.preferenceKey) private var language = "system"
     @StateObject private var library = IPTVLibrary()
     @StateObject private var playback = PlaybackController()
 
@@ -27,16 +28,27 @@ struct FluxIPTVApp: App {
             // pointer, for the remote in the mode « Souris ».
             FluxRemoteHost {
                 ContentView()
+                    .modifier(FluxPlatformUpdate())
+                    .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))
+                    .environment(\.layoutDirection, InterfaceLanguage.resolve(language) == "ar" ? .rightToLeft : .leftToRight)
                     .environmentObject(library)
                     .environmentObject(playback)
                     .preferredColorScheme(.dark)
             }
             #else
             ContentView()
+                #if os(iOS)
+                .modifier(FluxPlatformUpdate())
+                #endif
+                .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))
+                .environment(\.layoutDirection, InterfaceLanguage.resolve(language) == "ar" ? .rightToLeft : .leftToRight)
                 .environmentObject(library)
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)
                 #if os(macOS)
+                #if canImport(Sparkle) && !FLUX_APP_STORE
+                .onAppear { FluxMacUpdate.shared.start() }
+                #endif
                 .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in
                     library.flushBrowsingPreferences()
                     playback.stop()
@@ -46,6 +58,13 @@ struct FluxIPTVApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1440, height: 850)
+        #if canImport(Sparkle) && !FLUX_APP_STORE
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button(InterfaceLanguage.text("Rechercher une mise à jour…")) { FluxMacUpdate.shared.check() }
+            }
+        }
+        #endif
         #endif
     }
 }

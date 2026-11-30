@@ -1,3 +1,4 @@
+import { t as uiText } from "./interface-language.mjs";
 // Some Xtream APIs return an empty authentication challenge even over valid TLS.
 export async function probeXtreamHTTPS(url, signal) {
   const secure = new URL(url);
@@ -75,8 +76,8 @@ export function bindSourceForm(setSource) {
     $("#show-password").setAttribute(
       "aria-label",
       field.type === "password"
-        ? "Afficher le mot de passe"
-        : "Masquer le mot de passe",
+        ? uiText("Afficher le mot de passe")
+        : uiText("Masquer le mot de passe"),
     );
   };
   function usableURL(value) {
@@ -84,13 +85,13 @@ export function bindSourceForm(setSource) {
     try {
       u = new URL(value.includes("://") ? value : "https://" + value);
     } catch {
-      throw new Error("Saisissez une adresse HTTP ou HTTPS complète.");
+      throw new Error(uiText("Saisissez une adresse HTTP ou HTTPS complète."));
     }
     if (!["http:", "https:"].includes(u.protocol))
-      throw new Error("Saisissez une adresse HTTP ou HTTPS.");
+      throw new Error(uiText("Saisissez une adresse HTTP ou HTTPS."));
     if (u.username || u.password)
       throw new Error(
-        "Utilisez les champs prévus pour les identifiants Xtream.",
+        uiText("Utilisez les champs prévus pour les identifiants Xtream."),
       );
     return u;
   }
@@ -103,7 +104,7 @@ export function bindSourceForm(setSource) {
       "Flux n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez ";
     const link = document.createElement("a");
     link.href = "http://10.66.66.1/flux/";
-    link.textContent = "Flux sur le VPN";
+    link.textContent = uiText("Flux sur le VPN");
     link.referrerPolicy = "no-referrer";
     result.append(
       link,
@@ -114,7 +115,7 @@ export function bindSourceForm(setSource) {
     direct.onclick = () => {
       if ($("#source-form").reportValidity()) importSource(address);
     };
-    direct.textContent = "Essayer directement en HTTP";
+    direct.textContent = uiText("Essayer directement en HTTP");
     result.append(document.createElement("br"), direct);
   }
   $("#source-form").onsubmit = (event) => {
@@ -126,14 +127,14 @@ export function bindSourceForm(setSource) {
     const job = new AbortController();
     pending = job;
     const result = $("#source-result");
-    result.textContent = "Ouverture de la source…";
+    result.textContent = uiText("Ouverture de la source…");
     $("#connect").disabled = true;
     let label, key, items, episodes, details, refresh;
     try {
       if (format === "xtream") {
         const u = usableURL($("#server").value.trim());
         if (u.origin === location.origin)
-          throw new Error("Indiquez le serveur de votre fournisseur IPTV.");
+          throw new Error(uiText("Indiquez le serveur de votre fournisseur IPTV."));
         const tvFormat = $("#format-tv").value;
         const username = $("#username").value.trim(),
           password = $("#password").value;
@@ -150,7 +151,7 @@ export function bindSourceForm(setSource) {
           }
         }
         if (endpoint.origin === location.origin)
-          throw new Error("Indiquez le serveur de votre fournisseur IPTV.");
+          throw new Error(uiText("Indiquez le serveur de votre fournisseur IPTV."));
         const login = { server: endpoint.href, username, password, tvFormat };
         refresh = async (signal) => {
           const { loadXtream } = await import("./catalogue.mjs");
@@ -163,7 +164,7 @@ export function bindSourceForm(setSource) {
         let text, base;
         if (format === "file") {
           const file = $("#playlist").files[0];
-          if (!file) throw new Error("Choisissez un fichier M3U.");
+          if (!file) throw new Error(uiText("Choisissez un fichier M3U."));
           text = await file.text();
           refresh = async () => ({
             items: (await import("./catalogue.mjs")).parseM3U(
@@ -187,11 +188,11 @@ export function bindSourceForm(setSource) {
               u.protocol === "http:" && location.protocol === "https:"
                 ? " Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
                 : " Vérifiez l’adresse et l’autorisation d’accès depuis Flux, ou importez le fichier M3U.";
-            throw new Error("Playlist inaccessible." + hint);
+            throw new Error(uiText("Playlist inaccessible.") + hint);
           }
           if (!response.ok)
             throw new Error(
-              "Le fournisseur a refusé la playlist ou ne la trouve pas.",
+              uiText("Le fournisseur a refusé la playlist ou ne la trouve pas."),
             );
           text = await response.text();
           base = response.url;
@@ -219,17 +220,17 @@ export function bindSourceForm(setSource) {
           )
         )
           throw new Error(
-            "Ce fichier est un flux HLS. Importez une playlist M3U de titres qui contient son adresse.",
+            uiText("Ce fichier est un flux HLS. Importez une playlist M3U de titres qui contient son adresse."),
           );
         try {
           const { parseM3U } = await import("./catalogue.mjs");
           items = parseM3U(text, base);
         } catch {
-          throw new Error("La playlist M3U est illisible.");
+          throw new Error(uiText("La playlist M3U est illisible."));
         }
       }
       if (!items?.length)
-        throw new Error("Cette source ne contient aucun titre lisible.");
+        throw new Error(uiText("Cette source ne contient aucun titre lisible."));
       if (job.signal.aborted || pending !== job) return;
       label = $("#source-name").value.trim() || label;
       $("#source-dialog").close();

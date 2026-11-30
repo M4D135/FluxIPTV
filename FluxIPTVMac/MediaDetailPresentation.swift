@@ -126,6 +126,11 @@ struct MediaDetailPresentation: View {
     private var selectedSeason: IPTVSeason? {
         seasons.first(where: { $0.number == initialSeasonNumber }) ?? seasons.first
     }
+    private func seasonTitle(_ season: IPTVSeason?) -> String {
+        guard let season else { return InterfaceLanguage.text("Épisodes") }
+        return season.number == 0 ? InterfaceLanguage.text("Spéciaux") : InterfaceLanguage.format("Saison %@", String(season.number))
+    }
+
     private var episodes: [IPTVItem] { selectedSeason?.episodes ?? [] }
     /// The lists of the title, with the episode chosen here: the dock can
     /// keep an episode as it keeps its series.
@@ -135,7 +140,7 @@ struct MediaDetailPresentation: View {
     }
     private var synopsis: String {
         let value = details.synopsis?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return value.isEmpty ? "Aucune description fournie pour ce titre." : value
+        return value.isEmpty ? InterfaceLanguage.text("Aucune description fournie pour ce titre.") : value
     }
     private var titleCredits: IPTVTitleCredits {
         credits.fillingMissing(from: IPTVTitleCredits(details: details))
@@ -160,8 +165,8 @@ struct MediaDetailPresentation: View {
         if !item.isSeriesCollection {
             var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite"]
                         + (trailerRoute != .unavailable ? ["trailer"] : [])]
-            if trailer.phase == .countdown { rows.append(["trailer-cancel"]) }
-            if trailer.isPresented { rows.append(["trailer-back"]) }
+            if trailer.phase == .countdown { rows[1].append("trailer-cancel") }
+            if trailer.isPresented { rows[1].append("trailer-back") }
             #if os(macOS) || os(tvOS)
             if filmSynopsisPageCount > 1 {
                 rows.append((filmSynopsisPage > 0 ? ["synopsis-previous"] : [])
@@ -203,12 +208,13 @@ struct MediaDetailPresentation: View {
                     #if os(macOS)
                     if !item.isSeriesCollection || (geometry.size.width >= 900 && geometry.size.height >= 500) { deskLayout(geometry.size) }
                     else {
-                        ZStack { backdrop; narrowLayout(metrics) }.opacity(expanded ? 1 : 0)
+                        ZStack { compactSeries(metrics) }.opacity(expanded ? 1 : 0)
                     }
                     #else
                     ZStack {
                         backdrop
-                        if metrics.wide { wideLayout(metrics) }
+                        if item.isSeriesCollection { compactSeries(metrics) }
+                        else if metrics.wide { wideLayout(metrics) }
                         else { narrowLayout(metrics) }
                     }
                     #endif
@@ -330,7 +336,7 @@ struct MediaDetailPresentation: View {
         GeometryReader { geometry in
             ZStack {
                 Color(red: 0.025, green: 0.035, blue: 0.055)
-                if let url = item.backdropURL {
+                if let url = item.backdropURL ?? item.logoURL {
                     ArtworkView(url: url, fit: false) { Color.clear }
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
@@ -339,6 +345,37 @@ struct MediaDetailPresentation: View {
                 RadialGradient(colors: [.cyan.opacity(0.07), .clear], center: .topTrailing, startRadius: 0, endRadius: geometry.size.width * 0.7)
             }
         }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func compactSeries(_ metrics: MediaDetailMetrics) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            topBar(compact: true)
+            Text(item.name).font(.title2.bold()).lineLimit(2)
+            if seasons.count > 1 {
+                Picker("Saison", selection: Binding(get: { selectedSeason?.number ?? 1 }, set: seasonChanged)) {
+                    ForEach(seasons) { season in
+                        Text(seasonTitle(season)).tag(season.number)
+                    }
+                }.pickerStyle(.menu)
+            } else if let season = selectedSeason {
+                Text(seasonTitle(season)).font(.headline)
+            }
+            if episodes.isEmpty { Text("Aucun épisode disponible.") }
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(episodes) { episode in
+                            episodeButton(episode, metrics: metrics)
+                        }
+                    }
+                }
+                .task(id: selectedEpisodeID) {
+                    if let id = selectedEpisodeID { reader.scrollTo("episode:\(id)", anchor: .center) }
+                }
+            }
+        }
+        .padding(.horizontal, metrics.horizontalPadding).padding(.vertical, metrics.verticalPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func wideLayout(_ metrics: MediaDetailMetrics) -> some View {
@@ -375,9 +412,9 @@ struct MediaDetailPresentation: View {
 
     private func topBar(compact: Bool) -> some View {
         HStack(spacing: 18) {
-            control("back", title: item.isSeriesCollection ? "Les saisons" : "Retour", icon: "chevron.left", action: dismiss)
+            control("back", title: item.isSeriesCollection ? "Retour aux séries" : "Retour", icon: "chevron.left", action: dismiss)
             if !compact {
-                Text(item.isSeriesCollection ? "SÉRIE" : item.kind == .live ? "EN DIRECT" : "CINÉMA")
+                Text(LocalizedStringKey(item.isSeriesCollection ? "SÉRIE" : item.kind == .live ? "EN DIRECT" : "CINÉMA"))
                     .font(.system(size: 13, weight: .bold))
                     .tracking(2.2).foregroundStyle(.white.opacity(0.65))
             }
@@ -397,6 +434,26 @@ struct MediaDetailPresentation: View {
                 Text(metadata).font(.system(size: metrics.metadataSize, weight: .medium))
                     .foregroundStyle(.cyan.opacity(0.95)).lineLimit(metrics.metadataLines)
             }
+            if !item.isSeriesCollection {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        playbackControl
+                        if trailerRoute != .unavailable {
+                            trailerControlWithStatus
+                            if trailer.phase == .countdown {
+                                control("trailer-cancel", title: "Rester sur la fiche", icon: "pause", iconOnly: !metrics.wide) {
+                                    cancelAutomaticTrailer(); setFocus("trailer")
+                                }
+                            }
+                            if trailer.isPresented {
+                                control("trailer-back", title: "Revoir la jaquette", icon: "photo", iconOnly: !metrics.wide, action: returnFromTrailer)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 3)
+                }
+                .scrollIndicators(.hidden)
+            }
             Text(synopsis)
                 .font(.system(size: metrics.bodySize)).lineSpacing(6)
                 .foregroundStyle(.white.opacity(0.9))
@@ -406,9 +463,8 @@ struct MediaDetailPresentation: View {
                 .accessibilityIdentifier("media-detail-synopsis")
             if !metrics.wide, item.isSeriesCollection { descriptionControl }
             if metrics.wide { Spacer(minLength: 0) }
-            playbackControl
+            if item.isSeriesCollection { playbackControl }
             if !item.isSeriesCollection {
-                trailerActions
                 filmCrew
                 if !titleCredits.cast.isEmpty {
                     ScrollView(.horizontal) {
@@ -453,7 +509,7 @@ struct MediaDetailPresentation: View {
     private func episodeSection(_ metrics: MediaDetailMetrics) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(selectedSeason.map { $0.number == 0 ? "Spéciaux" : "Saison \($0.number)" } ?? "Épisodes")
+                Text(seasonTitle(selectedSeason))
                     .font(.system(size: metrics.bodySize, weight: .bold)).accessibilityAddTraits(.isHeader)
                 if !episodes.isEmpty { Text("\(episodes.count) épisodes").font(.system(size: metrics.metadataSize)).foregroundStyle(.white.opacity(0.65)) }
             }
@@ -511,11 +567,12 @@ struct MediaDetailPresentation: View {
                 }
                 Text(episode.name).font(.system(size: metrics.metadataSize, weight: .semibold))
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                let progress = playback.history.entries[episode.id]?.fraction ?? 0
-                if progress > 0 { ProgressView(value: progress).tint(.cyan).frame(height: 3) }
+                let history = playback.history.entries[episode.id]
+                if let history, history.resumable { ProgressView(value: history.fraction).tint(.cyan).frame(height: 3) }
+                if history?.completed == true { Label("Vu", systemImage: "checkmark.circle.fill").font(.caption.bold()) }
             }
             .padding(16)
-            .frame(width: metrics.episodeWidth, height: metrics.episodeCardHeight, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(selected ? Color.cyan.opacity(0.2) : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(focusedID == id ? Color.white : selected ? Color.cyan.opacity(0.85) : Color.white.opacity(0.2), lineWidth: focusedID == id ? 3 : 1))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focusedID == id)
@@ -554,8 +611,8 @@ struct MediaDetailPresentation: View {
     private func control(_ id: String, title: String, icon: String, primary: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
         Button { cancelAutomaticTrailer(); setFocus(id); action() } label: {
             Group {
-                if iconOnly { Image(systemName: icon).accessibilityLabel(title) }
-                else { Label(title, systemImage: icon).lineLimit(1) }
+                if iconOnly { Image(systemName: icon).accessibilityLabel(LocalizedStringKey(title)) }
+                else { Label(LocalizedStringKey(title), systemImage: icon).lineLimit(1) }
             }
             #if os(tvOS)
             .background(focusReport(id))
@@ -858,7 +915,7 @@ struct MediaDetailPresentation: View {
         guard item.kind == .movie, !item.isSeriesCollection, expanded, !suspended, scenePhase == .active,
               !automaticTrailerCancelled, !expandedDescription,
               TrailerPreviewController.supports(trailerRoute) else { trailer.cancelCountdown(); return }
-        trailer.schedule(trailerRoute)
+        trailer.schedule(trailerRoute, fallback: excerptURL)
     }
 
     private func cancelAutomaticTrailer() {
@@ -875,7 +932,7 @@ struct MediaDetailPresentation: View {
         if trailer.isPresented && trailer.phase != .failed { trailer.togglePlayback() }
         else {
             cancelAutomaticTrailer()
-            trailer.start(trailerRoute)
+            trailer.start(trailerRoute, fallback: excerptURL)
         }
     }
 
@@ -895,12 +952,6 @@ struct MediaDetailPresentation: View {
         return control("trailer", title: title, icon: trailer.isPresented && trailer.phase == .playing ? "pause.fill" : "play.rectangle", action: operateTrailer)
     }
 
-    @ViewBuilder private var restoreCoverControl: some View {
-        if trailer.isPresented {
-            control("trailer-back", title: "Revoir la jaquette", icon: "photo", action: returnFromTrailer)
-        }
-    }
-
     @ViewBuilder private var trailerStatus: some View {
         if let started = trailer.countdownStartedAt {
             MediaTrailerCountdown(startedAt: started)
@@ -915,22 +966,6 @@ struct MediaDetailPresentation: View {
         HStack(spacing: Desk.tv(10)) {
             trailerControl
             trailerStatus
-        }
-    }
-
-    @ViewBuilder private var trailerActions: some View {
-        if trailerRoute != .unavailable {
-            VStack(alignment: .leading, spacing: Desk.tv(10)) {
-                DeskFlow(spacing: Desk.tv(14)) {
-                    trailerControlWithStatus
-                    if trailer.phase == .countdown {
-                        control("trailer-cancel", title: "Rester sur la fiche", icon: "pause") {
-                            cancelAutomaticTrailer(); setFocus("trailer")
-                        }
-                    }
-                }
-                restoreCoverControl
-            }
         }
     }
 
@@ -1298,8 +1333,8 @@ private struct MediaDetailMetrics {
 
     init(size: CGSize, series: Bool, safeAreaInsets: EdgeInsets) {
         wide = size.width >= 920 && size.height >= 680
-        horizontalPadding = wide ? max(28, min(56, size.width * 0.028)) : 20
-        verticalPadding = horizontalPadding
+        horizontalPadding = wide ? max(16, min(36, size.width * 0.018)) : (series ? 20 : 10)
+        verticalPadding = wide ? max(28, min(56, size.width * 0.028)) : 20
         headerHeight = 54
         hintHeight = 18
         titleSize = wide ? min(48, max(34, size.width * 0.026)) : 32
@@ -1388,47 +1423,14 @@ extension MediaDetailPresentation {
     }
 
     func deskLayout(_ size: CGSize) -> some View {
-        // Read from a sofa, the sheet takes the room the dock leaves; a Mac
-        // shows the same sheet at the size of its window.
-        let sheet = item.isSeriesCollection
-            ? CGSize(width: min(size.width - Desk.tv(40), Desk.tv(1700)),
-                     height: min(size.height - Desk.tv(8), Desk.tv(800)))
-            : size
-        return Group {
-            if item.isSeriesCollection { seriesSheet(sheet) } else { filmSheet(sheet) }
+        Group {
+            if item.isSeriesCollection { seriesSheet(size) } else { filmSheet(size) }
         }
-        .frame(width: sheet.width, height: sheet.height)
         .frame(width: size.width, height: size.height)
     }
 
-    /// The glass and its text appear with the fiche; the case travels on its
-    /// own, fully opaque, from the sleeve that was picked.
-    private func sheetSurface<Content: View>(_ sheet: CGSize, padding: CGFloat, @ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Desk.pt(34), style: .continuous)
-        return content()
-            .padding(padding)
-            .frame(width: sheet.width, height: sheet.height, alignment: .topLeading)
-            .background {
-                // The cover lends its colours to the sheet.
-                if softens {
-                    ArtworkView(url: item.logoURL, fit: false) { Color.clear }
-                        .frame(width: sheet.width, height: sheet.height)
-                        .blur(radius: 70).opacity(0.20)
-                        .clipShape(shape).allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
-            .background(.black.opacity(0.18), in: shape)
-            .fluxWindow(radius: Desk.pt(34))
-            .shadow(color: .black.opacity(softens ? 0.5 : 0), radius: softens ? 36 : 0, x: 0, y: softens ? 20 : 0)
-            // A television gives its focus to nothing invisible: there the
-            // sheet starts just above nothing, so that its controls can take
-            // the remote as soon as the catalogue under it stops answering.
-            .opacity(expanded ? 1 : Self.television ? 0.02 : 0)
-            .scaleEffect(expanded ? 1 : 0.96)
-    }
-
     private var kindBadge: some View {
-        Label(sectionTitle, systemImage: sectionSymbol)
+        Label(LocalizedStringKey(sectionTitle), systemImage: sectionSymbol)
             .font(Desk.system(12, .bold)).tracking(1.6)
             .foregroundStyle(sectionTint)
             .padding(.horizontal, Desk.pt(11)).padding(.vertical, Desk.pt(6))
@@ -1468,10 +1470,10 @@ extension MediaDetailPresentation {
     private func progressNote(for id: String) -> some View {
         let entry = playback.history.entries[id]
         return Group {
-            if let entry, entry.fraction > 0 {
+            if let entry, entry.completed || entry.resumable {
                 HStack(spacing: Desk.pt(10)) {
                     ProgressView(value: entry.fraction).tint(sectionTint).frame(maxWidth: Desk.pt(220))
-                    Text(entry.resumable ? "Déjà vu à \(Int((entry.fraction * 100).rounded())) %" : "Déjà vu")
+                    Text(entry.resumable ? "À reprendre · \(Int((entry.fraction * 100).rounded())) %" : "✓ Vu")
                         .font(Desk.font(.caption, .medium)).foregroundStyle(.white.opacity(0.7))
                 }
             }
@@ -1481,11 +1483,11 @@ extension MediaDetailPresentation {
     // MARK: Film
 
     private func filmSheet(_ sheet: CGSize) -> some View {
-        let padding = Desk.tv(20)
-        let edgeWidth = Desk.tv(48)
-        let gap = Desk.tv(12)
+        let padding = Desk.tv(6)
+        let edgeWidth = Desk.tv(36)
+        let gap = Desk.tv(8)
         let columnWidth = max(1, sheet.width - 2 * (padding + edgeWidth + gap) - gap)
-        let mediaWidth = min(columnWidth * 0.57, max(columnWidth * 0.44, columnWidth - Desk.tv(620)))
+        let mediaWidth = min(columnWidth * 0.63, max(columnWidth * 0.50, columnWidth - Desk.tv(570)))
         return HStack(spacing: gap) {
             filmNeighbourControl(previous: true)
                 .frame(width: edgeWidth).frame(maxHeight: .infinity)
@@ -1512,7 +1514,8 @@ extension MediaDetailPresentation {
                 .frame(width: edgeWidth).frame(maxHeight: .infinity)
                 .deskFocusSection()
         }
-        .padding(padding)
+        .padding(.horizontal, padding)
+        .padding(.vertical, Desk.tv(20))
         .frame(width: sheet.width, height: sheet.height)
         .background(fullScreenBackdrop)
         .opacity(expanded ? 1 : Self.television ? 0.02 : 0)
@@ -1551,18 +1554,21 @@ extension MediaDetailPresentation {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("media-detail-title")
             chips
-            DeskFlow(spacing: Desk.tv(10)) {
+            HStack(spacing: Desk.tv(6)) {
                 playbackControl
-                control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
+                control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris",
+                        icon: isFavorite ? "star.fill" : "star", iconOnly: true, action: askFavorites)
                 if trailerRoute != .unavailable { trailerControlWithStatus }
+                if trailer.phase == .countdown {
+                    control("trailer-cancel", title: "Rester sur la fiche", icon: "xmark", iconOnly: true) {
+                        cancelAutomaticTrailer(); setFocus("trailer")
+                    }
+                } else if trailer.isPresented {
+                    control("trailer-back", title: "Revoir la jaquette", icon: "photo", iconOnly: true, action: returnFromTrailer)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .deskFocusSection()
-            if trailer.phase == .countdown {
-                control("trailer-cancel", title: "Rester sur la fiche", icon: "pause") {
-                    cancelAutomaticTrailer(); setFocus("trailer")
-                }
-            } else { restoreCoverControl }
             progressNote(for: item.id)
             Divider().overlay(.white.opacity(0.18))
             filmSynopsisReader.frame(minHeight: Desk.tv(150), maxHeight: .infinity).layoutPriority(1)
@@ -1684,27 +1690,27 @@ extension MediaDetailPresentation {
         let boxHeight = min(320, max(282, inner.height * 0.46))
         #endif
         return ZStack(alignment: .topLeading) {
-            sheetSurface(sheet, padding: padding) {
-                HStack(alignment: .top, spacing: Desk.pt(22)) {
+            HStack(alignment: .top, spacing: Desk.pt(22)) {
                     VStack(alignment: .leading, spacing: gap) {
-                        control("back", title: "Les saisons", icon: "chevron.left", action: dismiss)
+                        control("back", title: "Retour", icon: "chevron.left", action: dismiss)
                             .frame(height: backHeight, alignment: .leading)
                         Color.clear.frame(height: boxHeight)
                         seasonList
                     }.frame(width: left).deskFocusSection()
                     episodeColumn.deskFocusSection()
-                    episodePanel.frame(width: right).deskFocusSection()
-                }
+                    episodePanel.padding(Desk.pt(12))
+                        .background(.black.opacity(0.48), in: RoundedRectangle(cornerRadius: Desk.pt(16)))
+                        .frame(width: right).deskFocusSection()
             }
+            .padding(padding)
             MediaDetailCaseArtwork(item: item, year: caseYear, expanded: expanded, hero: hero, showsFormat: false, sideMargin: 14)
                 .frame(width: left, height: boxHeight)
                 .padding(.leading, padding).padding(.top, padding + backHeight + gap)
         }
-    }
-
-    private func seasonTitle(_ season: IPTVSeason?) -> String {
-        guard let season else { return "Épisodes" }
-        return season.number == 0 ? "Spéciaux" : "Saison \(season.number)"
+        .frame(width: sheet.width, height: sheet.height, alignment: .topLeading)
+        #if FLUX_CATALOG_UI_TESTING && os(macOS)
+        .background(CatalogDetailControlFrameProbe(identifier: "media-detail-fullscreen").allowsHitTesting(false))
+        #endif
     }
 
     private var seasonList: some View {
@@ -1776,7 +1782,7 @@ extension MediaDetailPresentation {
             HStack(alignment: .firstTextBaseline, spacing: Desk.pt(10)) {
                 Text(seasonTitle(selectedSeason)).font(Desk.font(.title3, .semibold)).accessibilityAddTraits(.isHeader)
                 if !episodes.isEmpty {
-                    Text("\(episodes.count) \(episodes.count == 1 ? "épisode" : "épisodes")")
+                    Text(InterfaceLanguage.text("Épisodes") + " · " + String(episodes.count))
                         .font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.6))
                 }
             }
@@ -1829,7 +1835,7 @@ extension MediaDetailPresentation {
         let selected = episode.id == selectedEpisodeID
         let focused = focusedID == id
         let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
-        let progress = playback.history.entries[episode.id]?.fraction ?? 0
+        let history = playback.history.entries[episode.id]
         return Button {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
         } label: {
@@ -1846,7 +1852,10 @@ extension MediaDetailPresentation {
                     Text("Épisode \(episodeNumber(episode))").font(Desk.system(12, .bold)).foregroundStyle(sectionTint)
                     Text(episode.name).font(Desk.system(15, .semibold)).lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if progress > 0 { ProgressView(value: progress).tint(sectionTint).frame(height: 3) }
+                    if let history, history.resumable { ProgressView(value: history.fraction).tint(sectionTint).frame(height: 3) }
+                }
+                if history?.completed == true {
+                    Label("Vu", systemImage: "checkmark.circle.fill").font(Desk.font(.caption, .bold))
                 }
                 if let duration = durationText(episode.details.duration) {
                     Text(duration).font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.white.opacity(0.65))

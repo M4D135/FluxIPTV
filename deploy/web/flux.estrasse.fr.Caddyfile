@@ -11,7 +11,7 @@ flux.estrasse.fr {
             import /home/ddd/.config/fluxiptv/download-users
         }
         @androidTV path /tv /tv/
-        redir @androidTV /telechargements/0.9.29/FLUX-Android.apk 302
+        redir @androidTV /telechargements/0.9.30/FLUX-Android.apk 302
         @iphone path /iphone /iphone/
         redir @iphone /?installer=ios 302
     }
@@ -27,6 +27,8 @@ flux.estrasse.fr {
         Cache-Control "no-cache"
         Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; img-src 'self' https: http: data:; media-src 'self' https: http: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; form-action 'none'"
     }
+    @releaseManifest path /version.json
+    header @releaseManifest Access-Control-Allow-Origin "*"
     @modules path *.mjs
     header @modules Content-Type text/javascript
     @segments path *.ts

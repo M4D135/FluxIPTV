@@ -166,41 +166,37 @@ final class TVRemoteNavigationTests: XCTestCase {
 
     @MainActor
     func testTheTelevisionSidebarStaysVisibleWhileBrowsingChannels() {
-        verifySlidingSidebar(scenario: "live", prefix: "live-channel-fixture-live-",
+        verifyStableSidebar(scenario: "live", prefix: "live-channel-fixture-live-",
                              logicalPrefix: "fixture-live-", allLabel: "Toutes les chaînes",
                              category: "Actualités", nextCategory: "Sports", initialIndex: 0)
     }
 
     @MainActor
-    func testTheCinemaSidebarSlidesAwayAndReturnsToItsCategory() {
-        verifySlidingSidebar(scenario: "movies", prefix: "catalog-card-fixture-movie-",
+    func testTheCinemaSidebarStaysVisibleWhileBrowsing() {
+        verifyStableSidebar(scenario: "movies", prefix: "catalog-card-fixture-movie-",
                              logicalPrefix: "fixture-movie-", allLabel: "Tous les films",
                              category: "Aventure", nextCategory: "Drame", initialIndex: 1)
     }
 
     @MainActor
-    func testTheSeriesSidebarSlidesAwayAndReturnsToItsCategory() {
-        verifySlidingSidebar(scenario: "series-many", prefix: "catalog-card-fixture-show-",
+    func testTheSeriesSidebarStaysVisibleWhileBrowsing() {
+        verifyStableSidebar(scenario: "series-many", prefix: "catalog-card-fixture-show-",
                              logicalPrefix: "fixture-show-", allLabel: "Toutes les séries",
                              category: "Comédie", nextCategory: "Drame", initialIndex: 1)
     }
 
     /// Each section uses the production filtering and focus engine. The
     /// fixture alternates two categories, so a highlighted category cannot
-    /// pass for an applied filter, and a remembered title must survive the
-    /// change in the number of columns when the sidebar returns.
+    /// pass for an applied filter, and returning from the sidebar must
+    /// restore the last title without resizing the grid.
     @MainActor
-    private func verifySlidingSidebar(scenario: String, prefix: String, logicalPrefix: String,
+    private func verifyStableSidebar(scenario: String, prefix: String, logicalPrefix: String,
                                       allLabel: String, category: String, nextCategory: String,
                                       initialIndex: Int) {
         let app = launch(scenario, environment: ["FLUX_UI_SIDEBAR_FIXTURE": "1"])
         defer { app.terminate() }
         func title(_ index: Int) -> XCUIElement { element("\(prefix)\(index)", in: app) }
         let sidebar = element("desk-sidebar", in: app)
-        func checkSidebarInGrid() {
-            if scenario == "live" { XCTAssertTrue(appears(sidebar)) }
-            else { assertSidebarHidden(sidebar, in: app) }
-        }
         let all = app.buttons[allLabel].firstMatch
         let chosen = app.buttons[category].firstMatch
         let other = app.buttons[nextCategory].firstMatch
@@ -216,27 +212,20 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertTrue(title(1).exists, "Highlighting a category applied its filter before OK.")
         retainScreenshot("sidebar-\(scenario)-01-category-before-selection", in: app)
 
-        // OK applies the category, gives the remote to its first title and
-        // returns the whole width to the grid, without an unfold strip.
+        // OK applies the category and moves focus to its first title.
         XCUIRemote.shared.press(.select)
         assertFocus(title(0), logical: "\(logicalPrefix)0", in: app)
-        checkSidebarInGrid()
+        XCTAssertTrue(appears(sidebar))
         assertCondition("exists == false", on: title(1), in: app)
         XCTAssertFalse(element("desk-column-unfold", in: app).exists,
-                       "Automatic hiding must not keep a rail taking the grid's width.")
+                       "A category selection must not fold the sidebar.")
         let row = perRow(prefix, stride: 2, in: app)
-        let expanded = assertTwoWholeRows(prefix, columns: row, stride: 2, in: app)
-        if scenario == "live" {
-            XCTAssertEqual(expanded.width, shownWidth, accuracy: 3, "Television must keep a stable grid width.")
-        } else {
-            XCTAssertGreaterThan(expanded.width, shownWidth + 50)
-        }
-        retainScreenshot("sidebar-\(scenario)-02-category-grid-full-width", in: app)
+        let filteredRow = assertTwoWholeRows(prefix, columns: row, stride: 2, in: app)
+        XCTAssertEqual(filteredRow.width, shownWidth, accuracy: 3, "Selecting a category resized the grid.")
+        retainScreenshot("sidebar-\(scenario)-02-filtered-grid", in: app)
         let initialGrid = scenario == "live" ? nil : catalogGridGeometry(in: app)
 
-        // Left from the first column of another row reopens the active
-        // category. Right closes it and restores that exact title after
-        // the grid has changed its number of columns twice.
+        // Left returns to the active category. Right restores the same title.
         let rememberedIndex = row * 2
         XCUIRemote.shared.press(.down)
         assertFocus(title(rememberedIndex), logical: "\(logicalPrefix)\(rememberedIndex)", in: app)
@@ -264,7 +253,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
         XCUIRemote.shared.press(.right)
         assertFocus(title(rememberedIndex), logical: "\(logicalPrefix)\(rememberedIndex)", in: app)
-        checkSidebarInGrid()
+        XCTAssertTrue(appears(sidebar))
         if scenario != "live" {
             assertCatalogGridClipped(prefix, selectedIndex: rememberedIndex,
                                      name: "sidebar-\(scenario)-03b-native-grid-reentered", in: app)
@@ -277,7 +266,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.down, to: other, maximumPresses: 3, in: app)
         XCUIRemote.shared.press(.select)
         assertFocus(title(1), logical: "\(logicalPrefix)1", in: app)
-        checkSidebarInGrid()
+        XCTAssertTrue(appears(sidebar))
         assertCondition("exists == false", on: title(0), in: app)
         XCUIRemote.shared.press(.left)
         assertFocus(other, logical: "live-category-\(nextCategory)", in: app)
@@ -286,7 +275,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // the chosen category off and silently return to every title.
         XCUIRemote.shared.press(.select)
         assertFocus(title(1), logical: "\(logicalPrefix)1", in: app)
-        checkSidebarInGrid()
+        XCTAssertTrue(appears(sidebar))
         assertCondition("exists == false", on: title(0), in: app)
         retainScreenshot("sidebar-\(scenario)-04-second-category", in: app)
         print("PASS: TV_REMOTE \(scenario) verified sidebar visibility, two complete rows and return to the active category and remembered title")
@@ -1063,6 +1052,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: play, in: app)
         assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCTAssertTrue(appears(element("desk-sidebar", in: app)))
         print("PASS: TV_REMOTE the full-screen film page reached its edge arrow and Close, opened and closed the lists, saved a favourite, kept its synopsis inline and returned directly to its sleeve")
     }
 
@@ -1595,12 +1585,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         // Menu: the shelf of the seasons, on the season that was open.
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: play, in: app)
-        assertFocus(element("season-sleeve-11", in: app), logical: "season-11", in: app)
-        retainScreenshot("series-03-shelf", in: app)
-        // Menu again: the catalogue of the series, on the series that was open.
-        XCUIRemote.shared.press(.menu)
         assertFocus(element("catalog-card-fixture-series", in: app), logical: "fixture-series", in: app)
-        print("PASS: TV_REMOTE series fiche entered its episodes and its seasons on the selected row, followed the season under the remote, returned to that season on the shelf and then to the series in its catalogue")
+        XCTAssertTrue(appears(element("desk-sidebar", in: app)))
+        print("PASS: TV_REMOTE series fiche entered its episodes and its seasons on the selected row, followed the season under the remote, returned directly to the series in its catalogue")
     }
 
     @MainActor
@@ -1961,15 +1948,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         // About forty channels a page in whole rows (`DeskChannelGrid`).
         XCUIRemote.shared.press(.right)
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
-        // Right now slides the column away automatically. Measure this
-        // actual grid: its columns can differ from the initially open one
-        // and from the manually folded grid that kept an unfold strip.
-        let fullWidthRow = perRow("live-channel-fixture-live-", in: app)
+        // The expanded sidebar sets the row width for this page.
+        let currentRow = perRow("live-channel-fixture-live-", in: app)
         let next = element("navigation-page-next-foot", in: app)
         move(.down, to: next, maximumPresses: 24, in: app)
         retainScreenshot("folds-03-foot-of-the-page", in: app)
         XCUIRemote.shared.press(.select)
-        let size = fullWidthRow * max(8, Int((40.0 / Double(fullWidthRow)).rounded(.up)))
+        let size = currentRow * max(8, Int((40.0 / Double(currentRow)).rounded(.up)))
         assertFocus(channel(size), logical: "fixture-live-\(size)", in: app)
         assertCondition("exists == false", on: channel(0), in: app)
         retainScreenshot("folds-04-next-page-from-its-top", in: app)
@@ -2252,6 +2237,28 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("hasFocus == true", on: play, in: app)
         assertCondition("exists == false", on: deep, in: app)
         print("PASS: TV_REMOTE a folder of the dock opened the folder it holds, Menu and its first row led back, and a film opened from two folders deep")
+    }
+
+    @MainActor
+    func testManageNestedDockFolderFocusesItsOwnControls() {
+        let app = launch("dock-folders")
+        defer { app.terminate() }
+        let folder = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "navigation-dock-folder-", "Soirée")).firstMatch
+        let inner = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "dock-fan-folder:")).firstMatch
+        XCUIRemote.shared.press(.down)
+        walkDock(to: folder, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(inner, in: app)
+        XCUIRemote.shared.press(.select)
+        let manage = element("dock-fan-all", in: app)
+        move(.up, to: manage, maximumPresses: 5, in: app)
+        XCUIRemote.shared.press(.select)
+        let rename = app.buttons["Renommer Classiques"]
+        assertCondition("hasFocus == true", on: rename, in: app)
+        XCTAssertTrue(rename.isHittable)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(element("settings-dock-section-name", in: app).waitForExistence(timeout: 8))
+        retainScreenshot("folder-settings-directly-at-classiques", in: app)
     }
 
     @MainActor
@@ -2615,8 +2622,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         // Menu: the shelf of the seasons, on that one; then the series.
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: play, in: app)
-        assertFocus(element("season-sleeve-3", in: app), logical: "season-3", in: app)
-        XCUIRemote.shared.press(.menu)
         assertFocus(sleeve, logical: "fixture-series", in: app)
         print("PASS: TV_REMOTE dock shortcut of a season opened the fiche of its series on that season")
 
@@ -2632,8 +2637,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("dock-series-02-episode", in: app)
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: play, in: app)
-        assertFocus(element("season-sleeve-12", in: app), logical: "season-12", in: app)
-        XCUIRemote.shared.press(.menu)
         assertFocus(sleeve, logical: "fixture-series", in: app)
         print("PASS: TV_REMOTE dock shortcut of an episode opened the fiche of its series on that episode")
 
@@ -2641,12 +2644,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.down)
         walkDock(to: series, in: app)
         XCUIRemote.shared.press(.select)
-        assertFocus(element("season-sleeve-1", in: app), logical: "season-1", in: app)
-        XCTAssertFalse(play.exists)
+        assertFocus(play, in: app)
+        XCTAssertTrue(element("media-detail-episode-fixture-series-s1-e1", in: app).exists)
         retainScreenshot("dock-series-03-seasons", in: app)
         XCUIRemote.shared.press(.menu)
         assertFocus(sleeve, logical: "fixture-series", in: app)
-        print("PASS: TV_REMOTE dock shortcut of a series opened its shelf of seasons")
+        print("PASS: TV_REMOTE dock shortcut of a series opened its episodes")
     }
 
     /// The dock as a user fills it: shortcuts, a video in progress, and a
@@ -3090,15 +3093,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         return (0..<count).reduce(CGRect.null) { bounds, index in
             bounds.union(element("\(prefix)\(index * stride)", in: app).frame)
         }
-    }
-
-    @MainActor
-    private func assertSidebarHidden(_ sidebar: XCUIElement, in app: XCUIApplication,
-                                     file: StaticString = #filePath, line: UInt = #line) {
-        let hidden = NSPredicate { _, _ in
-            !sidebar.exists || !sidebar.frame.intersects(app.frame)
-        }
-        assertCondition(hidden, on: sidebar, in: app, file: file, line: line)
     }
 
     private struct CatalogGridGeometry: Decodable {

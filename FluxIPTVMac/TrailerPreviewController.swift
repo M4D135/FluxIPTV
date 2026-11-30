@@ -20,6 +20,7 @@ import Foundation
     private(set) var generation = UUID()
     static let countdownDuration: TimeInterval = 3
 
+    private var alternateExcerpt: URL?
     private var countdownTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
     #if os(tvOS)
@@ -42,7 +43,7 @@ import Foundation
         }
     }
 
-    func schedule(_ route: TrailerPreviewRoute) {
+    func schedule(_ route: TrailerPreviewRoute, fallback: URL? = nil) {
         stop()
         guard Self.supports(route) else { return }
         let token = generation
@@ -52,7 +53,7 @@ import Foundation
             do { try await Task.sleep(nanoseconds: 3_000_000_000) }
             catch { return }
             guard let self, !Task.isCancelled, self.generation == token else { return }
-            self.start(route)
+            self.start(route, fallback: fallback)
         }
     }
 
@@ -63,10 +64,11 @@ import Foundation
         stop()
     }
 
-    func start(_ route: TrailerPreviewRoute) {
+    func start(_ route: TrailerPreviewRoute, fallback: URL? = nil) {
         stop()
         guard Self.supports(route) else { return }
         let token = generation
+        if case .youtube = route { alternateExcerpt = fallback }
         isPresented = true
         phase = .loading
         switch route {
@@ -141,6 +143,7 @@ import Foundation
     }
 
     func stop() {
+        alternateExcerpt = nil
         generation = UUID()
         countdownTask?.cancel(); countdownTask = nil
         timeoutTask?.cancel(); timeoutTask = nil
@@ -271,6 +274,10 @@ import Foundation
 
     private func fail(_ message: String, token: UUID) {
         guard generation == token else { return }
+        if let alternateExcerpt {
+            start(.excerpt(alternateExcerpt))
+            return
+        }
         timeoutTask?.cancel(); timeoutTask = nil
         releaseNativePlayer()
         #if os(tvOS)

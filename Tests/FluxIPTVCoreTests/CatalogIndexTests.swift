@@ -27,6 +27,21 @@ final class CatalogIndexTests: XCTestCase {
         XCTAssertEqual(slice.retaining(ids:["movie-144","movie-3","movie-60","missing"]).items.map(\.id),["movie-3","movie-60","movie-144"])
         XCTAssertTrue(CatalogSlice().window(page:100,size:64).isEmpty)
     }
+    func testContiguousCategoryAtAnOffsetAndSparseSelectionKeepCatalogueIDs() throws {
+        let channel = item(0, kind: .live)
+        let films = (0..<9).map { item($0, group: $0 < 3 ? "Avant" : "Après") }
+        let index = CatalogIndex([channel] + films)
+        let category = index.unfiltered(.movie).slice(group: "Après")
+        XCTAssertEqual(category.window(page: 1, size: 2).map(\.id), [films[5].id, films[6].id])
+        XCTAssertEqual(category.index(of: films[3].id), 0)
+        XCTAssertNil(category.index(of: films[2].id))
+        let retained = category.retaining(ids: [films[3].id, films[5].id, films[6].id])
+        XCTAssertNil(retained.index(of: films[4].id))
+        XCTAssertEqual(retained.adjacent(to: films[3].id, offset: 1)?.id, films[5].id)
+        let matching = try index.matching(kind: .movie, search: "après").all
+        XCTAssertEqual(matching.items.map(\.id), Array(films[3...].map(\.id)))
+        XCTAssertNil(matching.index(of: channel.id))
+    }
     func testVirtualGridMatchesOldFocusAlgorithm() {
         let slice = CatalogSlice((0..<23).map { item($0) })
         let prefix = [["header-a","header-b"],["filter"],[]]

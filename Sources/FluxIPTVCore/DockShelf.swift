@@ -256,37 +256,67 @@ public struct DockArrangement: Equatable, Sendable {
     }
     public func entry(id: String) -> DockEntry? { entries.first { $0.id == id } }
 
-    /// The same bar with at most `limit` entries, so that no icon has to
-    /// shrink below what a television shows well. The recents leave first,
-    /// the oldest first. Then the shortcuts added last go into one more
-    /// folder, at the end of the shortcuts: nothing that was kept is lost.
-    /// The destinations, what is in progress and the folders always stay.
-    /// `sparingRecents`: on the home screen the recents have a row of
-    /// their own to stand on, and only the shortcuts are too many.
+    /// Keep destinations in place. When space runs out, fold the tail of each
+    /// category in the order it appeared on the shelf. The overflow icon
+    /// itself consumes one slot, including in a bar made entirely of folders.
     public func fitted(to limit: Int, sparingRecents: Bool = false) -> DockArrangement {
-        var groups = groups
-        var hidden = hidden
-        func total() -> Int { groups.reduce(0) { $0 + $1.count } }
-        func isRecent(_ entry: DockEntry) -> Bool { if case .recent = entry { return true } else { return false } }
-        func isShortcut(_ entry: DockEntry) -> Bool { if case .shortcut = entry { return true } else { return false } }
-        func lastGroup(_ test: (DockEntry) -> Bool) -> Int? { groups.lastIndex { $0.contains(where: test) } }
-        while !sparingRecents, total() > limit, let g = lastGroup(isRecent), let i = groups[g].lastIndex(where: isRecent) {
-            groups[g].remove(at: i)
+        let count = groups.reduce(0) { $0 + $1.count }
+        guard count > limit else { return self }
+        var shortcuts = 0, recents = 0, destinations = 0, existingMore = false
+        for group in groups {
+            for entry in group {
+                switch entry {
+                case .destination: destinations += 1
+                case .shortcut: shortcuts += 1
+                case .recent: recents += 1
+                case .more: existingMore = true
+                default: break
+                }
+            }
         }
-        let folded = groups.contains { $0.contains(.more) }
-        guard total() > limit, lastGroup(isShortcut) != nil else { return DockArrangement(groups: groups, hidden: hidden) }
-        // The folder takes the place of one shortcut more.
-        let room = folded ? 0 : 1
-        var anchor = lastGroup(isShortcut) ?? 0
-        while total() + room > limit, let g = lastGroup(isShortcut), let i = groups[g].lastIndex(where: isShortcut) {
-            hidden.insert(groups[g].remove(at: i), at: 0)
-            anchor = g
+        let capacity = max(limit, destinations + 1)
+        guard count > capacity else { return self }
+        let dropped = sparingRecents ? 0 : min(recents, count - capacity)
+        let needsOverflow = count - dropped > capacity
+        var excess = needsOverflow ? count - dropped - capacity + (existingMore ? 0 : 1) : 0
+        let foldedShortcuts = min(excess, shortcuts)
+        excess -= foldedShortcuts
+        let foldedRecents = min(excess, recents - dropped)
+        excess -= foldedRecents
+        var keepShortcuts = shortcuts - foldedShortcuts
+        var keepRecents = recents - dropped - foldedRecents
+        var keepOthers = count - destinations - shortcuts - recents - (existingMore ? 1 : 0) - excess
+        var visible = Array(repeating: [DockEntry](), count: groups.count)
+        var folded: [DockEntry] = []
+        var firstFoldedGroup: Int?, lastShortcutGroup: Int?
+        for (i, group) in groups.enumerated() {
+            for entry in group {
+                let show: Bool
+                switch entry {
+                case .shortcut:
+                    show = keepShortcuts > 0
+                    if show { keepShortcuts -= 1; lastShortcutGroup = i }
+                case .recent:
+                    show = keepRecents > 0
+                    if show { keepRecents -= 1 }
+                    else if !sparingRecents { continue }
+                case .destination, .more: show = true
+                default:
+                    show = keepOthers > 0
+                    if show { keepOthers -= 1 }
+                }
+                if show { visible[i].append(entry) }
+                else {
+                    if firstFoldedGroup == nil { firstFoldedGroup = i }
+                    folded.append(entry)
+                }
+            }
         }
-        if !folded {
-            // After the last shortcut still shown, or where they stood.
-            if let g = lastGroup(isShortcut) { groups[g].append(.more) } else { groups[anchor].append(.more) }
+        if !existingMore, let anchor = lastShortcutGroup ?? firstFoldedGroup, needsOverflow {
+            visible[anchor].append(.more)
         }
-        return DockArrangement(groups: groups, hidden: hidden)
+        folded.append(contentsOf: hidden)
+        return DockArrangement(groups: visible, hidden: folded)
     }
 }
 

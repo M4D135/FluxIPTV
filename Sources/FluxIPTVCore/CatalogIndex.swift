@@ -64,12 +64,17 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
     /// The items at `positions`, which ascend.
     fileprivate func picking(_ positions: [Int]) -> CatalogItems {
         let places = positions.map { place($0) }
-        return CatalogItems(storage: storage, picks: places, count: places.count)
+        return sharing(places)
     }
 
     /// Other titles of the same catalogue, by their places, which ascend.
     fileprivate func sharing(_ places: [Int32]) -> CatalogItems {
-        CatalogItems(storage: storage, picks: places, count: places.count)
+        // Provider catalogues often keep a media kind or a whole category together.
+        // The places are strictly increasing, so the endpoints prove a contiguous run.
+        if let first = places.first, let last = places.last, Int(last) - Int(first) == places.count - 1 {
+            return CatalogItems(storage: storage, picks: nil, lower: Int(first), count: places.count)
+        }
+        return CatalogItems(storage: storage, picks: places, count: places.count)
     }
 
     public static func == (left: CatalogItems, right: CatalogItems) -> Bool {
@@ -130,8 +135,7 @@ public struct CatalogSlice: Sendable {
     }
     /// A virtual grid: no allocation of tens of thousands of focus IDs/rows per click.
     public func move(from current: String?, action: RemoteAction, prefix: [[String]], columns: Int) -> String? {
-        let head = prefix.filter { !$0.isEmpty }
-        guard !items.isEmpty else { return RemoteNavigation.move(from: current, action: action, rows: head) }
+        guard !items.isEmpty else { return RemoteNavigation.move(from: current, action: action, rows: prefix) }
         let width = max(1,columns)
         if let i = index(of: current) {
             let row = i / width, col = i % width
@@ -139,7 +143,7 @@ public struct CatalogSlice: Sendable {
             case .left: return items[max(row * width,i-1)].id
             case .right: return items[min(items.count-1,min(i+1,(row+1)*width-1))].id
             case .up:
-                if row == 0, let last = head.last { return last[min(col,last.count-1)] }
+                if row == 0, let last = prefix.last(where: { !$0.isEmpty }) { return last[min(col,last.count-1)] }
                 return items[max(0,i-width)].id
             case .down:
                 let nextStart = (row+1)*width
@@ -148,6 +152,7 @@ public struct CatalogSlice: Sendable {
             default: return items[i].id
             }
         }
+        let head = prefix.filter { !$0.isEmpty }
         guard let current, let r = head.firstIndex(where: { $0.contains(current) }), let c = head[r].firstIndex(of: current) else { return head.first?.first ?? items.first?.id }
         if action == .down && r == head.count-1 { return items[min(min(c,width-1),items.count-1)].id }
         return RemoteNavigation.move(from: current,action:action,rows:head)

@@ -470,7 +470,7 @@ struct AppearanceStudio: View {
         ZStack(alignment: .bottom) {
             if shelf == .dock { themeSamples.padding(.bottom, Desk.pt(28)) }
             if fullScreenHint {
-                Text(Self.returnHint)
+                Text(LocalizedStringKey(Self.returnHint))
                     .font(Desk.font(.callout, .semibold))
                     .padding(.horizontal, Desk.pt(18)).padding(.vertical, Desk.pt(10))
                     .background(.black.opacity(0.55), in: Capsule())
@@ -575,9 +575,9 @@ struct AppearanceStudio: View {
     private var info: some View {
         let item = resting ?? cursor
         return VStack(alignment: .leading, spacing: Desk.pt(8)) {
-            Text(heading(item)).font(Desk.font(.largeTitle, .bold)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(LocalizedStringKey(heading(item))).font(Desk.font(.largeTitle, .bold)).lineLimit(1).minimumScaleFactor(0.6)
             if let detail = detail(item) {
-                Text(detail).font(Desk.font(.title3)).foregroundStyle(.white.opacity(0.84)).lineLimit(2)
+                Text(LocalizedStringKey(detail)).font(Desk.font(.title3)).foregroundStyle(.white.opacity(0.84)).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: Desk.pt(12)) {
@@ -591,7 +591,7 @@ struct AppearanceStudio: View {
                         .overlay(Capsule().strokeBorder(Color.cyan.opacity(0.7), lineWidth: 1))
                 }
                 if let action = actionText(cursor) {
-                    Text(action).font(Desk.font(.callout, .semibold)).foregroundStyle(.cyan)
+                    Text(LocalizedStringKey(action)).font(Desk.font(.callout, .semibold)).foregroundStyle(.cyan)
                 }
             }
             if shelf == .backdrops, stage == .off {
@@ -639,7 +639,7 @@ struct AppearanceStudio: View {
     private func rail(_ line: StudioRow) -> some View {
         let list = items(line)
         return VStack(alignment: .leading, spacing: Desk.pt(6)) {
-            Text(railTitle(line)).font(Desk.font(.headline, .semibold))
+            Text(LocalizedStringKey(railTitle(line))).font(Desk.font(.headline, .semibold))
                 .foregroundStyle(.white.opacity(row == line ? 1 : 0.82))
                 .shadow(color: .black.opacity(0.75), radius: 6, y: 2)
             ScrollViewReader { proxy in
@@ -698,10 +698,10 @@ struct AppearanceStudio: View {
     }
     private func hint(_ key: String, _ text: String) -> some View {
         HStack(spacing: Desk.pt(8)) {
-            Text(key).font(Desk.font(.caption, .bold))
+            Text(LocalizedStringKey(key)).font(Desk.font(.caption, .bold))
                 .padding(.horizontal, Desk.pt(8)).padding(.vertical, Desk.pt(3))
                 .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: Desk.pt(6), style: .continuous))
-            Text(text).font(Desk.font(.caption, .medium)).foregroundStyle(.white.opacity(0.75))
+            Text(LocalizedStringKey(text)).font(Desk.font(.caption, .medium)).foregroundStyle(.white.opacity(0.75))
         }
     }
 
@@ -735,7 +735,7 @@ struct AppearanceStudio: View {
             }, isSelected: { item == cursor && !fullScreen })
             #endif
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(heading(item))
+            .accessibilityLabel(LocalizedStringKey(heading(item)))
             .accessibilityIdentifier("studio-" + item.key)
             .accessibilityValue(isChosen(item) ? "Choisi" : "")
             .accessibilityAddTraits(item == cursor ? .isSelected : [])
@@ -764,7 +764,7 @@ struct AppearanceStudio: View {
             .overlay(alignment: .topTrailing) {
                 if let number { StudioBadge(text: "\(number)").padding(Desk.pt(8)) }
             }
-            Text(picture.title).font(Desk.font(.caption, .medium)).lineLimit(1)
+            Text(LocalizedStringKey(picture.title)).font(Desk.font(.caption, .medium)).lineLimit(1)
                 .foregroundStyle(.white.opacity(focused ? 1 : 0.7))
                 .frame(width: width, alignment: .leading)
         }
@@ -787,7 +787,7 @@ struct AppearanceStudio: View {
             }
             .overlay(alignment: .topLeading) { StudioBadge(text: "\(index + 1)").padding(Desk.pt(8)) }
             .offset(y: lifted ? -Desk.pt(8) : 0)
-            Text(shown.indices.contains(index) ? shown[index].title : "")
+            Text(LocalizedStringKey(shown.indices.contains(index) ? shown[index].title : ""))
                 .font(Desk.font(.caption, .medium)).lineLimit(1)
                 .foregroundStyle(.white.opacity(focused ? 1 : 0.7)).frame(width: width, alignment: .leading)
         }
@@ -824,7 +824,7 @@ struct AppearanceStudio: View {
                     LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
                     HStack(spacing: Desk.pt(8)) {
                         Image(systemName: symbol)
-                        Text(mode.title).lineLimit(1)
+                        Text(LocalizedStringKey(mode.title)).lineLimit(1)
                         Spacer(minLength: 0)
                         if chosen { Image(systemName: "checkmark.circle.fill").foregroundStyle(.cyan) }
                     }
@@ -832,7 +832,7 @@ struct AppearanceStudio: View {
                 }
                 .frame(width: width, height: height)
             }
-            Text(caption).font(Desk.font(.caption, .medium)).lineLimit(1)
+            Text(LocalizedStringKey(caption)).font(Desk.font(.caption, .medium)).lineLimit(1)
                 .foregroundStyle(.white.opacity(focused ? 1 : 0.7)).frame(width: width, alignment: .leading)
         }
     }
@@ -855,8 +855,8 @@ struct AppearanceStudio: View {
             .overlay(alignment: .topTrailing) {
                 if chosen { Image(systemName: "checkmark.circle.fill").font(Desk.system(22, .bold)).foregroundStyle(.cyan).padding(Desk.pt(8)) }
             }
-            Text(theme.title).font(Desk.font(.callout, .semibold)).lineLimit(1)
-            Text(theme.subtitle).font(Desk.font(.caption2)).foregroundStyle(.white.opacity(0.66))
+            Text(LocalizedStringKey(theme.title)).font(Desk.font(.callout, .semibold)).lineLimit(1)
+            Text(LocalizedStringKey(theme.subtitle)).font(Desk.font(.caption2)).foregroundStyle(.white.opacity(0.66))
                 .lineLimit(2, reservesSpace: true).frame(width: width, alignment: .leading)
         }
     }
@@ -867,7 +867,7 @@ struct AppearanceStudio: View {
         let shape = Capsule()
         return HStack(spacing: Desk.pt(8)) {
             if let symbol = symbol(item) { Image(systemName: symbol) }
-            Text(chipTitle(item)).lineLimit(1)
+            Text(LocalizedStringKey(chipTitle(item))).lineLimit(1)
             if case .scope(let space?) = item, keepsOwn(space) {
                 Circle().fill(focused ? Color.black : Color.cyan).frame(width: Desk.pt(8), height: Desk.pt(8))
             }
@@ -1060,7 +1060,7 @@ private struct StudioGloss<Content: View>: View {
 private struct StudioBadge: View {
     let text: String
     var body: some View {
-        Text(text).font(Desk.font(.callout, .bold)).monospacedDigit()
+        Text(LocalizedStringKey(text)).font(Desk.font(.callout, .bold)).monospacedDigit()
             .frame(minWidth: Desk.pt(30), minHeight: Desk.pt(30))
             .padding(.horizontal, Desk.pt(4))
             .background(Color.cyan, in: Capsule())

@@ -1,4 +1,5 @@
-import { readSections, saveSections } from "./dock-sections.mjs";
+import { t as uiText, interfaceLanguages } from "./interface-language.mjs";
+import { readSections, saveSections, focusFolderWhenReady } from "./dock-sections.mjs";
 import { openStudio } from "./appearance.mjs";
 import {
   $,
@@ -28,14 +29,14 @@ const pages = [
 export function settings(ctx, section, change) {
   const layout = el("section", null, "workbench settings");
   const nav = el("aside", null, "sidebar glass");
-  const cap = el("h2", "Réglages", "eyebrow");
+  const cap = el("h2", uiText("Réglages"), "eyebrow");
   const heading = el("div", null, "side-title");
   const settingsIcon = icon("gear");
   settingsIcon.classList.add("settings-symbol");
   heading.append(screenNavigation(ctx.goBack), settingsIcon, cap);
   nav.append(heading);
   for (const [name, sym] of pages) {
-    const item = button(name, () => change(name), sym, name === section ? "selected" : "");
+    const item = button(uiText(name), () => change(name), sym, name === section ? "selected" : "");
     if (name === section) {
       item.setAttribute("aria-current", "page");
       const check = icon("check");
@@ -44,22 +45,22 @@ export function settings(ctx, section, change) {
     }
     nav.append(item);
   }
-  nav.append(downloadsLink(), el("small", "FLUX 0.9.29", "version"));
+  nav.append(downloadsLink(), el("small", "FLUX 0.9.30", "version"));
   const panel = el("section", null, "settings-panel glass");
-  panel.append(el("h1", section));
+  panel.append(el("h1", uiText(section)));
   const { source, prefs, save } = ctx;
   let group = panel;
   const subtitles = {Sources:"Vos abonnements et vos playlists.", Apparence:"Studio, image du titre, thème, couleurs des écrans et fiches.", Graphismes:"Qualité et réglages graphiques de l’appareil.", Dock:"Emplacement, loupe, icônes, raccourcis et dossiers.", Clavier:"Navigation et touche Retour.", Vidéo:"Moteur de lecture et déplacements dans la vidéo.", Réseau:"Compromis entre zapping et stabilité.", "Audio et sous-titres":"Pistes du média en cours et volume.", Bibliothèque:"Historique de lecture et confidentialité.", Diagnostic:"État du lecteur, sans adresse ni mot de passe."};
   const intro = el("header", null, "settings-heading");
-  intro.append(panel.firstChild, el("p", subtitles[section]));
+  intro.append(panel.firstChild, el("p", uiText(subtitles[section])));
   panel.append(intro);
   function card(title, description) {
     group = el("section", null, "prefs-card");
-    group.append(el("h2", title), el("p", description), el("hr"));
+    group.append(el("h2", uiText(title)), el("p", uiText(description)), el("hr"));
     panel.append(group);
   }
   function toggle(label, key) {
-    const row = el("label", label, "setting-row prefs-toggle");
+    const row = el("label", uiText(label), "setting-row prefs-toggle");
     const input = el("input", null, "prefs-switch");
     input.type = "checkbox";
     input.setAttribute("role", "switch");
@@ -71,14 +72,14 @@ export function settings(ctx, section, change) {
   }
   function choice(label, key, options) {
     const row = el("fieldset", null, "prefs-choice");
-    row.append(el("legend", label));
+    row.append(el("legend", uiText(label)));
     for (const [value, title] of options) {
-      const keyButton = button(title, () => {
+      const keyButton = button(uiText(title), () => {
         save(key, value);
         for (const key of row.querySelectorAll("button"))
           key.setAttribute("aria-pressed", String(key === keyButton));
       });
-      keyButton.setAttribute("aria-label", label + " · " + title);
+      keyButton.setAttribute("aria-label", uiText(label) + " · " + uiText(title));
       keyButton.setAttribute("aria-pressed", String(String(prefs[key]) === value));
       row.append(keyButton);
     }
@@ -90,6 +91,22 @@ export function settings(ctx, section, change) {
   function info(s) {
     group.append(el("p", s, "secondary-text"));
   }
+  if (section === "Apparence") {
+    const label = el("label", uiText("Langue de l’interface"), "setting-row");
+    const language = el("select");
+    language.id = "interface-language";
+    language.add(new Option(uiText("Langue de l’appareil"), "system"));
+    for (const [code, nativeName] of interfaceLanguages) {
+      const option = new Option(nativeName, code);
+      option.lang = code;
+      option.dir = "auto";
+      language.add(option);
+    }
+    language.value = prefs.interfaceLanguage || "system";
+    language.onchange = () => save("interfaceLanguage", language.value);
+    label.append(language);
+    panel.append(label);
+  }
   if (section === "Sources") {
     if (source) {
       const row = el("div", null, "source-row active-source");
@@ -98,7 +115,7 @@ export function settings(ctx, section, change) {
       name.append(
         el("strong", source.label),
         " ",
-        badge("ACTIVE", "cyan"),
+        badge(uiText("ACTIVE"), "cyan"),
         el(
           "small",
           source.type +
@@ -116,26 +133,26 @@ export function settings(ctx, section, change) {
       );
       row.append(
         name,
-        button("Actualiser", ctx.refresh, "refresh"),
-        namedButton("Déconnecter la source", ctx.disconnect, "trash"),
+        button(uiText("Actualiser"), ctx.refresh, "refresh"),
+        namedButton(uiText("Déconnecter la source"), ctx.disconnect, "trash"),
       );
       panel.append(row);
     }
     const add = button("", ctx.open, "plus", "source-row add-source");
     const text = el("span");
     text.append(
-      el("strong", "Ajouter une source"),
-      el("small", "Xtream Codes, lien M3U ou fichier M3U"),
+      el("strong", uiText("Ajouter une source")),
+      el("small", uiText("Xtream Codes, lien M3U ou fichier M3U")),
     );
     add.append(text, icon("next"));
     panel.append(add);
     panel.append(
-      el("small", "Les identifiants restent dans cet onglet.", "note"),
+      el("small", uiText("Les identifiants restent dans cet onglet."), "note"),
     );
     if (!source)
       panel.append(
         button(
-          "Catalogue local de démonstration",
+          uiText("Catalogue local de démonstration"),
           ctx.demo,
           "play",
           "demo-link",
@@ -143,15 +160,15 @@ export function settings(ctx, section, change) {
       );
   } else if (section === "Apparence") {
     panel.append(
-      el("h2", "Studio d’apparence"),
+      el("h2", uiText("Studio d’apparence")),
       button(
-        "Fonds",
+        uiText("Fonds"),
         () => openStudio(prefs, save, "art"),
         "eye",
         "source-row",
       ),
       button(
-        "Thème",
+        uiText("Thème"),
         () => openStudio(prefs, save, "theme"),
         "grid",
         "source-row",
@@ -165,35 +182,35 @@ export function settings(ctx, section, change) {
     toggle("Aperçu TV automatique", "preview");
     numericChoice("Délai avant l’aperçu TV", "previewDelay", [1,3,5,10], "s");
   } else if (section === "Dock") {
-    card("Emplacement", "Sous la colonne de navigation, le dock est compact. En bas ou en haut, il garde une bande pour lui. À gauche et à droite, il devient une colonne. Sur l’accueil, il se tient en bas, en grand.");
-    const visibility = toggle("Afficher le dock sur les écrans", "dock");
-    const caption = el("p", "L’accueil garde son dock pour aller partout. Quand le dock est masqué, Retour et Accueil sont en haut de la colonne.");
+    card(uiText("Emplacement"), uiText("Sous la colonne de navigation, le dock est compact. En bas ou en haut, il garde une bande pour lui. À gauche et à droite, il devient une colonne. Sur l’accueil, il se tient en bas, en grand."));
+    const visibility = toggle(uiText("Afficher le dock sur les écrans"), "dock");
+    const caption = el("p", uiText("L’accueil garde son dock pour aller partout. Quand le dock est masqué, Retour et Accueil sont en haut de la colonne."));
     const positions = el("fieldset", null, "dock-positions");
-    positions.setAttribute("aria-label", "Emplacement du dock");
+    positions.setAttribute("aria-label", uiText("Emplacement du dock"));
     function syncPositions() {
       positions.disabled = !visibility.checked;
       for (const tile of positions.children)
         tile.setAttribute("aria-pressed", String(tile.dataset.position === prefs.dockPosition));
     }
-    for (const [key, title] of [["bottom","En bas"], ["corner","Sous la colonne"], ["top","En haut"], ["leading","À gauche"], ["trailing","À droite"]]) {
+    for (const [key, title] of [["bottom",uiText("En bas")], ["corner",uiText("Sous la colonne")], ["top",uiText("En haut")], ["leading",uiText("À gauche")], ["trailing",uiText("À droite")]]) {
       const tile = button("", () => { save("dockPosition", key); syncPositions(); });
       tile.dataset.position = key;
-      tile.setAttribute("aria-label", "Dock " + title.toLowerCase());
+      tile.setAttribute("aria-label", uiText("Dock · %@", title));
       tile.append(el("span", null, "position-screen"), el("span", title));
       positions.append(tile);
     }
     visibility.addEventListener("change", syncPositions);
     syncPositions();
     group.append(caption, positions);
-    card("Loupe et sélection", "L’icône sous la télécommande, le clavier ou le pointeur grandit, et ses voisines un peu moins.");
-    choice("Agrandissement", "magnify", [
-      ["off", "Aucune"], ["light", "Légère"], ["normal", "Normale"],
-      ["strong", "Forte"], ["maximum", "Maximale"],
+    card(uiText("Loupe et sélection"), uiText("L’icône sous la télécommande, le clavier ou le pointeur grandit, et ses voisines un peu moins."));
+    choice(uiText("Agrandissement"), "magnify", [
+      ["off", uiText("Aucune")], ["light", uiText("Légère")], ["normal", uiText("Normale")],
+      ["strong", uiText("Forte")], ["maximum", uiText("Maximale")],
     ]);
-    choice("Icône sélectionnée", "focusLook", [
-      ["ring", "Contour"], ["halo", "Halo"], ["lift", "Soulevé"],
+    choice(uiText("Icône sélectionnée"), "focusLook", [
+      ["ring", uiText("Contour")], ["halo", uiText("Halo")], ["lift", uiText("Soulevé")],
     ]);
-    card("Icônes", "Glissez une icône dans le dock pour la déplacer, ou utilisez les flèches.");
+    card(uiText("Icônes"), uiText("Glissez une icône dans le dock pour la déplacer, ou utilisez les flèches."));
     const orderList = el("div");
     function showOrder() {
       orderList.replaceChildren();
@@ -202,11 +219,11 @@ export function settings(ctx, section, change) {
         const row = el("div", null, "setting-row");
         const label = el("span", null, "order-label");
         label.dataset.room = id;
-        label.append(icon(rooms[id].icon), rooms[id].label);
+        label.append(icon(rooms[id].icon), uiText(rooms[id].label));
         row.append(label);
         const actions = el("div", null, "inline");
-        for (const [step, label, symbol] of [[-1, "Avancer", "up"], [1, "Reculer", "down"]]) {
-          const arrow = namedButton(label + " " + rooms[id].label, () => {
+        for (const [step, label, symbol] of [[-1, uiText("Avancer"), "up"], [1, uiText("Reculer"), "down"]]) {
+          const arrow = namedButton(label + " " + uiText(rooms[id].label), () => {
             [order[index], order[index + step]] = [order[index + step], order[index]];
             save("dockOrder", order);
             showOrder();
@@ -221,32 +238,74 @@ export function settings(ctx, section, change) {
       }
     }
     showOrder();
-    group.append(orderList, button("Dock par défaut", () => {
+    group.append(orderList, button(uiText("Dock par défaut"), () => {
       for (const [key, value] of Object.entries({dock:"off", dockPosition:"bottom", dockOrder:[], magnify:"normal", focusLook:"halo"}))
         save(key, value);
       change("Dock");
     }));
-    card("Raccourcis et dossiers", "Ajoutez une chaîne, un film ou une série depuis « Favoris, listes et dock ». Un dossier regroupe plusieurs titres sous une seule icône.");
-    toggle("Afficher la vidéo en cours et les récents", "dockRecents");
-    for (const section of readSections().filter(entry => entry.folder)) {
-      const row = el("div", null, "setting-row");
-      row.append(icon("folder"), el("span", section.name), el("small", textCount(section.keys.length, "titre", "titres")));
+    card(uiText("Raccourcis et dossiers"), uiText("Ajoutez une chaîne, un film ou une série depuis « Favoris, listes et dock ». Un dossier regroupe plusieurs titres sous une seule icône."));
+    toggle(uiText("Afficher la vidéo en cours et les récents"), "dockRecents");
+    for (const folder of readSections().filter(entry => entry.folder)) {
+      const row = el("div", null, "setting-row dock-folder-row");
+      const name = el("span", folder.name);
+      const rename = button(uiText("Renommer"), () => {
+        const editor = el("form", null, "inline");
+        const input = el("input");
+        input.value = name.textContent;
+        input.maxLength = 40;
+        input.required = true;
+        input.setAttribute("aria-label", uiText("Nom du dossier"));
+        input.oninput = () => input.setCustomValidity("");
+        const done = () => {
+          editor.remove();
+          rename.hidden = false;
+          rename.focus();
+        };
+        editor.append(input, el("button", uiText("Enregistrer")), button(uiText("Annuler"), done));
+        editor.onsubmit = event => {
+          event.preventDefault();
+          const next = input.value.trim(), sections = readSections();
+          const entry = sections.find(entry => entry.id === folder.id);
+          if (!entry) { change("Dock"); return; }
+          if (!next || next.includes("/") || sections.some(other => other.id !== folder.id && other.name.localeCompare(next, "fr", { sensitivity: "base" }) === 0)) {
+            input.setCustomValidity(uiText("Choisissez un autre nom."));
+            input.reportValidity();
+            return;
+          }
+          entry.name = next;
+          saveSections(sections);
+          change("Dock");
+          [...document.querySelectorAll("[data-rename-folder]")]
+            .find(b => b.dataset.renameFolder === folder.id)?.focus();
+        };
+        editor.onkeydown = event => {
+          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); done(); }
+        };
+        rename.hidden = true;
+        row.append(editor);
+        input.focus();
+        input.select();
+      });
+      rename.dataset.renameFolder = folder.id;
+      rename.setAttribute("aria-label", uiText("Renommer %@", folder.name));
+      row.append(icon("folder"), name, el("small", textCount(folder.keys.length, "titre", "titres")), rename);
       group.append(row);
+      focusFolderWhenReady(folder.id, rename);
     }
     const form = el("form", null, "inline folder-form");
     const field = el("input");
-    field.placeholder = "Nom du dossier";
+    field.placeholder = uiText("Nom du dossier");
     field.setAttribute("aria-label", field.placeholder);
     field.required = true;
     field.maxLength = 40;
     field.oninput = () => field.setCustomValidity("");
-    const create = el("button", "Créer le dossier");
+    const create = el("button", uiText("Créer le dossier"));
     form.append(field, create);
     form.onsubmit = event => {
       event.preventDefault();
       const sections = readSections(), name = field.value.trim();
       if (!name || name.includes("/") || sections.some(s => s.name.localeCompare(name, "fr", {sensitivity:"base"}) === 0)) {
-        field.setCustomValidity("Choisissez un autre nom.");
+        field.setCustomValidity(uiText("Choisissez un autre nom."));
         field.reportValidity();
         return;
       }
@@ -255,9 +314,15 @@ export function settings(ctx, section, change) {
       change("Dock");
     };
     group.append(form);
+    group.addEventListener("keydown", event => {
+      if (!event.target.matches("[data-rename-folder]") || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      const controls = [...group.querySelectorAll('input,[data-rename-folder]')];
+      const next = controls[controls.indexOf(event.target) + (event.key === "ArrowUp" ? -1 : 1)];
+      if (next) { event.preventDefault(); next.focus(); }
+    });
   } else if (section === "Clavier") {
     info(
-      "Les flèches déplacent la sélection. Entrée ouvre le titre. Échap revient en arrière et Tab parcourt les commandes.",
+      uiText("Les flèches déplacent la sélection. Entrée ouvre le titre. Échap revient en arrière et Tab parcourt les commandes."),
     );
     choice("Retour dans un écran", "back", [
       ["screen", "Quitter l’écran"],
@@ -275,10 +340,10 @@ export function settings(ctx, section, change) {
     card("Profils réseau", "Durée accordée à chaque tentative de lecture.");
     numericChoice("Délai d’ouverture", "timeout", [5,10,12,15,20,30,40,60,90], "s");
     info(
-      "Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Flux.",
+      uiText("Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Flux."),
     );
     if (source)
-      panel.append(button("Actualiser la source", ctx.refresh, "refresh"));
+      panel.append(button(uiText("Actualiser la source"), ctx.refresh, "refresh"));
   } else if (section === "Audio et sous-titres") {
     choice("Son à l’ouverture", "muted", [
       ["off", "Activé"],
@@ -289,7 +354,7 @@ export function settings(ctx, section, change) {
       ["on", "Affichés"],
     ]);
   } else if (section === "Bibliothèque") {
-    info(source ? source.label : "Aucune source active.");
+    info(source ? source.label : uiText("Aucune source active."));
     for (const [k, r] of Object.entries(rooms).filter(([, r]) => r.kind))
       panel.append(
         el(
@@ -300,18 +365,17 @@ export function settings(ctx, section, change) {
         ),
       );
     panel.append(
-      button("Ouvrir les favoris", () => (location.hash = "favoris"), "star"),
+      button(uiText("Ouvrir les favoris"), () => (location.hash = "favoris"), "star"),
     );
   } else {
-    info("FLUX IPTV Web · interface macOS 0.9.29");
-    info("Connexion sécurisée · " + (isSecureContext ? "oui" : "non"));
+    info(uiText("FLUX IPTV Web · interface macOS 0.9.30"));
+    info(uiText("Connexion sécurisée · %@", isSecureContext ? uiText("oui") : uiText("non")));
     info(
-      "Lecture HLS · " +
-        (document
+      uiText("Lecture HLS · %@", document
           .createElement("video")
           .canPlayType("application/vnd.apple.mpegurl")
-          ? "native"
-          : "hls.js si disponible"),
+          ? uiText("native")
+          : uiText("hls.js si disponible")),
     );
   }
   layout.append(nav, panel);

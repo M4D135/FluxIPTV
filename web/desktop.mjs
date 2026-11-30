@@ -1,38 +1,39 @@
+import { t as uiText, interfaceLocale } from "./interface-language.mjs";
 export const $ = (s) => document.querySelector(s);
 export const rooms = {
   direct: {
-    label: "TV",
-    title: "Télévision",
-    screen: "Télévision",
+    get label() { return uiText("TV"); },
+    get title() { return uiText("Télévision"); },
+    get screen() { return uiText("Télévision"); },
     kind: "live",
-    all: "Toutes les chaînes",
-    one: "chaîne",
-    many: "chaînes",
+    get all() { return uiText("Toutes les chaînes"); },
+    get one() { return uiText("chaîne"); },
+    get many() { return uiText("chaînes"); },
     icon: "live",
   },
   films: {
-    label: "Films",
-    title: "Films",
-    screen: "Cinéma",
+    get label() { return uiText("Films"); },
+    get title() { return uiText("Films"); },
+    get screen() { return uiText("Cinéma"); },
     kind: "movie",
-    all: "Tous les films",
-    one: "film",
-    many: "films",
+    get all() { return uiText("Tous les films"); },
+    get one() { return uiText("film"); },
+    get many() { return uiText("films"); },
     icon: "movie",
   },
   series: {
-    label: "Séries",
-    title: "Séries",
-    screen: "Vidéoclub",
+    get label() { return uiText("Séries"); },
+    get title() { return uiText("Séries"); },
+    get screen() { return uiText("Vidéoclub"); },
     kind: "series",
-    all: "Toutes les séries",
-    one: "série",
-    many: "séries",
+    get all() { return uiText("Toutes les séries"); },
+    get one() { return uiText("série"); },
+    get many() { return uiText("séries"); },
     icon: "series",
   },
-  recherche: { label: "Recherche", title: "Recherche", icon: "search" },
-  favoris: { label: "Favoris", title: "Favoris", icon: "star" },
-  reglages: { label: "Réglages", title: "Réglages", icon: "gear" },
+  recherche: { get label() { return uiText("Recherche"); }, get title() { return uiText("Recherche"); }, icon: "search" },
+  favoris: { get label() { return uiText("Favoris"); }, get title() { return uiText("Favoris"); }, icon: "star" },
+  reglages: { get label() { return uiText("Réglages"); }, get title() { return uiText("Réglages"); }, icon: "gear" },
 };
 export function dockOrder(saved) {
   const chosen = Array.isArray(saved) ? saved.filter(id => Object.hasOwn(rooms, id)) : [];
@@ -41,8 +42,8 @@ export function dockOrder(saved) {
 
 export function screenNavigation(back) {
   const nav = el("div", null, "screen-navigation");
-  nav.append(namedButton("Retour", back, "back"),
-    namedButton("Accueil", () => { location.hash = "accueil"; }, "home"));
+  nav.append(namedButton(uiText("Retour"), back, "back"),
+    namedButton(uiText("Accueil"), () => { location.hash = "accueil"; }, "home"));
   return nav;
 }
 
@@ -165,7 +166,7 @@ export function storePut(key, value) {
   } catch {}
 }
 export function textCount(n, one, many) {
-  return n.toLocaleString("fr-FR") + " " + (n === 1 ? one : many);
+  return n.toLocaleString(interfaceLocale) + " " + uiText(n === 1 ? one : many);
 }
 export function setBackdrop(space, custom, original) {
   document.body.dataset.space = space;
@@ -195,7 +196,7 @@ export function notice(title, text) {
   box.replaceChildren(
     el("h2", title),
     el("p", text),
-    button("Fermer", () => d.close()),
+    button(uiText("Fermer"), () => d.close()),
   );
   showDialog(d);
 }
@@ -293,7 +294,7 @@ export function sample() {
 }
 
 export function downloadsLink() {
-  const link = el("a", "Télécharger FLUX", "downloads-link");
+  const link = el("a", uiText("Télécharger FLUX"), "downloads-link");
   link.href = "./applications.html";
   link.target = "_blank";
   link.rel = "noopener";

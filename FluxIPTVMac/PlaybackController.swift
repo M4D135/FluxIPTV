@@ -158,8 +158,7 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    /// Reads the tracks the engine knows now, and publishes them only when
-    /// they changed: the monitor calls this several times a second.
+    /// Publishes audio and subtitle options when the engine reports a change.
     private func refreshTracks() {
         #if FLUX_CATALOG_UI_TESTING
         if fixtureTracks { return }
@@ -258,10 +257,11 @@ final class PlaybackController: ObservableObject {
     /// a fixture has no address to open.
     func simulates(_ item: IPTVItem) -> Bool { fixtureTracks && !fixtureUnplayable.contains(item.id) }
     #endif
-    @Published private var nativeAudioGroup: AVMediaSelectionGroup?
-    @Published private var nativeSubtitleGroup: AVMediaSelectionGroup?
+    private var nativeAudioGroup: AVMediaSelectionGroup?
+    private var nativeSubtitleGroup: AVMediaSelectionGroup?
     private weak var nativeSelectionItem: AVPlayerItem?
     private var nativeSelectionLoad: Task<Void, Never>?
+    private var nativeSelectionChanges: AnyCancellable?
     private func nativeGroup(_ characteristic: AVMediaCharacteristic) -> AVMediaSelectionGroup? {
         guard engine == .native, let media = nativeSelectionItem, player.currentItem === media else { return nil }
         if characteristic == .audible { return nativeAudioGroup }
@@ -281,6 +281,16 @@ final class PlaybackController: ObservableObject {
     }
     private func loadNativeSelection(for media: AVPlayerItem, token: UUID) {
         nativeSelectionItem = media
+        let selectionChanged = NotificationCenter.default.publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: media)
+            .map { _ in () }
+        nativeSelectionChanges = media.publisher(for: \.tracks, options: [.new])
+            .map { _ in () }
+            .merge(with: selectionChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak media] in
+                guard let self, let media, self.nativeSelectionIsCurrent(media, token: token) else { return }
+                self.refreshTracks()
+            }
         nativeSelectionLoad = Task { @MainActor [weak self, weak media] in
             guard let media, !Task.isCancelled else { return }
             defer {
@@ -291,12 +301,15 @@ final class PlaybackController: ObservableObject {
             let audio = try? await media.asset.loadMediaSelectionGroup(for: .audible)
             guard !Task.isCancelled, self?.nativeSelectionIsCurrent(media, token: token) == true else { return }
             self?.nativeAudioGroup = audio
+            self?.refreshTracks()
             let subtitles = try? await media.asset.loadMediaSelectionGroup(for: .legible)
             guard !Task.isCancelled, self?.nativeSelectionIsCurrent(media, token: token) == true else { return }
             self?.nativeSubtitleGroup = subtitles
+            self?.refreshTracks()
         }
     }
     private func cancelNativeSelection() {
+        nativeSelectionChanges = nil
         if nativeSelectionLoad != nil {
             nativeSelectionLoad?.cancel()
             // This helper runs when the old playback attempt is being stopped;
@@ -568,7 +581,6 @@ final class PlaybackController: ObservableObject {
             let startedAt = Date()
             var started = false
             var lastPlaying = startedAt
-            // Rounds of the monitor, and those during which the media played.
             var round = 0, playedRounds = 0
             #if os(tvOS)
             var audioWithoutPictureSince: Date?
@@ -611,11 +623,11 @@ final class PlaybackController: ObservableObject {
                 } else { audioWithoutPictureSince = nil }
                 #endif
                 if self.isPlaying != playing { self.isPlaying = playing }
-                // The tracks show as the stream opens and in its first
-                // seconds; afterwards they hardly change, and reading them
-                // walks the lists of the engine: every two seconds then. A
-                // choice of the user reads them again at once.
-                if !started || playedRounds < 20 || round % 5 == 0 { self.refreshTracks() }
+                // AVPlayer notifies us about track and media selection changes.
+                // VLC still needs polling as it discovers streams and subtitles.
+                if self.engine == .vlc && (!started || playedRounds < 20 || round % 5 == 0) {
+                    self.refreshTracks()
+                }
                 round &+= 1
                 if playing {
                     playedRounds &+= 1
@@ -791,6 +803,7 @@ final class PlaybackController: ObservableObject {
         progress.elapsed = "0:00"; progress.duration = "–:––"; durationSeconds = 0; currentSeconds = 0; hasPlayed = false
         if !audioTracks.isEmpty { audioTracks = [] }
         if !subtitleTracks.isEmpty { subtitleTracks = [] }
+        if !subtitlesCanBeOff { subtitlesCanBeOff = true }
     }
 
     #if os(macOS)

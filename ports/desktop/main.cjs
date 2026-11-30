@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, net, session } = require("electron");
+const { app, BrowserWindow, Menu, protocol, net, session, shell } = require("electron");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const host = "app";
@@ -20,7 +20,10 @@ function openWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event, address) => {
     const target = new URL(address);
-    if (target.protocol !== scheme + ":" || target.hostname !== host) event.preventDefault();
+    if (target.protocol === scheme + ":" && target.hostname === host) return;
+    event.preventDefault();
+    if (target.href === "https://flux.estrasse.fr/applications.html")
+      shell.openExternal(target.href).catch(() => {});
   });
   win.loadURL("flux://app/index.html");
 }

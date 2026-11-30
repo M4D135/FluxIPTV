@@ -33,5 +33,17 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Flux IPTV se connecte au serveur de vos chaînes quand il se trouve sur votre réseau local (box, NAS).</string>
+	<key>SUPublicEDKey</key>
+	<string>cWrSFQGO5I7locCYl0G9SF89Q3wWxP8uG9ZhD/NHEdE=</string>
+	<key>SUFeedURL</key>
+	<string>https://flux.estrasse.fr/mac-appcast.xml</string>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>

@@ -76,6 +76,9 @@ struct FluxDockMetrics: Equatable {
     var tileRadius: CGFloat { unit.map { 27 * $0 } ?? (compact ? 11 : 15) * k }
     /// Names stay readable from a sofa, whatever the size of the icons.
     var label: CGFloat { max(unit.map { 15.5 * $0 } ?? 11 * k, Desk.tv(18)) }
+    var fanSide: CGFloat { tile * 0.82 }
+    var fanGap: CGFloat { max(label * 0.72, fanSide * 0.17) }
+    var fanClearance: CGFloat { platePadding + max(label, tile * 0.16) }
     var labelSpacing: CGFloat { unit.map { 11 * $0 } ?? 5 * k }
     var radius: CGFloat { unit.map { 46 * $0 } ?? (compact ? 20 : 28) * k }
     /// The icons of the home screen grow as much as those of the bar: the
@@ -208,6 +211,7 @@ struct DockFanRow: Identifiable, Equatable {
         case up(name: String)
     }
     let kind: Kind
+    var overflowEntry: DockEntry?
 
     init(shortcut: DockShortcut, item: IPTVItem?) { kind = .title(shortcut, item: item) }
     init(folder id: String, name: String, count: Int, symbol: String?, covers: [IPTVItem]) {
@@ -216,7 +220,8 @@ struct DockFanRow: Identifiable, Equatable {
     init(up name: String) { kind = .up(name: name) }
 
     var id: String {
-        switch kind {
+        if let overflowEntry { return DockEntry.fanPrefix + overflowEntry.id }
+        return switch kind {
         case .title(let shortcut, _): DockEntry.fanPrefix + shortcut.id
         case .folder(let id, _, _, _, _): DockEntry.fanFolderPrefix + id
         case .up: DockEntry.fanUpID
@@ -286,6 +291,8 @@ struct FluxDock: View {
     var remove: ((DockEntry) -> Void)?
     /// A shortcut dragged to another place of its section.
     var reorder: ((DockShortcut, String, Int) -> Void)?
+    var focusFanRow: ((String) -> Void)?
+    var closeFan: (() -> Void)?
     var openFanRow: ((DockFanRow) -> Void)?
     var manageFanRow: ((DockFanRow) -> Void)?
     /// The icon chosen for a folder of shortcuts; nil for the pictures of its titles.
@@ -582,6 +589,8 @@ struct FluxDock: View {
         .accessibilityIdentifier("navigation-\(id)")
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "navigation-\(id)").allowsHitTesting(false))
+        #elseif os(macOS) && FLUX_CATALOG_UI_TESTING
+        .background(CatalogDetailControlFrameProbe(identifier: "navigation-\(id)").allowsHitTesting(false))
         #endif
         #if os(tvOS)
         // Held, OK opens the lists of a title, where it leaves the bar.
@@ -617,9 +626,9 @@ struct FluxDock: View {
             #endif
             FluxDockFanView(fan: fan, metrics: metrics, placement: placement, accent: accent,
                             focusedID: showsFocus ? shownID : nil, systemFocus: systemFocus,
-                            open: { openFanRow?($0) }, manage: { manageFanRow?($0) }, openList: { openFanList?() }, heard: tell)
+                            open: { openFanRow?($0) }, manage: { manageFanRow?($0) }, openList: { openFanList?() }, focusRow: { focusFanRow?($0) }, close: { closeFan?() }, heard: tell)
                 .fixedSize()
-                .modifier(FluxDockAnchored(placement: placement, along: centers[index], rise: metrics.label * 0.9, metrics: metrics, centred: false))
+                .modifier(FluxDockAnchored(placement: placement, along: centers[index], rise: metrics.fanClearance + (vertical ? size.width : size.height) * CGFloat(max(0, scales[index] - 1)), metrics: metrics, centred: false))
                 // It unfolds from its icon and folds back onto it, as the
                 // fan of a stack of the Dock does.
                 .transition(still ? .opacity : .fluxFan)
@@ -710,27 +719,27 @@ struct FluxDock: View {
                     Button { folderSymbol?(sectionID, symbol) } label: { Label(DockSection.symbolTitle(symbol), systemImage: symbol) }
                 }
             }
-            Button("Gérer le dossier…") { openSettings() }
+            Button("Gérer le dossier…") { manage?(tile.entry) }
             Divider()
         }
     }
 
     @ViewBuilder private var menu: some View {
         Picker("Position", selection: $position) {
-            ForEach(FluxDockPosition.allCases) { choice in Text(choice.title).tag(choice) }
+            ForEach(FluxDockPosition.allCases) { choice in Text(LocalizedStringKey(choice.title)).tag(choice) }
         }
         Picker("Thème", selection: themeChoice) {
             ForEach(FluxDockTheme.Family.allCases) { family in
                 Section(family.title) {
-                    ForEach(family.themes) { choice in Text(choice.title).tag(choice) }
+                    ForEach(family.themes) { choice in Text(LocalizedStringKey(choice.title)).tag(choice) }
                 }
             }
         }
         Picker("Agrandissement", selection: $zoom) {
-            ForEach(FluxDockZoom.allCases) { choice in Text(choice.title).tag(choice) }
+            ForEach(FluxDockZoom.allCases) { choice in Text(LocalizedStringKey(choice.title)).tag(choice) }
         }
         Picker("Icône sélectionnée", selection: $look) {
-            ForEach(FluxDockSelectionLook.allCases) { choice in Text(choice.title).tag(choice) }
+            ForEach(FluxDockSelectionLook.allCases) { choice in Text(LocalizedStringKey(choice.title)).tag(choice) }
         }
         Divider()
         Button("Réglages du dock…", action: openSettings)
@@ -822,12 +831,14 @@ private struct FluxDockFanView: View {
     let open: (DockFanRow) -> Void
     let manage: (DockFanRow) -> Void
     let openList: () -> Void
+    let focusRow: (String) -> Void
+    let close: () -> Void
     /// A title has taken the remote of a television, or let it go: the
     /// bar keeps the icon of its folder magnified meanwhile.
     var heard: (String, Bool) -> Void = { _, _ in }
     @Environment(\.fluxFanFolded) private var folded
 
-    private var side: CGFloat { metrics.tile * 0.9 }
+    private var side: CGFloat { metrics.fanSide }
     /// The names stand on the side where the window is: before the icons,
     /// except beside a bar on the leading edge.
     private var namesFirst: Bool { placement != .leading }
@@ -837,7 +848,7 @@ private struct FluxDockFanView: View {
 
     var body: some View {
         let count = fan.rows.count + 1
-        VStack(alignment: namesFirst ? .trailing : .leading, spacing: metrics.label * 0.42) {
+        VStack(alignment: namesFirst ? .trailing : .leading, spacing: metrics.fanGap) {
             ForEach(0..<count, id: \.self) { slot in
                 // The nearest to the bar is the first of the list.
                 let index = rises ? count - 1 - slot : slot
@@ -848,7 +859,7 @@ private struct FluxDockFanView: View {
                 // small and straight; it leaves it in its turn, the
                 // nearest first, and returns the farthest first.
                 .offset(x: folded ? 0 : curve(index))
-                .rotationEffect(.degrees(curved && !folded ? Double(index) * (rises ? 1 : -1) * 1.1 : 0), anchor: namesFirst ? .trailing : .leading)
+
                 .scaleEffect(folded ? 0.34 : 1, anchor: namesFirst ? .trailing : .leading)
                 .offset(folded ? home(index) : .zero)
                 // Never quite invisible: what cannot be seen at all cannot
@@ -868,13 +879,13 @@ private struct FluxDockFanView: View {
 
     /// Each row leans a little further than the one under it.
     private func curve(_ index: Int) -> CGFloat {
-        curved ? CGFloat(index * index) * metrics.label * 0.085 : 0
+        curved ? min(side * 0.55, CGFloat(index * index) * side * 0.026) : 0
     }
 
     /// From its place back to the icon of the folder: down a bar at the
     /// bottom, up to one at the top, and towards a bar on a side.
     private func home(_ index: Int) -> CGSize {
-        let pitch = side + metrics.label * 0.42
+        let pitch = side + metrics.fanGap
         let back = CGFloat(index) * pitch + side * 0.75
         switch placement {
         case .top: return CGSize(width: 0, height: -back)
@@ -958,7 +969,7 @@ private struct FluxDockFanView: View {
                             .allowsHitTesting(false)
                     }
                     .overlay(alignment: namesFirst ? .leading : .trailing) {
-                        label(name, focused: focused).fixedSize()
+                        label(name, focused: focused).fixedSize(horizontal: true, vertical: true)
                             .alignmentGuide(namesFirst ? .leading : .trailing) { size in
                                 namesFirst ? size[.trailing] + gap : size[.leading] - gap
                             }
@@ -973,6 +984,14 @@ private struct FluxDockFanView: View {
         #if os(tvOS)
         .focused(systemFocus, equals: id)
         .fluxPointerTarget(id, systemFocus)
+        .onMoveCommand { direction in
+            guard FluxPointerState.shared.movesSelection, let index = fan.ids.firstIndex(of: id),
+                  direction == .up || direction == .down else { return }
+            let away = placement == .top ? direction == .down : direction == .up
+            let next = index + (away ? 1 : -1)
+            if fan.ids.indices.contains(next) { focusRow(fan.ids[next]) }
+            else if next < 0 { close() }
+        }
         #else
         .focusable().focused(systemFocus, equals: id).focusEffectDisabled()
         #endif
@@ -991,7 +1010,7 @@ private struct FluxDockFanView: View {
             .background(focused ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color(red: 0.06, green: 0.065, blue: 0.08).opacity(0.90)), in: Capsule())
             .overlay(Capsule().strokeBorder(.white.opacity(focused ? 0 : 0.22), lineWidth: 1))
             .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
-            .frame(maxWidth: metrics.label * 26, alignment: namesFirst ? .trailing : .leading)
+            .frame(idealWidth: nil, maxWidth: metrics.label * 21, alignment: namesFirst ? .trailing : .leading)
     }
 }
 

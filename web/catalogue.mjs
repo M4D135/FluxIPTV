@@ -1,3 +1,4 @@
+import { t as uiText } from "./interface-language.mjs";
 import { filmMetadata, preferredTrailer } from "./metadata.mjs";
 
 /** Every provider request originates in the visitor's browser. */
@@ -70,11 +71,11 @@ function mediaKind(attrs, url) {
     : "live";
 }
 export function parseM3U(text, base) {
-  if (typeof text !== "string") throw new Error("Format M3U invalide.");
+  if (typeof text !== "string") throw new Error(uiText("Format M3U invalide."));
   if (/^\s*#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/im.test(text))
-    throw new Error("Ce fichier est un flux HLS.");
+    throw new Error(uiText("Ce fichier est un flux HLS."));
   if (/^\s*</.test(text))
-    throw new Error("Cette adresse renvoie une page web.");
+    throw new Error(uiText("Cette adresse renvoie une page web."));
   const rows = [],
     seen = new Set();
   let current = null,
@@ -149,14 +150,14 @@ function providerRows(data) {
     data.message ||
     (data.code && Number(data.code) !== 0)
   )
-    throw new Error("Catalogue Xtream invalide.");
+    throw new Error(uiText("Catalogue Xtream invalide."));
   for (const key of ["data", "categories", "streams", "series", "episodes"]) {
     if (Array.isArray(data[key])) return data[key];
   }
   const values = Object.values(data);
   if (values.every((v) => v && typeof v === "object" && !Array.isArray(v)))
     return values;
-  throw new Error("Catalogue Xtream invalide.");
+  throw new Error(uiText("Catalogue Xtream invalide."));
 }
 
 function providerID(value) {
@@ -177,7 +178,7 @@ export async function loadXtream(
 ) {
   const base = address(server);
   if (!base || !username || !password || base.username || base.password)
-    throw new Error("Adresse ou identifiants Xtream invalides.");
+    throw new Error(uiText("Adresse ou identifiants Xtream invalides."));
   base.search = "";
   base.hash = "";
   base.pathname =
@@ -220,7 +221,7 @@ export async function loadXtream(
       return await response.json();
     } catch {
       activeSignal?.throwIfAborted();
-      throw new Error("Le serveur a renvoyé une réponse Xtream illisible.");
+      throw new Error(uiText("Le serveur a renvoyé une réponse Xtream illisible."));
     }
   }
   const info = await request();
@@ -229,7 +230,7 @@ export async function loadXtream(
     ![true, 1, "1"].includes(info.user_info.auth) ||
     /^(disabled|banned|expired|inactive)$/i.test(info.user_info.status || "")
   )
-    throw new Error("Le fournisseur a refusé cette connexion.");
+    throw new Error(uiText("Le fournisseur a refusé cette connexion."));
   const advertised = info.user_info.allowed_output_formats;
   const formats = Array.isArray(advertised)
     ? advertised.map((value) =>
@@ -342,12 +343,12 @@ export async function loadXtream(
   }
   const outcomes = await Promise.allSettled(catalogTypes.map(loadType));
   if (signal?.aborted)
-    throw new DOMException("Chargement annulé.", "AbortError");
+    throw new DOMException(uiText("Chargement annulé."), "AbortError");
   const items = outcomes.flatMap((part) =>
     part.status === "fulfilled" ? part.value : [],
   );
   if (!items.length && outcomes.some((p) => p.status === "rejected"))
-    throw new Error("Catalogue Xtream indisponible.");
+    throw new Error(uiText("Catalogue Xtream indisponible."));
   return {
     items,
     async details(id, detailSignal) {

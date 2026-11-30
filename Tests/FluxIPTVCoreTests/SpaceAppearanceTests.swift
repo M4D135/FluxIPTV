@@ -19,11 +19,11 @@ final class SpaceAppearanceTests: XCTestCase {
             XCTAssertEqual(FluxSpace.current(home: false, settings: false, searching: false, favorites: true, kind: kind), .favorites)
         }
         var choices = FluxBackdropChoices.defaults
-        let before = choices
         choices.set(.picture("tv-3"), for: .favorites)
         XCTAssertEqual(FluxBackdropChoices(stored: choices.stored).plan(for: .favorites), .picture("tv-3"))
         choices.follow(.favorites)
-        XCTAssertEqual(choices, before)
+        XCTAssertFalse(choices.keepsOwn(.favorites))
+        XCTAssertEqual(choices.plan(for: .favorites), choices.all)
         let themes = FluxDockThemeChoices.setting(.neon, for: .favorites, in: "movie=gel")
         XCTAssertEqual(FluxDockThemeChoices.theme(for: .favorites, all: .glass, stored: themes), .neon)
         XCTAssertEqual(FluxDockThemeChoices.setting(nil, for: .favorites, in: themes), "movie=gel")
@@ -228,10 +228,8 @@ final class SpaceAppearanceTests: XCTestCase {
     func testANewInstallShowsThePicturesChosenOnTheAppleTV() {
         let defaults = FluxBackdropChoices.defaults
         XCTAssertEqual(defaults.all, .automatic)
-        let chosen: [FluxSpace: String] = [.home: "recherche-2", .live: "tv-1", .movie: "films-1",
+        let chosen: [FluxSpace: String] = [.home: "reglages-1", .favorites: "recherche-2", .live: "tv-1", .movie: "films-1",
                                            .series: "series-2", .search: "recherche-1", .settings: "reglages-3"]
-        XCTAssertFalse(defaults.keepsOwn(.favorites))
-        XCTAssertEqual(defaults.plan(for: .favorites), defaults.all)
         for space in chosen.keys {
             let plan = defaults.plan(for: space)
             XCTAssertTrue(defaults.keepsOwn(space), "\(space)")
@@ -245,9 +243,11 @@ final class SpaceAppearanceTests: XCTestCase {
 
     /// The choices themselves, as the Apple TV of the living room saved them
     /// on 27/11 and as they were read from it: the defaults are these.
-    func testTheDefaultsAreWhatTheAppleTVSaved() {
+    func testPreviouslySavedAppleTVChoicesArePreserved() {
         let saved = #"{"all":{"interval":60,"mode":"automatic","order":"listed","pictures":[],"transition":"fade"},"own":{"home":{"interval":60,"mode":"pictures","order":"listed","pictures":["art:recherche-2"],"transition":"fade"},"live":{"interval":60,"mode":"pictures","order":"listed","pictures":["art:tv-1"],"transition":"fade"},"movie":{"interval":60,"mode":"pictures","order":"listed","pictures":["art:films-1"],"transition":"fade"},"search":{"interval":60,"mode":"pictures","order":"listed","pictures":["art:recherche-1"],"transition":"fade"},"series":{"interval":60,"mode":"pictures","order":"listed","pictures":["art:series-2"],"transition":"fade"},"settings":{"interval":60,"mode":"pictures","order":"listed","pictures":["art:reglages-3"],"transition":"fade"}}}"#
-        XCTAssertEqual(FluxBackdropChoices(stored: saved), .defaults)
+        let previous = FluxBackdropChoices(stored: saved)
+        XCTAssertEqual(previous.plan(for: .home), .picture("recherche-2"))
+        XCTAssertFalse(previous.keepsOwn(.favorites))
     }
 
     func testThePresetsGoFromTheLightestToTheRichest() {

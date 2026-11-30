@@ -189,12 +189,24 @@ final class DockShelfTests: XCTestCase {
         XCTAssertEqual(folded.fitted(to: 6).entries.map(\.id), ["tab-live", "tab-movie", "dock-item-shortcuts-a", "dock-more",
                                                                 "dock-resume-f1", "dock-stack-list"])
         let least = bar.fitted(to: 1)
-        XCTAssertEqual(least.entries.map(\.id), ["tab-live", "tab-movie", "dock-more", "dock-resume-f1", "dock-stack-list"],
-                       "The destinations, what is in progress and the folders always stay.")
-        XCTAssertEqual(least.hidden.count, 4)
-        XCTAssertEqual(least.breaks, [2, 3, 4])
+        XCTAssertEqual(least.entries.map(\.id), ["tab-live", "tab-movie", "dock-more"])
+        XCTAssertEqual(least.hidden.count, 6)
+        XCTAssertEqual(Array(least.hidden.suffix(2)).map(\.id), ["dock-resume-f1", "dock-stack-list"])
+        XCTAssertEqual(least.breaks, [2])
         XCTAssertTrue(DockEntry.more.isFolder)
         XCTAssertNil(DockEntry.more.shortcut)
+    }
+
+    func testFoldersAloneRespectTheMeasuredLimitAndKeepTheirOrder() {
+        let folders = (0..<20).map { DockEntry.folder(sectionID: String($0)) }
+        let bar = DockArrangement(groups: [[.destination(.movie)], folders])
+        for capacity in 2...12 {
+            let result = bar.fitted(to: capacity)
+            XCTAssertEqual(result.entries.count, capacity)
+            XCTAssertEqual(result.entries.last, .more)
+            XCTAssertEqual(Array(result.entries.dropFirst().dropLast()) + result.hidden, folders)
+            XCTAssertEqual(result.fitted(to: capacity), result)
+        }
     }
 
     func testARemovedSourceLeavesNothingInTheBar() {

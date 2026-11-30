@@ -1,3 +1,4 @@
+import { t as uiText } from "./interface-language.mjs";
 import {
   $,
   rooms,
@@ -59,12 +60,12 @@ const packs = {
   artDeco: "art-deco",
 };
 const defaultArt = {
-  accueil: "direct",
+  accueil: "reglages-1",
   direct: "direct",
   films: "cinema",
   series: "series",
   recherche: "recherche-1",
-  favoris: "direct",
+  favoris: "recherche-2",
   reglages: "reglages-3",
 };
 const icons = {
@@ -189,13 +190,13 @@ export function openStudio(prefs, save, first) {
   let shelf = first,
     scope = "all";
   const dialog = el("dialog", null, "studio");
-  dialog.setAttribute("aria-label", "Studio d’apparence");
+  dialog.setAttribute("aria-label", uiText("Studio d’apparence"));
   const tabBar = el("nav", null, "studio-tabs"),
     scopes = el("nav", null, "studio-scopes"),
     content = el("div", null, "studio-choices");
   const title = el("h2");
   const slideControls = el("section", null, "studio-slides");
-  tabBar.append(el("strong", "Studio"));
+  tabBar.append(el("strong", uiText("Studio")));
   const shelfButtons = new Map();
   const scopeButtons = new Map();
   for (const [id, label] of [
@@ -203,7 +204,7 @@ export function openStudio(prefs, save, first) {
     ["theme", "Thème"],
   ]) {
     const b = button(
-      label,
+      uiText(label),
       () => {
         shelf = id;
         draw();
@@ -213,10 +214,10 @@ export function openStudio(prefs, save, first) {
     tabBar.append(b);
     shelfButtons.set(id, b);
   }
-  tabBar.append(button("Terminé", () => dialog.close(), "check"));
+  tabBar.append(button(uiText("Terminé"), () => dialog.close(), "check"));
   for (const [id, label] of Object.entries(spaces)) {
     const b = button(
-      label,
+      uiText(label),
       () => {
         scope = id;
         draw();
@@ -252,7 +253,7 @@ export function openStudio(prefs, save, first) {
       b.setAttribute("aria-pressed", String(id === shelf));
     for (const [id, b] of scopeButtons)
       b.setAttribute("aria-pressed", String(id === scope));
-    title.textContent = spaces[scope];
+    title.textContent = uiText(spaces[scope]);
     const choices =
       shelf === "art"
         ? [
@@ -269,7 +270,7 @@ export function openStudio(prefs, save, first) {
         shelf === "art" &&
         selected === "slides" &&
         pictures.some(([name]) => name === id);
-      const b = button(label, () => {
+      const b = button(uiText(label), () => {
         if (inAlbum) {
           const current = slidesFor(prefs, scope);
           save(
@@ -304,7 +305,7 @@ export function openStudio(prefs, save, first) {
     slideControls.replaceChildren();
     slideControls.hidden = !(shelf === "art" && selected === "slides");
     if (slideControls.hidden) return;
-    slideControls.append(el("h3", "Diaporama"));
+    slideControls.append(el("h3", uiText("Diaporama")));
     for (const [key, label, options, fallback] of [
       ["seconds", "Intervalle", intervals, 60],
       [
@@ -326,11 +327,11 @@ export function openStudio(prefs, save, first) {
         "fade",
       ],
     ]) {
-      const row = el("label", label, "setting-row");
+      const row = el("label", uiText(label), "setting-row");
       const select = el("select");
-      select.setAttribute("aria-label", label);
+      select.setAttribute("aria-label", uiText(label));
       for (const [value, title] of options)
-        select.add(new Option(title, String(value)));
+        select.add(new Option(uiText(title), String(value)));
       select.value = String(prefs[key + "_" + scope] ?? fallback);
       select.onchange = () => save(key + "_" + scope, select.value);
       row.append(select);

@@ -90,6 +90,7 @@ def generate(platforms, project_name):
     if any(p['suffix'] == 'tv' for p in platforms):
         objects.append(item('backdrop-tv-resources', 'PBXFileReference', 'lastKnownFileType = folder; name = Backdrops; path = BackdropsTV/Backdrops; sourceTree = "<group>"'))
         backdrops.append('backdrop-tv-resources')
+    objects.append(item('strings-catalog', 'PBXFileReference', 'lastKnownFileType = text.json.xcstrings; name = Localizable.xcstrings; path = ../web/Localizable.xcstrings; sourceTree = "<group>"'))
     objects.append(item('dockpack-resources', 'PBXFileReference', 'lastKnownFileType = folder; path = DockPacks; sourceTree = "<group>"'))
     # What the applications and VLCKit read of the device, for the App Store.
     objects.append(item('privacy-resource', 'PBXFileReference', 'lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"'))
@@ -101,10 +102,13 @@ def generate(platforms, project_name):
     objects.append(item('root', 'PBXGroup', f'children = ({uid("core-parent")}, {uid("mac-parent")}, {uid("products")},); sourceTree = "<group>"'))
     objects.append(item('core-parent', 'PBXGroup', f'children = ({uid("core")},); path = Sources; sourceTree = "<group>"'))
     objects.append(item('core', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in CORE) + '); path = FluxIPTVCore; sourceTree = "<group>"'))
-    objects.append(item('mac-parent', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in MAC) + ' ' + ref_list(['meta '+s for s in META] + backdrops + ['dockpack-resources', 'privacy-resource'] + catalogs + (['compat'] if compat else [])) + '); path = FluxIPTVMac; name = FluxIPTVShared; sourceTree = "<group>"'))
+    objects.append(item('mac-parent', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in MAC) + ' ' + ref_list(['meta '+s for s in META] + backdrops + ['dockpack-resources', 'privacy-resource', 'strings-catalog'] + catalogs + (['compat'] if compat else [])) + '); path = FluxIPTVMac; name = FluxIPTVShared; sourceTree = "<group>"'))
     objects.append(item('products', 'PBXGroup', f'children = ({ref_list([k(p, "product") for p in platforms])}); name = Products; sourceTree = "<group>"'))
     objects.append(item('vlc-package', 'XCRemoteSwiftPackageReference', 'repositoryURL = "https://github.com/videolan/vlckit.git"; requirement = {kind = revision; revision = 7f98c70f9f0c11fbdf828220890bd6280361ae99; }'))
     package_keys = ['vlc-package']
+    if not APP_STORE and any(p['suffix'] == 'mac' for p in platforms):
+        objects.append(item('update-package', 'XCRemoteSwiftPackageReference', 'repositoryURL = "https://github.com/sparkle-project/Sparkle.git"; requirement = {kind = exactVersion; version = 2.10.1; }'))
+        package_keys.append('update-package')
 
     for p in platforms:
         n=p['name']; u=lambda key:uid(k(p,key))
@@ -119,13 +123,19 @@ def generate(platforms, project_name):
             objects.append(item(k(p,'vlc-build'), 'PBXBuildFile', f'productRef = {u("vlc-product")}'))
         framework_keys = [k(p, 'vlc-build')] if use_vlc else []
         product_keys = [k(p, 'vlc-product')] if use_vlc else []
+        if p['suffix'] == 'mac' and not APP_STORE:
+            objects.append(item(k(p,'update-product'), 'XCSwiftPackageProductDependency', f'package = {uid("update-package")}; productName = Sparkle'))
+            objects.append(item(k(p,'update-build'), 'PBXBuildFile', f'productRef = {u("update-product")}'))
+            framework_keys.append(k(p, 'update-build'))
+            product_keys.append(k(p, 'update-product'))
         objects.append(item(k(p,'frameworks-phase'), 'PBXFrameworksBuildPhase', f'buildActionMask = 2147483647; files = ({ref_list(framework_keys)}); runOnlyForDeploymentPostprocessing = 0'))
         objects.append(item(k(p,'backdrop-build'), 'PBXBuildFile', f'fileRef = {uid("backdrop-tv-resources" if p["suffix"] == "tv" else "backdrop-resources")}'))
         objects.append(item(k(p,'dockpack-build'), 'PBXBuildFile', f'fileRef = {uid("dockpack-resources")}'))
+        objects.append(item(k(p,'strings-build'), 'PBXBuildFile', f'fileRef = {uid("strings-catalog")}'))
         objects.append(item(k(p,'privacy-build'), 'PBXBuildFile', f'fileRef = {uid("privacy-resource")}'))
         catalog, icon = ASSETS[p['suffix']]
         objects.append(item(k(p,'assets-build'), 'PBXBuildFile', f'fileRef = {uid(catalog)}'))
-        objects.append(item(k(p,'resources-phase'), 'PBXResourcesBuildPhase', f'buildActionMask = 2147483647; files = ({u("backdrop-build")}, {u("dockpack-build")}, {u("privacy-build")}, {u("assets-build")},); runOnlyForDeploymentPostprocessing = 0'))
+        objects.append(item(k(p,'resources-phase'), 'PBXResourcesBuildPhase', f'buildActionMask = 2147483647; files = ({u("backdrop-build")}, {u("dockpack-build")}, {u("strings-build")}, {u("privacy-build")}, {u("assets-build")},); runOnlyForDeploymentPostprocessing = 0'))
         prepare = ''
         if p['suffix'] == 'mac':
             objects.append(item('prepare-mac-decoder', 'PBXShellScriptBuildPhase',
@@ -139,7 +149,7 @@ def generate(platforms, project_name):
             settings = f"""
             ASSETCATALOG_COMPILER_APPICON_NAME = {icon};
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 70;
+            CURRENT_PROJECT_VERSION = 72;
             GENERATE_INFOPLIST_FILE = NO;
             INFOPLIST_FILE = FluxIPTVMac/{p['plist']};
             SDKROOT = {p['sdk']};
@@ -148,7 +158,7 @@ def generate(platforms, project_name):
             {p['extra']}
             LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/{'../Frameworks' if p['suffix'] == 'mac' else 'Frameworks'}";
             {'ENABLE_DEBUG_DYLIB = NO; ENABLE_USER_SCRIPT_SANDBOXING = NO; FRAMEWORK_SEARCH_PATHS = "$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)"; OTHER_SWIFT_FLAGS = "$(inherited) -D FLUX_MAC_VLC";' if p['suffix'] == 'mac' else ''}
-            MARKETING_VERSION = 0.9.29;
+            MARKETING_VERSION = 0.9.30;
             PRODUCT_BUNDLE_IDENTIFIER = {p['bundle']};
             PRODUCT_NAME = "$(TARGET_NAME)";
             SWIFT_VERSION = 5.0;
@@ -161,7 +171,7 @@ def generate(platforms, project_name):
         objects.append(item(k(p,'target-configs'), 'XCConfigurationList', f'buildConfigurations = ({u("target-Debug")}, {u("target-Release")},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release'))
 
     attrs=' '.join(f'{uid(k(p,"target"))} = {{CreatedOnToolsVersion = 16.0;}};' for p in platforms)
-    objects.append(item('project', 'PBXProject', f'attributes = {{BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {{{attrs}}}; }}; buildConfigurationList = {uid("project-configs")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = fr; hasScannedForEncodings = 0; knownRegions = (fr, en, Base,); mainGroup = {uid("root")}; productRefGroup = {uid("products")}; projectDirPath = ""; projectRoot = ""; packageReferences = ({ref_list(package_keys)}); targets = ({ref_list([k(p,"target") for p in platforms])})'))
+    objects.append(item('project', 'PBXProject', f'attributes = {{BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {{{attrs}}}; }}; buildConfigurationList = {uid("project-configs")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = fr; hasScannedForEncodings = 0; knownRegions = (fr, en, es, pt, ru, "zh-Hans", ja, ar, Base,); mainGroup = {uid("root")}; productRefGroup = {uid("products")}; projectDirPath = ""; projectRoot = ""; packageReferences = ({ref_list(package_keys)}); targets = ({ref_list([k(p,"target") for p in platforms])})'))
     for config in ['Debug','Release']:
         opt = '"-Onone"' if config == 'Debug' else '"-O"'
         # Release compiles the module whole, as SwiftPM does: a generic of one

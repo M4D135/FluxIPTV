@@ -7,6 +7,7 @@ import AVKit
 /// holds the sources; elsewhere it remains a sheet.
 struct PlaybackSettingsView: View {
     /// What the Sources page shows in place of the saved sources.
+    @AppStorage(InterfaceLanguage.preferenceKey) private var interfaceLanguage = "system"
     enum SourceEditor: Hashable, Identifiable {
         case new, existing(IPTVSource)
         var id: String {
@@ -81,6 +82,9 @@ struct PlaybackSettingsView: View {
     var overPlayback = false
     var initialPage: Page? = nil
     var initialSourceEditor: SourceEditor? = nil
+    var initialFolderID: String? = nil
+    @State private var revealedFolder = false
+    @FocusState private var folderAction: String?
     /// Shows or hides the on-screen remote of the catalogue.
     var remoteVisible: Binding<Bool>? = nil
     /// Room kept under the navigation column for a dock placed there.
@@ -215,7 +219,7 @@ struct PlaybackSettingsView: View {
             else if inline { page = .sources }
             if inline { sourceEditor = initialSourceEditor }
             #if os(tvOS)
-            if inline {
+            if inline, initialFolderID == nil {
                 // A destination opens with the remote in its content: here,
                 // on the page that is shown.
                 let shown = page
@@ -317,7 +321,7 @@ struct PlaybackSettingsView: View {
                             ForEach(pages) { destination in
                                 let show = { page = destination; sourceEditor = nil; removingSource = nil }
                                 Button(action: show) {
-                                    LiveTVScopeLabel(title: destination.title, symbol: destination.icon,
+                                    LiveTVScopeLabel(title: InterfaceLanguage.text(destination.title), symbol: destination.icon,
                                                      selected: page == destination, focused: false, accent: .cyan)
                                 }
                                 .buttonStyle(DeskFocusStyle(radius: Desk.tv(13), stationary: true))
@@ -353,8 +357,8 @@ struct PlaybackSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: Desk.pt(5)) {
-                        Text(page.title).font(Desk.font(.largeTitle, .bold)).accessibilityAddTraits(.isHeader)
-                        Text(page.subtitle).font(Desk.font(.callout)).foregroundStyle(.secondary)
+                        Text(LocalizedStringKey(page.title)).font(Desk.font(.largeTitle, .bold)).accessibilityAddTraits(.isHeader)
+                        Text(LocalizedStringKey(page.subtitle)).font(Desk.font(.callout)).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, Desk.pt(26)).padding(.top, Desk.pt(22)).padding(.bottom, Desk.pt(14))
                     ScrollViewReader { proxy in
@@ -376,6 +380,21 @@ struct PlaybackSettingsView: View {
                         // The control that the keyboard reaches comes into view.
                         .onAppear { keys?.scroll = { id in withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(id) } } }
                         #endif
+                        .task(id: initialFolderID) {
+                            guard page == .dock, !revealedFolder, let id = initialFolderID,
+                                  library.dockShelf.section(id: id) != nil else { return }
+                            await Task.yield()
+                            guard !Task.isCancelled else { return }
+                            proxy.scrollTo("folder-row-" + id, anchor: .center)
+                            await Task.yield()
+                            guard !Task.isCancelled else { return }
+                            folderAction = id
+                            #if os(macOS)
+                            keys?.entering = false
+                            keys?.focus = "action-rename-" + id
+                            #endif
+                            revealedFolder = true
+                        }
                     }.id(page)
                     if playback.restartPending { restartBar.padding(Desk.pt(14)) }
                 }
@@ -466,7 +485,7 @@ struct PlaybackSettingsView: View {
 
     private func pageButton(_ destination: Page) -> some View {
         Button { page = destination } label: {
-            Label(destination.title, systemImage: destination.icon)
+            Label(LocalizedStringKey(destination.title), systemImage: destination.icon)
                 .font(Desk.font(.body, page == destination ? .semibold : .regular)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(Desk.pt(12))
                 .background(.white.opacity(page == destination ? 0.20 : 0.035), in: RoundedRectangle(cornerRadius: Desk.pt(14)))
@@ -476,8 +495,8 @@ struct PlaybackSettingsView: View {
 
     private func section<V: View>(_ name: String, _ detail: String, @ViewBuilder content: () -> V) -> some View {
         let card = VStack(alignment: .leading, spacing: Desk.pt(16)) {
-            Text(name).font(Desk.font(.title2, .bold))
-            Text(detail).font(Desk.font(.callout)).foregroundStyle(.secondary)
+            Text(LocalizedStringKey(name)).font(Desk.font(.title2, .bold))
+            Text(LocalizedStringKey(detail)).font(Desk.font(.callout)).foregroundStyle(.secondary)
             Divider()
             content()
         }.font(Desk.font(.body)).padding(Desk.pt(18)).frame(maxWidth: .infinity, alignment: .leading)
@@ -537,7 +556,7 @@ struct PlaybackSettingsView: View {
                             draft.engine = old.engine; draft.hardware = old.hardware; draft.skipSeconds = old.skipSeconds
                             draft.bitrateMbps = old.bitrateMbps; draft.nativeWait = old.nativeWait; draft.reconnectLive = old.reconnectLive
                         }
-                        Button(action: apply) { Label(profile.title, systemImage: "slider.horizontal.3") }
+                        Button(action: apply) { Label(LocalizedStringKey(profile.title), systemImage: "slider.horizontal.3") }
                             .deskKey()
                             .deskTarget("profile-\(profile.title)", perform: apply)
                     }
@@ -604,7 +623,7 @@ struct PlaybackSettingsView: View {
                     #if !os(macOS) || FLUX_MAC_VLC
                     licenceRow("VLCKit", "LGPL 2.1 · lecture des flux", "code.videolan.org/videolan/VLCKit")
                     #endif
-                    Text("Le code de FLUX IPTV est public. VLCKit reste un framework séparé, que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application.")
+                    Text("VLCKit est un composant séparé que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application.")
                         .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -757,7 +776,7 @@ struct PlaybackSettingsView: View {
         let shape = RoundedRectangle(cornerRadius: Desk.pt(13), style: .continuous)
         return Button(action: action) {
             Group {
-                if iconOnly { Image(systemName: icon) } else { Label(title, systemImage: icon) }
+                if iconOnly { Image(systemName: icon) } else { Label(LocalizedStringKey(title), systemImage: icon) }
             }
             .font(Desk.font(.callout, .semibold)).lineLimit(1)
             .padding(.horizontal, iconOnly ? 13 : 15).padding(.vertical, Desk.pt(11))
@@ -980,6 +999,7 @@ struct PlaybackSettingsView: View {
                     actionButton("Renommer \(part.name)", icon: "pencil", iconOnly: true, key: "rename-\(part.id)") {
                         sectionName = part.name; sectionNameInvalid = false; confirmingSection = nil; renamingSection = part.id
                     }
+                    .focused($folderAction, equals: part.id)
                     if !part.isDefault {
                         actionButton("Supprimer \(part.name)", icon: "trash", iconOnly: true, key: "ask-\(part.id)") { renamingSection = nil; confirmingSection = part.id }
                     }
@@ -988,6 +1008,7 @@ struct PlaybackSettingsView: View {
         }
         .padding(.leading, Desk.pt(26) * CGFloat(depth))
         .accessibilityElement(children: .contain).accessibilityIdentifier("settings-dock-section-\(part.isDefault ? "default" : part.name)")
+        .id("folder-row-" + part.id)
         if pickingSymbol == part.id, part.isFolder {
             // The icons a folder may be given, and the pictures of its titles.
             DeskGrid(minimum: Desk.pt(54), spacing: Desk.pt(8)) {
@@ -1050,7 +1071,7 @@ struct PlaybackSettingsView: View {
                             .frame(width: choice.isVertical ? 7 : choice.isCompact ? 24 : 44, height: choice.isVertical ? 30 : 7)
                             .padding(Desk.pt(6))
                     }
-                Text(choice.title).font(Desk.font(.callout, selected ? .semibold : .regular))
+                Text(LocalizedStringKey(choice.title)).font(Desk.font(.callout, selected ? .semibold : .regular))
             }
             .padding(.horizontal, Desk.pt(14)).padding(.vertical, Desk.pt(12)).frame(maxWidth: .infinity)
             .background(.white.opacity(selected ? 0.14 : 0.05), in: tile)
@@ -1092,8 +1113,8 @@ struct PlaybackSettingsView: View {
                     Spacer(minLength: 0)
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.cyan) }
                 }
-                Text(choice.title).font(Desk.font(.callout, .semibold)).lineLimit(1)
-                Text(choice.subtitle).font(Desk.font(.caption2)).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+                Text(LocalizedStringKey(choice.title)).font(Desk.font(.callout, .semibold)).lineLimit(1)
+                Text(LocalizedStringKey(choice.subtitle)).font(Desk.font(.caption2)).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
             }
             .padding(Desk.pt(12)).frame(maxWidth: .infinity, alignment: .leading)
             .background(.white.opacity(selected ? 0.14 : 0.05), in: tile)
@@ -1142,7 +1163,7 @@ struct PlaybackSettingsView: View {
                     }
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.cyan) }
                 }
-                Text(title).font(Desk.font(.headline, .semibold)).lineLimit(1)
+                Text(LocalizedStringKey(title)).font(Desk.font(.headline, .semibold)).lineLimit(1)
                 Text(subtitle).font(Desk.font(.caption)).foregroundStyle(.secondary)
                     .lineLimit(4, reservesSpace: true).fixedSize(horizontal: false, vertical: true)
             }
@@ -1244,7 +1265,7 @@ struct PlaybackSettingsView: View {
                 DeskChoice(title: "Vitesse", options: FluxPointerSpeed.allCases.map { ($0, $0.title) }, selection: $pointerSpeed)
                 DeskChoice(title: "Accélération", options: FluxPointerAcceleration.allCases.map { ($0, $0.title) },
                            selection: $pointerAcceleration)
-                Text(Self.accelerationCaption(pointerAcceleration)).font(Desk.font(.caption)).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(Self.accelerationCaption(pointerAcceleration))).font(Desk.font(.caption)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 pointerPreview
             }
@@ -1252,7 +1273,7 @@ struct PlaybackSettingsView: View {
             section("Touche Retour", "Ce que fait Retour dans un écran de films, de séries ou de chaînes.") {
                 DeskChoice(title: "Retour dans un écran", options: DeskBackBehavior.offered.map { ($0, $0.title) },
                            selection: $backBehavior)
-                Text(backCaption(backBehavior)).font(Desk.font(.caption)).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(backCaption(backBehavior))).font(Desk.font(.caption)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 settingsKey(Self.resetKeysTitle) {
                     backBehavior = .defaultValue
@@ -1283,8 +1304,8 @@ struct PlaybackSettingsView: View {
                 Image(systemName: mode.symbol).font(Desk.system(26, .semibold)).foregroundStyle(.cyan)
                     .frame(width: Desk.pt(40))
                 VStack(alignment: .leading, spacing: Desk.pt(4)) {
-                    Text(mode.title).font(Desk.font(.headline, .semibold))
-                    Text(mode.subtitle).font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    Text(LocalizedStringKey(mode.title)).font(Desk.font(.headline, .semibold))
+                    Text(LocalizedStringKey(mode.subtitle)).font(Desk.font(.caption)).foregroundStyle(.secondary)
                         .lineLimit(3, reservesSpace: true).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -1310,7 +1331,7 @@ struct PlaybackSettingsView: View {
             VStack(spacing: Desk.pt(8)) {
                 FluxPointerGlyph(shape: shape, color: pointerColor, height: Desk.tv(40))
                     .frame(width: Desk.pt(70), height: Desk.pt(64))
-                Text(shape.title).font(Desk.font(.callout, selected ? .semibold : .regular)).lineLimit(1)
+                Text(LocalizedStringKey(shape.title)).font(Desk.font(.callout, selected ? .semibold : .regular)).lineLimit(1)
             }
             .padding(.horizontal, Desk.pt(14)).padding(.vertical, Desk.pt(12))
             .frame(minWidth: Desk.pt(112))
@@ -1334,7 +1355,7 @@ struct PlaybackSettingsView: View {
                     .frame(width: Desk.pt(36), height: Desk.pt(36))
                     .padding(Desk.pt(4))
                     .overlay(Circle().strokeBorder(Color.cyan.opacity(selected ? 0.95 : 0), lineWidth: 3))
-                Text(color.title).font(Desk.font(.caption, selected ? .semibold : .regular)).lineLimit(1)
+                Text(LocalizedStringKey(color.title)).font(Desk.font(.caption, selected ? .semibold : .regular)).lineLimit(1)
             }
             .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(8))
             .frame(minWidth: Desk.pt(84))
@@ -1395,7 +1416,7 @@ struct PlaybackSettingsView: View {
                 Image(systemName: shelf.symbol).font(Desk.system(26, .semibold)).foregroundStyle(.cyan)
                     .frame(width: Desk.pt(44))
                 VStack(alignment: .leading, spacing: Desk.pt(4)) {
-                    Text(shelf.title).font(Desk.font(.headline, .semibold))
+                    Text(LocalizedStringKey(shelf.title)).font(Desk.font(.headline, .semibold))
                     Text(line).font(Desk.font(.caption)).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: Desk.pt(8))
@@ -1419,6 +1440,12 @@ struct PlaybackSettingsView: View {
     /// (David, 28/11). Apparence holds what is looked at, the dock its own.
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: Desk.pt(16)) {
+            Picker("Langue de l’interface", selection: $interfaceLanguage) {
+                Text("Langue de l’appareil").tag("system")
+                ForEach(InterfaceLanguage.options, id: \.0) { code, name in
+                    Text(verbatim: name).tag(code)
+                }
+            }.accessibilityIdentifier("settings-interface-language")
             #if os(macOS) || os(tvOS)
             section("Studio d’apparence", "Les fonds de chaque écran, seuls ou en diaporama, et le thème du dock et des fenêtres, écran par écran. Tout s’essaie en plein écran avant d’être gardé.") {
                 HStack(spacing: Desk.pt(12)) {
@@ -1483,7 +1510,7 @@ struct PlaybackSettingsView: View {
     private var themeSection: some View {
         section("Thème", "L’apparence du dock et des fenêtres — la colonne, les panneaux, les fiches, les réglages et les messages —, sur tous les écrans. Un écran peut garder le sien : le studio les essaie en plein écran, écran par écran.") {
             ForEach(FluxDockTheme.Family.allCases) { family in
-                Text(family.title).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(family.title)).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
                 // Built at once: the keys reach a theme below the edge of the page.
                 DeskGrid(minimum: 170, spacing: Desk.pt(10)) {
                     ForEach(family.themes) { choice in themeTile(choice) }
@@ -1491,7 +1518,7 @@ struct PlaybackSettingsView: View {
             }
             // "theme general et on choisit que doc ou le reste" (David, 28/11).
             DeskChoice(title: "Le thème habille", options: FluxThemeScope.allCases.map { ($0, $0.title) }, selection: $themeScope)
-            Text(scopeCaption).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(LocalizedStringKey(scopeCaption)).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             let own = FluxDockThemeChoices.parse(spaceThemes)
             if !own.isEmpty {
                 Text("Gardent leur propre thème : " + FluxSpace.allCases.compactMap { space in own[space].map { "\(space.title) (\($0.title))" } }.joined(separator: ", ") + ".")
@@ -1532,7 +1559,7 @@ struct PlaybackSettingsView: View {
 
     /// The colours of one screen: its name, then its themes.
     @ViewBuilder private func environmentColours(_ environment: MediaEnvironment, selection: Binding<VideoClubTheme>) -> some View {
-        Text(environment.kind.frenchTitle).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
+        Text(LocalizedStringKey(environment.kind.frenchTitle)).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
         DeskGrid(minimum: 160, spacing: Desk.pt(10)) {
             ForEach(VideoClubTheme.allCases, id: \.self) { candidate in themeButton(candidate, selection: selection, place: environment.title) }
         }
@@ -1551,8 +1578,8 @@ struct PlaybackSettingsView: View {
                     Spacer(minLength: 0)
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white) }
                 }
-                Text(candidate.title).font(Desk.font(.callout, .semibold)).lineLimit(1)
-                Text(candidate.subtitle).font(Desk.font(.caption2)).foregroundStyle(.secondary).lineLimit(2)
+                Text(LocalizedStringKey(candidate.title)).font(Desk.font(.callout, .semibold)).lineLimit(1)
+                Text(LocalizedStringKey(candidate.subtitle)).font(Desk.font(.caption2)).foregroundStyle(.secondary).lineLimit(2)
             }.padding(Desk.pt(12)).frame(maxWidth: .infinity, alignment: .leading)
                 .background(.white.opacity(selected ? 0.15 : 0.05), in: RoundedRectangle(cornerRadius: Desk.pt(14)))
                 .overlay(RoundedRectangle(cornerRadius: Desk.pt(14)).strokeBorder(Color(red: palette.accent.x, green: palette.accent.y, blue: palette.accent.z).opacity(selected ? 0.95 : 0.15), lineWidth: selected ? 2 : 1))
@@ -1565,8 +1592,8 @@ struct PlaybackSettingsView: View {
     private func licenceRow(_ name: String, _ detail: String, _ source: String) -> some View {
         VStack(alignment: .leading, spacing: Desk.pt(3)) {
             HStack(spacing: Desk.pt(10)) {
-                Text(name).font(Desk.font(.body, .semibold))
-                Text(detail).font(Desk.font(.callout)).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(name)).font(Desk.font(.body, .semibold))
+                Text(LocalizedStringKey(detail)).font(Desk.font(.callout)).foregroundStyle(.secondary)
             }
             Text(source).font(Desk.font(.caption).monospaced()).foregroundStyle(.white.opacity(0.7))
         }
@@ -1584,9 +1611,9 @@ struct PlaybackSettingsView: View {
     private func trackList(_ title: String, tracks: [PlaybackTrack], off: Bool, empty: String,
                            select: @escaping (String?) -> Void) -> some View {
         VStack(alignment: .leading, spacing: Desk.pt(6)) {
-            Text(title).font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.78))
+            Text(LocalizedStringKey(title)).font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.78))
             if tracks.isEmpty {
-                Text(empty).font(Desk.font(.body)).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(empty)).font(Desk.font(.body)).foregroundStyle(.secondary)
             } else {
                 if off { trackRow("Désactivés", list: title, selected: !tracks.contains(where: \.selected)) { select(nil) } }
                 ForEach(tracks) { track in trackRow(track.title, list: title, selected: track.selected) { select(track.id) } }
@@ -1600,7 +1627,7 @@ struct PlaybackSettingsView: View {
             HStack(spacing: Desk.pt(10)) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(Desk.font(.body)).foregroundStyle(selected ? Color.cyan : Color.white.opacity(0.5))
-                Text(title).font(Desk.font(.body, selected ? .semibold : .regular)).lineLimit(1)
+                Text(LocalizedStringKey(title)).font(Desk.font(.body, selected ? .semibold : .regular)).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(9))

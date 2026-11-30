@@ -16,3 +16,4 @@ xcrun clang -dynamiclib -framework Security -framework CoreFoundation \
 "$JAVA_HOME/bin/javac" "${exports[@]}" -cp "$apksig" -d "$compile" "$here/signing/FluxSigner.java"
 "$JAVA_HOME/bin/java" "${exports[@]}" -Djava.library.path="$compile" -cp "$compile:$apksig" \
     FluxSigner "$1" "$here/release-cert.sha256" "${@:2}"
+if [[ "$1" == sign ]]; then chmod 0644 "$3"; fi

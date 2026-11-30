@@ -1,0 +1,23 @@
+{
+  "originHash" : "5509f4b204d842f7a0a014460aa8d930e9966dc978d178fea7c3e9b7dbf48724",
+  "pins" : [
+    {
+      "identity" : "sparkle",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sparkle-project/Sparkle.git",
+      "state" : {
+        "revision" : "ab7d71291238df6e0492143b120c9b696a35f603",
+        "version" : "2.10.1"
+      }
+    },
+    {
+      "identity" : "vlckit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/videolan/vlckit.git",
+      "state" : {
+        "revision" : "7f98c70f9f0c11fbdf828220890bd6280361ae99"
+      }
+    }
+  ],
+  "version" : 3
+}
