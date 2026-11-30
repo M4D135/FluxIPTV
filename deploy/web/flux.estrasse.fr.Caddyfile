@@ -2,6 +2,22 @@ flux.estrasse.fr {
     route {
         header >Referrer-Policy "no-referrer"
         import security_headers
+        @tvEntry path /applications.html /tv /tv/
+        header @tvEntry +Vary "User-Agent"
+        @lgBrowser {
+            path /applications.html /tv /tv/
+            header_regexp User-Agent (?i)\bweb[o0]s\b
+        }
+        redir @lgBrowser /lg.html 302
+        @lgPackagePage {
+            path /telechargements/*/FLUX-LG-webOS.ipk
+            header_regexp lgAccept Accept (?i)text/html
+            header_regexp lgAgent User-Agent (?i)\bweb[o0]s\b
+        }
+        header @lgPackagePage Cache-Control "private, no-store"
+        redir @lgPackagePage /lg.html 302
+        @lgShortcut path /lg /lg/
+        redir @lgShortcut /lg.html 302
         @distribution path /telechargements /telechargements/* /tv /tv/ /iphone /iphone/
         basic_auth @distribution bcrypt "FLUX - identifiant flux" {
             import /home/ddd/.config/fluxiptv/download-users
