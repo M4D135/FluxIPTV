@@ -739,6 +739,18 @@ final class IPTVLibrary: ObservableObject {
         return urls
     }
 
+    #if os(macOS)
+    func liveAccountDiagnostic(for item: IPTVItem) async -> String? {
+        guard item.xtreamStreamID != nil, let secret = try? unlockedSecret(for: item.sourceID),
+              let server = try? IPTVURL.validated(secret.endpoint) else { return nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 6
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        return try? await XtreamClient(session: session).connectionUsage(server: server, username: secret.username, password: secret.password)
+    }
+    #endif
+
     func details(for item: IPTVItem) async -> IPTVDetails { await info(for: item).details }
 
     /// The details of a film or a series and its wide picture, asked of its

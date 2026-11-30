@@ -12,6 +12,16 @@ final class PlaybackPlanTests: XCTestCase {
         let stream = url("episode.mkv")
         XCTAssertEqual(PlaybackPlan.attempts(urls: [stream, stream, URL(fileURLWithPath: "/tmp/movie.mkv")]).count, 2)
     }
+    func testLiveXtreamTriesBothFormatsAfterTheProviderAddress() {
+        let direct = url("provider/custom")
+        let channel = IPTVItem(id: "ch", sourceID: UUID(), name: "TV", group: "Test",
+                               logoURL: nil, kind: .live, directURL: direct, xtreamStreamID: "18", fileExtension: nil)
+        for (first, second) in [("m3u8", "ts"), ("ts", "m3u8")] {
+            let urls = PlaybackPlan.urls(server: url("api"), username: "u", password: "p", item: channel, liveExtension: first)
+            XCTAssertEqual(urls, [url("api/live/u/p/18." + first), direct, url("api/live/u/p/18." + second)])
+        }
+    }
+
     func testXtreamEpisodeFallbackAndDirectSource() {
         let direct = url("provider/episode.mkv")
         let episode = IPTVItem(id: "e", sourceID: UUID(), name: "Episode", group: "S1", logoURL: nil, kind: .series, directURL: direct, xtreamStreamID: "456", fileExtension: nil)

@@ -103,6 +103,23 @@ private enum LiveSmokeFailure: Error, CustomStringConvertible {
         try require(preview.phase == .failed && preview.player == nil,"An empty URL list should fail without allocating a decoder.")
         try require(preview.previewedItemID == "empty","An empty URL failure retained another channel's identity.")
 
+        preview.schedule(id: "transfer", urls: [firstURL], delay: .one)
+        try await eventually("The channel did not start before transfer.") { preview.phase == .playing }
+        let original = preview.player
+        let media = original?.currentItem
+        try require(preview.takePlayingPlayer(for: "other") == nil, "A different channel received the decoder.")
+        guard let transferred = preview.takePlayingPlayer(for: "transfer") else {
+            throw LiveSmokeFailure.assertion("The playing channel could not transfer its decoder.")
+        }
+        preview.stop()
+        try require(transferred === original && transferred.currentItem === media && media != nil,
+                    "Closing the tile replaced or detached its stream during transfer.")
+        try require(preview.player == nil && preview.phase == .idle, "The tile retained the full-screen decoder.")
+        let transferredTime = transferred.currentTime().seconds
+        try await eventually("The transferred video stopped advancing.") { transferred.currentTime().seconds > transferredTime }
+        transferred.pause()
+        transferred.replaceCurrentItem(with: nil)
+
         var disposable:LiveTVPreviewController?=LiveTVPreviewController()
         disposable?.schedule(id:"deinit",urls:[firstURL],delay:.one)
         try await eventually("The disposable preview did not start.") {disposable?.phase == .playing}

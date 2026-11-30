@@ -5,6 +5,7 @@ import path from "node:path";
 import os from "node:os";
 const profile = await mkdtemp(path.join(os.tmpdir(), "flux-test-"));
 const app = await electron.launch({
+  chromiumSandbox: process.platform === "linux",
   executablePath: path.resolve(process.argv[2]),
   args: ["--user-data-dir=" + profile, "--autoplay-policy=no-user-gesture-required"]
 });

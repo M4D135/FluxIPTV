@@ -71,6 +71,12 @@ public enum PlaybackPlan {
             candidates.append(standard)
         }
         if let direct = item.directURL, (try? IPTVURL.validated(direct.absoluteString)) != nil { candidates.append(direct) }
+        if item.kind == .live, let alternate = XtreamClient.streamURL(
+            server: server, username: username, password: password, item: item,
+            liveExtension: liveExtension == "ts" ? "m3u8" : "ts"
+        ) {
+            candidates.append(alternate)
+        }
         if item.kind != .live, item.fileExtension == nil, let standard = candidates.first,
            standard.pathExtension.lowercased() == "mp4", item.xtreamStreamID != nil {
             candidates.append(standard.deletingPathExtension().appendingPathExtension("mkv"))

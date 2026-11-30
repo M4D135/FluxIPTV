@@ -62,6 +62,17 @@ import Foundation
         if phase != .idle { phase = .idle }
     }
 
+    #if os(macOS)
+    /// Transfer ownership of the open connection from the tile to the full-size player.
+    func takePlayingPlayer(for id: String) -> AVPlayer? {
+        guard previewedItemID == id, phase == .playing, let active = player,
+              active.currentItem?.status == .readyToPlay else { return nil }
+        playerCleanup = nil
+        stop()
+        return active
+    }
+    #endif
+
     func markUnavailable(id: String) {
         guard !Task.isCancelled else { return }
         stop()

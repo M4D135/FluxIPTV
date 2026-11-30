@@ -7,6 +7,47 @@ import AppKit
 import UIKit
 #endif
 
+#if os(macOS)
+/// Track the fixed cell in its scroll view while SwiftUI draws the enlarged tile above it.
+struct LiveChannelPointerArea: NSViewRepresentable {
+    let hover: (Bool) -> Void
+
+    func makeNSView(context: Context) -> LiveChannelPointerView {
+        let view = LiveChannelPointerView()
+        view.clipsToBounds = true
+        return view
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LiveChannelPointerView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    func updateNSView(_ view: LiveChannelPointerView, context: Context) {
+        view.hover = hover
+    }
+}
+
+final class LiveChannelPointerView: NSView {
+    var hover: ((Bool) -> Void)?
+    private var area: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard area == nil else { return }
+        let tracking = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
+                                      owner: self, userInfo: nil)
+        addTrackingArea(tracking)
+        area = tracking
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func mouseEntered(with event: NSEvent) { hover?(true) }
+    override func mouseMoved(with event: NSEvent) { hover?(true) }
+    override func mouseExited(with event: NSEvent) { hover?(false) }
+}
+#endif
+
 /// Large television tiles and compact desktop rows share the same channel
 /// data. The surrounding button owns focus; only its selected tile gets video.
 struct LiveTVChannelLabel: View {
@@ -297,7 +338,7 @@ struct LiveTVChannelTile: View {
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
-        .background(CatalogDetailControlFrameProbe(identifier: "live-channel-\(item.id)", selected: highlighted).allowsHitTesting(false))
+        .background(CatalogDetailControlFrameProbe(identifier: (preview == nil ? "live-channel-" : "live-lift-") + item.id, selected: highlighted).allowsHitTesting(false))
         #endif
         .background(highlighted ? Color(red: 0.035, green: 0.045, blue: 0.065) : Color.clear, in: shape)
     }

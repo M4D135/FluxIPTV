@@ -172,6 +172,8 @@ struct FluxScreen: View, Equatable {
     @AppStorage(DeskFolds.storageKey) private var deskFolds = DeskFolds()
     @State private var remoteNavigationActive = false
     #if os(macOS)
+    @State private var hoveredLiveChannelID: String?
+    @State private var livePlayerOpenedWithKeyboard = false
     /// The keyboard in the settings: the screen gives it to them from the dock.
     @State private var settingsKeys = DeskKeys()
     #endif
@@ -605,7 +607,10 @@ struct FluxScreen: View, Equatable {
     /// a list or a country, or typing a search, lets the channel go, and its
     /// preview with it.
     private var livePreviewAllowed: Bool {
-        page == .catalogue && library.contentKind == .live && heldItem == nil && entranceItem == nil
+        #if os(macOS)
+        if usesDesk, (remoteNavigationActive ? focusID : hoveredLiveChannelID) != previewItem?.id { return false }
+        #endif
+        return page == .catalogue && library.contentKind == .live && heldItem == nil && entranceItem == nil
             && !modalOpen && scenePhase == .active
     }
     private var livePreviewKey: String {
@@ -4506,7 +4511,6 @@ struct FluxScreen: View, Equatable {
         showCase(collection,season:season.number,episodeID:episodeID)
     }
     private func playItem(_ item: IPTVItem) {
-        livePreview.stop()
         guard !item.isSeriesCollection else { loadSeries(item); return }
         cancelEntrance()
         dismissCaseImmediately()
@@ -4517,6 +4521,17 @@ struct FluxScreen: View, Equatable {
             let urls = try library.playbackURLs(for: item)
             #endif
             let entering = page != .player
+            #if os(macOS)
+            if entering, item.kind == .live {
+                livePlayerOpenedWithKeyboard = remoteNavigationActive
+                hoveredLiveChannelID = nil
+                if let preview = livePreview.takePlayingPlayer(for: item.id) {
+                    startPlayback(item, urls: urls, entering: true, preview: preview)
+                    return
+                }
+            }
+            #endif
+            livePreview.stop()
             guard entering && !reduceMotion else {
                 startPlayback(item, urls: urls, entering: entering)
                 return
@@ -4534,7 +4549,10 @@ struct FluxScreen: View, Equatable {
                 entranceTask = nil
             }
         }
-        catch { library.alertMessage = IPTVLibrary.safeSourceError(error) }
+        catch {
+            livePreview.stop()
+            library.alertMessage = IPTVLibrary.safeSourceError(error)
+        }
     }
     /// What plays joins the recents of the dock: a film, an episode with
     /// its series, and a channel once it has been watched a moment — a
@@ -4554,7 +4572,7 @@ struct FluxScreen: View, Equatable {
         }
         #endif
     }
-    private func startPlayback(_ item: IPTVItem, urls: [URL], entering: Bool) {
+    private func startPlayback(_ item: IPTVItem, urls: [URL], entering: Bool, preview: AVPlayer? = nil) {
         page = .player
         rememberInDock(item)
         // A channel opens as on a television: its picture, bare, under its
@@ -4564,7 +4582,12 @@ struct FluxScreen: View, Equatable {
         // A change of channel keeps the remote where it is: on Suivante, to
         // go on, or in the list.
         if entering { zapSurfing = bare; focusID = bare ? "cinema-controls" : "playpause" }
+        #if os(macOS)
+        playback.play(item, urls: urls, preview: preview)
+        playback.liveAccountDiagnostic = { [weak library] in await library?.liveAccountDiagnostic(for: item) }
+        #else
         playback.play(item, urls: urls)
+        #endif
         if entering && !cinema { toggleCinema() }
         if bare {
             cinemaControls = false
@@ -4681,6 +4704,9 @@ struct FluxScreen: View, Equatable {
         }
         else if let item = lastItem, item.kind == .movie { showCase(item) }
         else {
+            #if os(macOS)
+            if lastItem?.kind == .live { remoteNavigationActive = livePlayerOpenedWithKeyboard }
+            #endif
             focusID = lastItem?.id ?? "tab-\(library.contentKind.rawValue)"
             #if os(tvOS)
             if let item = lastItem, visibleSlice.item(id: item.id) != nil { focusWhenBackOnScreen(item.id) }
@@ -6884,7 +6910,9 @@ extension FluxScreen {
         searchFocus = false; liveGroupSearchFocus = false
         cancelBrowsingRestore()
         setPreview(item)
+        #if os(tvOS)
         if library.contentKind != .live && !columnFolded { slideColumn(hidden: true) }
+        #endif
         revealCatalogItem(item.id)
         handDeskFocus(to: item.id)
     }
@@ -8106,8 +8134,17 @@ extension FluxScreen {
         }
         .padding(.horizontal, Desk.pt(6))
         .overlayPreferenceValue(CatalogLiftAnchor.self) { entry in
-            if let entry { catalogForeground(entry) }
+            if let entry { catalogForeground(entry).allowsHitTesting(false) }
         }
+        #if os(macOS)
+        .onChange(of: modalOpen) { _, open in
+            if open { hoveredLiveChannelID = nil }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { hoveredLiveChannelID = nil }
+        }
+        .onDisappear { hoveredLiveChannelID = nil }
+        #endif
         .deskBoxed()
     }
 
@@ -8264,12 +8301,17 @@ extension FluxScreen {
     private func liveTileRows(_ layout: DeskChannelTiles) -> some View {
         let items = displayedItems
         let count = max(1, layout.columns)
+        #if os(macOS)
+        let selectedID = remoteNavigationActive ? focusID : hoveredLiveChannelID
+        #else
+        let selectedID: String? = nil
+        #endif
         return LazyVStack(alignment: .leading, spacing: CGFloat(layout.rowGap)) {
             ForEach(0..<((items.count + count - 1) / count), id: \.self) { row in
                 let first = items.startIndex + row * count
                 HStack(alignment: .top, spacing: CGFloat(layout.columnGap)) {
                     ForEach(items[first..<min(first + count, items.endIndex)]) { item in
-                        liveDeskChannel(item, width: CGFloat(layout.tileWidth))
+                        liveDeskChannel(item, width: CGFloat(layout.tileWidth), selected: selectedID == item.id)
                     }
                 }
             }
@@ -8340,9 +8382,9 @@ extension FluxScreen {
         let width: CGFloat
     }
 
-    private func liveDeskChannel(_ item: IPTVItem, width: CGFloat) -> some View {
+    private func liveDeskChannel(_ item: IPTVItem, width: CGFloat, selected: Bool) -> some View {
         let key = ChannelKey(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1, rich: focusMotion, favorite: library.isFavorite(item),
-                             selected: selectedByKeyboard(item.id), theme: theme, reduceMotion: reduceMotion, width: width)
+                             selected: selected, theme: theme, reduceMotion: reduceMotion, width: width)
         return FluxStable(key) { liveDeskChannelBody(item, key: key) }.equatable()
     }
 
@@ -8354,8 +8396,12 @@ extension FluxScreen {
             guard !modalOpen else { return }
             // The pointer has already selected the row under it: a click
             // watches that channel. A touch selects first, then watches.
+            #if os(macOS)
+            selectCard(item)
+            #else
             if previewID == item.id { selectCard(item) }
             else { pointerSelect(item.id); setPreview(item) }
+            #endif
         } label: {
             FluxFocused(id: item.id, logical: key.selected) { highlighted in
                 LiveTVChannelTile(item: item, number: key.number, favorite: key.favorite, highlighted: highlighted, accent: themeAccent,
@@ -8396,7 +8442,15 @@ extension FluxScreen {
             Button("Favoris et listes", systemImage: "star") { chooseFavorites(item) }
         }
         .onLongPressGesture(minimumDuration: 0.65, maximumDistance: 12) { chooseFavorites(item) }
-        .onHover { inside in if inside { deskHover(item) } }
+        .contentShape(Rectangle())
+        .accessibilityAddTraits(key.selected ? .isSelected : [])
+        .background {
+            LiveChannelPointerArea { inside in
+                if inside { deskHover(item) }
+                else if hoveredLiveChannelID == item.id { hoveredLiveChannelID = nil }
+            }
+        }
+        .onDisappear { if hoveredLiveChannelID == item.id { hoveredLiveChannelID = nil } }
         #endif
     }
 
@@ -8408,7 +8462,8 @@ extension FluxScreen {
         // Under an open folder of the dock the screen is out of reach.
         guard !modalOpen, heldItem == nil, entranceItem == nil, page == .catalogue, dockFan == nil else { return }
         if remoteNavigationActive, let rest = keyboardPointer, rest == NSEvent.mouseLocation { return }
-        guard focusID != item.id || previewID != item.id else { return }
+        if item.kind == .live, hoveredLiveChannelID != item.id { hoveredLiveChannelID = item.id }
+        guard remoteNavigationActive || focusID != item.id || previewID != item.id else { return }
         pointerSelect(item.id); setPreview(item)
     }
     #endif

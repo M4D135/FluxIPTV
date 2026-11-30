@@ -43,6 +43,15 @@ public struct XtreamClient: Sendable {
         return result
     }
 
+    public func connectionUsage(server: URL, username: String, password: String) async throws -> String? {
+        let response = try await request(server: server, username: username, password: password, action: nil)
+        guard let root = response as? [String: Any], let info = root["user_info"] as? [String: Any],
+              Self.string(info["auth"]) == "1", let active = Int(Self.string(info["active_cons"]) ?? ""),
+              let maximum = Int(Self.string(info["max_connections"]) ?? ""), maximum > 0, active >= maximum else { return nil }
+        let count = active == 1 ? "1 connexion utilisée" : "\(active) connexions utilisées"
+        return "L’abonnement indique \(count) sur \(maximum)."
+    }
+
     /// The titles of one section; a section the server does not answer is empty.
     private func section(server: URL, username: String, password: String, streams: String, categories: String,
                          sourceID: UUID, kind: IPTVMediaKind) async -> [IPTVItem] {

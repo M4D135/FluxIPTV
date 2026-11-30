@@ -783,6 +783,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                             "\(filename): the keys \(scenario.actions) left \(key) at \(saved.map { "\($0)" } ?? "nothing"), not \(expected).")
             }
             do {
+                if filename == "catalog-tv.png" {
+                    try await verifyLivePointer(in: host, window: window)
+                }
                 try await capture(host, window: window, to: output.appendingPathComponent(filename))
                 if scenario.detail {
                     try verifyDetailBox(in: host, requireFullScreen: scenario.kind == .movie,
@@ -875,6 +878,52 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     /// Measure the mounted cards against the actual clipped scroll frame.
     /// No layout formula or assumed inset belongs here: a sliver of the next
     /// row must fail even when the core layout calculations agree with each other.
+    @MainActor private static func verifyLivePointer(in host: NSView, window: NSWindow) async throws {
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func lifts() -> [String] {
+            descendants(host).compactMap { $0 as? CatalogDetailControlProbeView }
+                .map(\.controlIdentifier).filter { $0.hasPrefix("live-lift-") }
+        }
+        let views = descendants(host)
+        let cells = views.compactMap { $0 as? CatalogDetailControlProbeView }
+        let receivers = views.compactMap { $0 as? LiveChannelPointerView }
+        // Offscreen fixture windows do not receive the WindowServer tracking update.
+        if CatalogCaptureOptions.background { receivers.forEach { $0.updateTrackingAreas() } }
+        var previous: LiveChannelPointerView?
+        var move: NSEvent?
+        for id in ["fixture-live-0", "fixture-live-1"] {
+            guard let cell = cells.first(where: { $0.controlIdentifier == "live-channel-" + id }) else {
+                throw CatalogUIFailure.assertion("Missing fixed cell " + id)
+            }
+            let bounds = cell.convert(cell.bounds, to: nil)
+            let point = CGPoint(x: bounds.midX, y: bounds.midY)
+            let targets = receivers.filter { view in
+                view.window === window && view.trackingAreas.contains {
+                    ($0.owner as? NSView) === view && $0.options.contains(.mouseEnteredAndExited)
+                        && ($0.options.contains(.inVisibleRect) ? view.visibleRect : $0.rect).contains(view.convert(point, from: nil))
+                }
+            }
+            guard targets.count == 1, let target = targets.first,
+                  let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                                                 timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                 eventNumber: 1, clickCount: 0, pressure: 0) else {
+                throw CatalogUIFailure.assertion("Expected one active AppKit tracking area at the center of \(id), found \(targets.count).")
+            }
+            target.mouseMoved(with: event)
+            previous?.mouseExited(with: event)
+            try await Task.sleep(nanoseconds: 450_000_000)
+            let enlarged = lifts()
+            let selected = descendants(host).compactMap { $0 as? CatalogDetailControlProbeView }.filter(\.selectedControl).map(\.controlIdentifier)
+            try require(enlarged == ["live-lift-" + id], "Pointer movement on \(id) produced enlarged=\(enlarged), selected=\(selected)")
+            previous = target
+            move = event
+        }
+        if let move { previous?.mouseExited(with: move) }
+        try await Task.sleep(nanoseconds: 450_000_000)
+        try require(lifts().isEmpty, "Leaving the TV grid kept a channel enlarged.")
+        print("PASS: two fixed AppKit hit areas selected their TV tiles and leaving the grid cleared the zoom.")
+    }
+
     @MainActor private static func verifyWholeCatalogRows(in host: NSView, kind: IPTVMediaKind,
                                                           selectedID: String?, reportURL: URL) throws {
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }

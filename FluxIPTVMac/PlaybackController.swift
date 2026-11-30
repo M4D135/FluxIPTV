@@ -33,7 +33,7 @@ final class PlaybackProgress: ObservableObject {
 
 @MainActor
 final class PlaybackController: ObservableObject {
-    let player = AVPlayer()
+    @Published private(set) var player = AVPlayer()
     // Defer VideoLAN engine initialization until a VLC stream is actually selected.
     #if !os(macOS)
     private var vlcPlayer: VLCMediaPlayer?
@@ -299,8 +299,12 @@ final class PlaybackController: ObservableObject {
     private weak var surface: PlatformVideoView?
     private var vlcActive = false
     private var lastDiagnostic = ""
+    #if os(macOS)
+    private var diagnosticTask: Task<Void, Never>?
+    var liveAccountDiagnostic: (() async -> String?)?
+    #endif
 
-    func play(_ item: IPTVItem, urls: [URL]) {
+    func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil) {
         #if FLUX_CATALOG_UI_TESTING
         // The fixture changes channel as an engine would, without a connection:
         // the stream opens for a moment, then plays.
@@ -320,7 +324,7 @@ final class PlaybackController: ObservableObject {
         playingItem = item
         self.urls = PlaybackPlan.candidateURLs(urls)
         pendingResume = resumeEnabled ? history.resumeSeconds(for: item.id) : nil
-        startPlan()
+        startPlan(preview: preview)
     }
 
     func retry(preferred: PlaybackEngine? = nil) {
@@ -335,7 +339,7 @@ final class PlaybackController: ObservableObject {
         startPlan()
     }
 
-    private func startPlan() {
+    private func startPlan(preview: AVPlayer? = nil) {
         activeSettings = settings
         reconnectCount = 0
         userPaused = false
@@ -349,6 +353,24 @@ final class PlaybackController: ObservableObject {
         #endif
         index = 0
         lastDiagnostic = ""
+        #if os(macOS)
+        if let preview, let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
+           let playing = attempts.firstIndex(where: { $0.url == asset.url }) {
+            let currentAttempt = attempts.remove(at: playing)
+            attempts.insert(currentAttempt, at: 0)
+            engine = .native
+            opening = true
+            attemptLabel = PlaybackPlan.variantTitle(url: asset.url, index: playing)
+            player = preview
+            media.preferredMaximumResolution = .zero
+            player.preventsDisplaySleepDuringVideoPlayback = true
+            configureNative(media, url: asset.url, token: generation)
+            startMonitor(token: generation)
+            return
+        }
+        preview?.pause()
+        preview?.replaceCurrentItem(with: nil)
+        #endif
         startAttempt()
     }
 
@@ -362,6 +384,17 @@ final class PlaybackController: ObservableObject {
                 ? "Le lecteur Apple ne dispose d’aucune adresse de lecture utilisable."
                 : lastDiagnostic
             attemptLabel = "Échec avec Apple AVPlayer"
+            if playingItem?.kind == .live, let url = urls.first {
+                let token = generation
+                diagnosticTask = Task { [weak self] in
+                    guard let message = await Self.liveResponseDiagnostic(url), !Task.isCancelled,
+                          let self, self.generation == token else { return }
+                    self.playbackError = message + " " + self.lastDiagnostic
+                    if let usage = await self.liveAccountDiagnostic?(), !Task.isCancelled, self.generation == token {
+                        self.playbackError = message + " " + usage
+                    }
+                }
+            }
             #else
             playbackError = "Lecture impossible avec les moteurs disponibles. " + lastDiagnostic
             attemptLabel = "Vérifiez le flux ou réessayez."
@@ -389,8 +422,41 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    #if os(macOS)
+    /// AVPlayer can return the same CoreMedia error for an expired link and a non-media page.
+    /// Read just the response header and media signature, after the decoder releases its connection.
+    private static func liveResponseDiagnostic(_ url: URL) async -> String? {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 6
+        config.timeoutIntervalForResource = 8
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (bytes, response) = try await session.bytes(from: url)
+            defer { bytes.task.cancel() }
+            guard let http = response as? HTTPURLResponse else { return nil }
+            guard (200...299).contains(http.statusCode) else { return "Le serveur de la chaîne répond HTTP " + String(http.statusCode) + "." }
+            var prefix = Data()
+            for try await byte in bytes {
+                prefix.append(byte)
+                if prefix.count == 188 { break }
+            }
+            if prefix.isEmpty { return "Le serveur de la chaîne renvoie une réponse vide." }
+            let text = String(decoding: prefix, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if text.hasPrefix("<!doctype html") || text.hasPrefix("<html") {
+                return "Le serveur de la chaîne renvoie une page web."
+            }
+            if text.hasPrefix("#extm3u") { return "Le serveur fournit une playlist HLS. La lecture de son contenu a échoué." }
+            return nil
+        } catch { return nil }
+    }
+    #endif
+
     private func startNative(_ url: URL, token: UUID) {
-        let media = AVPlayerItem(url: url)
+        configureNative(AVPlayerItem(url: url), url: url, token: token)
+    }
+
+    private func configureNative(_ media: AVPlayerItem, url: URL, token: UUID) {
         media.preferredForwardBufferDuration = activeSettings.nativeBufferSeconds
         media.preferredPeakBitRate = activeSettings.nativePeakBitrate
         player.automaticallyWaitsToMinimizeStalling = activeSettings.nativeWait
@@ -400,12 +466,15 @@ final class PlaybackController: ObservableObject {
                 guard let self, self.generation == token else { return }
                 if status == .failed {
                     let error = media?.error
-                    let description = PlaybackDiagnostics.native(Self.nativeFailureKind(error), error: error)
+                    var description = PlaybackDiagnostics.native(Self.nativeFailureKind(error), error: error)
+                    if let status = media?.errorLog()?.events.last?.errorStatusCode, (400...599).contains(status) {
+                        description += " Le serveur a répondu HTTP " + String(status) + "."
+                    }
                     let variant = PlaybackPlan.variantTitle(url: url, index: self.urls.firstIndex(of: url) ?? 0)
                     self.fail(token: token, reason: "\(variant) : \(description)")
                 }
             }
-        player.replaceCurrentItem(with: media)
+        if player.currentItem !== media { player.replaceCurrentItem(with: media) }
         loadNativeSelection(for: media, token: token)
         applyVolume()
         player.play()
@@ -615,6 +684,10 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelEngine() {
+        #if os(macOS)
+        diagnosticTask?.cancel()
+        diagnosticTask = nil
+        #endif
         generation = UUID()
         monitor?.cancel(); monitor = nil
         transition?.cancel(); transition = nil
@@ -659,6 +732,9 @@ final class PlaybackController: ObservableObject {
     }
     #endif
     func stop() {
+        #if os(macOS)
+        liveAccountDiagnostic = nil
+        #endif
         saveProgress()
         pendingResume = nil
         cancelEngine()
