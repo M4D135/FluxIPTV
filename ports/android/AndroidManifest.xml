@@ -1,10 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="fr.estrasse.flux"
-    android:versionCode="78" android:versionName="0.9.36">
+    android:versionCode="79" android:versionName="0.9.37">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-    <application android:banner="@drawable/flux_tv_banner" android:label="FLUX IPTV" android:icon="@drawable/flux" android:allowBackup="false"
+    <application android:banner="@drawable/flux_tv_banner" android:label="FLUX IPTV" android:icon="@mipmap/flux_launcher" android:allowBackup="false"
         android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".FluxActivity" android:exported="true"
             android:configChanges="orientation|screenLayout|screenSize|keyboardHidden">
