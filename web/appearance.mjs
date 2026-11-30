@@ -17,6 +17,7 @@ const spaces = {
   ...Object.fromEntries(Object.entries(rooms).map(([k, r]) => [k, r.label])),
 };
 const pictures = [
+  ["accueil-flux", "FLUX"],
   ["direct", "Salon néon 90"],
   ["tv-2", "Loft panoramique"],
   ["tv-3", "Régie de diffusion"],
@@ -60,7 +61,7 @@ const packs = {
   artDeco: "art-deco",
 };
 const defaultArt = {
-  accueil: "reglages-1",
+  accueil: "accueil-flux",
   direct: "direct",
   films: "cinema",
   series: "series",

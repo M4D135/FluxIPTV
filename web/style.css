@@ -144,7 +144,7 @@ span {
   background: linear-gradient(0deg, #0002, transparent 50%);
 }
 body[data-space="accueil"] {
-  --wall-image: url(./assets/reglages-1.jpg);
+  --wall-image: url(./assets/accueil-flux.jpg);
 }
 body[data-space="direct"] {
   --wall-image: url(./assets/direct.jpg);

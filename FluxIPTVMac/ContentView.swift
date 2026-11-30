@@ -7189,8 +7189,7 @@ extension FluxScreen {
         guard showsHome else { return currentSpace }
         return homeKeepsItsOwn && !homePointsAtDestination ? .home : homeSpace
     }
-    /// What a screen holds: its colours, and the pictures of the home
-    /// screen, which has none of its own.
+    /// The media kind supplies the screen colours and fallback artwork.
     private func stageKind(_ space: FluxSpace) -> IPTVMediaKind {
         switch space {
         case .live: .live

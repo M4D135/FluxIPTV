@@ -220,8 +220,7 @@ struct FluxSpaceStage: View {
     let space: FluxSpace
     /// On the home screen, the screen that its selected icon opens.
     var pointed: FluxSpace?
-    /// What the screen holds: the home screen, which has no picture of its
-    /// own, shows those of its screen.
+    /// The media kind supplies artwork for screens without their own picture.
     let kind: IPTVMediaKind
     var pixelLimit: Int?
     /// Pictures chosen in the studio, shown before they are kept.
@@ -261,8 +260,6 @@ struct FluxSpaceStage: View {
 
     private func pictures(_ plan: FluxBackdropPlan, space: FluxSpace) -> [FluxBackdropPicture] {
         if plan.mode == .pictures, !plan.shown.isEmpty { return plan.shown }
-        // The home screen without a selected icon shows the pictures of the
-        // screen of what it holds.
         return FluxBackdropLibrary.pictures(for: space, holding: kind)
     }
 }

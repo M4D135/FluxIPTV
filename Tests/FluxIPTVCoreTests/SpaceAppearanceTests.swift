@@ -61,14 +61,14 @@ final class SpaceAppearanceTests: XCTestCase {
         XCTAssertNil(FluxBackdropPicture(id: "room:cinema-zen"))
         XCTAssertNil(FluxBackdropPicture(id: "art:not-shipped"))
         XCTAssertNil(FluxBackdropPicture(id: "cinema-zen"))
-        // Each screen but the home screen has pictures of its own; the home
-        // screen shows those of the screen of what it holds.
         for space in FluxSpace.allCases {
-            XCTAssertEqual(FluxBackdropLibrary.pictures(for: space).isEmpty, space == .home || space == .favorites, space.rawValue)
+            XCTAssertEqual(FluxBackdropLibrary.pictures(for: space).isEmpty, space == .favorites, space.rawValue)
             XCTAssertFalse(FluxBackdropLibrary.pictures(for: space, holding: .series).isEmpty, space.rawValue)
         }
-        XCTAssertEqual(FluxBackdropLibrary.pictures(for: .home, holding: .series), FluxBackdropLibrary.pictures(for: .series))
-        XCTAssertEqual(FluxBackdropLibrary.pictures(for: .home, holding: .live).map(\.id), ["art:tv-1", "art:tv-2", "art:tv-3"])
+        for kind in IPTVMediaKind.allCases {
+            XCTAssertEqual(FluxBackdropLibrary.pictures(for: .home, holding: kind), [.art("accueil-flux")])
+        }
+        XCTAssertEqual(FluxBackdropPicture(id: "art:reglages-1")?.title, "Cabine de projection")
         XCTAssertEqual(FluxBackdropLibrary.pictures(for: .search, holding: .live).map(\.id), ["art:recherche-1", "art:recherche-2", "art:recherche-3"])
         // Three more were drawn for the boutique, which no screen shows by itself.
         XCTAssertEqual(FluxBackdropLibrary.boutique.map(\.id), ["art:store-1", "art:store-2", "art:store-3"])
@@ -223,12 +223,10 @@ final class SpaceAppearanceTests: XCTestCase {
         XCTAssertEqual(FluxBackdropChoices.reading(saved), choices)
     } }
 
-    /// "garde mes preset d'images de fond pour le par defaut" (David, 27/11):
-    /// a new install shows the pictures chosen on his Apple TV.
-    func testANewInstallShowsThePicturesChosenOnTheAppleTV() {
+    func testANewInstallShowsTheHomeArtworkAndTheCategoryDefaults() {
         let defaults = FluxBackdropChoices.defaults
         XCTAssertEqual(defaults.all, .automatic)
-        let chosen: [FluxSpace: String] = [.home: "reglages-1", .favorites: "recherche-2", .live: "tv-1", .movie: "films-1",
+        let chosen: [FluxSpace: String] = [.home: "accueil-flux", .favorites: "recherche-2", .live: "tv-1", .movie: "films-1",
                                            .series: "series-2", .search: "recherche-1", .settings: "reglages-3"]
         for space in chosen.keys {
             let plan = defaults.plan(for: space)
@@ -248,6 +246,8 @@ final class SpaceAppearanceTests: XCTestCase {
         let previous = FluxBackdropChoices(stored: saved)
         XCTAssertEqual(previous.plan(for: .home), .picture("recherche-2"))
         XCTAssertFalse(previous.keepsOwn(.favorites))
+        let cabin = FluxBackdropChoices(stored: #"{"own":{"home":{"mode":"pictures","pictures":["art:reglages-1"]}}}"#)
+        XCTAssertEqual(cabin.plan(for: .home).shown, [.art("reglages-1")])
     }
 
     func testThePresetsGoFromTheLightestToTheRichest() {

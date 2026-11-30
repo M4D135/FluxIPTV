@@ -115,6 +115,7 @@ public enum FluxBackdropLibrary {
     /// and the video store of the series are gone (David, 26/11: a room with
     /// seats and a big screen, and better than a video store).
     public static let art: [FluxBackdropArt] = [
+        FluxBackdropArt(name: "accueil-flux", title: "FLUX", space: .home),
         FluxBackdropArt(name: "tv-1", title: "Salon néon 90", space: .live),
         FluxBackdropArt(name: "tv-2", title: "Loft panoramique", space: .live),
         FluxBackdropArt(name: "tv-3", title: "Régie de diffusion", space: .live),
@@ -142,9 +143,8 @@ public enum FluxBackdropLibrary {
     public static func pictures(for space: FluxSpace) -> [FluxBackdropPicture] {
         art.filter { $0.space == space }.map { .art($0.name) }
     }
-    /// The pictures that a screen shows by itself: those drawn for it or,
-    /// for the home screen, which has none, those of the screen of what it
-    /// holds.
+    /// Use the screen’s own artwork, falling back to the current media kind
+    /// for a screen without an illustration, such as favorites.
     public static func pictures(for space: FluxSpace, holding kind: IPTVMediaKind) -> [FluxBackdropPicture] {
         let drawn = pictures(for: space)
         return drawn.isEmpty ? pictures(for: FluxSpace(kind: kind)) : drawn
@@ -339,7 +339,7 @@ public struct FluxBackdropChoices: Equatable, Codable, Sendable {
     @MainActor private static var lastRead: (stored: String, choices: FluxBackdropChoices)?
     /// The seven default selections from the macOS appearance studio.
     public static let defaults = FluxBackdropChoices(own: [
-        FluxSpace.home.rawValue: .picture("reglages-1"),
+        FluxSpace.home.rawValue: .picture("accueil-flux"),
         FluxSpace.favorites.rawValue: .picture("recherche-2"),
         FluxSpace.live.rawValue: .picture("tv-1"),
         FluxSpace.movie.rawValue: .picture("films-1"),
