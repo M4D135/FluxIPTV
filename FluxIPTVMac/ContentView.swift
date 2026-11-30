@@ -2179,23 +2179,37 @@ struct FluxScreen: View, Equatable {
     /// Saved sources are restored synchronously by IPTVLibrary. An empty
     /// library starts here, without reopening an import sheet after dismissal.
     private var firstSourceWelcome: some View {
+        let homePlan = FluxBackdropChoices.reading(backdropChoices).plan(for: .home)
+        let wall = homePlan.mode == .automatic || homePlan.shown == [.art("accueil-flux")]
         #if os(iOS)
         let short = verticalSizeClass == .compact
+        let portraitWall = wall && !short && compactNavigation
         #else
+        let portraitWall = false
         let short = false
         #endif
-        return VStack(spacing: televisionLayout ? 30 : short ? 8 : 22) {
+        let compactWall = wall && !televisionLayout
+        return VStack(spacing: televisionLayout ? 30 : short || compactWall ? 8 : 22) {
             Image(systemName: "play.tv.fill")
-                .font(.system(size: televisionLayout ? 92 : short ? 36 : 58, weight: .light))
+                .font(.system(size: televisionLayout ? 92 : short || compactWall ? 36 : 58, weight: .light))
                 .foregroundStyle(.cyan)
             Text("Bienvenue dans FLUX")
                 .font(.system(size: televisionLayout ? 48 : 32, weight: .bold))
+                #if os(iOS)
+                .lineLimit(portraitWall ? 1 : nil)
+                .minimumScaleFactor(portraitWall ? 0.72 : 1)
+                #endif
                 .multilineTextAlignment(.center)
-            Text("Chargez votre liste pour retrouver vos chaînes, films et séries.")
+            let instructions = Text("Chargez votre liste pour retrouver vos chaînes, films et séries.")
                 .font(.system(size: televisionLayout ? 28 : 18))
                 .foregroundStyle(.white.opacity(0.78))
-                .multilineTextAlignment(.center).frame(maxWidth: 850)
-            let sourceLayout = compactNavigation && !short ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 20))
+                .multilineTextAlignment(.center)
+            if wall && !portraitWall {
+                instructions.containerRelativeFrame(.horizontal) { width, _ in min(850, width * 0.37) }
+            } else {
+                instructions.frame(maxWidth: 850)
+            }
+            let sourceLayout = compactNavigation && !short ? AnyLayout(VStackLayout(spacing: portraitWall ? 4 : 10)) : AnyLayout(HStackLayout(spacing: 20))
             sourceLayout {
                 Label("Xtream Codes", systemImage: "server.rack")
                 Label("Lien M3U", systemImage: "link")
@@ -2217,8 +2231,12 @@ struct FluxScreen: View, Equatable {
                 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
                 .background(TVCatalogControlFrameProbe(identifier: "welcome-load-source").allowsHitTesting(false))
                 #endif
-                .padding(.top, short ? 2 : 10)
-        }.padding(short ? 10 : 36).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, short || portraitWall ? 2 : 10)
+        }
+        #if os(iOS)
+        .padding(.bottom, portraitWall ? 32 : 0)
+        #endif
+        .padding(short ? 10 : portraitWall ? 20 : 36).frame(maxWidth: .infinity, maxHeight: .infinity)
         .deskBoxed()
     }
 

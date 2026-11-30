@@ -146,6 +146,55 @@ span {
 body[data-space="accueil"] {
   --wall-image: url(./assets/accueil-flux.jpg);
 }
+body[data-space="accueil"] #wall {
+  background-size: contain;
+  background-color: #101419;
+}
+#wall.poster-wall {
+  background: #101419;
+}
+#wall.poster-wall picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#wall.poster-wall img {
+  object-fit: contain;
+}
+@media (orientation: landscape) {
+  #wall.poster-wall ~ #main .welcome {
+    top: min(10vh, calc(46 * var(--s)));
+    gap: clamp(7px, 1.65vh, 20px);
+  }
+  #wall.poster-wall ~ #main .welcome p {
+    max-width: min(37vw, 65vh);
+  }
+}
+@media (orientation: landscape) and (max-height: 430px) {
+  #wall.poster-wall ~ #main .welcome {
+    gap: 4px;
+  }
+  #wall.poster-wall ~ #main .welcome > .symbol {
+    font-size: 26px;
+  }
+  .is-welcome #desk-bar #dock {
+    height: 66px;
+    padding-block: 7px;
+  }
+}
+@media (orientation: portrait) and (max-height: 620px) {
+  #wall.poster-wall ~ #main .welcome {
+    gap: 7px;
+  }
+  #wall.poster-wall ~ #main .welcome > .symbol {
+    font-size: 32px;
+  }
+}
+@media (orientation: portrait) {
+  body[data-space="accueil"] {
+    --wall-image: url(./assets/accueil-flux-portrait.jpg);
+  }
+}
 body[data-space="direct"] {
   --wall-image: url(./assets/direct.jpg);
 }
@@ -1261,7 +1310,7 @@ body[data-dock="off"]:not(.room-home) #dock { display: none; }
     font-size: 9px;
   }
   :is(.room-home, .is-welcome) .dock-item {
-    --cell: clamp(35px, 10.4vw, 64px);
+    --cell: clamp(39px, 12.5vw, 64px);
     --tile: clamp(29px, 8vw, 48px);
   }
   :is(.room-home, .is-welcome) #dock {

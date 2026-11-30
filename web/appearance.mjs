@@ -101,7 +101,11 @@ function themePreview(theme) {
   return strip;
 }
 function setWallpaper(room, id) {
-  setBackdrop(room, asset(id + ".jpg"), wallpaper(id));
+  const portrait = id === "accueil-flux" ? {
+    small: asset("accueil-flux-portrait.jpg"),
+    full: wallpaper("accueil-flux-portrait"),
+  } : null;
+  setBackdrop(room, asset(id + ".jpg"), wallpaper(id), portrait);
 }
 function wallpaper(id) {
   return asset("walls/" + id + ".jpg");

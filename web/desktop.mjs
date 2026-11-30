@@ -168,22 +168,31 @@ export function storePut(key, value) {
 export function textCount(n, one, many) {
   return n.toLocaleString(interfaceLocale) + " " + uiText(n === 1 ? one : many);
 }
-export function setBackdrop(space, custom, original) {
+export function setBackdrop(space, custom, original, portrait) {
   document.body.dataset.space = space;
   const wall = $("#wall");
+  wall.classList.toggle("poster-wall", Boolean(portrait));
   if (!custom) {
     wall.replaceChildren();
     return;
   }
   const src = safeImage(custom);
-  if (src && wall.firstChild?.src !== src) {
+  if (src && wall.querySelector("img")?.src !== src) {
     const photo = image(src);
     if (original) {
       photo.sizes = "100vw";
-      photo.srcset = src + " 960w, " + original + " 3840w";
+      photo.srcset = src + (portrait ? " 1600w, " : " 960w, ") + original + " 3840w";
     }
     photo.loading = "eager";
-    wall.replaceChildren(photo);
+    if (portrait) {
+      const picture = el("picture");
+      const source = el("source");
+      source.media = "(orientation: portrait)";
+      source.sizes = "100vw";
+      source.srcset = portrait.small + " 720w, " + portrait.full + " 1440w";
+      picture.append(source, photo);
+      wall.replaceChildren(picture);
+    } else wall.replaceChildren(photo);
   }
   else if (!src) wall.replaceChildren();
 }
