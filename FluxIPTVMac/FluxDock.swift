@@ -1192,7 +1192,7 @@ struct FluxDockCell: View {
     let theme: FluxDockTheme
     let position: FluxDockPosition
     var metrics = FluxDockMetrics(.bottom)
-    var look: FluxDockSelectionLook = .ring
+    var look: FluxDockSelectionLook = .defaultValue
     /// The white ring of the selection, with the look « Contour ».
     private var ringed: Bool { focused && look == .ring }
 

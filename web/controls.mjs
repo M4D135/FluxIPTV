@@ -46,8 +46,9 @@ export function mountControls(
       scrub.value = String(
         Math.round((1000 * video.currentTime) / video.duration),
       );
-    playback.lastChild.textContent = video.paused ? "Lecture" : "Pause";
-    playback.firstChild.textContent = video.paused ? "▶" : "Ⅱ";
+    const failed = video.dataset.failed === "true";
+    playback.lastChild.textContent = failed ? "Réessayer" : video.paused ? "Lecture" : "Pause";
+    playback.firstChild.textContent = failed ? "↻" : video.paused ? "▶" : "Ⅱ";
     sound.lastChild.textContent = video.muted ? "Muet" : "Son";
     time.textContent = new Intl.DateTimeFormat("fr-FR", {
       hour: "2-digit",
@@ -62,7 +63,8 @@ export function mountControls(
       );
   }
   function toggle() {
-    if (video.paused) video.play().catch(() => {});
+    if (video.dataset.failed === "true") controller.retry();
+    else if (video.paused) video.play().catch(() => {});
     else video.pause();
   }
   function control(label, glyph, fn) {
@@ -142,6 +144,7 @@ export function mountControls(
   for (const ev of [
     "play",
     "pause",
+    "fluxplaystate",
     "loadedmetadata",
     "timeupdate",
     "volumechange",

@@ -152,17 +152,10 @@ export function bindSourceForm(setSource) {
         }
         if (endpoint.origin === location.origin)
           throw new Error("Indiquez le serveur de votre fournisseur IPTV.");
-        const login = { server: endpoint.href, username, password };
+        const login = { server: endpoint.href, username, password, tvFormat };
         refresh = async (signal) => {
           const { loadXtream } = await import("./catalogue.mjs");
           const catalog = await loadXtream(login, signal);
-          if (tvFormat === "ts") {
-            catalog.items = catalog.items.map((item) =>
-              item.kind === "live" && item.url
-                ? { ...item, url: item.url.replace(/\.m3u8(?=[?#]|$)/i, ".ts") }
-                : item,
-            );
-          }
           catalog.details ||= filmDetails(catalog.items, login);
           return catalog;
         };

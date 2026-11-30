@@ -89,6 +89,14 @@ export function sectionChoices(list, sections, key, remove, refresh) {
   );
 }
 export function renderSections(dock, sections, items, open, manage) {
+  function dockButton(b, label) {
+    b.classList.add("dock-item");
+    const tile = el("span", null, "dock-tile");
+    tile.append(b.firstChild);
+    b.replaceChildren(tile, el("span", label, "dock-label"));
+    b.setAttribute("aria-label", label);
+    return b;
+  }
   function shortcut(i, dialog) {
     const b = button(
       i.title,
@@ -108,7 +116,7 @@ export function renderSections(dock, sections, items, open, manage) {
     b.onkeydown = (e) => {
       if (["Delete", "Backspace"].includes(e.key)) showPanel(e);
     };
-    return b;
+    return dialog ? b : dockButton(b, i.title);
   }
   for (const section of sections) {
     const entries = section.keys.map((k) => items.get(k)).filter(Boolean);
@@ -118,7 +126,7 @@ export function renderSections(dock, sections, items, open, manage) {
     group.setAttribute("aria-label", section.name);
     if (section.folder) {
       group.append(
-        button(
+        dockButton(button(
           section.name,
           () => {
             const dialog = el("dialog", null, "dock-folder");
@@ -136,7 +144,7 @@ export function renderSections(dock, sections, items, open, manage) {
           },
           "folder",
           "dock-shortcut",
-        ),
+        ), section.name),
       );
     } else for (const i of entries) group.append(shortcut(i));
     dock.append(group);

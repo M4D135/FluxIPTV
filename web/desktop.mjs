@@ -68,6 +68,7 @@ const shapes = {
   globe:
     '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3q-8 9 0 18 8-9 0-18"/>',
   audio: '<path d="M3 9h4l5-5v16l-5-5H3Zm13-2q4 5 0 10m3-13q6 8 0 16"/>',
+  close: '<path d="m5 5 14 14M19 5 5 19"/>',
   check: '<path d="m4 12 5 5L21 5"/>',
   keyboard:
     '<rect x="1" y="5" width="22" height="15" rx="2"/><path d="M5 10h2m3 0h2m3 0h2m-10 5h10"/>',
@@ -149,7 +150,7 @@ export function storePut(key, value) {
 export function textCount(n, one, many) {
   return n.toLocaleString("fr-FR") + " " + (n === 1 ? one : many);
 }
-export function setBackdrop(space, custom) {
+export function setBackdrop(space, custom, original) {
   document.body.dataset.space = space;
   const wall = $("#wall");
   if (!custom) {
@@ -157,7 +158,15 @@ export function setBackdrop(space, custom) {
     return;
   }
   const src = safeImage(custom);
-  if (src && wall.firstChild?.src !== src) wall.replaceChildren(image(src));
+  if (src && wall.firstChild?.src !== src) {
+    const photo = image(src);
+    if (original) {
+      photo.sizes = "100vw";
+      photo.srcset = src + " 960w, " + original + " 3840w";
+    }
+    photo.loading = "eager";
+    wall.replaceChildren(photo);
+  }
   else if (!src) wall.replaceChildren();
 }
 export function showDialog(d) {

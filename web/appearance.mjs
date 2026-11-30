@@ -5,6 +5,7 @@ import {
   button,
   asset,
   image,
+  icon,
   setBackdrop,
   showDialog,
 } from "./desktop.mjs";
@@ -80,6 +81,28 @@ function preference(prefs, type, scope, defaultValue) {
     (local && local !== "follow" ? local : prefs[type + "_all"]) || defaultValue
   );
 }
+function themePreview(theme) {
+  const strip = el("span", null, "theme-preview");
+  strip.dataset.theme = theme;
+  strip.setAttribute("aria-hidden", "true");
+  for (const room of ["direct", "films", "series", "recherche"]) {
+    if (packs[theme]) {
+      strip.append(image(asset("dock/" + packs[theme] + "-" + icons[room] + ".png")));
+    } else {
+      const tile = el("span", null, "dock-tile");
+      tile.dataset.room = room;
+      tile.append(icon(rooms[room].icon));
+      strip.append(tile);
+    }
+  }
+  return strip;
+}
+function setWallpaper(room, id) {
+  setBackdrop(room, asset(id + ".jpg"), wallpaper(id));
+}
+function wallpaper(id) {
+  return asset("walls/" + id + ".jpg");
+}
 function showLook(theme) {
   document.body.dataset.theme = theme;
   const pack = packs[theme];
@@ -127,7 +150,7 @@ function drawAlbum(prefs, room, scope) {
   slideKey = key;
   let index = 0;
   const show = () =>
-    setBackdrop(room, asset((slides[index] || defaultArt[room]) + ".jpg"));
+    setWallpaper(room, slides[index] || defaultArt[room]);
   show();
   if (slides.length < 2) return;
   slideTimer = setInterval(() => {
@@ -159,7 +182,7 @@ export function showAppearance(prefs, room, media) {
   const picture = pictures.some(([id]) => id === art) ? art : defaultArt[room];
   if (art === "none") setBackdrop("plain");
   else if (media && art === "default") setBackdrop(room, media);
-  else setBackdrop(room, asset(picture + ".jpg"));
+  else setWallpaper(room, picture);
 }
 export function openStudio(prefs, save, first) {
   let shelf = first,
@@ -197,7 +220,7 @@ export function openStudio(prefs, save, first) {
         scope = id;
         draw();
       },
-      rooms[id]?.icon,
+      rooms[id]?.icon || (id === "accueil" ? "home" : "grid"),
     );
     scopes.append(b);
     scopeButtons.set(id, b);
@@ -221,7 +244,7 @@ export function openStudio(prefs, save, first) {
       pickedArt === "none"
         ? "none"
         : 'linear-gradient(0deg,#090a0deb,#090a0d66),url("' +
-          asset(picture + ".jpg") +
+          wallpaper(picture) +
           '")';
     showLook(preference(prefs, "theme", scope, "glass"));
     for (const [id, b] of shelfButtons)
@@ -271,8 +294,10 @@ export function openStudio(prefs, save, first) {
       );
       if (shelf === "art" && pictures.some(([k]) => k === id))
         b.prepend(image(asset(id + ".jpg")));
-      if (shelf === "theme" && packs[id])
-        b.prepend(image(asset("dock/" + packs[id] + "-live.png")));
+      if (shelf === "theme")
+        b.prepend(themePreview(id === "follow" ? preference(prefs, "theme", "all", "glass") : id));
+      else if (["default", "none", "slides", "follow"].includes(id))
+        b.prepend(icon({default: "grid", none: "close", slides: "movie", follow: "layout"}[id]));
       content.append(b);
     }
     slideControls.replaceChildren();

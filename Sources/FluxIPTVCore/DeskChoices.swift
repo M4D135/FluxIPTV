@@ -99,7 +99,7 @@ public enum FluxDockSelectionLook: String, CaseIterable, Identifiable, Sendable 
     case lift
 
     public static let storageKey = "fluxiptv.dock.selectionLook.v1"
-    public static let defaultValue: Self = .ring
+    public static let defaultValue: Self = .halo
     public var id: String { rawValue }
     public var title: String {
         switch self {

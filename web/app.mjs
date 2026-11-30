@@ -40,16 +40,18 @@ const prefs = Object.assign(
     motion: "on",
     glass: "on",
     dock: "on",
-    magnify: "on",
+    magnify: "normal",
     back: "screen",
     preview: "on",
     autoplay: "on",
     muted: "off",
     subs: "off",
-    focusLook: "ring",
+    focusLook: "halo",
   },
   storeGet("preferences", {}),
 );
+
+if (prefs.magnify === "on") prefs.magnify = "normal";
 
 let source = null,
   sourceKey = "",
@@ -103,6 +105,7 @@ function savePref(k, v) {
   prefs[k] = v;
   storePut("preferences", prefs);
   applyPrefs();
+  if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
   if (route() === "reglages") showAppearance(prefs, "reglages");
 }
 function applyPrefs() {
@@ -427,9 +430,34 @@ function pickHome(room, initial = false) {
   showAppearance(prefs, initial ? "accueil" : room);
   $("#room-title").textContent = rooms[room].title;
   $("#room-line").textContent = describeHome(room);
-  for (const a of dock.querySelectorAll("[data-room]"))
-    a.classList.toggle("magnified", a.dataset.room === room);
 }
+function highlightDock(target) {
+  const items = [...dock.querySelectorAll(".dock-item")];
+  const home = route() === "accueil" || document.body.classList.contains("is-welcome");
+  const selected = target || items.find(item => item.dataset.room === (route() === "accueil" ? homeRoom : route()));
+  const index = items.indexOf(selected);
+  const zoom = {off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7}[prefs.magnify] ?? 1.55;
+  const strength = zoom * (home ? 0.36 : 0.42);
+  items.forEach((item, i) => {
+    const distance = index < 0 ? 1 : Math.min(Math.abs(i - index) / 2.2, 1);
+    const scale = 1 + strength * (1 + Math.cos(Math.PI * distance)) / 2;
+    item.style.setProperty("--dock-scale", scale.toFixed(4));
+    item.classList.toggle("magnified", item === selected);
+  });
+}
+function pointDock(item) {
+  if (item?.dataset.room) pickHome(item.dataset.room);
+  highlightDock(item);
+}
+dock.addEventListener("pointerover", e => {
+  const item = e.target.closest(".dock-item");
+  if (item && !item.contains(e.relatedTarget)) pointDock(item);
+});
+dock.addEventListener("focusin", e => pointDock(e.target.closest(".dock-item")));
+dock.addEventListener("pointerleave", () => highlightDock(dock.querySelector(".dock-item:focus-visible")));
+dock.addEventListener("focusout", e => {
+  if (!dock.contains(e.relatedTarget)) highlightDock();
+});
 let dockRevision = 0;
 async function drawDock() {
   const revision = ++dockRevision;
@@ -445,15 +473,17 @@ async function drawDock() {
     const tile = el("span", null, "dock-tile");
     tile.append(icon(r.icon));
     a.append(tile, el("span", r.label, "dock-label"));
-    a.onmouseenter = a.onfocus = () => pickHome(k);
     dock.append(a);
   }
+  highlightDock();
   const sections = readSections();
   if (source && sections.some((s) => s.keys.length)) {
     const token = source;
     const items = await indexItems();
-    if (revision === dockRevision && source === token && path === route())
+    if (revision === dockRevision && source === token && path === route()) {
       renderSections(dock, sections, items, openItem, openCollection);
+      highlightDock(dock.querySelector(".magnified"));
+    }
   }
 }
 function welcome() {
@@ -518,7 +548,7 @@ function previewItem(i, cover) {
     cover.append(v);
     const c = createPlayer(v, () => {});
     preview = { controller: c, video: v };
-    c.play(i.url);
+    c.play(i.url, true, i.alternatives);
   }, 1000);
 }
 function openPlayer(i) {
@@ -529,7 +559,7 @@ function openPlayer(i) {
   showDialog(playDialog);
   const v = $("#player");
   v.muted = prefs.muted === "on";
-  player.play(i.url, prefs.autoplay === "on");
+  player.play(i.url, prefs.autoplay === "on", i.alternatives);
   keyFor(i).then((k) => {
     recent = [k, ...recent.filter((x) => x !== k)].slice(0, 70);
     storePut("recents", recent);
@@ -1242,7 +1272,7 @@ function render() {
   document.body.classList.toggle("room-home", deskHome);
   document.body.classList.toggle("is-welcome", initial);
   $("#home-bar").hidden = !deskHome;
-  $("#back-tools").hidden = deskHome;
+  $("#back-tools").hidden = deskHome || (p === "accueil" && initial);
   $("#zones").hidden = deskHome || initial || p === "reglages";
   $("#go-home").hidden =
     !roomHistory.length || roomHistory.at(-1) === "accueil";
@@ -1313,6 +1343,7 @@ mountControls(
   playDialog,
   video,
   {
+    retry: () => nowPlaying && player.play(nowPlaying.url, true, nowPlaying.alternatives),
     tracks: () => player.tracks(),
     selectTrack: (k, n) => player.selectTrack(k, n),
   },

@@ -178,10 +178,6 @@ body[data-space="recherche-alt"],
 body[data-space="reglages-alt"] {
   --wall-image: url(./assets/recherche-2.jpg);
 }
-body.room-home #wall {
-  filter: blur(calc(4 * var(--s)));
-  transform: scale(1.02);
-}
 body.room-home #shade {
   background: linear-gradient(0deg, #000a, transparent 45%), #0005;
 }
@@ -315,7 +311,8 @@ body.room-home #shade {
   align-items: center;
   justify-content: end;
   gap: calc(4 * var(--s));
-  width: calc(43 * var(--s));
+  --cell: calc(43 * var(--s));
+  width: calc(var(--cell) * var(--dock-scale, 1));
   position: relative;
   flex: 0 1 auto;
   background: none !important;
@@ -339,6 +336,7 @@ body.room-home #shade {
     inset 0 0 0 1px #ffffff30,
     inset 0 -4px 10px #0003;
   transform-origin: bottom center;
+  transform: scale(var(--dock-scale, 1));
 }
 .dock-tile .symbol {
   width: 54%;
@@ -375,13 +373,13 @@ body.room-home #shade {
   --dark: #353a49;
   --ink: #c8d6ef;
 }
-.dock-item[aria-current] {
+.dock-item.magnified {
   color: var(--ink);
 }
 .dock-item .dock-tile {
   color: white;
 }
-.dock-item[aria-current]:after {
+.dock-item.magnified:after {
   content: "";
   background: var(--ink);
   width: 7px;
@@ -390,54 +388,38 @@ body.room-home #shade {
   position: absolute;
   bottom: calc(-5 * var(--s));
 }
-.dock-item:hover .dock-tile,
-.dock-item:focus-visible .dock-tile {
-  transform: scale(1.14);
+.dock-item:focus-visible { outline: none; }
+body[data-focus-look="ring"] .dock-item.magnified .dock-tile {
   outline: 2px solid white;
 }
-.room-home #dock {
+:is(.room-home, .is-welcome) #dock {
   min-height: calc(101 * var(--s));
   gap: calc(8 * var(--s));
   padding: calc(10 * var(--s)) calc(18 * var(--s)) calc(17 * var(--s));
   border-radius: calc(25 * var(--s));
 }
-.room-home .dock-item {
-  width: calc(71 * var(--s));
+:is(.room-home, .is-welcome) .dock-item {
+  --cell: calc(71 * var(--s));
   --tile: calc(52 * var(--s));
   gap: calc(6 * var(--s));
 }
-.room-home .dock-item.magnified {
-  width: calc(109 * var(--s));
-  --tile: calc(82 * var(--s));
-  color: white;
-}
-.room-home .dock-item.magnified .dock-tile {
-  outline: 2px solid white;
-}
-.room-home .dock-item:has(+ .magnified),
-.room-home .magnified + .dock-item {
-  --tile: calc(66 * var(--s));
-  width: calc(87 * var(--s));
-}
-.room-home .dock-label {
+:is(.room-home, .is-welcome) .dock-label {
   font-size: calc(9 * var(--s));
 }
-.room-home .magnified .dock-label {
-  font-size: calc(13 * var(--s));
+:is(.room-home, .is-welcome) .magnified .dock-label {
+  font-size: calc(9 * var(--s));
 }
-.room-home .dock-item:after {
+:is(.room-home, .is-welcome) .dock-item:after {
   display: none;
 }
-.room-home #dock {
+:is(.room-home, .is-welcome) #dock {
   background: #29262aba;
 }
 .dock-shortcut {
+  --bright: #62789b; --dark: #283e5c; --ink: #8ed9ff;
+  padding: 0; border: 0;
   font-size: 0.65rem;
   max-width: 7em;
-}
-.room-home .dock-item:hover .dock-tile,
-.room-home .dock-item:focus-visible .dock-tile {
-  transform: none;
 }
 .workbench {
   position: absolute;
@@ -1204,7 +1186,7 @@ body[data-glass="off"] #dock {
   backdrop-filter: none;
   background: #27272c;
 }
-body[data-dock="off"]:not(.room-home) #dock:not(:focus-within) {
+body[data-dock="off"]:not(.room-home, .is-welcome) #dock:not(:focus-within) {
   opacity: 0;
 }
 body[data-dock="off"] #desk-bar:hover #dock {
@@ -1266,19 +1248,16 @@ body[data-dock="off"] #desk-bar:hover #dock {
   .dock-label {
     font-size: 9px;
   }
-  .room-home .dock-item,
-  .room-home .dock-item.magnified,
-  .room-home .dock-item:has(+ .magnified),
-  .room-home .magnified + .dock-item {
-    width: clamp(43px, 13vw, 68px);
-    --tile: clamp(32px, 8.7vw, 50px);
+  :is(.room-home, .is-welcome) .dock-item {
+    --cell: clamp(35px, 10.4vw, 64px);
+    --tile: clamp(29px, 8vw, 48px);
   }
-  .room-home #dock {
+  :is(.room-home, .is-welcome) #dock {
     gap: 2px;
     padding: 10px 7px;
     min-height: 66px;
   }
-  .room-home .magnified .dock-label {
+  :is(.room-home, .is-welcome) .magnified .dock-label {
     font-size: 10px;
   }
   #dock {
@@ -1287,7 +1266,8 @@ body[data-dock="off"] #desk-bar:hover #dock {
     padding: 6px;
   }
   .dock-item {
-    width: clamp(39px, 12.7vw, 52px);
+    --cell: clamp(34px, 10.4vw, 52px);
+    --tile: clamp(26px, 7vw, 35px);
   }
   #zones {
     display: none;
@@ -1412,10 +1392,9 @@ body[data-dock="off"] #desk-bar:hover #dock {
 .side-title h2 {
   white-space: nowrap;
 }
-.room-home #dock {
+:is(.room-home, .is-welcome) #dock {
   height: calc(101 * var(--s));
   min-height: 0;
-  transform: translateX(2%);
 }
 .media-item[aria-selected="true"] .sleeve {
   box-shadow: 0 2px 6px #0005;
@@ -1445,7 +1424,7 @@ body[data-dock="off"] #desk-bar:hover #dock {
   padding: 0.4em 0 0.2em;
 }
 @media (max-width: 720px) {
-  .room-home #dock {
+  :is(.room-home, .is-welcome) #dock {
     height: 70px;
     transform: none;
   }
@@ -1523,8 +1502,9 @@ body[data-dock="off"] #desk-bar:hover #dock {
 }
 
 .studio {
-  width: min(96vw, 1080px);
-  height: min(87dvh, 780px);
+  width: 96vw;
+  max-width: none;
+  height: 94dvh;
   max-height: 94dvh;
   background-color: #151720;
   background-position: center;
@@ -1541,7 +1521,7 @@ body[data-dock="off"] #desk-bar:hover #dock {
   align-items: center;
   gap: 0.5rem;
   padding: 0.4rem 0.25rem;
-  overflow: auto;
+  flex-wrap: wrap;
 }
 .studio-tabs strong {
   margin-right: 0.5rem;
@@ -1562,7 +1542,7 @@ body[data-dock="off"] #desk-bar:hover #dock {
 }
 .studio-choices {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: 0.75rem;
   padding: 0.3rem;
 }
@@ -1576,6 +1556,45 @@ body[data-dock="off"] #desk-bar:hover #dock {
   object-fit: contain;
   border-radius: 0.4rem;
 }
+/* The Studio shows the same four destinations in each theme as the Mac. */
+.theme-preview {
+  display: flex; align-items: center; justify-content: space-evenly;
+  width: 100%; gap: 4%; padding: 0.4em; border-radius: 0.5em;
+  background: #20242bc4;
+}
+.theme-preview .dock-tile, .studio-choices .theme-preview img {
+  width: 21%; height: auto; aspect-ratio: 1; flex: 0 0 21%;
+}
+.theme-preview[data-theme="floating"] { background: transparent; }
+:is(body[data-theme="vivid"] #dock, .theme-preview[data-theme="vivid"]) .dock-tile {
+  background: linear-gradient(150deg, var(--ink),var(--bright));
+}
+:is(body[data-theme="neon"] #dock, .theme-preview[data-theme="neon"]) .dock-tile {
+  background: #141021; color: var(--ink); border: 1px solid var(--ink);
+  box-shadow: inset 0 0 .3em var(--bright);
+}
+:is(body[data-theme="smoked"] #dock, .theme-preview[data-theme="smoked"]) .dock-tile {
+  background: linear-gradient(145deg,#45474f,#17181b); color: var(--ink);
+}
+:is(body[data-theme="floating"] #dock, .theme-preview[data-theme="floating"]) .dock-tile {
+  background: transparent; box-shadow: none; color: var(--ink);
+}
+:is(body[data-theme="tactile"] #dock, .theme-preview[data-theme="tactile"]) .dock-tile {
+  background: linear-gradient(150deg,var(--bright),#203440); border: 1px solid #fff5;
+}
+:is(body[data-theme="frost"] #dock, .theme-preview[data-theme="frost"]) .dock-tile {
+  background: linear-gradient(150deg,#d5f1ff,var(--bright)); color: #152537;
+}
+:is(body[data-theme="gel"] #dock, .theme-preview[data-theme="gel"]) .dock-tile {
+  background: linear-gradient(165deg,#fff9,var(--bright) 48%,var(--dark) 53%,var(--ink));
+}
+:is(body[data-theme="hills"] #dock, .theme-preview[data-theme="hills"]) .dock-tile {
+  background: linear-gradient(145deg,var(--ink),var(--bright) 58%,var(--dark)); border-radius: 18%;
+}
+:is(body[data-theme="eightColor"] #dock, .theme-preview[data-theme="eightColor"]) .dock-tile { background:#b4b5ad;color:#101943; }
+:is(body[data-theme="fourColor"] #dock, .theme-preview[data-theme="fourColor"]) .dock-tile { background:#195eb7;color:#ffb650; }
+:is(body[data-theme="greenDesk"] #dock, .theme-preview[data-theme="greenDesk"]) .dock-tile { background:#a3bc8d;color:#123c27; }
+:is(body[data-theme="phosphor"] #dock, .theme-preview[data-theme="phosphor"]) .dock-tile { background:#081e0c;color:#64f480; }
 body[data-theme="smoked"] {
   --glass: #15151ce8;
 }
@@ -1600,7 +1619,7 @@ body[data-theme="tactile"] {
 body[data-theme="pebbles"] {
   --glass: #5c5661bb;
 }
-body[data-theme="pebbles"] .dock-tile {
+:is(body[data-theme="pebbles"] #dock, .theme-preview[data-theme="pebbles"]) .dock-tile {
   border-radius: 50%;
 }
 body[data-theme="frost"] {
@@ -1633,11 +1652,11 @@ body[data-theme="phosphor"] {
   --glass: #081e0cf5;
   --cyan: #64f480;
 }
-body[data-theme="bevel"] .dock-tile,
-body[data-theme="eightColor"] .dock-tile,
-body[data-theme="fourColor"] .dock-tile,
-body[data-theme="greenDesk"] .dock-tile,
-body[data-theme="phosphor"] .dock-tile {
+:is(body[data-theme="bevel"] #dock, .theme-preview[data-theme="bevel"]) .dock-tile,
+:is(body[data-theme="eightColor"] #dock, .theme-preview[data-theme="eightColor"]) .dock-tile,
+:is(body[data-theme="fourColor"] #dock, .theme-preview[data-theme="fourColor"]) .dock-tile,
+:is(body[data-theme="greenDesk"] #dock, .theme-preview[data-theme="greenDesk"]) .dock-tile,
+:is(body[data-theme="phosphor"] #dock, .theme-preview[data-theme="phosphor"]) .dock-tile {
   border-radius: 2px;
   border: 2px outset #adb3bb;
 }
@@ -1654,11 +1673,11 @@ body[data-theme="artDeco"] {
   border-color: transparent;
   backdrop-filter: none;
 }
-.drawn-pack .dock-tile {
+.drawn-pack #dock [data-room] .dock-tile {
   background: var(--pack-icon) center/contain no-repeat;
   box-shadow: none;
 }
-.drawn-pack .dock-tile .symbol {
+.drawn-pack #dock [data-room] .dock-tile .symbol {
   visibility: hidden;
 }
 [data-room="direct"] {
@@ -1680,14 +1699,14 @@ body[data-theme="artDeco"] {
   --pack-icon: var(--pack-reglages);
 }
 body[data-focus-look="halo"]
-  .dock-item:is(:focus-visible, :hover, .magnified)
+  .dock-item.magnified
   .dock-tile {
   outline: none;
   position: relative;
   box-shadow: 0 0 0.55em var(--ink);
 }
 body[data-focus-look="halo"]
-  .dock-item:is(:focus-visible, :hover, .magnified)
+  .dock-item.magnified
   .dock-tile::before {
   content: "";
   position: absolute;
@@ -1703,12 +1722,13 @@ body[data-focus-look="halo"]
   pointer-events: none;
 }
 body[data-focus-look="lift"]
-  .dock-item:is(:focus-visible, :hover, .magnified)
+  .dock-item.magnified
   .dock-tile {
   outline: none;
-  transform: translateY(-6%) scale(1.1);
+  transform: translateY(-6%) scale(var(--dock-scale, 1));
   box-shadow: 0 0.4em 0.6em #0009;
 }
+.dock-shortcut .dock-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .dock-section {
   display: flex;
   align-items: flex-end;

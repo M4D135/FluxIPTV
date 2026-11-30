@@ -169,7 +169,10 @@ function extension(value, fallback) {
     ? value
     : fallback;
 }
-export async function loadXtream({ server, username, password }, signal) {
+export async function loadXtream(
+  { server, username, password, tvFormat = "m3u8" },
+  signal,
+) {
   const base = address(server);
   if (!base || !username || !password || base.username || base.password)
     throw new Error("Adresse ou identifiants Xtream invalides.");
@@ -225,6 +228,17 @@ export async function loadXtream({ server, username, password }, signal) {
     /^(disabled|banned|expired|inactive)$/i.test(info.user_info.status || "")
   )
     throw new Error("Le fournisseur a refusé cette connexion.");
+  const advertised = info.user_info.allowed_output_formats;
+  const formats = Array.isArray(advertised)
+    ? advertised.map((value) =>
+        String(value).toLowerCase().replace(/^hls$/, "m3u8"),
+      )
+    : [];
+  const preferred = tvFormat === "ts" ? "ts" : "m3u8";
+  const other = preferred === "ts" ? "m3u8" : "ts";
+  const liveFormats = [preferred, other].filter(
+    (format) => !formats.length || formats.includes(format),
+  );
   const seriesIDs = new Map();
   function mediaURL(path, id, ext) {
     return new URL(
@@ -279,13 +293,32 @@ export async function loadXtream({ server, username, password }, signal) {
       };
       if (type.kind === "series") seriesIDs.set(item.id, id);
       else {
-        item.url = mediaURL(
-          type.path,
-          id,
-          type.kind === "live"
-            ? type.ext
-            : extension(stream.container_extension, type.ext),
-        );
+        if (type.kind === "live") {
+          const candidates = [];
+          if (liveFormats.length)
+            candidates.push(mediaURL(type.path, id, liveFormats[0]));
+          const direct = address(stream.direct_source, base);
+          if (direct && !direct.username && !direct.password) {
+            if (
+              base.protocol === "https:" &&
+              direct.protocol === "http:" &&
+              direct.host === base.host
+            )
+              direct.protocol = "https:";
+            if (base.protocol !== "https:" || direct.protocol === "https:")
+              candidates.push(direct.href);
+          }
+          if (liveFormats.length > 1)
+            candidates.push(mediaURL(type.path, id, liveFormats[1]));
+          if (!candidates.length) continue;
+          [item.url, ...item.alternatives] = new Set(candidates);
+        } else {
+          item.url = mediaURL(
+            type.path,
+            id,
+            extension(stream.container_extension, type.ext),
+          );
+        }
         item.streamId = id;
       }
       if (stream.year) item.year = String(stream.year);

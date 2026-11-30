@@ -32,7 +32,7 @@ export function settings(ctx, section, change) {
     nav.append(
       button(name, () => change(name), sym, name === section ? "selected" : ""),
     );
-  nav.append(el("small", "FLUX 0.9.21", "version"));
+  nav.append(el("small", "FLUX 0.9.24", "version"));
   const panel = el("section", null, "settings-panel glass");
   panel.append(el("h1", section));
   const { source, prefs, save } = ctx;
@@ -136,9 +136,9 @@ export function settings(ctx, section, change) {
       ["on", "Toujours"],
       ["off", "Masqué"],
     ]);
-    choice("Grossissement au survol", "magnify", [
-      ["on", "Activé"],
-      ["off", "Désactivé"],
+    choice("Agrandissement", "magnify", [
+      ["off", "Aucune"], ["light", "Légère"], ["normal", "Normale"],
+      ["strong", "Forte"], ["maximum", "Maximale"],
     ]);
   } else if (section === "Clavier") {
     info(
@@ -187,7 +187,7 @@ export function settings(ctx, section, change) {
       button("Ouvrir les favoris", () => (location.hash = "favoris"), "star"),
     );
   } else {
-    info("FLUX IPTV Web · interface macOS 0.9.21");
+    info("FLUX IPTV Web · interface macOS 0.9.24");
     info("Connexion sécurisée · " + (isSecureContext ? "oui" : "non"));
     info(
       "Lecture HLS · " +

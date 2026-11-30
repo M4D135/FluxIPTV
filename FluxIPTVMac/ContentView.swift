@@ -130,6 +130,7 @@ struct FluxScreen: View, Equatable {
     @EnvironmentObject private var playback: PlaybackController
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @AppStorage(FluxDockSelectionLook.storageKey) private var touchDockLook: FluxDockSelectionLook = .defaultValue
     #endif
     #if (os(macOS) || os(tvOS)) && !FLUX_CATALOG_UI_TESTING
     @State private var page: FluxPage = .home
@@ -791,6 +792,11 @@ struct FluxScreen: View, Equatable {
                     case .player: playerPage
                     }
                 }
+                #if os(iOS)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if dockShown && page != .player && !cinema { touchDock }
+                }
+                #endif
                 .opacity(entranceItem == nil ? 1 : 0)
             }
             #endif
@@ -1669,9 +1675,7 @@ struct FluxScreen: View, Equatable {
     private var backdropBlur: CGFloat {
         #if os(macOS) || os(tvOS)
         if (heldItem != nil && caseExpanded) || page == .settings { return 26 }
-        // Behind the home screen the picture is a wallpaper: it must not
-        // compete with the name of the destination.
-        return showsHome ? 9 : 0
+        return 0
         #else
         return 0
         #endif
@@ -2159,6 +2163,61 @@ struct FluxScreen: View, Equatable {
     }
 
     private var liveHeader: some View { header }
+    private var touchDockReplacesHeader: Bool {
+        #if os(iOS)
+        dockShown
+        #else
+        false
+        #endif
+    }
+
+    #if os(iOS)
+    private var touchDock: some View {
+        let items = FluxDockItem.order(from: dockOrder)
+        let current: FluxDockItem = showingEngines ? .settings : showingLists ? .favorites :
+            (showingSearch || searchFocus ? .search : FluxDockItem(kind: library.contentKind))
+        let space = FluxSpace(kind: library.contentKind)
+        let theme = themeScope.dockTheme(FluxDockThemeChoices.theme(for: space, all: allScreensTheme, stored: spaceThemes))
+        let metrics = FluxDockMetrics(.bottom)
+        let index = items.firstIndex(of: current) ?? 0
+        let magnifier = FluxDockMagnifier(count: items.count, cell: metrics.cell.width, spacing: metrics.spacing,
+                                           maximumScale: dockZoom.maximumScale(base: metrics.maximumScale),
+                                           radius: (metrics.cell.width + metrics.spacing) * 2.2)
+        let layout = magnifier.layout(pointer: magnifier.center(index))
+        return GeometryReader { geometry in
+            let width = magnifier.length + layout.trailing - layout.leading
+            let fit = min(1, (geometry.size.width - 12) / (width + 2 * metrics.platePadding),
+                          (geometry.size.height - 4) / (metrics.cell.height * (layout.scales.max() ?? 1)))
+            HStack(alignment: .bottom, spacing: metrics.spacing * fit) {
+                ForEach(Array(items.enumerated()), id: \.element) { i, item in
+                    let scale = layout.scales[i] * fit
+                    Button {
+                        if let kind = item.mediaKind { changeKind(kind) }
+                        else if item == .favorites { presentLists() }
+                        else if item == .search { search() }
+                        else { presentSettings() }
+                    } label: {
+                        FluxDockCell(tile: DockTile(entry: .destination(item), name: item.title, full: item.title, face: .destination(item)),
+                                     selected: current == item, focused: current == item, theme: theme, position: .bottom,
+                                     metrics: metrics, look: touchDockLook)
+                            .frame(width: metrics.cell.width, height: metrics.cell.height)
+                            .scaleEffect(scale, anchor: .bottom)
+                            .frame(width: metrics.cell.width * scale, height: max(44, metrics.cell.height * scale), alignment: .bottom)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(item.title)
+                    .accessibilityAddTraits(current == item ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, metrics.platePadding * fit)
+            .padding(.vertical, 2)
+            .background { FluxDockPlate(theme: theme, accent: themeAccent, second: .purple, radius: 16) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
+        .frame(height: compactChrome ? 60 : 78)
+    }
+    #endif
+
     private var header: some View {
         FluxGlassGroup {
             HStack(spacing: compactNavigation ? 8 : 18) {
@@ -2180,9 +2239,11 @@ struct FluxScreen: View, Equatable {
                     #endif
                 }
                 Spacer(minLength: 0)
+                if !touchDockReplacesHeader {
                 HStack(spacing: televisionLayout ? 20 : compactNavigation ? 5 : 10) {
                     ForEach(IPTVMediaKind.allCases, id: \.self) { kind in modeButton(kind) }
                     headerDestination("Recherche",symbol:"magnifyingglass",id:"search",selected:showingSearch || searchFocus || !library.search.isEmpty,tint:.cyan) {search()}
+                }
                 }
                 Spacer(minLength: 0)
                 if compactNavigation {

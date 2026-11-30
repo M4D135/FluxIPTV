@@ -151,3 +151,49 @@ test("un refus du fournisseur après identification conserve le statut sans rée
   );
   assert.equal(request.mock.callCount(), 1);
 });
+
+test("le direct Xtream suit les formats annoncés et les adresses de repli sécurisées", async (t) => {
+  let formats = ["ts"];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const action = new URL(url).searchParams.get("action");
+    if (!action)
+      return Response.json({
+        user_info: { auth: 1, allowed_output_formats: formats },
+      });
+    return Response.json(
+      action === "get_live_streams"
+        ? [
+            {
+              stream_id: 7,
+              name: "Direct",
+              direct_source: "http://fixture.invalid/live/simulcast.ts",
+            },
+            {
+              stream_id: 8,
+              name: "Autre",
+              direct_source: "http://different.invalid/live.ts",
+            },
+          ]
+        : [],
+    );
+  });
+  const login = {
+    server: "https://fixture.invalid",
+    username: "fixture",
+    password: "fixture",
+  };
+  let catalog = await loadXtream(login);
+  assert(catalog.items[0].url.endsWith("/7.ts"));
+  assert.deepEqual(catalog.items[0].alternatives, [
+    "https://fixture.invalid/live/simulcast.ts",
+  ]);
+  assert.deepEqual(catalog.items[1].alternatives, []);
+  formats = ["hls", "ts"];
+  catalog = await loadXtream({ ...login, tvFormat: "ts" });
+  assert(catalog.items[1].url.endsWith("/8.ts"));
+  assert(catalog.items[1].alternatives[0].endsWith("/8.m3u8"));
+  formats = ["hls"];
+  catalog = await loadXtream({ ...login, tvFormat: "ts" });
+  assert(catalog.items[1].url.endsWith("/8.m3u8"));
+  assert.deepEqual(catalog.items[1].alternatives, []);
+});
