@@ -9,9 +9,14 @@ export async function probeXtreamHTTPS(url, signal) {
     probe.pathname
       .replace(/\/(player_api|get)\.php\/?$/i, "")
       .replace(/\/+$/, "") + "/player_api.php";
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal.aborted) cancel();
+  else signal.addEventListener("abort", cancel, { once: true });
+  const timeout = setTimeout(cancel, 8000);
   try {
     const response = await fetch(probe, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+      signal: controller.signal,
       credentials: "omit",
       cache: "no-store",
       referrerPolicy: "no-referrer",
@@ -26,7 +31,10 @@ export async function probeXtreamHTTPS(url, signal) {
       return secure;
     if (response.ok && (await response.json())?.user_info) return secure;
   } catch {
-    signal.throwIfAborted();
+    if (signal.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", cancel);
   }
   return null;
 }

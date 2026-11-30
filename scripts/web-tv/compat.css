@@ -1,0 +1,22 @@
+@supports not (width: clamp(1px, 1vw, 2px)) {
+  :root { --s: .11765vw; font-size: 1.12vw; }
+  .settings { --desk-scale: .05208333vw; }
+  body:not(.room-home):not(.is-welcome) #dock { --unit: .0703125vw; }
+}
+@supports not (aspect-ratio: 1) {
+  .dock-tile { height: var(--tile); }
+  .media-item .sleeve::before, .season-grid .sleeve::before {
+    content: ""; display: block; padding-top: 150%; width: 0;
+  }
+  .channels .sleeve::before { padding-top: 56.25%; }
+}
+button:focus, a:focus, input:focus, select:focus {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+@supports not (inset: 0) {
+  .welcome { top: 0; right: 0; bottom: var(--foot); left: 0; }
+  @media (min-width: 651px) {
+    .workbench { top: calc(13 * var(--s)); right: var(--pad); bottom: calc(80 * var(--s)); left: var(--pad); }
+  }
+}

@@ -36,6 +36,10 @@ import { createPlayer } from "./player.mjs";
 import { settings } from "./settings.mjs";
 import { mountControls, playbackTime } from "./controls.mjs";
 
+const webOSApp = new URLSearchParams(location.search).get("platform") === "webos";
+const webOSTV = webOSApp || /\bweb[o0]s\b/i.test(navigator.userAgent);
+const focusSelector = CSS.supports("selector(:focus-visible)") ? ":focus-visible" : ":focus";
+
 const main = $("#main"),
   dock = $("#dock"),
   detail = $("#detail-dialog"),
@@ -63,7 +67,6 @@ const prefs = Object.assign(
 );
 
 const translateTemplate = staticTranslations(document.body);
-await setInterfaceLanguage(prefs.interfaceLanguage || "system");
 translateTemplate();
 void checkPlatformUpdate().catch(() => {});
 
@@ -483,7 +486,7 @@ dock.addEventListener("pointerover", e => {
   if (item && !item.contains(e.relatedTarget)) pointDock(item);
 });
 dock.addEventListener("focusin", e => pointDock(e.target.closest(".dock-item")));
-dock.addEventListener("pointerleave", () => highlightDock(dock.querySelector(".dock-item:focus-visible")));
+dock.addEventListener("pointerleave", () => highlightDock(dock.querySelector(".dock-item" + focusSelector)));
 dock.addEventListener("focusout", e => {
   if (!dock.contains(e.relatedTarget)) highlightDock();
 });
@@ -746,6 +749,7 @@ function filmSheet(i) {
   const media = el("aside", null, "detail-poster");
   media.append(sleeve(i));
   const credits = el("section", null, "credits");
+  box.dataset.layout = "film";
   box.replaceChildren(top, col, media, credits);
   back.focus({preventScroll:true});
   const renderDetail = (info, ready) => {
@@ -810,6 +814,7 @@ async function seriesScreen(i) {
   const job = (detailJob = new AbortController());
   const box = $("#details");
   showDialog(detail);
+  delete box.dataset.layout;
   box.replaceChildren(el("p", uiText("Chargement des saisons…"), "loading"));
   let entries;
   try {
@@ -851,6 +856,7 @@ async function seriesScreen(i) {
   const grid = el("div", null, "episode-list");
   column.append(badge(uiText("Série"), "kind-series"), el("h1", i.title), heading, grid);
   const panel = el("aside", null, "series-preview");
+  box.dataset.layout = "episodes";
   box.append(rail, column, panel);
   const seasonName = n => n === "0" ? uiText("Spéciaux") : uiText("Saison %@", n);
   let selectedRow;
@@ -1399,7 +1405,7 @@ async function browse(path) {
       }
       b.onfocus = () => {
         selectItem(i);
-        if (!b.matches(":focus-visible") && !b.matches(":hover")) return;
+        if (!b.matches(focusSelector) && !b.matches(":hover")) return;
         raise(b);
         if (kind === "live") previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
       };
@@ -1596,9 +1602,12 @@ window.addEventListener("hashchange", () => {
   render();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.keyCode === 461 && new URLSearchParams(location.search).get("platform") === "webos") {
+  if (e.keyCode === 461 && webOSTV) {
     e.preventDefault();
-    if (!document.querySelector("dialog[open]") && route() === "accueil") window.close();
+    if (!document.querySelector("dialog[open]") && route() === "accueil") {
+      if (webOSApp) window.close();
+      else history.back();
+    }
     else goBack();
     return;
   }
@@ -1695,7 +1704,7 @@ document.addEventListener("keydown", (e) => {
   a[Math.max(0, Math.min(a.length - 1, at + step))]?.focus();
 });
 // A Magic Remote also generates directional presses before anything has keyboard focus.
-if (new URLSearchParams(location.search).get("platform") === "webos") {
+if (webOSTV) {
   document.addEventListener("keydown", e => {
     if (e.defaultPrevented || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) ||
         e.target.closest("input,textarea,select")) return;
@@ -1703,7 +1712,7 @@ if (new URLSearchParams(location.search).get("platform") === "webos") {
     const buttons = [...scope.querySelectorAll("button:not(:disabled),a[href],input,select")].filter(n => n.getClientRects().length);
     const current = document.activeElement;
     if (!buttons.includes(current)) {
-      const first = scope.querySelector(".load-list,.media-item,[aria-current=page]") || buttons[0];
+      const first = scope.querySelector(".welcome-load,.media-item,[aria-current=page]") || buttons[0];
       if (first) { e.preventDefault(); first.focus(); }
       return;
     }

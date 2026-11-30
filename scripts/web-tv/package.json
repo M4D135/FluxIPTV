@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "@formatjs/intl-displaynames": "6.8.13",
+    "@formatjs/intl-locale": "4.2.13",
+    "core-js": "3.47.0",
+    "esbuild": "0.28.2",
+    "lightningcss": "1.33.0"
+  },
+  "name": "flux-web-tv",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

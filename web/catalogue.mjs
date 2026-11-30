@@ -202,7 +202,7 @@ export async function loadXtream(
         referrerPolicy: "no-referrer",
       });
     } catch {
-      activeSignal?.throwIfAborted();
+      if (activeSignal?.aborted) throw activeSignal.reason || new DOMException("Aborted", "AbortError");
       const protocol = base.protocol === "https:" ? "HTTPS" : "HTTP";
       throw new Error(
         `Impossible de joindre le fournisseur en ${protocol}. Vérifiez l’adresse et l’autorisation d’accès depuis Flux.`,
@@ -220,7 +220,7 @@ export async function loadXtream(
     try {
       return await response.json();
     } catch {
-      activeSignal?.throwIfAborted();
+      if (activeSignal?.aborted) throw activeSignal.reason || new DOMException("Aborted", "AbortError");
       throw new Error(uiText("Le serveur a renvoyé une réponse Xtream illisible."));
     }
   }

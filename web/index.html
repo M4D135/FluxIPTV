@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="icon" href="./assets/flux.png" />
     <link rel="stylesheet" href="./style.css" />
-    <script type="module" src="./app.mjs"></script>
+    <script defer src="./boot.js"></script>
   </head>
   <body data-space="direct">
     <a class="skip" href="#main">Aller au contenu</a>
@@ -26,7 +26,13 @@
         ><span id="home-source"></span></span
       ><time class="pill" id="clock"></time>
     </header>
-    <main id="main" tabindex="-1"></main>
+    <main id="main" tabindex="-1">
+      <div id="boot-status" class="welcome" role="status">
+        <h1>FLUX IPTV</h1><p>Chargement…</p>
+        <button type="button" hidden>Réessayer</button>
+        <a href="./applications.html" hidden>Voir les applications disponibles</a>
+      </div>
+    </main>
     <footer id="desk-bar">
       <nav id="dock" aria-label="Dock"></nav>
       <button
