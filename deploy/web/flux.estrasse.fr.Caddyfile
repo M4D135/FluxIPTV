@@ -19,7 +19,7 @@ flux.estrasse.fr {
         @lgShortcut path /lg /lg/
         redir @lgShortcut /lg.html 302
         @macUpdate path_regexp macUpdate ^/mises-a-jour/([0-9]+\.[0-9]+\.[0-9]+)/FLUX-macOS\.zip$
-        rewrite @macUpdate /telechargements/{re.macUpdate.1}/FLUX-macOS.zip
+        redir @macUpdate /telechargements/{re.macUpdate.1}/FLUX-macOS.zip 302
         @androidTV path /tv /tv/
         redir @androidTV /telechargements/0.9.32/FLUX-Android.apk 302
         @iphone path /iphone /iphone/
