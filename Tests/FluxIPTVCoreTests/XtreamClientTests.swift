@@ -19,6 +19,15 @@ final class XtreamClientTests: XCTestCase {
         XCTAssertEqual(movies[0].fileExtension, "mkv")
     }
 
+    func testCatalogueResponseDistinguishesEmptyUnavailableAndWrappedSections() {
+        XCTAssertEqual(XtreamClient.catalogRows([])?.count, 0)
+        XCTAssertNil(XtreamClient.catalogRows(["error": "indisponible"]))
+        XCTAssertNil(XtreamClient.catalogRows(["message": "échec", "data": []]))
+        XCTAssertEqual(XtreamClient.catalogRows(["streams": [["name": "film"]]])?.count, 1)
+        let indexed = ["10": ["name": "second"], "2": ["name": "premier"]]
+        XCTAssertEqual(XtreamClient.catalogRows(indexed)?.compactMap { $0["name"] as? String }, ["premier", "second"])
+    }
+
     func testMovieDetailRefreshesPlaybackCandidates() throws {
         let item = try XCTUnwrap(XtreamClient.decodeItems([["name": "Film", "stream_id": "55", "container_extension": "mkv"]],
                                                           categories: [], sourceID: id, kind: .movie).first)

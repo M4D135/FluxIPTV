@@ -44,7 +44,7 @@ export function settings(ctx, section, change) {
     }
     nav.append(item);
   }
-  nav.append(downloadsLink(), el("small", "FLUX 0.9.27", "version"));
+  nav.append(downloadsLink(), el("small", "FLUX 0.9.28", "version"));
   const panel = el("section", null, "settings-panel glass");
   panel.append(el("h1", section));
   const { source, prefs, save } = ctx;
@@ -303,7 +303,7 @@ export function settings(ctx, section, change) {
       button("Ouvrir les favoris", () => (location.hash = "favoris"), "star"),
     );
   } else {
-    info("FLUX IPTV Web · interface macOS 0.9.27");
+    info("FLUX IPTV Web · interface macOS 0.9.28");
     info("Connexion sécurisée · " + (isSecureContext ? "oui" : "non"));
     info(
       "Lecture HLS · " +

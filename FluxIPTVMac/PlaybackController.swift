@@ -317,6 +317,10 @@ final class PlaybackController: ObservableObject {
     private var generation = UUID()
     private var pendingVLCURL: URL?
     private weak var surface: PlatformVideoView?
+    #if os(tvOS)
+    weak var pictureLayer: AVPlayerLayer?
+    private var softwareVideoRetry = false
+    #endif
     private var vlcActive = false
     private var lastDiagnostic = ""
     #if os(macOS)
@@ -371,6 +375,9 @@ final class PlaybackController: ObservableObject {
         attempts = PlaybackPlan.attempts(urls: urls, preferred: recovery.preferredEngine(preferredEngine ?? activeSettings.engine.preferred))
         #endif
         index = 0
+        #if os(tvOS)
+        softwareVideoRetry = false
+        #endif
         lastDiagnostic = ""
         #if os(macOS)
         if let preview, let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
@@ -535,7 +542,11 @@ final class PlaybackController: ObservableObject {
             return
         }
         #endif
-        for option in activeSettings.vlcOptions { media.addOption(option) }
+        var decoderSettings = activeSettings
+        #if os(tvOS)
+        if softwareVideoRetry { decoderSettings.hardware = false }
+        #endif
+        for option in decoderSettings.vlcOptions { media.addOption(option) }
         // Keep the marker until the VLC attempt is cleanly stopped. It contains no credentials.
         UserDefaults.standard.set(true, forKey: Self.recoveryKey)
         let vlcPlayer = self.vlcPlayer ?? VLCMediaPlayer()
@@ -556,6 +567,9 @@ final class PlaybackController: ObservableObject {
             var lastPlaying = startedAt
             // Rounds of the monitor, and those during which the media played.
             var round = 0, playedRounds = 0
+            #if os(tvOS)
+            var audioWithoutPictureSince: Date?
+            #endif
             while !Task.isCancelled {
                 guard let self, self.generation == token else { return }
                 #if os(macOS) && !FLUX_MAC_VLC
@@ -583,6 +597,15 @@ final class PlaybackController: ObservableObject {
                 } else {
                     playing = false
                 }
+                #endif
+                #if os(tvOS)
+                if playing && !self.userPaused && !Task.isCancelled && self.expectsMissingPicture {
+                    if let since = audioWithoutPictureSince, Date().timeIntervalSince(since) >= 12 {
+                        self.recoverMissingPicture()
+                        return
+                    }
+                    if audioWithoutPictureSince == nil { audioWithoutPictureSince = Date() }
+                } else { audioWithoutPictureSince = nil }
                 #endif
                 if self.isPlaying != playing { self.isPlaying = playing }
                 // The tracks show as the stream opens and in its first
@@ -617,6 +640,36 @@ final class PlaybackController: ObservableObject {
             }
         }
     }
+
+    #if os(tvOS)
+    private var expectsMissingPicture: Bool {
+        guard let item = playingItem else { return false }
+        if engine == .native {
+            guard let layer = pictureLayer, layer.player === player, !layer.isReadyForDisplay,
+                  let media = player.currentItem else { return false }
+            return item.kind != .live || media.presentationSize.width > 0 ||
+                media.tracks.contains { $0.assetTrack?.mediaType == .video }
+        }
+        guard let decoder = vlcPlayer, vlcActive, surface?.window != nil else { return false }
+        let hasTrack = item.kind != .live || !decoder.videoTracks.isEmpty
+        guard hasTrack else { return false }
+        if !decoder.hasVideoOut { return true }
+        guard let stats = decoder.media?.statistics else { return false }
+        return stats.decodedVideo > 0 && stats.displayedPictures == 0
+    }
+
+    private func recoverMissingPicture() {
+        if seekable && currentSeconds > 0 { pendingResume = currentSeconds }
+        if engine == .vlc && activeSettings.hardware && !softwareVideoRetry {
+            softwareVideoRetry = true
+        } else {
+            softwareVideoRetry = false
+            index += 1
+        }
+        lastDiagnostic = "La piste audio joue mais le lecteur ne reçoit aucune image vidéo."
+        startAttempt()
+    }
+    #endif
 
     private func updateTime(current: Double, total: Double, canSeek: Bool = true) {
         currentSeconds = current.isFinite ? max(0, current) : 0
@@ -655,6 +708,7 @@ final class PlaybackController: ObservableObject {
     func seek(_ fraction: Double) {
         guard seekable else { return }
         let f = min(1, max(0, fraction))
+        progress.position = f
         if engine == .native, let total = player.currentItem?.duration.seconds, total.isFinite, total > 0 {
             player.seek(to: CMTime(seconds: total * f, preferredTimescale: 600))
         }

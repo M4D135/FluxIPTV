@@ -583,7 +583,8 @@ final class IPTVLibrary: ObservableObject {
             try? IPTVSecretStore.local().remove(for: record.id)
         }
         #endif
-        activate(record, loaded: loaded)
+        activate(record, loaded: loaded.index)
+        if let warning = loaded.warning { alertMessage = warning }
     }
 
     func addM3UURL(name: String, address: String, replacing existing: IPTVSource? = nil, allowKeychainPrompt: Bool = false, storage: CredentialStorageMode = .keychain) async throws {
@@ -602,7 +603,8 @@ final class IPTVLibrary: ObservableObject {
             try? IPTVSecretStore.local().remove(for: record.id)
         }
         #endif
-        activate(record, loaded: loaded)
+        activate(record, loaded: loaded.index)
+        if let warning = loaded.warning { alertMessage = warning }
     }
 
     func addM3UFile(name: String, fileURL: URL) async throws {
@@ -614,7 +616,7 @@ final class IPTVLibrary: ObservableObject {
             try Task.checkCancellation()
             sources.append(record)
             persistSources()
-            activate(record, loaded: loaded)
+            activate(record, loaded: loaded.index)
         } catch {
             LocalPlaylistFiles.remove(for: record.id)
             throw error
@@ -656,10 +658,12 @@ final class IPTVLibrary: ObservableObject {
         do {
             // At most one successful credential read per source per process session.
             let secret = source.kind == .m3uFile ? nil : try unlockSource(id)
-            let loaded = try await Self.indexedLoad(source: source, secret: secret)
+            let previous = loadedCatalogSourceID == id ? catalogIndex.items : []
+            let loaded = try await Self.indexedLoad(source: source, secret: secret, previous: previous)
             guard loadID == token else { return }
             forgetSeasons()
-            installCatalog(loaded)
+            installCatalog(loaded.index)
+            if let warning = loaded.warning { alertMessage = warning }
         } catch {
             guard loadID == token else { return }
             // Authentication/storage failures are recoverable inline, not blocking launch.
@@ -675,23 +679,30 @@ final class IPTVLibrary: ObservableObject {
         if loadID == token { isLoading = false }
     }
 
-    nonisolated private static func indexedLoad(source: IPTVSource, secret: IPTVSecret?) async throws -> CatalogIndex {
-        let worker = Task.detached(priority: .userInitiated) {
+    nonisolated private static func indexedLoad(source: IPTVSource, secret: IPTVSecret?, previous: [IPTVItem] = []) async throws -> (index: CatalogIndex, warning: String?) {
+        let worker = Task.detached(priority: .userInitiated) { () throws -> (CatalogIndex, String?) in
+            if source.kind == .xtream, let secret {
+                let endpoint = try IPTVURL.validated(secret.endpoint)
+                var result = try await XtreamClient().fetchCatalogSections(server: endpoint, username: secret.username,
+                                                                          password: secret.password, sourceID: source.id)
+                try Task.checkCancellation()
+                if !result.unavailable.isEmpty {
+                    result.items += previous.filter { result.unavailable.contains($0.kind) }
+                    let sections = result.unavailable.map(\.frenchTitle).joined(separator: ", ")
+                    return (CatalogIndex(result.items), "Chargement incomplet (" + sections + "). Utilisez Actualiser pour réessayer.")
+                }
+                return (CatalogIndex(result.items), nil as String?)
+            }
             let items = try await Self.load(source: source, secret: secret)
             try Task.checkCancellation()
-            return CatalogIndex(items)
+            return (CatalogIndex(items), nil as String?)
         }
         return try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
     }
 
     nonisolated private static func load(source: IPTVSource, secret: IPTVSecret?) async throws -> [IPTVItem] {
         switch source.kind {
-        case .xtream:
-            guard let secret, let endpoint = try? IPTVURL.validated(secret.endpoint) else {
-                throw IPTVError.missingCredentials
-            }
-            return try await XtreamClient().fetchCatalog(
-                server: endpoint, username: secret.username, password: secret.password, sourceID: source.id)
+        case .xtream: throw IPTVError.missingCredentials
         case .m3uURL:
             guard let secret, let url = try? IPTVURL.validated(secret.endpoint) else {
                 throw IPTVError.missingCredentials

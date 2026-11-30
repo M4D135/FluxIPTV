@@ -3842,6 +3842,7 @@ struct FluxScreen: View, Equatable {
         .fluxFocus(nativeFocus, id: id).id(id)
         .accessibilityLabel(label.title).fluxHelp(label.title)
         .accessibilityIdentifier("player-\(id)")
+        .buttonRepeatBehavior(id == "rewind" || id == "forward" ? .enabled : .disabled)
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "player-\(id)").allowsHitTesting(false))
         #endif
@@ -3959,6 +3960,7 @@ struct FluxScreen: View, Equatable {
         .fluxFocus(nativeFocus, id: id).id(id)
         .accessibilityLabel(label.title).fluxHelp(label.title)
         .accessibilityIdentifier("player-\(id)")
+        .buttonRepeatBehavior(id == "rewind" || id == "forward" ? .enabled : .disabled)
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "player-\(id)").allowsHitTesting(false))
         #endif

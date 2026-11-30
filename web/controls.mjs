@@ -83,12 +83,54 @@ export function mountControls(
     actions.append(b);
     return b;
   }
+  function seekButton(label, glyph, direction) {
+    let timer, repeated = false;
+    function jump() { seek(direction * skipSeconds()); wake(); }
+    const key = control(label, glyph, () => {
+      if (!repeated) jump();
+      repeated = false;
+    });
+    function stop() { clearTimeout(timer); timer = undefined; }
+    function start() {
+      stop();
+      repeated = false;
+      const repeat = () => {
+        if (!dialog.open || key.hidden || video.dataset.kind === "live") { stop(); return; }
+        repeated = true;
+        jump();
+        timer = setTimeout(repeat, 250);
+      };
+      timer = setTimeout(repeat, 450);
+    }
+    key.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      key.setPointerCapture(event.pointerId);
+      start();
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture", "blur"])
+      key.addEventListener(type, stop);
+    key.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      if (!event.repeat && timer === undefined) start();
+    });
+    key.addEventListener("keyup", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      if (timer !== undefined && !repeated) jump();
+      stop();
+      repeated = false;
+    });
+    dialog.addEventListener("close", stop);
+    window.addEventListener("blur", stop);
+    return key;
+  }
   const channelList = control("Chaînes", icon("list"), channels);
   const previous = control("Précédente", "◀", () => changeChannel(-1));
-  const rewind = control("−15 s", "↶", () => seek(-skipSeconds()));
+  const rewind = seekButton("−15 s", "↶", -1);
   const playback = control("Lecture", "▶", toggle);
   const next = control("Suivante", "▶", () => changeChannel(1));
-  const forward = control("+15 s", "↷", () => seek(skipSeconds()));
+  const forward = seekButton("+15 s", "↷", 1);
   control("Favori", icon("star"), favorites);
   control("Langues", icon("list"), () => {
     const d = document.querySelector("#message-dialog"),

@@ -15,6 +15,17 @@ public struct XtreamClient: Sendable {
     public func fetchCatalog(
         server: URL, username: String, password: String, sourceID: UUID
     ) async throws -> [IPTVItem] {
+        try await fetchCatalogSections(server: server, username: username, password: password, sourceID: sourceID).items
+    }
+
+    public struct CatalogResponse: Sendable {
+        public var items: [IPTVItem]
+        public var unavailable: [IPTVMediaKind]
+    }
+
+    public func fetchCatalogSections(
+        server: URL, username: String, password: String, sourceID: UUID
+    ) async throws -> CatalogResponse {
         let auth = try await request(server: server, username: username, password: password, action: nil)
         guard let user = auth as? [String: Any],
               let info = user["user_info"] as? [String: Any] else {
@@ -22,24 +33,40 @@ public struct XtreamClient: Sendable {
         }
         guard Self.string(info["auth"]) == "1" else { throw IPTVError.authenticationFailed }
 
-        // Each section is read as soon as its answers arrive, beside the
-        // others, and its answers are let go then: the three were kept until
-        // the last had arrived, then read one after the other.
-        async let live = section(server: server, username: username, password: password, streams: "get_live_streams",
-                                 categories: "get_live_categories", sourceID: sourceID, kind: .live)
-        // Not all Xtream-compatible services expose a VOD endpoint.
-        async let movies = section(server: server, username: username, password: password, streams: "get_vod_streams",
-                                   categories: "get_vod_categories", sourceID: sourceID, kind: .movie)
-        async let series = section(server: server, username: username, password: password, streams: "get_series",
-                                   categories: "get_series_categories", sourceID: sourceID, kind: .series)
-        let parts = await [live, movies, series]
-        // The catalogue keeps this array: joined with `+`, its capacity grew to
-        // 147 452 titles for 92 000, some 17 MB never used.
-        var result: [IPTVItem] = []
-        result.reserveCapacity(parts.reduce(0) { $0 + $1.count })
-        for part in parts { result += part }
+        @Sendable func load(_ kind: IPTVMediaKind) async -> [IPTVItem]? {
+            let actions: (String, String)
+            switch kind {
+            case .live: actions = ("get_live_streams", "get_live_categories")
+            case .movie: actions = ("get_vod_streams", "get_vod_categories")
+            case .series: actions = ("get_series", "get_series_categories")
+            }
+            return await section(server: server, username: username, password: password, streams: actions.0,
+                                 categories: actions.1, sourceID: sourceID, kind: kind)
+        }
+        #if os(tvOS)
+        // Keep only one large JSON response in memory while decoding it on the television.
+        var parts: [[IPTVItem]?] = []
+        for kind in IPTVMediaKind.allCases {
+            try Task.checkCancellation()
+            parts.append(await load(kind))
+        }
+        #else
+        async let live = load(.live)
+        async let films = load(.movie)
+        async let shows = load(.series)
+        let parts = await [live, films, shows]
+        #endif
         try Task.checkCancellation()
-        if result.isEmpty { throw IPTVError.emptyCatalog }
+        var result = CatalogResponse(items: [], unavailable: [])
+        result.items.reserveCapacity(parts.reduce(0) { $0 + ($1?.count ?? 0) })
+        for (kind, part) in zip(IPTVMediaKind.allCases, parts) {
+            if let part { result.items += part }
+            else { result.unavailable.append(kind) }
+        }
+        if result.items.isEmpty {
+            if !result.unavailable.isEmpty { throw IPTVError.invalidResponse }
+            throw IPTVError.emptyCatalog
+        }
         return result
     }
 
@@ -58,14 +85,36 @@ public struct XtreamClient: Sendable {
         return "L’abonnement indique \(count) sur \(maximum)."
     }
 
-    /// The titles of one section; a section the server does not answer is empty.
     private func section(server: URL, username: String, password: String, streams: String, categories: String,
-                         sourceID: UUID, kind: IPTVMediaKind) async -> [IPTVItem] {
-        async let list = request(server: server, username: username, password: password, action: streams)
-        async let groups = request(server: server, username: username, password: password, action: categories)
-        let object = (try? await list) ?? []
-        let names = (try? await groups) ?? []
-        return Self.decodeItems(object, categories: names, sourceID: sourceID, kind: kind)
+                         sourceID: UUID, kind: IPTVMediaKind) async -> [IPTVItem]? {
+        async let groups = try? request(server: server, username: username, password: password, action: categories)
+        for attempt in 0...1 {
+            do {
+                try Task.checkCancellation()
+                let response = try await request(server: server, username: username, password: password, action: streams)
+                guard let rows = Self.catalogRows(response) else { throw IPTVError.invalidResponse }
+                let names = await groups.flatMap(Self.catalogRows) ?? []
+                return Self.decodeItems(rows, categories: names, sourceID: sourceID, kind: kind)
+            } catch {
+                if Task.isCancelled || attempt == 1 { return nil }
+                if let error = error as? IPTVError, case .serverError(let status) = error,
+                   status < 500 && status != 408 { return nil }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+        return nil
+    }
+
+    static func catalogRows(_ response: Any) -> [[String: Any]]? {
+        if let rows = response as? [[String: Any]] { return rows }
+        guard let object = response as? [String: Any], object["error"] == nil, object["message"] == nil,
+              object["code"] == nil || string(object["code"]) == "0" else { return nil }
+        for key in ["data", "streams", "series", "categories"] {
+            if let rows = object[key] as? [[String: Any]] { return rows }
+        }
+        guard !object.isEmpty, object.keys.allSatisfy({ Int($0) != nil }) else { return nil }
+        let ordered = object.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
+        return ordered.map { object[$0] as Any } as? [[String: Any]]
     }
 
     public func fetchSeasons(server: URL, username: String, password: String, series: IPTVItem) async throws -> [IPTVSeason] {

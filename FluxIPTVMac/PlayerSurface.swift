@@ -59,14 +59,28 @@ private final class AVLayerView: UIView {
 }
 private struct NativeVideoSurface: UIViewRepresentable {
     let player: AVPlayer
-    func makeUIView(context: Context) -> AVLayerView { let v = AVLayerView(frame: .zero); v.setPlayer(player); return v }
-    func updateUIView(_ view: AVLayerView, context: Context) { view.setPlayer(player) }
+    var playback: PlaybackController? = nil
+    func makeUIView(context: Context) -> AVLayerView {
+        let view = AVLayerView()
+        updateUIView(view, context: context)
+        return view
+    }
+    func updateUIView(_ view: AVLayerView, context: Context) {
+        view.setPlayer(player)
+        #if os(tvOS)
+        playback?.pictureLayer = view.layer as? AVPlayerLayer
+        #endif
+    }
 }
 private final class VLCWindowView: UIView {
     weak var controller: PlaybackController?
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window != nil { let view=self; DispatchQueue.main.async { view.controller?.attachVLC(view) } }
+    override func didMoveToWindow() { super.didMoveToWindow(); connect() }
+    override func layoutSubviews() { super.layoutSubviews(); connect() }
+    private func connect() {
+        guard window != nil, bounds.width >= 32, bounds.height >= 32 else { return }
+        DispatchQueue.main.async { [weak self] in
+            if let self { self.controller?.attachVLC(self) }
+        }
     }
 }
 struct VLCVideoSurface: UIViewRepresentable {
@@ -121,7 +135,13 @@ struct PlayerSurface: View {
             NativeVideoSurface(player: playback.player)
             #else
             Group {
-                if playback.engine == .native { NativeVideoSurface(player: playback.player) }
+                if playback.engine == .native {
+                    #if os(tvOS)
+                    NativeVideoSurface(player: playback.player, playback: playback)
+                    #else
+                    NativeVideoSurface(player: playback.player)
+                    #endif
+                }
                 else { VLCVideoSurface(playback: playback) }
             }
             #if os(iOS)
