@@ -1,0 +1,6 @@
+# Keep the signed-off inputs of the generated TV bundle identical across checkouts.
+web/*.mjs text eol=lf
+web/style.css text eol=lf
+scripts/web-tv/*.mjs text eol=lf
+scripts/web-tv/compat.css text eol=lf
+scripts/web-tv/package-lock.json text eol=lf

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [work/fluxiptv-web, main]
-    paths: ['web/**', 'ports/desktop/**', '.github/workflows/ports-desktop.yml']
+    paths: ['web/**', 'ports/desktop/**', 'scripts/web-tv/**', 'Tests/Web/**', '.gitattributes', '.github/workflows/ports-desktop.yml']
 permissions:
   contents: read
 jobs:
