@@ -37,6 +37,7 @@ struct MediaDetailPresentation: View {
     let playEpisode: (IPTVItem, [IPTVSeason]) -> Void
     /// The lists of the title; with the episode chosen here, for a series.
     let favorite: (IPTVItem?) -> Void
+    let quickFavorite: () -> Void
     let isFavorite: Bool
     let remoteEvent: MediaDetailRemoteEvent?
     /// Fetched for this title only: portraits are never guessed from names.
@@ -89,7 +90,7 @@ struct MediaDetailPresentation: View {
 
     init(item: IPTVItem, details: IPTVDetails, close: @escaping () -> Void,
          play: @escaping () -> Void, playEpisode: @escaping (IPTVItem, [IPTVSeason]) -> Void,
-         favorite: @escaping (IPTVItem?) -> Void, isFavorite: Bool, remoteEvent: MediaDetailRemoteEvent?,
+         favorite: @escaping (IPTVItem?) -> Void, quickFavorite: @escaping () -> Void, isFavorite: Bool, remoteEvent: MediaDetailRemoteEvent?,
          initialSeasons: [IPTVSeason] = [], initialSeasonNumber: Int? = nil,
          initialEpisodeID: String? = nil, suspended: Bool = false,
          expanded: Bool = true, hero: MediaDetailHero? = nil,
@@ -103,6 +104,7 @@ struct MediaDetailPresentation: View {
         self.close = close
         self.play = play
         self.playEpisode = playEpisode
+        self.quickFavorite = quickFavorite
         self.favorite = favorite
         self.isFavorite = isFavorite
         self.remoteEvent = remoteEvent
@@ -609,7 +611,7 @@ struct MediaDetailPresentation: View {
     }
 
     private func control(_ id: String, title: String, icon: String, primary: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
-        Button { cancelAutomaticTrailer(); setFocus(id); action() } label: {
+        FluxHoldButton(hold: id == "favorite" ? quickFavorite : nil, action: { cancelAutomaticTrailer(); setFocus(id); action() }) {
             Group {
                 if iconOnly { Image(systemName: icon).accessibilityLabel(LocalizedStringKey(title)) }
                 else { Label(LocalizedStringKey(title), systemImage: icon).lineLimit(1) }

@@ -78,6 +78,7 @@ xcrun swiftc -parse-as-library -swift-version 5 -D FLUX_CATALOG_UI_TESTING \
   -target "$(uname -m)-apple-macosx14.0" \
   "$repo_root"/Sources/FluxIPTVCore/*.swift \
   "${production_sources[@]}" \
+  "$repo_root/Tests/Native/CatalogCountsSmoke.swift" \
   "$repo_root/Tests/Native/CatalogUISmoke.swift" \
   "$smoke_root/LegacyKeychainInteraction.o" \
   -o "$smoke_app/Contents/MacOS/CatalogUISmoke"

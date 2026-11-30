@@ -64,7 +64,7 @@ public enum FluxDockTheme: String, CaseIterable, Identifiable, Sendable {
     case tactile, pebbles, frost
     case gel, hills
     case bevel, eightColor, fourColor, greenDesk, phosphor
-    case neon90, nightGlass, artDeco
+    case neon90, nightGlass, artDeco, amber, ceramic
     public static let storageKey = "fluxiptv.dock.theme.v1"
     public static let defaultValue: Self = .glass
     public var id: String { rawValue }
@@ -89,7 +89,7 @@ public enum FluxDockTheme: String, CaseIterable, Identifiable, Sendable {
         case .tactile, .pebbles, .frost: .today
         case .gel, .hills: .millennium
         case .bevel, .eightColor, .fourColor, .greenDesk, .phosphor: .retro
-        case .neon90, .nightGlass, .artDeco: .illustrated
+        case .neon90, .nightGlass, .artDeco, .amber, .ceramic: .illustrated
         }
     }
     /// Drawn in square pixels, as the screens of their years were.
@@ -115,6 +115,8 @@ public enum FluxDockTheme: String, CaseIterable, Identifiable, Sendable {
         case .neon90: "Néon 90"
         case .nightGlass: "Verre nocturne"
         case .artDeco: "Art déco"
+        case .amber: "Verre ambré"
+        case .ceramic: "Bleu céramique"
         }
     }
     public var subtitle: String {
@@ -136,6 +138,8 @@ public enum FluxDockTheme: String, CaseIterable, Identifiable, Sendable {
         case .phosphor: "Vert sur noir, gros pixels, vidéo inverse. 1977."
         case .neon90: "Tuiles violettes, pictogrammes néon aux couleurs vives."
         case .nightGlass: "Verre bleu nuit, pictogrammes pastel et reflets."
+        case .amber: "Verre ambré et pictogrammes ivoire."
+        case .ceramic: "Émail bleu profond et liserés dorés."
         case .artDeco: "Cadres de cuivre aux angles ciselés, pictogrammes de métal."
         }
     }

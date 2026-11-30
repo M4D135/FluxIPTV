@@ -17,6 +17,10 @@ struct FluxIPTVApp: App {
         FluxRetiredPreferences.forget()
         DeskBackBehavior.migrate()
         FluxDockZoom.migrate()
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: DockShelf.resumeKey) == nil {
+            defaults.set(defaults.object(forKey: DockShelf.recentsKey) as? Bool ?? true, forKey: DockShelf.resumeKey)
+        }
         // The graphics of this machine, with « Automatique ».
         FluxGraphics.applyAutomatic()
     }

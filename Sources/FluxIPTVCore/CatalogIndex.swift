@@ -327,7 +327,7 @@ public struct CatalogIndex: Sendable {
     private let languageOfPlace: [UInt16]
     private let languageCodes: [String]
     private let mediaLanguages: [IPTVMediaKind: [MediaLanguage]]
-    private let mediaLanguagesByGroup: [IPTVMediaKind: [String: Set<String>]]
+    private let mediaLanguagesByGroup: [IPTVMediaKind: [String: [String: Int]]]
 
     public init(_ items: [IPTVItem] = []) {
         // Provider duplicates would otherwise violate SwiftUI's stable identity contract.
@@ -437,7 +437,7 @@ public struct CatalogIndex: Sendable {
         var numbers: [String: UInt16] = [:]
         var languageOfPlace = [UInt16](repeating: 0, count: unique.count)
         var totals: [IPTVMediaKind: [String: Int]] = [:]
-        var byGroup: [IPTVMediaKind: [String: Set<String>]] = [:]
+        var byGroup: [IPTVMediaKind: [String: [String: Int]]] = [:]
         for kind in mediaKinds {
             let titles = slices[kind] ?? []
             for (position, code) in (detected[kind] ?? []).enumerated() {
@@ -452,7 +452,7 @@ public struct CatalogIndex: Sendable {
                 }
                 languageOfPlace[Int(titles.place(position))] = number
                 totals[kind, default: [:]][language, default: 0] += 1
-                byGroup[kind, default: [:]][titles.group(at: position), default: []].insert(language)
+                byGroup[kind, default: [:]][titles.group(at: position), default: [:]][language, default: 0] += 1
             }
         }
         self.languageOfPlace = languageOfPlace
@@ -476,21 +476,55 @@ public struct CatalogIndex: Sendable {
         return number == 0 ? nil : languageCodes[number]
     }
     public func category(_ group: String, of kind: IPTVMediaKind, has language: String) -> Bool {
-        mediaLanguagesByGroup[kind]?[group]?.contains(language) ?? false
+        mediaLanguagesByGroup[kind]?[group]?[language] != nil
     }
+    public func totals(excluding unavailable: Set<IPTVMediaKind> = []) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for kind in IPTVMediaKind.allCases where !unavailable.contains(kind) {
+            counts[kind.rawValue] = unfiltered(kind).all.items.count
+        }
+        return counts
+    }
+
+    /// Counts a sidebar destination over the catalogue, independently of the visible list.
+    public func facetCount(_ kind: IPTVMediaKind, group: String? = nil, codes: Set<String>) -> Int {
+        let base = unfiltered(kind)
+        guard !codes.isEmpty else { return base.slice(group: group).items.count }
+        if let group {
+            if kind == .live {
+                guard let country = liveCountryByGroup[group], codes.contains(country) else { return 0 }
+                return base.slice(group: group).items.count
+            }
+            guard let counts = mediaLanguagesByGroup[kind]?[group] else { return 0 }
+            return codes.reduce(0) { $0 + (counts[$1] ?? 0) }
+        }
+        if kind == .live {
+            return liveCountries.reduce(0) { $0 + (codes.contains($1.code) ? $1.channelCount : 0) }
+        }
+        return languages(for: kind).reduce(0) { $0 + (codes.contains($1.code) ? $1.titleCount : 0) }
+    }
+
+    public func includes(_ item: IPTVItem, codes: Set<String>) -> Bool {
+        guard !codes.isEmpty else { return true }
+        let code = item.kind == .live ? liveCountryByGroup[item.group] : language(of: item)
+        return code.map(codes.contains) ?? false
+    }
+
     public func item(id: String?) -> IPTVItem? { all.item(id:id) }
     public func unfiltered(_ kind: IPTVMediaKind) -> CatalogResults { kinds[kind] ?? CatalogResults(kind:kind) }
     /// `countryCode` is the country of a channel's category, or the language
     /// of a film or series: each kind has one such filter.
     public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCode: String? = nil) throws -> CatalogResults {
+        try matching(kind: kind, search: search, membership: membership, countryCodes: countryCode.map { [$0] } ?? [])
+    }
+
+    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCodes: Set<String>) throws -> CatalogResults {
         let base = unfiltered(kind)
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
-        let country = kind == .live ? countryCode : nil
-        let language = kind == .live ? nil : countryCode
-        if needle.isEmpty && membership == nil && country == nil && language == nil { return base }
+        if needle.isEmpty && membership == nil && countryCodes.isEmpty { return base }
         guard let numbered = groups[kind] else { return CatalogResults(kind: kind) }
         var found: [Int] = []
-        try scan(kind: kind, needle: needle, membership: membership, country: country, language: language) { found.append($0) }
+        try scan(kind: kind, needle: needle, membership: membership, codes: countryCodes) { found.append($0) }
         return CatalogResults(kind: kind, all: CatalogSlice(items: base.all.items.picking(found), places: all.places),
                               groups: numbered, positions: found)
     }
@@ -500,30 +534,27 @@ public struct CatalogIndex: Sendable {
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
         if needle.isEmpty { return unfiltered(kind).all.items.count }
         var count = 0
-        try scan(kind: kind, needle: needle, membership: nil, country: nil, language: nil) { _ in count += 1 }
+        try scan(kind: kind, needle: needle, membership: nil, codes: []) { _ in count += 1 }
         return count
     }
 
     /// Calls `hit` with the position in its kind of each title that the
     /// search and the filters keep, in the order of the kind.
-    private func scan(kind: IPTVMediaKind, needle: [UInt8], membership: Set<String>?, country: String?, language: String?,
+    private func scan(kind: IPTVMediaKind, needle: [UInt8], membership: Set<String>?, codes: Set<String>,
                       hit: (Int) -> Void) throws {
         let base = unfiltered(kind).all
         guard let numbered = groups[kind], let keys = keys[kind] else { return }
         // What depends on the category alone is decided once per category.
         let groupHolds: [Bool]? = needle.isEmpty ? nil : keys.groups.map { CatalogSearch.contains($0, needle) }
-        let groupAllowed: [Bool]? = country.map { code in numbered.names.map { liveCountryByGroup[$0] == code } }
-        var wanted: UInt16?
-        if let language {
-            guard let number = languageCodes.firstIndex(of: language), number > 0 else { return }
-            wanted = UInt16(number)
-        }
+        let groupAllowed: [Bool]? = kind == .live && !codes.isEmpty
+            ? numbered.names.map { name in liveCountryByGroup[name].map(codes.contains) ?? false } : nil
+        let languagesAllowed: [Bool]? = kind != .live && !codes.isEmpty ? languageCodes.map(codes.contains) : nil
         let positions: [Int]? = membership.map { ids in ids.compactMap { base.index(of: $0) }.sorted() }
         try keys.withNames(needle) { nameHolds in
             func keeps(_ position: Int) -> Bool {
                 let group = Int(numbered.ofTitle[position])
                 if let groupAllowed, !groupAllowed[group] { return false }
-                if let wanted, languageOfPlace[Int(base.items.place(position))] != wanted { return false }
+                if let languagesAllowed, !languagesAllowed[Int(languageOfPlace[Int(base.items.place(position))])] { return false }
                 guard let groupHolds else { return true }
                 return groupHolds[group] || nameHolds(position)
             }

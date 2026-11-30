@@ -26,7 +26,7 @@ private struct CatalogFocusRequest: Equatable {
     let group: String?
     let presetID: String?
     let resumeOnly: Bool
-    let countryCode: String?
+    let countryCodes: Set<String>
 }
 
 #if os(tvOS)
@@ -396,6 +396,7 @@ struct FluxScreen: View, Equatable {
     /// fiche, or the shortcut of the dock whose icon was held.
     @State private var itemDockExtra: DockShortcut?
     @State private var itemDockOrigin: DockEntry?
+    @AppStorage(DockShelf.resumeKey) private var dockShowsResume = true
     @AppStorage(DockShelf.recentsKey) private var dockRecents = true
     @State private var homeKind: IPTVMediaKind?
     /// Settings asked for during playback: glass panels above the picture.
@@ -582,10 +583,10 @@ struct FluxScreen: View, Equatable {
         CatalogFocusRequest(sourceID: library.selectedSourceID, kind: library.contentKind,
                             query: library.search, group: group,
                             presetID: library.selectedPresetID, resumeOnly: continueOnly,
-                            countryCode: library.countryCode)
+                            countryCodes: library.countryCodes)
     }
     private var visible: CatalogItems { visibleSlice.items }
-    private var groups: [String] { library.catalogResults.groups }
+    private var groups: [String] { library.scopeGroups }
     private var catalogPageSize: Int {
         // The table of the channels: about forty of them, in full rows.
         if usesDesk && library.contentKind == .live { return DeskChannelGrid.pageSize(columns: columns) }
@@ -726,11 +727,9 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     private var showingAllCatalog: Bool {
-        CatalogScope.isAll(group:group,search:library.search,presetID:library.selectedPresetID,resumeOnly:continueOnly,
-                           countryCode: library.countryCode)
+        CatalogScope.isAll(group:group,search:library.search,presetID:library.selectedPresetID,resumeOnly:continueOnly)
     }
     private func showAllCatalog() {
-        library.countryCode = nil
         continueOnly=false;group=nil;library.selectedPresetID=nil;library.search=""
         groupSearch = ""
         clearPreview();resetCatalogWindow();focusID = library.contentKind == .live && !televisionLayout && !liveSidebarVisible ? "categories" : "group-all"
@@ -807,7 +806,7 @@ struct FluxScreen: View, Equatable {
                     }.padding()
                     Spacer()
                     Text("Télévision").font(.largeTitle.bold())
-                    Text("\(library.catalogCount(.live).formatted()) chaînes en direct").foregroundStyle(.secondary)
+                    if let count = library.catalogCount(.live) { Text("\(count.formatted()) chaînes en direct").foregroundStyle(.secondary) }
                     Spacer()
                     touchDock
                 }
@@ -1524,7 +1523,7 @@ struct FluxScreen: View, Equatable {
         .sheet(isPresented: $showingLists) { listsPanel }
         .sheet(isPresented: $showingGroups) { groupsPanel }
         .sheet(isPresented: $showingCountries) {
-            LiveCountryPicker(countries: library.liveCountries, selection: library.countryCode,
+            LiveCountryPicker(entries: facetEntries, live: library.contentKind == .live, selection: library.countryCodes,
                               select: selectLiveCountry, close: { showingCountries = false })
         }
         .sheet(isPresented: $showingEngines, onDismiss: { diagnosticSettings = false }) { enginesPanel }
@@ -1587,7 +1586,7 @@ struct FluxScreen: View, Equatable {
     private var resultsObservedCatalogue: some View {
         sourceObservedCatalogue
         .onChange(of: group) { _, _ in clearPreview(); rebuildResumeSlice() }
-        .onChange(of: library.countryCode) { _, _ in clearPreview() }
+        .onChange(of: library.countryCodes) { _, _ in clearPreview() }
         .onChange(of: library.catalogResults.revision) { _, _ in
             rebuildResumeSlice()
             if !library.isLoading && !library.isFiltering {
@@ -1792,6 +1791,11 @@ struct FluxScreen: View, Equatable {
         guard !modalOpen, entranceItem == nil else { return }
         pointerSelect(item.id); setPreview(item); openItem(item)
     }
+    private func quickFavorite(_ item: IPTVItem) {
+        let list = FavoritePresets.defaultID(for: item.kind)
+        if !library.isFavorite(item, in: list) { library.toggleFavorite(item, in: list) }
+        favoriteNotice(InterfaceLanguage.text("Ajouté aux favoris"))
+    }
     private func chooseFavorites(_ item: IPTVItem, episode: IPTVItem? = nil) {
         pointerSelect(item.id)
         itemDockExtra = episode.map { DockShortcut(series: item, episode: $0) }
@@ -1812,9 +1816,10 @@ struct FluxScreen: View, Equatable {
         return []
         #endif
     }
-    private func favoritesSaved() {
+    private func favoritesSaved() { favoriteNotice("Listes enregistrées") }
+    private func favoriteNotice(_ message: String) {
         favoriteFeedbackTask?.cancel()
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { favoriteFeedback = "Listes enregistrées" }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { favoriteFeedback = message }
         favoriteFeedbackTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled else { return }
@@ -1953,7 +1958,7 @@ struct FluxScreen: View, Equatable {
     private func heldOverlay(_ item:IPTVItem,reader:ScrollViewProxy)->some View {
         MediaDetailPresentation(item:item,details:heldDetails,
             close:{putCaseBack(reader:reader)},play:{playHeld()},
-            playEpisode:{playHeldEpisode($0,$1)},favorite:{chooseFavorites(item, episode: $0)},
+            playEpisode:{playHeldEpisode($0,$1)},favorite:{chooseFavorites(item, episode: $0)}, quickFavorite:{quickFavorite(item)},
             isFavorite:library.isFavorite(item),remoteEvent:caseRemoteEvent,
             initialSeasons:heldSeasonNumber == nil ? []:seasons,
             initialSeasonNumber:heldSeasonNumber,initialEpisodeID:heldEpisodeID,
@@ -2019,7 +2024,7 @@ struct FluxScreen: View, Equatable {
                     Text(item.group).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                     HStack(spacing:9) {
                         navButton(item.kind == .live ? "Regarder" : item.isSeriesCollection ? "Voir les saisons":"Voir la fiche",icon:item.kind == .live ? "play.fill":"film.stack",id:"hero-play",active:true) { openItem(item) }
-                        navButton("Favoris et listes",icon:library.isFavorite(item) ? "star.fill" : "star",id:"hero-favorite") { chooseFavorites(item) }
+                        navButton("Favoris et listes",icon:library.isFavorite(item) ? "star.fill" : "star",id:"hero-favorite", hold: { quickFavorite(item) }) { chooseFavorites(item) }
                     }
                 } else {
                     Text("VOTRE UNIVERS").font(.caption.weight(.semibold)).tracking(3).foregroundStyle(themeAccent)
@@ -2205,7 +2210,7 @@ struct FluxScreen: View, Equatable {
                 .foregroundStyle(.white.opacity(0.78))
                 .multilineTextAlignment(.center)
             if wall && !portraitWall {
-                instructions.containerRelativeFrame(.horizontal) { width, _ in min(850, width * 0.37) }
+                instructions.containerRelativeFrame(.horizontal) { width, _ in min(850, width * 0.31) }
             } else {
                 instructions.frame(maxWidth: 850)
             }
@@ -2404,10 +2409,10 @@ struct FluxScreen: View, Equatable {
     /// `compact`: a key of the column, of the line above the catalogue or of
     /// the foot of a page, finer since the 0.9.18 (`LiveTVScopeLabel.font`):
     /// 44 points high instead of 62.
-    private func navButton(_ title: String, icon: String, id: String, active: Bool = false, iconOnly: Bool = false, compact: Bool = false,
+    private func navButton(_ title: String, icon: String, id: String, active: Bool = false, iconOnly: Bool = false, compact: Bool = false, hold: (() -> Void)? = nil,
                            action: @escaping () -> Void) -> some View {
         let radius = Desk.tv(compact ? 13 : 16)
-        return Button { pointerSelect(id); action() } label: {
+        return FluxHoldButton(hold: hold, action: { pointerSelect(id); action() }) {
             FluxFocused(id: id, logical: selectedByKeyboard(id)) { focused in
                 HStack(spacing: Desk.tv(6)) {
                     Image(systemName: icon)
@@ -2447,8 +2452,22 @@ struct FluxScreen: View, Equatable {
         let term = groupSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         return term.isEmpty ? groups : groups.filter { $0.localizedStandardContains(term) }
     }
+    /// Countries of the channels, or languages of the films and series.
+    private var facetEntries: [(code: String, name: String, count: Int)] {
+        library.contentKind == .live
+            ? library.liveCountries.map { ($0.code, $0.name, $0.channelCount) }
+            : library.mediaLanguages.map { ($0.code, $0.name, $0.titleCount) }
+    }
+    /// A catalogue whose titles carry no language label offers no such filter.
+    private var facetAvailable: Bool {
+        library.contentKind == .live || library.mediaLanguages.contains { $0.code != MediaLanguage.unknownCode }
+    }
+
     private var liveCountryTitle: String {
         guard let code = library.countryCode else { return library.contentKind == .live ? "Tous les pays" : "Toutes les langues" }
+        if library.countryCodes.count > 1 {
+            return library.countryCodes.sorted().map { $0.uppercased() }.joined(separator: " + ")
+        }
         // Films and series are filtered by the language of their label.
         if library.contentKind != .live { return MediaLanguage.displayName(for: code) }
         let name = LiveCountry.displayName(for: code)
@@ -2456,7 +2475,7 @@ struct FluxScreen: View, Equatable {
     }
     private var liveCountryButton: some View {
         navButton(liveCountryTitle, icon: library.contentKind == .live ? "globe.europe.africa" : "character.bubble", id: "countries",
-                  active: library.countryCode != nil, compact: usesDesk) { presentCountries() }
+                  active: !library.countryCodes.isEmpty, compact: usesDesk) { presentCountries() }
         #if os(tvOS)
         .onMoveCommand { direction in
             if direction == .right, FluxPointerState.shared.movesSelection {
@@ -2470,16 +2489,8 @@ struct FluxScreen: View, Equatable {
         .accessibilityLabel("\(library.contentKind == .live ? "Pays" : "Langue") : \(liveCountryTitle)")
     }
     private func selectLiveCountry(_ code: String?) {
-        library.countryCode = code
-        showingCountries = false
-        sidebarCountries = false
+        library.toggleCountry(code)
         clearPreview()
-        focusID = "countries"
-        Task { @MainActor in
-            await Task.yield()
-            guard !showingCountries, page == .catalogue else { return }
-            systemFocus = "countries"
-        }
     }
     private var liveScopeID: String {
         if let group { return "live-category-\(group)" }
@@ -2491,6 +2502,7 @@ struct FluxScreen: View, Equatable {
             + ["live-manage-lists"] + liveGroups.map { "live-category-\($0)" }
     }
     private func selectLiveGroup(_ name: String) {
+        library.selectedPresetID = nil
         continueOnly = false
         group = name
         liveGroupSearchFocus = false
@@ -2498,6 +2510,7 @@ struct FluxScreen: View, Equatable {
         resetCatalogWindow()
     }
     private func selectLivePreset(_ id: String) {
+        group = nil
         continueOnly = false
         library.selectedPresetID = id
         clearPreview()
@@ -2604,15 +2617,15 @@ struct FluxScreen: View, Equatable {
             ScrollViewReader { categoryReader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 5) {
-                        liveScopeButton("Toutes les chaînes", symbol: "square.grid.2x2", id: "group-all", count: library.catalogResults.all.items.count) { showAllCatalog() }
+                        liveScopeButton("Toutes les chaînes", symbol: "square.grid.2x2", id: "group-all", count: library.scopeCount()) { showAllCatalog() }
                         ForEach(library.currentPresets) { preset in
-                            liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star", id: "live-preset-\(preset.id)") { selectLivePreset(preset.id) }
+                            liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star", id: "live-preset-\(preset.id)", count: library.favoriteCount(preset)) { selectLivePreset(preset.id) }
                         }
                         liveScopeButton("Gérer les listes", symbol: "slider.horizontal.3", id: "live-manage-lists") { presentLists() }
                         Text("CATÉGORIES").font(.caption2.weight(.semibold)).tracking(1.5).foregroundStyle(.secondary)
                             .padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 5)
                         ForEach(liveGroups, id: \.self) { name in
-                            liveScopeButton(name, symbol: "folder", id: "live-category-\(name)", count: library.catalogResults.slice(group: name).items.count) { selectLiveGroup(name) }
+                            liveScopeButton(name, symbol: "folder", id: "live-category-\(name)", count: library.scopeCount(group: name)) { selectLiveGroup(name) }
                         }
                         if liveGroups.isEmpty {
                             Text(groupSearch.isEmpty ? "Les catégories apparaîtront avec vos chaînes." : "Aucune catégorie correspondante.")
@@ -2900,7 +2913,7 @@ struct FluxScreen: View, Equatable {
                         .fluxThemedNavigation(selected: true, tint: themeAccent, radius: 17)
                 }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "live-watch").id("live-watch")
                 if !compactNavigation && browserHeight >= 580 {
-                navButton("Favoris", icon: library.isFavorite(item) ? "star.fill" : "star", id: "live-favorite", iconOnly: true) { chooseFavorites(item) }
+                navButton("Favoris", icon: library.isFavorite(item) ? "star.fill" : "star", id: "live-favorite", iconOnly: true, hold: { quickFavorite(item) }) { chooseFavorites(item) }
                 }
                 LiveTVPreviewObserver(preview: livePreview) { preview in
                     if preview.player != nil {
@@ -2957,6 +2970,9 @@ struct FluxScreen: View, Equatable {
                 navButton("Actualiser", icon: "arrow.clockwise", id: "reload") { library.reloadSelected() }.disabled(library.selectedSourceID == nil || library.isLoading)
             }.padding(.horizontal, 30)
             HStack(spacing: 10) {
+                #if os(iOS)
+                if facetAvailable { liveCountryButton }
+                #endif
                 navButton("Toutes", icon: "square.grid.2x2", id: "group-all", active: showingAllCatalog) { showAllCatalog() }
                 navButton(group ?? "Catégories", icon: "line.3.horizontal.decrease", id: "categories", active: group != nil) { showingGroups = true }
                 if group != nil { Button { self.group = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Effacer le filtre") }
@@ -3244,7 +3260,7 @@ struct FluxScreen: View, Equatable {
             } else {
                 let side: CGFloat = key.desk ? Desk.tv(47) : 29
                 HStack(spacing: key.desk ? Desk.tv(8) : 6) {
-                    Button { chooseFavorites(item) } label: {
+                    FluxHoldButton(hold: { quickFavorite(item) }, action: { chooseFavorites(item) }) {
                         Image(systemName: favorite ? "star.fill" : "star").font(key.desk ? .system(size: side * 0.5) : .body).foregroundStyle(favorite ? .yellow : .white)
                             .frame(width: side, height: side).background(.black.opacity(0.72), in: Circle())
                     }.buttonStyle(.plain).accessibilityLabel("Choisir les favoris et les listes")
@@ -3279,7 +3295,7 @@ struct FluxScreen: View, Equatable {
                         .font(Desk.font(.callout)).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if let series {
-                    navButton("Favoris et listes", icon: "star", id: "series-favorite") { itemOptions = series }
+                    navButton("Favoris et listes", icon: "star", id: "series-favorite", hold: { quickFavorite(series) }) { itemOptions = series }
                 }
             }.padding(.horizontal, 24).padding(.top, 6)
             if episodesLoading {
@@ -3984,11 +4000,12 @@ struct FluxScreen: View, Equatable {
 
     private func playerButton(_ id: String) -> some View {
         let label = playerButtonLabel(id)
-        return Button {
+        let hold: (() -> Void)? = id == "favorite-toggle" ? { if let item = playback.playingItem { quickFavorite(item) } } : nil
+        return FluxHoldButton(hold: hold, action: {
             pointerSelect(id)
             activateFocus()
             if page == .player { revealPlayerControls() }
-        } label: {
+        }) {
             FluxFocused(id: id, logical: playerButtonFocused(id) || hoveredPlayerButton == id) { lit in
                 PlayerActionLabel(symbol: label.icon, title: label.short, prominent: id == "playpause",
                                   highlighted: lit,
@@ -4003,6 +4020,20 @@ struct FluxScreen: View, Equatable {
         .buttonRepeatBehavior(id == "rewind" || id == "forward" ? .enabled : .disabled)
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "player-\(id)").allowsHitTesting(false))
+        #endif
+        #if os(tvOS)
+        .onMoveCommand { direction in
+            let keys = playerBarIDs.filter { playback.seekable || ($0 != "rewind" && $0 != "forward") }
+            guard let index = keys.firstIndex(of: id) else { return }
+            let target: String
+            switch direction {
+            case .left: target = keys[max(0, index - 1)]
+            case .right: target = keys[min(keys.count - 1, index + 1)]
+            case .up: target = "player-back"
+            default: target = id
+            }
+            revealPlayerControls(on: target)
+        }
         #endif
         .disabled((id == "rewind" || id == "forward") && !playback.seekable)
         #if !os(tvOS)
@@ -4179,7 +4210,7 @@ struct FluxScreen: View, Equatable {
             Button("Toutes les catégories") { group = nil; showingGroups = false }
             LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(groups.filter { groupSearch.isEmpty || $0.localizedStandardContains(groupSearch) }, id: \.self) { name in
-                    Button { if library.contentKind == .live { selectLiveGroup(name) } else { group = name }; showingGroups = false } label: { HStack { Text(name).lineLimit(2); Spacer(); if group == name { Image(systemName: "checkmark") } }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12)) }.buttonStyle(.plain)
+                    Button { library.selectedPresetID = nil; group = name; showingGroups = false } label: { HStack { Text(name).lineLimit(2); Spacer(); if group == name { Image(systemName: "checkmark") } }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12)) }.buttonStyle(.plain)
                 }
             }
             Button("Fermer") { showingGroups = false }
@@ -5802,7 +5833,7 @@ extension FluxScreen {
             return DockLayout(arrangement: DockArrangement(groups: [destinations.map(DockEntry.destination)]), compact: true)
         }
         let shelf = library.dockShelf
-        let resume = dockRecents ? dockResume(shelf) : nil
+        let resume = dockShowsResume ? dockResume(shelf) : nil
         var arrangement = shelf.arrangement(destinations: destinations, sourceID: library.selectedSourceID,
                                             lists: library.presets.lists.map(\.id), recentCount: dockRecents ? 3 : 0, resume: resume)
         let room = dockLength(position)
@@ -6694,7 +6725,7 @@ extension FluxScreen {
         favoritesMode = true
         if library.selectedPresetID == nil, library.favoriteDockSectionID == nil {
             let kinds = [library.contentKind] + IPTVMediaKind.allCases.filter { $0 != library.contentKind }
-            let filled = kinds.lazy.compactMap { kind in library.presets.lists(for: kind).first(where: { !$0.itemIDs.isEmpty }) }.first
+            let filled = kinds.lazy.compactMap { kind in library.presets.lists(for: kind).first(where: { (library.favoriteCount($0) ?? 0) > 0 }) }.first
             if let target = filled ?? library.presets.lists(for: library.contentKind).first { selectFavoriteList(target) }
         }
         #if os(tvOS)
@@ -7247,7 +7278,7 @@ extension FluxScreen {
 
     private func homeLine(_ item: FluxDockItem) -> String {
         func count(_ kind: IPTVMediaKind, _ one: String, _ many: String) -> String {
-            let value = library.catalogCount(kind)
+            guard let value = library.catalogCount(kind) else { return "" }
             return "\(value.formatted()) \(value == 1 ? one : many)"
         }
         switch item {
@@ -7515,10 +7546,10 @@ extension FluxScreen {
                 LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     liveScopeButton(kind == .live ? "Toutes les chaînes" : kind == .movie ? "Tous les films" : "Toutes les séries",
                                     symbol: "square.grid.2x2", id: "group-all",
-                                    count: library.catalogResults.all.items.count) { showAllCatalog() }
+                                    count: library.scopeCount()) { showAllCatalog() }
                     ForEach(library.currentPresets) { preset in
                         liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star",
-                                        id: "live-preset-\(preset.id)") {
+                                        id: "live-preset-\(preset.id)", count: library.favoriteCount(preset)) {
                             selectLivePreset(preset.id)
                         }
                     }
@@ -7530,7 +7561,7 @@ extension FluxScreen {
                         .padding(.horizontal, Desk.tv(12)).padding(.top, Desk.tv(14)).padding(.bottom, Desk.tv(4))
                     ForEach(liveGroups, id: \.self) { name in
                         liveScopeButton(name, symbol: "folder", id: "live-category-\(name)",
-                                        count: library.catalogResults.slice(group: name).items.count) { toggleCategory(name) }
+                                        count: library.scopeCount(group: name)) { toggleCategory(name) }
                     }
                     if liveGroups.isEmpty {
                         Text(groupSearch.isEmpty ? "Les catégories apparaîtront avec votre catalogue." : "Aucune catégorie correspondante.")
@@ -7546,6 +7577,7 @@ extension FluxScreen {
 
     /// OK keeps the chosen category and enters its grid, including on the active row.
     private func toggleCategory(_ name: String) {
+        library.selectedPresetID = nil
         if group == name { return }
         if library.contentKind == .live {
             selectLiveGroup(name)
@@ -7555,17 +7587,6 @@ extension FluxScreen {
             liveGroupSearchFocus = false
             clearPreview(); resetCatalogWindow()
         }
-    }
-
-    /// Countries of the channels, or languages of the films and series.
-    private var facetEntries: [(code: String, name: String, count: Int)] {
-        library.contentKind == .live
-            ? library.liveCountries.map { ($0.code, $0.name, $0.channelCount) }
-            : library.mediaLanguages.map { ($0.code, $0.name, $0.titleCount) }
-    }
-    /// A catalogue whose titles carry no language label offers no such filter.
-    private var facetAvailable: Bool {
-        library.contentKind == .live || library.mediaLanguages.contains { $0.code != MediaLanguage.unknownCode }
     }
 
     private func flag(_ code: String?) -> String {
@@ -7611,7 +7632,7 @@ extension FluxScreen {
 
     private func countryRow(code: String?, name: String, count: Int) -> some View {
         let id = code.map { "country-\($0)" } ?? "country-all"
-        let selected = library.countryCode == code
+        let selected = code.map(library.countryCodes.contains) ?? library.countryCodes.isEmpty
         let key = CountryKey(code: code, name: name, count: count, selected: selected, keyboard: selectedByKeyboard(id),
                              live: library.contentKind == .live, theme: theme)
         return FluxStable(key) { countryRowBody(code: code, name: name, count: count, id: id, key: key) }.equatable()
@@ -7675,7 +7696,7 @@ extension FluxScreen {
                             .padding(.horizontal, Desk.tv(12)).padding(.top, Desk.tv(kind == .live ? 6 : 14)).padding(.bottom, Desk.tv(4))
                         ForEach(library.presets.lists(for: kind)) { preset in
                             liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star",
-                                            id: "favorite-list-\(preset.id)", count: library.favoriteContents(preset).count) { selectFavoriteList(preset) }
+                                            id: "favorite-list-\(preset.id)", count: library.favoriteCount(preset)) { selectFavoriteList(preset) }
                         }
                         newListRow(kind)
                         // What the dock keeps of this kind, section by section.
@@ -8214,7 +8235,7 @@ extension FluxScreen {
             .overlay(alignment: .topTrailing) {
                 if item.kind != .live {
                     HStack(spacing: Desk.tv(8)) {
-                        Button { chooseFavorites(item) } label: {
+                        FluxHoldButton(hold: { quickFavorite(item) }, action: { chooseFavorites(item) }) {
                             Image(systemName: library.isFavorite(item) ? "star.fill" : "star")
                         }.accessibilityLabel("Choisir les favoris et les listes")
                         Button { chooseFavorites(item) } label: { Image(systemName: "ellipsis") }
@@ -8635,5 +8656,42 @@ private struct CatalogLiftAnchor: PreferenceKey {
     static var defaultValue: Entry? { nil }
     static func reduce(value: inout Entry?, nextValue: () -> Entry?) {
         if let next = nextValue() { value = next }
+    }
+}
+
+/// Keeps the ordinary Button activation (including accessibility) and consumes
+/// the release after a long press. Pins and lists use only the short action.
+struct FluxHoldButton<Label: View>: View {
+    let hold: (() -> Void)?
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var consumed = false
+
+    @ViewBuilder var body: some View {
+        if let hold {
+            Button {
+                if consumed { consumed = false } else { action() }
+            } label: {
+                label()
+                    #if os(tvOS)
+                    .background(FluxSelectHold(began: { consumed = false }, held: {
+                        consumed = true
+                        hold()
+                    }).accessibilityHidden(true).allowsHitTesting(false))
+                    #endif
+            }
+            #if !os(tvOS)
+            .onLongPressGesture(minimumDuration: 0.65, perform: {
+                consumed = true
+                hold()
+            }, onPressingChanged: { pressing in
+                if pressing { consumed = false }
+            })
+            #endif
+            .accessibilityAction(named: Text("Ajouter aux favoris")) { hold() }
+            .accessibilityHint("Maintenir pour ajouter aux favoris")
+        } else {
+            Button(action: action, label: label)
+        }
     }
 }

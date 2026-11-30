@@ -383,6 +383,7 @@ extension DockArrangement {
 public struct DockShelf: Codable, Equatable, Sendable {
     public static let storageKey = "fluxiptv.dock.shelf.v1"
     /// Whether the bar shows the video in progress and the recents.
+    public static let resumeKey = "fluxiptv.dock.resume.v1"
     public static let recentsKey = "fluxiptv.dock.recents.v1"
     public static let defaultSectionID = "shortcuts"
     public static let recentLimit = 12

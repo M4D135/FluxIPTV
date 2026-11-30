@@ -112,6 +112,40 @@ export function button(text, action, symbol, cls = "") {
   e.onclick = action;
   return e;
 }
+// A held remote OK or primary pointer press performs one action; release cannot open the short-press menu.
+export function onHold(button, action) {
+  let timer, held = false;
+  function cancel() { clearTimeout(timer); timer = undefined; }
+  function begin() {
+    cancel(); held = false;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!button.isConnected) return;
+      held = true;
+      action();
+    }, 650);
+  }
+  button.addEventListener("pointerdown", event => { if (event.button === 0 && event.isPrimary) begin(); });
+  for (const type of ["pointerup", "pointerleave", "pointercancel", "blur"]) button.addEventListener(type, cancel);
+  const activation = event => event.key === "Enter" || event.key === " ";
+  button.addEventListener("keydown", event => {
+    if (!activation(event)) return;
+    event.preventDefault(); event.stopPropagation();
+    if (!event.repeat && timer === undefined) begin();
+  });
+  button.addEventListener("keyup", event => {
+    if (!activation(event)) return;
+    event.preventDefault(); event.stopPropagation();
+    const short = timer !== undefined && !held;
+    cancel(); held = false;
+    if (short) button.click();
+  });
+  button.addEventListener("click", event => {
+    if (held) { event.preventDefault(); event.stopImmediatePropagation(); held = false; }
+  }, true);
+  button.addEventListener("contextmenu", event => event.preventDefault());
+  return button;
+}
 export function namedButton(label, action, symbol) {
   const e = button("", action, symbol);
   e.title = label;
@@ -168,7 +202,7 @@ export function storePut(key, value) {
 export function textCount(n, one, many) {
   return n.toLocaleString(interfaceLocale) + " " + uiText(n === 1 ? one : many);
 }
-export function setBackdrop(space, custom, original, portrait) {
+export function setBackdrop(space, custom, original, portrait, fullWidth = 3840) {
   document.body.dataset.space = space;
   const wall = $("#wall");
   wall.classList.toggle("poster-wall", Boolean(portrait));
@@ -181,7 +215,7 @@ export function setBackdrop(space, custom, original, portrait) {
     const photo = image(src);
     if (original) {
       photo.sizes = "100vw";
-      photo.srcset = src + (portrait ? " 1600w, " : " 960w, ") + original + " 3840w";
+      photo.srcset = src + " 960w, " + original + " " + fullWidth + "w";
     }
     photo.loading = "eager";
     if (portrait) {
@@ -189,7 +223,7 @@ export function setBackdrop(space, custom, original, portrait) {
       const source = el("source");
       source.media = "(orientation: portrait)";
       source.sizes = "100vw";
-      source.srcset = portrait.small + " 720w, " + portrait.full + " 1440w";
+      source.srcset = portrait.small + " 720w, " + portrait.full + " 1080w";
       picture.append(source, photo);
       wall.replaceChildren(picture);
     } else wall.replaceChildren(photo);

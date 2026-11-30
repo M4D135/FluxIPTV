@@ -337,6 +337,8 @@ enum MainStackWatermark {
         }
     }
 
+    @State private var showsStudio = ProcessInfo.processInfo.environment["FLUX_UI_STUDIO_START"] != nil
+
     var body: some Scene {
         WindowGroup {
             // As the application: the screens stand under the controller of
@@ -359,6 +361,13 @@ enum MainStackWatermark {
                         fixtureHoldsControls: fixture.holdsPlayerControls,
                         fixtureTracksPanel: fixture.scenario == "player-tracks",
                         fixtureBanner: fixture.showsBanner)
+                .fullScreenCover(isPresented: $showsStudio) {
+                    FluxRemoteHost {
+                        AppearanceStudio(shelf: .dock, kind: fixture.kind, start: ProcessInfo.processInfo.environment["FLUX_UI_STUDIO_START"]) {
+                            showsStudio = false
+                        }
+                    }
+                }
                 .environmentObject(library)
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)

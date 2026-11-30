@@ -17,6 +17,8 @@ extension FluxDockTheme {
         case .neon90: "neon-90"
         case .nightGlass: "verre-nocturne"
         case .artDeco: "art-deco"
+        case .amber: "ambre"
+        case .ceramic: "ceramique"
         default: nil
         }
     }

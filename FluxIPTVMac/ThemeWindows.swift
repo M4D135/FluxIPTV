@@ -231,6 +231,10 @@ private struct FluxWindowPlate: View {
         case .neon90:
             FluxNeonPlate(shape: round, fill: Color(red: 0.09, green: 0.03, blue: 0.16).opacity(0.94),
                           colours: [Color(red: 0.98, green: 0.22, blue: 0.78), Color(red: 0.10, green: 0.85, blue: 0.98)])
+        case .amber, .ceramic:
+            let base = look.theme == .amber ? Color(red: 0.18, green: 0.10, blue: 0.04) : Color(red: 0.025, green: 0.12, blue: 0.24)
+            round.fill(base.opacity(0.94))
+                .overlay(round.strokeBorder(Color(red: 0.93, green: 0.77, blue: 0.50).opacity(0.65), lineWidth: 1.5))
         case .artDeco:
             // Copper, twice, around corners cut as a frame of the time is.
             let cut = max(Desk.pt(8), min(radius * 0.6, Desk.pt(16)))

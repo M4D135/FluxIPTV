@@ -214,7 +214,7 @@ struct AddSourceSheet: View {
             HStack {
                 Button(saving ? "Interrompre" : "Annuler", role: .cancel) {
                     if saving { attempt?.cancel() } else { finish() }
-                }.fluxShortcut(cancel: true)
+                }.buttonStyle(.borderedProminent).tint(FluxActionColor.cancel).foregroundStyle(.black).fluxShortcut(cancel: true)
                 Spacer()
                 if saving {
                     ProgressView()
@@ -224,7 +224,7 @@ struct AddSourceSheet: View {
                     Text("Vérification…").font(.caption).foregroundStyle(.secondary)
                 }
                 Button(existing == nil ? "Vérifier et ajouter" : "Vérifier et enregistrer", action: submit)
-                    .fluxShortcut().buttonStyle(.borderedProminent).disabled(saving || !valid)
+                    .fluxShortcut().buttonStyle(.borderedProminent).tint(FluxActionColor.confirm).foregroundStyle(.black).disabled(saving || !valid)
             }
         }
         .padding(sourcePadding)
@@ -282,6 +282,7 @@ struct AddSourceSheet: View {
                     Button(saving ? "Interrompre" : "Annuler", role: .cancel) {
                         if saving { attempt?.cancel() } else { finish() }
                     }
+                    .buttonStyle(.borderedProminent).tint(FluxActionColor.cancel).foregroundStyle(.black)
                     .accessibilityIdentifier("source-cancel")
                     Spacer(minLength: 0)
                     if saving {
@@ -289,6 +290,7 @@ struct AddSourceSheet: View {
                         Text("Vérification…").font(.system(size: 23)).foregroundStyle(.secondary)
                     }
                     Button(existing == nil ? "Vérifier et ajouter" : "Vérifier et enregistrer", action: submit)
+                        .buttonStyle(.borderedProminent).tint(FluxActionColor.confirm).foregroundStyle(.black)
                         .disabled(saving || !valid)
                         .accessibilityIdentifier("source-submit")
                         #if FLUX_CATALOG_UI_TESTING

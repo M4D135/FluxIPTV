@@ -246,7 +246,8 @@ export function settings(ctx, section, change) {
       change("Dock");
     }));
     card(uiText("Raccourcis et dossiers"), uiText("Ajoutez une chaîne, un film ou une série depuis « Favoris, listes et dock ». Un dossier regroupe plusieurs titres sous une seule icône."));
-    toggle(uiText("Afficher la vidéo en cours et les récents"), "dockRecents");
+    toggle(uiText("Afficher la vidéo en cours"), "dockResume");
+    toggle(uiText("Afficher les récents"), "dockRecents");
     for (const folder of readSections().filter(entry => entry.folder)) {
       const row = el("div", null, "setting-row dock-folder-row");
       const name = el("span", folder.name);
@@ -263,7 +264,7 @@ export function settings(ctx, section, change) {
           rename.hidden = false;
           rename.focus();
         };
-        editor.append(input, el("button", uiText("Enregistrer")), button(uiText("Annuler"), done));
+        editor.append(input, el("button", uiText("Enregistrer"), "action-confirm"), button(uiText("Annuler"), done, "close", "action-cancel"));
         editor.onsubmit = event => {
           event.preventDefault();
           const next = input.value.trim(), sections = readSections();

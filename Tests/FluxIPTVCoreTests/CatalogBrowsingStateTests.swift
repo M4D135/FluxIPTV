@@ -110,6 +110,36 @@ final class CatalogBrowsingStateTests: XCTestCase {
         XCTAssertEqual(preferences.state(for: sourceB, kind: .live), CatalogBrowsingState())
     }
 
+    func testLegacyFacetMigratesAndMultipleSelectionsSurviveReload() throws {
+        let legacy = Data(#"{"countryCode":"FR","group":"FR - Info"}"#.utf8)
+        var state = try JSONDecoder().decode(CatalogBrowsingState.self, from: legacy)
+        XCTAssertEqual(state.countryCodes, ["FR"])
+        state.countryCodes.formUnion(["ES", "DE"])
+        let channels = CatalogIndex([item("fr", group: "FR - Info"), item("es", group: "ES - Cine")])
+        let oldState = try JSONDecoder().decode(CatalogBrowsingState.self, from: JSONEncoder().encode(state))
+        let restored = oldState.validated(kind: .live, index: channels, presets: FavoritePresets())
+        XCTAssertEqual(restored.countryCodes, ["FR", "ES"])
+        XCTAssertEqual(restored.group, "FR - Info")
+    }
+
+    func testSidebarCountsUseUnionOfFacetsEvenWithEmptyFavorites() throws {
+        let groups = ["FR - Info", "FR - Info", "ES - Cine", "DE - Kultur"]
+        let channels = groups.enumerated().map { item("live-\($0.offset)", group: $0.element) }
+        let films = ["FR", "EN", "ES"].flatMap { language in
+            (1...3).map { item("\(language)-\($0)", group: "Festival", kind: .movie, name: "\(language) - Film \($0)") }
+        }
+        let index = CatalogIndex(channels + films)
+        let countries: Set<String> = ["FR", "ES"]
+        XCTAssertEqual(try index.matching(kind: .live, search: "", membership: [], countryCodes: countries).all.items.count, 0)
+        XCTAssertEqual(index.facetCount(.live, codes: countries), 3)
+        XCTAssertEqual(index.facetCount(.live, group: "FR - Info", codes: countries), 2)
+        XCTAssertEqual(index.facetCount(.live, group: "DE - Kultur", codes: countries), 0)
+        let expected = films.prefix(6).map(\.id)
+        XCTAssertEqual(try index.matching(kind: .movie, search: "film", countryCodes: ["en", "fr"]).all.items.map(\.id), expected)
+        XCTAssertEqual(index.facetCount(.movie, group: "Festival", codes: ["en", "fr"]), expected.count)
+        XCTAssertEqual(index.facetCount(.movie, codes: []), films.count)
+    }
+
     func testCorruptAndUnsupportedStorageFallBackAndSparseStateDecodes() throws {
         XCTAssertEqual(CatalogBrowsingPreferences.decoded(nil), CatalogBrowsingPreferences())
         XCTAssertEqual(CatalogBrowsingPreferences.decoded(Data("invalid".utf8)), CatalogBrowsingPreferences())

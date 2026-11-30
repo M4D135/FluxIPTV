@@ -250,6 +250,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     }
 
     @MainActor private static func run(output: URL) async throws {
+        try await CatalogCountsSmoke.run()
         for picture in FluxBackdropLibrary.all {
             let resource = picture.resource
             guard let url = Bundle.main.url(forResource: resource.name, withExtension: "jpg", subdirectory: resource.folder),
@@ -259,9 +260,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                   let height = metadata[kCGImagePropertyPixelHeight] as? Int else {
                 throw CatalogUIFailure.assertion("Missing or unreadable production backdrop: \(resource.name).")
             }
-            try require(width == 3840 && height == 2160, "Unexpected backdrop dimensions for \(resource.name).")
+            try require((width == 3840 && height == 2160) || (width == 1920 && height == 1080), "Unexpected backdrop dimensions for \(resource.name).")
         }
-        print("Bundled backdrops: \(FluxBackdropLibrary.all.count) pictures in 3840×2160.")
+        print("Bundled backdrops: \(FluxBackdropLibrary.all.count) Full HD or 4K landscape pictures.")
         let source = IPTVSource(id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
                                 name: "Catalogue local de démonstration", kind: .m3uFile)
         let artworkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("FluxCatalogFixtures-\(UUID().uuidString)")

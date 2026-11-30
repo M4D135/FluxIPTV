@@ -219,7 +219,21 @@ struct AppearanceStudio: View {
         if dy != 0 {
             moving = nil
             let index = lines.firstIndex(of: row) ?? 1
-            row = lines[max(0, min(lines.count - 1, index + dy))]
+            if dy > 0, index == lines.count - 1, let done = items(.header).firstIndex(of: .done) {
+                columns[.header] = done
+                row = .header
+                return
+            }
+            if dy < 0, row == .header, cursor == .done, let last = lines.last {
+                row = last
+                return
+            }
+            let next = lines[max(0, min(lines.count - 1, index + dy))]
+            if case .family = row, case .family = next {
+                // Keep the intended column even when a shorter family ends before it.
+                columns[next] = columns[row] ?? column(row)
+            }
+            row = next
             return
         }
         let line = lines.contains(row) ? row : .scope
@@ -515,13 +529,18 @@ struct AppearanceStudio: View {
                     .ignoresSafeArea().allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 0) {
                     topBar
-                    info.padding(.top, Desk.pt(26))
-                    Spacer(minLength: Desk.pt(8))
+                    info.padding(.top, Desk.pt(shelf == .dock ? 12 : 26))
                     if shelf == .dock {
-                        themeSamples.frame(maxWidth: .infinity).padding(.bottom, Desk.pt(16))
+                        themeSamples.fixedSize().scaleEffect(0.65)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Desk.pt(74))
+                            .padding(.vertical, Desk.pt(6))
+                    } else {
+                        Spacer(minLength: Desk.pt(8))
                     }
-                    let height = geometry.size.height * (shelf == .dock ? 0.4 : 0.5)
-                    panel(height: height).frame(height: height)
+                    let contentWidth = geometry.size.width - Desk.pt(96)
+                    panel(width: contentWidth)
+                        .frame(maxHeight: shelf == .dock ? .infinity : geometry.size.height * 0.5)
                     hints.padding(.top, Desk.pt(6))
                 }
                 .padding(.horizontal, Desk.pt(48)).padding(.top, Desk.pt(26)).padding(.bottom, Desk.pt(18))
@@ -605,21 +624,26 @@ struct AppearanceStudio: View {
         .animation(nil, value: item)
     }
 
-    private func panel(height: CGFloat) -> some View {
+    private func panel(width: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: Desk.pt(14)) {
-                    ForEach(shelfRows, id: \.self) { line in rail(line) }
+                VStack(alignment: .leading, spacing: Desk.pt(14)) {
+                    ForEach(shelfRows, id: \.self) { line in rail(line, width: width) }
                 }
-                .padding(.top, Desk.pt(6))
-                // The last row rises to the top like the others: nothing of
-                // the row before it shows above it.
-                .padding(.bottom, max(Desk.pt(64), height * 0.55))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, Desk.pt(8))
+                #if os(tvOS)
+                .fluxPointerPage()
+                #endif
             }
+            #if os(tvOS)
+            // The remote moves the Studio cursor; ScrollViewReader follows that cursor.
+            .scrollDisabled(true)
+            #endif
             // The row cut by the foot of the panel fades out instead.
             .overlay(alignment: .bottom) {
                 LinearGradient(colors: [.black.opacity(0), .black.opacity(0.94)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: Desk.pt(70)).allowsHitTesting(false)
+                    .frame(height: Desk.pt(12)).allowsHitTesting(false)
             }
             .onChange(of: row) { _, line in
                 guard !pointerDriven, shelfRows.contains(line) else { return }
@@ -636,42 +660,57 @@ struct AppearanceStudio: View {
         }
     }
 
-    private func rail(_ line: StudioRow) -> some View {
+    private func rail(_ line: StudioRow, width: CGFloat) -> some View {
         let list = items(line)
         return VStack(alignment: .leading, spacing: Desk.pt(6)) {
             Text(LocalizedStringKey(railTitle(line))).font(Desk.font(.headline, .semibold))
                 .foregroundStyle(.white.opacity(row == line ? 1 : 0.82))
                 .shadow(color: .black.opacity(0.75), radius: 6, y: 2)
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: Desk.pt(18)) {
-                        ForEach(Array(list.enumerated()), id: \.element) { index, item in
-                            if line == .slideshow, item == .order(.listed) || item == .transition(.fade) {
-                                Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: Desk.pt(30))
-                                    .padding(.horizontal, Desk.pt(4)).padding(.top, Desk.pt(8))
-                            }
-                            interactive(item, line: line, index: index) { card(item) }
+            if case .family(let family) = line {
+                let spacing = Desk.pt(14)
+                let columns = FluxDockTheme.Family.allCases.map { $0.themes.count }.max() ?? 1
+                let cardWidth = max(1, (width - Desk.pt(24) - CGFloat(columns - 1) * spacing) / CGFloat(columns))
+                HStack(alignment: .top, spacing: spacing) {
+                    ForEach(Array(family.themes.enumerated()), id: \.element) { index, theme in
+                        let item = StudioItem.theme(theme)
+                        interactive(item, line: line, index: index) {
+                            themeCard(theme, width: cardWidth, focused: cursor == item)
                         }
                     }
-                    // Room for the card that rises under the cursor.
-                    .padding(.vertical, Desk.pt(14)).padding(.horizontal, Desk.pt(12))
                 }
-                // The cards that go on past the edge fade out there. A shade
-                // over the dark foot of the screen, not a mask: a mask would
-                // draw each row twice.
-                .overlay(alignment: .trailing) {
-                    LinearGradient(colors: [.black.opacity(0), .black.opacity(0.8)], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: Desk.pt(72)).allowsHitTesting(false)
-                }
-                .onChange(of: cursor) { _, item in
-                    guard !pointerDriven, row == line else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(item, anchor: .center) }
-                }
-                .onAppear {
-                    Task { @MainActor in
-                        await Task.yield()
-                        if let chosen = list.indices.contains(column(line)) ? list[column(line)] : nil, column(line) > 2 {
-                            proxy.scrollTo(chosen, anchor: .center)
+                .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(6))
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: Desk.pt(18)) {
+                            ForEach(Array(list.enumerated()), id: \.element) { index, item in
+                                if line == .slideshow, item == .order(.listed) || item == .transition(.fade) {
+                                    Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: Desk.pt(30))
+                                        .padding(.horizontal, Desk.pt(4)).padding(.top, Desk.pt(8))
+                                }
+                                interactive(item, line: line, index: index) { card(item) }
+                            }
+                        }
+                        // Room for the card that rises under the cursor.
+                        .padding(.vertical, Desk.pt(14)).padding(.horizontal, Desk.pt(12))
+                    }
+                    // The cards that go on past the edge fade out there. A shade
+                    // over the dark foot of the screen, not a mask: a mask would
+                    // draw each row twice.
+                    .overlay(alignment: .trailing) {
+                        LinearGradient(colors: [.black.opacity(0), .black.opacity(0.8)], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: Desk.pt(72)).allowsHitTesting(false)
+                    }
+                    .onChange(of: cursor) { _, item in
+                        guard !pointerDriven, row == line else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(item, anchor: .center) }
+                    }
+                    .onAppear {
+                        Task { @MainActor in
+                            await Task.yield()
+                            if let chosen = list.indices.contains(column(line)) ? list[column(line)] : nil, column(line) > 2 {
+                                proxy.scrollTo(chosen, anchor: .center)
+                            }
                         }
                     }
                 }
@@ -747,7 +786,7 @@ struct AppearanceStudio: View {
         case .picture(let picture): pictureCard(picture, focused: focused)
         case .ordered(let index): orderedCard(index, focused: focused)
         case .mode(let mode): modeCard(mode, focused: focused)
-        case .theme(let theme): themeCard(theme, focused: focused)
+        case .theme: EmptyView()
         default: chip(item)
         }
     }
@@ -837,8 +876,8 @@ struct AppearanceStudio: View {
         }
     }
 
-    private func themeCard(_ theme: FluxDockTheme, focused: Bool) -> some View {
-        let width = Desk.pt(300), height = Desk.pt(128)
+    private func themeCard(_ theme: FluxDockTheme, width: CGFloat, focused: Bool) -> some View {
+        let height = min(Desk.pt(96), width * 0.42)
         let chosen = keptTheme == theme
         return VStack(alignment: .leading, spacing: Desk.pt(6)) {
             StudioGloss(focused: focused, radius: Desk.pt(16)) {
@@ -848,7 +887,8 @@ struct AppearanceStudio: View {
                         .frame(width: width, height: height).clipped()
                         .overlay(Color.black.opacity(0.25))
                     StudioDock(theme: theme, space: previewSpace, palette: spaceTheme(previewKind), count: 4)
-                        .scaleEffect(0.56)
+                        .fixedSize().scaleEffect(min(0.48, width / Desk.pt(420)))
+                        .frame(width: width, height: height)
                 }
                 .frame(width: width, height: height)
             }
@@ -873,9 +913,10 @@ struct AppearanceStudio: View {
             }
         }
         .font(Desk.font(.callout, .semibold))
-        .foregroundStyle(focused ? Color.black : Color.white)
+        .foregroundStyle(focused || item == .done ? Color.black : Color.white)
         .padding(.horizontal, Desk.pt(18)).frame(height: Desk.pt(46))
-        .background(focused ? Color.white : Color.white.opacity(selected ? 0.26 : 0.09), in: shape)
+        .background(item == .done ? FluxActionColor.confirm : (focused ? Color.white : Color.white.opacity(selected ? 0.26 : 0.09)), in: shape)
+        .overlay { if item == .done && focused { shape.strokeBorder(.black, lineWidth: 3).padding(2) } }
         .overlay(shape.strokeBorder(selected && !focused ? Color.cyan.opacity(0.9) : Color.white.opacity(focused ? 0 : 0.14),
                                     lineWidth: selected && !focused ? 2 : 1))
         .scaleEffect(focused && !reduceMotion ? 1.06 : 1)

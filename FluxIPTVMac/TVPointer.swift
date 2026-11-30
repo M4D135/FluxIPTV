@@ -2111,6 +2111,69 @@ private final class FluxPointerToast: UIVisualEffectView {
         }
     }
 }
+/// A SwiftUI button receives Select as a native press on tvOS. Observe the
+/// focused button in the window, including when the pointer moved focus to it.
+struct FluxSelectHold: UIViewRepresentable {
+    @Environment(\.isFocused) private var focused
+    let began: () -> Void
+    let held: () -> Void
+
+    /// Observe the original press without entering a recognition contest with
+    /// the native SwiftUI button, which still owns release and accessibility.
+    final class Watch: UIGestureRecognizer {
+        var began: (() -> Void)?
+        var held: (() -> Void)?
+        private var deadline: Task<Void, Never>?
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+            guard presses.contains(where: { $0.type == .select }) else { state = .failed; return }
+            began?()
+            deadline?.cancel()
+            deadline = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 650_000_000)
+                guard !Task.isCancelled else { return }
+                self?.held?()
+            }
+        }
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { cancelPending(); state = .failed }
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { cancelPending(); state = .failed }
+        func cancelPending() { deadline?.cancel(); deadline = nil }
+        override func reset() { cancelPending(); super.reset() }
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    }
+
+    final class Target: UIView {
+        let watch = Watch()
+        var buttonHasFocus = false { didSet { if buttonHasFocus != oldValue { installGesture() } } }
+        override func didMoveToWindow() { super.didMoveToWindow(); installGesture() }
+        private func installGesture() {
+            if watch.view !== window || !buttonHasFocus {
+                watch.cancelPending()
+                watch.view?.removeGestureRecognizer(watch)
+            }
+            if buttonHasFocus && watch.view == nil { window?.addGestureRecognizer(watch) }
+        }
+    }
+    func makeUIView(context: Context) -> Target {
+        let view = Target()
+        view.accessibilityElementsHidden = true
+        view.isUserInteractionEnabled = false
+        view.watch.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        view.watch.allowedTouchTypes = []
+        view.watch.cancelsTouchesInView = false
+        view.watch.delaysTouchesBegan = false
+        view.watch.delaysTouchesEnded = false
+        return view
+    }
+    func updateUIView(_ view: Target, context: Context) {
+        view.watch.began = began
+        view.watch.held = held
+        view.buttonHasFocus = focused
+    }
+}
+
+
 #endif
 
 #if !os(tvOS)
@@ -2118,4 +2181,5 @@ extension View {
     /// Only a television has a pointer that scrolls a list (`fluxPointerList`).
     func fluxPointerList() -> some View { self }
 }
+
 #endif

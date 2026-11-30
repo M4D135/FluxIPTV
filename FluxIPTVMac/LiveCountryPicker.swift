@@ -3,8 +3,9 @@ import SwiftUI
 /// The choices always come from the complete TV catalogue, so an empty search
 /// cannot hide the country needed to recover from that search.
 struct LiveCountryPicker: View {
-    let countries: [LiveCountry]
-    let selection: String?
+    let entries: [(code: String, name: String, count: Int)]
+    let live: Bool
+    let selection: Set<String>
     let select: (String?) -> Void
     let close: () -> Void
     @FocusState private var focusedCountry: String?
@@ -12,10 +13,9 @@ struct LiveCountryPicker: View {
     @State private var awaitingInitialFocus = true
     #endif
 
-    private var allCount: Int { countries.reduce(0) { $0 + $1.channelCount } }
+    private var allCount: Int { entries.reduce(0) { $0 + $1.count } }
     private var initialFocusKey: String {
-        guard let selection, countries.contains(where: { $0.code == selection }) else { return "all" }
-        return selection
+        entries.first(where: { selection.contains($0.code) })?.code ?? "all"
     }
     private var rowFont: Font {
         #if os(tvOS)
@@ -29,12 +29,10 @@ struct LiveCountryPicker: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Pays des chaînes").font(.largeTitle.bold())
-                    Text("Choisissez un pays pour retrouver ses chaînes et ses catégories.")
-                        .font(.body).foregroundStyle(.secondary)
-                    countryRow(code: nil, name: "Tous les pays", count: allCount)
-                    ForEach(countries) { country in
-                        countryRow(code: country.code, name: country.name, count: country.channelCount)
+                    Text(live ? LocalizedStringKey("Pays des chaînes") : LocalizedStringKey("Langue")).font(.largeTitle.bold())
+                    countryRow(code: nil, name: InterfaceLanguage.text(live ? "Tous les pays" : "Toutes les langues"), count: allCount)
+                    ForEach(entries, id: \.code) { entry in
+                        countryRow(code: entry.code, name: entry.name, count: entry.count)
                     }
                     Button("Fermer", action: close)
                         .font(rowFont).padding(.vertical, 16).padding(.horizontal, 20)
@@ -86,10 +84,10 @@ struct LiveCountryPicker: View {
     private func countryRow(code: String?, name: String, count: Int) -> some View {
         let key = code ?? "all"
         let focused = focusedCountry == key
-        let selected = selection == code
+        let selected = code.map(selection.contains) ?? selection.isEmpty
         return Button { select(code) } label: {
             HStack(spacing: 18) {
-                Image(systemName: code == nil ? "globe" : "globe.europe.africa")
+                Image(systemName: live ? "globe.europe.africa" : "character.bubble")
                 VStack(alignment: .leading, spacing: 5) {
                     Text(name).font(rowFont)
                     if let code, code != LiveCountry.unknownCode {
@@ -119,6 +117,7 @@ struct LiveCountryPicker: View {
         #endif
         .accessibilityLabel(name)
         .accessibilityIdentifier("live-country-option-\(key)")
-        .accessibilityValue("\(count) chaînes\(selected ? ", sélectionné" : "")")
+        .accessibilityValue(count.formatted())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

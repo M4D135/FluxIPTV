@@ -29,12 +29,12 @@ import {
   notice,
   sample,
 } from "./desktop.mjs";
-import { bindSourceForm, forgetAndroidHTTP, openPlaylist } from "./sources.mjs";
+import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist } from "./sources.mjs";
 import { hasSavedSource, savedSource, forgetSource } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
-import { dockOrder, screenNavigation } from "./desktop.mjs";
+import { dockOrder, screenNavigation, onHold } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 import { settings } from "./settings.mjs";
 import { mountControls, playbackTime } from "./controls.mjs";
@@ -74,6 +74,12 @@ const prefs = Object.assign(
   storeGet("preferences", {}),
 );
 
+// The previous Dock setting controlled both kinds of activity.
+if (prefs.dockResume == null) {
+  prefs.dockResume = prefs.dockRecents;
+  storePut("preferences", prefs);
+}
+
 const translateTemplate = staticTranslations(document.body);
 translateTemplate();
 void checkPlatformUpdate().catch(() => {});
@@ -92,7 +98,7 @@ let source = null,
   page = 0,
   folded = false,
   sortAZ = false,
-  region = "",
+  selectedRegions = [],
   shownItem = null,
   detailJob,
   nowPlaying = null,
@@ -104,6 +110,7 @@ let source = null,
   originRoute = "accueil",
   roomHistory = [];
 const byRoom = new Map();
+let regionPreferences = {};
 let currentRows = [];
 let gridObserver;
 let favorites = storeGet("collections", { Favoris: [] }),
@@ -143,7 +150,7 @@ function savePref(k, v) {
     return;
   }
   applyPrefs();
-  if (k === "dockOrder" || k === "dockRecents") drawDock();
+  if (k === "dockOrder" || k === "dockRecents" || k === "dockResume") drawDock();
   if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
   if (route() === "reglages") showAppearance(prefs, "reglages");
 }
@@ -164,7 +171,7 @@ function rememberRoom(path) {
     query,
     categoryQuery,
     page,
-    region,
+    selectedRegions,
     folded,
     lastFocus,
   });
@@ -176,19 +183,9 @@ function readRoom(path) {
   query = v.query || "";
   categoryQuery = v.categoryQuery || "";
   page = v.page || 0;
-  region = v.region || "";
+  selectedRegions = v.selectedRegions || regionPreferences[path] || [];
   folded = v.folded || false;
   lastFocus = v.lastFocus || "";
-}
-async function digest(s) {
-  if (!crypto.subtle) {
-    await import("./vendor/js-sha256/sha256-0.11.1.min.js");
-    return window.sha256(s);
-  }
-  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return Array.from(new Uint8Array(b), (x) =>
-    x.toString(16).padStart(2, "0"),
-  ).join("");
 }
 function keyFor(i) {
   if (!itemKeys.has(i.id)) itemKeys.set(i.id, digest(sourceKey + "\n" + i.id));
@@ -226,7 +223,8 @@ function setSource(next, key, destination = "accueil") {
   indexed = null;
   itemKeys.clear();
   byRoom.clear();
-  readRoom("");
+  regionPreferences = next?.filterID ? storeGet("regions." + next.filterID, {}) || {} : {};
+  readRoom(destination);
   homeRoom = "direct";
   roomHistory = [];
   originRoute = destination;
@@ -249,7 +247,7 @@ async function restoreSource() {
   const status = el("p", uiText("Ouverture de la source…"));
   status.setAttribute("role", "status");
   dialog.setAttribute("aria-label", uiText("Ouverture de la source…"));
-  dialog.append(status, button(uiText("Annuler"), () => dialog.close()));
+  dialog.append(status, button(uiText("Annuler"), () => dialog.close(), "close", "action-cancel"));
   dialog.addEventListener("close", () => { job.abort(); dialog.remove(); }, { once: true });
   document.body.append(dialog);
   showDialog(dialog);
@@ -319,10 +317,29 @@ function updateStars() {
     }
   }
 }
+async function addGeneralFavorite(item) {
+  if (!item) return;
+  const origin = source;
+  const key = item.seriesKey || await keyFor(item);
+  if (!origin || source !== origin) return;
+  if (!favorites.Favoris.includes(key)) {
+    favorites.Favoris.push(key);
+    storePut("collections", favorites);
+  }
+  updateStars();
+  const status = document.getElementById("quick-favorite-status") || el("div", null, "favorite-feedback");
+  status.id = "quick-favorite-status";
+  status.setAttribute("role", "status");
+  ([...document.querySelectorAll("dialog[open]")].at(-1) || document.body).append(status);
+  status.textContent = uiText("Ajouté aux favoris");
+  clearTimeout(favoriteStatusTimer);
+  favoriteStatusTimer = setTimeout(() => status.remove(), 1500);
+}
+let favoriteStatusTimer;
 function filmFavorite(item) {
   const action = button(uiText("Favoris"), () => openCollection(item), "star", "favorite-control");
   keyFor(item).then((key) => { action.dataset.favoriteKey = key; updateStars(); });
-  return action;
+  return onHold(action, () => addGeneralFavorite(item));
 }
 function openCollection(item) {
   clearCatalogFront();
@@ -427,7 +444,7 @@ function openCollection(item) {
     draw();
     const action = el("div", null, "actions");
     action.append(
-      button(uiText("Annuler"), () => d.close()),
+      button(uiText("Annuler"), () => d.close(), "close", "action-cancel"),
       button(
         uiText("Enregistrer"),
         () => {
@@ -445,8 +462,8 @@ function openCollection(item) {
           drawDock();
           if (route() === "favoris") render();
         },
-        null,
-        "accent",
+        "check",
+        "action-confirm",
       ),
     );
     box.append(list, action);
@@ -599,11 +616,26 @@ async function drawDock() {
   }
   install([], new Map());
   const sections = readSections();
-  if (prefs.dockRecents === "on" && recent.length && prefs.dockPosition !== "corner")
-    sections.push({id:"recents", name:"Récents", folder:false, keys:recent.slice(0, 3)});
-  if (source && sections.some(s => s.folder || s.keys.length)) {
+  const activity = prefs.dockPosition !== "corner" && recent.length && (prefs.dockResume === "on" || prefs.dockRecents === "on");
+  if (source && (activity || sections.some(s => s.folder || s.keys.length))) {
     const token = source;
-    const items = sections.some(s => s.keys.length) ? await indexItems() : new Map();
+    const items = activity || sections.some(s => s.keys.length) ? await indexItems() : new Map();
+    if (activity) {
+      // Episode history uses the episode key. Its series opens at the saved episode.
+      const activityItem = key => items.has(key) ? key : viewed[key]?.seriesKey;
+      const resume = prefs.dockResume === "on" && recent.find(key => viewed[key]?.resumable && items.has(activityItem(key)));
+      const pinned = new Set(sections.filter(section => !section.folder).flatMap(section => section.keys));
+      const keys = new Set();
+      if (resume) keys.add(activityItem(resume));
+      if (prefs.dockRecents === "on") {
+        for (const key of recent) {
+          const item = activityItem(key);
+          if (items.has(item) && !pinned.has(item)) keys.add(item);
+          if (keys.size >= (resume ? 4 : 3)) break;
+        }
+      }
+      if (keys.size) sections.push({ id: "activity", folder: false, keys: [...keys] });
+    }
     if (revision === dockRevision && source === token && path === route()) install(sections, items);
   }
 }
@@ -696,7 +728,7 @@ function recordPosition() {
   const resumable = !complete && media.currentTime >= 30 && media.duration - media.currentTime >= 30;
   if (complete) delete saved[resumeKey];
   else saved[resumeKey] = Math.floor(media.currentTime);
-  viewed[resumeKey] = { completed: viewed[resumeKey]?.completed || complete, resumable, fraction: media.currentTime / media.duration, time: Date.now() };
+  viewed[resumeKey] = { seriesKey: nowPlaying?.seriesKey, completed: viewed[resumeKey]?.completed || complete, resumable, fraction: media.currentTime / media.duration, time: Date.now() };
   storePut("progress", saved);
   storePut("viewed", viewed);
   for (const marker of document.querySelectorAll("[data-watch-key]")) {
@@ -726,7 +758,7 @@ async function openPlayer(i) {
     const resume = button(uiText("Reprendre à %@", playbackTime(position)), () => choose(position), "play", "accent");
     $("#resume-actions").replaceChildren(resume,
       button(uiText("Lire depuis le début"), () => choose(0)),
-      button(uiText("Annuler"), () => resumeDialog.close()));
+      button(uiText("Annuler"), () => resumeDialog.close(), "close", "action-cancel"));
     showDialog(resumeDialog);
     resume.focus();
     return;
@@ -937,6 +969,7 @@ async function seriesScreen(i) {
     seasons.get(n).push(ep);
   }
   const numbers = [...seasons.keys()].sort((a,b) => Number(a) - Number(b));
+  const seriesKey = await keyFor(i);
   const keys = new Map(await Promise.all(entries.map(async ep => [ep.id, await keyFor(ep)])));
   if (job.signal.aborted || !detail.open) return;
   const legacy = storeGet("progress", {});
@@ -982,8 +1015,8 @@ async function seriesScreen(i) {
       if (tag?.trim()) tags.append(badge(tag.trim()));
     }
     const actions = el("div", null, "inline");
-    actions.append(button(uiText("Regarder") + " " + code, () => openPlayer({ ...ep, kind: "episode" }), "play", "accent"),
-      namedButton(uiText("Favoris et listes"), () => openCollection(i), "star"));
+    actions.append(button(uiText("Regarder") + " " + code, () => openPlayer({ ...ep, kind: "episode", seriesKey }), "play", "accent"),
+      onHold(namedButton(uiText("Favoris et listes"), () => openCollection(i), "star"), () => addGeneralFavorite(i)));
     const synopsis = ep.synopsis || i.synopsis;
     if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
     panel.replaceChildren(still, el("h2", ep.title), tags, actions);
@@ -996,7 +1029,7 @@ async function seriesScreen(i) {
     grid.replaceChildren();
     let target;
     for (const ep of list) {
-      const row = button("", () => openPlayer({ ...ep, kind: "episode" }));
+      const row = button("", () => openPlayer({ ...ep, kind: "episode", seriesKey }));
       const photo = safeImage(ep.art || i.art);
       if (photo) row.append(image(photo, "episode-art"));
       const title = el("span", null, "episode-name");
@@ -1153,6 +1186,14 @@ async function browse(path) {
         (main.querySelector(".side-row.selected") || roomEntry())?.focus();
     });
   }
+  const favoriteKeys = new Map(Object.keys(favorites).map(name => [name, savedKeys(name)]));
+  const hasFavorites = [...favoriteKeys.values()].some(keys => keys.length);
+  const favoriteIndex = hasFavorites ? await indexItems() : new Map();
+  if (gen !== viewGeneration || route() !== path) return;
+  const listCount = (keys, mediaKind, regions = []) => keys.reduce((count, key) => {
+    const item = favoriteIndex.get(key);
+    return count + Number(item?.kind === mediaKind && (!regions.length || regions.includes(localeFor(item))));
+  }, 0);
   if (path === "recherche" || path === "favoris") {
     for (const [k, which] of Object.entries(rooms).filter(([, v]) => v.kind)) {
       if (path === "recherche") {
@@ -1173,7 +1214,7 @@ async function browse(path) {
         listRows.append(
           el("h3", k === "direct" ? uiText("Chaînes TV") : which.title, "eyebrow"),
         );
-        for (const [name, ids] of Object.entries(favorites))
+        for (const [name, ids] of favoriteKeys)
           listRows.append(
             sideRow(
               name,
@@ -1185,7 +1226,7 @@ async function browse(path) {
                 }),
               "star",
               k === scope && (sublist || "Favoris") === name,
-              ids.length,
+              listCount(ids, which.kind, regionPreferences[k]),
             ),
           );
         listRows.append(
@@ -1202,7 +1243,7 @@ async function browse(path) {
                 el("h2", uiText("Nouvelle liste")),
                 name,
                 el("button", uiText("Créer")),
-                button(uiText("Annuler"), () => dialog.close()),
+                button(uiText("Annuler"), () => dialog.close(), "close", "action-cancel"),
               );
               f.onsubmit = (e) => {
                 e.preventDefault();
@@ -1250,38 +1291,50 @@ async function browse(path) {
   } else {
     const regions = [...new Set(items.map(localeFor))].sort((a,b) =>
       localeName(a, kind).localeCompare(localeName(b, kind), "fr"));
-    if (!regions.includes(region)) region = "";
-    subset = region ? items.filter(i => localeFor(i) === region) : items;
+    selectedRegions = selectedRegions.filter(code => regions.includes(code));
+    subset = selectedRegions.length ? items.filter(i => selectedRegions.includes(localeFor(i))) : items;
     const counts = new Map();
     for (const i of subset)
       if (i.group) counts.set(i.group, (counts.get(i.group) || 0) + 1);
     if (subgroup && !counts.has(subgroup)) subgroup = "";
+    const allRegions = kind === "live" ? uiText("Tous les pays") : uiText("Toutes les langues");
     const lang = button(
-      region ? localeName(region, kind) : (kind === "live" ? uiText("Tous les pays") : uiText("Toutes les langues")),
+      selectedRegions.length ? selectedRegions.map(code => localeName(code, kind)).join(", ") : allRegions,
       () => {
-        const d = $("#message-dialog"),
-          b = $("#message-body");
+        const d = $("#message-dialog"), b = $("#message-body");
         b.replaceChildren(el("h2", kind === "live" ? uiText("Pays") : uiText("Langues")));
-        for (const v of ["", ...regions])
-          b.append(
-            button(
-              v ? localeName(v, kind) : (kind === "live" ? uiText("Tous les pays") : uiText("Toutes les langues")),
-              () => {
-                region = v;
-                categoryQuery = "";
-                lastFocus = "";
-                page = 0;
-                d.close();
-                browse(path);
-              },
-              v === region ? "check" : null,
-              "assign-row",
-            ),
-          );
+        const original = [...selectedRegions];
+        const rows = new Map();
+        function mark() {
+          for (const [code, row] of rows) {
+            const on = code ? selectedRegions.includes(code) : !selectedRegions.length;
+            row.setAttribute("aria-pressed", String(on));
+            row.firstElementChild.style.visibility = on ? "visible" : "hidden";
+          }
+        }
+        for (const code of ["", ...regions]) {
+          const row = button(code ? localeName(code, kind) : allRegions, () => {
+            if (!code) selectedRegions = [];
+            else if (selectedRegions.includes(code)) selectedRegions = selectedRegions.filter(value => value !== code);
+            else selectedRegions = [...selectedRegions, code];
+            mark();
+          }, "check", "assign-row");
+          rows.set(code, row); b.append(row);
+        }
+        mark();
+        b.append(button(uiText("Terminé"), () => d.close(), "check", "action-confirm"));
+        d.addEventListener("close", () => {
+          if (route() !== path || gen !== viewGeneration) return;
+          if (original.join() !== selectedRegions.join()) {
+            regionPreferences[scope] = selectedRegions;
+            if (source.filterID) storePut("regions." + source.filterID, regionPreferences);
+            categoryQuery = ""; page = 0; lastFocus = "";
+            browse(path).then(() => main.querySelector(".region")?.focus());
+          } else lang.focus();
+        }, {once: true});
         showDialog(d);
-      },
-      "globe",
-      "region",
+        (rows.get(selectedRegions[0]) || rows.get("")).focus();
+      }, "globe", "region",
     );
     listRows.append(lang);
     const catInput = el("input");
@@ -1311,6 +1364,7 @@ async function browse(path) {
           }),
         "star",
         sublist === "Favoris",
+        listCount(favoriteKeys.get("Favoris"), kind, selectedRegions),
       ),
     );
     if (kind === "movie")
@@ -1371,7 +1425,8 @@ async function browse(path) {
     if (gen !== viewGeneration || route() !== path) return;
     const ids =
       sublist === ":recents" ? recent : savedKeys(sublist || "Favoris");
-    subset = ids.map((k) => map.get(k)).filter((i) => i && i.kind === kind && (!region || localeFor(i) === region));
+    const codes = path === "favoris" ? regionPreferences[scope] || [] : selectedRegions;
+    subset = ids.map(k => map.get(k)).filter(i => i && i.kind === kind && (!codes.length || codes.includes(localeFor(i))));
   }
   const bannerEnabled =
     kind !== "live" && path !== "recherche" && path !== "favoris";
@@ -1401,13 +1456,14 @@ async function browse(path) {
     positionZoom();
   }
   grid.onscroll = positionZoom;
+  let selectedTile;
   function selectItem(i) {
     lastFocus = i.id;
-    grid
-      .querySelector('[aria-selected="true"]')
-      ?.removeAttribute("aria-selected");
-    const b = tileMap.get(i.id);
-    b?.setAttribute("aria-selected", "true");
+    const tile = tileMap.get(i.id);
+    if (!tile || tile === selectedTile) return;
+    selectedTile?.removeAttribute("aria-selected");
+    selectedTile = tile;
+    tile.setAttribute("aria-selected", "true");
     if (!bannerEnabled) return;
     banner.replaceChildren(
       el("p", i.group || r.title, "eyebrow"),
@@ -1441,6 +1497,7 @@ async function browse(path) {
     paging.replaceChildren();
     grid.replaceChildren();
     tileMap.clear();
+    selectedTile = null;
     grid.scrollTop = 0;
     if (pages > 1) {
       const prev = namedButton(
@@ -1494,6 +1551,7 @@ async function browse(path) {
       .slice(page * perPage, (page + 1) * perPage)
       .entries()) {
       const b = button("", () => openItem(i), null, "media-item");
+      b.dataset.pageIndex = String(j);
       b.setAttribute("aria-label", i.title);
       const cover = sleeve(i);
       b.append(cover);
@@ -1635,6 +1693,7 @@ playDialog.addEventListener("close", () => {
   resumeKey = "";
   player.stop();
   nowPlaying = null;
+  drawDock();
 });
 const video = $("#player");
 video.addEventListener("ended", recordPosition);
@@ -1664,6 +1723,7 @@ mountControls(
       const index = pool.findIndex(i => i.id === nowPlaying?.id);
       if (index >= 0 && pool.length > 1) openPlayer(pool[(index + step + pool.length) % pool.length]);
     },
+    quickFavorite: () => addGeneralFavorite(nowPlaying),
     favorites: () => {
       if (nowPlaying) openCollection(nowPlaying);
     },
@@ -1782,10 +1842,12 @@ document.addEventListener("keydown", (e) => {
     ].includes(e.key)
   )
     return;
-  const a = Array.from(list.querySelectorAll("a,button:not(:disabled)")).filter(
-    (x) => x.getClientRects().length,
-  );
-  const at = a.indexOf(e.target);
+  // Every direct child of a populated catalogue grid is a visible media button.
+  // Read its page index without measuring the other 83–99 tiles on each press.
+  const mediaGrid = list.classList.contains("media-grid") && e.target.parentNode === list && e.target.hasAttribute("data-page-index");
+  const a = mediaGrid ? list.children : Array.from(list.querySelectorAll("a,button:not(:disabled)"))
+    .filter(x => x.getClientRects().length);
+  const at = mediaGrid ? Number(e.target.dataset.pageIndex) : a.indexOf(e.target);
   if (at < 0) return;
   if (list === dock) {
     e.preventDefault();
@@ -1839,6 +1901,10 @@ document.addEventListener("keydown", (e) => {
         main.querySelector(".media-item")
       )?.focus();
     focusGrid();
+    return;
+  }
+  if (isGrid && horizontalKey === "ArrowRight" && at % cols === cols - 1) {
+    e.preventDefault();
     return;
   }
   const step = {

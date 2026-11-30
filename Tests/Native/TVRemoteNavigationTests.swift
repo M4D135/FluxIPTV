@@ -33,11 +33,17 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.up)
         assertFocus(spain, logical: "country-ES", in: app)
         XCUIRemote.shared.press(.select)
-        assertCondition("exists == false", on: spain, in: app)
+        assertFocus(spain, logical: "country-ES", in: app)
+        XCTAssertTrue((france.value as? String ?? "").contains("sélectionné"))
+        XCTAssertTrue((spain.value as? String ?? "").contains("sélectionné"))
+        retainScreenshot("country-02-france-and-spain", in: app)
+        XCUIRemote.shared.press(.down)
+        assertFocus(france, logical: "country-FR", in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertFalse((france.value as? String ?? "").contains("sélectionné"))
+        XCUIRemote.shared.press(.menu)
         assertSpanishResults(in: app)
         assertFocus(countries, logical: "countries", in: app)
-        retainScreenshot("country-02-spain-results", in: app)
-        print("PASS: TV_REMOTE country FR -> ES through Up and Select")
 
         XCUIRemote.shared.press(.select)
         assertFocus(spain, logical: "country-ES", in: app)
@@ -55,6 +61,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("country-05-menu-preserved-spain", in: app)
         print("PASS: TV_REMOTE reopened ES, moved to FR, Menu preserved ES and returned focus to Pays")
 
+        let allChannels = app.buttons["Toutes les chaînes"].firstMatch
+        move(.down, to: allChannels, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.select)
+        assertSpanishResults(in: app)
+        retainScreenshot("country-05b-all-channels-keeps-spain", in: app)
+        if !(seen(countries)?.hasFocus ?? false) {
+            if allChannels.hasFocus == false { XCUIRemote.shared.press(.left) }
+            move(.up, to: countries, maximumPresses: 8, in: app)
+        }
         // Menu goes back at once: this screen was the first, the home screen
         // is behind it, and the next Menu belongs to tvOS.
         XCUIRemote.shared.press(.menu)
@@ -740,6 +755,55 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE opening and closing the lists twice preserved the pointer's actual screen position")
     }
 
+    @MainActor
+    func testStudioKeepsTheColumnAcrossThemeRowsWithTheRemote() {
+        let app = launch("settings-appearance", environment: ["FLUX_UI_STUDIO_START": "theme-glass"])
+        defer { app.terminate() }
+        let catcher = element("studio-catcher", in: app)
+        let remote = XCUIRemote.shared
+        func expectTheme(_ name: String, line: UInt = #line) {
+            assertCondition(NSPredicate(format: "value == %@ AND hasFocus == true", "theme-" + name),
+                            on: catcher, in: app, line: line)
+        }
+        func arrow(_ button: XCUIRemote.Button, _ name: String, line: UInt = #line) {
+            remote.press(button)
+            expectTheme(name, line: line)
+        }
+        expectTheme("glass")
+        let first = element("studio-theme-glass", in: app)
+        let fifth = element("studio-theme-floating", in: app)
+        XCTAssertLessThan(abs(first.frame.midY - fifth.frame.midY), first.frame.height / 3)
+        XCTAssertTrue(app.frame.contains(fifth.frame), "The fifth theme must be fully visible.")
+        retainScreenshot("studio-01-compact", in: app)
+        arrow(.down, "tactile")
+        arrow(.up, "glass")
+        arrow(.right, "vivid")
+        arrow(.right, "smoked")
+        arrow(.down, "frost")
+        arrow(.down, "hills")
+        arrow(.up, "frost")
+        arrow(.up, "smoked")
+        arrow(.right, "neon")
+        arrow(.right, "floating")
+        arrow(.down, "frost")
+        arrow(.down, "hills")
+        retainScreenshot("studio-02-short-row", in: app)
+        arrow(.up, "frost")
+        arrow(.up, "floating")
+        let candidate = element("studio-theme-floating", in: app)
+        XCTAssertNotEqual(candidate.value as? String, "Choisi")
+        remote.press(.playPause)
+        assertCondition("exists == false", on: candidate, in: app)
+        XCTAssertTrue(element("appearance-studio", in: app).exists)
+        retainScreenshot("studio-03-full-screen", in: app)
+        remote.press(.menu)
+        expectTheme("floating")
+        XCTAssertTrue(appears(candidate))
+        XCTAssertNotEqual(candidate.value as? String, "Choisi")
+        remote.press(.select)
+        assertCondition(NSPredicate(format: "value == 'Choisi'"), on: candidate, in: app)
+    }
+
     /// "pointeur aussi dans les Réglages" (David, 27/11): the content of a
     /// page, the column, which shows the page the pointer rests on, and the
     /// studio, which covers the screen with a pointer of its own.
@@ -766,12 +830,19 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("pointer-settings-02-studio-theme", in: app)
         XCUIRemote.shared.press(.select)
         assertCondition(NSPredicate(format: "value == 'Choisi'"), on: element(theme, in: app), in: app)
-        // The arrows still move the cursor, as with the classic remote.
+        // A direction on the clickpad moves the logical selection while the
+        // pointer enabled by the user stays in its own mode.
         let catcher = element("studio-catcher", in: app)
-        let cursor = seen(catcher)?.value as? String ?? ""
-        XCTAssertTrue(cursor.hasPrefix("theme-"), "The cursor of the studio is not on the theme: \(cursor)")
-        XCUIRemote.shared.press(.up)
-        assertCondition(NSPredicate(format: "value != %@", cursor), on: catcher, in: app)
+        let remote = XCUIRemote.shared
+        assertCondition(NSPredicate(format: "value == 'theme-vivid'"), on: catcher, in: app)
+        remote.press(.down)
+        assertCondition(NSPredicate(format: "value == 'theme-pebbles'"), on: catcher, in: app)
+        let neighbour = element("studio-theme-pebbles", in: app)
+        XCTAssertNotEqual(neighbour.value as? String, "Choisi")
+        remote.press(.select)
+        assertCondition(NSPredicate(format: "value == 'Choisi'"), on: neighbour, in: app)
+        remote.press(.up)
+        assertCondition(NSPredicate(format: "value == 'theme-vivid'"), on: catcher, in: app)
         // Menu closes the studio: the settings have the pointer again.
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: element("appearance-studio", in: app), in: app)
@@ -984,6 +1055,27 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: prompt, in: app)
         assertFocus(play, in: app)
+    }
+
+    @MainActor
+    func testHoldingFavoriteAddsOnlyToGeneralFavorites() {
+        let app = launch("movies")
+        defer { app.terminate() }
+        XCUIRemote.shared.press(.select)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        XCUIRemote.shared.press(.right)
+        let star = element("media-detail-favorite", in: app)
+        assertFocus(star, in: app)
+        for _ in 0..<2 {
+            XCUIRemote.shared.press(.select, forDuration: 0.9)
+            assertCondition(NSPredicate(format: "label == %@", "Dans les favoris"), on: star, in: app)
+            XCTAssertFalse(element("favorite-list-0", in: app).exists)
+        }
+        XCUIRemote.shared.press(.select)
+        let general = element("favorite-list-0", in: app)
+        assertFocus(general, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: general, in: app)
+        XCTAssertNotEqual(element("favorite-dock-0", in: app).value as? String, "Sélectionnée")
     }
 
     @MainActor
@@ -1619,6 +1711,30 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(element("catalog-card-fixture-series", in: app), logical: "fixture-series", in: app)
         XCTAssertTrue(appears(element("desk-sidebar", in: app)))
         print("PASS: TV_REMOTE series fiche entered its episodes and its seasons on the selected row, followed the season under the remote, returned directly to the series in its catalogue")
+    }
+
+    @MainActor
+    func testPlayerBarWalksToSettingsAndBackOneKeyAtATime() {
+        let app = launch("player")
+        defer { app.terminate() }
+        let play = element("player-playpause", in: app)
+        assertFocus(play, in: app, leavesByItself: true)
+        let names = ["live-edge", "next", "favorite-toggle", "tracks", "engine"]
+        let keys = names.map { element("player-" + $0, in: app) }.filter { $0.exists }
+        XCTAssertEqual(keys.suffix(4).map(\.identifier),
+                       ["player-next", "player-favorite-toggle", "player-tracks", "player-engine"])
+        for key in keys {
+            XCUIRemote.shared.press(.right)
+            assertFocus(key, in: app)
+        }
+        XCUIRemote.shared.press(.right)
+        assertFocus(element("player-engine", in: app), in: app)
+        for key in keys.dropLast().reversed() {
+            XCUIRemote.shared.press(.left)
+            assertFocus(key, in: app)
+        }
+        XCUIRemote.shared.press(.left)
+        assertFocus(play, in: app)
     }
 
     @MainActor
@@ -3084,7 +3200,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         if Self.patience > 1 { app.launchEnvironment["FLUX_UI_PATIENCE"] = String(Self.patience) }
         for (name, value) in environment { app.launchEnvironment[name] = value }
         app.launch()
-        XCTAssertTrue(appears(element("flux-catalog-logical-focus", in: app), timeout: 15))
+        let ready = environment["FLUX_UI_STUDIO_START"] == nil ? "flux-catalog-logical-focus" : "studio-catcher"
+        XCTAssertTrue(appears(element(ready, in: app), timeout: 15))
         return app
     }
 

@@ -1,5 +1,5 @@
 import { t as uiText, interfaceLocale } from "./interface-language.mjs";
-import { el, button, icon, namedButton, showDialog } from "./desktop.mjs";
+import { onHold, el, button, icon, namedButton, showDialog } from "./desktop.mjs";
 export function playbackTime(n) {
   n = Math.max(0, Math.floor(n) || 0);
   const h = Math.floor(n / 3600),
@@ -12,7 +12,7 @@ export function mountControls(
   dialog,
   video,
   controller,
-  { favorites, settings, channels, changeChannel, skipSeconds },
+  { favorites, quickFavorite, settings, channels, changeChannel, skipSeconds },
 ) {
   const head = dialog.querySelector(".player-head");
   head.querySelector("#player-fav").remove();
@@ -138,7 +138,7 @@ export function mountControls(
     const range = controller.liveRange();
     if (range) { video.currentTime = range[1]; video.play().catch(() => {}); }
   });
-  control("Favori", icon("star"), favorites);
+  onHold(control("Favori", icon("star"), favorites), quickFavorite);
   control("Langues", icon("list"), () => {
     const d = document.querySelector("#message-dialog"),
       box = document.querySelector("#message-body");

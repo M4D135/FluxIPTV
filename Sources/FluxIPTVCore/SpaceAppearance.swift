@@ -109,7 +109,7 @@ public struct FluxBackdropArt: Equatable, Sendable {
 }
 
 public enum FluxBackdropLibrary {
-    /// Pictures shipped in `Backdrops/` in 3840 × 2160, and in 1920 × 1080
+    /// Pictures shipped in `Backdrops/` in Full HD or 4K, and in 1920 × 1080
     /// to the Apple TV, the size it decodes them at (`BackdropsTV`): those
     /// drawn for the screens, and three for the boutique. The entrance hall of the films
     /// and the video store of the series are gone (David, 26/11: a room with
@@ -129,6 +129,23 @@ public enum FluxBackdropLibrary {
         FluxBackdropArt(name: "reglages-1", title: "Cabine de projection", space: .settings),
         FluxBackdropArt(name: "reglages-2", title: "Salle des machines", space: .settings),
         FluxBackdropArt(name: "reglages-3", title: "Studio aux boutons", space: .settings),
+        FluxBackdropArt(name: "accueil-marquee", title: "Cinéma sous la pluie", space: .home),
+        FluxBackdropArt(name: "accueil-galerie", title: "Galerie de l’après-midi", space: .home),
+        FluxBackdropArt(name: "direct-stade", title: "Soir de match à Marseille", space: .live),
+        FluxBackdropArt(name: "direct-regie", title: "Car de régie", space: .live),
+        FluxBackdropArt(name: "direct-studio", title: "En studio", space: .live),
+        FluxBackdropArt(name: "films-argentique", title: "Cinémathèque", space: .movie),
+        FluxBackdropArt(name: "films-desert", title: "Western au crépuscule", space: .movie),
+        FluxBackdropArt(name: "films-nocturne", title: "Tokyo sous la pluie", space: .movie),
+        FluxBackdropArt(name: "series-enquete", title: "Le bureau de l’enquêteur", space: .series),
+        FluxBackdropArt(name: "series-cosmos", title: "Escale orbitale", space: .series),
+        FluxBackdropArt(name: "series-atelier", title: "Atelier des costumes", space: .series),
+        FluxBackdropArt(name: "favoris-vinyles", title: "Bandes originales", space: .favorites),
+        FluxBackdropArt(name: "favoris-festival", title: "Palmarès", space: .favorites),
+        FluxBackdropArt(name: "favoris-bibliotheque", title: "Bibliothèque du cinéphile", space: .favorites),
+        FluxBackdropArt(name: "reglages-console", title: "Étalonnage", space: .settings),
+        FluxBackdropArt(name: "reglages-optique", title: "Banc optique", space: .settings),
+        FluxBackdropArt(name: "reglages-patch", title: "Console analogique", space: .settings),
         FluxBackdropArt(name: "store-1", title: "Boutique néon", space: nil),
         FluxBackdropArt(name: "store-2", title: "Galerie de verre", space: nil),
         FluxBackdropArt(name: "store-3", title: "Comptoir Art déco", space: nil),

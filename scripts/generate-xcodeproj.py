@@ -12,7 +12,7 @@ COMPAT = sorted((ROOT / 'FluxIPTVMac' / 'Compatibility').glob('*.[ch]'))
 assert CORE and MAC and len(COMPAT) == 2
 # The Apple TV has the pictures behind the screens at the size it decodes
 # them, 1920 pixels (scripts/make-tv-backdrops.swift); the Mac, the iPhone
-# and the iPad keep them in 3840 x 2160.
+# and the iPad use the Full HD or 4K originals.
 BACKDROPS = sorted(p.name for p in (ROOT / 'FluxIPTVMac' / 'Backdrops').glob('*.jpg'))
 TV_BACKDROPS = sorted(p.name for p in (ROOT / 'FluxIPTVMac' / 'BackdropsTV' / 'Backdrops').glob('*.jpg'))
 if not BACKDROPS or BACKDROPS != TV_BACKDROPS:
@@ -149,7 +149,7 @@ def generate(platforms, project_name):
             settings = f"""
             ASSETCATALOG_COMPILER_APPICON_NAME = {icon};
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 79;
+            CURRENT_PROJECT_VERSION = 80;
             GENERATE_INFOPLIST_FILE = NO;
             INFOPLIST_FILE = FluxIPTVMac/{p['plist']};
             SDKROOT = {p['sdk']};
@@ -158,7 +158,7 @@ def generate(platforms, project_name):
             {p['extra']}
             LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/{'../Frameworks' if p['suffix'] == 'mac' else 'Frameworks'}";
             {'ENABLE_DEBUG_DYLIB = NO; ENABLE_USER_SCRIPT_SANDBOXING = NO; FRAMEWORK_SEARCH_PATHS = "$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)"; OTHER_SWIFT_FLAGS = "$(inherited) -D FLUX_MAC_VLC";' if p['suffix'] == 'mac' else ''}
-            MARKETING_VERSION = 0.9.37;
+            MARKETING_VERSION = 0.9.38;
             PRODUCT_BUNDLE_IDENTIFIER = {p['bundle']};
             PRODUCT_NAME = "$(TARGET_NAME)";
             SWIFT_VERSION = 5.0;

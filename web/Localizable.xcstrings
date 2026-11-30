@@ -1925,54 +1925,210 @@
     }
    }
   },
-  "Afficher la vidéo en cours et les récents": {
+  "Maintenir pour ajouter aux favoris": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Afficher la vidéo en cours et les récents"
+      "value": "Maintenir pour ajouter aux favoris"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Show current video and recents"
+      "value": "Press and hold to add to favorites"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mostrar video actual y recientes"
+      "value": "Mantén pulsado para añadir a favoritos"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mostrar vídeo atual e recentes"
+      "value": "Mantenha pressionado para adicionar aos favoritos"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Показать текущее видео и недавние"
+      "value": "Удерживайте, чтобы добавить в избранное"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "显示当前视频和最近观看"
+      "value": "长按添加到收藏"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "現在の動画と最近視聴したものを表示"
+      "value": "長押しでお気に入りに追加"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "عرض الفيديو الحالي والأخيرة"
+      "value": "اضغط مطولًا للإضافة إلى المفضلة"
+     }
+    }
+   }
+  },
+  "Ajouté aux favoris": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ajouté aux favoris"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Added to favorites"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Añadido a favoritos"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Adicionado aos favoritos"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Добавлено в избранное"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已添加到收藏"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "お気に入りに追加しました"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "أُضيف إلى المفضلة"
+     }
+    }
+   }
+  },
+  "Afficher la vidéo en cours": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Afficher la vidéo en cours"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Show current video"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mostrar el vídeo en curso"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mostrar o vídeo em curso"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Показывать текущее видео"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "显示当前视频"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "再生中の動画を表示"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "عرض الفيديو الحالي"
+     }
+    }
+   }
+  },
+  "Afficher les récents": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Afficher les récents"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Show recent items"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mostrar los recientes"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mostrar os recentes"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Показывать недавние"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "显示最近观看"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "最近見た項目を表示"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "عرض العناصر الأخيرة"
      }
     }
    }

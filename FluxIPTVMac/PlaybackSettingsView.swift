@@ -132,6 +132,7 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxDockItem.orderKey) private var dockOrder = ""
     @AppStorage(FluxDockZoom.storageKey) private var dockZoom: FluxDockZoom = .defaultValue
     @AppStorage(FluxDockSelectionLook.storageKey) private var dockLook: FluxDockSelectionLook = .defaultValue
+    @AppStorage(DockShelf.resumeKey) private var dockShowsResume = true
     @AppStorage(DockShelf.recentsKey) private var dockRecents = true
     /// The section of the dock whose name is being changed, or that asks
     /// before it leaves with its shortcuts.
@@ -470,11 +471,14 @@ struct PlaybackSettingsView: View {
     private var saveBar: some View {
         let bar = HStack {
             Button("Annuler les changements") { draft = playback.settings }
+                .buttonStyle(.borderedProminent).tint(FluxActionColor.cancel).foregroundStyle(.black)
             Spacer()
             if playback.playingItem != nil {
-                Button("Appliquer et relancer") { playback.saveSettings(draft, restart: true); close() }.buttonStyle(.bordered)
+                Button("Appliquer et relancer") { playback.saveSettings(draft, restart: true); close() }
+                    .buttonStyle(.bordered).tint(FluxActionColor.confirm)
             }
-            Button("Enregistrer") { playback.saveSettings(draft, restart: false) }.buttonStyle(.borderedProminent)
+            Button("Enregistrer") { playback.saveSettings(draft, restart: false) }
+                .buttonStyle(.borderedProminent).tint(FluxActionColor.confirm).foregroundStyle(.black)
         }.padding(Desk.pt(12))
         return Group {
             // Inside a glass panel the bar stays translucent.
@@ -644,16 +648,15 @@ struct PlaybackSettingsView: View {
         }
     }
     private func counted(_ count: Int, _ one: String, _ many: String) -> String {
-        "\(count.formatted(.number.locale(Locale(identifier: "fr_FR")))) \(count == 1 ? one : many)"
+        "\(count.formatted()) \(InterfaceLanguage.text(count == 1 ? one : many).localizedLowercase)"
     }
     private func summary(_ source: IPTVSource, active: Bool) -> String {
         var parts = [kindTitle(source.kind)]
-        guard active else { return parts[0] }
-        if library.isLoading { parts.append("Chargement…") }
-        else if library.browsingCatalogReady {
-            parts.append(counted(library.catalogCount(.live), "chaîne", "chaînes"))
-            parts.append(counted(library.catalogCount(.movie), "film", "films"))
-            parts.append(counted(library.catalogCount(.series), "série", "séries"))
+        if active && library.isLoading { parts.append(InterfaceLanguage.text("Chargement…")) }
+        if let counts = source.catalogTotals {
+            if let value = counts[IPTVMediaKind.live.rawValue] { parts.append(counted(value, "chaîne", "chaînes")) }
+            if let value = counts[IPTVMediaKind.movie.rawValue] { parts.append(counted(value, "Film", "Films")) }
+            if let value = counts[IPTVMediaKind.series.rawValue] { parts.append(counted(value, "série", "séries")) }
         }
         return parts.joined(separator: "  ·  ")
     }
@@ -725,6 +728,7 @@ struct PlaybackSettingsView: View {
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).padding(.top, Desk.pt(4))
             }
         }
+        .task(id: library.selectedSourceID) { await library.backfillSourceCounts() }
     }
 
     private func sourceCard(_ source: IPTVSource) -> some View {
@@ -752,7 +756,7 @@ struct PlaybackSettingsView: View {
             }
             Spacer(minLength: Desk.pt(12))
             let key = source.id.uuidString
-            if removingSource == source {
+            if removingSource?.id == source.id {
                 Text("Supprimer cette source ?").font(Desk.font(.callout, .semibold))
                 actionButton("Annuler", icon: "xmark", key: "keep-\(key)") { removingSource = nil }
                 actionButton("Supprimer", icon: "trash", tint: .red, key: "remove-\(key)") { library.removeSource(source); removingSource = nil }
@@ -778,6 +782,7 @@ struct PlaybackSettingsView: View {
     private func actionButton(_ title: String, icon: String, tint: Color? = nil, iconOnly: Bool = false, key: String? = nil,
                               action: @escaping () -> Void) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.pt(13), style: .continuous)
+        let tint = tint ?? (icon == "xmark" ? FluxActionColor.cancel : (icon == "checkmark" ? FluxActionColor.confirm : nil))
         return Button(action: action) {
             Group {
                 if iconOnly { Image(systemName: icon) } else { Label(LocalizedStringKey(title), systemImage: icon) }
@@ -847,7 +852,8 @@ struct PlaybackSettingsView: View {
                 }
             }
             section("Raccourcis et dossiers", "Une chaîne, un film, une série, une saison ou un épisode se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un appui long sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran.") {
-                DeskToggle(title: "Afficher la vidéo en cours et les récents", isOn: $dockRecents)
+                DeskToggle(title: "Afficher la vidéo en cours", isOn: $dockShowsResume)
+                DeskToggle(title: "Afficher les récents", isOn: $dockRecents)
                 ForEach(library.dockShelf.tree, id: \.section.id) { node in dockSectionRows(node.section, depth: node.depth) }
                 newDockFolderRow
                 ForEach(library.dockShelf.stacks.compactMap { library.presets.list(id: $0) }) { list in

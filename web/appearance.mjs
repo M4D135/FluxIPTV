@@ -17,7 +17,7 @@ const spaces = {
   ...Object.fromEntries(Object.entries(rooms).map(([k, r]) => [k, r.label])),
 };
 const pictures = [
-  ["accueil-flux", "FLUX"],
+  ["accueil-flux", "FLUX", 1920],
   ["direct", "Salon néon 90"],
   ["tv-2", "Loft panoramique"],
   ["tv-3", "Régie de diffusion"],
@@ -31,6 +31,23 @@ const pictures = [
   ["reglages-1", "Cabine de projection"],
   ["reglages-2", "Salle des machines"],
   ["reglages-3", "Studio aux boutons"],
+  ["accueil-marquee", "Cinéma sous la pluie", 1920],
+  ["accueil-galerie", "Galerie de l’après-midi", 1920],
+  ["direct-stade", "Soir de match à Marseille", 1920],
+  ["direct-regie", "Car de régie", 1920],
+  ["direct-studio", "En studio", 1920],
+  ["films-argentique", "Cinémathèque", 1920],
+  ["films-desert", "Western au crépuscule", 1920],
+  ["films-nocturne", "Tokyo sous la pluie", 1920],
+  ["series-enquete", "Le bureau de l’enquêteur", 1920],
+  ["series-cosmos", "Escale orbitale", 1920],
+  ["series-atelier", "Atelier des costumes", 1920],
+  ["favoris-vinyles", "Bandes originales", 1920],
+  ["favoris-festival", "Palmarès", 1920],
+  ["favoris-bibliotheque", "Bibliothèque du cinéphile", 1920],
+  ["reglages-console", "Étalonnage", 1920],
+  ["reglages-optique", "Banc optique", 1920],
+  ["reglages-patch", "Console analogique", 1920],
   ["store-1", "Boutique néon"],
   ["store-2", "Galerie de verre"],
   ["store-3", "Comptoir Art déco"],
@@ -54,11 +71,15 @@ const themes = {
   neon90: "Néon 90",
   nightGlass: "Verre nocturne",
   artDeco: "Art déco",
+  amber: "Verre ambré",
+  ceramic: "Bleu céramique",
 };
 const packs = {
   neon90: "neon-90",
   nightGlass: "verre-nocturne",
   artDeco: "art-deco",
+  amber: "ambre",
+  ceramic: "ceramique",
 };
 const defaultArt = {
   accueil: "accueil-flux",
@@ -66,7 +87,7 @@ const defaultArt = {
   films: "cinema",
   series: "series",
   recherche: "recherche-1",
-  favoris: "recherche-2",
+  favoris: "favoris-vinyles",
   reglages: "reglages-3",
 };
 const icons = {
@@ -105,12 +126,14 @@ function setWallpaper(room, id) {
     small: asset("accueil-flux-portrait.jpg"),
     full: wallpaper("accueil-flux-portrait"),
   } : null;
-  setBackdrop(room, asset(id + ".jpg"), wallpaper(id), portrait);
+  const fullWidth = pictures.find(([key]) => key === id)?.[2] || 3840;
+  setBackdrop(room, asset(id + ".jpg"), wallpaper(id), portrait, fullWidth);
 }
 function wallpaper(id) {
   return asset("walls/" + id + ".jpg");
 }
 function showLook(theme) {
+  if (document.body.dataset.theme === theme) return;
   document.body.dataset.theme = theme;
   const pack = packs[theme];
   const style = document.body.style;
@@ -219,7 +242,25 @@ export function openStudio(prefs, save, first) {
     tabBar.append(b);
     shelfButtons.set(id, b);
   }
-  tabBar.append(button(uiText("Terminé"), () => dialog.close(), "check"));
+  const finish = button(uiText("Terminé"), () => dialog.close(), "check", "action-confirm");
+  const footer = el("div", null, "studio-actions");
+  footer.append(finish);
+  const selectedChoice = () => content.querySelector('[aria-pressed="true"]') || content.firstElementChild;
+  const go = (event, target) => {
+    if (!target) return;
+    event.preventDefault(); event.stopPropagation(); target.focus();
+  };
+  finish.onkeydown = event => {
+    if (event.key === "ArrowUp") go(event, verticalTarget?.isConnected ? verticalTarget : selectedChoice());
+  };
+  content.addEventListener("focusin", event => {
+    if (shelf !== "theme") return;
+    const value = event.target.closest("[data-choice]")?.dataset.choice;
+    if (value) showLook(value === "follow" ? preference(prefs, "theme", "all", "glass") : value);
+  });
+  content.addEventListener("focusout", event => {
+    if (!content.contains(event.relatedTarget)) showLook(preference(prefs, "theme", scope, "glass"));
+  });
   for (const [id, label] of Object.entries(spaces)) {
     const b = button(
       uiText(label),
@@ -232,7 +273,32 @@ export function openStudio(prefs, save, first) {
     scopes.append(b);
     scopeButtons.set(id, b);
   }
-  dialog.append(tabBar, scopes, title, content, slideControls);
+  let preferredColumn, verticalTarget;
+  content.addEventListener("keydown", event => {
+    const current = event.target.closest("[data-choice]");
+    if (!current || !event.key.startsWith("Arrow")) return;
+    const cells = [...content.children];
+    const columns = Math.max(1, getComputedStyle(content).gridTemplateColumns.split(/\s+/).length);
+    const at = cells.indexOf(current);
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      const forward = document.documentElement.dir === "rtl" ? "ArrowLeft" : "ArrowRight";
+      const to = at + (event.key === forward ? 1 : -1);
+      const next = cells[to] && Math.floor(to / columns) === Math.floor(at / columns) ? cells[to] : current;
+      verticalTarget = null;
+      go(event, next); return;
+    }
+    if (verticalTarget !== current) preferredColumn = at % columns;
+    const start = (Math.floor(at / columns) + (event.key === "ArrowDown" ? 1 : -1)) * columns;
+    if (start < 0) { go(event, scopeButtons.get(scope)); return; }
+    if (start >= cells.length) {
+      verticalTarget = current;
+      go(event, !slideControls.hidden && slideControls.querySelector("select") || finish); return;
+    }
+    verticalTarget = cells[Math.min(start + preferredColumn, cells.length - 1)];
+    event.preventDefault(); event.stopPropagation();
+    verticalTarget.focus();
+  });
+  dialog.append(tabBar, scopes, title, content, slideControls, footer);
   function draw() {
     const key = shelf + "_" + scope,
       selected =
@@ -269,6 +335,7 @@ export function openStudio(prefs, save, first) {
           ]
         : Object.entries(themes);
     if (scope !== "all") choices.unshift(["follow", "Comme tous les écrans"]);
+    content.dataset.shelf = shelf;
     content.replaceChildren();
     for (const [id, label] of choices) {
       const inAlbum =
@@ -354,4 +421,5 @@ export function openStudio(prefs, save, first) {
   );
   draw();
   showDialog(dialog);
+  selectedChoice()?.focus();
 }

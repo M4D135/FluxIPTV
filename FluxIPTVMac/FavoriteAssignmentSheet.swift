@@ -438,7 +438,7 @@ struct FavoriteAssignmentSheet: View {
     }
 
     private func pill(_ id: String, title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
-        FavoritePill(title: title, prominent: prominent, focused: lit(id), action: action)
+        FavoritePill(title: title, prominent: prominent, cancel: id == "cancel", focused: lit(id), action: action)
             .modifier(PanelFocus(focus: $focus, id: id))
             #if os(macOS)
             .onHover { inside in hovered = inside ? id : (hovered == id ? nil : hovered) }
@@ -545,9 +545,9 @@ struct FavoriteAssignmentSheet: View {
                     finish(); open()
                 }.buttonStyle(.bordered)
                 Spacer(minLength: 8)
-                Button("Annuler", role: .cancel) { finish() }.fluxShortcut(cancel: true)
+                Button("Annuler", role: .cancel) { finish() }.buttonStyle(.borderedProminent).tint(FluxActionColor.cancel).foregroundStyle(.black).fluxShortcut(cancel: true)
                 Button("Enregistrer", action: commit)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).tint(FluxActionColor.confirm).foregroundStyle(.black)
                     .disabled(creating && newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.padding(26).fluxSheetSize(width: inlineClose == nil ? 620 : 540, height: inlineClose == nil ? 570 : 540)
@@ -613,6 +613,7 @@ private struct PanelFocus: ViewModifier {
 private struct FavoritePill: View {
     let title: String
     let prominent: Bool
+    var cancel = false
     let focused: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
@@ -622,7 +623,8 @@ private struct FavoritePill: View {
         Button(action: action) {
             Text(title).font(Desk.font(.body, .semibold)).lineLimit(1).fixedSize()
                 .padding(.horizontal, Desk.pt(20)).padding(.vertical, Desk.pt(11))
-                .background(prominent ? Color.cyan.opacity(focused ? 0.45 : 0.30) : Color.white.opacity(focused ? 0.18 : 0.07), in: shape)
+                .foregroundStyle(prominent || cancel ? Color.black : .white)
+                .background(prominent ? FluxActionColor.confirm : (cancel ? FluxActionColor.cancel : Color.white.opacity(focused ? 0.18 : 0.07)), in: shape)
                 .overlay(shape.strokeBorder(.white.opacity(focused ? 0.9 : 0.14), lineWidth: focused ? 3 : 1).allowsHitTesting(false))
                 .opacity(isEnabled ? 1 : 0.45)
                 .contentShape(shape)

@@ -1,5 +1,10 @@
 import SwiftUI
 
+enum FluxActionColor {
+    static let confirm = Color(red: 0.66, green: 0.90, blue: 0.76)
+    static let cancel = Color(red: 1.0, green: 0.78, blue: 0.62)
+}
+
 /// tvOS PlainButtonStyle can add a focus platter. Controls that draw their own
 /// focus treatment use this explicit label-only style, including the invisible
 /// Select target above a playing video.

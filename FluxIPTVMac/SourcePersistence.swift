@@ -10,6 +10,13 @@ struct IPTVSource: Codable, Identifiable, Hashable, Sendable {
     let kind: IPTVSourceKind
     // Optional for decoding source records saved before 0.7.2.
     var credentialStorage: CredentialStorageMode? = nil
+    // An absent kind has never been counted successfully. Zero is a known empty section.
+    var catalogTotals: [String: Int]? = nil
+
+    mutating func recordCounts(_ counts: [String: Int]) {
+        guard !counts.isEmpty else { return }
+        catalogTotals = (catalogTotals ?? [:]).merging(counts) { _, latest in latest }
+    }
 
     var symbol: String {
         switch kind {

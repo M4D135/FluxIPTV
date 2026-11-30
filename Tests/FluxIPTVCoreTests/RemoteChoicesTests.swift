@@ -72,9 +72,9 @@ final class RemoteChoicesTests: XCTestCase {
     }
 
     func testTheDrawnPacksMakeAFamilyOfTheirOwn() {
-        XCTAssertEqual(FluxDockTheme.Family.illustrated.themes, [.neon90, .nightGlass, .artDeco])
+        XCTAssertEqual(FluxDockTheme.Family.illustrated.themes, [.neon90, .nightGlass, .artDeco, .amber, .ceramic])
         XCTAssertFalse(FluxDockTheme.neon90.pixelated)
-        XCTAssertEqual(FluxDockTheme.allCases.count, 18)
+        XCTAssertEqual(FluxDockTheme.allCases.count, 20)
     }
 
     func testTheDockIsHiddenByDefault() {

@@ -3,7 +3,12 @@ import Foundation
 /// Browsing choices only: no source address, credential, or media URL is stored.
 /// Each source and media section owns an independent instance.
 public struct CatalogBrowsingState: Codable, Equatable, Sendable {
-    public var countryCode: String?
+    public var countryCodes: Set<String>
+    /// Compatibility with saved single-country selections and older callers.
+    public var countryCode: String? {
+        get { countryCodes.sorted().first }
+        set { countryCodes = newValue.map { [$0] } ?? [] }
+    }
     public var group: String?
     public var search: String
     public var groupSearch: String
@@ -14,8 +19,8 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
 
     public init(countryCode: String? = nil, group: String? = nil, search: String = "",
                 groupSearch: String = "", presetID: String? = nil, continueOnly: Bool = false,
-                catalogPage: Int = 0, browseItemID: String? = nil) {
-        self.countryCode = countryCode
+                catalogPage: Int = 0, browseItemID: String? = nil, countryCodes: Set<String> = []) {
+        self.countryCodes = countryCode.map { countryCodes.union([$0]) } ?? countryCodes
         self.group = group
         self.search = search
         self.groupSearch = groupSearch
@@ -30,20 +35,11 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
     public func validated(kind: IPTVMediaKind, index: CatalogIndex, presets: FavoritePresets) -> Self {
         var result = self
         result.catalogPage = max(0, result.catalogPage)
-        // One filter per kind: the country of a channel, the language of a title.
-        let known = kind == .live
-            ? index.liveCountries.contains(where: { $0.code == result.countryCode })
-            : index.languages(for: kind).contains(where: { $0.code == result.countryCode })
-        if !known { result.countryCode = nil }
+        let available = kind == .live ? index.liveCountries.map(\.code) : index.languages(for: kind).map(\.code)
+        result.countryCodes.formIntersection(available)
         let complete = index.unfiltered(kind)
-        if let group = result.group {
-            let countryMatches: Bool
-            if let code = result.countryCode {
-                countryMatches = kind == .live
-                    ? (LiveCountry.detectCode(in: group) ?? LiveCountry.unknownCode) == code
-                    : index.category(group, of: kind, has: code)
-            } else { countryMatches = true }
-            if !complete.groups.contains(group) || !countryMatches { result.group = nil }
+        if let group = result.group, index.facetCount(kind, group: group, codes: result.countryCodes) == 0 {
+            result.group = nil
         }
         if let id = result.presetID, presets.list(id: id)?.kind != kind { result.presetID = nil }
         if kind != .movie || result.presetID != nil { result.continueOnly = false }
@@ -52,9 +48,7 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
             let term = result.search.trimmingCharacters(in: .whitespacesAndNewlines)
             let matches = item.map {
                 (result.group == nil || result.group == $0.group)
-                    && (result.countryCode == nil || (kind == .live
-                        ? (LiveCountry.detectCode(in: $0.group) ?? LiveCountry.unknownCode)
-                        : index.language(of: $0)) == result.countryCode)
+                    && index.includes($0, codes: result.countryCodes)
                     && (term.isEmpty || CatalogSearch.matches($0.name, term: term) || CatalogSearch.matches($0.group, term: term))
                     && (result.presetID.flatMap { presets.list(id: $0) }?.itemIDs.contains($0.id) ?? true)
             } ?? false
@@ -64,12 +58,18 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case countryCode, group, search, groupSearch, presetID, continueOnly, catalogPage, browseItemID
+        case countryCodes, group, search, groupSearch, presetID, continueOnly, catalogPage, browseItemID
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        countryCode = try values.decodeIfPresent(String.self, forKey: .countryCode)
+        if let codes = try values.decodeIfPresent(Set<String>.self, forKey: .countryCodes) {
+            countryCodes = codes
+        } else {
+            enum Legacy: CodingKey { case countryCode }
+            let old = try decoder.container(keyedBy: Legacy.self).decodeIfPresent(String.self, forKey: .countryCode)
+            countryCodes = old.map { [$0] } ?? []
+        }
         group = try values.decodeIfPresent(String.self, forKey: .group)
         search = try values.decodeIfPresent(String.self, forKey: .search) ?? ""
         groupSearch = try values.decodeIfPresent(String.self, forKey: .groupSearch) ?? ""

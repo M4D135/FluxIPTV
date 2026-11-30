@@ -101,6 +101,7 @@ final class PlaybackController: ObservableObject {
     private var vlcPlayer: VLCMediaPlayer?
     private var transportBuffer: LiveTransportBuffer?
     private var transportReader: LiveTransportBuffer.Reader?
+    private static var vlcReaderKey: UInt8 = 0
     private var transportClockBase: Double?
     private var transportSeekTask: Task<Void, Never>?
     private var pauseAfterTransportSeek = false
@@ -108,7 +109,11 @@ final class PlaybackController: ObservableObject {
     private var transportCatchUpUntil: TimeInterval?
     private var directTransportURL: URL?
     #endif
-    #if FLUX_MAC_VLC
+    #if os(tvOS)
+    // This guard covers the corrected asynchronous TS reader. A failure from
+    // the previous decoder must not disable this one after an update.
+    private static let recoveryKey = "fluxiptv.tv.vlc.startup.v2"
+    #elseif FLUX_MAC_VLC
     private static let recoveryKey = "fluxiptv.mac.vlc3.unclean.v1"
     #else
     private static let recoveryKey = "fluxiptv.vlc.unclean.v1"
@@ -410,6 +415,10 @@ final class PlaybackController: ObservableObject {
     private var pendingVLCURL: URL?
     private weak var surface: PlatformVideoView?
     weak var pictureLayer: AVPlayerLayer?
+    #if os(tvOS)
+    private var audioOnlyFallback: PlaybackAttempt?
+    private var usingAudioOnlyFallback = false
+    #endif
     private var softwareVideoRetry = false
     private var vlcActive = false
     private var lastDiagnostic = ""
@@ -470,6 +479,10 @@ final class PlaybackController: ObservableObject {
     private func startPlan(preview: AVPlayer? = nil) {
         activeSettings = settings
         reconnectCount = 0
+        #if os(tvOS)
+        audioOnlyFallback = nil
+        usingAudioOnlyFallback = false
+        #endif
         userPaused = false
         let recovery = PlaybackRecovery(uncleanVLCSession: recoveryMode)
         #if os(macOS) && !FLUX_MAC_VLC
@@ -508,6 +521,12 @@ final class PlaybackController: ObservableObject {
     private func startAttempt() {
         cancelEngine()
         playbackError = nil
+        #if os(tvOS)
+        if !attempts.indices.contains(index), let fallback = audioOnlyFallback, !usingAudioOnlyFallback {
+            attempts.append(fallback)
+            usingAudioOnlyFallback = true
+        }
+        #endif
         guard attempts.indices.contains(index) else {
             opening = false
             #if os(macOS)
@@ -673,6 +692,11 @@ final class PlaybackController: ObservableObject {
         // Keep the marker until the VLC attempt is cleanly stopped. It contains no credentials.
         UserDefaults.standard.set(true, forKey: Self.recoveryKey)
         let vlcPlayer = self.vlcPlayer ?? VLCMediaPlayer()
+        if let transportReader {
+            // libVLC closes its input asynchronously using an unretained C pointer.
+            // Keep the reader alive through the decoder's final close callback.
+            objc_setAssociatedObject(vlcPlayer, &Self.vlcReaderKey, transportReader, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
         self.vlcPlayer = vlcPlayer
         vlcPlayer.drawable = (view as? VLCOutputHost)?.renewVideoOutput() ?? view
         vlcPlayer.media = media
@@ -768,7 +792,7 @@ final class PlaybackController: ObservableObject {
                 #endif
                 #if os(tvOS)
                 if (!self.opening || self.playingItem?.kind == .live) && playing && !self.userPaused && self.expectsMissingPicture {
-                    if let since = audioWithoutPictureSince, Date().timeIntervalSince(since) >= 12 {
+                    if let since = audioWithoutPictureSince, Date().timeIntervalSince(since) >= self.missingPictureDelay {
                         self.recoverMissingPicture()
                         return
                     }
@@ -818,20 +842,38 @@ final class PlaybackController: ObservableObject {
     }
 
     #if os(tvOS)
+    private var hasVideoTrack: Bool {
+        if engine == .vlc { return vlcPlayer?.videoTracks.isEmpty == false }
+        guard let media = player.currentItem else { return false }
+        return media.presentationSize.width > 0 || media.tracks.contains { $0.assetTrack?.mediaType == .video }
+    }
+
+    private var missingPictureDelay: TimeInterval {
+        guard playingItem?.kind == .live, engine == .native, !recoveryMode,
+              activeSettings.engine == .automatic, preferredEngine == nil,
+              attempts.indices.contains(index + 1), attempts[index + 1].engine == .vlc,
+              let media = player.currentItem, media.status == .readyToPlay, !hasVideoTrack,
+              media.tracks.contains(where: { $0.isEnabled && $0.assetTrack?.mediaType == .audio }) else { return 12 }
+        // Some live variants expose only their audio to AVFoundation. Give a
+        // late video track some time, then try the alternate decoder.
+        return 4
+    }
+
     private var expectsMissingPicture: Bool {
         guard let item = playingItem else { return false }
         if engine == .native {
-            guard let layer = pictureLayer, layer.player === player, !layer.isReadyForDisplay,
-                  let media = player.currentItem else { return false }
-            return item.kind != .live || media.presentationSize.width > 0 ||
-                media.tracks.contains { $0.assetTrack?.mediaType == .video }
+            guard player.currentItem != nil else { return false }
+            if let layer = pictureLayer, layer.player === player, layer.isReadyForDisplay { return false }
+        } else {
+            guard let decoder = vlcPlayer, vlcActive else { return false }
+            if surface?.window != nil, decoder.hasVideoOut, (decoder.media?.statistics.displayedPictures ?? 0) > 0 { return false }
         }
-        guard let decoder = vlcPlayer, vlcActive, surface?.window != nil else { return false }
-        let hasTrack = item.kind != .live || !decoder.videoTracks.isEmpty
-        guard hasTrack else { return false }
-        if !decoder.hasVideoOut { return true }
-        guard let stats = decoder.media?.statistics else { return false }
-        return stats.displayedPictures == 0
+        if item.kind != .live || hasVideoTrack { return true }
+        // Some TV variants play their audio but expose no video track to this decoder.
+        // Keep this working audio candidate in case the source really is a radio.
+        guard !usingAudioOnlyFallback, index + 1 < attempts.count else { return false }
+        let audioExtensions = ["aac", "mp3", "m4a", "flac", "ogg", "wav", "opus"]
+        return !audioExtensions.contains(attempts[index].url.pathExtension.lowercased())
     }
     #endif
 
@@ -890,6 +932,16 @@ final class PlaybackController: ObservableObject {
     }
 
     private func recoverMissingPicture() {
+        #if os(tvOS)
+        if playingItem?.kind == .live, attempts.indices.contains(index), audioOnlyFallback == nil {
+            if !hasVideoTrack { audioOnlyFallback = attempts[index] }
+        }
+        if transportBuffer != nil, attempts.indices.contains(index), directTransportURL != attempts[index].url {
+            directTransportURL = attempts[index].url
+            startAttempt()
+            return
+        }
+        #endif
         if !opening, playingItem?.kind != .live, seekable, currentSeconds > 0 { pendingResume = currentSeconds }
         if engine == .vlc && activeSettings.hardware && !softwareVideoRetry {
             softwareVideoRetry = true
@@ -1127,6 +1179,7 @@ final class PlaybackController: ObservableObject {
         pendingVLCURL = nil
         player.pause(); player.replaceCurrentItem(with: nil)
         #if !os(macOS) || FLUX_MAC_VLC
+        let retiringTransport = transportReader != nil
         let cleanVLCStop = vlcActive || transportBuffer != nil
         transportSeekTask?.cancel(); transportSeekTask = nil
         transportReader?.close()
@@ -1137,8 +1190,9 @@ final class PlaybackController: ObservableObject {
         transportCatchUpUntil = nil
         if vlcActive {
             vlcPlayer?.stop(); vlcActive = false
-            vlcPlayer?.media = nil
             vlcPlayer?.drawable = nil
+            if retiringTransport { vlcPlayer = nil }
+            else { vlcPlayer?.media = nil }
         } else { vlcPlayer?.drawable = nil }
         if cleanVLCStop && !recoveryMode { UserDefaults.standard.removeObject(forKey: Self.recoveryKey) }
         #endif

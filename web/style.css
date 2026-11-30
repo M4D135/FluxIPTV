@@ -167,7 +167,8 @@ body[data-space="accueil"] #wall {
     gap: clamp(7px, 1.65vh, 20px);
   }
   #wall.poster-wall ~ #main .welcome p {
-    max-width: min(37vw, 65vh);
+    max-width: 31vw;
+    max-width: min(31vw, 55vh);
   }
 }
 @media (orientation: landscape) and (max-height: 430px) {
@@ -1596,9 +1597,14 @@ body[data-dock="off"]:not(.room-home) #dock { display: none; }
 }
 .studio-choices {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: 0.75rem;
   padding: 0.3rem;
+}
+.studio-choices[data-shelf="theme"] {
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
 }
 .studio-choices button {
   flex-direction: column;
@@ -2107,3 +2113,21 @@ body:not(.room-home):not(.is-welcome):is([data-dock-position="leading"],[data-do
 .dock-folder-row { flex-wrap: wrap; scroll-margin-block: 2em; }
 .dock-fan-item { width: fit-content; max-width: 100%; direction: ltr; }
 .dock-fan[data-align="end"] .dock-fan-item { margin-left: auto; flex-direction: row-reverse; }
+
+.favorite-feedback { position: fixed; bottom: 12%; inset-inline: 0; width: max-content; max-width: 90%; margin: auto; padding: .5em 1em; background: #12282e; color: white; border-radius: .6em; pointer-events: none; z-index: 20; }
+
+.studio-choices [data-choice] { position: relative; }
+.studio-choices [aria-pressed="true"]::after {
+  content: "✓"; position: absolute; top: .18rem; inset-inline-end: .18rem;
+  color: #10251c; background: #b7e7c8; border-radius: 50%; width: 1.15em; line-height: 1.15; font-weight: 800;
+}
+.studio-actions {
+  position: sticky; bottom: 0; display: flex; justify-content: flex-end; z-index: 1;
+  padding: .55rem .25rem .25rem; margin-top: .5rem;
+  background: linear-gradient(transparent, #11151ce6 60%);
+}
+dialog button.action-confirm, .settings button.action-confirm { color: #11291d; background: #b7e7c8; border: 2px solid #87b897; }
+dialog button.action-cancel, .settings button.action-cancel { color: #321e13; background: #f3c4a0; border: 2px solid #c69a7a; }
+dialog .action-confirm:focus, dialog .action-cancel:focus, .studio button:focus {
+  outline: 3px solid white; outline-offset: 2px; box-shadow: 0 0 0 6px #162735;
+}

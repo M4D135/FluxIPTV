@@ -69,6 +69,17 @@ export function forgetAndroidHTTP() {
   if (androidApp()) androidHTTP("forget");
 }
 
+export async function digest(s) {
+  if (!crypto.subtle) {
+    await import("./vendor/js-sha256/sha256-0.11.1.min.js");
+    return window.sha256(s);
+  }
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(b), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 export async function openPlaylist(config, signal, transportOrigin) {
   const { loadXtream, parseM3U } = await import("./catalogue.mjs");
   const { format, name } = config;
@@ -124,7 +135,8 @@ export async function openPlaylist(config, signal, transportOrigin) {
     const data = await refresh(signal);
     if (!data.items?.length) throw new Error(uiText("Cette source ne contient aucun titre lisible."));
     if (restoredGrant) androidHTTP("commit", restoredGrant, true);
-    return { source: { ...data, label: name || label, type, refresh }, key };
+    const filterID = await digest(format === "xtream" ? key : format === "url" ? config.address : config.text);
+    return { source: { ...data, label: name || label, type, refresh, filterID }, key };
   } catch (error) {
     if (restoredGrant) androidHTTP("discard", restoredGrant);
     throw error;
