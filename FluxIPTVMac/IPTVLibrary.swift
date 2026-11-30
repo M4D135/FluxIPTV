@@ -734,13 +734,13 @@ final class IPTVLibrary: ObservableObject {
         let secret = try unlockedSecret(for: item.sourceID)
         let server = try IPTVURL.validated(secret.endpoint)
         let urls = PlaybackPlan.urls(server: server, username: secret.username, password: secret.password,
-                                     item: item, liveExtension: secret.liveExtension)
+                                     item: item, liveExtension: secret.liveExtension, titleInfo: knownInfo(for: item))
         guard !urls.isEmpty else { throw IPTVError.invalidURL }
         return urls
     }
 
     #if os(macOS)
-    func liveAccountDiagnostic(for item: IPTVItem) async -> String? {
+    func accountDiagnostic(for item: IPTVItem) async -> String? {
         guard item.xtreamStreamID != nil, let secret = try? unlockedSecret(for: item.sourceID),
               let server = try? IPTVURL.validated(secret.endpoint) else { return nil }
         let config = URLSessionConfiguration.ephemeral

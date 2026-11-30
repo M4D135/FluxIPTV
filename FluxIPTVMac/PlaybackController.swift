@@ -321,7 +321,7 @@ final class PlaybackController: ObservableObject {
     private var lastDiagnostic = ""
     #if os(macOS)
     private var diagnosticTask: Task<Void, Never>?
-    var liveAccountDiagnostic: (() async -> String?)?
+    var accountDiagnostic: (() async -> String?)?
     #endif
 
     func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil) {
@@ -403,14 +403,15 @@ final class PlaybackController: ObservableObject {
                 ? "Aucune adresse de lecture utilisable."
                 : lastDiagnostic
             attemptLabel = "Échec des tentatives de lecture"
-            if playingItem?.kind == .live, let url = urls.first {
+            if let url = urls.first {
                 let token = generation
                 diagnosticTask = Task { [weak self] in
-                    guard let message = await Self.liveResponseDiagnostic(url), !Task.isCancelled,
-                          let self, self.generation == token else { return }
-                    self.playbackError = message + " " + self.lastDiagnostic
-                    if let usage = await self.liveAccountDiagnostic?(), !Task.isCancelled, self.generation == token {
-                        self.playbackError = message + " " + usage
+                    let message = await Self.mediaResponseDiagnostic(url)
+                    guard !Task.isCancelled, let self, self.generation == token else { return }
+                    let issue = message ?? self.lastDiagnostic
+                    self.playbackError = issue
+                    if let usage = await self.accountDiagnostic?(), !Task.isCancelled, self.generation == token {
+                        self.playbackError = issue + " " + usage
                     }
                 }
             }
@@ -444,7 +445,7 @@ final class PlaybackController: ObservableObject {
     #if os(macOS)
     /// AVPlayer can return the same CoreMedia error for an expired link and a non-media page.
     /// Read just the response header and media signature, after the decoder releases its connection.
-    private static func liveResponseDiagnostic(_ url: URL) async -> String? {
+    private static func mediaResponseDiagnostic(_ url: URL) async -> String? {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 6
         config.timeoutIntervalForResource = 8
@@ -454,16 +455,16 @@ final class PlaybackController: ObservableObject {
             let (bytes, response) = try await session.bytes(from: url)
             defer { bytes.task.cancel() }
             guard let http = response as? HTTPURLResponse else { return nil }
-            guard (200...299).contains(http.statusCode) else { return "Le serveur de la chaîne répond HTTP " + String(http.statusCode) + "." }
+            guard (200...299).contains(http.statusCode) else { return "Le serveur du média répond HTTP " + String(http.statusCode) + "." }
             var prefix = Data()
             for try await byte in bytes {
                 prefix.append(byte)
                 if prefix.count == 188 { break }
             }
-            if prefix.isEmpty { return "Le serveur de la chaîne renvoie une réponse vide." }
+            if prefix.isEmpty { return "Le serveur du média renvoie une réponse vide." }
             let text = String(decoding: prefix, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if text.hasPrefix("<!doctype html") || text.hasPrefix("<html") {
-                return "Le serveur de la chaîne renvoie une page web."
+                return "Le serveur du média renvoie une page web."
             }
             if text.hasPrefix("#extm3u") { return "Le serveur fournit une playlist HLS. La lecture de son contenu a échoué." }
             return nil
@@ -756,7 +757,7 @@ final class PlaybackController: ObservableObject {
     #endif
     func stop() {
         #if os(macOS)
-        liveAccountDiagnostic = nil
+        accountDiagnostic = nil
         #endif
         saveProgress()
         pendingResume = nil

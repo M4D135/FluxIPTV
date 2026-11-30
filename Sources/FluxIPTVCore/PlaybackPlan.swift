@@ -62,14 +62,18 @@ public enum PlaybackPlan {
         }
     }
 
-    /// The standard Xtream URL is tried first. A provider-supplied direct_source
-    /// can be used as an alternate. Guess MKV only if the API omitted its extension.
-    public static func urls(server: URL, username: String, password: String, item: IPTVItem, liveExtension: String) -> [URL] {
+    /// Prefer the latest movie detail, then the catalogue entry and its supplied alternatives.
+    public static func urls(server: URL, username: String, password: String, item: IPTVItem, liveExtension: String, titleInfo: IPTVTitleInfo? = nil) -> [URL] {
         guard !item.isSeriesCollection else { return [] }
         var candidates: [URL] = []
-        if let standard = XtreamClient.streamURL(server: server, username: username, password: password, item: item, liveExtension: liveExtension) {
-            candidates.append(standard)
+        if item.kind == .movie, let info = titleInfo {
+            if let ext = info.playbackExtension, let updated = XtreamClient.streamURL(
+                server: server, username: username, password: password, item: item, movieExtension: ext
+            ) { candidates.append(updated) }
+            if let direct = info.directMediaURL { candidates.append(direct) }
         }
+        let standard = XtreamClient.streamURL(server: server, username: username, password: password, item: item, liveExtension: liveExtension)
+        if let standard { candidates.append(standard) }
         if let direct = item.directURL, (try? IPTVURL.validated(direct.absoluteString)) != nil { candidates.append(direct) }
         if item.kind == .live, let alternate = XtreamClient.streamURL(
             server: server, username: username, password: password, item: item,
@@ -77,7 +81,7 @@ public enum PlaybackPlan {
         ) {
             candidates.append(alternate)
         }
-        if item.kind != .live, item.fileExtension == nil, let standard = candidates.first,
+        if item.kind != .live, item.fileExtension == nil, titleInfo?.playbackExtension == nil, let standard,
            standard.pathExtension.lowercased() == "mp4", item.xtreamStreamID != nil {
             candidates.append(standard.deletingPathExtension().appendingPathExtension("mkv"))
         }

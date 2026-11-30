@@ -19,6 +19,15 @@ final class XtreamClientTests: XCTestCase {
         XCTAssertEqual(movies[0].fileExtension, "mkv")
     }
 
+    func testMovieDetailRefreshesPlaybackCandidates() throws {
+        let item = try XCTUnwrap(XtreamClient.decodeItems([["name": "Film", "stream_id": "55", "container_extension": "mkv"]],
+                                                          categories: [], sourceID: id, kind: .movie).first)
+        let server = try XCTUnwrap(URL(string: "https://example.org"))
+        let info = XtreamClient.titleInfo(["movie_data": ["container_extension": "MP4", "direct_source": "https://example.org/film.m3u8"]], item: item)
+        let urls = PlaybackPlan.urls(server: server, username: "test", password: "test", item: item, liveExtension: "ts", titleInfo: info)
+        XCTAssertEqual(urls.map(\.pathExtension), ["mp4", "m3u8", "mkv"])
+    }
+
     func testBuildsEncodedPlaybackURL() throws {
         let item = IPTVItem(id: "1", sourceID: id, name: "Canal", group: "Test", logoURL: nil,
                             kind: .live, directURL: nil, xtreamStreamID: "45", fileExtension: nil)

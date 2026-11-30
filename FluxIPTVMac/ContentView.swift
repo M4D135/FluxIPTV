@@ -4624,7 +4624,7 @@ struct FluxScreen: View, Equatable {
         if entering { zapSurfing = bare; focusID = bare ? "cinema-controls" : "playpause" }
         #if os(macOS)
         playback.play(item, urls: urls, preview: preview)
-        playback.liveAccountDiagnostic = { [weak library] in await library?.liveAccountDiagnostic(for: item) }
+        playback.accountDiagnostic = { [weak library] in await library?.accountDiagnostic(for: item) }
         #else
         playback.play(item, urls: urls)
         #endif

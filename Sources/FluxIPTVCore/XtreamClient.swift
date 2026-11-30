@@ -45,10 +45,16 @@ public struct XtreamClient: Sendable {
 
     public func connectionUsage(server: URL, username: String, password: String) async throws -> String? {
         let response = try await request(server: server, username: username, password: password, action: nil)
-        guard let root = response as? [String: Any], let info = root["user_info"] as? [String: Any],
-              Self.string(info["auth"]) == "1", let active = Int(Self.string(info["active_cons"]) ?? ""),
-              let maximum = Int(Self.string(info["max_connections"]) ?? ""), maximum > 0, active >= maximum else { return nil }
-        let count = active == 1 ? "1 connexion utilisée" : "\(active) connexions utilisées"
+        guard let root = response as? [String: Any], let info = root["user_info"] as? [String: Any] else { return nil }
+        switch Self.string(info["status"])?.lowercased() {
+        case "expired": return "Le fournisseur indique que l’abonnement a expiré."
+        case "disabled", "banned": return "Le fournisseur indique que l’abonnement est désactivé."
+        default: break
+        }
+        if Self.string(info["auth"]) == "0" { return "Le fournisseur a refusé l’authentification de la liste." }
+        guard Self.string(info["auth"]) == "1", let active = Int(Self.string(info["active_cons"]) ?? ""),
+              let maximum = Int(Self.string(info["max_connections"]) ?? ""), maximum > 0, active >= 0 else { return nil }
+        let count = active <= 1 ? "\(active) connexion utilisée" : "\(active) connexions utilisées"
         return "L’abonnement indique \(count) sur \(maximum)."
     }
 
@@ -92,7 +98,12 @@ public struct XtreamClient: Sendable {
         let details = Self.details(info).fillingMissing(from: Self.details(data)).fillingMissing(from: item.details)
         let backdrop = Self.backdrop(info["backdrop_path"]) ?? Self.backdrop(info["backdrop"]) ?? item.backdropURL
         let credits = Self.credits(info).fillingMissing(from: Self.credits(data)).fillingMissing(from: Self.credits(object))
-        return IPTVTitleInfo(details: details, backdropURL: backdrop, credits: credits)
+        var result = IPTVTitleInfo(details: details, backdropURL: backdrop, credits: credits)
+        if item.kind == .movie {
+            result.playbackExtension = sanitizedExtension(data["container_extension"] as? String)
+            result.directMediaURL = mediaURL(data["direct_source"])
+        }
+        return result
     }
 
     static func details(_ info: [String:Any]) -> IPTVDetails {
@@ -293,11 +304,11 @@ public struct XtreamClient: Sendable {
 
     public static func streamURL(
         server: URL, username: String, password: String, item: IPTVItem,
-        liveExtension: String = "m3u8"
+        liveExtension: String = "m3u8", movieExtension: String? = nil
     ) -> URL? {
         guard !item.isSeriesCollection, let streamID = item.xtreamStreamID,
               let scheme = server.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
-        let ext = item.kind == .live ? (liveExtension == "ts" ? "ts" : "m3u8") : (item.fileExtension ?? "mp4")
+        let ext = item.kind == .live ? (liveExtension == "ts" ? "ts" : "m3u8") : ((item.kind == .movie ? sanitizedExtension(movieExtension) : nil) ?? item.fileExtension ?? "mp4")
         var components = URLComponents(url: server, resolvingAgainstBaseURL: false)
         components?.query = nil
         components?.fragment = nil

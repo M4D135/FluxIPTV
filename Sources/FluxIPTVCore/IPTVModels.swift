@@ -169,6 +169,8 @@ public struct IPTVTitleCredits: Hashable, Sendable {
 /// for the few titles asked about, never for a whole catalogue: a field more
 /// in `IPTVDetails` would weigh on each of the tens of thousands of titles.
 public struct IPTVTitleInfo: Hashable, Sendable {
+    public internal(set) var playbackExtension: String?
+    public internal(set) var directMediaURL: URL?
     public var details: IPTVDetails
     public var credits: IPTVTitleCredits
     /// Kept as its text, as the addresses of a title are.
