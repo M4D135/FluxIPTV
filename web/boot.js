@@ -1,12 +1,19 @@
 // The package and the LG browser load the same URL. Select the build by engine capabilities.
 (function () {
   var status = document.getElementById("boot-status");
-  var retry = status.querySelector("button");
-  retry.onclick = function () { location.reload(); };
+  var retry = document.getElementById("boot-retry");
+  var downloads = status.querySelector('a[href="./applications.html"]');
+  status.querySelector("p").textContent = "Chargement…";
+  downloads.hidden = true;
+  retry.hidden = true;
+  retry.onclick = function (event) {
+    event.preventDefault();
+    location.reload();
+  };
   window.fluxBootFailed = function () {
     if (!status.parentNode) return;
     status.querySelector("p").textContent = "FLUX n’a pas pu démarrer dans ce navigateur.";
-    status.querySelector("a").hidden = false;
+    downloads.hidden = false;
     retry.hidden = false;
     retry.focus();
   };
