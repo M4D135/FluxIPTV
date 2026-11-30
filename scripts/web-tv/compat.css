@@ -1,14 +1,22 @@
 @supports not (width: clamp(1px, 1vw, 2px)) {
   :root { --s: .11765vw; font-size: 1.12vw; }
+  @media (min-width: 1700px) { :root { --s: 2px; font-size: 20px; } }
   .settings { --desk-scale: .05208333vw; }
   body:not(.room-home):not(.is-welcome) #dock { --unit: .0703125vw; }
 }
 @supports not (aspect-ratio: 1) {
+  #desk-bar, #dock { align-items: flex-end; }
+  .dock-item { justify-content: flex-end; }
+  .welcome { gap: 0; }
+  .welcome > * + * { margin-top: calc(15 * var(--s)); }
   .dock-tile { height: var(--tile); }
   .media-item .sleeve::before, .season-grid .sleeve::before {
     content: ""; display: block; padding-top: 150%; width: 0;
   }
   .channels .sleeve::before { padding-top: 56.25%; }
+}
+@supports not (background: color-mix(in srgb, white, black)) {
+  .welcome-load { background: #254954; border: 2px solid #87d6e5; }
 }
 button:focus, a:focus, input:focus, select:focus {
   outline: 2px solid white;
