@@ -2,15 +2,26 @@ flux.estrasse.fr {
     route {
         header >Referrer-Policy "no-referrer"
         import security_headers
+        @distribution path /telechargements /telechargements/* /tv /tv/ /iphone /iphone/
+        basic_auth @distribution bcrypt "FLUX - identifiant flux" {
+            import /home/ddd/.config/fluxiptv/download-users
+        }
+        @installer query installer=ios
+        basic_auth @installer bcrypt "FLUX - identifiant flux" {
+            import /home/ddd/.config/fluxiptv/download-users
+        }
+        @androidTV path /tv /tv/
+        redir @androidTV /telechargements/0.9.29/FLUX-Android.apk 302
+        @iphone path /iphone /iphone/
+        redir @iphone /?installer=ios 302
     }
     root * /home/ddd/apps/fluxiptv-web/current
-    @androidTV path /tv /tv/
-    redir @androidTV /telechargements/0.9.29/FLUX-Android.apk 302
-    @iphone path /iphone /iphone/
-    redir @iphone /?installer=ios 302
     @downloads path /telechargements/*
     root @downloads /home/ddd/apps/fluxiptv-web
-    header @downloads Content-Disposition attachment
+    header @downloads {
+        Content-Disposition attachment
+        >Cache-Control "private, no-store"
+    }
     encode zstd gzip
     header {
         Cache-Control "no-cache"
