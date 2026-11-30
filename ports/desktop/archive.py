@@ -47,6 +47,8 @@ def add_text(archive, name, value):
 def owned(info):
     info.uid = info.gid = 0
     info.uname = info.gname = "root"
+    if info.isdir():
+        info.mode = 0o755
     if info.name == "./opt/flux-iptv/chrome-sandbox":
         info.mode = 0o4755
     return info
