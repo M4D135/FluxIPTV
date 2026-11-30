@@ -48,7 +48,7 @@ function attempts(video, addresses) {
   return list;
 }
 
-export function createPlayer(video, message) {
+export function createPlayer(video, message, timeoutSeconds = () => 20) {
   let generation = 0,
     engine,
     timer;
@@ -84,7 +84,8 @@ export function createPlayer(video, message) {
       if (!attempt) {
         video.dataset.failed = "true";
         video.dispatchEvent(new Event("fluxplaystate"));
-        message(
+        const denied = [...failures.values()].some(f => f.status === 511);
+        message(denied ? "Le serveur répond HTTP 511. Vérifiez l’accès réseau et les connexions actives de votre abonnement, puis réessayez." :
           failures.size ? "Lecture impossible. " + [...failures.values()].map(f => f.text).join(" · ") : "Lecture impossible. Aucune adresse vidéo compatible.",
         );
         return;
@@ -98,7 +99,7 @@ export function createPlayer(video, message) {
           method === "ts" || ["ts", "m2ts"].includes(ext) ? "MPEG-TS" : "Vidéo";
         const http = Number.isInteger(status) && status >= 400 && status <= 599;
         if (http || !failures.get(format)?.http)
-          failures.set(format, { http, text: format + " — " + (http ? "HTTP " + status : reason) });
+          failures.set(format, { http, status, text: format + " — " + (http ? "HTTP " + status : reason) });
         next();
       }
       const start = () => {
@@ -132,7 +133,7 @@ export function createPlayer(video, message) {
         timer = setTimeout(() => {
           if (current === generation && video.readyState < 2)
             failed("Le serveur vidéo ne fournit aucune image.");
-        }, 14000);
+        }, 1000 * Math.min(90, Math.max(5, Number(timeoutSeconds()) || 20)));
       if (method === "native") {
         video.src = url.href;
         start();

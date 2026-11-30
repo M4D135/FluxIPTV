@@ -1191,12 +1191,8 @@ body[data-glass="off"] :is(.glass, #dock, .pill) {
   backdrop-filter: none;
   background: #27272c;
 }
-body[data-dock="off"]:not(.room-home, .is-welcome) #dock:not(:focus-within) {
-  opacity: 0;
-}
-body[data-dock="off"] #desk-bar:hover #dock {
-  opacity: 1;
-}
+body[data-dock="off"]:not(.room-home) #dock { display: none; }
+body[data-dock="off"]:not(.room-home) .welcome { inset-block-end: 0; }
 @media (max-width: 720px) {
   :root {
     --s: 1px;
@@ -1777,7 +1773,7 @@ body[data-focus-look="lift"]
 .media-grid .media-item:is([aria-selected="true"], :focus-visible) .sleeve { outline: none; }
 .catalog-foreground {
   position: fixed; z-index: 5; pointer-events: none; display: block; overflow: visible;
-  transform-origin: center; transform: scale(1.5);
+  transform-origin: center; transform: scale(1.12);
 }
 .catalog-foreground[hidden] { display: none; }
 .catalog-foreground .media-item { width: 100%; height: 100%; }
@@ -1795,14 +1791,15 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 }
 #details:has(.detail-copy) {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
   grid-template-areas: "head head" "copy media" "credits credits";
   align-content: start;
   align-items: start;
-  gap: clamp(16px, 2.4vw, 40px);
-  padding: clamp(20px, 3vw, 50px) clamp(24px, 4vw, 80px);
+  gap: clamp(12px, 1.5vw, 24px);
+  padding: clamp(16px, 2vw, 32px);
 }
 #details .detail-top { grid-area: head; }
+#details .detail-top .inline button { padding-inline: .35em; min-width: 44px; }
 #details .detail-copy { grid-area: copy; width: auto; min-width: 0; margin: 0; }
 .detail-copy h1 { line-height: 1.08; overflow-wrap: anywhere; }
 #details .detail-copy .inline, #details .tags, .preview-toolbar {
@@ -1813,7 +1810,7 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 .film-synopsis p { white-space: pre-line; line-height: 1.5; overflow-wrap: anywhere; }
 #details .detail-poster {
   grid-area: media; position: relative; inset: auto; width: 100%;
-  aspect-ratio: 4 / 3; display: grid; place-items: center; align-self: start;
+  aspect-ratio: 16 / 10; display: grid; place-items: center; align-self: start;
 }
 #details .detail-poster .sleeve {
   aspect-ratio: 2 / 3; width: auto; max-width: 100%; height: 100%; border: 0;
@@ -1848,3 +1845,78 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 
 .downloads-link { color: var(--text, #eee); font-size: .86em; text-underline-offset: .2em; }
 .sidebar .downloads-link { margin: .8em; }
+
+.screen-navigation { display: none; }
+.welcome-settings { position: absolute; top: var(--pad); right: var(--pad); }
+body[data-dock="off"]:not(.room-home) #desk-bar { display: none; }
+body[data-dock="off"] .workbench { bottom: var(--pad); }
+body[data-dock="off"] .screen-navigation { display: inline-flex; gap: .25em; }
+.screen-navigation button { padding: .35em; border-radius: 50%; }
+body[data-dock="on"]:not(.room-home)[data-dock-position="top"] #dock { position: fixed; top: var(--pad); bottom: auto; }
+body[data-dock="on"]:not(.room-home)[data-dock-position="top"] .workbench { top: calc(var(--foot) + var(--pad)); bottom: calc(var(--foot) * .65); }
+body[data-dock="on"]:not(.room-home)[data-dock-position="corner"] #dock { position: fixed; bottom: var(--pad); left: var(--pad); }
+body:not(.room-home)[data-dock-position="corner"] #back-tools { left: auto; right: var(--pad); }
+body:not(.room-home)[data-dock-position="corner"] #zones { display: none; }
+body[data-dock="on"]:not(.room-home):is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock {
+  position: fixed; top: 50%; transform: translateY(-50%); flex-direction: column;
+  max-height: 80dvh; overflow: auto; gap: .4em; padding: .45em; align-items: center;
+}
+body:not(.room-home)[data-dock-position="leading"] #dock { left: var(--pad); }
+body:not(.room-home)[data-dock-position="trailing"] #dock { right: var(--pad); }
+body[data-dock="on"]:not(.room-home)[data-dock-position="leading"] .workbench { left: calc(var(--pad) + 64 * var(--s)); }
+body[data-dock="on"]:not(.room-home)[data-dock-position="trailing"] .workbench { right: calc(var(--pad) + 64 * var(--s)); }
+
+/* Points and type sizes from the native settings desk at the same viewport. */
+.settings {
+  --desk-scale: clamp(.5px, min(.05208333vw, .09259259vh), 1.8px);
+  --desk-pt: calc(1.35 * var(--desk-scale));
+}
+.prefs-card {
+  display: grid;
+  gap: calc(16 * var(--desk-pt));
+  padding: calc(18 * var(--desk-pt));
+  margin-top: calc(16 * var(--desk-pt));
+  background: #ffffff09;
+  border: 1px solid #ffffff16;
+  border-radius: calc(20 * var(--desk-pt));
+  font-size: max(14px, calc(23 * var(--desk-scale)));
+}
+.prefs-card h2, .prefs-card p {margin:0}
+.prefs-card h2 {font-size: max(18px, calc(30 * var(--desk-scale)))}
+.prefs-card p {color:var(--muted); font-size:max(13px, calc(22 * var(--desk-scale))); line-height:1.3}
+.prefs-card hr {width:100%; border:0; border-top:1px solid #fff2; margin:0}
+.prefs-card .setting-row {padding:.33em 0; border:0}
+.prefs-card .order-label {display:flex; align-items:center; gap:.7em}
+.order-label .symbol {color:var(--tint, var(--cyan)); background:#ffffff13; padding:.4em; width:2em; height:2em; border-radius:.6em}
+.prefs-switch {appearance:none; cursor:pointer; width:2.8em; height:1.6em; border-radius:999px; position:relative; background:#ffffff38; padding:0}
+.prefs-switch:checked {background:var(--cyan)}
+.prefs-switch::before {content:""; position:absolute; top:10%; left:6%; width:1.18em; height:80%; border-radius:50%; background:white; box-shadow:0 1px 3px #0005}
+.prefs-switch:checked::before {left:auto; right:6%}
+.dock-positions {display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:calc(12 * var(--desk-pt)); margin:0; padding:0; border:0}
+.dock-positions:disabled {opacity:.4}
+.dock-positions button {display:grid; justify-items:center; align-content:center; gap:calc(10 * var(--desk-pt)); border-radius:calc(16 * var(--desk-pt)); padding:calc(12 * var(--desk-pt)) 2px; background:#ffffff0d; font-size:max(12px, calc(22 * var(--desk-scale))); font-weight:400; border:2px solid transparent}
+.dock-positions button[aria-pressed=true] {background:#ffffff23; border-color:var(--cyan); font-weight:600}
+.position-screen {position:relative; display:block; width:min(88%, calc(96 * var(--desk-pt))); aspect-ratio:96/60; border:1.5px solid #ffffff73; border-radius:calc(9 * var(--desk-pt)); background:#0004}
+.position-screen::after {content:""; position:absolute; left:26%; bottom:9%; width:48%; height:11%; background:#fffc; border-radius:10px}
+[aria-pressed=true] > .position-screen::after {background:var(--cyan)}
+[data-position=corner] .position-screen::after {left:6%;width:25%}
+[data-position=top] .position-screen::after {bottom:auto;top:9%}
+[data-position=leading] .position-screen::after, [data-position=trailing] .position-screen::after {height:50%;width:7%;left:6%;bottom:25%}
+[data-position=trailing] .position-screen::after {left:auto;right:6%}
+@media(max-width:650px){.dock-positions{grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}}
+.settings .settings-panel {padding:calc(22 * var(--desk-pt)) calc(26 * var(--desk-pt)); scroll-padding-top:1em}
+.settings-heading {margin-bottom:calc(14 * var(--desk-pt))}
+.settings-heading h1 {font-size:max(23px, calc(42 * var(--desk-scale))); margin:0}
+.settings-heading p {font-size:max(14px, calc(22 * var(--desk-scale))); margin:calc(5 * var(--desk-pt)) 0 0; color:var(--muted)}
+.prefs-card {max-width:calc(960 * var(--desk-pt)); background:#0000003d; border-color:#ffffff17}
+.prefs-choice {padding:0;border:0;margin:0}
+.prefs-choice legend {padding:0;margin-bottom:calc(7 * var(--desk-pt));color:#ffffffc7;font-weight:600}
+.prefs-choice button {border-radius:99px;padding:.35em .85em;margin:0 .32em .25em 0;background:#ffffff12;border:1px solid #ffffff28}
+.prefs-choice button[aria-pressed=true]{background:#39dafa38;border-color:#39dafac9}
+.prefs-card .prefs-toggle {cursor:pointer;background:#ffffff0f;border-radius:calc(14 * var(--desk-pt));padding:calc(10 * var(--desk-pt)) calc(14 * var(--desk-pt))}
+.prefs-switch {appearance:none; font:inherit; width:calc(64 * var(--desk-pt)); min-width:3.3em; height:auto; padding:.16em .45em; border-radius:999px; color:white; background:#ffffff1a; border:1px solid #ffffff29; text-align:center}
+.prefs-switch:checked {background:#00cde659;border-color:#00d7f5d9}
+.prefs-switch::before, .prefs-switch:checked::before {position:static;display:inline;content:"Non";background:none;box-shadow:none;font:600 .95em/1.2 -apple-system,BlinkMacSystemFont,sans-serif}
+.prefs-switch:checked::before {content:"Oui"}
+.prefs-card .order-label .symbol {color:var(--ink, var(--cyan))}
+.play-tray [hidden] {display:none}

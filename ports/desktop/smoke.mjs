@@ -16,12 +16,23 @@ try {
   assert(await page.locator("#dock").evaluate(dock => getComputedStyle(dock).backdropFilter !== "none"));
   assert.equal(await page.locator("#wall").evaluate(wall => getComputedStyle(wall).filter), "none");
   assert.equal(await page.locator("body").getAttribute("data-focus-look"), "halo");
+  assert.equal(await page.locator("#dock").isVisible(), false);
+  await page.getByRole("button", {name:"Réglages", exact:true}).click();
+  await page.getByRole("button", {name:"Dock", exact:true}).click();
+  const toggle = page.getByRole("switch", {name:"Afficher le dock sur les écrans"});
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.check();
+  assert(await page.locator("#dock").isVisible());
+  await page.getByRole("button", {name:"Dock en haut", exact:true}).click();
+  await page.getByRole("button", {name:"Dock par défaut"}).click();
+  assert.equal(await page.locator("#dock").isVisible(), false);
   await page.evaluate(() => location.hash = "demo");
   await page.locator(".room-home #dock [data-room=films]").click();
   await page.locator(".media-grid .media-item").first().click();
   await page.locator(".preview-actions button").first().click();
   await page.waitForFunction(() => document.querySelector(".film-preview video")?.currentTime > 0.2);
   await page.getByRole("button", {name:"Retour au catalogue"}).click();
+  await page.locator(".screen-navigation").getByRole("button", {name:"Accueil"}).click();
   await page.locator("#dock [data-room=direct]").click();
   await page.locator(".media-grid .media-item").first().click();
   await page.waitForFunction(() => {

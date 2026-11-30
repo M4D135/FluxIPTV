@@ -3,7 +3,7 @@ export function mountControls(
   dialog,
   video,
   controller,
-  { favorites, settings },
+  { favorites, settings, channels, changeChannel, skipSeconds },
 ) {
   const head = dialog.querySelector(".player-head");
   head.querySelector("#player-fav").remove();
@@ -38,6 +38,13 @@ export function mountControls(
     return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
   }
   function refresh() {
+    const live = video.dataset.kind === "live";
+    progress.hidden = live;
+    channelList.hidden = !live;
+    previous.hidden = next.hidden = !live;
+    rewind.hidden = forward.hidden = live;
+    rewind.lastChild.textContent = "−" + skipSeconds() + " s";
+    forward.lastChild.textContent = "+" + skipSeconds() + " s";
     const finite = Number.isFinite(video.duration) && video.duration > 0;
     first.textContent = seconds(video.currentTime);
     end.textContent = finite ? seconds(video.duration) : "Direct";
@@ -76,9 +83,12 @@ export function mountControls(
     actions.append(b);
     return b;
   }
-  control("−15 s", "↶", () => seek(-15));
+  const channelList = control("Chaînes", icon("list"), channels);
+  const previous = control("Précédente", "◀", () => changeChannel(-1));
+  const rewind = control("−15 s", "↶", () => seek(-skipSeconds()));
   const playback = control("Lecture", "▶", toggle);
-  control("+15 s", "↷", () => seek(15));
+  const next = control("Suivante", "▶", () => changeChannel(1));
+  const forward = control("+15 s", "↷", () => seek(skipSeconds()));
   control("Favori", icon("star"), favorites);
   control("Langues", icon("list"), () => {
     const d = document.querySelector("#message-dialog"),
@@ -142,6 +152,7 @@ export function mountControls(
   dialog.addEventListener("pointermove", wake);
   dialog.addEventListener("keydown", wake);
   for (const ev of [
+    "loadstart",
     "play",
     "pause",
     "fluxplaystate",

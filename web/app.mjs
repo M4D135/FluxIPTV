@@ -29,6 +29,7 @@ import {
 import { bindSourceForm } from "./sources.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
+import { dockOrder, screenNavigation } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 import { settings } from "./settings.mjs";
 import { mountControls } from "./controls.mjs";
@@ -41,10 +42,16 @@ const prefs = Object.assign(
   {
     motion: "on",
     glass: "on",
-    dock: "on",
+    dock: "off",
+    dockPosition: "bottom",
+    dockRecents: "on",
     magnify: "normal",
-    back: "screen",
+    back: "bar",
+    previewDelay: "1",
     preview: "on",
+    timeout: "20",
+    skipSeconds: "15",
+    resume: "on",
     autoplay: "on",
     muted: "off",
     subs: "off",
@@ -90,7 +97,7 @@ const itemKeys = new Map();
 let indexed = null;
 const player = createPlayer($("#player"), (m) => {
   $("#play-status").textContent = m;
-});
+}, () => Number(prefs.timeout));
 for (const i of document.querySelectorAll("[data-icon]"))
   i.replaceWith(icon(i.dataset.icon));
 function route() {
@@ -107,11 +114,12 @@ function savePref(k, v) {
   prefs[k] = v;
   storePut("preferences", prefs);
   applyPrefs();
+  if (k === "dockOrder" || k === "dockRecents") drawDock();
   if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
   if (route() === "reglages") showAppearance(prefs, "reglages");
 }
 function applyPrefs() {
-  for (const k of ["motion", "glass", "dock", "magnify", "focusLook"])
+  for (const k of ["motion", "glass", "dock", "dockPosition", "magnify", "focusLook"])
     document.body.dataset[k] = prefs[k];
 }
 function sectionName(p) {
@@ -380,7 +388,7 @@ function goBack() {
     return;
   }
   if (
-    prefs.back === "bar" &&
+    prefs.back === "bar" && prefs.dock === "on" &&
     !dock.contains(document.activeElement) &&
     route() !== "accueil"
   ) {
@@ -466,9 +474,29 @@ async function drawDock() {
   const revision = ++dockRevision;
   const path = route();
   dock.replaceChildren();
-  for (const [k, r] of Object.entries(rooms)) {
+  for (const k of dockOrder(prefs.dockOrder)) {
+    const r = rooms[k];
     const a = el("a", null, "dock-item");
     a.href = "#" + k;
+    a.draggable = true;
+    const dragType = "application/x-flux-dock";
+    a.ondragstart = event => {
+      event.dataTransfer.setData(dragType, k);
+      event.dataTransfer.effectAllowed = "move";
+    };
+    a.ondragover = event => {
+      if (event.dataTransfer.types.includes(dragType)) event.preventDefault();
+    };
+    a.ondrop = event => {
+      const from = event.dataTransfer.getData(dragType), order = dockOrder(prefs.dockOrder);
+      if (!order.includes(from) || from === k) return;
+      event.preventDefault();
+      const target = order.indexOf(k);
+      order.splice(order.indexOf(from), 1);
+      order.splice(target, 0, from);
+      savePref("dockOrder", order);
+      if (route() === "reglages" && section === "Dock") render();
+    };
     a.dataset.room = k;
     if (!source && k !== "reglages") {
       a.addEventListener("click", event => {
@@ -488,6 +516,8 @@ async function drawDock() {
   }
   highlightDock();
   const sections = readSections();
+  if (prefs.dockRecents === "on" && recent.length && prefs.dockPosition !== "corner")
+    sections.push({id:"recents", name:"Récents", folder:false, keys:recent.slice(0, 3)});
   if (source && sections.some((s) => s.keys.length)) {
     const token = source;
     const items = await indexItems();
@@ -515,6 +545,7 @@ function welcome() {
   box.append(
     types,
     button("Charger une liste", openSource, "plusbox", "accent welcome-load"),
+    button("Réglages", () => { location.hash = "reglages"; }, "gear", "welcome-settings"),
     downloadsLink(),
   );
   main.replaceChildren(box);
@@ -561,9 +592,30 @@ function previewItem(i, cover) {
     const c = createPlayer(v, () => {});
     preview = { controller: c, video: v };
     c.play(i.url, true, i.alternatives);
-  }, 1000);
+  }, 1000 * ([1, 3, 5, 10].includes(Number(prefs.previewDelay)) ? Number(prefs.previewDelay) : 1));
+}
+let resumeKey = "", lastProgressWrite = 0, resumed = false;
+function resumeWhenReady() {
+  const media = $("#player");
+  if (!resumeKey || resumed || media.readyState < 1 || !Number.isFinite(media.duration)) return;
+  resumed = true;
+  const seconds = Number(storeGet("progress", {})[resumeKey]);
+  if (prefs.resume === "on" && seconds >= 5 && seconds < media.duration - 15)
+    media.currentTime = seconds;
+}
+function recordPosition() {
+  const media = $("#player");
+  if (!resumeKey || !resumed || !Number.isFinite(media.duration) || media.currentTime < 1) return;
+  const saved = storeGet("progress", {});
+  if (media.currentTime >= media.duration - 8) delete saved[resumeKey];
+  else saved[resumeKey] = Math.floor(media.currentTime);
+  storePut("progress", saved);
 }
 function openPlayer(i) {
+  recordPosition();
+  resumeKey = "";
+  resumed = false;
+  lastProgressWrite = Date.now();
   stopPreview();
   nowPlaying = i;
   $("#play-title").textContent = i.title;
@@ -571,10 +623,15 @@ function openPlayer(i) {
   showDialog(playDialog);
   const v = $("#player");
   v.muted = prefs.muted === "on";
+  v.dataset.kind = i.kind;
   player.play(i.url, prefs.autoplay === "on", i.alternatives);
   keyFor(i).then((k) => {
     recent = [k, ...recent.filter((x) => x !== k)].slice(0, 70);
     storePut("recents", recent);
+    if (nowPlaying === i && i.kind !== "live") {
+      resumeKey = k;
+      resumeWhenReady();
+    }
   });
 }
 function openItem(i) {
@@ -808,6 +865,7 @@ async function browse(path) {
   );
   reveal.className = "reveal";
   reveal.hidden = !folded;
+  if (folded) top.append(screenNavigation(goBack));
   top.append(reveal, titles, searchBox, paging);
   if (scope !== "direct")
     top.append(
@@ -835,6 +893,7 @@ async function browse(path) {
   main.replaceChildren(frame);
   const sideTop = el("div", null, "side-title");
   sideTop.append(
+    screenNavigation(goBack),
     el(
       "h2",
       path === "recherche"
@@ -1220,7 +1279,9 @@ async function browse(path) {
         b.append(el("strong", i.title), el("small", i.group || ""));
       }
       b.onfocus = () => {
-        selectItem(i); raise(b);
+        selectItem(i);
+        if (!b.matches(":focus-visible") && !b.matches(":hover")) return;
+        raise(b);
         if (kind === "live") previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
       };
       b.onblur = () => { if (raisedTile === b) { raise(null); stopPreview(); } };
@@ -1229,7 +1290,7 @@ async function browse(path) {
         raise(b);
         previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
       };
-      b.onmouseleave = () => { stopPreview(); if (document.activeElement !== b && raisedTile === b) raise(null); };
+      b.onmouseleave = () => { stopPreview(); if (raisedTile === b) raise(null); };
       b.oncontextmenu = (e) => {
         e.preventDefault();
         openCollection(i);
@@ -1301,6 +1362,7 @@ function render() {
         {
           source,
           prefs,
+          goBack,
           save: savePref,
           open: openSource,
           refresh,
@@ -1331,7 +1393,7 @@ function cycleZone() {
     main.querySelector(".catalog-search input"),
     main.querySelector(".media-item"),
     dock.querySelector("[aria-current]") || dock.querySelector("a"),
-  ].filter(Boolean);
+  ].filter(node => node && node.getClientRects().length);
   const active = document.activeElement;
   let n = nodes.findIndex(
     (e) => e === active || e.parentElement?.contains(active),
@@ -1348,10 +1410,20 @@ detail.addEventListener("close", () => {
   shownItem = null;
 });
 playDialog.addEventListener("close", () => {
+  recordPosition();
+  resumeKey = "";
   player.stop();
   nowPlaying = null;
 });
 const video = $("#player");
+video.addEventListener("loadedmetadata", resumeWhenReady);
+video.addEventListener("timeupdate", () => {
+  if (Date.now() - lastProgressWrite > 15000) {
+    recordPosition();
+    lastProgressWrite = Date.now();
+  }
+});
+window.addEventListener("pagehide", recordPosition);
 mountControls(
   playDialog,
   video,
@@ -1361,6 +1433,14 @@ mountControls(
     selectTrack: (k, n) => player.selectTrack(k, n),
   },
   {
+    skipSeconds: () => Number(prefs.skipSeconds) || 15,
+    channels: () => { playDialog.close(); if (route() !== "direct") location.hash = "direct"; },
+    changeChannel(step) {
+      const pool = currentRows.some(i => i.kind === "live" && i.id === nowPlaying?.id)
+        ? currentRows.filter(i => i.kind === "live") : source?.items.filter(i => i.kind === "live") || [];
+      const index = pool.findIndex(i => i.id === nowPlaying?.id);
+      if (index >= 0 && pool.length > 1) openPlayer(pool[(index + step + pool.length) % pool.length]);
+    },
     favorites: () => {
       if (nowPlaying) openCollection(nowPlaying);
     },
@@ -1476,11 +1556,7 @@ document.addEventListener("keydown", (e) => {
         main.querySelector('.media-item[aria-selected="true"]') ||
         main.querySelector(".media-item")
       )?.focus();
-    if (route() === "direct") focusGrid();
-    else {
-      folded = true;
-      browse(route()).then(focusGrid);
-    }
+    focusGrid();
     return;
   }
   const step = {
@@ -1500,3 +1576,17 @@ setInterval(clock, 15000);
 originRoute = route();
 if (location.hash === "#demo") demo();
 else render();
+const installURL = new URL(location.href);
+if (installURL.searchParams.get("installer") === "ios") {
+  installURL.searchParams.delete("installer");
+  history.replaceState(history.state, "", installURL);
+  if (!matchMedia("(display-mode: standalone)").matches && !navigator.standalone) {
+    const dialog = $("#message-dialog");
+    $("#message-body").replaceChildren(
+      el("h2", "Installer FLUX sur iPhone ou iPad"),
+      el("p", "Dans Safari, ouvrez le menu Partager, choisissez « Sur l’écran d’accueil », puis « Ajouter »."),
+      button("Continuer dans FLUX", () => dialog.close(), "check"),
+    );
+    showDialog(dialog);
+  }
+}

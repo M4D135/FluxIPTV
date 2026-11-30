@@ -34,6 +34,18 @@ export const rooms = {
   favoris: { label: "Favoris", title: "Favoris", icon: "star" },
   reglages: { label: "Réglages", title: "Réglages", icon: "gear" },
 };
+export function dockOrder(saved) {
+  const chosen = Array.isArray(saved) ? saved.filter(id => Object.hasOwn(rooms, id)) : [];
+  return [...new Set([...chosen, ...Object.keys(rooms)])];
+}
+
+export function screenNavigation(back) {
+  const nav = el("div", null, "screen-navigation");
+  nav.append(namedButton("Retour", back, "back"),
+    namedButton("Accueil", () => { location.hash = "accueil"; }, "home"));
+  return nav;
+}
+
 const shapes = {
   live: '<rect x="2" y="3" width="20" height="14" rx="2" fill="currentColor"/><path d="M8 21h8"/>',
   flux: '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M3 2h18a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm6 3v11l9-5.5Z"/><path d="M8 22h8"/>',
@@ -44,6 +56,8 @@ const shapes = {
   search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 6 6"/>',
   star: '<path fill="currentColor" d="m12 1.8 3 6.5 7.3.8-5.5 4.9 1.6 7.1-6.4-3.7-6.4 3.7 1.6-7.1-5.5-4.9 7.3-.8Z"/>',
   gear: '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="m10 1 4 0 .8 3 2 .9 2.7-1.6 2.3 3.3-2.1 2.3.4 2.1 2.9 1.2-1 3.9-3.1-.1-1.4 1.6.4 3-3.8 1.6-1.8-2.5-2.1-.2-2.2 2.2-3.3-2.4 1.1-2.9-1-1.9-3.1-.5.1-4.1 3-.8.9-2L3.2 5.6 6.4 3l2.5 1.8 1-.5Zm2 6.5a4.5 4.5 0 1 0 .01 9 4.5 4.5 0 0 0-.01-9Z"/>',
+  up: '<path d="m5 15 7-7 7 7"/>',
+  down: '<path d="m5 9 7 7 7-7"/>',
   back: '<path d="m15 5-7 7 7 7"/>',
   next: '<path d="m9 5 7 7-7 7"/>',
   home: '<path d="m2 10 10-8 10 8m-17 0v11h5v-7h4v7h5V10"/>',

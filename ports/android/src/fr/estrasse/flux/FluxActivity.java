@@ -34,6 +34,12 @@ public final class FluxActivity extends Activity {
         setContentView(frame);
         web = new WebView(this);
         frame.addView(web);
+        boolean television = getPackageManager().hasSystemFeature("android.software.leanback");
+        if (television) {
+            web.setFocusable(true);
+            web.setFocusableInTouchMode(true);
+            web.requestFocus();
+        }
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -43,6 +49,11 @@ public final class FluxActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                if (television && START.equals(url)) {
+                    view.evaluateJavascript("if(document.activeElement===document.body)document.querySelector('.welcome-load,#dock a')?.focus()", null);
+                }
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 if (!req.isForMainFrame()) return false;
                 Uri url = req.getUrl();
