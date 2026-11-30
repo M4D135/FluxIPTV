@@ -43,7 +43,7 @@ try {
   await page.locator(".preview-actions button").first().click();
   await page.waitForFunction(() => document.querySelector(".film-preview video")?.currentTime > 0.2);
   await page.getByRole("button", {name:"Retour au catalogue"}).click();
-  await page.locator(".screen-navigation").getByRole("button", {name:"Accueil"}).click();
+  await page.locator(".screen-navigation").getByRole("button", {name:"Accueil", exact:true}).click();
   await page.locator("#dock [data-room=direct]").click();
   await page.locator(".media-grid .media-item").first().click();
   await page.waitForFunction(() => {
