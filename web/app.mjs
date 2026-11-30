@@ -169,12 +169,13 @@ async function indexItems() {
   })();
   return indexed;
 }
-function openSource() {
+function openSource(destination) {
   const d = $("#source-dialog");
+  d.dataset.destination = typeof destination === "string" && rooms[destination] ? destination : "accueil";
   $("#source-result").textContent = "";
   showDialog(d);
 }
-function setSource(next, key) {
+function setSource(next, key, destination = "accueil") {
   refreshJob?.abort();
   stopPreview();
   source = next;
@@ -185,11 +186,11 @@ function setSource(next, key) {
   readRoom("");
   homeRoom = "direct";
   roomHistory = [];
-  originRoute = "accueil";
-  history.replaceState(null, "", "#accueil");
+  originRoute = destination;
+  history.replaceState(null, "", "#" + destination);
   render();
 }
-bindSourceForm(setSource);
+bindSourceForm((next, key) => setSource(next, key, $("#source-dialog").dataset.destination || "accueil"));
 function demo() {
   setSource(sample(), "demo");
 }
@@ -467,8 +468,16 @@ async function drawDock() {
     const a = el("a", null, "dock-item");
     a.href = "#" + k;
     a.dataset.room = k;
+    if (!source && k !== "reglages") {
+      a.addEventListener("click", event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        pointDock(a);
+        openSource(k);
+      });
+    }
     a.setAttribute("aria-label", r.label);
-    if (k === (path === "accueil" ? homeRoom : path))
+    if (k === path)
       a.setAttribute("aria-current", "page");
     const tile = el("span", null, "dock-tile");
     tile.append(icon(r.icon));
@@ -1272,7 +1281,7 @@ function render() {
   document.body.classList.toggle("room-home", deskHome);
   document.body.classList.toggle("is-welcome", initial);
   $("#home-bar").hidden = !deskHome;
-  $("#back-tools").hidden = deskHome || (p === "accueil" && initial);
+  $("#back-tools").hidden = deskHome || initial;
   $("#zones").hidden = deskHome || initial || p === "reglages";
   $("#go-home").hidden =
     !roomHistory.length || roomHistory.at(-1) === "accueil";
