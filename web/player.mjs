@@ -1,3 +1,5 @@
+import { isPackagedAsset } from "./desktop.mjs";
+
 const libraries = new Map();
 function loadLibrary(name, file) {
   if (!libraries.has(name)) {
@@ -29,7 +31,7 @@ function attempts(video, addresses) {
       continue;
     }
     if (
-      !["https:", "http:"].includes(url.protocol) ||
+      (!["https:", "http:"].includes(url.protocol) && !isPackagedAsset(url)) ||
       url.username ||
       url.password
     )
@@ -74,7 +76,7 @@ export function createPlayer(video, message) {
     stop();
     video.hidden = false;
     const queue = attempts(video, [address, ...alternatives]);
-    let diagnostic = "";
+    const failures = new Map();
     function next() {
       reset();
       const current = generation;
@@ -83,7 +85,7 @@ export function createPlayer(video, message) {
         video.dataset.failed = "true";
         video.dispatchEvent(new Event("fluxplaystate"));
         message(
-          diagnostic || "Lecture impossible. Aucune adresse vidéo compatible.",
+          failures.size ? "Lecture impossible. " + [...failures.values()].map(f => f.text).join(" · ") : "Lecture impossible. Aucune adresse vidéo compatible.",
         );
         return;
       }
@@ -91,13 +93,12 @@ export function createPlayer(video, message) {
       const { url, method } = attempt;
       function failed(reason, status) {
         if (current !== generation) return;
-        if (status >= 400 && status <= 599)
-          diagnostic =
-            "Lecture impossible. Le serveur vidéo a renvoyé HTTP " +
-            status +
-            ".";
-        else if (!diagnostic.includes("HTTP "))
-          diagnostic = "Lecture impossible. " + reason;
+        const ext = url.pathname.split(".").pop().toLowerCase();
+        const format = method === "hls" || ext === "m3u8" ? "HLS" :
+          method === "ts" || ["ts", "m2ts"].includes(ext) ? "MPEG-TS" : "Vidéo";
+        const http = Number.isInteger(status) && status >= 400 && status <= 599;
+        if (http || !failures.get(format)?.http)
+          failures.set(format, { http, text: format + " — " + (http ? "HTTP " + status : reason) });
         next();
       }
       const start = () => {
@@ -156,7 +157,7 @@ export function createPlayer(video, message) {
               type === ts.ErrorTypes.NETWORK_ERROR
                 ? "Le flux MPEG-TS est inaccessible depuis ce navigateur."
                 : "Le navigateur ne peut pas décoder ce flux MPEG-TS.",
-              info?.code,
+              Number(info?.code ?? info?.status),
             ),
           );
           engine.attachMediaElement(video);

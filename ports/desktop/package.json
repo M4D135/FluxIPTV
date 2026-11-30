@@ -1,0 +1,17 @@
+{
+  "name": "flux-iptv",
+  "productName": "FLUX IPTV",
+  "version": "0.9.25",
+  "description": "Télévision, films et séries de votre catalogue IPTV",
+  "author": "M4D135",
+  "private": true,
+  "main": "main.cjs",
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.5.0",
+    "playwright-core": "1.65.1"
+  },
+  "scripts": {
+    "package": "node package.mjs"
+  }
+}

@@ -197,3 +197,51 @@ test("le direct Xtream suit les formats annoncés et les adresses de repli sécu
   assert(catalog.items[1].url.endsWith("/8.m3u8"));
   assert.deepEqual(catalog.items[1].alternatives, []);
 });
+
+test("pays du direct et langue du titre suivent les libellés macOS", async () => {
+  const {localeFor} = await import("../../web/media-locale.mjs");
+  const cases = [
+    ["live", "FR| PRIME", "BE - Titre", "FR"],
+    ["live", "[BE] FRANCE HD", "", "BE"],
+    ["live", "🇫🇷 TV", "", "FR"],
+    ["live", "FRONTIÈRES", "", "unclassified"],
+    ["live", "UK-News", "", "GB"],
+    ["live", "La Réunion • Direct", "", "RE"],
+    ["movie", "UK - Cinéma", "4K-VFQ - Titre", "fr"],
+    ["movie", "FRANCE films", "ENG - Film", "en"],
+    ["series", "ESPAGNE SÉRIES", "La série", "es"],
+    ["movie", "Général", "VOSTFR - Film", "vo"],
+    ["movie", "Multilingue", "MULTI - Film", "mul"],
+    ["movie", "Aventure", "FRIENDS", "unclassified"],
+  ];
+  for (const [kind, group, title, code] of cases) assert.equal(localeFor({kind, group, title}), code, group + " " + title);
+});
+
+test("les sources vidéo de la fiche complètent celles du catalogue", async t => {
+  const {trailerRoute, preferredTrailer} = await import("../../web/metadata.mjs");
+  const id = "AbCdefg_123";
+  assert.deepEqual(trailerRoute(id), {youtube:id});
+  assert.deepEqual(trailerRoute("https://youtu.be/"+id), {youtube:id});
+  assert.deepEqual(trailerRoute("https://www.youtube.com/watch?v="+id), {youtube:id});
+  assert.equal(trailerRoute("https://www.youtube.com:8080/watch?v="+id), null);
+  assert.equal(trailerRoute("https://www.youtube.com/watch?v="+id+"&v="+id), null);
+  assert.equal(trailerRoute("https://youtube.com.invalid/embed/"+id), null);
+  assert.equal(preferredTrailer({trailer:id, preview_url:"https://fixture.invalid/clip.mp4"}), "https://fixture.invalid/clip.mp4");
+  t.mock.method(globalThis, "fetch", async address => {
+    const action = new URL(address).searchParams.get("action");
+    return Response.json(!action ? {user_info:{auth:1},server_info:{url:"fixture.invalid",https_port:8443}} :
+      action === "get_vod_streams" ? [{stream_id:12, name:"Film", container_extension:"mkv", direct_source:"/movie/alternate.mp4"}] :
+      action === "get_vod_info" ? {info:{youtube_trailer:id}, movie_data:{container_extension:"m3u8",direct_source:"/movie/direct.mp4"}} :
+      action === "get_live_streams" ? [{stream_id:1,name:"Chaîne"}] : []);
+  });
+  const catalog = await loadXtream({server:"https://fixture.invalid",username:"fixture",password:"fixture"});
+  const item = catalog.items.find(x=>x.kind === "movie");
+  const channel = catalog.items.find(x=>x.kind === "live");
+  assert(channel.alternatives.some(url=>new URL(url).port === "8443"));
+  assert(item.alternatives.includes("https://fixture.invalid/movie/alternate.mp4"));
+  const details = await catalog.details(item.id);
+  assert.equal(details.trailer, id);
+  assert(details.url.endsWith("12.m3u8"));
+  assert(details.alternatives.includes(item.url));
+  assert(details.alternatives.includes("https://fixture.invalid/movie/direct.mp4"));
+});

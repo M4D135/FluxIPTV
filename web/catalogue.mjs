@@ -1,3 +1,5 @@
+import { filmMetadata, preferredTrailer } from "./metadata.mjs";
+
 /** Every provider request originates in the visitor's browser. */
 function address(value, base) {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -240,13 +242,38 @@ export async function loadXtream(
     (format) => !formats.length || formats.includes(format),
   );
   const seriesIDs = new Map();
-  function mediaURL(path, id, ext) {
-    return new URL(
-      [path, username, password, id + "." + ext]
-        .map(encodeURIComponent)
-        .join("/"),
-      base,
-    ).href;
+  const movies = new Map();
+  const endpoints = [base];
+  const port = String(info.server_info?.https_port || "");
+  if (base.protocol === "https:" && /^\d{1,5}$/.test(port) && +port > 0 && +port <= 65535 &&
+      String(info.server_info.url || "").toLowerCase() === base.hostname) {
+    const endpoint = new URL(base);
+    endpoint.port = port;
+    if (endpoint.origin !== base.origin) endpoints.push(endpoint);
+  }
+  function mediaURLs(path, id, ext) {
+    const relative = [path, username, password, id + "." + ext].map(encodeURIComponent).join("/");
+    return endpoints.map(endpoint => new URL(relative, endpoint).href);
+  }
+  function directURL(value) {
+    const url = address(value, base);
+    if (!url || url.username || url.password) return null;
+    if (base.protocol === "https:" && url.protocol === "http:" && url.host === base.host)
+      url.protocol = "https:";
+    return base.protocol === "https:" && url.protocol !== "https:" ? null : url.href;
+  }
+  function playback(candidates) {
+    const [url, ...alternatives] = new Set(candidates.filter(Boolean));
+    return { url, alternatives };
+  }
+  function vodPlayback(path, id, record, previous) {
+    const ext = extension(record.container_extension, null);
+    const direct = directURL(record.direct_source);
+    const candidates = ext ? mediaURLs(path, id, ext) : [];
+    candidates.push(direct);
+    if (previous) candidates.push(previous.url, ...previous.alternatives);
+    else if (!ext) candidates.push(...mediaURLs(path, id, "mp4"), ...mediaURLs(path, id, "mkv"));
+    return playback(candidates);
   }
   async function loadType(type) {
     const [categories, streams] = await Promise.all([
@@ -295,29 +322,15 @@ export async function loadXtream(
       else {
         if (type.kind === "live") {
           const candidates = [];
-          if (liveFormats.length)
-            candidates.push(mediaURL(type.path, id, liveFormats[0]));
-          const direct = address(stream.direct_source, base);
-          if (direct && !direct.username && !direct.password) {
-            if (
-              base.protocol === "https:" &&
-              direct.protocol === "http:" &&
-              direct.host === base.host
-            )
-              direct.protocol = "https:";
-            if (base.protocol !== "https:" || direct.protocol === "https:")
-              candidates.push(direct.href);
-          }
-          if (liveFormats.length > 1)
-            candidates.push(mediaURL(type.path, id, liveFormats[1]));
-          if (!candidates.length) continue;
-          [item.url, ...item.alternatives] = new Set(candidates);
+          if (liveFormats.length) candidates.push(...mediaURLs(type.path, id, liveFormats[0]));
+          candidates.push(directURL(stream.direct_source));
+          if (liveFormats.length > 1) candidates.push(...mediaURLs(type.path, id, liveFormats[1]));
+          Object.assign(item, playback(candidates));
+          if (!item.url) continue;
         } else {
-          item.url = mediaURL(
-            type.path,
-            id,
-            extension(stream.container_extension, type.ext),
-          );
+          Object.assign(item, vodPlayback(type.path, id, stream));
+          item.trailer = preferredTrailer(stream);
+          movies.set(item.id, item);
         }
         item.streamId = id;
       }
@@ -337,6 +350,15 @@ export async function loadXtream(
     throw new Error("Catalogue Xtream indisponible.");
   return {
     items,
+    async details(id, detailSignal) {
+      const item = movies.get(id);
+      if (!item) return null;
+      const data = await request("get_vod_info", { vod_id: item.streamId }, detailSignal);
+      return {
+        ...filmMetadata(data?.info || {}),
+        ...vodPlayback("movie", item.streamId, data?.movie_data || {}, item),
+      };
+    },
     async episodes(id, episodeSignal) {
       const series = seriesIDs.get(id);
       if (!series) return [];
@@ -371,11 +393,7 @@ export async function loadXtream(
               record.info?.movie_image || record.cover || record.info?.cover,
               base,
             )?.href || "",
-          url: mediaURL(
-            "series",
-            id,
-            extension(record.container_extension, "mp4"),
-          ),
+          ...vodPlayback("series", id, record),
         });
       };
       for (const [season, records] of Object.entries(groups)) {

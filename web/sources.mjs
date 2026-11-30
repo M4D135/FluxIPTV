@@ -1,4 +1,3 @@
-import { filmDetails } from "./metadata.mjs";
 // Some Xtream APIs return an empty authentication challenge even over valid TLS.
 export async function probeXtreamHTTPS(url, signal) {
   const secure = new URL(url);
@@ -155,9 +154,7 @@ export function bindSourceForm(setSource) {
         const login = { server: endpoint.href, username, password, tvFormat };
         refresh = async (signal) => {
           const { loadXtream } = await import("./catalogue.mjs");
-          const catalog = await loadXtream(login, signal);
-          catalog.details ||= filmDetails(catalog.items, login);
-          return catalog;
+          return loadXtream(login, signal);
         };
         ({ items, episodes, details } = await refresh(job.signal));
         label = u.hostname;

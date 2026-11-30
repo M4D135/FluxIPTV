@@ -3,6 +3,7 @@ import {
   $,
   rooms,
   el,
+  downloadsLink,
   button,
   namedButton,
   icon,
@@ -32,7 +33,7 @@ export function settings(ctx, section, change) {
     nav.append(
       button(name, () => change(name), sym, name === section ? "selected" : ""),
     );
-  nav.append(el("small", "FLUX 0.9.24", "version"));
+  nav.append(downloadsLink(), el("small", "FLUX 0.9.25", "version"));
   const panel = el("section", null, "settings-panel glass");
   panel.append(el("h1", section));
   const { source, prefs, save } = ctx;
@@ -122,9 +123,9 @@ export function settings(ctx, section, change) {
       ["on", "Activés"],
       ["off", "Réduits"],
     ]);
-    choice("Panneaux de verre", "glass", [
-      ["on", "Translucides"],
-      ["off", "Opaques"],
+    choice("Liquid Glass", "glass", [
+      ["on", "Activé"],
+      ["off", "Désactivé"],
     ]);
   } else if (section === "Dock") {
     choice("Icône sélectionnée", "focusLook", [
@@ -187,7 +188,7 @@ export function settings(ctx, section, change) {
       button("Ouvrir les favoris", () => (location.hash = "favoris"), "star"),
     );
   } else {
-    info("FLUX IPTV Web · interface macOS 0.9.24");
+    info("FLUX IPTV Web · interface macOS 0.9.25");
     info("Connexion sécurisée · " + (isSecureContext ? "oui" : "non"));
     info(
       "Lecture HLS · " +

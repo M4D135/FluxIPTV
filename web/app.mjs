@@ -4,11 +4,13 @@ import {
   sectionChoices,
   renderSections,
 } from "./dock-sections.mjs";
+import { localeFor, localeName } from "./media-locale.mjs";
 import { showAppearance } from "./appearance.mjs";
 import {
   $,
   rooms,
   el,
+  downloadsLink,
   button,
   namedButton,
   icon,
@@ -513,6 +515,7 @@ function welcome() {
   box.append(
     types,
     button("Charger une liste", openSource, "plusbox", "accent welcome-load"),
+    downloadsLink(),
   );
   main.replaceChildren(box);
 }
@@ -600,6 +603,7 @@ function sleeve(i, cls = "") {
   return cover;
 }
 function filmSheet(i) {
+  let playable = i;
   shownItem = i;
   detailJob?.abort();
   const job = (detailJob = new AbortController());
@@ -620,7 +624,7 @@ function filmSheet(i) {
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
-  actions.append(button(i.kind === "series" ? "Regarder" : "Voir le film", () => { preview?.stop(); openPlayer(i); }, "play", "accent"), filmFavorite(i));
+  actions.append(button(i.kind === "series" ? "Regarder" : "Voir le film", () => { preview?.stop(); openPlayer(playable); }, "play", "accent"), filmFavorite(i));
   const previewControls = el("div");
   const synopsis = el("section", null, "film-synopsis");
   col.append(el("h1", i.title), tags, actions, previewControls, synopsis);
@@ -629,7 +633,8 @@ function filmSheet(i) {
   const credits = el("section", null, "credits");
   box.replaceChildren(top, col, media, credits);
   back.focus({preventScroll:true});
-  const renderDetail = (info) => {
+  const renderDetail = (info, ready) => {
+    playable = info;
     const bg = safeImage(info.backdrop || info.art);
     if (bg && box.querySelector(".detail-bg")?.src !== bg) {
       box.querySelector(".detail-bg")?.remove();
@@ -638,7 +643,7 @@ function filmSheet(i) {
     tags.replaceChildren();
     for (const tag of [info.year, info.duration, info.rating, ...String(info.genre || "").split(/[,·]/)])
       if (String(tag || "").trim()) tags.append(badge(String(tag).trim()));
-    preview?.update(info, previewControls, media);
+    preview?.update(info, previewControls, media, ready);
     if (info.synopsis) synopsis.replaceChildren(el("h3", "Synopsis", "eyebrow"), el("p", info.synopsis));
     credits.replaceChildren();
     for (const [label, val] of [["Réalisation", info.director], ["Production", info.producer]]) {
@@ -668,15 +673,19 @@ function filmSheet(i) {
     }
     credits.append(el("h3", "Distribution", "eyebrow"), list);
   };
-  renderDetail(i);
+  renderDetail(i, !source?.details);
   if (source?.details) {
-    source
-      .details(i.id, job.signal)
-      .then((data) => {
-        if (data && !job.signal.aborted && detail.open && shownItem === i)
-          renderDetail({ ...i, ...data });
-      })
-      .catch(() => {});
+    const request = new AbortController();
+    const abort = () => request.abort();
+    job.signal.addEventListener("abort", abort, {once:true});
+    const timeout = setTimeout(abort, 8000);
+    source.details(i.id, request.signal).catch(() => null).then(data => {
+      clearTimeout(timeout);
+      job.signal.removeEventListener("abort", abort);
+      if (job.signal.aborted || !detail.open || shownItem !== i) return;
+      if (data) renderDetail({ ...i, ...data }, true);
+      else preview?.update(i, previewControls, media, true);
+    });
   }
 }
 async function seriesScreen(i) {
@@ -952,19 +961,16 @@ async function browse(path) {
         ),
       );
   } else {
-    const regions = [
-      ...new Set(
-        items
-          .map((i) =>
-            (i.group || "")
-              .match(/^([A-Z]{2})(?=\s*[-|·])/i)?.[1]
-              ?.toUpperCase(),
-          )
-          .filter(Boolean),
-      ),
-    ].sort();
+    const regions = [...new Set(items.map(localeFor))].sort((a,b) =>
+      localeName(a, kind).localeCompare(localeName(b, kind), "fr"));
+    if (!regions.includes(region)) region = "";
+    subset = region ? items.filter(i => localeFor(i) === region) : items;
+    const counts = new Map();
+    for (const i of subset)
+      if (i.group) counts.set(i.group, (counts.get(i.group) || 0) + 1);
+    if (subgroup && !counts.has(subgroup)) subgroup = "";
     const lang = button(
-      region || (kind === "live" ? "Tous les pays" : "Toutes les langues"),
+      region ? localeName(region, kind) : (kind === "live" ? "Tous les pays" : "Toutes les langues"),
       () => {
         const d = $("#message-dialog"),
           b = $("#message-body");
@@ -972,9 +978,11 @@ async function browse(path) {
         for (const v of ["", ...regions])
           b.append(
             button(
-              v || (kind === "live" ? "Tous les pays" : "Toutes les langues"),
+              v ? localeName(v, kind) : (kind === "live" ? "Tous les pays" : "Toutes les langues"),
               () => {
                 region = v;
+                categoryQuery = "";
+                lastFocus = "";
                 page = 0;
                 d.close();
                 browse(path);
@@ -1005,7 +1013,7 @@ async function browse(path) {
           }),
         "grid",
         !subgroup && !sublist,
-        items.length,
+        subset.length,
       ),
       sideRow(
         "Favoris",
@@ -1044,9 +1052,6 @@ async function browse(path) {
     );
     const cats = el("div");
     listRows.append(cats);
-    const counts = new Map();
-    for (const i of items)
-      if (i.group) counts.set(i.group, (counts.get(i.group) || 0) + 1);
     function categories() {
       cats.replaceChildren();
       for (const [g, n] of [...counts].sort(([a], [b]) =>
@@ -1079,7 +1084,7 @@ async function browse(path) {
     if (gen !== viewGeneration || route() !== path) return;
     const ids =
       sublist === ":recents" ? recent : savedKeys(sublist || "Favoris");
-    subset = ids.map((k) => map.get(k)).filter((i) => i && i.kind === kind);
+    subset = ids.map((k) => map.get(k)).filter((i) => i && i.kind === kind && (!region || localeFor(i) === region));
   }
   const bannerEnabled =
     kind !== "live" && path !== "recherche" && path !== "favoris";
@@ -1135,7 +1140,6 @@ async function browse(path) {
     rows = subset.filter(
       (i) =>
         (!subgroup || i.group === subgroup) &&
-        (!region || normalized(i.group).startsWith(normalized(region))) &&
         (!needle ||
           normalized(i.title + " " + (i.group || "")).includes(needle)),
     );

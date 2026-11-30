@@ -903,15 +903,26 @@ struct MediaDetailPresentation: View {
 
     @ViewBuilder private var trailerStatus: some View {
         if let started = trailer.countdownStartedAt {
-            MediaTrailerCountdown(startedAt: started, title: trailerActionTitle)
+            MediaTrailerCountdown(startedAt: started)
+                .frame(width: Desk.tv(76))
+        } else if trailer.phase == .loading {
+            ProgressView().controlSize(.small)
+                .accessibilityLabel("Chargement de l’aperçu")
+        }
+    }
+
+    private var trailerControlWithStatus: some View {
+        HStack(spacing: Desk.tv(10)) {
+            trailerControl
+            trailerStatus
         }
     }
 
     @ViewBuilder private var trailerActions: some View {
         if trailerRoute != .unavailable {
             VStack(alignment: .leading, spacing: Desk.tv(10)) {
-                HStack(spacing: Desk.tv(14)) {
-                    trailerControl
+                DeskFlow(spacing: Desk.tv(14)) {
+                    trailerControlWithStatus
                     if trailer.phase == .countdown {
                         control("trailer-cancel", title: "Rester sur la fiche", icon: "pause") {
                             cancelAutomaticTrailer(); setFocus("trailer")
@@ -919,7 +930,6 @@ struct MediaDetailPresentation: View {
                     }
                 }
                 restoreCoverControl
-                trailerStatus
             }
         }
     }
@@ -1105,13 +1115,12 @@ struct MediaDetailPresentation: View {
 /// Only this small view redraws the progress bar, not the entire film screen.
 private struct MediaTrailerCountdown: View {
     let startedAt: Date
-    let title: String
     var body: some View {
         TimelineView(.animation(minimumInterval: 0.05)) { timeline in
             let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
             let remaining = max(0, Int(ceil(TrailerPreviewController.countdownDuration - elapsed)))
             VStack(alignment: .leading, spacing: Desk.tv(6)) {
-                Text("\(title) dans \(remaining) s")
+                Text("\(remaining) s")
                     .font(Desk.font(.caption, .semibold)).monospacedDigit()
                 ProgressView(value: min(1, elapsed / TrailerPreviewController.countdownDuration))
                     .tint(.cyan)
@@ -1543,16 +1552,13 @@ extension MediaDetailPresentation {
             DeskFlow(spacing: Desk.tv(20)) {
                 playbackControl
                 control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
-                if trailerRoute != .unavailable { trailerControl }
+                if trailerRoute != .unavailable { trailerControlWithStatus }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .deskFocusSection()
             if trailer.phase == .countdown {
-                HStack(spacing: Desk.tv(18)) {
-                    trailerStatus.frame(maxWidth: .infinity)
-                    control("trailer-cancel", title: "Rester sur la fiche", icon: "pause") {
-                        cancelAutomaticTrailer(); setFocus("trailer")
-                    }
+                control("trailer-cancel", title: "Rester sur la fiche", icon: "pause") {
+                    cancelAutomaticTrailer(); setFocus("trailer")
                 }
             } else { restoreCoverControl }
             progressNote(for: item.id)

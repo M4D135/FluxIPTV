@@ -1,82 +1,82 @@
-/** Details are requested when the visitor opens a film, directly from the active provider. */
-export function filmDetails(items, login) {
-  const byId = new Map(
-    items.filter((i) => i.kind === "movie").map((i) => [i.id, i]),
-  );
-  return async (id, signal) => {
-    const item = byId.get(id);
-    if (!item) return null;
-    const endpoint = new URL(login.server);
-    const base = endpoint.pathname
-      .replace(/\/(player_api|get)\.php\/?$/i, "")
-      .replace(/\/+$/, "");
-    let streamID = item.streamId ?? item.stream_id;
-    if (!streamID && item.url) {
-      const last = new URL(item.url).pathname.split("/").at(-1);
-      streamID = /^(\d+)(?:\.[a-z0-9]+)?$/i.exec(last)?.[1];
-    }
-    if (!streamID) return null;
-    endpoint.pathname = base + "/player_api.php";
-    endpoint.search = new URLSearchParams({
-      username: login.username,
-      password: login.password,
-      action: "get_vod_info",
-      vod_id: String(streamID),
-    }).toString();
-    endpoint.hash = "";
-    const response = await fetch(endpoint, {
-      redirect: "error",
-      signal,
-      credentials: "omit",
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-    });
-    if (!response.ok) return null;
-    const data = await response.json(),
-      info = data?.info;
-    if (!info || typeof info !== "object") return null;
-    const text = (...xs) => {
-      const x = xs.find(
-        (v) => typeof v === "string" && v.trim() && v.toLowerCase() !== "null",
-      );
-      return x?.trim();
-    };
-    const names = (v) =>
-      Array.isArray(v)
-        ? v
-            .map((p) => (typeof p === "string" ? p : p?.name))
-            .filter(Boolean)
-            .join(", ")
-        : text(v);
-    const cast = info.credits?.cast || info.cast || info.actors;
-    const fields = {
-      trailer: [info.trailer_url, info.trailer, info.movie_trailer, info.youtube_trailer, info.preview_url]
-        .find(url => typeof url === "string" && /\.(mp4|m3u8|mov|m4v|webm)(?:[?#]|$)/i.test(url)),
-      synopsis: text(info.plot, info.description, info.overview),
-      year: text(String(info.year || ""), info.release_date?.slice?.(0, 4)),
-      duration: text(info.duration),
-      genre: text(info.genre),
-      director: names(info.director || info.credits?.directors),
-      producer: names(info.producer || info.credits?.producers),
-      cast: Array.isArray(cast)
-        ? cast.flatMap((p) =>
-            typeof p === "string"
-              ? [p]
-              : typeof p?.name === "string"
-                ? [{ name: p.name, role: text(p.character, p.role), photo: [p.portrait_url, p.profile_url, p.photo_url, p.image_url, p.photo, p.image, p.picture, p.profile_path].find(url => typeof url === "string" && /^https?:\/\//i.test(url)) }]
-                : [],
-          )
-        : text(cast),
-      rating: text(String(info.rating || "")),
-      backdrop: text(
-        Array.isArray(info.backdrop_path)
-          ? info.backdrop_path[0]
-          : info.backdrop_path,
-      ),
-    };
-    return Object.fromEntries(Object.entries(fields).filter(([, v]) => v));
-  };
+const videoID = /^[a-zA-Z0-9_-]{11}$/;
+
+export function trailerRoute(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const raw = value.trim();
+  if (videoID.test(raw)) return { youtube: raw };
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+  const host = url.hostname;
+  const watch = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(host);
+  const short = ["youtu.be", "www.youtu.be"].includes(host);
+  const embed = ["youtube-nocookie.com", "www.youtube-nocookie.com"].includes(host);
+  if (watch || short || embed) {
+    if (url.port) return null;
+    const parts = url.pathname.split("/").filter(Boolean);
+    let id;
+    if (short && parts.length === 1) id = parts[0];
+    if (watch && url.pathname === "/watch" && url.searchParams.getAll("v").length === 1)
+      id = url.searchParams.get("v");
+    if (!short && parts.length === 2 &&
+        (parts[0] === "embed" || (watch && ["v", "shorts", "live"].includes(parts[0])))) id = parts[1];
+    return id && videoID.test(id) ? { youtube: id } : null;
+  }
+  return /\.(mp4|m3u8|mov|m4v|webm)(?:;[^/]*)?$/i.test(url.pathname) ? { url: url.href } : null;
 }
+
+export function preferredTrailer(info) {
+  let youtube;
+  for (const value of [info.trailer_url, info.trailer, info.movie_trailer, info.youtube_trailer, info.preview_url]) {
+    const route = trailerRoute(value);
+    if (route?.url) return route.url;
+    if (route?.youtube) youtube ??= route.youtube;
+  }
+  return youtube;
+}
+
+export function filmMetadata(info) {
+  const text = (...xs) => {
+    const x = xs.find(
+      (v) => typeof v === "string" && v.trim() && v.toLowerCase() !== "null",
+    );
+    return x?.trim();
+  };
+  const names = (v) =>
+    Array.isArray(v)
+      ? v
+          .map((p) => (typeof p === "string" ? p : p?.name))
+          .filter(Boolean)
+          .join(", ")
+      : text(v);
+  const cast = info.credits?.cast || info.cast || info.actors;
+  const fields = {
+    trailer: preferredTrailer(info),
+    synopsis: text(info.plot, info.description, info.overview),
+    year: text(String(info.year || ""), info.release_date?.slice?.(0, 4)),
+    duration: text(info.duration),
+    genre: text(info.genre),
+    director: names(info.director || info.credits?.directors),
+    producer: names(info.producer || info.credits?.producers),
+    cast: Array.isArray(cast)
+      ? cast.flatMap((p) =>
+          typeof p === "string"
+            ? [p]
+            : typeof p?.name === "string"
+              ? [{ name: p.name, role: text(p.character, p.role), photo: [p.portrait_url, p.profile_url, p.photo_url, p.image_url, p.photo, p.image, p.picture, p.profile_path].find(url => typeof url === "string" && /^https?:\/\//i.test(url)) }]
+              : [],
+        )
+      : text(cast),
+    rating: text(String(info.rating || "")),
+    backdrop: text(
+      Array.isArray(info.backdrop_path)
+        ? info.backdrop_path[0]
+        : info.backdrop_path,
+    ),
+  };
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v));
+}
+
 
 const portraitCache = new Map();
 const personKey = name => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");

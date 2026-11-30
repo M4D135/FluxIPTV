@@ -4,10 +4,13 @@ flux.estrasse.fr {
         import security_headers
     }
     root * /home/ddd/apps/fluxiptv-web/current
+    @downloads path /telechargements/*
+    root @downloads /home/ddd/apps/fluxiptv-web
+    header @downloads Content-Disposition attachment
     encode zstd gzip
     header {
         Cache-Control "no-cache"
-        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; img-src 'self' https: http: data:; media-src 'self' https: http: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; img-src 'self' https: http: data:; media-src 'self' https: http: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; form-action 'none'"
     }
     @modules path *.mjs
     header @modules Content-Type text/javascript
@@ -37,7 +40,7 @@ http://10.66.66.1 {
             X-Content-Type-Options "nosniff"
             X-Frame-Options "DENY"
             Permissions-Policy "camera=(), microphone=(), geolocation=()"
-            Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; img-src 'self' https: http: data:; media-src 'self' https: http: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+            Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; img-src 'self' https: http: data:; media-src 'self' https: http: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; form-action 'none'"
         }
         @js path *.mjs
         header @js Content-Type text/javascript

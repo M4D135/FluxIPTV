@@ -1,0 +1,133 @@
+package fr.estrasse.flux;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.ActivityNotFoundException;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.View;
+import android.webkit.*;
+import android.widget.FrameLayout;
+import java.io.*;
+import java.util.*;
+
+public final class FluxActivity extends Activity {
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String START = "https://" + HOST + "/index.html";
+    private static final int PICK_LIST = 42;
+    private WebView web;
+    private FrameLayout frame;
+    private View fullscreen;
+    private WebChromeClient.CustomViewCallback exitFullscreen;
+    private ValueCallback<Uri[]> files;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.BLACK);
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                         insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        setContentView(frame);
+        web = new WebView(this);
+        frame.addView(web);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                if (!req.isForMainFrame()) return false;
+                Uri url = req.getUrl();
+                if ("https".equals(url.getScheme()) && HOST.equals(url.getEncodedAuthority())) return false;
+                if (req.hasGesture() && "https".equals(url.getScheme()) && "flux.estrasse.fr".equals(url.getEncodedAuthority())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, url)); } catch (ActivityNotFoundException ignored) {}
+                }
+                return true;
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                Uri url = req.getUrl();
+                if (!HOST.equals(url.getHost())) return null;
+                if (!"https".equals(url.getScheme()) || !HOST.equals(url.getEncodedAuthority()) || !"GET".equals(req.getMethod()))
+                    return missing();
+                String path = url.getPath();
+                if (path == null || !path.startsWith("/") || path.contains("\\") || Arrays.asList(path.split("/")).contains("..")) return missing();
+                String name = path.equals("/") ? "index.html" : path.substring(1);
+                try {
+                    InputStream input = getAssets().open(name);
+                    String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                        MimeTypeMap.getFileExtensionFromUrl(name).toLowerCase(Locale.ROOT));
+                    if (name.endsWith(".mjs") || name.endsWith(".js")) type = "text/javascript";
+                    if (name.endsWith(".ts")) type = "video/mp2t";
+                    if (name.endsWith(".m3u8")) type = "application/vnd.apple.mpegurl";
+                    Map<String,String> headers = new HashMap<>();
+                    headers.put("X-Content-Type-Options", "nosniff");
+                    if (name.endsWith(".html")) headers.put("Content-Security-Policy",
+                        "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; media-src 'self' https: blob:; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'none'");
+                    return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, 200, "OK", headers, input);
+                } catch (IOException ignored) { return missing(); }
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (files != null) files.onReceiveValue(null);
+                files = callback;
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try { startActivityForResult(pick, PICK_LIST); }
+                catch (ActivityNotFoundException e) { files.onReceiveValue(null); files = null; }
+                return true;
+            }
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (fullscreen != null) { callback.onCustomViewHidden(); return; }
+                fullscreen = view;
+                exitFullscreen = callback;
+                web.setVisibility(View.GONE);
+                frame.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            }
+            @Override public void onHideCustomView() { leaveFullscreen(); }
+        });
+        web.loadUrl(START);
+    }
+    private static WebResourceResponse missing() {
+        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Collections.emptyMap(), null);
+    }
+    private void leaveFullscreen() {
+        if (fullscreen == null) return;
+        frame.removeView(fullscreen);
+        fullscreen = null;
+        web.setVisibility(View.VISIBLE);
+        exitFullscreen.onCustomViewHidden();
+        exitFullscreen = null;
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == PICK_LIST && files != null) {
+            Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+            files.onReceiveValue(uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
+            files = null;
+        }
+    }
+    @Override public void onBackPressed() {
+        if (fullscreen != null) { leaveFullscreen(); return; }
+        web.evaluateJavascript("(()=>{const d=[...document.querySelectorAll('dialog[open]')].pop();if(d){d.close();return true}return false})()", closed -> {
+            if ("true".equals(closed)) return;
+            if (web.canGoBack()) web.goBack();
+            else finish();
+        });
+    }
+    @Override protected void onPause() { super.onPause(); web.onPause(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onDestroy() {
+        if (files != null) files.onReceiveValue(null);
+        frame.removeAllViews();
+        web.destroy();
+        super.onDestroy();
+    }
+}

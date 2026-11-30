@@ -23,3 +23,6 @@ credentials.*
 
 __pycache__/
 *.pyc
+
+ports/desktop/node_modules/
+ports/desktop/out/

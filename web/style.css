@@ -479,6 +479,7 @@ body[data-focus-look="ring"] .dock-item.magnified .dock-tile {
   color: var(--cyan);
 }
 .side-row small {
+  white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums;
   margin-left: auto;
 }
 .side-row.selected .symbol:last-child:not(:first-child) {
@@ -1178,8 +1179,15 @@ body[data-magnify="off"] .dock-tile {
 body[data-magnify="off"] .dock-tile {
   transform: none !important;
 }
-body[data-glass="off"] .glass,
-body[data-glass="off"] #dock {
+body[data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill) {
+  background-color: rgba(24, 25, 31, .55);
+  background-image: linear-gradient(145deg, #ffffff16, transparent 34%, #ffffff05 78%, #ffffff0f);
+  -webkit-backdrop-filter: saturate(1.35) blur(16px);
+  backdrop-filter: saturate(1.35) blur(16px);
+  box-shadow: inset 0 1px 1px #ffffff52, inset 0 -1px 1px #ffffff1c, 0 3px 14px #0004;
+}
+body[data-glass="off"] :is(.glass, #dock, .pill) {
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: #27272c;
 }
@@ -1748,13 +1756,22 @@ body[data-focus-look="lift"]
 .favorite-control.is-favorite svg, .pinned-info { color: #ffd45a; }
 .saved-star { display: none; }
 .is-favorite .saved-star { display: block; position: absolute; top: .35em; right: .4em; color: #ffda64; text-shadow: 0 1px 4px #000; }
-.preview-actions { margin-top: .7em; }
-.preview-countdown, .preview-toolbar { display: flex; align-items: center; gap: .8em; flex-wrap: wrap; }
-.preview-countdown { margin: .5em 0; }
-.preview-countdown[hidden], .preview-actions[hidden] { display: none; }
-.preview-countdown progress { accent-color: #61d7ef; width: 7em; }
-
-.preview-actions button { padding: .5em .8em; }
+.preview-actions {
+  margin-top: .7em; display: grid; width: fit-content; max-width: 100%;
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, max-content);
+  align-items: center; column-gap: .65em; row-gap: .45em;
+}
+.preview-actions button { padding: .5em .8em; white-space: normal; }
+.preview-progress {
+  display: grid; gap: .15em; justify-items: center; font-size: .82em;
+  font-variant-numeric: tabular-nums; width: clamp(4.5em, 7vw, 8em);
+}
+.preview-progress progress { width: 100%; accent-color: var(--cyan); }
+.preview-actions [hidden], .preview-actions[hidden] { display: none; }
+@media (max-width: 1000px) {
+  .preview-actions { grid-template-columns: minmax(0, max-content) auto; }
+  .preview-actions button:last-child { grid-column: 1 / -1; justify-self: start; }
+}
 .media-grid { position: relative; isolation: isolate; }
 .media-grid .media-item:is(:focus-visible, .raised),
 .media-grid .media-item:is([aria-selected="true"], :focus-visible) .sleeve { outline: none; }
@@ -1804,7 +1821,7 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 #details .detail-poster .sleeve img { object-fit: contain; }
 #details .detail-poster.is-previewing .sleeve { visibility: hidden; }
 .film-preview { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: .6em; }
-.film-preview video { display:block; width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #090b10; border-radius: .65em; }
+.film-preview :is(video, iframe) { border: 0; display:block; width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #090b10; border-radius: .65em; }
 .preview-toolbar { justify-content: center; }
 .preview-message { margin: 0; }
 .preview-message:empty { display: none; }
@@ -1824,7 +1841,10 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
     padding: max(14px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
   }
   #details .detail-poster { height: clamp(190px, 32dvh, 310px); aspect-ratio: auto; }
-  .film-preview video { min-height: 0; flex: 1; }
+  .film-preview :is(video, iframe) { min-height: 0; flex: 1; }
   #source-form button { min-height: 44px; }
   #source-form input, #source-form select { font-size: 16px; }
 }
+
+.downloads-link { color: var(--text, #eee); font-size: .86em; text-underline-offset: .2em; }
+.sidebar .downloads-link { margin: .8em; }

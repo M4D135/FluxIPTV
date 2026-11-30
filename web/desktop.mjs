@@ -109,11 +109,14 @@ export function badge(text, cls = "") {
 export function asset(file) {
   return new URL("./assets/" + file, import.meta.url).href;
 }
+export function isPackagedAsset(url) {
+  return import.meta.url.startsWith("flux://app/") && url.href.startsWith("flux://app/assets/");
+}
 export function safeImage(s) {
   if (!s) return "";
   try {
     const u = new URL(s);
-    return ["http:", "https:"].includes(u.protocol)
+    return ["http:", "https:"].includes(u.protocol) || isPackagedAsset(u)
       ? u.href
       : "";
   } catch {
@@ -273,4 +276,13 @@ export function sample() {
         url: asset("series.mp4"),
       })),
   };
+}
+
+export function downloadsLink() {
+  const link = el("a", "Télécharger FLUX", "downloads-link");
+  link.href = "./applications.html";
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.hidden = location.protocol === "flux:" || location.hostname === "appassets.androidplatform.net";
+  return link;
 }
