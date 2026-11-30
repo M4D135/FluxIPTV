@@ -11,8 +11,8 @@ public enum SelectionShade: String, CaseIterable, Identifiable, Sendable {
     case none, light, medium, strong
 
     public static let storageKey = "fluxiptv.selection.shade.v1"
-    /// Lighter than the 0.9.14, which David found too dark.
-    public static let defaultValue: Self = .light
+    /// Use the original artwork unless the viewer chooses a shade.
+    public static let defaultValue: Self = .none
 
     public var id: String { rawValue }
     public var title: String {

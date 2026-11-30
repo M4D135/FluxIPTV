@@ -486,6 +486,9 @@ final class PlaybackController: ObservableObject {
     private func configureNative(_ media: AVPlayerItem, url: URL, token: UUID) {
         media.preferredForwardBufferDuration = activeSettings.nativeBufferSeconds
         media.preferredPeakBitRate = activeSettings.nativePeakBitrate
+        #if os(tvOS)
+        media.preferredMaximumResolution = UIScreen.main.nativeBounds.size
+        #endif
         player.automaticallyWaitsToMinimizeStalling = activeSettings.nativeWait
         observation = media.publisher(for: \.status, options: [.initial, .new])
             .receive(on: DispatchQueue.main)
@@ -627,7 +630,11 @@ final class PlaybackController: ObservableObject {
                         self.lastHistoryWrite = Date()
                     } else if self.seekable { self.pendingResume = nil }
                     if Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
+                    #if os(tvOS)
+                    if self.opening && audioWithoutPictureSince == nil { self.opening = false }
+                    #else
                     if self.opening { self.opening = false }
+                    #endif
                 }
                 if started && self.userPaused { lastPlaying = Date() }
                 if started && !playing && !self.userPaused && self.playingItem?.kind == .live && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
@@ -655,7 +662,7 @@ final class PlaybackController: ObservableObject {
         guard hasTrack else { return false }
         if !decoder.hasVideoOut { return true }
         guard let stats = decoder.media?.statistics else { return false }
-        return stats.decodedVideo > 0 && stats.displayedPictures == 0
+        return stats.displayedPictures == 0
     }
 
     private func recoverMissingPicture() {

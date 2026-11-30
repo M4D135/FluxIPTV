@@ -5,7 +5,7 @@ flux.estrasse.fr {
     }
     root * /home/ddd/apps/fluxiptv-web/current
     @androidTV path /tv /tv/
-    redir @androidTV /telechargements/0.9.28/FLUX-Android.apk 302
+    redir @androidTV /telechargements/0.9.29/FLUX-Android.apk 302
     @iphone path /iphone /iphone/
     redir @iphone /?installer=ios 302
     @downloads path /telechargements/*

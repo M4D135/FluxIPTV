@@ -1649,7 +1649,13 @@ struct FluxScreen: View, Equatable {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { library.flushBrowsingPreferences() }
+            if phase != .active {
+                livePreview.stop()
+                library.flushBrowsingPreferences()
+            }
+            #if os(tvOS)
+            if phase == .background, page == .player { stopPlayback() }
+            #endif
         }
         .onDisappear { caseDetailTask?.cancel(); caseTransitionTask?.cancel(); seriesTask?.cancel(); entranceTask?.cancel(); favoriteFeedbackTask?.cancel(); playerControlsTask?.cancel(); browseRestoreTask?.cancel(); livePreview.stop(); library.flushBrowsingPreferences() }
     }
@@ -1680,7 +1686,7 @@ struct FluxScreen: View, Equatable {
                 // A fiche or the settings float over the same room, out of focus.
                 .blur(radius: livesBlur ? backdropBlur : 0)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: caseExpanded)
-                LinearGradient(colors:[.black.opacity(televisionLayout ? 0.52 : 0.12),.black.opacity(televisionLayout ? 0.72 : 0.52)],startPoint:.top,endPoint:.bottom)
+                LinearGradient(colors: [.clear, .black.opacity(0.12)], startPoint: .center, endPoint: .bottom)
                     .ignoresSafeArea().allowsHitTesting(false)
                 #if os(macOS) || os(tvOS)
                 // The picture of the selected film or series, composed with
@@ -5277,7 +5283,12 @@ extension FluxScreen {
             SelectionStageProbe(picture: selectionStage.backdrop)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             #endif
-            if showsHome {
+            if page == .player {
+                // Keep native video layers outside catalogue blur and opacity transitions.
+                playerPage
+                    .allowsHitTesting(!deskCovered)
+                    .disabled(deskCovered)
+            } else if showsHome {
                 deskHome
                     .allowsHitTesting(!deskCovered)
                     #if os(tvOS)
@@ -5410,7 +5421,7 @@ extension FluxScreen {
     @ViewBuilder private var deskPage: some View {
         switch page {
         case .settings: deskSettings
-        case .player: playerPage
+        case .player: EmptyView() // Rendered directly in deskPane.
         case .series:
             if library.sources.isEmpty { firstSourceWelcome } else { seriesDetail }
         case .catalogue, .home:

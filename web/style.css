@@ -7,7 +7,6 @@
   --white: #f6f6f8;
   --muted: #ffffffa6;
   --glass: rgba(38, 36, 41, 0.65);
-  --shade: rgba(0, 0, 0, 0.43);
   --foot: calc(68 * var(--s));
   --pad: calc(17 * var(--s));
   font-size: clamp(14px, 1.12vw, 20px);
@@ -142,7 +141,7 @@ span {
 }
 #shade {
   z-index: -1;
-  background: linear-gradient(0deg, #000a, transparent 55%), var(--shade);
+  background: linear-gradient(0deg, #0002, transparent 50%);
 }
 body[data-space="direct"] {
   --wall-image: url(./assets/direct.jpg);
@@ -177,9 +176,6 @@ body[data-space="series-alt"] {
 body[data-space="recherche-alt"],
 body[data-space="reglages-alt"] {
   --wall-image: url(./assets/recherche-2.jpg);
-}
-body.room-home #shade {
-  background: linear-gradient(0deg, #000a, transparent 45%), #0005;
 }
 #main {
   height: 100%;
@@ -1021,7 +1017,7 @@ fieldset {
   position: absolute;
   inset: 0;
   z-index: -1;
-  filter: brightness(0.19);
+  mask-image: linear-gradient(to right, #0008, #000e 50%, #000);
 }
 .detail-top,
 .shelf-head {
@@ -1399,9 +1395,6 @@ body[data-dock="off"]:not(.room-home) .welcome { inset-block-end: 0; }
 }
 .media-item[aria-selected="true"] .sleeve {
   box-shadow: 0 2px 6px #0005;
-}
-.detail-bg {
-  filter: brightness(0.13);
 }
 .cast-row > div {
   display: flex;

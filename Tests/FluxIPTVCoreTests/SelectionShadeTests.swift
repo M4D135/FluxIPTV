@@ -69,17 +69,17 @@ final class SelectionShadeTests: XCTestCase {
     }
 
     func testTheDefaultIsLighterThanTheFirstVersionAndKeptByTheSettings() {
-        XCTAssertEqual(SelectionShade.defaultValue, .light)
+        XCTAssertEqual(SelectionShade.defaultValue, .none)
         XCTAssertLessThan(SelectionShade.defaultValue.strength, SelectionShade.strong.strength)
         XCTAssertEqual(SelectionShade.allCases.map(\.title), ["Aucun", "Léger", "Moyen", "Fort"])
 
         let suite = "SelectionShadeTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(SelectionShade.stored(defaults), .light)
+        XCTAssertEqual(SelectionShade.stored(defaults), .none)
         defaults.set("medium", forKey: SelectionShade.storageKey)
         XCTAssertEqual(SelectionShade.stored(defaults), .medium)
         defaults.set("plus-sombre", forKey: SelectionShade.storageKey)
-        XCTAssertEqual(SelectionShade.stored(defaults), .light)
+        XCTAssertEqual(SelectionShade.stored(defaults), .none)
     }
 }

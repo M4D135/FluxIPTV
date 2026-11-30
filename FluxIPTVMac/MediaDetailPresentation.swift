@@ -333,9 +333,9 @@ struct MediaDetailPresentation: View {
                 if let url = item.backdropURL {
                     ArtworkView(url: url, fit: false) { Color.clear }
                         .frame(width: geometry.size.width, height: geometry.size.height)
-                        .clipped().opacity(0.16)
+                        .clipped()
                 }
-                LinearGradient(colors: [.black.opacity(0.82), .black.opacity(0.25), .black.opacity(0.68)], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.black.opacity(0.52), .black.opacity(0.12), .clear], startPoint: .leading, endPoint: .trailing)
                 RadialGradient(colors: [.cyan.opacity(0.07), .clear], center: .topTrailing, startRadius: 0, endRadius: geometry.size.width * 0.7)
             }
         }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
@@ -1536,8 +1536,8 @@ extension MediaDetailPresentation {
                 Color(red: 0.025, green: 0.035, blue: 0.055)
                 ArtworkView(url: item.backdropURL ?? item.logoURL, fit: false) { Color.clear }
                     .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped().opacity(0.20)
-                LinearGradient(colors: [.black.opacity(0.76), .black.opacity(0.38)],
+                    .clipped()
+                LinearGradient(colors: [.black.opacity(0.52), .black.opacity(0.12), .clear],
                                startPoint: .leading, endPoint: .trailing)
             }
         }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
