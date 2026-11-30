@@ -19,4 +19,12 @@ Le ZIP Windows contient l’exécutable et son moteur Chromium. Le DEB installe 
 
 Le build utilise un JDK 17, le SDK Android 35 et les Build Tools 35.0.0. Définir `JAVA_HOME` et `ANDROID_HOME`, puis lancer `bash ports/android/build.sh` depuis la racine du projet. Le fichier produit est `build/android/FLUX-Android-unsigned.apk`. Une installation et ses futures mises à jour doivent porter la même signature de diffusion. Les tests sur émulateur utilisent une signature distincte.
 
+Sur le Mac de diffusion, avec les mêmes variables, signer vers un nouveau fichier.
+
+```shell
+bash ports/android/sign-macos.sh sign build/android/FLUX-Android-unsigned.apk build/android/FLUX-Android.apk
+```
+
+Le trousseau de session contient l’identité de diffusion sous le nom « FLUX IPTV – Signature Android ». Le script vérifie le certificat avec l’empreinte publique de `ports/android/release-cert.sha256` avant de signer, puis contrôle la signature de l’APK. Pour changer de Mac, restaurer le trousseau depuis une sauvegarde chiffrée. La commande `sign-macos.sh init` sert à la création initiale de l’identité et de son empreinte.
+
 Le lecteur charge ses fichiers embarqués dans Android System WebView. Le sélecteur de documents ouvre les playlists locales. Les requêtes aux fournisseurs passent par HTTPS. Les codecs et les pistes audio disponibles dépendent du moteur du système. macOS, iOS et tvOS conservent leurs lecteurs Apple et utilisent le matériau Liquid Glass du système lorsqu’il est disponible.
