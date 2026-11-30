@@ -85,6 +85,7 @@ function themePreview(theme) {
   const strip = el("span", null, "theme-preview");
   strip.dataset.theme = theme;
   strip.setAttribute("aria-hidden", "true");
+  if (packs[theme]) strip.style.backgroundImage = 'url("' + asset("dock/plate-" + packs[theme] + ".png") + '")';
   for (const room of ["direct", "films", "series", "recherche"]) {
     if (packs[theme]) {
       strip.append(image(asset("dock/" + packs[theme] + "-" + icons[room] + ".png")));

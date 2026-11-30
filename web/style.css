@@ -65,7 +65,7 @@ select:focus-visible {
 }
 button.accent,
 .selected {
-  background: #2f8393aa;
+  background: color-mix(in srgb, var(--cyan) 34%, var(--glass));
 }
 .symbol {
   width: 1.1em;
@@ -255,7 +255,7 @@ body.room-home #shade {
 .welcome-load {
   font-size: calc(14 * var(--s));
   padding: 0.72em 1.3em;
-  border: 2px solid #d6f9ff;
+  border: 2px solid color-mix(in srgb, var(--cyan) 30%, white);
 }
 .room-home .welcome {
   display: none;
@@ -411,9 +411,6 @@ body[data-focus-look="ring"] .dock-item.magnified .dock-tile {
 }
 :is(.room-home, .is-welcome) .dock-item:after {
   display: none;
-}
-:is(.room-home, .is-welcome) #dock {
-  background: #29262aba;
 }
 .dock-shortcut {
   --bright: #62789b; --dark: #283e5c; --ink: #8ed9ff;
@@ -1560,7 +1557,7 @@ body[data-dock="off"] #desk-bar:hover #dock {
 .theme-preview {
   display: flex; align-items: center; justify-content: space-evenly;
   width: 100%; gap: 4%; padding: 0.4em; border-radius: 0.5em;
-  background: #20242bc4;
+  background: var(--glass) center/100% 100% no-repeat;
 }
 .theme-preview .dock-tile, .studio-choices .theme-preview img {
   width: 21%; height: auto; aspect-ratio: 1; flex: 0 0 21%;
@@ -1595,15 +1592,15 @@ body[data-dock="off"] #desk-bar:hover #dock {
 :is(body[data-theme="fourColor"] #dock, .theme-preview[data-theme="fourColor"]) .dock-tile { background:#195eb7;color:#ffb650; }
 :is(body[data-theme="greenDesk"] #dock, .theme-preview[data-theme="greenDesk"]) .dock-tile { background:#a3bc8d;color:#123c27; }
 :is(body[data-theme="phosphor"] #dock, .theme-preview[data-theme="phosphor"]) .dock-tile { background:#081e0c;color:#64f480; }
-body[data-theme="smoked"] {
+:is(body, .theme-preview)[data-theme="smoked"] {
   --glass: #15151ce8;
 }
-body[data-theme="vivid"] {
+:is(body, .theme-preview)[data-theme="vivid"] {
   --glass: #243765db;
   --cyan: #ffca48;
 }
-body[data-theme="neon"],
-body[data-theme="neon90"] {
+:is(body, .theme-preview)[data-theme="neon"],
+:is(body, .theme-preview)[data-theme="neon90"] {
   --glass: #231543da;
   --cyan: #49dcff;
 }
@@ -1613,42 +1610,42 @@ body[data-theme="floating"] #dock {
   box-shadow: none;
   backdrop-filter: none;
 }
-body[data-theme="tactile"] {
+:is(body, .theme-preview)[data-theme="tactile"] {
   --glass: #4c5762c9;
 }
-body[data-theme="pebbles"] {
+:is(body, .theme-preview)[data-theme="pebbles"] {
   --glass: #5c5661bb;
 }
 :is(body[data-theme="pebbles"] #dock, .theme-preview[data-theme="pebbles"]) .dock-tile {
   border-radius: 50%;
 }
-body[data-theme="frost"] {
+:is(body, .theme-preview)[data-theme="frost"] {
   --glass: #53677bd1;
   --cyan: #d4efff;
 }
-body[data-theme="gel"] {
+:is(body, .theme-preview)[data-theme="gel"] {
   --glass: #254d8fe0;
 }
-body[data-theme="hills"] {
+:is(body, .theme-preview)[data-theme="hills"] {
   --glass: #1d4593ea;
 }
 body[data-theme="bevel"],
 body[data-theme="eightColor"],
 body[data-theme="fourColor"],
-body[data-theme="greenDesk"],
-body[data-theme="phosphor"] {
+:is(body, .theme-preview)[data-theme="greenDesk"],
+:is(body, .theme-preview)[data-theme="phosphor"] {
   --glass: #3e444cf5;
   --cyan: #d6eaff;
 }
-body[data-theme="fourColor"] {
+:is(body, .theme-preview)[data-theme="fourColor"] {
   --glass: #163772f5;
   --cyan: #fea744;
 }
-body[data-theme="greenDesk"] {
+:is(body, .theme-preview)[data-theme="greenDesk"] {
   --glass: #245642f5;
   --cyan: #b6e8ae;
 }
-body[data-theme="phosphor"] {
+:is(body, .theme-preview)[data-theme="phosphor"] {
   --glass: #081e0cf5;
   --cyan: #64f480;
 }
@@ -1660,11 +1657,11 @@ body[data-theme="phosphor"] {
   border-radius: 2px;
   border: 2px outset #adb3bb;
 }
-body[data-theme="nightGlass"] {
+:is(body, .theme-preview)[data-theme="nightGlass"] {
   --glass: #112746d9;
   --cyan: #a2d6ff;
 }
-body[data-theme="artDeco"] {
+:is(body, .theme-preview)[data-theme="artDeco"] {
   --glass: #24252ce8;
   --cyan: #e3b674;
 }

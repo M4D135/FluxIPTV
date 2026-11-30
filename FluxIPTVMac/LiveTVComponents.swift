@@ -41,6 +41,10 @@ struct LiveTVChannelLabel: View {
             .frame(width: logoSize, height: logoSize)
             .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
             .clipped()
+            #if os(iOS)
+            .scaleEffect(highlighted ? Desk.catalogSelectionScale : 1, anchor: .center)
+            .zIndex(highlighted ? 1 : 0)
+            #endif
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.name)
                     .font(.headline).lineLimit(2)
@@ -65,8 +69,10 @@ struct LiveTVChannelLabel: View {
                 .allowsHitTesting(false)
         }
         .contentShape(RoundedRectangle(cornerRadius: 19))
+        #if !os(iOS)
         .scaleEffect(highlighted && !reduceMotion ? 1.018 : 1)
         .offset(y: highlighted && !reduceMotion ? -2 : 0)
+        #endif
         .shadow(color: .black.opacity(highlighted ? 0.32 : 0), radius: highlighted ? 12 : 0, x: 0, y: highlighted ? 9 : 0)
         #endif
     }

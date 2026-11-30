@@ -129,6 +129,7 @@ struct FluxScreen: View, Equatable {
     @EnvironmentObject private var library: IPTVLibrary
     @EnvironmentObject private var playback: PlaybackController
     #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage(FluxDockSelectionLook.storageKey) private var touchDockLook: FluxDockSelectionLook = .defaultValue
     #endif
@@ -777,7 +778,12 @@ struct FluxScreen: View, Equatable {
             deskPane(reader: reader)
             #else
             if library.sources.isEmpty {
-                firstSourceWelcome
+                VStack(spacing: 0) {
+                    firstSourceWelcome
+                    #if os(iOS)
+                    touchDock
+                    #endif
+                }
             } else if let heldItem {
                 heldOverlay(heldItem, reader: reader)
             } else {
@@ -1633,8 +1639,6 @@ struct FluxScreen: View, Equatable {
         ZStack {
             if page == .player || (heldItem != nil && !usesDesk) {
                 Color.black.ignoresSafeArea()
-            } else if library.sources.isEmpty && !usesDesk {
-                Color(red: 0.025, green: 0.035, blue: 0.065).ignoresSafeArea()
             } else {
                 Group {
                     #if os(macOS) || os(tvOS)
@@ -2124,9 +2128,14 @@ struct FluxScreen: View, Equatable {
     /// Saved sources are restored synchronously by IPTVLibrary. An empty
     /// library starts here, without reopening an import sheet after dismissal.
     private var firstSourceWelcome: some View {
-        VStack(spacing: televisionLayout ? 30 : 22) {
+        #if os(iOS)
+        let short = verticalSizeClass == .compact
+        #else
+        let short = false
+        #endif
+        return VStack(spacing: televisionLayout ? 30 : short ? 8 : 22) {
             Image(systemName: "play.tv.fill")
-                .font(.system(size: televisionLayout ? 92 : 58, weight: .light))
+                .font(.system(size: televisionLayout ? 92 : short ? 36 : 58, weight: .light))
                 .foregroundStyle(.cyan)
             Text("Bienvenue dans FLUX")
                 .font(.system(size: televisionLayout ? 48 : 32, weight: .bold))
@@ -2135,7 +2144,7 @@ struct FluxScreen: View, Equatable {
                 .font(.system(size: televisionLayout ? 28 : 18))
                 .foregroundStyle(.white.opacity(0.78))
                 .multilineTextAlignment(.center).frame(maxWidth: 850)
-            let sourceLayout = compactNavigation ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 20))
+            let sourceLayout = compactNavigation && !short ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 20))
             sourceLayout {
                 Label("Xtream Codes", systemImage: "server.rack")
                 Label("Lien M3U", systemImage: "link")
@@ -2147,7 +2156,7 @@ struct FluxScreen: View, Equatable {
                 Label("Charger une liste", systemImage: "plus.rectangle.fill")
                     .font(.system(size: televisionLayout ? 29 : 20, weight: .semibold))
                     .padding(.horizontal, televisionLayout ? 34 : 24)
-                    .padding(.vertical, televisionLayout ? 23 : 16)
+                    .padding(.vertical, televisionLayout ? 23 : short ? 9 : 16)
                     .fluxThemedNavigation(selected: true, tint: .cyan, radius: 24)
                     .overlay(FluxFocused(id: "add-source", logical: selectedByKeyboard("add-source")) { focused in
                         RoundedRectangle(cornerRadius: 24).strokeBorder(focused ? .white : .clear, lineWidth: 3)
@@ -2157,8 +2166,8 @@ struct FluxScreen: View, Equatable {
                 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
                 .background(TVCatalogControlFrameProbe(identifier: "welcome-load-source").allowsHitTesting(false))
                 #endif
-                .padding(.top, 10)
-        }.padding(36).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, short ? 2 : 10)
+        }.padding(short ? 10 : 36).frame(maxWidth: .infinity, maxHeight: .infinity)
         .deskBoxed()
     }
 
@@ -2192,7 +2201,10 @@ struct FluxScreen: View, Equatable {
                 ForEach(Array(items.enumerated()), id: \.element) { i, item in
                     let scale = layout.scales[i] * fit
                     Button {
-                        if let kind = item.mediaKind { changeKind(kind) }
+                        if let kind = item.mediaKind {
+                            changeKind(kind)
+                            if library.sources.isEmpty { showingSources = true }
+                        }
                         else if item == .favorites { presentLists() }
                         else if item == .search { search() }
                         else { presentSettings() }
@@ -2214,7 +2226,7 @@ struct FluxScreen: View, Equatable {
             .background { FluxDockPlate(theme: theme, accent: themeAccent, second: .purple, radius: 16) }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        .frame(height: compactChrome ? 60 : 78)
+        .frame(height: library.sources.isEmpty ? 92 : compactChrome ? 74 : 82)
     }
     #endif
 
@@ -2240,10 +2252,10 @@ struct FluxScreen: View, Equatable {
                 }
                 Spacer(minLength: 0)
                 if !touchDockReplacesHeader {
-                HStack(spacing: televisionLayout ? 20 : compactNavigation ? 5 : 10) {
-                    ForEach(IPTVMediaKind.allCases, id: \.self) { kind in modeButton(kind) }
-                    headerDestination("Recherche",symbol:"magnifyingglass",id:"search",selected:showingSearch || searchFocus || !library.search.isEmpty,tint:.cyan) {search()}
-                }
+                    HStack(spacing: televisionLayout ? 20 : compactNavigation ? 5 : 10) {
+                        ForEach(IPTVMediaKind.allCases, id: \.self) { kind in modeButton(kind) }
+                        headerDestination("Recherche",symbol:"magnifyingglass",id:"search",selected:showingSearch || searchFocus || !library.search.isEmpty,tint:.cyan) {search()}
+                    }
                 }
                 Spacer(minLength: 0)
                 if compactNavigation {
@@ -3022,6 +3034,9 @@ struct FluxScreen: View, Equatable {
                           watched: entry != nil, held: held, expanded: held && caseExpanded, theme: theme,
                           desk: usesDesk, television: televisionLayout, reduceMotion: reduceMotion, caption: !usesDesk)
         return FluxStable(key) { cardBody(item, key: key) }.equatable()
+            #if os(iOS)
+            .zIndex(key.selected ? 1 : 0)
+            #endif
     }
 
     /// Rebuilt only when `key` changes: a move of the remote leaves every
@@ -3082,7 +3097,7 @@ struct FluxScreen: View, Equatable {
                     .frame(height: key.height.map { max(0, $0 - 2 * Self.sleeveCardVertical) }, alignment: .top)
                     #endif
                     .padding(.horizontal, Self.sleeveCardHorizontal).padding(.vertical, Self.sleeveCardVertical)
-                    .scaleEffect(!key.desk && focused ? 1.5 : 1)
+                    .scaleEffect(!key.desk && focused ? Desk.catalogSelectionScale : 1)
                     .animation(key.reduceMotion || !key.rich ? nil : .easeOut(duration: 0.14), value: focused)
                     #if os(macOS) && FLUX_CATALOG_UI_TESTING
                     .background(CatalogDetailControlFrameProbe(identifier: "catalog-card-\(item.id)", selected: focused).allowsHitTesting(false))
@@ -8102,14 +8117,14 @@ extension FluxScreen {
         GeometryReader { proxy in
             let cell = proxy[entry.bounds]
             let item = entry.item
-            let size = CGSize(width: cell.width * 1.5, height: cell.height * 1.5)
+            let size = CGSize(width: cell.width * Desk.catalogSelectionScale, height: cell.height * Desk.catalogSelectionScale)
             ZStack(alignment: .topTrailing) {
                 if item.kind == .live {
                     LiveTVChannelTile(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1,
                                       favorite: library.isFavorite(item), highlighted: true, accent: themeAccent,
                                       width: cell.width, preview: livePreview)
                         .frame(width: cell.width, height: cell.height)
-                        .scaleEffect(1.5)
+                        .scaleEffect(Desk.catalogSelectionScale)
                         .frame(width: size.width, height: size.height)
                 } else {
                     CatalogSleeveArtwork(item: item, titled: true, fillsCell: true)

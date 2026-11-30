@@ -656,6 +656,8 @@ extension View {
 #endif
 
 enum Desk {
+    static let catalogSelectionScale: CGFloat = 1.5
+
     /// Share of the screen of a television that the desk is drawn at: one
     /// on a television, the size of the window on a Mac.
     static var scale: CGFloat {
