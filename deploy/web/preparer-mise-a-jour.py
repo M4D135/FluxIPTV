@@ -12,6 +12,8 @@ import xml.etree.ElementTree as ET
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("packages", type=Path)
 parser.add_argument("--sign-update", type=Path, required=True)
+parser.add_argument("--protected-download", action="store_true",
+                    help="Use the download URL that prompts installed Mac clients for credentials.")
 args = parser.parse_args()
 web = Path(__file__).resolve().parents[2] / "web"
 release = json.loads((web / "version.json").read_text())
@@ -40,7 +42,7 @@ ET.SubElement(item, f"{{{namespace}}}version").text = str(release["build"])
 ET.SubElement(item, f"{{{namespace}}}shortVersionString").text = version
 ET.SubElement(item, f"{{{namespace}}}minimumSystemVersion").text = "14.0"
 ET.SubElement(item, "enclosure", attrib={
-    "url": f"https://flux.estrasse.fr/telechargements/{version}/{mac.name}",
+    "url": f"https://flux.estrasse.fr/{'telechargements' if args.protected_download else 'mises-a-jour'}/{version}/{mac.name}",
     "type": "application/octet-stream", "length": str(mac.stat().st_size),
     f"{{{namespace}}}edSignature": signature})
 feed = web / "mac-appcast.xml"

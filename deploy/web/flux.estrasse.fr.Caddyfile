@@ -18,14 +18,8 @@ flux.estrasse.fr {
         redir @lgPackagePage /lg.html 302
         @lgShortcut path /lg /lg/
         redir @lgShortcut /lg.html 302
-        @distribution path /telechargements /telechargements/* /tv /tv/ /iphone /iphone/
-        basic_auth @distribution bcrypt "FLUX - identifiant flux" {
-            import /home/ddd/.config/fluxiptv/download-users
-        }
-        @installer query installer=ios
-        basic_auth @installer bcrypt "FLUX - identifiant flux" {
-            import /home/ddd/.config/fluxiptv/download-users
-        }
+        @macUpdate path_regexp macUpdate ^/mises-a-jour/([0-9]+\.[0-9]+\.[0-9]+)/FLUX-macOS\.zip$
+        rewrite @macUpdate /telechargements/{re.macUpdate.1}/FLUX-macOS.zip
         @androidTV path /tv /tv/
         redir @androidTV /telechargements/0.9.32/FLUX-Android.apk 302
         @iphone path /iphone /iphone/
@@ -37,6 +31,11 @@ flux.estrasse.fr {
     header @downloads {
         Content-Disposition attachment
         >Cache-Control "private, no-store"
+    }
+    @androidPackage path /telechargements/*/FLUX-Android.apk
+    header @androidPackage {
+        >Content-Type application/vnd.android.package-archive
+        >Content-Disposition "attachment; filename=\"FLUX-Android.apk\""
     }
     encode zstd gzip
     header {
