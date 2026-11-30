@@ -8134,11 +8134,7 @@ extension FluxScreen {
                     let tiles = liveTileLayout(geometry.size)
                     ScrollView {
                         VStack(spacing: 0) {
-                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(CGFloat(tiles.tileWidth)), spacing: CGFloat(tiles.columnGap)),
-                                                     count: max(1, tiles.columns)),
-                                      alignment: .leading, spacing: CGFloat(tiles.rowGap)) {
-                                ForEach(displayedItems) { item in liveDeskChannel(item, width: CGFloat(tiles.tileWidth)) }
-                            }
+                            liveTileRows(tiles)
                             .padding(.horizontal, Self.tileInset).padding(.vertical, Self.tileEdge)
                             .fluxPointerList()
                             if catalogPageCount > 1 { deskPageFoot.padding(.bottom, Desk.pt(8)) }
@@ -8185,6 +8181,23 @@ extension FluxScreen {
         .clipShape(RoundedRectangle(cornerRadius: Desk.pt(25), style: .continuous))
         .fluxWindow(radius: Desk.pt(25))
         .deskBoxed()
+    }
+
+    /// Keep the first cell of a filtered row mounted while the remote moves from its category.
+    /// The visual lift lives in the foreground, independently of these focus targets.
+    private func liveTileRows(_ layout: DeskChannelTiles) -> some View {
+        let items = displayedItems
+        let count = max(1, layout.columns)
+        return LazyVStack(alignment: .leading, spacing: CGFloat(layout.rowGap)) {
+            ForEach(0..<((items.count + count - 1) / count), id: \.self) { row in
+                let first = items.startIndex + row * count
+                HStack(alignment: .top, spacing: CGFloat(layout.columnGap)) {
+                    ForEach(items[first..<min(first + count, items.endIndex)]) { item in
+                        liveDeskChannel(item, width: CGFloat(layout.tileWidth))
+                    }
+                }
+            }
+        }
     }
 
     /// The tiles of the channels in the frame that holds them (0.9.18): five
@@ -8270,7 +8283,7 @@ extension FluxScreen {
         } label: {
             FluxFocused(id: item.id, logical: key.selected) { highlighted in
                 LiveTVChannelTile(item: item, number: key.number, favorite: key.favorite, highlighted: highlighted, accent: themeAccent,
-                                  width: key.width, preview: highlighted ? nil : livePreview)
+                                  width: key.width, preview: nil)
                     .anchorPreference(key: CatalogLiftAnchor.self, value: .bounds) {
                         highlighted ? CatalogLiftAnchor.Entry(item: item, bounds: $0) : nil
                     }
