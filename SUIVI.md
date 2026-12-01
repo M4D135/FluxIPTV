@@ -34,6 +34,13 @@ reste donc partiellement qualifié. Un workflow ciblé reprend le même banc sur
 `work/playback-check-*` pour obtenir les métriques vidéo manquantes, sans annuler
 les compilations Apple en cours ni modifier les assertions ou les délais.
 Ces résultats ne valent pas validation matérielle de l'Apple TV.
+La [passe instrumentée 46758941640](https://github.com/M4D135/FluxIPTV/actions/runs/46758941640),
+sur l'arbre exact de `e3fdf2f`, précise l'échec VLC : host et drawable montés à
+320 × 180, durée 110 s et recherche possible, vidéo et audio effectivement
+décodés, mais `hasVideoOut=false` et zéro image affichée dans les deux tentatives.
+Le seek de reprise n'est jamais émis. Le banc ciblé compare ensuite les runners
+Mac standard Intel et ARM pour distinguer une capacité graphique du runner
+d'un défaut d'intégration ; aucun seuil ni assertion n'est relâché.
 Le parsing Swift macOS 14, iOS 17 et tvOS 17 réussit, ainsi que les contrôles
 YAML, shell et `git diff --check`. Le préparateur VLC du banc est appelé par
 Bash, ce qui permet son lancement depuis un clone neuf sans build préalable.
