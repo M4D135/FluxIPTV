@@ -461,12 +461,20 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                      expectedFocus: "fixture-live-5", defaults: [Self.keyGap: 0.6]),
             // Up from the first row of the column reaches the key that folds
             // it, at the top of the column; OK folds it, and the table has
-            // the remote on its first channel. Up from that channel goes to
-            // the search above it, not to the key of the column.
+            // the remote on its first channel. Up from that channel reaches
+            // the catalogue axis; Search is one Left away on the same row.
             Scenario(kind: .live, filename: "keys-fold-column.png", actions: [.left, .up, .up, .right, .right, .select],
                      expectedFocus: "fixture-live-0", expectedDefaults: [DeskFolds.storageKey: "column-live"]),
-            Scenario(kind: .live, filename: "keys-up-search.png", actions: [.up],
+            Scenario(kind: .live, filename: "keys-up-axis.png", actions: [.up],
+                     expectedFocus: "catalog-axis"),
+            Scenario(kind: .live, filename: "keys-up-search.png", actions: [.up, .left],
                      expectedFocus: DeskZone.searchID),
+            // Start from the second film so a fallback to the first title
+            // cannot pass: Down must restore it after the axis changes.
+            Scenario(kind: .movie, filename: "keys-axis-return.png", actions: [.right, .up, .select, .down],
+                     expectedFocus: "fixture-movie-1",
+                     expectedDefaults: [CatalogScrollAxis.storageKey: CatalogScrollAxis.horizontal.rawValue],
+                     defaults: [CatalogScrollAxis.storageKey: CatalogScrollAxis.vertical.rawValue]),
             Scenario(kind: .movie, filename: "keys-edge-top.png", actions: [.up, .up],
                      expectedFocus: FluxDockItem.movie.focusID, defaults: [Self.keyGap: 0.6]),
             // From the compass of the zones, Down enters the bar; the next

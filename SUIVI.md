@@ -32,7 +32,7 @@ La revue de reprise a corrigé deux défauts supplémentaires :
 | Cœur Swift | Job réussi sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), y compris contrôles de déclarations et régénération Xcode. Les 303 tests avaient également réussi sur `74a5861` ; les fichiers du cœur sont inchangés. |
 | Android | APK non signé 0.9.39 (81) reconstruit après correctif, CRC ZIP et alignement validés, DEX présent. Les trois ressources du mappeur/bundle TV sont identiques octet pour octet à `b6c4ea3`. SHA-256 APK : `d4bf2674d7c7a0432f32d9fc45817e5202f43e3a97f3def4642507c8e271583b`. |
 | Apple natif | Sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), les builds iOS Simulator, tvOS Simulator et tvOS ARM64 Release réussissent ; le job iOS se termine avec succès. macOS est bloqué par le réseau avant Swift, et le banc de pile rencontre une attente périmée sur les saisons. Les corrections de ce banc sont à rejouer sur la branche de contrôle `work/three-rooms-validation-20261201`. |
-| Interface Mac | [Banc natif indépendant 46743781385](https://github.com/M4D135/FluxIPTV/actions/runs/46743781385) en cours sur le même code produit `983b23e` : compilation des sources réelles avec une entrée de fixture, captures et parcours. Ce banc ne remplace pas la construction complète de l'application distribuée. |
+| Interface Mac | Le [banc natif indépendant 46743781385](https://github.com/M4D135/FluxIPTV/actions/runs/46743781385) a compilé les sources réelles et produit 48 captures sur `983b23e`, puis s'est arrêté sur une ancienne attente du trajet clavier vers Recherche. Les mesures de grille et les fiches précédentes passent. Ce banc ne remplace pas la construction complète de l'application distribuée. |
 
 ### Incident de validation macOS
 
@@ -64,6 +64,21 @@ vérifie les libellés exacts S1/E1 puis S2/E1 et les saisons sélectionnées ap
 de vrais événements XCUIRemote. Aucun code produit ni seuil de pile ne change.
 Parsing Swift tvOS, syntaxe shell et les trois blocs Python du script passent ;
 les contrôles natifs corrigés doivent encore être rejoués.
+
+### Correction du parcours clavier Mac
+
+Le banc Mac a confirmé quatre lignes de chaînes et deux lignes de films
+complètes, les zones de pointeur AppKit et les fiches film et S12/E15. Il s'est
+ensuite arrêté sur `keys-up-search.png` : un seul Haut atteint maintenant le
+bouton `catalog-axis`, alors que l'ancien scénario attendait Recherche.
+
+Le scénario Recherche conserve son résultat attendu avec Haut puis Gauche.
+Un cas distinct vérifie Haut vers le bouton d'axe ; un second sélectionne le
+deuxième film, change l'axe en Horizontal puis descend, et exige le retour à
+ce même film ainsi que la préférence enregistrée. Les autres trajets Haut ont
+été audités. Aucune source produit ni durée ne change ; les parsings macOS
+Intel/ARM et `git diff --check` passent. La prochaine campagne Apple doit
+rejouer ce banc et le banc tvOS corrigé ensemble.
 
 Le parsing Swift tvOS et le contrôle des déclarations des fichiers modifiés
 passent localement ; ils ne remplacent pas le typecheck Xcode ni les tests du
