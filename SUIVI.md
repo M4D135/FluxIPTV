@@ -30,13 +30,13 @@ La revue de reprise a corrigé trois défauts supplémentaires :
   du calcul existant. Les contrôles natifs horizontal Mac et tvOS sont renforcés
   pour vérifier les deux rangées et leur visibilité entière.
 
-La [campagne Apple 46747792669](https://github.com/M4D135/FluxIPTV/actions/runs/46747792669)
-valide maintenant le commit [`865b920`](https://github.com/M4D135/FluxIPTV/commit/865b92059d69e4316a3c58e0761bc60a3738dd4d),
-qui réunit les corrections des bancs de saisons et de clavier Mac ci-dessous.
-Les quatre jobs Apple ont démarré ; les 303 tests Swift et le paquet de sources
-ont réussi. Cette campagne ne comprend pas encore le correctif de géométrie
-horizontale découvert pendant sa revue visuelle ; il doit être validé sur la
-révision suivante.
+La [campagne Apple 46750211984](https://github.com/M4D135/FluxIPTV/actions/runs/46750211984)
+valide maintenant le commit [`b95c54a`](https://github.com/M4D135/FluxIPTV/commit/b95c54a6952e52213c1c1e1d1f06fdd4e18a4d3d),
+qui réunit les corrections des bancs de saisons et de clavier Mac ainsi que
+les deux rangées horizontales. Les 303 tests Swift, les contrôles du projet et
+le paquet de sources ont réussi ; les quatre builds Apple sont en cours.
+La passe précédente sur `865b920` a été remplacée par
+ce push ; ses succès intermédiaires sont conservés dans le tableau ci-dessous.
 
 ### Preuves de cette reprise
 
@@ -44,9 +44,9 @@ révision suivante.
 |---|---|
 | Windows et Linux natifs | [`b6c4ea3`, exécution 46741384173](https://github.com/M4D135/FluxIPTV/actions/runs/46741384173) : les deux jobs réussissent, avec construction des paquets, installation du DEB/extraction du ZIP et lancement réel du smoke, incluant la direction réaffectée maintenue. Le code Web est identique dans `983b23e`. |
 | Web | Sur les sources de `b6c4ea3` : 34 tests Node réussis ; smoke de 30 037 titres réussi ; menu Télécommande et répétition vérifiés dans Chromium en modes Web, Android TV, webOS et bundle de compatibilité TV. Le nouveau test échouait avant le correctif. |
-| Cœur Swift | Sur [`865b920`, exécution 46747792669](https://github.com/M4D135/FluxIPTV/actions/runs/46747792669) : 303 tests XCTest réussis, zéro échec, puis contrôles de déclarations et régénération Xcode réussis. Les fichiers du cœur sont inchangés. |
+| Cœur Swift | Sur [`b95c54a`, exécution 46750211984](https://github.com/M4D135/FluxIPTV/actions/runs/46750211984) : 303 tests XCTest réussis, zéro échec, puis contrôles de déclarations et régénération Xcode réussis. Les fichiers du cœur sont inchangés. |
 | Android | APK non signé 0.9.39 (81) reconstruit après correctif, CRC ZIP et alignement validés, DEX présent. Les trois ressources du mappeur/bundle TV sont identiques octet pour octet à `b6c4ea3`. SHA-256 APK : `d4bf2674d7c7a0432f32d9fc45817e5202f43e3a97f3def4642507c8e271583b`. |
-| Apple natif | Sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), les builds iOS Simulator, tvOS Simulator et tvOS ARM64 Release réussissent ; le job iOS se termine avec succès. macOS est bloqué par le réseau avant Swift, et le banc de pile rencontre une attente périmée sur les saisons. Les corrections de ce banc sont à rejouer sur la branche de contrôle `work/three-rooms-validation-20261201`. |
+| Apple natif | Sur [`865b920`, exécution 46747792669](https://github.com/M4D135/FluxIPTV/actions/runs/46747792669), les builds macOS, iOS Simulator et tvOS Simulator réussissent ; le job iOS se termine avec succès. Sur Mac, le contrôle Keychain et les trois essais vidéo natifs réussissent aussi. Le build tvOS ARM64 Release avait réussi sur `983b23e` ; celui de `865b920` a été annulé avant sa fin. La campagne `46750211984` doit valider l'ensemble sur `b95c54a`. |
 | Interface Mac | Le [banc natif indépendant 46743781385](https://github.com/M4D135/FluxIPTV/actions/runs/46743781385) a compilé les sources réelles et produit 48 captures sur `983b23e`, puis s'est arrêté sur une ancienne attente du trajet clavier vers Recherche. Les mesures de grille et les fiches précédentes passent. Ce banc ne remplace pas la construction complète de l'application distribuée. |
 
 ### Incident de validation macOS
@@ -59,8 +59,8 @@ aucune erreur Swift : la compilation des sources n'a pas commencé.
 
 La relance ciblée a été demandée ; GitHub l'a refusée parce que la campagne
 était encore active (`The workflow run containing this job is already running`).
-La campagne `46747792669` reprend aussi cette construction. Les dépendances et
-le produit n'ont pas été modifiés pour masquer cette défaillance DNS du runner.
+La campagne `46747792669` a ensuite construit macOS avec succès. Les dépendances
+et le produit n'ont pas été modifiés pour masquer cette défaillance DNS du runner.
 
 ### Correction du banc des saisons
 
@@ -125,8 +125,8 @@ preuve matérielle. Le wrapper webOS charge le site publié, dont le déploiemen
 reste une opération distincte du push de cette branche.
 
 **Reprise de la validation :** vérifier le commit réellement testé sur
-`work/three-rooms-validation-20261201` ; la correction des deux rangées exige
-une campagne postérieure à `865b920`. Lire les diagnostics d'une éventuelle
+`work/three-rooms-validation-20261201` : `46750211984` teste `b95c54a`, avec
+la correction des deux rangées. Lire les diagnostics d'une éventuelle
 erreur avant de modifier le produit, puis mettre à jour cette section avec
 les résultats réels. Les trois lots sont déjà
 intégrés : ne pas les réimplémenter. Aucun marqueur de validation native n'est
