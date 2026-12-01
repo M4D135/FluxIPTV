@@ -356,7 +356,7 @@ public struct FluxBackdropChoices: Equatable, Codable, Sendable {
     @MainActor private static var lastRead: (stored: String, choices: FluxBackdropChoices)?
     /// The seven default selections from the macOS appearance studio.
     public static let defaults = FluxBackdropChoices(own: [
-        FluxSpace.home.rawValue: .picture("accueil-flux"),
+        FluxSpace.home.rawValue: .picture("favoris-festival"),
         FluxSpace.favorites.rawValue: .picture("recherche-2"),
         FluxSpace.live.rawValue: .picture("tv-1"),
         FluxSpace.movie.rawValue: .picture("films-1"),

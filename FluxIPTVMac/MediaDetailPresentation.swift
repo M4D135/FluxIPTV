@@ -422,7 +422,7 @@ struct MediaDetailPresentation: View {
             }
             Spacer(minLength: 4)
             if !compact, item.isSeriesCollection { descriptionControl }
-            control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", iconOnly: compact, action: askFavorites)
+            control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
         }
     }
 
@@ -620,7 +620,7 @@ struct MediaDetailPresentation: View {
             .background(focusReport(id))
             #endif
         }
-            .buttonStyle(MediaDetailControlStyle(highlighted: focusedID == id, primary: primary, compact: iconOnly))
+            .buttonStyle(MediaDetailControlStyle(highlighted: focusedID == id, primary: primary, compact: iconOnly, emphasized: id == "favorite"))
             #if os(macOS)
             .focusable()
             #endif
@@ -1368,23 +1368,29 @@ private struct MediaDetailControlStyle: ButtonStyle {
     let highlighted: Bool
     var primary = false
     var compact = false
+    var emphasized = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .minimumScaleFactor(emphasized ? 0.8 : 1)
             #if os(iOS)
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: 16, weight: emphasized ? .bold : .semibold))
             .padding(.horizontal, compact ? 12 : 19).padding(.vertical, compact ? 12 : 14)
+            .frame(minWidth: emphasized ? 120 : nil, minHeight: 44)
             #else
             // The keys of a television, at the size of the window of a Mac.
-            .font(.system(size: Desk.tv(22), weight: .semibold))
+            .font(.system(size: Desk.tv(22), weight: emphasized ? .bold : .semibold))
             .padding(.horizontal, Desk.tv(compact ? 8 : 18)).padding(.vertical, Desk.tv(12))
-            .frame(minWidth: compact ? Desk.tv(48) : nil, minHeight: Desk.tv(66))
+            .frame(minWidth: emphasized ? Desk.tv(150) : compact ? Desk.tv(48) : nil, minHeight: Desk.tv(66))
             #endif
-            .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.5))
-            .background(primary ? Color.cyan.opacity(highlighted ? 0.4 : 0.28) : .white.opacity(highlighted ? 0.16 : 0.05), in: RoundedRectangle(cornerRadius: Desk.tv(16)))
+            .foregroundStyle((emphasized ? Color.yellow : .white).opacity(isEnabled ? 1 : 0.5))
+            .background(primary ? Color.cyan.opacity(highlighted ? 0.4 : 0.28)
+                        : emphasized ? Color.yellow.opacity(highlighted ? 0.25 : 0.15)
+                        : .white.opacity(highlighted ? 0.16 : 0.05), in: RoundedRectangle(cornerRadius: Desk.tv(16)))
             .fluxWindow(radius: Desk.tv(16))
-            .overlay(RoundedRectangle(cornerRadius: Desk.tv(16)).strokeBorder(highlighted && isEnabled ? .white : .white.opacity(0.2), lineWidth: highlighted && isEnabled ? 3 : 1))
+            .overlay(RoundedRectangle(cornerRadius: Desk.tv(16)).strokeBorder(highlighted && isEnabled ? .white
+                : emphasized ? .yellow.opacity(0.65) : .white.opacity(0.2), lineWidth: highlighted && isEnabled ? 3 : emphasized ? 2 : 1))
             .opacity(configuration.isPressed ? 0.82 : 1)
             .contentShape(RoundedRectangle(cornerRadius: Desk.tv(16)))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
@@ -1559,7 +1565,7 @@ extension MediaDetailPresentation {
             HStack(spacing: Desk.tv(6)) {
                 playbackControl
                 control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris",
-                        icon: isFavorite ? "star.fill" : "star", iconOnly: true, action: askFavorites)
+                        icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 if trailerRoute != .unavailable { trailerControlWithStatus }
                 if trailer.phase == .countdown {
                     control("trailer-cancel", title: "Rester sur la fiche", icon: "xmark", iconOnly: true) {
@@ -1948,7 +1954,7 @@ extension MediaDetailPresentation {
                 }
                 HStack(spacing: Desk.pt(8)) {
                     playbackControl
-                    control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", iconOnly: true, action: askFavorites)
+                    control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                     control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
                         descriptionPage = 0; expandedDescription = true; setFocus("description-back")
                     }

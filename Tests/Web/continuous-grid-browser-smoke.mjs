@@ -130,6 +130,32 @@ try {
   await page.keyboard.press("F3");
   await page.keyboard.press("f");
   await heldDirectionSmoke(page, "F3");
+  for (const room of ["films", "direct", "series"]) {
+    await page.evaluate(room => { location.hash = room; }, room);
+    await grid.locator(".media-item").first().focus();
+    const favorites = await page.evaluate(() => localStorage.getItem("flux.web.collections"));
+    await page.keyboard.down("F2");
+    await page.locator("#lists-dialog[open]").waitFor({timeout:3000});
+    await page.keyboard.up("F2");
+    assert.equal(await page.locator("#detail-dialog[open],#play-dialog[open]").count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem("flux.web.collections")), favorites);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !history.state?.fluxCollection);
+    await page.keyboard.press("F2");
+    await page.locator(room === "direct" ? "#play-dialog[open]" : "#detail-dialog[open]").waitFor();
+    if (room !== "direct") {
+      const play = page.locator("#details .detail-primary-actions .accent");
+      const favorite = page.locator("#details .detail-primary-actions .favorite-control");
+      await favorite.waitFor();
+      const p = await play.boundingBox(), f = await favorite.boundingBox();
+      assert(f.x >= p.x + p.width, "Favoris remains to the right of Voir");
+      assert(Math.abs(f.y - p.y) < 2, "the primary actions stay on one row");
+      await play.focus();
+      await page.keyboard.press("F3");
+      assert.equal(await favorite.evaluate(node => node === document.activeElement), true);
+    }
+    await page.keyboard.press("Escape");
+  }
   assert.deepEqual(errors,[]);
   console.log("Grille 30 037 titres locaux : limites 84/100 dans les deux sens, 2 axes, 3 catalogues, IDs, recherche, resize, DOM borné, OK remappé court/long et directions remappées maintenues vérifiés.");
   await context.close();

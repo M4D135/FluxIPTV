@@ -914,7 +914,9 @@ function filmSheet(i, focusOffset) {
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
-  actions.append(button(i.kind === "series" ? uiText("Regarder") : uiText("Voir le film"), () => { preview?.stop(); openPlayer(playable); }, "play", "accent"), filmFavorite(i));
+  const primaryActions = el("div", null, "detail-primary-actions");
+  primaryActions.append(button(i.kind === "series" ? uiText("Regarder") : uiText("Voir le film"), () => { preview?.stop(); openPlayer(playable); }, "play", "accent"), filmFavorite(i));
+  actions.append(primaryActions);
   const previewControls = el("div", null, "film-action-slot");
   actions.classList.add("film-actions");
   actions.append(previewControls);
@@ -927,7 +929,7 @@ function filmSheet(i, focusOffset) {
   const credits = el("section", null, "credits");
   box.dataset.layout = "film";
   box.replaceChildren(top, col, media, credits, neighbours);
-  (nextFocus || actions.firstElementChild).focus({preventScroll:true});
+  (nextFocus || primaryActions.firstElementChild).focus({preventScroll:true});
   const observers = [];
   function disconnectReaders() {
     for (const observer of observers) observer.disconnect();
@@ -1095,8 +1097,9 @@ async function seriesScreen(i) {
       if (tag?.trim()) tags.append(badge(tag.trim()));
     }
     const actions = el("div", null, "inline");
-    actions.append(button(uiText("Regarder") + " " + code, () => openPlayer({ ...ep, kind: "episode", seriesKey }), "play", "accent"),
-      onHold(namedButton(uiText("Favoris et listes"), () => openCollection(i), "star"), () => addGeneralFavorite(i)));
+    const primaryActions = el("div", null, "detail-primary-actions");
+    primaryActions.append(button(uiText("Regarder") + " " + code, () => openPlayer({ ...ep, kind: "episode", seriesKey }), "play", "accent"), filmFavorite(i));
+    actions.append(primaryActions);
     const synopsis = ep.synopsis || i.synopsis;
     if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
     panel.replaceChildren(still, el("h2", ep.title), tags, actions);

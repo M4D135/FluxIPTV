@@ -1,5 +1,32 @@
 # Suivi du travail — FLUX IPTV
 
+## 1er décembre · accueil Palmarès et accès aux favoris — 0.9.39 (81)
+
+À la demande de David, « Palmarès » (`favoris-festival`) devient le fond par
+défaut de l'accueil sur les clients Apple et Web, donc aussi dans les clients
+Android TV, webOS, Windows et Linux qui utilisent ces ressources Web.
+Le repli CSS affiche la même image en paysage et en portrait ; le bundle de
+compatibilité TV est reconstruit. Les images déjà choisies dans les préférences
+restent conservées, et l'ancien fond FLUX reste disponible dans le Studio.
+
+Le bouton Favoris reste à droite de Voir dans les fiches film et série :
+libellé visible, étoile et fond dorés, cible agrandie et focus marqué. Sur Apple,
+les cartes film, série et chaîne partagent le bouton d'appui long existant :
+il ouvre le menu Favoris/listes et consomme le relâchement, sans lancer la
+lecture ni ajouter automatiquement le titre. Les anciens gestes concurrents
+sont retirés ; les directions de navigation restent inchangées.
+
+Les seize tests `SpaceAppearanceTests` réussissent, dont le choix initial,
+la conservation des préférences sauvegardées et la présence des images Apple TV.
+Le contrôle de reconstruction du bundle TV réussit. Dans Chromium, les fonds
+par défaut et personnalisés sont vérifiés en paysage/portrait, ainsi que
+l'appui long sur les trois types de cartes (télécommande, souris, tactile),
+le retour aux actions courtes et l'accès par Droite de Voir à Favoris.
+À 390 pixels de large, les deux boutons restent côte à côte sans débordement.
+Le parsing Swift tvOS 17, iOS 17 et macOS 14 réussit ; les assertions UI natives
+renforcées sont préparées mais non exécutées sous Linux. La campagne Apple
+`46750211984` citée ci-dessous porte sur `b95c54a`, avant ces ajustements.
+
 ## 1er décembre · grilles continues et télécommandes — 0.9.39 (81)
 
 La reprise des trois lots est sur `work/fluxiptv-web`. Le commit GitHub

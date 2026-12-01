@@ -227,7 +227,7 @@ final class SpaceAppearanceTests: XCTestCase {
     func testANewInstallShowsTheHomeArtworkAndTheCategoryDefaults() {
         let defaults = FluxBackdropChoices.defaults
         XCTAssertEqual(defaults.all, .automatic)
-        let chosen: [FluxSpace: String] = [.home: "accueil-flux", .favorites: "recherche-2", .live: "tv-1", .movie: "films-1",
+        let chosen: [FluxSpace: String] = [.home: "favoris-festival", .favorites: "recherche-2", .live: "tv-1", .movie: "films-1",
                                            .series: "series-2", .search: "recherche-1", .settings: "reglages-3"]
         for space in chosen.keys {
             let plan = defaults.plan(for: space)

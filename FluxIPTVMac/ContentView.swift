@@ -2973,14 +2973,14 @@ struct FluxScreen: View, Equatable {
         }
     }
     private func liveChannel(_ item: IPTVItem) -> some View {
-        Button {
+        FluxHoldButton(hold: { chooseFavorites(item) }, action: {
             guard !modalOpen else { return }
             #if os(tvOS)
             selectCard(item)
             #else
             pointerSelect(item.id); setPreview(item)
             #endif
-        } label: {
+        }, holdLabel: "Favoris et listes", holdHint: "Maintenir pour choisir les favoris et les listes.") {
             LiveTVChannelLabel(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1,
                                favorite: library.isFavorite(item), highlighted: focusID == item.id,
                                accent: themeAccent,
@@ -2998,14 +2998,13 @@ struct FluxScreen: View, Equatable {
             #endif
             .zIndex(focusID == item.id ? 1 : 0)
             .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84), value: focusID == item.id)
+            #if os(macOS)
             .contextMenu {
                 Button("Regarder", systemImage: "play.fill") { selectCard(item) }
                 Button("Favoris et listes", systemImage: "star") { chooseFavorites(item) }
             }
-            #if os(tvOS)
-            .onLongPressGesture(minimumDuration: 0.65) { chooseFavorites(item) }
-            #else
-            .onLongPressGesture(minimumDuration: 0.65, maximumDistance: 12) { chooseFavorites(item) }
+            #endif
+            #if !os(tvOS)
             .onHover { inside in if inside && !modalOpen { pointerSelect(item.id); setPreview(item) } }
             #endif
     }
@@ -3220,7 +3219,8 @@ struct FluxScreen: View, Equatable {
         FluxProbe.hit("sleeve")
         let favorite = key.favorite
         return ZStack(alignment: .topTrailing) {
-            Button { selectCard(item) } label: {
+            FluxHoldButton(hold: { chooseFavorites(item) }, action: { selectCard(item) },
+                           holdLabel: "Favoris et listes", holdHint: "Maintenir pour choisir les favoris et les listes.") {
                 FluxFocused(id: item.id, logical: key.selected) { focused in
                     VStack(alignment: .leading, spacing: Desk.tv(8)) {
                         CatalogSleeveArtwork(item: item, titled: !key.caption, fillsCell: key.desk)
@@ -3294,11 +3294,6 @@ struct FluxScreen: View, Equatable {
                 #endif
                 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
                 .background(TVCatalogControlFrameProbe(identifier: "catalog-card-\(item.id)").allowsHitTesting(false))
-                #endif
-                #if os(tvOS)
-                .simultaneousGesture(LongPressGesture(minimumDuration: 0.65).onEnded { _ in chooseFavorites(item) })
-                #else
-                .simultaneousGesture(LongPressGesture(minimumDuration: 0.65, maximumDistance: 14).onEnded { _ in chooseFavorites(item) })
                 #endif
                 #if os(macOS)
                 .background { catalogPointerArea(item) }
@@ -8392,7 +8387,7 @@ extension FluxScreen {
     /// row alone but the two it concerns, which read the focus themselves.
     private func liveDeskChannelBody(_ item: IPTVItem, key: ChannelKey) -> some View {
         FluxProbe.hit("channel")
-        return Button {
+        return FluxHoldButton(hold: { chooseFavorites(item) }, action: {
             guard !modalOpen else { return }
             // The pointer has already selected the row under it: a click
             // watches that channel. A touch selects first, then watches.
@@ -8402,7 +8397,7 @@ extension FluxScreen {
             if previewID == item.id { selectCard(item) }
             else { pointerSelect(item.id); setPreview(item) }
             #endif
-        } label: {
+        }, holdLabel: "Favoris et listes", holdHint: "Maintenir pour choisir les favoris et les listes.") {
             FluxFocused(id: item.id, logical: key.selected) { highlighted in
                 LiveTVChannelTile(item: item, number: key.number, favorite: key.favorite, highlighted: highlighted, accent: themeAccent,
                                   width: key.width, preview: nil)
@@ -8421,8 +8416,6 @@ extension FluxScreen {
         .accessibilityHint("Le pointeur affiche l’aperçu. Cliquer pour regarder. Appui long pour les favoris.")
         .accessibilityIdentifier("live-channel-\(item.id)")
         #if os(tvOS)
-        // The remote selects a channel by resting on it; a long press opens its lists.
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.65).onEnded { _ in chooseFavorites(item) })
         .onAppear { browseFocusTargetAppeared(item.id) }
         .onDisappear { mountedBrowseFocusTargets.remove(item.id) }
         // Right on the last tile of a row reads on to the next one, as the
@@ -8436,7 +8429,6 @@ extension FluxScreen {
             Button("Regarder", systemImage: "play.fill") { selectCard(item) }
             Button("Favoris et listes", systemImage: "star") { chooseFavorites(item) }
         }
-        .onLongPressGesture(minimumDuration: 0.65, maximumDistance: 12) { chooseFavorites(item) }
         .contentShape(Rectangle())
         .accessibilityAddTraits(key.selected ? .isSelected : [])
         .background { catalogPointerArea(item) }
@@ -8614,6 +8606,8 @@ private struct CatalogLiftAnchor: PreferenceKey {
 struct FluxHoldButton<Label: View>: View {
     let hold: (() -> Void)?
     let action: () -> Void
+    var holdLabel = "Ajouter aux favoris"
+    var holdHint = "Maintenir pour ajouter aux favoris"
     @ViewBuilder let label: () -> Label
     @State private var consumed = false
 
@@ -8638,8 +8632,8 @@ struct FluxHoldButton<Label: View>: View {
                 if pressing { consumed = false }
             })
             #endif
-            .accessibilityAction(named: Text("Ajouter aux favoris")) { hold() }
-            .accessibilityHint("Maintenir pour ajouter aux favoris")
+            .accessibilityAction(named: Text(LocalizedStringKey(holdLabel))) { hold() }
+            .accessibilityHint(Text(LocalizedStringKey(holdHint)))
         } else {
             Button(action: action, label: label)
         }

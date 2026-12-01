@@ -1152,6 +1152,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.right)
         let star = element("media-detail-favorite", in: app)
         assertFocus(star, in: app)
+        XCTAssertEqual(star.label, "Favoris")
+        XCTAssertGreaterThanOrEqual(star.frame.width, 150)
+        XCTAssertGreaterThanOrEqual(star.frame.height, 66)
+        XCTAssertGreaterThanOrEqual(star.frame.minX, element("media-detail-play", in: app).frame.maxX)
         for _ in 0..<2 {
             XCUIRemote.shared.press(.select, forDuration: 0.9)
             assertCondition(NSPredicate(format: "label == %@", "Dans les favoris"), on: star, in: app)
@@ -1738,6 +1742,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         let season12 = element("media-detail-season-12", in: app)
         let season11 = element("media-detail-season-11", in: app)
         assertFocus(play, in: app)
+        XCUIRemote.shared.press(.right)
+        let favorite = element("media-detail-favorite", in: app)
+        assertFocus(favorite, in: app)
+        XCTAssertEqual(favorite.label, "Favoris")
+        XCTAssertGreaterThanOrEqual(favorite.frame.width, 150)
+        XCTAssertGreaterThanOrEqual(favorite.frame.height, 66)
+        XCTAssertGreaterThanOrEqual(favorite.frame.minX, play.frame.maxX)
+        XCUIRemote.shared.press(.left)
+        assertFocus(play, in: app)
         retainScreenshot("series-01-fiche", in: app)
 
         // Left: the episodes, on the selected one rather than on the nearest row.
@@ -2186,6 +2199,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select, forDuration: 0.9)
         let list = element("favorite-list-0", in: app)
         assertFocus(list, in: app)
+        assertCondition("value == 'Non sélectionnée'", on: list, in: app)
         XCTAssertFalse(element("media-detail-play", in: app).exists,
                        "A held OK also activated the normal film fiche.")
         XCUIRemote.shared.press(.menu)

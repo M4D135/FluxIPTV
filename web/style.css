@@ -144,10 +144,10 @@ span {
   background: linear-gradient(0deg, #0002, transparent 50%);
 }
 body[data-space="accueil"] {
-  --wall-image: url(./assets/accueil-flux.jpg);
+  --wall-image: url(./assets/favoris-festival.jpg);
 }
 body[data-space="accueil"] #wall {
-  background-size: contain;
+  background-size: cover;
   background-color: #101419;
 }
 #wall.poster-wall {
@@ -189,11 +189,6 @@ body[data-space="accueil"] #wall {
   }
   #wall.poster-wall ~ #main .welcome > .symbol {
     font-size: 32px;
-  }
-}
-@media (orientation: portrait) {
-  body[data-space="accueil"] {
-    --wall-image: url(./assets/accueil-flux-portrait.jpg);
   }
 }
 body[data-space="direct"] {
@@ -1907,6 +1902,13 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 }
 #details .film-actions { flex: 0 0 auto; min-height: 3.15em; padding: 3px; margin: -3px; overflow-x: auto; }
 #details .film-actions button { min-height: 2.65em; padding: .44em .6em; margin-inline-end: .38em; font-size: .92em; }
+#details .detail-primary-actions { display: flex; flex: none; align-items: stretch; gap: .55em; max-width: 100%; }
+#details .film-actions .detail-primary-actions { margin-inline-end: .38em; }
+#details .detail-primary-actions button { flex: 0 1 auto; white-space: normal; margin-inline-end: 0; }
+#details .detail-primary-actions .favorite-control { min-width: 8em; min-height: 3.2em; padding: .65em 1em; font-size: 1em; border: 2px solid #ffd45a99; background: #574521b8; }
+#details .detail-primary-actions .favorite-control .symbol { width: 1.4em; height: 1.4em; color: #ffd45a; }
+#details .detail-primary-actions .favorite-control:hover { background: #725b2be0; }
+#details .detail-primary-actions .favorite-control:focus { outline: 3px solid #fff4bd; outline-offset: 2px; box-shadow: 0 0 0 5px #604f23; }
 #details .film-actions [hidden], #details .preview-progress[hidden], #details .film-pages[hidden] { display: none; }
 #details .detail-poster {
   grid-area: media; position: relative; top: auto; right: auto; bottom: auto; left: auto;

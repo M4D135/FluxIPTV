@@ -82,7 +82,7 @@ const packs = {
   ceramic: "ceramique",
 };
 const defaultArt = {
-  accueil: "accueil-flux",
+  accueil: "favoris-festival",
   direct: "direct",
   films: "cinema",
   series: "series",
