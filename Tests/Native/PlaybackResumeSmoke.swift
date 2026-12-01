@@ -62,6 +62,8 @@ private final class AudioEvidence: @unchecked Sendable {
 
 @main private struct PlaybackResumeSmoke {
     @MainActor static func main() {
+        // Preserve the timing of native diagnostics when CI captures stdout.
+        setbuf(stdout, nil)
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         DispatchQueue.global().asyncAfter(deadline: .now() + 240) {
@@ -105,12 +107,53 @@ private final class AudioEvidence: @unchecked Sendable {
         guard export.status == .completed else { throw export.error ?? SmokeFailure("Media export failed") }
     }
 
-    @MainActor private static func wait(_ message: String, seconds: Double = 35, until predicate: () -> Bool) async throws {
+    @MainActor private static func wait(_ message: String, seconds: Double = 35,
+                                       playback: PlaybackController? = nil, until predicate: () -> Bool) async throws {
         let deadline = ProcessInfo.processInfo.systemUptime + seconds
-        while !predicate() {
+        var previousState: String?
+        var lastTrace = -Double.infinity
+        while true {
+            let done = predicate()
+            if let playback, let trace = playbackTrace(playback) {
+                let now = ProcessInfo.processInfo.systemUptime
+                if done || trace.state != previousState || now - lastTrace >= 1 {
+                    print(trace.message)
+                    previousState = trace.state
+                    lastTrace = now
+                }
+            }
+            if done { return }
             guard ProcessInfo.processInfo.systemUptime < deadline else { throw SmokeFailure(message) }
             try await Task.sleep(nanoseconds: 60_000_000)
         }
+    }
+
+    @MainActor private static func playbackTrace(_ controller: PlaybackController) -> (state: String, message: String)? {
+        guard controller.engine == .vlc else { return nil }
+        let fields = Mirror(reflecting: controller).children
+        let generation = (fields.first(where: { $0.label == "generation" })?.value as? UUID)?.uuidString.prefix(8) ?? "unknown"
+        let seekIssued = fields.first(where: { $0.label == "resumeSeekIssued" })?.value as? Bool ?? false
+        let bookmark = fields.first(where: { $0.label == "pendingResume" })?.value as? Double
+        let software = fields.first(where: { $0.label == "softwareVideoRetry" })?.value as? Bool ?? false
+        let surface = fields.first(where: { $0.label == "surface" })?.value as? NSView
+        let decoder = vlcDecoder(controller)
+        let output = decoder?.drawable as? NSView
+        let state = decoder.map { String($0.state.rawValue) } ?? "absent"
+        let hasVideo = decoder?.hasVideoOut == true
+        let playing = decoder?.isPlaying == true
+        // VLCKit 3 does not initialize its statistics result before input opens.
+        let stats = playing ? decoder?.media?.statistics : nil
+        let displayed = stats.map { String($0.displayedPictures) } ?? "unavailable"
+        let decodedVideo = stats.map { String($0.decodedVideo) } ?? "unavailable"
+        let decodedAudio = stats.map { String($0.decodedAudio) } ?? "unavailable"
+        let clock = (decoder?.time.value?.doubleValue ?? -1000) / 1000
+        let length = (decoder?.media?.length.value?.doubleValue ?? -1000) / 1000
+        let surfaceMounted = surface?.window != nil
+        let outputMounted = output?.window != nil
+        let phase = "gen=\(generation) state=\(state) opening=\(controller.opening) playing=\(playing) software=\(software) seekIssued=\(seekIssued) hasVideoOut=\(hasVideo) surfaceMounted=\(surfaceMounted) outputMounted=\(outputMounted) error=\(controller.playbackError != nil)"
+        let stateKey = "\(phase) picture=\((stats?.displayedPictures ?? 0) > 0) video=\((stats?.decodedVideo ?? 0) > 0) audio=\((stats?.decodedAudio ?? 0) > 0)"
+        let message = "TRACE VLC \(phase) clock=\(clock) duration=\(length) seekable=\(decoder?.isSeekable == true) bookmark=\(bookmark.map { String($0) } ?? "none") displayed=\(displayed) decodedVideo=\(decodedVideo) decodedAudio=\(decodedAudio) surface=\(surface.map { NSStringFromRect($0.bounds) } ?? "none") output=\(output.map { NSStringFromRect($0.bounds) } ?? "none")"
+        return (stateKey, message)
     }
 
     @MainActor private static func checkAV(_ controller: PlaybackController, expected: Double) async throws {
@@ -155,7 +198,7 @@ private final class AudioEvidence: @unchecked Sendable {
         guard let decoder = vlcDecoder(controller),
               let media = decoder.media else { throw SmokeFailure("Cannot observe the active VLC decoder") }
         let initial = media.statistics
-        try await wait("VLC audio or displayed-picture counters did not advance at \(expected) s", seconds: 10) {
+        try await wait("VLC audio or displayed-picture counters did not advance at \(expected) s", seconds: 10, playback: controller) {
             let current = (decoder.time.value?.doubleValue ?? -1000) / 1000
             let stats = media.statistics
             return current >= expected - 1 && current <= expected + 10 && decoder.hasVideoOut &&
@@ -187,7 +230,7 @@ private final class AudioEvidence: @unchecked Sendable {
         }
         mount()
         playback.play(resumed, urls: [mediaURL])
-        try await wait("The resumed movie never issued its seek") {
+        try await wait("The resumed movie never issued its seek", playback: playback) {
             let issued = Mirror(reflecting: playback).children.first(where: { $0.label == "resumeSeekIssued" })?.value as? Bool
             return issued == true || playback.playbackError != nil
         }
@@ -204,7 +247,7 @@ private final class AudioEvidence: @unchecked Sendable {
         mount()
         playback.play(resumed, urls: [missingURL])
         weak var failedDecoder: VLCMediaPlayer?
-        try await wait("The missing resumed media did not report a playback error") {
+        try await wait("The missing resumed media did not report a playback error", playback: playback) {
             if failedDecoder == nil { failedDecoder = vlcDecoder(playback) }
             return playback.playbackError != nil
         }
@@ -219,7 +262,7 @@ private final class AudioEvidence: @unchecked Sendable {
                                 kind: kind, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov")
             mount()
             playback.play(next, urls: [mediaURL])
-            try await wait("A later \(kind.rawValue) stayed black after the failed resume") {
+            try await wait("A later \(kind.rawValue) stayed black after the failed resume", playback: playback) {
                 !playback.opening && (playback.isPlaying || playback.playbackError != nil)
             }
             guard playback.playbackError == nil, playback.engine == engine.preferred, playback.playingItem?.id == nextID else {
@@ -313,7 +356,7 @@ private final class AudioEvidence: @unchecked Sendable {
                     print("\(kind.rawValue) · \(engine.rawValue) · \(fromBeginning ? "restart" : "resume")")
                     playback.play(item, urls: [mediaURL], fromBeginning: fromBeginning)
                     if fromBeginning { playback.retry(preferred: engine.preferred) }
-                    try await wait("Playback did not open") { !playback.opening && (playback.isPlaying || playback.playbackError != nil) }
+                    try await wait("Playback did not open", playback: playback) { !playback.opening && (playback.isPlaying || playback.playbackError != nil) }
                     guard playback.playbackError == nil, playback.engine == engine.preferred, playback.history.entries[id]?.completed == true
                     else { throw SmokeFailure(playback.playbackError ?? "Engine or watched state changed") }
                     if engine == .native { try await checkAV(playback, expected: fromBeginning ? 0 : 64) }

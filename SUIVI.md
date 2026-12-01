@@ -24,8 +24,16 @@ de nouvelles images et de l'audio sur un film et une chaîne. Des commandes
 d'arrêt tardives envoyées aux anciens VLC doivent laisser avancer la nouvelle
 lecture. Le cas HTTP vérifie l'échec d'un média ; il ne simule pas le rare statut
 global `.failed` d'AVPlayer. Un job macOS indépendant exécute ce banc dans la CI
-Apple, avec ses diagnostics sauvegardés. Son résultat sur le correctif reste
-à recueillir ; il ne vaut pas validation matérielle de l'Apple TV.
+Apple, avec ses diagnostics sauvegardés. Sur
+[`004565d`, exécution 46757268968](https://github.com/M4D135/FluxIPTV/actions/runs/46757268968),
+les quatre reprises/redémarrages AVPlayer et les deux lectures après erreur
+réussissent avec images distinctes et PCM non silencieux. La première ouverture
+VLC échoue avant l'émission du seek, après les deux délais initiaux de 12 secondes
+(matériel puis logiciel), avec absence de première image validée. Le correctif
+reste donc partiellement qualifié. Un workflow ciblé reprend le même banc sur
+`work/playback-check-*` pour obtenir les métriques vidéo manquantes, sans annuler
+les compilations Apple en cours ni modifier les assertions ou les délais.
+Ces résultats ne valent pas validation matérielle de l'Apple TV.
 Le parsing Swift macOS 14, iOS 17 et tvOS 17 réussit, ainsi que les contrôles
 YAML, shell et `git diff --check`. Le préparateur VLC du banc est appelé par
 Bash, ce qui permet son lancement depuis un clone neuf sans build préalable.

@@ -1,0 +1,39 @@
+name: Native playback recovery
+on:
+  push:
+    branches: ['work/playback-check-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  playback-resume:
+    name: Native playback resume and recovery
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise real pictures and audio after resume and failure
+        run: |
+          mkdir -p build/logs
+          xcodebuild -version 2>&1 | tee build/logs/playback-toolchain.log
+          bash scripts/test-playback-resume.sh 2>&1 | tee build/logs/playback-resume-native.log
+      - name: Save playback diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playback-resume-diagnostics-${{ github.run_attempt }}
+          path: build/logs/
+          if-no-files-found: warn
+          retention-days: 14
