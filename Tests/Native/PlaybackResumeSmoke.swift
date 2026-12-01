@@ -181,10 +181,13 @@ private final class AudioEvidence: @unchecked Sendable {
     @MainActor private static func checkVideoOutputEnvironment(_ window: NSWindow) {
         // Match modules/video_output/macosx.m in the bundled libVLC 79128878.
         // This is a diagnostic probe, not an alternate renderer or a skip gate.
+        // NSOpenGL.h defines NSOpenGLPFAWindow as 80. Swift hides that obsolete
+        // symbol, so retain its exact ABI value used by the bundled Obj-C code.
+        let windowAttribute: NSOpenGLPixelFormatAttribute = 80
         let attributes: [NSOpenGLPixelFormatAttribute] = [
             UInt32(NSOpenGLPFADoubleBuffer), UInt32(NSOpenGLPFAAccelerated), UInt32(NSOpenGLPFANoRecovery),
             UInt32(NSOpenGLPFAColorSize), 24, UInt32(NSOpenGLPFAAlphaSize), 8,
-            UInt32(NSOpenGLPFADepthSize), 24, UInt32(NSOpenGLPFAWindow), UInt32(NSOpenGLPFAAllowOfflineRenderers), 0
+            UInt32(NSOpenGLPFADepthSize), 24, windowAttribute, UInt32(NSOpenGLPFAAllowOfflineRenderers), 0
         ]
         let format = NSOpenGLPixelFormat(attributes: attributes)
         let context = format.flatMap { NSOpenGLContext(format: $0, share: nil) }
