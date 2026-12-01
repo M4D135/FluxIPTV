@@ -1,5 +1,51 @@
 # Suivi du travail — FLUX IPTV
 
+## 1er décembre · grilles continues et télécommandes — 0.9.39 (81)
+
+La reprise des trois lots est sur `work/fluxiptv-web`. Le commit GitHub
+`74a5861db3f0c6511971235f2626547fe77fb493` contient exactement les mêmes fichiers
+que le commit local de passation `fb2e8c7dc23cc50f7e47906d3c063db8e7eaac3c` :
+grilles continues Apple dans les deux axes, profils et réaffectation des touches
+Apple, puis mappeur commun Web/Android/webOS/Electron. Les anciennes limites de
+pagination disparaissent ; sélection, recherche et filtres sont conservés.
+
+La revue de reprise a corrigé deux défauts supplémentaires :
+
+- [`b6c4ea3`](https://github.com/M4D135/FluxIPTV/commit/b6c4ea381f7a73a994184cd2f570d8b62377fa2c) :
+  une direction réaffectée maintenue suit maintenant le nouveau contrôle ayant
+  le focus à chaque répétition. Auparavant elle restait attachée à la première
+  case. OK garde sa cible initiale pour préserver son appui court/long. Le bundle
+  TV est reconstruit ; le test de régression tourne aussi dans le smoke Electron.
+- [`983b23e`](https://github.com/M4D135/FluxIPTV/commit/983b23e804f6422108f979d20ed14de330dbce99) :
+  sur Apple TV, Valider réaffecté active Retour/Accueil, les icônes et les lignes
+  des dossiers du dock depuis Réglages. Le routage utilise le focus natif réel,
+  sans reprendre une ancienne sélection de catalogue. Trois parcours XCUIRemote
+  sauvegardent Play/Pause → Valider dans le bundle de test isolé et vérifient
+  ces trois cas avec les vrais événements de télécommande.
+
+### Preuves de cette reprise
+
+| Contrôle | Révision et résultat |
+|---|---|
+| Windows et Linux natifs | [`b6c4ea3`, exécution 46741384173](https://github.com/M4D135/FluxIPTV/actions/runs/46741384173) : les deux jobs réussissent, avec construction des paquets, installation du DEB/extraction du ZIP et lancement réel du smoke, incluant la direction réaffectée maintenue. Le code Web est identique dans `983b23e`. |
+| Web | 34 tests Node réussis ; smoke de 30 037 titres réussi ; menu Télécommande et répétition vérifiés dans Chromium en modes Web, Android TV, webOS et bundle de compatibilité TV. Le nouveau test échouait avant le correctif. |
+| Cœur Swift | 303 tests réussis sur `74a5861`, [exécution 46740064861](https://github.com/M4D135/FluxIPTV/actions/runs/46740064861). Les fichiers du cœur ne changent pas dans les deux correctifs. |
+| Apple natif | **En cours** sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), branche de contrôle `work/three-rooms-validation-20261201`. Cette campagne remplace celle de `74a5861` et comprend macOS, iOS Simulator, tvOS Simulator, tvOS appareil non signé et les parcours natifs. |
+
+Le parsing Swift tvOS et le contrôle des déclarations des fichiers modifiés
+passent localement ; ils ne remplacent pas le typecheck Xcode ni les tests du
+simulateur. La revue indépendante de la grille et les neuf tests de navigation
+continue du cœur n'ont pas révélé de défaut supplémentaire. Android et webOS
+restent à éprouver sur téléviseur ; les modes Chromium ne constituent pas cette
+preuve matérielle. Le wrapper webOS charge le site publié, dont le déploiement
+reste une opération distincte du push de cette branche.
+
+**Reprise de la validation :** suivre les jobs de `46741565862`, lire les
+diagnostics d'une éventuelle erreur avant de modifier le produit, puis mettre
+à jour cette section avec les résultats réels. Les trois lots sont déjà
+intégrés : ne pas les réimplémenter. Aucun marqueur de validation native n'est
+annoncé tant que ses builds et parcours ne sont pas terminés.
+
 ## 29 novembre · 0.9.22 (63)
 
 Un appui long sur un film dans l’éventail du dock ouvre son classement. Le bouton de retrait nomme son dossier, y compris les dossiers imbriqués. Une épingle allume l’étoile du film et le rend visible dans Favoris. Le pointeur garde sa position quand un menu prend le focus.
