@@ -361,10 +361,21 @@ private final class AudioEvidence: @unchecked Sendable {
 
     @MainActor private static func run() async throws {
         let args = CommandLine.arguments
-        guard args.count == 5, let mediaURL = URL(string: args[3]) else { throw SmokeFailure("Invalid smoke fixture arguments") }
+        guard args.count == 5 || (args.count == 7 && args[5] == "--engine"),
+              let mediaURL = URL(string: args[3]) else { throw SmokeFailure("Invalid smoke fixture arguments") }
+        let selection = args.count == 7 ? args[6] : "all"
+        let engines: [PlaybackSettings.Engine]
+        switch selection {
+        case "all": engines = [.native, .vlc]
+        case "native": engines = [.native]
+        case "vlc": engines = [.vlc]
+        default: throw SmokeFailure("Expected --engine all, native or vlc")
+        }
+        let scope = engines.map(\.title).joined(separator: " + ")
+        print("Playback resume and recovery scope: \(scope)")
         try await writeMedia(video: URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]))
         try checkLiveTimeline()
-        try checkRetention(URL(fileURLWithPath: args[4]))
+        if engines.contains(.vlc) { try checkRetention(URL(fileURLWithPath: args[4])) }
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier!
         defaults.removePersistentDomain(forName: domain)
@@ -376,7 +387,7 @@ private final class AudioEvidence: @unchecked Sendable {
 
         // Seed ordinary persisted history before constructing each fresh controller.
         // A previously completed title can be in the middle of a second viewing.
-        for engine in [PlaybackSettings.Engine.native, .vlc] {
+        for engine in engines {
             if engine == .vlc {
                 checkVideoOutputEnvironment(window)
                 VLCLibrary.shared().loggers = [VideoOutputDiagnostics()]
@@ -411,6 +422,7 @@ private final class AudioEvidence: @unchecked Sendable {
             }
             try await checkSessionRecovery(engine, mediaURL: mediaURL, window: window)
         }
+        print("PASS: playback resume and recovery (\(scope))")
     }
 }
 #endif

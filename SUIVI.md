@@ -23,8 +23,8 @@ reprise interrompue et un échec HTTP réel, démonte/remonte la surface, puis e
 de nouvelles images et de l'audio sur un film et une chaîne. Des commandes
 d'arrêt tardives envoyées aux anciens VLC doivent laisser avancer la nouvelle
 lecture. Le cas HTTP vérifie l'échec d'un média ; il ne simule pas le rare statut
-global `.failed` d'AVPlayer. Un job macOS indépendant exécute ce banc dans la CI
-Apple, avec ses diagnostics sauvegardés. Sur
+global `.failed` d'AVPlayer. La première exécution du banc complet dans la CI
+Apple a sauvegardé les diagnostics. Sur
 [`004565d`, exécution 46757268968](https://github.com/M4D135/FluxIPTV/actions/runs/46757268968),
 les quatre reprises/redémarrages AVPlayer et les deux lectures après erreur
 réussissent avec images distinctes et PCM non silencieux. La première ouverture
@@ -39,8 +39,35 @@ sur l'arbre exact de `e3fdf2f`, précise l'échec VLC : host et drawable montés
 320 × 180, durée 110 s et recherche possible, vidéo et audio effectivement
 décodés, mais `hasVideoOut=false` et zéro image affichée dans les deux tentatives.
 Le seek de reprise n'est jamais émis. Le banc ciblé compare ensuite les runners
-Mac standard Intel et ARM pour distinguer une capacité graphique du runner
-d'un défaut d'intégration ; aucun seuil ni assertion n'est relâché.
+Mac standard Intel et ARM ; aucun seuil ni assertion n'est relâché.
+Les sondes du run `46761091483`, sur l'arbre exact de `5e4ffc5`, établissent
+le même blocage sur [Intel](https://github.com/M4D135/FluxIPTV/actions/runs/46761091483/job/143049560138)
+et sur [ARM](https://github.com/M4D135/FluxIPTV/actions/runs/46761091483/job/143049560794) : le format
+OpenGL accéléré exigé par le décodeur VLC ne peut pas être créé
+(`pixelFormat=false`, `context=false`), malgré une fenêtre montée. VLC confirme
+`Failure to create CGL context!` puis `video output creation failed`.
+Les six contrôles AVPlayer passent sur chacune des deux architectures avant
+cet échec, avec trois images distinctes et huit ou neuf blocs PCM non silencieux
+par lecture. La sonde ne saute aucun test : les deux tentatives VLC et leurs
+délais restent exécutés. **VLC n'est pas qualifié par ces runners.**
+
+Le job général devient donc `AVPlayer resume and recovery` et sélectionne
+explicitement `--engine native`, avec les six mêmes parcours. Le script garde
+`all` comme valeur par défaut ; `--engine vlc` permet la qualification séparée
+sur un Mac fournissant la sortie graphique requise. Le workflow ciblé reste
+strict pour les deux moteurs et continue à signaler l'échec VLC sur les runners
+hébergés testés. Aucun saut automatique, seuil réduit ou rendu de remplacement
+ne transforme cet échec en validation.
+La sélection des moteurs est vérifiée par neuf cas CLI, le parsing Swift et
+les contrôles shell/YAML. Les lectures natives attestées ci-dessus proviennent
+du banc complet sur l'arbre `5e4ffc5` ; le code du lecteur reste celui de
+`004565d`, sans modification produit supplémentaire pour ces diagnostics.
+
+Sur `004565d`, les 303 tests Swift et les quatre compilations Apple — macOS,
+iOS Simulator, tvOS Simulator et tvOS pour appareil — réussissent. Les jobs iOS
+et tvOS pour appareil sont terminés avec succès, mesure de pile comprise ;
+les parcours d'interface Mac/tvOS continuent. La campagne complète n'est pas
+verte, son job de lecture initial incluant VLC étant en échec.
 Le parsing Swift macOS 14, iOS 17 et tvOS 17 réussit, ainsi que les contrôles
 YAML, shell et `git diff --check`. Le préparateur VLC du banc est appelé par
 Bash, ce qui permet son lancement depuis un clone neuf sans build préalable.
@@ -73,8 +100,9 @@ l'appui long sur les trois types de cartes (télécommande, souris, tactile),
 le retour aux actions courtes et l'accès par Droite de Voir à Favoris.
 À 390 pixels de large, les deux boutons restent côte à côte sans débordement.
 Le parsing Swift tvOS 17, iOS 17 et macOS 14 réussit ; les assertions UI natives
-renforcées sont préparées mais non exécutées sous Linux. La campagne Apple
-`46750211984` citée ci-dessous porte sur `b95c54a`, avant ces ajustements.
+renforcées font partie de la campagne `46757268968` sur `004565d`, dont le
+parcours tvOS est encore en cours. La campagne Apple `46750211984` citée
+ci-dessous porte sur `b95c54a`, avant ces ajustements.
 Le commit [`acb3772`](https://github.com/M4D135/FluxIPTV/commit/acb3772b82cc38e03384063f73daef9ec0092396)
 est poussé ; les deux jobs Windows et Linux de
 [l'exécution 46754645094](https://github.com/M4D135/FluxIPTV/actions/runs/46754645094)
@@ -114,7 +142,10 @@ La [campagne Apple 46750211984](https://github.com/M4D135/FluxIPTV/actions/runs/
 valide maintenant le commit [`b95c54a`](https://github.com/M4D135/FluxIPTV/commit/b95c54a6952e52213c1c1e1d1f06fdd4e18a4d3d),
 qui réunit les corrections des bancs de saisons et de clavier Mac ainsi que
 les deux rangées horizontales. Les 303 tests Swift, les contrôles du projet et
-le paquet de sources ont réussi ; les quatre builds Apple sont en cours.
+le paquet de sources et les quatre builds Apple ont réussi. Les jobs macOS,
+iOS et tvOS pour appareil sont terminés avec succès ; le parcours d'interface
+tvOS est encore en cours. La campagne `46757268968` teste aussi ces changements,
+avec les ajustements des favoris et du lecteur décrits en tête de ce fichier.
 La passe précédente sur `865b920` a été remplacée par
 ce push ; ses succès intermédiaires sont conservés dans le tableau ci-dessous.
 
@@ -126,7 +157,7 @@ ce push ; ses succès intermédiaires sont conservés dans le tableau ci-dessous
 | Web | Sur les sources de `b6c4ea3` : 34 tests Node réussis ; smoke de 30 037 titres réussi ; menu Télécommande et répétition vérifiés dans Chromium en modes Web, Android TV, webOS et bundle de compatibilité TV. Le nouveau test échouait avant le correctif. |
 | Cœur Swift | Sur [`b95c54a`, exécution 46750211984](https://github.com/M4D135/FluxIPTV/actions/runs/46750211984) : 303 tests XCTest réussis, zéro échec, puis contrôles de déclarations et régénération Xcode réussis. Les fichiers du cœur sont inchangés. |
 | Android | APK non signé 0.9.39 (81) reconstruit après correctif, CRC ZIP et alignement validés, DEX présent. Les trois ressources du mappeur/bundle TV sont identiques octet pour octet à `b6c4ea3`. SHA-256 APK : `d4bf2674d7c7a0432f32d9fc45817e5202f43e3a97f3def4642507c8e271583b`. |
-| Apple natif | Sur [`865b920`, exécution 46747792669](https://github.com/M4D135/FluxIPTV/actions/runs/46747792669), les builds macOS, iOS Simulator et tvOS Simulator réussissent ; le job iOS se termine avec succès. Sur Mac, le contrôle Keychain et les trois essais vidéo natifs réussissent aussi. Le build tvOS ARM64 Release avait réussi sur `983b23e` ; celui de `865b920` a été annulé avant sa fin. La campagne `46750211984` doit valider l'ensemble sur `b95c54a`. |
+| Apple natif | Sur [`b95c54a`, exécution 46750211984](https://github.com/M4D135/FluxIPTV/actions/runs/46750211984), les quatre builds Apple réussissent. Les jobs macOS et iOS sont terminés avec succès, ainsi que tvOS ARM64 Release avec sa mesure de pile. Le contrôle Keychain, les trois essais vidéo Mac et le parcours de catalogue Mac réussissent. Le parcours d'interface tvOS reste en cours. |
 | Interface Mac | Le [banc natif indépendant 46743781385](https://github.com/M4D135/FluxIPTV/actions/runs/46743781385) a compilé les sources réelles et produit 48 captures sur `983b23e`, puis s'est arrêté sur une ancienne attente du trajet clavier vers Recherche. Les mesures de grille et les fiches précédentes passent. Ce banc ne remplace pas la construction complète de l'application distribuée. |
 
 ### Incident de validation macOS

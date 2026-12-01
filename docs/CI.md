@@ -18,20 +18,36 @@ Les quatre compilations Apple sont indépendantes : l’échec de l’une n’an
 
 Les jobs Apple utilisent l’image `macos-26-intel` et Xcode **26.3** explicitement sélectionné. Une garde refuse un SDK macOS, iOS Simulator, tvOS Simulator ou tvOS pour appareil antérieur à 26. Cela empêche une compilation apparemment réussie avec l’ancien Xcode 16 de retirer silencieusement le code Liquid Glass. La version de Swift, de Xcode et des SDK est jointe aux diagnostics.
 
-Le job indépendant `Native playback resume and recovery` exécute
-`scripts/test-playback-resume.sh` avec les mêmes sources du lecteur et le
-décodeur VLC macOS du produit. Il ne dépend pas des longs parcours de catalogue.
-Le banc utilise une vidéo et un son locaux, réutilise un même contrôleur entre
-les médias et exige des images décodées nouvelles ainsi que de l'audio réel.
-Son résultat ne remplace pas un essai sur l'Apple TV de l'utilisateur.
+Le job indépendant `AVPlayer resume and recovery` exécute
+`scripts/test-playback-resume.sh --engine native` avec les mêmes sources du
+lecteur. Il ne dépend pas des longs parcours de catalogue. Ses six vérifications
+couvrent reprise/redémarrage des films et séries, puis film et direct après une
+reprise interrompue et une erreur HTTP réelle dans le même contrôleur. Le banc
+utilise une vidéo et un son locaux, et exige de nouvelles images ainsi que du
+PCM non silencieux. Son résultat ne qualifie ni VLC ni le matériel Apple TV.
+
+Le script sélectionne explicitement `--engine all`, `--engine native` ou
+`--engine vlc` ; sa valeur par défaut reste `all`. Les exigences de chaque
+moteur et les délais restent identiques quel que soit le périmètre sélectionné.
 
 Le workflow ciblé `Native playback recovery` exécute le même script sur les
 deux runners standard `macos-26-intel` et `macos-26` (ARM), via les branches
 `work/playback-check-*` ou manuellement. Il permet de diagnostiquer une
 régression du lecteur sans annuler ni recommencer les compilations et parcours
 Apple déjà en cours. Il garde les mêmes délais, assertions et permissions de
-lecture que le job du workflow complet ; les diagnostics distinguent les deux
-machines. Aucun runner large/xlarge n'est utilisé.
+lecture que le banc complet ; les diagnostics distinguent les deux machines.
+Il conserve le périmètre `all`, sans saut automatique d'un moteur. Aucun runner
+large/xlarge n'est utilisé.
+
+Le banc VLC exige la vraie sortie graphique du décodeur livré, avec le format
+OpenGL accéléré demandé par son module macOS. La trace `OpenGL` vérifie ce format
+et son contexte ; annoncer un écran ou une accélération disponible ne suffit pas.
+Un échec de création du contexte laisse le test VLC en échec, sans le remplacer
+par un rendu en mémoire ni retirer l'exigence d'images affichées.
+Le run [46761091483](https://github.com/M4D135/FluxIPTV/actions/runs/46761091483)
+établit cet échec de contexte sur les deux runners hébergés testés. La
+qualification VLC doit donc être obtenue sur un Mac disposant de cette sortie
+graphique ; les succès AVPlayer ne la remplacent pas.
 
 Jusqu’à la 0.9.9, le job macOS exécutait aussi deux bancs du lecteur des bandes-annonces : `scripts/test-youtube-session.sh`, avec une API IFrame locale, et `scripts/test-native-youtube.sh --live`, qui interrogeait YouTube. Depuis le build 33, aucune fiche ne propose plus de bande-annonce. La 0.9.10 retire ce lecteur et YouTubeKit de l’application, et ces deux bancs avec eux.
 

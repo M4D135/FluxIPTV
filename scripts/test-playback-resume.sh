@@ -1,9 +1,16 @@
 #!/bin/bash
-# Run with a graphical macOS session and Xcode. Two optional arguments reuse
-# a local fixture server that supports byte ranges: its document root and URL.
+# Run with a graphical macOS session and Xcode. --engine selects the scope
+# (all by default). Two optional arguments reuse a local byte-range server.
 set -euo pipefail
+engine=all
+if [[ "${1:-}" == --engine ]]; then
+    [[ $# -ge 2 ]] || { echo "Expected --engine all, native or vlc." >&2; exit 2; }
+    engine="$2"
+    shift 2
+fi
+case "$engine" in all|native|vlc) ;; *) echo "Expected --engine all, native or vlc." >&2; exit 2;; esac
+[[ $# == 0 || $# == 2 ]] || { echo "Usage: $0 [--engine all|native|vlc] [served-directory loopback-base-url]" >&2; exit 2; }
 [[ "$(uname -s)" == Darwin ]] || { echo "Requires macOS and Xcode." >&2; exit 1; }
-[[ $# == 0 || $# == 2 ]] || { echo "Usage: $0 [served-directory loopback-base-url]" >&2; exit 2; }
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/flux-resume-smoke.XXXXXX")"
 served=""
@@ -60,4 +67,4 @@ else
     base="http://127.0.0.1:$(cat "$work/port")"
 fi
 cat "$repo"/web/assets/direct-{0,1,2}.ts > "$work/sample.ts"
-"$app/MacOS/PlaybackResumeSmoke" "$repo/Tests/Native/Fixtures/trailer.mp4" "$served/sample.mov" "$base/sample.mov" "$work/sample.ts"
+"$app/MacOS/PlaybackResumeSmoke" "$repo/Tests/Native/Fixtures/trailer.mp4" "$served/sample.mov" "$base/sample.mov" "$work/sample.ts" --engine "$engine"

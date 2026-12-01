@@ -49,7 +49,7 @@ jobs:
           retention-days: 14
 
   playback-resume:
-    name: Native playback resume and recovery
+    name: AVPlayer resume and recovery
     runs-on: macos-26-intel
     timeout-minutes: 10
     env:
@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p build/logs
           xcodebuild -version 2>&1 | tee build/logs/playback-toolchain.log
-          bash scripts/test-playback-resume.sh 2>&1 | tee build/logs/playback-resume-native.log
+          bash scripts/test-playback-resume.sh --engine native 2>&1 | tee build/logs/playback-resume-native.log
       - name: Save playback diagnostics
         if: always()
         uses: actions/upload-artifact@v4
