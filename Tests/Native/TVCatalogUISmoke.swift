@@ -1088,6 +1088,19 @@ enum MainStackWatermark {
             .flatMap(CatalogScrollAxis.init(rawValue:)) ?? .vertical
         UserDefaults.standard.set(axis.rawValue, forKey: CatalogScrollAxis.storageKey)
         UserDefaults.standard.removeObject(forKey: RemoteKeyPreferences.storageKey)
+        // Exercise a saved custom binding through real XCUIRemote events.
+        // This is the isolated fixture bundle, before the production router
+        // is created; no focus or activation is injected by this preference.
+        if ProcessInfo.processInfo.environment["FLUX_UI_SELECT_KEY"] == "playPause" {
+            var preferences = RemoteKeyPreferences(profile: .appleClickpad)
+            let assigned = preferences.assign(.init("remote.playPause"), to: .select,
+                                              on: .tvOS, replacingConflict: true)
+            guard assigned == .assigned else {
+                fail(TVCatalogUIFailure.assertion("Could not prepare the custom Select binding."))
+            }
+            do { try preferences.save(to: .standard) }
+            catch { fail(error) }
+        }
         // The mode of the remote is saved by Play/Pause held down: each
         // launch starts from the classic one, or from the pointer it asks
         // for: "pointer", or any screen with FLUX_UI_POINTER=1.

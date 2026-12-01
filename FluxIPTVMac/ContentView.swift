@@ -1528,7 +1528,17 @@ struct FluxScreen: View, Equatable {
         case .up, .down, .left, .right: return false
         case .select:
             #if os(tvOS)
-            if page == .settings || playerSettings != nil { return FluxPointerState.shared.mappedNavigation(.select) }
+            if page == .settings || playerSettings != nil {
+                // Settings own their content focus, but the dock and the
+                // header still use the screen's actions. Use the control
+                // that actually has native focus, never a stale catalogue ID.
+                if let id = FluxFocusLedger.shared.real,
+                   id == DeskZone.backID || id == DeskZone.homeID || DockEntry.isShelfID(id)
+                    || dockEntryIDs(hero: showsHome).contains(id) {
+                    return deskActivate(id)
+                }
+                return FluxPointerState.shared.mappedNavigation(.select)
+            }
             #endif
             dispatch(.select)
         case .back: dispatch(.back)

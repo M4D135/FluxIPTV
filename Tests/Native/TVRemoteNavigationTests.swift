@@ -898,6 +898,88 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE without the dock the pointer gave the remote to Home and Back at the top of the settings; its click on Back left them, on Home led home, and on Fermer closed the settings over the picture")
     }
 
+    /// Settings controls keep their own focus state; their header must still
+    /// execute the screen action when Select comes from a different button.
+    @MainActor
+    func testRemappedSelectActivatesSettingsBackAndHome() {
+        for destination in ["desk-back", "desk-home"] {
+            let app = launch("settings", environment: ["FLUX_UI_SELECT_KEY": "playPause", "FLUX_UI_DOCK_HIDDEN": "1"])
+            let sources = element("settings-page-sources", in: app)
+            let back = element("desk-back", in: app)
+            let home = element("desk-home", in: app)
+            assertFocus(sources, in: app)
+            for _ in 0..<4 where !holdsFocus(back) && !holdsFocus(home) { XCUIRemote.shared.press(.up) }
+            XCTAssertTrue(holdsFocus(back) || holdsFocus(home), "Up did not reach the real settings header.")
+            let target = destination == "desk-back" ? back : home
+            if !holdsFocus(target) { XCUIRemote.shared.press(destination == "desk-back" ? .left : .right) }
+            assertFocus(target, in: app)
+            retainScreenshot("mapped-select-\(destination)-focused", in: app)
+            XCUIRemote.shared.press(.playPause)
+            XCTAssertTrue(element("desk-home-screen", in: app).waitForExistence(timeout: 10 * Self.patience),
+                          "The remapped Select did not activate \(destination).")
+            assertCondition("exists == false", on: sources, in: app)
+            app.terminate()
+        }
+        print("PASS: TV_REMOTE a persisted Play/Pause-to-Select binding activated Back and Home from their real native focus in Settings")
+    }
+
+    @MainActor
+    func testRemappedSelectActivatesDockWhileSettingsAreOpen() {
+        let app = launch("settings", environment: ["FLUX_UI_SELECT_KEY": "playPause"])
+        defer { app.terminate() }
+        let sources = element("settings-page-sources", in: app)
+        assertFocus(sources, in: app)
+        let dock = ["navigation-tab-live", "navigation-tab-movie", "navigation-tab-series",
+                    "navigation-search", "navigation-tab-favorites", "navigation-settings"].map { element($0, in: app) }
+        for _ in 0..<14 where !dock.contains(where: holdsFocus) { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(dock.contains(where: holdsFocus), "Down did not reach the real dock from Settings.")
+        let television = element("navigation-tab-live", in: app)
+        walkDock(to: television, in: app)
+        assertFocus(television, logical: "tab-live", in: app)
+        XCTAssertTrue(sources.exists, "Settings closed before the remapped Select was pressed.")
+        retainScreenshot("mapped-select-settings-dock-focused", in: app)
+        XCUIRemote.shared.press(.playPause)
+        assertCondition("exists == false", on: sources, in: app)
+        XCTAssertTrue(appears(element("live-channel-fixture-live-0", in: app)),
+                      "The remapped Select did not open Television from the settings dock.")
+        XCTAssertFalse(element("desk-home-screen", in: app).exists)
+        print("PASS: TV_REMOTE a persisted Play/Pause-to-Select binding activated the focused TV dock entry while Settings was open")
+    }
+
+    @MainActor
+    func testRemappedSelectOpensDockFolderTitleFromSettings() {
+        let app = launch("dock", environment: ["FLUX_UI_SELECT_KEY": "playPause"])
+        defer { app.terminate() }
+        let card = element("catalog-card-fixture-movie-1", in: app)
+        let settings = element("navigation-settings", in: app)
+        let sources = element("settings-page-sources", in: app)
+        let folder = element("navigation-dock-stack-default-movie", in: app)
+        let first = element("dock-fan-fixture-movie-0", in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.down)
+        walkDock(to: settings, in: app)
+        XCUIRemote.shared.press(.playPause)
+        assertFocus(sources, in: app)
+
+        let dock = ["navigation-tab-live", "navigation-tab-movie", "navigation-tab-series",
+                    "navigation-search", "navigation-tab-favorites", "navigation-settings",
+                    "navigation-dock-item-shortcuts-fixture-live-0", "navigation-dock-item-shortcuts-fixture-movie-1",
+                    "navigation-dock-resume-fixture-movie-2", "navigation-dock-stack-default-movie"].map { element($0, in: app) }
+        for _ in 0..<14 where !dock.contains(where: holdsFocus) { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(dock.contains(where: holdsFocus), "Down did not reach the filled dock from Settings.")
+        walkDock(to: folder, in: app)
+        XCUIRemote.shared.press(.playPause)
+        assertFocus(first, logical: "dock-fan-fixture-movie-0", in: app)
+        XCTAssertTrue(sources.exists, "Opening the folder must keep Settings behind it.")
+        retainScreenshot("mapped-select-settings-folder-row-focused", in: app)
+        XCUIRemote.shared.press(.playPause)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        assertCondition("exists == false", on: sources, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Au-delà des dunes"),
+                        on: element("media-detail-title", in: app), in: app)
+        print("PASS: TV_REMOTE the remapped Select opened a dock folder and its focused film from Settings through native remote events")
+    }
+
     /// Over the picture the thumb is the picture's; a panel over it, the
     /// languages, gives it back to the pointer.
     @MainActor
