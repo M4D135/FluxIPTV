@@ -23,6 +23,28 @@ private struct SmokeFailure: Error, CustomStringConvertible {
     init(_ message: String) { description = message }
 }
 
+// This logger exists only in the local-fixture executable. Keep the video
+// output's errors, without enabling VLC's verbose stream/network logging.
+private final class VideoOutputDiagnostics: NSObject, VLCLogging {
+    var level: VLCLogLevel = .error
+    private let lock = NSLock()
+    private var recorded = Set<String>()
+
+    func handleMessage(_ message: String, logLevel level: VLCLogLevel, context: VLCLogContext?) {
+        guard level == .error else { return }
+        let lower = message.lowercased()
+        let module = context?.module.lowercased() ?? "unknown"
+        let object = context?.objectType.lowercased() ?? "unknown"
+        guard [lower, module, object].contains(where: { text in
+            ["video output", "vout", "opengl", "gl context", "pixel format", "macosx"].contains { text.contains($0) }
+        }) else { return }
+        let redacted = message.replacingOccurrences(of: #"\b[a-zA-Z][a-zA-Z0-9+.-]*://\S+"#,
+                                                    with: "<URL>", options: .regularExpression)
+        let diagnostic = "TRACE VLC video-error module=\(module) object=\(object) message=\(redacted)"
+        if lock.withLock({ recorded.insert(diagnostic).inserted }) { print(diagnostic) }
+    }
+}
+
 private final class AudioEvidence: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -154,6 +176,22 @@ private final class AudioEvidence: @unchecked Sendable {
         let stateKey = "\(phase) picture=\((stats?.displayedPictures ?? 0) > 0) video=\((stats?.decodedVideo ?? 0) > 0) audio=\((stats?.decodedAudio ?? 0) > 0)"
         let message = "TRACE VLC \(phase) clock=\(clock) duration=\(length) seekable=\(decoder?.isSeekable == true) bookmark=\(bookmark.map { String($0) } ?? "none") displayed=\(displayed) decodedVideo=\(decodedVideo) decodedAudio=\(decodedAudio) surface=\(surface.map { NSStringFromRect($0.bounds) } ?? "none") output=\(output.map { NSStringFromRect($0.bounds) } ?? "none")"
         return (stateKey, message)
+    }
+
+    @MainActor private static func checkVideoOutputEnvironment(_ window: NSWindow) {
+        // Match modules/video_output/macosx.m in the bundled libVLC 79128878.
+        // This is a diagnostic probe, not an alternate renderer or a skip gate.
+        let attributes: [NSOpenGLPixelFormatAttribute] = [
+            UInt32(NSOpenGLPFADoubleBuffer), UInt32(NSOpenGLPFAAccelerated), UInt32(NSOpenGLPFANoRecovery),
+            UInt32(NSOpenGLPFAColorSize), 24, UInt32(NSOpenGLPFAAlphaSize), 8,
+            UInt32(NSOpenGLPFADepthSize), 24, UInt32(NSOpenGLPFAWindow), UInt32(NSOpenGLPFAAllowOfflineRenderers), 0
+        ]
+        let format = NSOpenGLPixelFormat(attributes: attributes)
+        let context = format.flatMap { NSOpenGLContext(format: $0, share: nil) }
+        context?.makeCurrentContext()
+        let current = context != nil && NSOpenGLContext.current === context
+        NSOpenGLContext.clearCurrentContext()
+        print("TRACE OpenGL accelerated=\(CGDisplayUsesOpenGLAcceleration(CGMainDisplayID())) pixelFormat=\(format != nil) context=\(context != nil) makeCurrent=\(current) screens=\(NSScreen.screens.count) windowVisible=\(window.isVisible)")
     }
 
     @MainActor private static func checkAV(_ controller: PlaybackController, expected: Double) async throws {
@@ -336,6 +374,10 @@ private final class AudioEvidence: @unchecked Sendable {
         // Seed ordinary persisted history before constructing each fresh controller.
         // A previously completed title can be in the middle of a second viewing.
         for engine in [PlaybackSettings.Engine.native, .vlc] {
+            if engine == .vlc {
+                checkVideoOutputEnvironment(window)
+                VLCLibrary.shared().loggers = [VideoOutputDiagnostics()]
+            }
             for kind in [IPTVMediaKind.movie, .series] {
                 let id = "smoke-\(engine.rawValue)-\(kind.rawValue)"
                 let item = IPTVItem(id: id, sourceID: UUID(), name: id, group: "Integration", logoURL: nil,

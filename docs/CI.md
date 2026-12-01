@@ -26,10 +26,12 @@ les médias et exige des images décodées nouvelles ainsi que de l'audio réel.
 Son résultat ne remplace pas un essai sur l'Apple TV de l'utilisateur.
 
 Le workflow ciblé `Native playback recovery` exécute le même script sur les
-branches `work/playback-check-*` ou manuellement. Il permet de diagnostiquer une
+deux runners standard `macos-26-intel` et `macos-26` (ARM), via les branches
+`work/playback-check-*` ou manuellement. Il permet de diagnostiquer une
 régression du lecteur sans annuler ni recommencer les compilations et parcours
 Apple déjà en cours. Il garde les mêmes délais, assertions et permissions de
-lecture que le job du workflow complet.
+lecture que le job du workflow complet ; les diagnostics distinguent les deux
+machines. Aucun runner large/xlarge n'est utilisé.
 
 Jusqu’à la 0.9.9, le job macOS exécutait aussi deux bancs du lecteur des bandes-annonces : `scripts/test-youtube-session.sh`, avec une API IFrame locale, et `scripts/test-native-youtube.sh --live`, qui interrogeait YouTube. Depuis le build 33, aucune fiche ne propose plus de bande-annonce. La 0.9.10 retire ce lecteur et YouTubeKit de l’application, et ces deux bancs avec eux.
 
