@@ -29,8 +29,23 @@ La revue de reprise a corrigé deux défauts supplémentaires :
 |---|---|
 | Windows et Linux natifs | [`b6c4ea3`, exécution 46741384173](https://github.com/M4D135/FluxIPTV/actions/runs/46741384173) : les deux jobs réussissent, avec construction des paquets, installation du DEB/extraction du ZIP et lancement réel du smoke, incluant la direction réaffectée maintenue. Le code Web est identique dans `983b23e`. |
 | Web | 34 tests Node réussis ; smoke de 30 037 titres réussi ; menu Télécommande et répétition vérifiés dans Chromium en modes Web, Android TV, webOS et bundle de compatibilité TV. Le nouveau test échouait avant le correctif. |
-| Cœur Swift | 303 tests réussis sur `74a5861`, [exécution 46740064861](https://github.com/M4D135/FluxIPTV/actions/runs/46740064861). Les fichiers du cœur ne changent pas dans les deux correctifs. |
-| Apple natif | **En cours** sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), branche de contrôle `work/three-rooms-validation-20261201`. Cette campagne remplace celle de `74a5861` et comprend macOS, iOS Simulator, tvOS Simulator, tvOS appareil non signé et les parcours natifs. |
+| Cœur Swift | Job réussi sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), y compris contrôles de déclarations et régénération Xcode. Les 303 tests avaient également réussi sur `74a5861` ; les fichiers du cœur sont inchangés. |
+| Android | APK non signé 0.9.39 (81) reconstruit après correctif, CRC ZIP et alignement validés, DEX présent. Les trois ressources du mappeur/bundle TV sont identiques octet pour octet à `b6c4ea3`. SHA-256 APK : `d4bf2674d7c7a0432f32d9fc45817e5202f43e3a97f3def4642507c8e271583b`. |
+| Apple natif | **En cours** sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), branche de contrôle `work/three-rooms-validation-20261201`. iOS et tvOS poursuivent leur compilation. Le premier job macOS est bloqué par le réseau du runner, avant compilation Swift ; détail ci-dessous. |
+
+### Incident de validation macOS
+
+Le [job macOS 142980356101](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862/job/142980356101)
+échoue pendant `Resolve Package Graph` : le runner ne résout pas `github.com`
+pour cloner Sparkle et VLCkit (`Could not resolve host`, sortie 74). L'envoi des
+diagnostics rencontre aussi un timeout `CreateArtifact`. Ce résultat ne prouve
+aucune erreur Swift : la compilation des sources n'a pas commencé.
+
+La relance ciblée a été demandée ; GitHub l'a refusée parce que la campagne est
+encore active (`The workflow run containing this job is already running`).
+Attendre la fin des autres jobs, puis relancer uniquement les jobs touchés par
+cet incident. Ne pas modifier les dépendances ou le produit pour masquer une
+défaillance DNS du runner.
 
 Le parsing Swift tvOS et le contrôle des déclarations des fichiers modifiés
 passent localement ; ils ne remplacent pas le typecheck Xcode ni les tests du
