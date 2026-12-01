@@ -20,15 +20,22 @@ La revue de reprise a corrigé deux défauts supplémentaires :
   sur Apple TV, Valider réaffecté active Retour/Accueil, les icônes et les lignes
   des dossiers du dock depuis Réglages. Le routage utilise le focus natif réel,
   sans reprendre une ancienne sélection de catalogue. Trois parcours XCUIRemote
-  sauvegardent Play/Pause → Valider dans le bundle de test isolé et vérifient
-  ces trois cas avec les vrais événements de télécommande.
+  ont été ajoutés pour vérifier ces trois cas avec les vrais événements de
+  télécommande, en sauvegardant Play/Pause → Valider dans le bundle isolé ;
+  leur résultat natif reste en attente.
+
+La [campagne Apple 46747792669](https://github.com/M4D135/FluxIPTV/actions/runs/46747792669)
+valide maintenant le commit [`865b920`](https://github.com/M4D135/FluxIPTV/commit/865b92059d69e4316a3c58e0761bc60a3738dd4d),
+qui réunit les corrections des bancs de saisons et de clavier Mac ci-dessous.
+Les quatre jobs Apple ont démarré. Les changements après `983b23e` concernent
+uniquement les tests et ce suivi ; les sources produit sont inchangées.
 
 ### Preuves de cette reprise
 
 | Contrôle | Révision et résultat |
 |---|---|
 | Windows et Linux natifs | [`b6c4ea3`, exécution 46741384173](https://github.com/M4D135/FluxIPTV/actions/runs/46741384173) : les deux jobs réussissent, avec construction des paquets, installation du DEB/extraction du ZIP et lancement réel du smoke, incluant la direction réaffectée maintenue. Le code Web est identique dans `983b23e`. |
-| Web | 34 tests Node réussis ; smoke de 30 037 titres réussi ; menu Télécommande et répétition vérifiés dans Chromium en modes Web, Android TV, webOS et bundle de compatibilité TV. Le nouveau test échouait avant le correctif. |
+| Web | Sur les sources de `b6c4ea3` : 34 tests Node réussis ; smoke de 30 037 titres réussi ; menu Télécommande et répétition vérifiés dans Chromium en modes Web, Android TV, webOS et bundle de compatibilité TV. Le nouveau test échouait avant le correctif. |
 | Cœur Swift | Job réussi sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), y compris contrôles de déclarations et régénération Xcode. Les 303 tests avaient également réussi sur `74a5861` ; les fichiers du cœur sont inchangés. |
 | Android | APK non signé 0.9.39 (81) reconstruit après correctif, CRC ZIP et alignement validés, DEX présent. Les trois ressources du mappeur/bundle TV sont identiques octet pour octet à `b6c4ea3`. SHA-256 APK : `d4bf2674d7c7a0432f32d9fc45817e5202f43e3a97f3def4642507c8e271583b`. |
 | Apple natif | Sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), les builds iOS Simulator, tvOS Simulator et tvOS ARM64 Release réussissent ; le job iOS se termine avec succès. macOS est bloqué par le réseau avant Swift, et le banc de pile rencontre une attente périmée sur les saisons. Les corrections de ce banc sont à rejouer sur la branche de contrôle `work/three-rooms-validation-20261201`. |
@@ -42,11 +49,10 @@ pour cloner Sparkle et VLCkit (`Could not resolve host`, sortie 74). L'envoi des
 diagnostics rencontre aussi un timeout `CreateArtifact`. Ce résultat ne prouve
 aucune erreur Swift : la compilation des sources n'a pas commencé.
 
-La relance ciblée a été demandée ; GitHub l'a refusée parce que la campagne est
-encore active (`The workflow run containing this job is already running`).
-Attendre la fin des autres jobs, puis relancer uniquement les jobs touchés par
-cet incident. Ne pas modifier les dépendances ou le produit pour masquer une
-défaillance DNS du runner.
+La relance ciblée a été demandée ; GitHub l'a refusée parce que la campagne
+était encore active (`The workflow run containing this job is already running`).
+La campagne `46747792669` reprend aussi cette construction. Les dépendances et
+le produit n'ont pas été modifiés pour masquer cette défaillance DNS du runner.
 
 ### Correction du banc des saisons
 
@@ -88,7 +94,7 @@ restent à éprouver sur téléviseur ; les modes Chromium ne constituent pas ce
 preuve matérielle. Le wrapper webOS charge le site publié, dont le déploiement
 reste une opération distincte du push de cette branche.
 
-**Reprise de la validation :** suivre les jobs de `46741565862`, lire les
+**Reprise de la validation :** suivre les jobs de `46747792669` sur `865b920`, lire les
 diagnostics d'une éventuelle erreur avant de modifier le produit, puis mettre
 à jour cette section avec les résultats réels. Les trois lots sont déjà
 intégrés : ne pas les réimplémenter. Aucun marqueur de validation native n'est
