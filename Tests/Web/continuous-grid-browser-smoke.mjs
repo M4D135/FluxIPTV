@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, mkdir } from "node:fs/promises";
-import { localFixtureServer, fixtureBrowser } from "./remote-browser-smoke.mjs";
+import { localFixtureServer, fixtureBrowser, heldDirectionSmoke } from "./remote-browser-smoke.mjs";
 
 const browser = await fixtureBrowser();
 const server = await localFixtureServer();
@@ -121,7 +121,16 @@ try {
   await page.keyboard.press("F2");
   await page.locator("#detail-dialog[open]").waitFor();
   assert.equal(await page.locator("#lists-dialog[open]").count(),0);
+  await page.keyboard.press("Escape");
+  // Held remapped directions follow the newly focused tile on every repeat.
+  // OK deliberately keeps its original target, as exercised above.
+  await page.evaluate(() => { location.hash="reglages"; });
+  await page.getByRole("button",{name:"Télécommande",exact:true}).click();
+  await page.locator('[data-remote-action="right"]').click();
+  await page.keyboard.press("F3");
+  await page.keyboard.press("f");
+  await heldDirectionSmoke(page, "F3");
   assert.deepEqual(errors,[]);
-  console.log("Grille 30 037 titres locaux : limites 84/100 dans les deux sens, 2 axes, 3 catalogues, IDs, recherche, resize, DOM borné et OK remappé court/long vérifiés.");
+  console.log("Grille 30 037 titres locaux : limites 84/100 dans les deux sens, 2 axes, 3 catalogues, IDs, recherche, resize, DOM borné, OK remappé court/long et directions remappées maintenues vérifiés.");
   await context.close();
 } finally { await browser.close(); await server.close(); }

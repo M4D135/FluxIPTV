@@ -190,6 +190,9 @@ export function installRemoteControls({ document:doc = document, read, write, ex
       consume(event);
       let press = forwarded.get(token);
       if (!press) { press = {key:canonical, target:event.target}; forwarded.set(token, press); }
+      // Each directional repeat starts from the newly focused control. Only OK
+      // keeps its original target so a long press cannot activate another item.
+      else if (directionKeys[action]) press.target = event.target;
       forward(event, press.key, press.target);
       return;
     }

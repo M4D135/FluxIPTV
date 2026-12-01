@@ -32,6 +32,23 @@ export async function fixtureBrowser() {
   return api.chromium.launch({headless:true, executablePath:process.env.FLUX_CHROMIUM || undefined, args:["--no-sandbox"]});
 }
 
+export async function heldDirectionSmoke(page, key) {
+  const grid = page.locator(".continuous-grid");
+  await grid.waitFor();
+  await page.locator(".media-item").first().focus();
+  await page.keyboard.press("Home");
+  const step = await grid.getAttribute("data-scroll-axis") === "horizontal"
+    ? Number(await grid.getAttribute("data-catalog-lanes")) : 1;
+  const index = () => page.evaluate(() => Number(document.activeElement.dataset.catalogIndex));
+  for (let repeat = 1; repeat <= 3; repeat++) {
+    await page.keyboard.down(key);
+    assert.equal(await index(), repeat * step, "a remapped direction keeps moving while held");
+  }
+  await page.keyboard.up(key);
+  await page.keyboard.press(key);
+  assert.equal(await index(), 4 * step, "a fresh press works after releasing a remapped direction");
+}
+
 // Run against a local fixture server or an isolated Electron test profile only.
 export async function remoteSettingsSmoke(page, {screenshots, prefix = "web"} = {}) {
   const openSettings = async () => {
@@ -123,7 +140,12 @@ export async function remoteSettingsSmoke(page, {screenshots, prefix = "web"} = 
   assert.equal(await page.evaluate(() => location.hash), "#films");
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.locator(".media-item").nth(1).evaluate(node => node === document.activeElement), true);
-  console.log(prefix + ": capture, Films, conflit, annulation, profil, reset, expiration, détection, texte et D-pad OK");
+  await openSettings();
+  await assign("right", "F3");
+  await page.keyboard.press("F2");
+  await page.waitForURL(/#films$/);
+  await heldDirectionSmoke(page, "F3");
+  console.log(prefix + ": capture, Films, conflit, annulation, profil, reset, expiration, détection, texte, D-pad et direction remappée maintenue OK");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
