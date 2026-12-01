@@ -1,5 +1,39 @@
 # Suivi du travail — FLUX IPTV
 
+## 1er décembre · écran noir après reprise : récupération du lecteur — 0.9.39 (81)
+
+Le signalement porte sur une reprise de film noire, suivie de lectures également
+noires dans la même session. La revue a trouvé deux défauts du cycle de vie Apple :
+le lecteur AVPlayer était conservé même après son statut global `.failed`, et
+les tentatives VLC de VOD pouvaient réutiliser un décodeur dont l'arrêt
+asynchrone n'était pas terminé. Ces chemins sont compatibles avec le symptôme ; aucun journal de
+l'appareil n'identifie encore lequel a causé l'incident signalé.
+
+AVPlayer est maintenant remplacé lorsqu'il est en échec, et son statut global
+est observé avec les gardes de session et d'identité. Cette exigence est
+documentée par [Apple](https://developer.apple.com/documentation/avfoundation/avplayer/status-swift.property).
+Chaque tentative VLC reçoit un décodeur distinct ; l'ancien lecteur et sa sortie
+sont conservés pendant son retrait, sans agir sur le nouveau lecteur. La
+libération attendue par libVLC se fait hors du fil d'interface. Après une attente
+de changement de position dans le direct, la surface vidéo courante est relue
+avant le rattachement.
+
+Le banc `PlaybackResumeSmoke` garde désormais le même contrôleur après une
+reprise interrompue et un échec HTTP réel, démonte/remonte la surface, puis exige
+de nouvelles images et de l'audio sur un film et une chaîne. Des commandes
+d'arrêt tardives envoyées aux anciens VLC doivent laisser avancer la nouvelle
+lecture. Le cas HTTP vérifie l'échec d'un média ; il ne simule pas le rare statut
+global `.failed` d'AVPlayer. Un job macOS indépendant exécute ce banc dans la CI
+Apple, avec ses diagnostics sauvegardés. Son résultat sur le correctif reste
+à recueillir ; il ne vaut pas validation matérielle de l'Apple TV.
+Le parsing Swift macOS 14, iOS 17 et tvOS 17 réussit, ainsi que les contrôles
+YAML, shell et `git diff --check`. Le préparateur VLC du banc est appelé par
+Bash, ce qui permet son lancement depuis un clone neuf sans build préalable.
+
+Le même enchaînement Web, sur un lecteur Chromium réutilisé, reprend les images
+après erreur HTTP et changement film/épisode/direct. Les trois tests du pont
+Android passent également ; aucun correctif Web spéculatif n'est ajouté.
+
 ## 1er décembre · accueil Palmarès et accès aux favoris — 0.9.39 (81)
 
 À la demande de David, « Palmarès » (`favoris-festival`) devient le fond par
@@ -26,6 +60,10 @@ le retour aux actions courtes et l'accès par Droite de Voir à Favoris.
 Le parsing Swift tvOS 17, iOS 17 et macOS 14 réussit ; les assertions UI natives
 renforcées sont préparées mais non exécutées sous Linux. La campagne Apple
 `46750211984` citée ci-dessous porte sur `b95c54a`, avant ces ajustements.
+Le commit [`acb3772`](https://github.com/M4D135/FluxIPTV/commit/acb3772b82cc38e03384063f73daef9ec0092396)
+est poussé ; les deux jobs Windows et Linux de
+[l'exécution 46754645094](https://github.com/M4D135/FluxIPTV/actions/runs/46754645094)
+réussissent, avec construction et smoke des applications.
 
 ## 1er décembre · grilles continues et télécommandes — 0.9.39 (81)
 

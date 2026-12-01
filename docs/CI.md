@@ -7,6 +7,7 @@ Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions
 | Job | Travail | Fichiers disponibles |
 |---|---|---|
 | Tests du cœur | Swift 6.2 sur Linux, garde syntaxique et déclarations SwiftUI, présence des fonds dessinés et cohérence des projets Xcode partagé et Apple TV générés | Journal des tests et vérifications |
+| Reprise et récupération vidéo | Banc macOS indépendant compilant les vrais contrôleur et surface AVPlayer/VLC ; images et audio vérifiés après reprise, interruption et changement de média | Versions d'outils et journal `playback-resume-native.log` |
 | macOS | Compilation Xcode de `FluxIPTV`, signature désactivée | Journal, résultat `.xcresult`, application compressée si la compilation réussit |
 | iOS | Compilation Xcode de `FluxIPTViOS` pour simulateur | Journal, résultat `.xcresult`, application de simulateur compressée si la compilation réussit |
 | tvOS | Compilation de `FluxIPTV-AppleTV.xcodeproj`, schéma `FluxIPTVTV`, pour simulateur | Journal, résultat `.xcresult`, application de simulateur compressée si la compilation réussit |
@@ -16,6 +17,13 @@ Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions
 Les quatre compilations Apple sont indépendantes : l’échec de l’une n’annule pas les autres. Le job du pack des sources est lui aussi indépendant. Un pack disponible ne signifie donc pas que tous les tests ou toutes les compilations sont réussis.
 
 Les jobs Apple utilisent l’image `macos-26-intel` et Xcode **26.3** explicitement sélectionné. Une garde refuse un SDK macOS, iOS Simulator, tvOS Simulator ou tvOS pour appareil antérieur à 26. Cela empêche une compilation apparemment réussie avec l’ancien Xcode 16 de retirer silencieusement le code Liquid Glass. La version de Swift, de Xcode et des SDK est jointe aux diagnostics.
+
+Le job indépendant `Native playback resume and recovery` exécute
+`scripts/test-playback-resume.sh` avec les mêmes sources du lecteur et le
+décodeur VLC macOS du produit. Il ne dépend pas des longs parcours de catalogue.
+Le banc utilise une vidéo et un son locaux, réutilise un même contrôleur entre
+les médias et exige des images décodées nouvelles ainsi que de l'audio réel.
+Son résultat ne remplace pas un essai sur l'Apple TV de l'utilisateur.
 
 Jusqu’à la 0.9.9, le job macOS exécutait aussi deux bancs du lecteur des bandes-annonces : `scripts/test-youtube-session.sh`, avec une API IFrame locale, et `scripts/test-native-youtube.sh --live`, qui interrogeait YouTube. Depuis le build 33, aucune fiche ne propose plus de bande-annonce. La 0.9.10 retire ce lecteur et YouTubeKit de l’application, et ces deux bancs avec eux.
 

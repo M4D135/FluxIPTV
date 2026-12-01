@@ -31,7 +31,7 @@ for path in "$repo"/build/{macOS,DerivedData}/Build/Products/{Release,Debug}/Flu
     if [[ -f "$path/VLCKit.framework/VLCKit" ]]; then frameworks="$path"; break; fi
 done
 if [[ ! -f "$frameworks/VLCKit.framework/VLCKit" ]]; then
-    TARGET_BUILD_DIR="$app" FRAMEWORKS_FOLDER_PATH=Frameworks "$repo/scripts/prepare-mac-decoder.sh"
+    TARGET_BUILD_DIR="$app" FRAMEWORKS_FOLDER_PATH=Frameworks bash "$repo/scripts/prepare-mac-decoder.sh"
 fi
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 xcrun swiftc -parse-as-library -whole-module-optimization -Onone -swift-version 5 \

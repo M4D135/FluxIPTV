@@ -13,6 +13,33 @@ import VLCKit
 @MainActor protocol VLCOutputHost: AnyObject {
     func renewVideoOutput() -> PlatformVideoView
 }
+
+/// Owns only a retired session. Access moves from the main actor to the
+/// release queue after polling has finished; active playback never uses it.
+private final class RetiredVLCSession: @unchecked Sendable {
+    private var decoder: VLCMediaPlayer?
+    @MainActor private var output: PlatformVideoView?
+
+    @MainActor init(_ decoder: VLCMediaPlayer, output: PlatformVideoView?) {
+        self.decoder = decoder
+        self.output = output
+    }
+
+    @MainActor func releaseWhenStopped() {
+        Task { @MainActor in
+            repeat { try? await Task.sleep(nanoseconds: 100_000_000) }
+            while decoder?.state != .stopped || decoder?.hasVideoOut == true
+            // VLC 3 reports stopped before its input worker finishes. The last
+            // release waits for that worker; it must not block the UI thread.
+            DispatchQueue.global(qos: .utility).async { [self] in
+                decoder = nil
+                // The old drawable stays alive through the decoder's actual
+                // destruction, then AppKit/UIKit releases it on the main thread.
+                DispatchQueue.main.async { [self] in output = nil }
+            }
+        }
+    }
+}
 #endif
 
 /// One audio or subtitle track of the media on screen, whichever engine
@@ -395,6 +422,7 @@ final class PlaybackController: ObservableObject {
         if nativeSubtitleGroup != nil { nativeSubtitleGroup = nil }
     }
     private var observation: AnyCancellable?
+    private var playerObservation: AnyCancellable?
     private var monitor: Task<Void, Never>?
     private var transition: Task<Void, Never>?
     private var attempts: [PlaybackAttempt] = []
@@ -487,7 +515,8 @@ final class PlaybackController: ObservableObject {
         #endif
         lastDiagnostic = ""
         #if os(macOS)
-        if playingItem?.kind == .live, let preview, let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
+        if playingItem?.kind == .live, let preview, preview.status != .failed,
+           let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
            attempts.first?.url == asset.url, attempts.first?.engine == .native,
            let playing = attempts.firstIndex(where: { $0.url == asset.url && $0.engine == .native }) {
             let currentAttempt = attempts.remove(at: playing)
@@ -598,6 +627,10 @@ final class PlaybackController: ObservableObject {
     }
 
     private func configureNative(_ media: AVPlayerItem, url: URL, token: UUID) {
+        // An AVPlayer that has failed cannot recover by replacing its item.
+        // Keep healthy players (including live previews), but retire a failed one.
+        if player.status == .failed { player = AVPlayer() }
+        let nativePlayer = player
         if playingItem?.kind == .live { media.canUseNetworkResourcesForLiveStreamingWhilePaused = true }
         media.preferredForwardBufferDuration = activeSettings.nativeBufferSeconds
         media.preferredPeakBitRate = activeSettings.nativePeakBitrate
@@ -605,6 +638,16 @@ final class PlaybackController: ObservableObject {
         media.preferredMaximumResolution = UIScreen.main.nativeBounds.size
         #endif
         player.automaticallyWaitsToMinimizeStalling = activeSettings.nativeWait
+        playerObservation = nativePlayer.publisher(for: \.status, options: [.initial, .new])
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak nativePlayer] status in
+                guard let self, let nativePlayer, self.generation == token,
+                      self.player === nativePlayer, status == .failed else { return }
+                let error = nativePlayer.error
+                let description = PlaybackDiagnostics.native(Self.nativeFailureKind(error), error: error)
+                let variant = PlaybackPlan.variantTitle(url: url, index: self.urls.firstIndex(of: url) ?? 0)
+                self.fail(token: token, reason: "\(variant) : \(description)")
+            }
         observation = media.publisher(for: \.status, options: [.initial, .new])
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak media] status in
@@ -681,7 +724,8 @@ final class PlaybackController: ObservableObject {
         for option in decoderSettings.vlcOptions { media.addOption(option) }
         // Keep the marker until the VLC attempt is cleanly stopped. It contains no credentials.
         UserDefaults.standard.set(true, forKey: Self.recoveryKey)
-        let vlcPlayer = self.vlcPlayer ?? VLCMediaPlayer()
+        retireVLC()
+        let vlcPlayer = VLCMediaPlayer()
         if let transportReader {
             // libVLC closes its input asynchronously using an unretained C pointer.
             // Keep the reader alive through the decoder's final close callback.
@@ -695,6 +739,22 @@ final class PlaybackController: ObservableObject {
         applyVolume()
     }
 
+    /// stop() is asynchronous in both bundled VLCKit versions. An old stop,
+    /// seek or video output must never belong to the next playback attempt.
+    @discardableResult
+    private func retireVLC() -> VLCMediaPlayer? {
+        guard let retiring = vlcPlayer else { return nil }
+        vlcPlayer = nil
+        vlcActive = false
+        let output = retiring.drawable as? PlatformVideoView
+        // VLCKit 4 queues play(). The drawable setter synchronizes that queue,
+        // so a queued play cannot run after this stop request.
+        retiring.drawable = output
+        retiring.stop()
+        RetiredVLCSession(retiring, output: output).releaseWhenStopped()
+        return retiring
+    }
+
     /// Switching the local reader releases its blocking read before stopping VLC.
     /// The incoming HTTP body keeps filling the same ring while paused or delayed.
     private func seekTransport(to target: Double, catchUp: Bool = false, retry: Bool = false) {
@@ -704,7 +764,7 @@ final class PlaybackController: ObservableObject {
         transportSeekTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 160_000_000)
             guard !Task.isCancelled, let self, self.generation == token, let buffer = self.transportBuffer,
-                  let view = self.surface, view.window != nil else { return }
+                  self.surface?.window != nil else { return }
             let reader = buffer.reader(at: target)
             let media: VLCMedia? = VLCMedia(stream: reader)
             guard let media else { return }
@@ -712,14 +772,17 @@ final class PlaybackController: ObservableObject {
             self.transportReader?.close()
             // Both VLCKit versions stop asynchronously. A fresh decoder cannot
             // inherit the old clock, pictures or a late stop while opening this reader.
-            let previous = self.vlcPlayer
-            self.vlcPlayer = nil
-            self.vlcActive = false
-            previous?.stop()
-            previous?.drawable = nil
+            weak var previous = self.retireVLC()
             for _ in 0..<10 where previous?.hasVideoOut == true {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard !Task.isCancelled, self.generation == token else { return }
+            }
+            // The host can change while the previous decoder is stopping.
+            guard let view = self.surface, view.window != nil, view.bounds.width >= 32, view.bounds.height >= 32 else {
+                reader.close()
+                self.openingTransportReader = false
+                self.fail(token: token, reason: "VLC : impossible de rétablir l’image du direct différé.")
+                return
             }
             self.transportReader = reader
             self.transportClockBase = nil
@@ -1162,6 +1225,7 @@ final class PlaybackController: ObservableObject {
         monitor?.cancel(); monitor = nil
         transition?.cancel(); transition = nil
         observation = nil
+        playerObservation = nil
         cancelNativeSelection()
         nativeResumeOutput = nil
         resumeSeekIssued = false
@@ -1175,7 +1239,6 @@ final class PlaybackController: ObservableObject {
         pendingVLCURL = nil
         player.pause(); player.replaceCurrentItem(with: nil)
         #if !os(macOS) || FLUX_MAC_VLC
-        let retiringTransport = transportReader != nil
         let cleanVLCStop = vlcActive || transportBuffer != nil
         transportSeekTask?.cancel(); transportSeekTask = nil
         transportReader?.close()
@@ -1184,12 +1247,7 @@ final class PlaybackController: ObservableObject {
         transportClockBase = nil; pauseAfterTransportSeek = false; openingTransportReader = false
         if transportCatchUpUntil != nil { vlcPlayer?.rate = 1 }
         transportCatchUpUntil = nil
-        if vlcActive {
-            vlcPlayer?.stop(); vlcActive = false
-            vlcPlayer?.drawable = nil
-            if retiringTransport { vlcPlayer = nil }
-            else { vlcPlayer?.media = nil }
-        } else { vlcPlayer?.drawable = nil }
+        retireVLC()
         if cleanVLCStop && !recoveryMode { UserDefaults.standard.removeObject(forKey: Self.recoveryKey) }
         #endif
         opening = false; isPlaying = false; seekable = false; progress.position = 0

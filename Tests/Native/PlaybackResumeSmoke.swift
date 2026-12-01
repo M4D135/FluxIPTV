@@ -145,10 +145,14 @@ private final class AudioEvidence: @unchecked Sendable {
                      timestamps.first!, timestamps.last!, samples.count, audio.blocks))
     }
 
+    @MainActor private static func vlcDecoder(_ controller: PlaybackController) -> VLCMediaPlayer? {
+        Mirror(reflecting: controller).children.first(where: { $0.label == "vlcPlayer" })?.value as? VLCMediaPlayer
+    }
+
     @MainActor private static func checkVLC(_ controller: PlaybackController, expected: Double) async throws {
         // VLCKit keeps the actual decoder private to the app. Inspect its public
         // output statistics without adding test accessors to the shipping controller.
-        guard let decoder = Mirror(reflecting: controller).children.first(where: { $0.label == "vlcPlayer" })?.value as? VLCMediaPlayer,
+        guard let decoder = vlcDecoder(controller),
               let media = decoder.media else { throw SmokeFailure("Cannot observe the active VLC decoder") }
         let initial = media.statistics
         try await wait("VLC audio or displayed-picture counters did not advance at \(expected) s", seconds: 10) {
@@ -159,6 +163,84 @@ private final class AudioEvidence: @unchecked Sendable {
         }
         let stats = media.statistics
         print("VLC \((decoder.time.value?.doubleValue ?? 0) / 1000) s, pictures \(initial.displayedPictures)→\(stats.displayedPictures), audio \(initial.decodedAudio)→\(stats.decodedAudio)")
+    }
+
+    @MainActor private static func checkSessionRecovery(_ engine: PlaybackSettings.Engine, mediaURL: URL, window: NSWindow) async throws {
+        let id = "recovery-\(engine.rawValue)"
+        let resumed = IPTVItem(id: id, sourceID: UUID(), name: id, group: "Integration", logoURL: nil,
+                               kind: .movie, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov")
+        var history = ViewingHistory()
+        history.record(id: id, seconds: 64, duration: 110)
+        UserDefaults.standard.set(try JSONEncoder().encode(history), forKey: "fluxiptv.history.v1")
+        let playback = PlaybackController()
+        playback.setVolume(0)
+        var settings = playback.settings
+        settings.engine = engine
+        playback.saveSettings(settings, restart: false)
+        defer { playback.stop(); window.contentView = nil }
+
+        // Keep the controller, but leave and re-enter its actual SwiftUI surface,
+        // as returning to a fiche and opening another title does in the app.
+        func mount() {
+            window.contentView = nil
+            window.contentView = NSHostingView(rootView: PlayerSurface(playback: playback, quiet: true))
+        }
+        mount()
+        playback.play(resumed, urls: [mediaURL])
+        try await wait("The resumed movie never issued its seek") {
+            let issued = Mirror(reflecting: playback).children.first(where: { $0.label == "resumeSeekIssued" })?.value as? Bool
+            return issued == true || playback.playbackError != nil
+        }
+        guard playback.opening, playback.playbackError == nil else {
+            throw SmokeFailure(playback.playbackError ?? "The resume was not interrupted while opening")
+        }
+        weak var interruptedDecoder = vlcDecoder(playback)
+        playback.stop()
+        window.contentView = nil
+
+        // A real HTTP failure, while trying the same saved bookmark. This tests
+        // item/session recovery; it does not pretend to force AVPlayer.status.failed.
+        let missingURL = mediaURL.deletingLastPathComponent().appendingPathComponent("missing-resume.mov")
+        mount()
+        playback.play(resumed, urls: [missingURL])
+        weak var failedDecoder: VLCMediaPlayer?
+        try await wait("The missing resumed media did not report a playback error") {
+            if failedDecoder == nil { failedDecoder = vlcDecoder(playback) }
+            return playback.playbackError != nil
+        }
+        guard !playback.opening, !playback.isPlaying, playback.playingItem?.id == id else {
+            throw SmokeFailure("Failed resumed media left an active opening session")
+        }
+        print("\(engine.rawValue) · interrupted resume, then real missing-media error")
+
+        for kind in [IPTVMediaKind.movie, .live] {
+            let nextID = "\(id)-next-\(kind.rawValue)"
+            let next = IPTVItem(id: nextID, sourceID: UUID(), name: nextID, group: "Integration", logoURL: nil,
+                                kind: kind, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov")
+            mount()
+            playback.play(next, urls: [mediaURL])
+            try await wait("A later \(kind.rawValue) stayed black after the failed resume") {
+                !playback.opening && (playback.isPlaying || playback.playbackError != nil)
+            }
+            guard playback.playbackError == nil, playback.engine == engine.preferred, playback.playingItem?.id == nextID else {
+                throw SmokeFailure(playback.playbackError ?? "Recovery changed the engine or selected media")
+            }
+            if engine == .native {
+                try await checkAV(playback, expected: 0)
+            } else {
+                guard vlcDecoder(playback) != nil else {
+                    throw SmokeFailure("Cannot observe the recovered VLC session")
+                }
+                // A late command to an old session must not stop the new one.
+                // Weak references also accept a session already destroyed.
+                interruptedDecoder?.stop()
+                failedDecoder?.stop()
+                try await checkVLC(playback, expected: 0)
+            }
+            print("\(engine.rawValue) · recovered \(kind.rawValue) has new pictures and audio from the beginning")
+            playback.stop()
+            window.contentView = nil
+        }
     }
 
     private static func checkLiveTimeline() throws {
@@ -239,6 +321,7 @@ private final class AudioEvidence: @unchecked Sendable {
                     playback.stop()
                 }
             }
+            try await checkSessionRecovery(engine, mediaURL: mediaURL, window: window)
         }
     }
 }
