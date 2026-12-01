@@ -440,8 +440,9 @@ enum MainStackWatermark {
         case "search-result": return "catalog-card-fixture-movie-0"
         case "welcome": return "welcome-load-source"
         case "add-source": return "source-server"
-        // The shelf of a series opens on its first season.
-        case "seasons": return "season-sleeve-1"
+        // Both series entry paths open the fiche on Play: the restored
+        // S12/E15 selection, or the first episode of the first season.
+        case "series", "seasons": return "media-detail-play"
         // The lists of a title open on the first of them.
         case "lists", "dock-lists": return "favorite-list-0"
         // The commands of the player open on play and pause; its languages
@@ -490,7 +491,9 @@ enum MainStackWatermark {
         case "movies", "movies-many", "movies-many-lean", "search-result", "dock", "series-many":
             return ProcessInfo.processInfo.environment["FLUX_UI_DOCK_HIDDEN"] == "1"
                 ? CGSize(width: 170, height: 255) : CGSize(width: 130, height: 195)
-        case "seasons": return CGSize(width: 240, height: 350)
+        // Play is the same native action in both series fixtures. The
+        // portrait itself is measured separately by detailBoxEvidence.
+        case "series", "seasons": return CGSize(width: 180, height: 64)
         case "search-empty": return CGSize(width: 240, height: 48)
         case "welcome": return CGSize(width: 300, height: 72)
         case "add-source": return CGSize(width: 500, height: 50)
@@ -1289,7 +1292,7 @@ enum MainStackWatermark {
                             viewport.insetBy(dx: -1, dy: -1).contains(frame) &&
                             viewport.insetBy(dx: -1, dy: -1).contains(expectedFrame)
                         let visibilityAccepted = !(fixture.usesPortraitControl || fixture.countryCode != nil
-                                                   || fixture.scenario == "add-source") || fullyVisible
+                                                   || fixture.scenario == "add-source" || fixture.scenario == "seasons") || fullyVisible
                         let nativeReport: [String: Any] = [
                             "windowPoints": [window.bounds.width, window.bounds.height],
                             "focusedType": String(describing: type(of: focused)),
@@ -1589,7 +1592,7 @@ enum MainStackWatermark {
 
     private static func detailBoxEvidence(fixture: TVCatalogFixture, window: UIWindow)
         -> (passed: Bool, report: [String: Any]) {
-        guard fixture.scenario == "movie" || fixture.scenario == "series" else { return (true, ["detailBoxTested": false]) }
+        guard ["movie", "series", "seasons"].contains(fixture.scenario) else { return (true, ["detailBoxTested": false]) }
         let probes = controlProbes(in: window)
         let boxes = probes.filter { $0.controlIdentifier == "media-detail-box" && $0.window === window }
         let frame = boxes.count == 1 ? boxes[0].convert(boxes[0].bounds, to: window) : CGRect.null

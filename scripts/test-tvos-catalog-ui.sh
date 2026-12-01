@@ -321,7 +321,12 @@ if sys.argv[2] in ("player-banner", "player-banner-opening"):
 if sys.argv[2] == "series" and report.get("requestedEpisodeID") != "fixture-series-s12-e15":
     print("The episode 15 restoration fixture was not selected.", file=sys.stderr)
     sys.exit(1)
-if sys.argv[2] in ("movie", "series"):
+if sys.argv[2] == "seasons":
+    if (report.get("expectedInitialControlIdentifier") != "media-detail-play"
+            or report.get("fullyVisibleNativeFocus") is not True):
+        print("The first-season fiche must open on its fully visible Play action.", file=sys.stderr)
+        sys.exit(1)
+if sys.argv[2] in ("movie", "series", "seasons"):
     if (any(report.get(key) is not True for key in ("detailBoxTested", "detailBoxLargeEnough", "detailBoxFullyVisible"))
             or report.get("detailBoxProbeCount") != 1
             or report.get("detailTrailerControlIDs") != []

@@ -31,7 +31,8 @@ La revue de reprise a corrigé deux défauts supplémentaires :
 | Web | 34 tests Node réussis ; smoke de 30 037 titres réussi ; menu Télécommande et répétition vérifiés dans Chromium en modes Web, Android TV, webOS et bundle de compatibilité TV. Le nouveau test échouait avant le correctif. |
 | Cœur Swift | Job réussi sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), y compris contrôles de déclarations et régénération Xcode. Les 303 tests avaient également réussi sur `74a5861` ; les fichiers du cœur sont inchangés. |
 | Android | APK non signé 0.9.39 (81) reconstruit après correctif, CRC ZIP et alignement validés, DEX présent. Les trois ressources du mappeur/bundle TV sont identiques octet pour octet à `b6c4ea3`. SHA-256 APK : `d4bf2674d7c7a0432f32d9fc45817e5202f43e3a97f3def4642507c8e271583b`. |
-| Apple natif | **En cours** sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), branche de contrôle `work/three-rooms-validation-20261201`. iOS et tvOS poursuivent leur compilation. Le premier job macOS est bloqué par le réseau du runner, avant compilation Swift ; détail ci-dessous. |
+| Apple natif | Sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), les builds iOS Simulator, tvOS Simulator et tvOS ARM64 Release réussissent ; le job iOS se termine avec succès. macOS est bloqué par le réseau avant Swift, et le banc de pile rencontre une attente périmée sur les saisons. Les corrections de ce banc sont à rejouer sur la branche de contrôle `work/three-rooms-validation-20261201`. |
+| Interface Mac | [Banc natif indépendant 46743781385](https://github.com/M4D135/FluxIPTV/actions/runs/46743781385) en cours sur le même code produit `983b23e` : compilation des sources réelles avec une entrée de fixture, captures et parcours. Ce banc ne remplace pas la construction complète de l'application distribuée. |
 
 ### Incident de validation macOS
 
@@ -46,6 +47,23 @@ encore active (`The workflow run containing this job is already running`).
 Attendre la fin des autres jobs, puis relancer uniquement les jobs touchés par
 cet incident. Ne pas modifier les dépendances ou le produit pour masquer une
 défaillance DNS du runner.
+
+### Correction du banc des saisons
+
+Le premier passage du contrôle de pile a validé treize scénarios, avec des pics
+de 329 à 433 Ko sur Intel pour un seuil de 768 Ko. Le scénario `seasons` a rendu
+`failed` : son ancienne attente `season-sleeve-1` n'existe plus alors que la
+fixture ouvre déjà la fiche S1/E1. Le focus réel était le bouton de lecture de
+184 × 66 points. Le résumé `-1 KB` signifie que la préparation a échoué ; ce
+n'est pas une mesure de dépassement de pile.
+
+Le banc attend maintenant `media-detail-play`, conserve les contrôles stricts
+de focus et exige aussi la géométrie et la visibilité de la grande jaquette.
+Le nouveau parcours `testSeriesFicheDefaultsToFirstEpisodeAndChangesSeason`
+vérifie les libellés exacts S1/E1 puis S2/E1 et les saisons sélectionnées après
+de vrais événements XCUIRemote. Aucun code produit ni seuil de pile ne change.
+Parsing Swift tvOS, syntaxe shell et les trois blocs Python du script passent ;
+les contrôles natifs corrigés doivent encore être rejoués.
 
 Le parsing Swift tvOS et le contrôle des déclarations des fichiers modifiés
 passent localement ; ils ne remplacent pas le typecheck Xcode ni les tests du

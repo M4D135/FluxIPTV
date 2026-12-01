@@ -1678,6 +1678,41 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testSeriesFicheDefaultsToFirstEpisodeAndChangesSeason() {
+        // The fixture requests no saved season or episode: its default
+        // first pair must be visible before real remote movement changes it.
+        let app = launch("seasons")
+        defer { app.terminate() }
+        let play = element("media-detail-play", in: app)
+        let firstOfOne = element("media-detail-episode-fixture-series-s1-e1", in: app)
+        let firstOfTwo = element("media-detail-episode-fixture-series-s2-e1", in: app)
+        let season1 = element("media-detail-season-1", in: app)
+        let season2 = element("media-detail-season-2", in: app)
+        assertFocus(play, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Voir S1 · E1"), on: play, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: season1, in: app)
+        retainScreenshot("series-first-01-s1-e1", in: app)
+
+        XCUIRemote.shared.press(.left)
+        assertFocus(firstOfOne, in: app)
+        XCUIRemote.shared.press(.left)
+        assertFocus(season1, in: app)
+        XCUIRemote.shared.press(.down)
+        assertFocus(season2, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: season2, in: app)
+        assertCondition("exists == false", on: firstOfOne, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Voir S2 · E1"), on: play, in: app)
+
+        XCUIRemote.shared.press(.right)
+        assertFocus(firstOfTwo, in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(play, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Voir S2 · E1"), on: play, in: app)
+        retainScreenshot("series-first-02-s2-e1", in: app)
+        print("PASS: TV_REMOTE series fiche started on S1/E1 and followed native remote movement to S2/E1")
+    }
+
+    @MainActor
     func testSeriesFicheColumnsOpenOnWhatIsSelected() {
         let app = launch("series")
         defer { app.terminate() }
