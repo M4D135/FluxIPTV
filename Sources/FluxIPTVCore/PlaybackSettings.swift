@@ -25,6 +25,12 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     public var hardware = true
     public var nativeWait = true
     public var skipSeconds = 15
+    /// Older installations have no saved limit. Zero keeps history while storage is available.
+    private var savedLiveBufferMinutes: Int?
+    public var liveBufferMinutes: Int {
+        get { savedLiveBufferMinutes == 0 ? 0 : 15 }
+        set { savedLiveBufferMinutes = newValue == 0 ? 0 : nil }
+    }
     public var bitrateMbps = 0
     public var reconnectLive = true
     public init(cacheMS: Int = 1500, timeout: Int = 20, stallTimeout: Int = 20, retries: Int = 2) {

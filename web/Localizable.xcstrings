@@ -1,6 +1,162 @@
 {
  "sourceLanguage": "fr",
  "strings": {
+  "15 min": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "15 min"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "15 min"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "15 min"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "15 min"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "15 мин"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "15 分钟"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "15分"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "١٥ دقيقة"
+     }
+    }
+   }
+  },
+  "Illimité": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Illimité"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unlimited"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sin límite"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sem limite"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Без ограничения"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "不限"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "無制限"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "بلا حد"
+     }
+    }
+   }
+  },
+  "La durée disponible dépend du flux et de l’espace disponible sur l’appareil.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La durée disponible dépend du flux et de l’espace disponible sur l’appareil."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "How far back you can go depends on the stream and the storage available on your device."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "El tiempo que se puede retroceder depende de la emisión y del espacio libre en el dispositivo."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O tempo que pode recuar depende da emissão e do espaço disponível no dispositivo."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Насколько далеко можно перемотать эфир, зависит от трансляции и свободного места на устройстве."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "可回看的时长取决于直播流和设备的可用存储空间。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "さかのぼれる時間は、配信内容と端末の空き容量によって異なります。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تعتمد مدة الرجوع في البث على المصدر ومساحة التخزين المتاحة على الجهاز."
+     }
+    }
+   }
+  },
   "Proposer de reprendre les films et les épisodes": {
    "localizations": {
     "fr": {
@@ -22305,6 +22461,58 @@
      "stringUnit": {
       "state": "translated",
       "value": "تعذر الوصول إلى تخزين بيانات الاعتماد الخاصة. تحقق من أذونات التطبيق."
+     }
+    }
+   }
+  },
+  "Impossible d’enregistrer sur cet appareil.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Impossible d’enregistrer sur cet appareil."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Couldn’t save changes on this device."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No se han podido guardar los cambios en este dispositivo."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Não foi possível guardar as alterações neste dispositivo."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Не удалось сохранить изменения на этом устройстве."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "无法在此设备上保存更改。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "このデバイスに変更を保存できませんでした。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تعذّر حفظ التغييرات على هذا الجهاز."
      }
     }
    }
@@ -46537,6 +46745,58 @@
      "stringUnit": {
       "state": "translated",
       "value": "حجم البطاقة"
+     }
+    }
+   }
+  },
+  "Tampon du direct": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tampon du direct"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Live TV buffer"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Búfer de TV en directo"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Buffer de TV em direto"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Буфер прямого эфира"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "直播缓冲"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ライブ放送のバッファ"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ذاكرة البث المباشر المؤقتة"
      }
     }
    }

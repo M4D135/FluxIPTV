@@ -12,6 +12,8 @@ import xml.etree.ElementTree as ET
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("packages", type=Path)
 parser.add_argument("--sign-update", type=Path, required=True)
+parser.add_argument("--appcast-only", action="store_true",
+                    help="Prepare the signed Mac feed before the other installers embed it.")
 parser.add_argument("--protected-download", action="store_true",
                     help="Use the download URL that prompts installed Mac clients for credentials.")
 args = parser.parse_args()
@@ -21,7 +23,7 @@ version = release["version"]
 files = ["FLUX-macOS.zip", "FLUX-Windows-x64.zip", f"flux-iptv_{version}_amd64.deb",
          "FLUX-Android.apk", "FLUX-tvOS-non-signe.ipa", "FLUX-LG-webOS.ipk"]
 paths = [args.packages / name for name in files]
-if any(not path.is_file() for path in paths):
+if any(not path.is_file() for path in (paths[:1] if args.appcast_only else paths)):
     parser.error("Un fichier de distribution manque.")
 mac = paths[0]
 with zipfile.ZipFile(mac) as package:
@@ -50,6 +52,8 @@ ET.indent(rss)
 ET.ElementTree(rss).write(feed, encoding="utf-8", xml_declaration=True)
 subprocess.run(signer + [str(feed)], check=True)
 subprocess.run(signer + ["--verify", str(feed)], check=True)
+if args.appcast_only:
+    raise SystemExit(0)
 sums = []
 for path in paths:
     digest = hashlib.sha256()

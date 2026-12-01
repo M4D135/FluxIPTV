@@ -82,7 +82,7 @@ export function settings(ctx, section, change) {
           key.setAttribute("aria-pressed", String(key === keyButton));
       });
       keyButton.setAttribute("aria-label", uiText(label) + " · " + uiText(title));
-      keyButton.setAttribute("aria-pressed", String(String(prefs[key]) === value));
+      keyButton.setAttribute("aria-pressed", String(String(prefs[key]) === String(value)));
       row.append(keyButton);
     }
     group.append(row);
@@ -334,6 +334,10 @@ export function settings(ctx, section, change) {
   } else if (section === "Vidéo") {
     card("Lecture et décodage", "Choisissez les déplacements et la reprise dans la vidéo.");
     numericChoice("Saut avant / arrière", "skipSeconds", [5,10,15,30,60,120], "s");
+    choice("Tampon du direct", "liveBufferMinutes", [
+      [15, "15 min"], [0, "Illimité"],
+    ]);
+    info(uiText("La durée disponible dépend du flux et de l’espace disponible sur l’appareil."));
     toggle("Proposer de reprendre les films et les épisodes", "resume");
     choice("Lecture automatique", "autoplay", [
       ["on", "Activée"],

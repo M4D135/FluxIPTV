@@ -61,6 +61,15 @@ function attempts(video, addresses) {
       }
       continue;
     }
+    // Chromium can play HLS natively while reporting an empty seekable range.
+    // Its MediaSource path keeps decoded segments available for live rewind.
+    // Retain the native path for codecs (such as HEVC) the JS path cannot open.
+    if (hls && video.dataset.kind === "live" && /(?:Chrome|Chromium)\//.test(globalThis.navigator?.userAgent || "") &&
+        globalThis.MediaSource?.isTypeSupported?.('video/mp4; codecs="avc1.42E01E"')) {
+      list.push({ url, method: "hls" });
+      if (video.canPlayType("application/vnd.apple.mpegurl")) list.push({ url, method: "native" });
+      continue;
+    }
     if (!hls || video.canPlayType("application/vnd.apple.mpegurl"))
       list.push({ url, method: "native" });
     if (hls || ts) list.push({ url, method: hls ? "hls" : "ts" });
@@ -68,25 +77,32 @@ function attempts(video, addresses) {
   return list;
 }
 
-export function createPlayer(video, message, timeoutSeconds = () => 20) {
+export function createPlayer(video, message, timeoutSeconds = () => 20, liveBufferMinutes = () => 15) {
   let generation = 0,
     engine,
     timer;
-  let joinedAt = 0;
+  let joinedAt = null;
   let arrival = null;
+  let bufferedLive = false;
+  let retention = 900;
   function liveRange() {
-    if (!joinedAt || video.dataset.kind !== "live" || video.readyState < 2) return null;
-    const ranges = video.seekable.length ? video.seekable : video.buffered;
+    if (joinedAt === null || video.dataset.kind !== "live" || video.readyState < 2) return null;
+    // A native live playlist can drop segments much sooner than a MediaSource
+    // back buffer. For the latter only expose the contiguous media actually held.
+    const ranges = bufferedLive ? video.buffered : video.seekable;
     const now = video.currentTime;
     if (!Number.isFinite(now)) return null;
     for (let i = ranges.length - 1; i >= 0; i--) {
       const start = ranges.start(i), end = ranges.end(i);
       if (now < start - 0.5 || now > end + 0.5) continue;
-      if (arrival === null) arrival = Math.max(start, now - (performance.now() - joinedAt) / 1000);
-      const earliest = Math.max(start, arrival, end - 1800);
+      if (arrival === null || end < arrival) {
+        arrival = Math.max(start, now);
+        joinedAt = performance.now();
+      }
       // The stream may announce a much longer DVR, or present a finite test clip as live.
       const latest = Math.min(end - 0.1, Math.max(now, arrival + (performance.now() - joinedAt) / 1000));
-      return latest - earliest >= 1 ? [earliest, latest] : null;
+      const earliest = Math.max(start, arrival, latest - retention);
+      return latest - earliest >= 30 ? [earliest, latest] : null;
     }
     return null;
   }
@@ -96,8 +112,9 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
     clearTimeout(timer);
     video.onerror = video.onloadeddata = video.onseeked = null;
     delete video.dataset.positioning;
-    joinedAt = 0;
+    joinedAt = null;
     arrival = null;
+    bufferedLive = false;
     if (engine) {
       const old = engine;
       engine = null;
@@ -122,6 +139,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
   function play(address, autoplay = true, alternatives = [], startAt = 0, interactive = true) {
     stop();
     video.hidden = false;
+    retention = liveBufferMinutes() === 0 ? Infinity : 900;
     const queue = attempts(video, [address, ...alternatives]);
     const failures = new Map();
     function next() {
@@ -142,6 +160,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
       if (video.dataset.kind === "live") joinedAt = performance.now();
       if (startAt > 0) video.dataset.positioning = "true";
       const { url, method } = attempt;
+      bufferedLive = method === "hls" || method === "ts";
       function failed(reason, status) {
         if (current !== generation) return;
         const ext = url.pathname.split(".").pop().toLowerCase();
@@ -235,7 +254,8 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
           ts.LoggingControl.enableAll = false;
           engine = ts.createPlayer(
             { type: "mpegts", isLive: video.dataset.kind !== "movie" && video.dataset.kind !== "episode", url: playbackURL },
-            { enableWorker: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 1800, autoCleanupMinBackwardDuration: 1500 },
+            { enableWorker: false, autoCleanupSourceBuffer: Number.isFinite(retention),
+              autoCleanupMaxBackwardDuration: retention + 20, autoCleanupMinBackwardDuration: retention },
           );
           engine.on(ts.Events.ERROR, (type, _detail, info) =>
             failed(
@@ -270,7 +290,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20) {
               super.load(context, config, callbacks);
             }
           }
-          engine = new Hls({ maxBufferLength: 30, backBufferLength: video.dataset.kind === "live" ? 1800 : 90, loader: ProviderLoader });
+          engine = new Hls({ maxBufferLength: 30, backBufferLength: video.dataset.kind === "live" ? retention : 90, loader: ProviderLoader });
           engine.on(Hls.Events.ERROR, (_event, error) => {
             if (error.fatal)
               failed(

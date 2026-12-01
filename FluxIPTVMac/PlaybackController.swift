@@ -39,44 +39,32 @@ final class PlaybackProgress: ObservableObject {
 /// Times are in the decoder's media timeline. Only the intersection of the
 /// available ranges and the time spent on this channel belongs to the slider.
 struct LivePlaybackWindow {
-    private var joinedAt: TimeInterval?
-    private var arrivalTime: Double?
-    private var edgeAtJoin: Double?
+    static let minimumHistory = 30.0
+    private var arrival: (media: Double, uptime: TimeInterval)?
     private(set) var ranges: [ClosedRange<Double>] = []
     var start: Double { ranges.first?.lowerBound ?? 0 }
     var end: Double { ranges.last?.upperBound ?? 0 }
     var duration: Double { end - start }
 
     mutating func newAttempt() {
-        arrivalTime = nil
-        edgeAtJoin = nil
+        arrival = nil
         ranges = []
     }
 
-    mutating func update(current: Double, available: [ClosedRange<Double>], uptime: TimeInterval, playing: Bool) {
-        guard !available.isEmpty, current.isFinite, current >= 0, playing || arrivalTime != nil else {
-            ranges = []
-            return
+    mutating func update(current: Double, available: [ClosedRange<Double>], uptime: TimeInterval, playing: Bool, retention: Double = .infinity) {
+        // Separate ranges can be separated by a timestamp discontinuity. A slider
+        // spanning the gap would advertise time the decoder cannot actually play.
+        guard current.isFinite, current >= 0,
+              let range = available.first(where: { $0.lowerBound - 0.5 <= current && current <= $0.upperBound + 0.5 })
+        else { ranges = []; return }
+        if arrival.map({ range.upperBound < $0.media }) ?? true {
+            guard playing, current > 0 else { ranges = []; return }
+            arrival = (current, uptime)
         }
-        // Some live decoders report playing with a zero clock before locating
-        // their first segment. It cannot be used as this viewer’s arrival time.
-        guard arrivalTime != nil || (current > 0 && available.contains(where: { $0.contains(current) })) else { return }
-        let joined = joinedAt ?? uptime
-        joinedAt = joined
-        let age = max(0, uptime - joined)
-        // A fresh decoder or a timestamp discontinuity can start a new timeline.
-        if arrivalTime == nil || available.last.map({ $0.upperBound < (arrivalTime ?? 0) }) == true {
-            arrivalTime = current - age
-            edgeAtJoin = arrivalTime
-        }
-        let arrival = arrivalTime ?? current
-        if current > (edgeAtJoin ?? arrival) + age { edgeAtJoin = current - age }
-        let edge = (edgeAtJoin ?? arrival) + age
-        ranges = available.compactMap { range in
-            let lower = max(arrival, range.lowerBound)
-            let upper = min(edge, range.upperBound)
-            return upper > lower ? lower...upper : nil
-        }
+        guard let arrival else { return }
+        let upper = min(range.upperBound, max(current, arrival.media + max(0, uptime - arrival.uptime)))
+        let lower = max(arrival.media, range.lowerBound, upper - retention)
+        ranges = upper > lower ? [lower...upper] : []
     }
 
     mutating func useCapturedRange(_ range: ClosedRange<Double>?) {
@@ -87,9 +75,7 @@ struct LivePlaybackWindow {
     func target(at fraction: Double) -> Double? {
         guard fraction.isFinite, duration > 0 else { return nil }
         let requested = start + min(1, max(0, fraction)) * duration
-        // A playlist can contain discontinuities. Snap to the nearest playable point.
-        return ranges.map { min($0.upperBound, max($0.lowerBound, requested)) }
-            .min { abs($0 - requested) < abs($1 - requested) }
+        return requested
     }
 }
 
@@ -136,6 +122,9 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var muted = false
     private var durationSeconds = 0.0
     private var liveWindow = LivePlaybackWindow()
+    private var requestedLiveTime: Double?
+    private var liveSeekRevision = 0
+    var liveSeekRange: ClosedRange<Double>? { seekable ? liveWindow.ranges.first : nil }
     @Published private(set) var history = (UserDefaults.standard.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory())
     @Published var resumeEnabled = UserDefaults.standard.object(forKey: "fluxiptv.resumeEnabled") as? Bool ?? true
     // Kept across attempts until the decoder confirms a picture at the bookmark.
@@ -499,6 +488,7 @@ final class PlaybackController: ObservableObject {
         lastDiagnostic = ""
         #if os(macOS)
         if playingItem?.kind == .live, let preview, let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
+           attempts.first?.url == asset.url, attempts.first?.engine == .native,
            let playing = attempts.firstIndex(where: { $0.url == asset.url && $0.engine == .native }) {
             let currentAttempt = attempts.remove(at: playing)
             attempts.insert(currentAttempt, at: 0)
@@ -669,7 +659,7 @@ final class PlaybackController: ObservableObject {
         pendingVLCURL = nil
         let media: VLCMedia?
         if playingItem?.kind == .live, url.pathExtension.lowercased() == "ts", directTransportURL != url {
-            let buffer = LiveTransportBuffer()
+            let buffer = LiveTransportBuffer(retention: liveRetention)
             let reader = buffer.reader()
             transportBuffer = buffer
             transportReader = reader
@@ -741,6 +731,11 @@ final class PlaybackController: ObservableObject {
                 guard !Task.isCancelled, self.generation == token else { return }
                 if let decoder = self.vlcPlayer, decoder.hasVideoOut, media.statistics.displayedPictures > 0 {
                     self.openingTransportReader = false
+                    let clock = (decoder.time.value?.doubleValue ?? .nan) / 1000
+                    if self.transportClockBase == nil, clock.isFinite { self.transportClockBase = clock }
+                    self.currentSeconds = reader.startTime + max(0, clock.isFinite ? clock - (self.transportClockBase ?? clock) : 0)
+                    self.requestedLiveTime = nil
+                    self.publishLivePosition()
                     if self.pauseAfterTransportSeek, self.userPaused { decoder.pause() }
                     self.pauseAfterTransportSeek = false
                     return
@@ -956,7 +951,7 @@ final class PlaybackController: ObservableObject {
 
     private func updateTime(current: Double, total: Double, canSeek: Bool = true, playing: Bool = false) {
         if playingItem?.kind == .live {
-            updateLiveTime(current: current, total: total, canSeek: canSeek, playing: playing)
+            updateLiveTime(current: current, playing: playing)
             return
         }
         currentSeconds = current.isFinite ? max(0, current) : 0
@@ -970,7 +965,11 @@ final class PlaybackController: ObservableObject {
         if duration != newDuration { progress.duration = newDuration }
     }
 
-    private func updateLiveTime(current: Double, total: Double, canSeek: Bool, playing: Bool) {
+    private var liveRetention: Double {
+        activeSettings.liveBufferMinutes == 0 ? .infinity : Double(activeSettings.liveBufferMinutes) * 60
+    }
+
+    private func updateLiveTime(current: Double, playing: Bool) {
         var available: [ClosedRange<Double>] = []
         if engine == .native, let media = player.currentItem {
             available = media.seekableTimeRanges.compactMap { value in
@@ -994,36 +993,31 @@ final class PlaybackController: ObservableObject {
                 if decoder.rate != rate { decoder.rate = rate }
                 if !catchUp { transportCatchUpUntil = nil }
             }
-        } else if engine == .vlc, canSeek, let decoder = vlcPlayer,
-           let range = vlcLiveRange(current: current, total: total, fraction: Double(decoder.position)) {
-            available = [range]
         }
+        // VLC's HLS position is relative to each playlist reload. It has no
+        // absolute DVR timestamps, so use the captured reader or plain live TV.
         if transportBuffer == nil {
-            liveWindow.update(current: clock, available: available, uptime: ProcessInfo.processInfo.systemUptime, playing: playing)
+            liveWindow.update(current: requestedLiveTime ?? clock, available: available, uptime: ProcessInfo.processInfo.systemUptime, playing: playing, retention: liveRetention)
         }
         #else
         let clock = current
-        liveWindow.update(current: clock, available: available, uptime: ProcessInfo.processInfo.systemUptime, playing: playing)
+        liveWindow.update(current: requestedLiveTime ?? clock, available: available, uptime: ProcessInfo.processInfo.systemUptime, playing: playing, retention: liveRetention)
         #endif
         currentSeconds = clock.isFinite ? clock : 0
-        durationSeconds = liveWindow.duration
-        let enabled = durationSeconds >= 1
-        if seekable != enabled { seekable = enabled }
-        let behind = enabled ? min(durationSeconds, max(0, liveWindow.end - currentSeconds)) : 0
-        let fraction = enabled ? 1 - behind / durationSeconds : 0
-        if abs(position - fraction) > 0.0001 { progress.position = fraction }
-        if progress.liveWindowSeconds != durationSeconds.rounded(.down) { progress.liveWindowSeconds = durationSeconds.rounded(.down) }
-        if progress.secondsBehindLive != behind.rounded() { progress.secondsBehindLive = behind.rounded() }
+        publishLivePosition()
     }
 
-    #if !os(macOS) || FLUX_MAC_VLC
-    private func vlcLiveRange(current: Double, total: Double, fraction: Double) -> ClosedRange<Double>? {
-        guard current.isFinite, current >= 0, total.isFinite, total > 0, (0...1).contains(fraction) else { return nil }
-        // VLCKit reports position relative to its current playlist window.
-        let start = current - total * fraction
-        return start...(start + total)
+    private func publishLivePosition() {
+        durationSeconds = liveWindow.duration
+        let enabled = durationSeconds >= LivePlaybackWindow.minimumHistory
+        if seekable != enabled { seekable = enabled }
+        let behind = enabled ? min(durationSeconds, max(0, liveWindow.end - (requestedLiveTime ?? currentSeconds))) : 0
+        let fraction = enabled ? 1 - behind / durationSeconds : 0
+        if abs(position - fraction) > 0.0001 { progress.position = fraction }
+        let windowSeconds = enabled ? durationSeconds.rounded(.down) : 0
+        if progress.liveWindowSeconds != windowSeconds { progress.liveWindowSeconds = windowSeconds }
+        if progress.secondsBehindLive != behind.rounded() { progress.secondsBehindLive = behind.rounded() }
     }
-    #endif
 
     static func timeLabel(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0, seconds < 1_000_000_000 else { return "–:––" }
@@ -1058,19 +1052,7 @@ final class PlaybackController: ObservableObject {
         guard seekable, !opening, fraction.isFinite else { return }
         if playingItem?.kind == .live {
             guard let target = liveWindow.target(at: fraction) else { return }
-            if engine == .native {
-                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-            }
-            #if !os(macOS) || FLUX_MAC_VLC
-            if transportBuffer != nil { seekTransport(to: target); return }
-            if engine == .vlc, vlcActive, let decoder = vlcPlayer, decoder.isSeekable {
-                let now = (decoder.time.value?.doubleValue ?? .nan) / 1000
-                let total = (decoder.media?.length.value?.doubleValue ?? 0) / 1000
-                if let range = vlcLiveRange(current: now, total: total, fraction: Double(decoder.position)) {
-                    decoder.position = .init(min(1, max(0, (target - range.lowerBound) / total)))
-                }
-            }
-            #endif
+            seekLive(to: target)
             return
         }
         let f = min(1, max(0, fraction))
@@ -1083,30 +1065,42 @@ final class PlaybackController: ObservableObject {
         #endif
     }
 
+    func seekLive(to seconds: Double, catchUp: Bool = false) {
+        guard playingItem?.kind == .live, !opening, seconds.isFinite, let range = liveSeekRange else { return }
+        let target = min(range.upperBound, max(range.lowerBound, seconds))
+        liveSeekRevision &+= 1
+        let revision = liveSeekRevision
+        requestedLiveTime = target
+        publishLivePosition()
+        if engine == .native {
+            player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.liveSeekRevision == revision else { return }
+                    self.requestedLiveTime = nil
+                    let clock = self.player.currentTime().seconds
+                    if clock.isFinite { self.currentSeconds = clock }
+                    self.publishLivePosition()
+                }
+            }
+        }
+        #if !os(macOS) || FLUX_MAC_VLC
+        if transportBuffer != nil { seekTransport(to: target, catchUp: catchUp) }
+        #endif
+    }
+
     func skip(seconds: Double) {
         guard seekable, durationSeconds > 0 else { return }
-        seek(position + seconds / durationSeconds)
+        if playingItem?.kind == .live {
+            seekLive(to: (requestedLiveTime ?? currentSeconds) + seconds)
+        } else {
+            seek(position + seconds / durationSeconds)
+        }
     }
 
     func goLive() {
-        guard playingItem?.kind == .live, seekable, !opening else { return }
-        #if !os(macOS) || FLUX_MAC_VLC
-        if let edge = transportBuffer?.available?.upperBound {
-            userPaused = false
-            seekTransport(to: edge, catchUp: true)
-            return
-        }
-        if engine == .vlc, attempts.indices.contains(index), attempts[index].url.pathExtension.lowercased() == "m3u8",
-           let decoder = vlcPlayer, decoder.isSeekable {
-            // HLS seeks land on segment boundaries. The final segment of the
-            // current playlist is the live edge, including after a lengthy pause.
-            decoder.position = 0.99
-            if userPaused { togglePause() }
-            return
-        }
-        #endif
-        seek(1)
+        guard playingItem?.kind == .live, let range = liveSeekRange, !opening else { return }
         if userPaused { togglePause() }
+        seekLive(to: range.upperBound, catchUp: true)
     }
 
     func setVolume(_ value: Double) {
@@ -1174,6 +1168,8 @@ final class PlaybackController: ObservableObject {
         displayedAtResume = nil
         pictureDeadline = nil
         liveWindow.newAttempt()
+        liveSeekRevision &+= 1
+        requestedLiveTime = nil
         if progress.liveWindowSeconds != 0 { progress.liveWindowSeconds = 0 }
         if progress.secondsBehindLive != 0 { progress.secondsBehindLive = 0 }
         pendingVLCURL = nil

@@ -8,9 +8,16 @@ import UIKit
 
 // MARK: - What is drawn over the picture during playback
 
-/// One action of the bar under the picture: a round key and its name. The
-/// key under the remote, the keyboard or the pointer turns white and grows,
-/// the way a television shows where it stands.
+extension View {
+    /// A translucent highlight on the player's glass plate, with an edge visible over moving video.
+    func playerGlassKey<S: InsettableShape>(_ shape: S, highlighted: Bool, restingOpacity: Double) -> some View {
+        background(Color.white.opacity(highlighted ? 0.22 : restingOpacity), in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(highlighted ? 0.82 : 0.18), lineWidth: highlighted ? 2 : 1)
+                .allowsHitTesting(false))
+    }
+}
+
+/// One action of the transport bar, with its label under the round key.
 struct PlayerActionLabel: View {
     let symbol: String
     let title: String
@@ -34,10 +41,9 @@ struct PlayerActionLabel: View {
         VStack(spacing: Desk.pt(4)) {
             Image(systemName: symbol)
                 .font(.system(size: compact ? (prominent ? 20 : 16) : Desk.pt(prominent ? 24 : 19), weight: .semibold))
-                .foregroundStyle(highlighted ? Color.black : active ? tint : Color.white)
+                .foregroundStyle(active ? tint : Color.white)
                 .frame(width: side, height: side)
-                .background(highlighted ? Color.white : Color.white.opacity(prominent ? 0.24 : 0.10), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(highlighted ? 0 : 0.18), lineWidth: 1))
+                .playerGlassKey(Circle(), highlighted: highlighted, restingOpacity: prominent ? 0.16 : 0.10)
                 // Over the picture, an invisible shadow would still be
                 // drawn with every image of the video.
                 .shadow(color: .black.opacity(highlighted ? 0.4 : 0), radius: highlighted ? 10 : 0, y: highlighted ? 5 : 0)
@@ -82,16 +88,22 @@ struct PlayerTimeline: View {
     /// The slider of a Mac is held: the position the stream tells waits.
     @Binding var scrubbing: Bool
     let seek: (Double) -> Void
+    let liveRange: () -> ClosedRange<Double>?
+    let seekLive: (Double) -> Void
     let reveal: () -> Void
     #if !os(tvOS)
     @State private var scrubPosition: Double
+    @State private var scrubRange: ClosedRange<Double>?
     #endif
 
     init(progress: PlaybackProgress, scrubbing: Binding<Bool>,
-         seek: @escaping (Double) -> Void, reveal: @escaping () -> Void) {
+         seek: @escaping (Double) -> Void, liveRange: @escaping () -> ClosedRange<Double>?,
+         seekLive: @escaping (Double) -> Void, reveal: @escaping () -> Void) {
         self.progress = progress
         _scrubbing = scrubbing
         self.seek = seek
+        self.liveRange = liveRange
+        self.seekLive = seekLive
         self.reveal = reveal
         #if !os(tvOS)
         // The bar comes back in the middle of a film: its slider starts
@@ -102,22 +114,32 @@ struct PlayerTimeline: View {
 
     var body: some View {
         HStack(spacing: Desk.pt(12)) {
-            Text(progress.liveWindowSeconds > 0 ? "−" + PlaybackController.timeLabel(progress.secondsBehindLive) : progress.elapsed).font(Desk.font(.caption).monospacedDigit())
+            Text(progress.liveWindowSeconds > 0 ? "−" + PlaybackController.timeLabel(progress.liveWindowSeconds) : progress.elapsed).font(Desk.font(.caption).monospacedDigit())
             #if os(tvOS)
             PlayerProgressTrack(fraction: progress.position)
                 .accessibilityElement()
                 .accessibilityLabel("Progression")
-                .accessibilityValue(progress.elapsed + " sur " + progress.duration)
+                .accessibilityValue(progress.liveWindowSeconds > 0 ? "−" + PlaybackController.timeLabel(progress.secondsBehindLive) : progress.elapsed + " sur " + progress.duration)
             #else
             Slider(value: $scrubPosition, in: 0...1, onEditingChanged: { editing in
+                if editing {
+                    scrubRange = liveRange()
+                } else if let range = scrubRange {
+                    seekLive(range.lowerBound + scrubPosition * (range.upperBound - range.lowerBound))
+                    scrubRange = nil
+                } else {
+                    seek(scrubPosition)
+                }
                 scrubbing = editing
-                if !editing { seek(scrubPosition) }
                 reveal()
             }).labelsHidden().tint(.white)
                 .accessibilityLabel("Position de lecture")
+                .onDisappear { scrubbing = false; scrubRange = nil }
                 .onChange(of: progress.position) { _, position in if !scrubbing { scrubPosition = position } }
             #endif
-            Text(progress.liveWindowSeconds > 0 ? InterfaceLanguage.text("Direct") : progress.duration).font(Desk.font(.caption).monospacedDigit())
+            Text(progress.liveWindowSeconds > 0
+                 ? (progress.secondsBehindLive > 2 ? "−" + PlaybackController.timeLabel(progress.secondsBehindLive) + " · " : "") + InterfaceLanguage.text("Direct")
+                 : progress.duration).font(Desk.font(.caption).monospacedDigit())
         }
         .foregroundStyle(.white)
     }
@@ -466,9 +488,9 @@ struct PlayerTracksPanel: View {
             FluxFocused(logical: shownID == id) { focused in
                 let lit = focused || hovered == id
                 Image(systemName: "xmark").font(Desk.system(13, .bold))
-                    .foregroundStyle(lit ? Color.black : .white)
+                    .foregroundStyle(.white)
                     .frame(width: Desk.pt(34), height: Desk.pt(34))
-                    .background(lit ? Color.white : Color.white.opacity(0.12), in: Circle())
+                    .playerGlassKey(Circle(), highlighted: lit, restingOpacity: 0.12)
                     .contentShape(Circle())
             }
         }
@@ -492,7 +514,7 @@ struct PlayerTracksPanel: View {
             } else {
                 ScrollView {
                     VStack(spacing: Self.rowGap) { rows() }
-                        // Room for the white key of the first and last row.
+                        // Room for the focus ring of the first and last row.
                         .padding(.vertical, 2)
                 }
                 .frame(height: shown * Self.rowHeight + (shown - 1) * Self.rowGap + 4)
@@ -512,13 +534,13 @@ struct PlayerTracksPanel: View {
                 HStack(spacing: Desk.pt(10)) {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .font(Desk.font(.body))
-                        .foregroundStyle(lit ? Color.black : selected ? accent : Color.white.opacity(0.5))
+                        .foregroundStyle(selected ? accent : Color.white.opacity(0.7))
                     Text(title).font(Desk.font(.callout, selected ? .semibold : .regular)).lineLimit(1)
-                        .foregroundStyle(lit ? Color.black : .white)
+                        .foregroundStyle(.white)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, Desk.pt(12)).frame(height: Self.rowHeight)
-                .background(lit ? Color.white : Color.white.opacity(selected ? 0.14 : 0.06), in: shape)
+                .playerGlassKey(shape, highlighted: lit, restingOpacity: selected ? 0.14 : 0.06)
                 .contentShape(shape)
             }
         }

@@ -161,6 +161,23 @@ private final class AudioEvidence: @unchecked Sendable {
         print("VLC \((decoder.time.value?.doubleValue ?? 0) / 1000) s, pictures \(initial.displayedPictures)→\(stats.displayedPictures), audio \(initial.decodedAudio)→\(stats.decodedAudio)")
     }
 
+    private static func checkLiveTimeline() throws {
+        var window = LivePlaybackWindow()
+        // The channel was joined at 100 on a playlist with a long provider DVR.
+        window.update(current: 100, available: [0...120], uptime: 1, playing: true)
+        window.update(current: 142, available: [76...148], uptime: 43, playing: true)
+        guard window.start == 100, window.end == 142 else { throw SmokeFailure("DVR predates joining the channel") }
+        window.update(current: 112, available: [82...154], uptime: 49, playing: true)
+        guard window.start == 100, window.end == 148 else { throw SmokeFailure("Rewinding moved the live edge") }
+        window.update(current: 130, available: [123...135, 160...183], uptime: 52, playing: true)
+        guard window.duration < LivePlaybackWindow.minimumHistory, window.end == 135 else {
+            throw SmokeFailure("Short or discontinuous media should not advertise rewind")
+        }
+        window.newAttempt()
+        window.update(current: 78, available: [5...90], uptime: 55, playing: true)
+        guard window.duration == 0 else { throw SmokeFailure("A new decoder advertised previous history") }
+    }
+
     private static func checkRetention(_ fixture: URL) throws {
         let bytes = try Data(contentsOf: fixture)
         let capacity = bytes.count / 2
@@ -180,6 +197,7 @@ private final class AudioEvidence: @unchecked Sendable {
         let args = CommandLine.arguments
         guard args.count == 5, let mediaURL = URL(string: args[3]) else { throw SmokeFailure("Invalid smoke fixture arguments") }
         try await writeMedia(video: URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]))
+        try checkLiveTimeline()
         try checkRetention(URL(fileURLWithPath: args[4]))
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier!

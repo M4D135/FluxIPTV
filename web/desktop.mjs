@@ -197,7 +197,8 @@ export function storeGet(key, fallback) {
 export function storePut(key, value) {
   try {
     localStorage.setItem("flux.web." + key, JSON.stringify(value));
-  } catch {}
+    return true;
+  } catch { return false; }
 }
 export function textCount(n, one, many) {
   return n.toLocaleString(interfaceLocale) + " " + uiText(n === 1 ? one : many);

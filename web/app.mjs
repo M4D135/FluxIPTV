@@ -3,7 +3,6 @@ import {checkPlatformUpdate} from "./platform-update.mjs";
 import {
   readSections,
   saveSections,
-  sectionChoices,
   renderSections,
   dockSide,
 } from "./dock-sections.mjs";
@@ -65,6 +64,7 @@ const prefs = Object.assign(
     preview: "on",
     timeout: "20",
     skipSeconds: "15",
+    liveBufferMinutes: 15,
     resume: "on",
     autoplay: "on",
     muted: "off",
@@ -73,6 +73,11 @@ const prefs = Object.assign(
   },
   storeGet("preferences", {}),
 );
+
+if (prefs.liveBufferMinutes !== 0 && prefs.liveBufferMinutes !== 15) {
+  prefs.liveBufferMinutes = 15;
+  storePut("preferences", prefs);
+}
 
 // The previous Dock setting controlled both kinds of activity.
 if (prefs.dockResume == null) {
@@ -122,7 +127,7 @@ const itemKeys = new Map();
 let indexed = null;
 const player = createPlayer($("#player"), (m) => {
   $("#play-status").textContent = uiText(m);
-}, () => Number(prefs.timeout));
+}, () => Number(prefs.timeout), () => prefs.liveBufferMinutes);
 for (const i of document.querySelectorAll("[data-icon]"))
   i.replaceWith(icon(i.dataset.icon));
 function route() {
@@ -341,134 +346,150 @@ function filmFavorite(item) {
   keyFor(item).then((key) => { action.dataset.favoriteKey = key; updateStars(); });
   return onHold(action, () => addGeneralFavorite(item));
 }
-function openCollection(item) {
+async function openCollection(item) {
   clearCatalogFront();
   stopPreview();
-  const d = $("#lists-dialog"),
-    box = $("#lists-body");
-  box.replaceChildren(el("h2", uiText("Favoris, listes et dock")), el("p", item.title));
-  showDialog(d);
-  keyFor(item).then((key) => {
-    if (!d.open) return;
-    const selected = new Set(
-      Object.keys(favorites).filter((n) => favorites[n].includes(key)),
-    );
-    const sections = readSections();
-    const held = sections.filter((section) => section.keys.includes(key));
-    if (held.length) box.append(el("p", uiText("En favori dans le dock · %@", held.map((section) => section.name).join(", ")), "pinned-info"));
-    const listNames = Object.keys(favorites);
-    const list = el("div");
-    function finishRemoval() {
-      d.close();
-      updateStars();
-      if (route() === "favoris") render();
-      else drawDock();
+  const dialog = $("#lists-dialog"), box = $("#lists-body");
+  if (dialog.open) return;
+  const title = el("h2", uiText("Favoris, listes et dock"));
+  title.id = "lists-title";
+  box.replaceChildren(title, el("p", item.title));
+  const launcher = document.activeElement;
+  const origin = source, path = route();
+  let changed = false;
+  showDialog(dialog);
+
+  // The browser's Back button closes only this panel, including over a film sheet.
+  if (!history.state?.fluxCollection) history.pushState({ fluxCollection: true }, "");
+  const browserBack = () => { if (!history.state?.fluxCollection) dialog.close(); };
+  window.addEventListener("popstate", browserBack);
+  dialog.addEventListener("close", async () => {
+    window.removeEventListener("popstate", browserBack);
+    if (history.state?.fluxCollection) history.back();
+    if (source !== origin || route() !== path || dialog.open) return;
+    if (changed) {
+      drawDock();
+      if (rooms[path]?.kind || path === "favoris" || path === "recherche") await browse(path);
     }
-    const draw = () => {
-      list.replaceChildren(el("small", uiText("Listes"), "eyebrow"));
-      for (const name of listNames) {
-        const b = button(
-          name === "Favoris" ? uiText("Favoris") : name,
-          () => {
-            if (selected.has(name)) selected.delete(name);
-            else selected.add(name);
-            draw();
-          },
-          selected.has(name) ? "check" : "star",
-          "assign-row",
-        );
-        b.setAttribute("aria-pressed", String(selected.has(name)));
-        list.append(b);
+    const originalTile = launcher?.closest(".media-item");
+    const replacement = originalTile
+      ? Array.from(main.querySelectorAll(".media-item")).find(node => node.dataset.favoriteKey === originalTile.dataset.favoriteKey)
+      : launcher?.closest(".dock-item") && Array.from(dock.querySelectorAll(".dock-item")).find(node => node.getAttribute("aria-label") === launcher.getAttribute("aria-label"));
+    const target = launcher?.isConnected ? launcher : replacement || roomEntry();
+    const modal = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
+    if (!modal || modal.contains(target)) target?.focus({ preventScroll: true });
+  }, { once: true });
+
+  const key = await keyFor(item);
+  if (!dialog.open || title.parentNode !== box || origin !== source) return;
+  const pinned = el("p", null, "pinned-info"), error = el("p");
+  error.setAttribute("role", "alert");
+  function updatePinned() {
+    const names = readSections().filter(section => section.keys.includes(key)).map(section => section.name);
+    pinned.hidden = !names.length;
+    pinned.textContent = names.length ? uiText("En favori dans le dock · %@", names.join(", ")) : "";
+  }
+  updatePinned();
+  box.append(pinned);
+  const listRows = el("div"), dockRows = el("div");
+  function written(ok) {
+    error.hidden = ok;
+    error.textContent = ok ? "" : uiText("Impossible d’enregistrer sur cet appareil.");
+    if (ok) { changed = true; updateStars(); updatePinned(); }
+    return ok;
+  }
+  function toggleRow(container, label, symbol, selected, save) {
+    const row = button(label, () => {
+      const next = row.getAttribute("aria-pressed") !== "true";
+      if (save(next)) {
+        row.setAttribute("aria-pressed", String(next));
+        row.firstChild.replaceWith(icon(next ? "check" : symbol));
       }
-      for (const [name, members] of Object.entries(favorites)) {
-        if (!members.includes(key)) continue;
-        list.append(
-          button(
-            name === "Favoris"
-              ? uiText("Retirer des favoris")
-              : uiText("Retirer de la liste « %@ »", name),
-            () => {
-              favorites[name] = favorites[name].filter((id) => id !== key);
-              storePut("collections", favorites);
-              finishRemoval();
-            },
-            "trash",
-            "assign-row",
-          ),
-        );
-      }
-      list.append(
-        button(
-          uiText("Créer une nouvelle liste"),
-          () => {
-            const f = el("form", null, "inline");
-            const t = el("input");
-            t.required = true;
-            t.maxLength = 45;
-            t.placeholder = uiText("Nom de la liste");
-            f.append(t, el("button", uiText("Créer")));
-            f.onsubmit = (e) => {
-              e.preventDefault();
-              const n = t.value.trim();
-              if (
-                n &&
-                !listNames.includes(n) &&
-                !["__proto__", "constructor", "prototype"].includes(n)
-              ) {
-                listNames.push(n);
-                selected.add(n);
-                draw();
-              }
-            };
-            list.append(f);
-            t.focus();
-          },
-          "plus",
-          "assign-row",
-        ),
-      );
-      sectionChoices(
-        list,
-        sections,
-        key,
-        (sectionId) => {
-          const latest = readSections();
-          const section = latest.find((s) => s.id === sectionId);
-          if (section) section.keys = section.keys.filter((k) => k !== key);
-          saveSections(latest);
-          finishRemoval();
-        },
-        draw,
-      );
-    };
-    draw();
-    const action = el("div", null, "actions");
-    action.append(
-      button(uiText("Annuler"), () => d.close(), "close", "action-cancel"),
-      button(
-        uiText("Enregistrer"),
-        () => {
-          for (const name of listNames) {
-            const v = (
-              Object.hasOwn(favorites, name) ? favorites[name] : []
-            ).filter((k) => k !== key);
-            if (selected.has(name)) v.push(key);
-            favorites[name] = v;
-          }
-          saveSections(sections);
-          storePut("collections", favorites);
-          d.close();
-          updateStars();
-          drawDock();
-          if (route() === "favoris") render();
-        },
-        "check",
-        "action-confirm",
-      ),
-    );
-    box.append(list, action);
+    }, selected ? "check" : symbol, "assign-row");
+    row.setAttribute("aria-pressed", String(selected));
+    container.append(row);
+    return row;
+  }
+  function listChoice(name, selected) {
+    return toggleRow(listRows, name === "Favoris" ? uiText(name) : name, "star", selected, on => {
+      const lists = storeGet("collections", favorites);
+      const members = new Set(lists[name]);
+      if (on) members.add(key); else members.delete(key);
+      const updated = { ...lists, [name]: [...members] };
+      if (!storePut("collections", updated)) return written(false);
+      favorites = updated;
+      return written(true);
+    });
+  }
+  function dockChoice(section) {
+    return toggleRow(dockRows, section.name, section.folder ? "folder" : "layout", section.keys.includes(key), on => {
+      const sections = readSections(), current = sections.find(s => s.id === section.id);
+      if (!current) return written(false);
+      const members = new Set(current.keys);
+      if (on) members.add(key); else members.delete(key);
+      current.keys = [...members];
+      return written(saveSections(sections));
+    });
+  }
+  function createAction(label, symbol, placeholder, limit, create) {
+    const add = button(uiText(label), () => {
+      box.querySelector("form")?.remove();
+      const form = el("form", null, "inline"), input = el("input");
+      input.required = true;
+      input.maxLength = limit;
+      input.placeholder = uiText(placeholder);
+      input.setAttribute("aria-label", input.placeholder);
+      input.oninput = () => input.setCustomValidity("");
+      form.append(input, el("button", uiText("Créer")));
+      form.onsubmit = event => {
+        event.preventDefault();
+        const name = input.value.trim();
+        const row = name && create(name);
+        if (row) { form.remove(); row.focus(); }
+        else if (error.hidden) {
+          input.setCustomValidity(uiText("Choisissez un autre nom."));
+          input.reportValidity();
+        }
+      };
+      add.after(form);
+      input.focus();
+    }, symbol, "assign-row");
+    return add;
+  }
+  for (const [name, members] of Object.entries(favorites)) listChoice(name, members.includes(key));
+  const createList = createAction("Créer une nouvelle liste", "plus", "Nom de la liste", 45, name => {
+    const lists = storeGet("collections", favorites);
+    if (Object.hasOwn(lists, name) || ["__proto__", "constructor", "prototype"].includes(name)) return;
+    const updated = { ...lists, [name]: [key] };
+    if (!storePut("collections", updated)) return written(false);
+    favorites = updated;
+    written(true);
+    return listChoice(name, true);
   });
+  for (const section of readSections()) dockChoice(section);
+  function createDock(folder) {
+    return createAction(folder ? "Créer un dossier du dock" : "Créer une section du dock",
+      folder ? "folder" : "plus", folder ? "Nom du dossier" : "Nom de la section", 40, name => {
+        const sections = readSections();
+        if (name.includes("/") || sections.some(s => s.name.localeCompare(name, "fr", { sensitivity: "base" }) === 0)) return;
+        const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+        const section = { id, name, folder, keys: [key] };
+        if (written(saveSections([...sections, section]))) return dockChoice(section);
+      });
+  }
+  error.hidden = true;
+  box.append(el("small", uiText("Listes"), "eyebrow"), listRows, createList,
+    el("small", uiText("Dock"), "eyebrow"), dockRows, createDock(false), createDock(true), error);
+  listRows.querySelector("button")?.focus();
 }
+
+$("#lists-dialog").addEventListener("click", event => {
+  const dialog = event.currentTarget;
+  if (event.target !== dialog) return;
+  const rect = dialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX >= rect.right ||
+      event.clientY < rect.top || event.clientY >= rect.bottom) dialog.close();
+});
 function goBack() {
   const opened = [...document.querySelectorAll("dialog[open]")].at(-1);
   if (opened) {

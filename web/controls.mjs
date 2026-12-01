@@ -39,13 +39,32 @@ export function mountControls(
   scrub.max = "1000";
   scrub.value = "0";
   scrub.setAttribute("aria-label", uiText("Position de lecture"));
+  let dragRange, pendingSeek;
+  function clock() { return pendingSeek?.time ?? video.currentTime; }
+  function applySeek(target, range) {
+    if (!range) return;
+    const time = Math.max(range[0], Math.min(range[1], target));
+    if (Math.abs(time - video.currentTime) < 0.05 && !video.seeking) return;
+    // A real seek can lower readyState to HAVE_METADATA until the decoder
+    // produces the first picture. Keep the known range for repeated presses.
+    pendingSeek = { time, range, deadline: performance.now() + 5000 };
+    video.currentTime = time;
+    refresh();
+  }
+  video.addEventListener("seeked", () => {
+    if (!video.seeking) pendingSeek = null;
+    refresh();
+  });
+  video.addEventListener("loadstart", () => { pendingSeek = null; dragRange = null; });
   function seekRange() {
-    if (video.dataset.kind === "live") return controller.liveRange();
+    if (video.dataset.kind === "live") return controller.liveRange() || pendingSeek?.range;
     return Number.isFinite(video.duration) && video.duration > 0 ? [0, video.duration] : null;
   }
   function refresh() {
+    if (pendingSeek && pendingSeek.deadline < performance.now()) pendingSeek = null;
     const live = video.dataset.kind === "live";
-    const range = seekRange();
+    const range = dragRange || seekRange();
+    const shown = dragRange ? dragRange[0] + Number(scrub.value) * (dragRange[1] - dragRange[0]) / 1000 : clock();
     progress.hidden = live && !range;
     channelList.hidden = !live;
     previous.hidden = next.hidden = !live;
@@ -53,10 +72,11 @@ export function mountControls(
     direct.hidden = !live || !range;
     rewind.lastChild.textContent = "−" + skipSeconds() + " s";
     forward.lastChild.textContent = "+" + skipSeconds() + " s";
-    first.textContent = live && range ? "−" + playbackTime(range[1] - video.currentTime) : playbackTime(video.currentTime);
-    end.textContent = live || !range ? uiText("Direct") : playbackTime(range[1]);
+    first.textContent = live && range ? "−" + playbackTime(range[1] - range[0]) : playbackTime(shown);
+    const lag = range ? range[1] - shown : 0;
+    end.textContent = live && lag > 2 ? "−" + playbackTime(lag) + " · " + uiText("Direct") : live || !range ? uiText("Direct") : playbackTime(range[1]);
     scrub.disabled = !range;
-    if (range) scrub.value = String(Math.round(1000 * (video.currentTime - range[0]) / (range[1] - range[0])));
+    if (range && !dragRange) scrub.value = String(Math.round(1000 * (shown - range[0]) / (range[1] - range[0])));
     const failed = video.dataset.failed === "true";
     playback.lastChild.textContent = failed ? uiText("Réessayer") : video.paused ? uiText("Lecture") : uiText("Pause");
     playback.firstChild.textContent = failed ? "↻" : video.paused ? "▶" : "Ⅱ";
@@ -68,7 +88,7 @@ export function mountControls(
   }
   function seek(delta) {
     const range = seekRange();
-    if (range) video.currentTime = Math.max(range[0], Math.min(range[1], video.currentTime + delta));
+    if (range) applySeek(clock() + delta, range);
   }
   function toggle() {
     if (video.dataset.failed === "true") controller.retry();
@@ -136,7 +156,7 @@ export function mountControls(
   const forward = seekButton("+15 s", "↷", 1);
   const direct = control("Revenir au direct", "●", () => {
     const range = controller.liveRange();
-    if (range) { video.currentTime = range[1]; video.play().catch(() => {}); }
+    if (range) { applySeek(range[1], range); video.play().catch(() => {}); }
   });
   onHold(control("Favori", icon("star"), favorites), quickFavorite);
   control("Langues", icon("list"), () => {
@@ -173,9 +193,17 @@ export function mountControls(
     refresh();
   });
   scrub.oninput = () => {
-    const range = seekRange();
-    if (range) video.currentTime = range[0] + Number(scrub.value) * (range[1] - range[0]) / 1000;
+    if (!dragRange) dragRange = seekRange();
+    refresh();
   };
+  scrub.onchange = () => {
+    const range = dragRange || seekRange();
+    const fraction = Number(scrub.value) / 1000;
+    dragRange = null;
+    if (range) applySeek(range[0] + fraction * (range[1] - range[0]), seekRange());
+    refresh();
+  };
+  scrub.addEventListener("pointercancel", () => { dragRange = null; refresh(); });
   progress.append(first, scrub, end);
   foot.append(progress, actions);
   dialog.append(foot);
@@ -224,6 +252,7 @@ export function mountControls(
     });
   dialog.addEventListener("close", () => {
     clearTimeout(timer);
+    dragRange = null; pendingSeek = null;
     dialog.classList.remove("hide-controls");
   });
   refresh();

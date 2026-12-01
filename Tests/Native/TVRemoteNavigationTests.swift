@@ -1130,24 +1130,25 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         let firstList = element("favorite-list-0", in: app)
         let create = element("favorite-create", in: app)
-        let save = element("favorite-save", in: app)
         assertFocus(firstList, in: app)
+        for id in ["favorite-save", "favorite-open", "favorite-cancel"] {
+            XCTAssertFalse(element(id, in: app).exists)
+        }
         retainScreenshot("fiche-03-lists", in: app)
         XCUIRemote.shared.press(.down)
         assertFocus(create, in: app)
-        // Menu closes the panel without saving, back on the control it came from.
+        // Menu returns to the control that opened the panel.
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: firstList, in: app)
         assertFocus(favorite, in: app)
         XCTAssertEqual(favorite.label, "Favoris")
 
-        // Choosing the list and saving marks the title, and returns as well.
+        // Toggling writes immediately; Menu only dismisses.
         XCUIRemote.shared.press(.select)
         assertFocus(firstList, in: app)
         XCUIRemote.shared.press(.select)
         assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: firstList, in: app)
-        moveToSave(save, in: app)
-        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: firstList, in: app)
         assertFocus(favorite, in: app)
         assertCondition(NSPredicate(format: "label == %@", "Dans les favoris"), on: favorite, in: app)
@@ -1155,10 +1156,10 @@ final class TVRemoteNavigationTests: XCTestCase {
 
         XCUIRemote.shared.press(.select)
         assertFocus(firstList, in: app)
-        let remove = element("favorite-remove-list-0", in: app)
-        move(.down, to: remove, maximumPresses: 3, in: app)
-        XCTAssertEqual(remove.label, "Retirer des favoris")
+        assertCondition("value == 'Sélectionnée'", on: firstList, in: app)
         XCUIRemote.shared.press(.select)
+        assertCondition("value == 'Non sélectionnée'", on: firstList, in: app)
+        XCUIRemote.shared.press(.menu)
         assertFocus(favorite, in: app)
         assertCondition(NSPredicate(format: "label == %@", "Favoris"), on: favorite, in: app)
 
@@ -2425,9 +2426,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select, forDuration: 1)
         let list = element("favorite-list-0", in: app)
         assertFocus(list, in: app)
-        let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "favorite-dock-remove", "Classiques")).firstMatch
+        let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "favorite-dock-", "Classiques")).firstMatch
         move(.down, to: remove, maximumPresses: 14, in: app)
         XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: list, in: app)
         XCTAssertFalse(element("media-detail-play", in: app).exists)
         walkDock(to: folder, in: app)
@@ -2451,7 +2453,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         let list = element("favorite-list-0", in: app)
         let nested = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
                                                        "favorite-dock-", "Classiques")).firstMatch
-        let save = element("favorite-save", in: app)
         assertFocus(card, logical: "fixture-movie-1", in: app)
         XCUIRemote.shared.press(.select)
         assertFocus(play, in: app)
@@ -2466,8 +2467,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("favorite-folder-01-recognized", in: app)
         XCUIRemote.shared.press(.select)
         assertCondition(NSPredicate(format: "value == %@", "Non sélectionnée"), on: nested, in: app)
-        moveToSave(save, in: app)
-        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: list, in: app)
         assertFocus(favorite, in: app)
         assertCondition(NSPredicate(format: "label == %@", "Favoris"), on: favorite, in: app)
@@ -2518,10 +2518,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(list, in: app)
         move(.down, to: section, maximumPresses: 4, in: app)
         assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: section, in: app)
-        let remove = element("favorite-dock-remove-0", in: app)
-        move(.down, to: remove, maximumPresses: 4, in: app)
-        XCTAssertTrue(remove.label.contains("Raccourcis"))
         XCUIRemote.shared.press(.select)
+        assertCondition("value == 'Non sélectionnée'", on: section, in: app)
+        XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: list, in: app)
         assertFocus(favorite, in: app)
         assertCondition(NSPredicate(format: "label == %@", "Favoris"), on: favorite, in: app)
@@ -2542,11 +2541,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select, forDuration: 1.2)
         let firstList = element("favorite-list-0", in: app)
         assertFocus(firstList, in: app)
-        let remove = element("favorite-dock-remove-0", in: app)
+        let remove = element("favorite-dock-forget-recent", in: app)
         move(.down, to: remove, maximumPresses: 6, in: app)
         XCTAssertEqual(remove.label, "Retirer des récents du dock")
         retainScreenshot("retirer-la-chaine-des-recents", in: app)
         XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: firstList, in: app)
         assertCondition("exists == false", on: recent, in: app)
         XCTAssertTrue(appears(element("navigation-tab-live", in: app)))
@@ -2925,9 +2925,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.down, to: kept, maximumPresses: 6, in: app)
         XCUIRemote.shared.press(.select)
         assertCondition("value == 'Non sélectionnée'", on: kept, in: app)
-        let save = element("favorite-save", in: app)
-        moveToSave(save, in: app)
-        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: list, in: app)
         assertCondition("exists == false", on: film, in: app)
         assertFocus(live, logical: "tab-live", in: app)
@@ -3517,15 +3515,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         for _ in 0..<18 where !holdsFocus(target) { XCUIRemote.shared.press(.left) }
         for _ in 0..<18 where !holdsFocus(target) { XCUIRemote.shared.press(.right) }
         assertFocus(target, in: app, file: file, line: line)
-    }
-
-    /// The foot of the lists of a title stands under its last row, the one
-    /// that creates a folder of the dock, and is entered on Enregistrer.
-    @MainActor
-    private func moveToSave(_ save: XCUIElement, in app: XCUIApplication) {
-        move(.down, to: element("favorite-dock-create-folder", in: app), maximumPresses: 9, in: app)
-        XCUIRemote.shared.press(.down)
-        assertFocus(save, in: app)
     }
 
     @MainActor

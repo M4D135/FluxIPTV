@@ -17,77 +17,7 @@ export function readSections() {
   return [{ ...defaultSection, keys: Array.isArray(keys) ? keys : [] }];
 }
 export function saveSections(sections) {
-  storePut("sections", sections);
-}
-export function sectionChoices(list, sections, key, remove, refresh) {
-  list.append(el("small", t("Dock"), "eyebrow"));
-  for (const section of sections) {
-    const selected = section.keys.includes(key);
-    const b = button(
-      section.name,
-      () => {
-        if (selected) section.keys = section.keys.filter((k) => k !== key);
-        else section.keys.push(key);
-        refresh();
-      },
-      selected ? "check" : section.folder ? "folder" : "layout",
-      "assign-row",
-    );
-    b.setAttribute("aria-pressed", String(selected));
-    list.append(b);
-  }
-  for (const section of readSections().filter((s) => s.keys.includes(key))) {
-    const label =
-      section.id === defaultSection.id
-        ? t("Retirer le raccourci du dock")
-        : t("Retirer le raccourci de « %@ »", section.name);
-    list.append(button(label, () => remove(section.id), "trash", "assign-row"));
-  }
-  function newSection(folder) {
-    list.querySelector("form")?.remove();
-    const form = el("form", null, "inline"),
-      field = el("input");
-    field.placeholder = folder ? t("Nom du dossier") : t("Nom de la section");
-    field.setAttribute("aria-label", field.placeholder);
-    field.required = true;
-    field.maxLength = 40;
-    field.oninput = () => field.setCustomValidity("");
-    form.append(field, el("button", t("Créer")));
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      const name = field.value.trim();
-      if (
-        !name ||
-        name.includes("/") ||
-        sections.some(
-          (s) =>
-            s.name.localeCompare(name, "fr", { sensitivity: "base" }) === 0,
-        )
-      ) {
-        field.setCustomValidity(t("Choisissez un autre nom."));
-        field.reportValidity();
-        return;
-      }
-      sections.push({ id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""), name, folder, keys: [key] });
-      refresh();
-    };
-    list.append(form);
-    field.focus();
-  }
-  list.append(
-    button(
-      t("Créer une section du dock"),
-      () => newSection(false),
-      "plus",
-      "assign-row",
-    ),
-    button(
-      t("Créer un dossier du dock"),
-      () => newSection(true),
-      "folder",
-      "assign-row",
-    ),
-  );
+  return storePut("sections", sections);
 }
 let pendingFolder = null;
 

@@ -548,6 +548,11 @@ struct PlaybackSettingsView: View {
                     #endif
                     choice("Saut avant / arrière", value: $draft.skipSeconds, values: [5, 10, 15, 30, 60, 120], unit: "s")
                     DeskToggle(title: "Proposer de reprendre les films et les épisodes", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
+                    DeskChoice(title: InterfaceLanguage.text("Tampon du direct"),
+                               options: [(15, InterfaceLanguage.text("15 min")), (0, InterfaceLanguage.text("Illimité"))],
+                               selection: $draft.liveBufferMinutes)
+                    Text("La durée disponible dépend du flux et de l’espace disponible sur l’appareil.")
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary)
                     Text("Le format et les codecs du fournisseur déterminent les possibilités de lecture.").font(Desk.font(.caption)).foregroundStyle(.secondary)
                 }
             case .network:
@@ -556,6 +561,7 @@ struct PlaybackSettingsView: View {
                         let apply = {
                             let old = draft
                             draft = profile.settings
+                            draft.liveBufferMinutes = old.liveBufferMinutes
                             draft.engine = old.engine; draft.hardware = old.hardware; draft.skipSeconds = old.skipSeconds
                             draft.bitrateMbps = old.bitrateMbps; draft.nativeWait = old.nativeWait; draft.reconnectLive = old.reconnectLive
                         }

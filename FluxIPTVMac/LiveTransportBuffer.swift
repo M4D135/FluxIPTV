@@ -1,7 +1,8 @@
 import Foundation
+import Darwin
 
 /// One HTTP body feeds both the live decoder and delayed readers. Bytes and
-/// index entries stay in memory and disappear when the channel is closed.
+/// indexes are session-local and disappear when the channel is closed.
 final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private struct AccessPoint {
         let seconds: Double
@@ -11,7 +12,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
 
     private let condition = NSCondition()
     private let capacity: Int
-    private var bytes: Data
+    private let storage: Storage
     private var written: Int64 = 0
     private var oldestOffset: Int64 = 0
     private let retention: Double
@@ -24,9 +25,9 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     private var ended = false
     private var network: URLSession?
 
-    init(capacity: Int = 48 * 1024 * 1024, retention: Double = 300) {
+    init(capacity: Int = Int.max, retention: Double = 900) {
         self.capacity = max(188 * 8, capacity)
-        bytes = Data(count: self.capacity)
+        storage = Storage(capacity: self.capacity)
         self.retention = retention
         super.init()
     }
@@ -43,7 +44,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     func stop() {
         condition.lock()
         ended = true
-        bytes = Data()
+        storage.close()
         tail = Data()
         points.removeAll()
         condition.broadcast()
@@ -78,7 +79,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     func reader(at requested: Double? = nil) -> Reader {
         condition.lock(); defer { condition.unlock() }
         let point = requested.flatMap { target in points.last { $0.seconds <= target } ?? points.first }
-        return Reader(owner: self, offset: point?.offset ?? max(0, written - Int64(bytes.count)),
+        return Reader(owner: self, offset: point?.offset ?? oldestOffset,
                       startTime: point?.seconds ?? 0, prefix: point?.tables ?? Data())
     }
 
@@ -104,18 +105,13 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                 }
             }
             tail = Data(tail.dropFirst(consumed))
-            let size = bytes.count, at = Int(written % Int64(size)), first = min(part.count, size - at)
-            bytes.withUnsafeMutableBytes { dst in
-                part.withUnsafeBytes { src in
-                    dst.baseAddress!.advanced(by: at).copyMemory(from: src.baseAddress!, byteCount: first)
-                    if first < part.count { dst.baseAddress!.copyMemory(from: src.baseAddress!.advanced(by: first), byteCount: part.count - first) }
-                }
-            }
+            storage.append(part, at: written)
             written += Int64(part.count)
-            let floor = written - Int64(size)
+            let floor = max(storage.oldestReadable, written - Int64(capacity))
             points.removeAll { $0.offset < floor || $0.seconds < seconds - retention }
-            oldestOffset = max(0, floor)
+            oldestOffset = floor
             if seconds > retention, let first = points.first { oldestOffset = max(oldestOffset, first.offset) }
+            storage.discard(before: oldestOffset)
             condition.broadcast()
             condition.unlock()
             start = end
@@ -180,6 +176,115 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         }
     }
 
+    /// One anonymous file grows a chunk at a time. Reuse an expired extent
+    /// before growing the file; under storage pressure reuse the oldest one.
+    /// The RAM tail sustains ordinary live playback if disk writes fail.
+    private final class Storage {
+        private static let chunkSize: Int64 = 8 * 1024 * 1024
+        private static let reserve = 512 * 1024 * 1024
+        private static let directory = FileManager.default.temporaryDirectory
+        private var tail: Data
+        private var end: Int64 = 0
+        private var fd: Int32 = -1
+        private var chunks: [Int64: Int64] = [:]
+        private var freeSlots: [Int64] = []
+        private var nextSlot: Int64 = 0
+        private var firstChunk: Int64 = 0
+        private(set) var closed = false
+        var oldestReadable: Int64 {
+            fd >= 0 ? min(firstChunk * Self.chunkSize, max(0, end - Int64(tail.count))) : max(0, end - Int64(tail.count))
+        }
+
+        init(capacity: Int) {
+            tail = Data(count: min(capacity, 32 * 1024 * 1024))
+            guard capacity > tail.count else { return }
+            var template = Self.directory.appendingPathComponent("flux-live-XXXXXX").path.utf8CString
+            fd = template.withUnsafeMutableBufferPointer { path in
+                guard let name = path.baseAddress else { return -1 }
+                let file = mkstemp(name)
+                guard file >= 0 else { return -1 }
+                guard unlink(name) == 0 else { Darwin.close(file); return -1 }
+                _ = fcntl(file, F_SETFD, FD_CLOEXEC)
+                return file
+            }
+        }
+
+        func close() {
+            if fd >= 0 { Darwin.close(fd); fd = -1 }
+            tail = Data()
+            closed = true
+        }
+        deinit { close() }
+
+        private func slot(for chunk: Int64) -> Int64? {
+            if let slot = chunks[chunk] { return slot }
+            if let free = freeSlots.popLast() { chunks[chunk] = free; return free }
+            let freeBytes = try? Self.directory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
+            if (freeBytes ?? 0) < Self.reserve + Int(Self.chunkSize) {
+                guard let slot = chunks.removeValue(forKey: firstChunk) else { return nil }
+                firstChunk += 1
+                chunks[chunk] = slot
+                return slot
+            }
+            chunks[chunk] = nextSlot
+            nextSlot += 1
+            return nextSlot - 1
+        }
+
+        func append(_ data: Data, at offset: Int64) {
+            let size = tail.count
+            let at = Int(offset % Int64(size)), first = min(data.count, size - at)
+            data.withUnsafeBytes { source in
+                guard let bytes = source.baseAddress else { return }
+                tail.withUnsafeMutableBytes { destination in
+                    guard let dst = destination.baseAddress else { return }
+                    dst.advanced(by: at).copyMemory(from: bytes, byteCount: first)
+                    if first < data.count { dst.copyMemory(from: bytes.advanced(by: first), byteCount: data.count - first) }
+                }
+                var copied = 0
+                while fd >= 0 && copied < data.count {
+                    let position = offset + Int64(copied)
+                    let chunk = position / Self.chunkSize, local = position % Self.chunkSize
+                    if let slot = slot(for: chunk) {
+                        let length = min(data.count - copied, Int(Self.chunkSize - local))
+                        let n = pwrite(fd, bytes.advanced(by: copied), length, slot * Self.chunkSize + local)
+                        if n > 0 { copied += n; continue }
+                        if n < 0 && errno == EINTR { continue }
+                    }
+                    Darwin.close(fd); fd = -1
+                    chunks.removeAll(); freeSlots.removeAll()
+                }
+            }
+            end = offset + Int64(data.count)
+        }
+
+        func discard(before offset: Int64) {
+            guard fd >= 0 else { return }
+            let kept = offset / Self.chunkSize
+            while firstChunk < kept {
+                if let slot = chunks.removeValue(forKey: firstChunk) { freeSlots.append(slot) }
+                firstChunk += 1
+            }
+        }
+
+        func read(at offset: Int64, into buffer: UnsafeMutablePointer<UInt8>, count: Int) -> Int {
+            let size = tail.count
+            if offset >= end - Int64(size) {
+                let at = Int(offset % Int64(size)), n = min(count, size - at)
+                tail.withUnsafeBytes { bytes in
+                    UnsafeMutableRawPointer(buffer).copyMemory(from: bytes.baseAddress!.advanced(by: at), byteCount: n)
+                }
+                return n
+            }
+            guard fd >= 0, let slot = chunks[offset / Self.chunkSize] else { return -1 }
+            let local = offset % Self.chunkSize
+            let length = min(count, Int(Self.chunkSize - local))
+            var n: Int
+            repeat { n = pread(fd, buffer, length, slot * Self.chunkSize + local) } while n < 0 && errno == EINTR
+            return n
+        }
+    }
+
     final class Reader: InputStream, @unchecked Sendable {
         let startTime: Double
         private let owner: LiveTransportBuffer
@@ -216,8 +321,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                 return n
             }
             while offset >= owner.written, !owner.ended, state == .open { owner.condition.wait() }
-            guard state == .open, !owner.bytes.isEmpty else { return 0 }
-            let size = owner.bytes.count
+            guard state == .open, !owner.storage.closed else { return 0 }
             if offset < owner.oldestOffset {
                 // Paused beyond retention. Restart at the oldest surviving keyframe.
                 guard let first = owner.points.first else { state = .atEnd; return 0 }
@@ -228,14 +332,12 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                 prefix = Data(prefix.dropFirst(n))
                 return n
             }
-            let at = Int(offset % Int64(size))
-            let n = min(len, size - at, Int(owner.written - offset))
+            let n = min(len, Int(owner.written - offset))
             guard n > 0 else { state = .atEnd; return 0 }
-            owner.bytes.withUnsafeBytes { raw in
-                UnsafeMutableRawPointer(buffer).copyMemory(from: raw.baseAddress!.advanced(by: at), byteCount: n)
-            }
-            offset += Int64(n)
-            return n
+            let count = owner.storage.read(at: offset, into: buffer, count: n)
+            guard count > 0 else { state = .error; return -1 }
+            offset += Int64(count)
+            return count
         }
     }
 }

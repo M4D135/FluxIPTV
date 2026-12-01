@@ -1,29 +1,16 @@
 import SwiftUI
 
-/// The lists of a title and its place in the dock. A local draft:
-/// dismissing or cancelling never changes what was saved.
+/// Changes in this panel are written to the library as each membership is toggled.
 struct FavoriteAssignmentSheet: View {
     let item: IPTVItem
-    let open: () -> Void
-    let saved: () -> Void
-    /// Set when the panel is drawn inside the window. Dismissing a view that
-    /// no sheet presents would close the window itself.
-    var inlineClose: (() -> Void)? = nil
+    let close: () -> Void
     /// What of this title the dock can keep: the title itself and, from the
     /// screen of a series, its season or one of its episodes. Empty where
     /// there is no dock.
     var dockChoices: [DockShortcut] = []
     /// The choice shown first: the one whose icon was asked about.
     var dockPreferred: String? = nil
-    struct DockRemoval {
-        let shortcutID: String
-        let title: String
-        let perform: () -> Void
-    }
-    var dockRemoval: DockRemoval? = nil
     @EnvironmentObject private var library: IPTVLibrary
-    @Environment(\.dismiss) private var dismiss
-    @State private var selectedIDs: Set<String> = []
     @State private var creating = false
     @State private var newName = ""
     @State private var validationError: String?
@@ -33,8 +20,6 @@ struct FavoriteAssignmentSheet: View {
     @FocusState private var focus: String?
     @FocusState private var sectionFocused: Bool
     @State private var dockChoice = 0
-    /// Sections chosen for each thing the dock can keep, by its identifier.
-    @State private var dockSelected: [String: Set<String>] = [:]
     @State private var creatingSection = false
     @State private var newSection = ""
     /// What is being created is a folder of the dock, not a section; and
@@ -50,17 +35,6 @@ struct FavoriteAssignmentSheet: View {
 
     private var lists: [FavoritePreset] { library.presets.lists(for: item.kind) }
 
-    private var savedLists: [FavoritePreset] { lists.filter { $0.itemIDs.contains(item.id) } }
-
-    private func removalTitle(_ preset: FavoritePreset) -> String {
-        preset.isDefault ? "Retirer des favoris" : "Retirer de la liste « " + preset.name + " »"
-    }
-
-    private func removeFromList(_ preset: FavoritePreset) {
-        let kept = library.favoriteMembership(of: item).listIDs.subtracting([preset.id])
-        if library.assignFavorites(item, to: kept) { finish() }
-    }
-
     var body: some View {
         #if os(iOS)
         standard.onChange(of: item.id) { _, _ in initialize() }
@@ -70,22 +44,28 @@ struct FavoriteAssignmentSheet: View {
     }
 
     private func toggle(_ preset: FavoritePreset) {
-        if !selectedIDs.insert(preset.id).inserted { selectedIDs.remove(preset.id) }
+        library.toggleFavorite(item, in: preset.id)
         validationError = nil
     }
 
-    private func initialize() {
-        // Each presentation starts from what is actually saved. SwiftUI
-        // can reuse this panel for another title; an earlier draft must
-        // not leave its lists checked or hide this title's dock entries.
-        selectedIDs = library.favoriteMembership(of: item).listIDs
+    private func createList() {
+        guard library.assignFavorites(item, to: library.favoriteMembership(of: item).listIDs, creating: newName) else {
+            validationError = "Choisissez un nom unique de 1 à 60 caractères."
+            return
+        }
         creating = false
         newName = ""
         validationError = nil
         #if !os(iOS)
-        dockSelected = Dictionary(uniqueKeysWithValues: dockChoices.map {
-            ($0.id, library.dockShelf.sections(holding: $0.id))
-        })
+        focus = "create"
+        #endif
+    }
+
+    private func initialize() {
+        creating = false
+        newName = ""
+        validationError = nil
+        #if !os(iOS)
         dockChoice = dockChoices.firstIndex { $0.id == dockPreferred } ?? 0
         creatingSection = false
         newSection = ""
@@ -101,34 +81,40 @@ struct FavoriteAssignmentSheet: View {
     /// it holds.
     private var sections: [DockSection] { library.dockShelf.tree.map(\.section) }
     private var choice: DockShortcut? { dockChoices.indices.contains(dockChoice) ? dockChoices[dockChoice] : nil }
-    /// Before the first appearance, or when an episode arrives while the
-    /// panel is open, read its saved membership instead of an empty set.
-    /// Otherwise a visible shortcut can look unchecked and saving the
-    /// unrelated lists silently removes it.
-    private func selectedSections(for shortcut: DockShortcut) -> Set<String> {
-        dockSelected[shortcut.id] ?? library.dockShelf.sections(holding: shortcut.id)
-    }
     private var savedSectionNames: String {
         guard let choice else { return "" }
         let kept = library.dockShelf.sections(holding: choice.id)
         return sections.filter { kept.contains($0.id) }.map(sectionTitle).joined(separator: ", ")
     }
 
-    private var dockRemovals: [DockRemoval] {
-        guard let choice else { return [] }
-        if let dockRemoval, dockRemoval.shortcutID == choice.id { return [dockRemoval] }
-        let kept = library.dockShelf.sections(holding: choice.id)
-        if !kept.isEmpty {
-            return sections.filter { kept.contains($0.id) }.map { section in
-                DockRemoval(shortcutID: choice.id, title: "Retirer le raccourci de « " + sectionTitle(section) + " »",
-                            perform: { library.removeDockShortcut(choice.id, from: section.id) })
-            }
+    private func toggleSection(_ section: DockSection, for shortcut: DockShortcut) {
+        var ids = library.dockShelf.sections(holding: shortcut.id)
+        if !ids.insert(section.id).inserted { ids.remove(section.id) }
+        _ = library.assignDock(shortcut, to: ids)
+        validationError = nil
+    }
+
+    private func createSection() {
+        guard let choice else { return }
+        guard library.assignDock(choice, to: library.dockShelf.sections(holding: choice.id), creating: newSection,
+                                 folded: creatingFolder, in: creatingFolder ? folderParent : nil) else {
+            validationError = "Choisissez un nom de 1 à 40 caractères, sans « / », unique à cet emplacement."
+            return
         }
-        if library.dockShelf.recents.contains(where: { $0.id == choice.id }) {
-            return [DockRemoval(shortcutID: choice.id, title: "Retirer des récents du dock",
-                                perform: { library.forgetDockRecent(choice.id) })]
-        }
-        return []
+        creatingSection = false
+        newSection = ""
+        validationError = nil
+        focus = creatingFolder ? "dock-create-folder" : "dock-create"
+    }
+
+    private var canForgetRecent: Bool {
+        guard let choice else { return false }
+        return library.dockShelf.recents.contains { $0.id == choice.id }
+    }
+
+    private func forgetRecent() {
+        if let choice { library.forgetDockRecent(choice.id) }
+        focus = "dock-0"
     }
 
     /// A folder is named with those above it: « Films › Action ».
@@ -164,16 +150,17 @@ struct FavoriteAssignmentSheet: View {
     /// finds them by where they stand.
     private var grid: [[String]] {
         var rows = lists.indices.map { ["list-\($0)"] }
-        rows += savedLists.indices.map { ["remove-list-\($0)"] }
         rows.append(["create"])
+        if creating { rows.append(["create-list-confirm"]) }
         if !dockChoices.isEmpty {
             if dockChoices.count > 1 { rows.append(dockChoices.indices.map { "dock-choice-\($0)" }) }
             rows += sections.indices.map { ["dock-\($0)"] }
-            rows += dockRemovals.indices.map { ["dock-remove-\($0)"] }
+            if canForgetRecent { rows.append(["dock-forget-recent"]) }
             rows += [["dock-create"], ["dock-create-folder"]]
             if creatingSection && creatingFolder && folderParents.count > 1 { rows.append(["dock-parent"]) }
         }
-        return rows + [["open", "cancel", "save"]]
+        if creatingSection { rows.append(["dock-create-confirm"]) }
+        return rows
     }
 
     private var desk: some View {
@@ -186,25 +173,17 @@ struct FavoriteAssignmentSheet: View {
                         .font(Desk.font(.callout, .semibold)).foregroundStyle(.yellow)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(dockChoices.isEmpty ? "Choisissez vos listes, puis enregistrez."
-                     : "Choisissez vos listes et sa place dans le dock, puis enregistrez.")
-                    .font(Desk.font(.callout)).foregroundStyle(.secondary)
             }
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Desk.pt(7)) {
                         if !dockChoices.isEmpty { heading("LISTES") }
                         ForEach(Array(lists.enumerated()), id: \.element.id) { index, preset in
-                            let chosen = selectedIDs.contains(preset.id)
+                            let chosen = preset.itemIDs.contains(item.id)
                             row("list-\(index)", symbol: chosen ? "checkmark.circle.fill" : "circle",
                                 tint: chosen ? .cyan : .secondary, title: preset.name,
                                 mark: preset.isDefault ? (chosen ? "star.fill" : "star") : nil) { toggle(preset) }
                                 .accessibilityValue(chosen ? "Sélectionnée" : "Non sélectionnée")
-                        }
-                        ForEach(Array(savedLists.enumerated()), id: \.element.id) { i, preset in
-                            row("remove-list-\(i)", symbol: "minus.circle", tint: .orange, title: removalTitle(preset), mark: nil) {
-                                removeFromList(preset)
-                            }
                         }
                         row("create", symbol: creating ? "minus.circle" : "plus.circle", tint: .secondary,
                             title: creating ? "Annuler la nouvelle liste" : "Créer une nouvelle liste", mark: nil) {
@@ -214,7 +193,8 @@ struct FavoriteAssignmentSheet: View {
                             #endif
                         }
                         if creating {
-                            field("Nom de la nouvelle liste", text: $newName, focused: $nameFocused, identifier: "favorite-name")
+                            field("Nom de la nouvelle liste", text: $newName, focused: $nameFocused, identifier: "favorite-name", submit: createList)
+                            row("create-list-confirm", symbol: "plus", tint: .cyan, title: "Créer", mark: nil, action: createList)
                             Text("Le contenu sera également ajouté à cette nouvelle liste.")
                                 .font(Desk.font(.caption)).foregroundStyle(.secondary)
                         }
@@ -235,21 +215,6 @@ struct FavoriteAssignmentSheet: View {
                 Text(validationError).font(Desk.font(.callout)).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Divider().overlay(.white.opacity(0.18))
-            HStack(spacing: Desk.pt(10)) {
-                pill("open", title: item.isSeriesCollection ? "Voir les saisons" : "Lire") { finish(); open() }
-                Spacer(minLength: Desk.pt(8))
-                pill("cancel", title: "Annuler") { finish() }
-                pill("save", title: "Enregistrer", prominent: true, action: commit)
-                    .disabled(unnamed)
-            }
-            #if os(tvOS)
-            .focusSection()
-            // The foot is entered on Enregistrer, which ends the panel:
-            // the lists and the sections above make a long column, and
-            // the nearest key under it is not the one that is wanted.
-            .defaultFocus($focus, "save", priority: .userInitiated)
-            #endif
         }
         .padding(Desk.pt(22))
         .frame(width: Desk.pt(dockChoices.isEmpty ? 520 : 560))
@@ -266,12 +231,6 @@ struct FavoriteAssignmentSheet: View {
         }
     }
 
-    /// A new list or a new section waits for its name.
-    private var unnamed: Bool {
-        (creating && newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            || (creatingSection && newSection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    }
-
     /// The sections of the dock that keep this title, as the lists above
     /// keep it: chosen here, created and named here.
     @ViewBuilder private var dockRows: some View {
@@ -281,7 +240,7 @@ struct FavoriteAssignmentSheet: View {
             HStack(spacing: Desk.pt(8)) {
                 ForEach(Array(dockChoices.enumerated()), id: \.element.id) { index, option in
                     chip("dock-choice-\(index)", title: chipTitle(option), chosen: index == dockChoice,
-                         kept: !selectedSections(for: option).isEmpty) {
+                         kept: !library.dockShelf.sections(holding: option.id).isEmpty) {
                         dockChoice = index; validationError = nil
                     }
                 }
@@ -289,21 +248,17 @@ struct FavoriteAssignmentSheet: View {
         }
         if let choice {
             ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                let chosen = selectedSections(for: choice).contains(section.id)
+                let chosen = library.dockShelf.sections(holding: choice.id).contains(section.id)
                 row("dock-\(index)", symbol: chosen ? "checkmark.circle.fill" : "circle",
                     tint: chosen ? .cyan : .secondary, title: sectionTitle(section),
                     mark: sectionMark(section)) {
-                    var set = selectedSections(for: choice)
-                    if !set.insert(section.id).inserted { set.remove(section.id) }
-                    dockSelected[choice.id] = set
-                    validationError = nil
+                    toggleSection(section, for: choice)
                 }
                 .accessibilityValue(chosen ? "Sélectionnée" : "Non sélectionnée")
             }
-            ForEach(Array(dockRemovals.enumerated()), id: \.offset) { i, removal in
-                row("dock-remove-\(i)", symbol: "minus.circle", tint: .orange, title: removal.title, mark: nil) {
-                    removal.perform(); finish()
-                }
+            if canForgetRecent {
+                row("dock-forget-recent", symbol: "minus.circle", tint: .orange,
+                    title: "Retirer des récents du dock", mark: nil, action: forgetRecent)
             }
             let section = creatingSection && !creatingFolder, folder = creatingSection && creatingFolder
             row("dock-create", symbol: section ? "minus.circle" : "plus.circle", tint: .secondary,
@@ -314,16 +269,17 @@ struct FavoriteAssignmentSheet: View {
                 title: folder ? "Annuler le nouveau dossier" : "Créer un dossier du dock", mark: nil) {
                 toggleCreation(folder: true)
             }
-            if creatingSection {
-                field(creatingFolder ? "Nom du dossier" : "Nom de la section", text: $newSection, focused: $sectionFocused,
-                      identifier: "favorite-section-name")
-            }
             if folder && folderParents.count > 1 {
                 // In the bar, or in a folder: OK goes from one to the next.
                 row("dock-parent", symbol: "arrow.turn.down.right", tint: .secondary,
                     title: "Dans : \(folderParentTitle)", mark: folderParent == nil ? "dock.rectangle" : "folder.fill") {
                     cycleFolderParent()
                 }
+            }
+            if creatingSection {
+                field(creatingFolder ? "Nom du dossier" : "Nom de la section", text: $newSection, focused: $sectionFocused,
+                      identifier: "favorite-section-name", submit: createSection)
+                row("dock-create-confirm", symbol: "plus", tint: .cyan, title: "Créer", mark: nil, action: createSection)
             }
             Text(folder ? "« \(choice.title) » ira dans ce dossier : une icône du dock, qui s’ouvre en éventail."
                  : section ? "« \(choice.title) » ira dans cette section, à part dans le dock."
@@ -356,7 +312,7 @@ struct FavoriteAssignmentSheet: View {
         #endif
     }
 
-    private func field(_ prompt: String, text: Binding<String>, focused: FocusState<Bool>.Binding, identifier: String) -> some View {
+    private func field(_ prompt: String, text: Binding<String>, focused: FocusState<Bool>.Binding, identifier: String, submit: @escaping () -> Void) -> some View {
         HStack(spacing: Desk.pt(10)) {
             Image(systemName: "pencil").font(Desk.font(.callout)).foregroundStyle(.secondary)
             #if os(tvOS)
@@ -366,10 +322,11 @@ struct FavoriteAssignmentSheet: View {
                       prompt: Text(prompt).foregroundStyle(focused.wrappedValue ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
                 .textFieldStyle(.plain).font(Desk.font(.body)).focused(focused)
                 .fluxPointerTarget(identifier, focused)
+                .onSubmit(submit)
             #else
             TextField(prompt, text: text, prompt: Text(prompt).foregroundStyle(Color.white.opacity(0.55)))
                 .textFieldStyle(.plain).font(Desk.font(.body)).focused(focused)
-                .onSubmit { focus = "save" }
+                .onSubmit(submit)
                 .padding(.vertical, Desk.pt(8))
             #endif
         }
@@ -437,26 +394,12 @@ struct FavoriteAssignmentSheet: View {
         #endif
     }
 
-    private func pill(_ id: String, title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
-        FavoritePill(title: title, prominent: prominent, cancel: id == "cancel", focused: lit(id), action: action)
-            .modifier(PanelFocus(focus: $focus, id: id))
-            #if os(macOS)
-            .onHover { inside in hovered = inside ? id : (hovered == id ? nil : hovered) }
-            #endif
-            .accessibilityIdentifier("favorite-\(id)")
-    }
-
     #if os(macOS)
     /// The arrows walk the panel as the remote of a television does; Return
     /// and Space press what they are on. A field being typed keeps its keys.
     private func key(_ press: KeyPress) -> KeyPress.Result {
-        if nameFocused || sectionFocused {
-            guard press.key == .escape else { return .ignored }
-            if nameFocused { creating = false; focus = "create" }
-            else { creatingSection = false; focus = creatingFolder ? "dock-create-folder" : "dock-create" }
-            return .handled
-        }
-        if press.key == .escape { finish(); return .handled }
+        if press.key == .escape { close(); return .handled }
+        if nameFocused || sectionFocused { return .ignored }
         let rows = grid
         guard let current = focus, let r = rows.firstIndex(where: { $0.contains(current) }),
               let c = rows[r].firstIndex(of: current) else {
@@ -466,12 +409,10 @@ struct FavoriteAssignmentSheet: View {
         switch press.key {
         case .upArrow, .downArrow:
             let target = max(0, min(rows.count - 1, r + (press.key == .upArrow ? -1 : 1)))
-            // The foot is entered on Enregistrer, the end of the panel.
-            if target != r { focus = target == rows.count - 1 ? "save" : rows[target][min(c, rows[target].count - 1)] }
+            if target != r { focus = rows[target][min(c, rows[target].count - 1)] }
         case .leftArrow: focus = rows[r][max(0, c - 1)]
         case .rightArrow: focus = rows[r][min(rows[r].count - 1, c + 1)]
         default:
-            guard keyboard else { keyboard = true; return .handled }
             activate(current)
         }
         keyboard = true
@@ -484,19 +425,15 @@ struct FavoriteAssignmentSheet: View {
         if let i = index("list-"), lists.indices.contains(i) { toggle(lists[i]) }
         else if let i = index("dock-choice-"), dockChoices.indices.contains(i) { dockChoice = i; validationError = nil }
         else if let i = index("dock-"), sections.indices.contains(i), let choice {
-            var set = selectedSections(for: choice)
-            if !set.insert(sections[i].id).inserted { set.remove(sections[i].id) }
-            dockSelected[choice.id] = set; validationError = nil
+            toggleSection(sections[i], for: choice)
         }
         else if id == "create" { creating.toggle(); validationError = nil; nameFocused = creating }
-        else if let i = index("remove-list-"), savedLists.indices.contains(i) { removeFromList(savedLists[i]) }
-        else if let i = index("dock-remove-"), dockRemovals.indices.contains(i) { dockRemovals[i].perform(); finish() }
+        else if id == "create-list-confirm" { createList() }
+        else if id == "dock-forget-recent" { forgetRecent() }
+        else if id == "dock-create-confirm" { createSection() }
         else if id == "dock-create" { toggleCreation(folder: false) }
         else if id == "dock-create-folder" { toggleCreation(folder: true) }
         else if id == "dock-parent" { cycleFolderParent() }
-        else if id == "open" { finish(); open() }
-        else if id == "cancel" { finish() }
-        else if id == "save", !unnamed { commit() }
     }
     #endif
     #endif
@@ -506,23 +443,18 @@ struct FavoriteAssignmentSheet: View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Favoris et listes").font(.title2.bold())
             Text(item.name).font(.headline).lineLimit(3)
-            Text("Choisissez vos listes, puis confirmez l’enregistrement.")
-                .font(.callout).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(lists) { preset in
                         Button { toggle(preset) } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: selectedIDs.contains(preset.id) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selectedIDs.contains(preset.id) ? Color.cyan : Color.secondary)
+                                Image(systemName: preset.itemIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(preset.itemIDs.contains(item.id) ? Color.cyan : Color.secondary)
                                 Text(preset.name).frame(maxWidth: .infinity, alignment: .leading)
                                 if preset.isDefault { Image(systemName: "star.fill").foregroundStyle(.yellow) }
                             }.padding(12)
                         }.buttonStyle(.bordered)
-                            .accessibilityValue(selectedIDs.contains(preset.id) ? "Sélectionnée" : "Non sélectionnée")
-                    }
-                    ForEach(savedLists) { preset in
-                        Button(removalTitle(preset)) { removeFromList(preset) }.buttonStyle(.bordered)
+                            .accessibilityValue(preset.itemIDs.contains(item.id) ? "Sélectionnée" : "Non sélectionnée")
                     }
                     Button {
                         creating.toggle(); validationError = nil
@@ -532,65 +464,20 @@ struct FavoriteAssignmentSheet: View {
                     }.buttonStyle(.bordered)
                     if creating {
                         TextField("Nom de la nouvelle liste", text: $newName)
-                            .fluxFieldStyle().focused($nameFocused)
+                            .fluxFieldStyle().focused($nameFocused).submitLabel(.done).onSubmit(createList)
+                        Button("Créer", action: createList).buttonStyle(.bordered)
                         Text("Le contenu sera également ajouté à cette nouvelle liste.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(.vertical, 4)
             }
             if let validationError { Text(validationError).font(.callout).foregroundStyle(.orange) }
-            Divider()
-            HStack(spacing: 12) {
-                Button(item.isSeriesCollection ? "Voir les saisons" : "Lire") {
-                    finish(); open()
-                }.buttonStyle(.bordered)
-                Spacer(minLength: 8)
-                Button("Annuler", role: .cancel) { finish() }.buttonStyle(.borderedProminent).tint(FluxActionColor.cancel).foregroundStyle(.black).fluxShortcut(cancel: true)
-                Button("Enregistrer", action: commit)
-                    .buttonStyle(.borderedProminent).tint(FluxActionColor.confirm).foregroundStyle(.black)
-                    .disabled(creating && newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }.padding(26).fluxSheetSize(width: inlineClose == nil ? 620 : 540, height: inlineClose == nil ? 570 : 540)
+        }.padding(20)
             .onAppear { initialize() }
     }
     #endif
 
-    private func commit() {
-        let listName = creating ? newName : nil
-        // The lists and the dock take the whole choice or nothing: both are
-        // tried on a copy before either is written.
-        var draft = library.presets
-        guard draft.assign(item, to: selectedIDs, creating: listName) else {
-            validationError = "Choisissez un nom unique de 1 à 60 caractères. Si une liste a changé, fermez puis rouvrez ce panneau."
-            return
-        }
-        #if !os(iOS)
-        var shelf = library.dockShelf
-        var changes: [(DockShortcut, Set<String>, String?)] = []
-        // A new folder is made in the bar, or in the folder chosen for it.
-        let parent = creatingFolder ? folderParent : nil
-        for (index, option) in dockChoices.enumerated() {
-            let chosen = selectedSections(for: option)
-            let sectionName = creatingSection && index == dockChoice ? newSection : nil
-            guard shelf.assign(option, to: chosen, creating: sectionName, folded: creatingFolder, in: parent) else {
-                validationError = "Choisissez un nom de 1 à 40 caractères, sans « / », que rien ne porte déjà au même endroit. Si le dock a changé, fermez puis rouvrez ce panneau."
-                return
-            }
-            if sectionName != nil || chosen != library.dockShelf.sections(holding: option.id) { changes.append((option, chosen, sectionName)) }
-        }
-        #endif
-        guard library.assignFavorites(item, to: selectedIDs, creating: listName) else { return }
-        #if !os(iOS)
-        for (option, chosen, sectionName) in changes {
-            _ = library.assignDock(option, to: chosen, creating: sectionName, folded: creatingFolder, in: parent)
-        }
-        #endif
-        saved(); finish()
-    }
 
-    private func finish() {
-        if let inlineClose { inlineClose() } else { dismiss() }
-    }
 }
 
 #if !os(iOS)
@@ -609,27 +496,4 @@ private struct PanelFocus: ViewModifier {
     }
 }
 
-/// Action at the foot of the panel, dimmed while it cannot be used.
-private struct FavoritePill: View {
-    let title: String
-    let prominent: Bool
-    var cancel = false
-    let focused: Bool
-    let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Desk.pt(15), style: .continuous)
-        Button(action: action) {
-            Text(title).font(Desk.font(.body, .semibold)).lineLimit(1).fixedSize()
-                .padding(.horizontal, Desk.pt(20)).padding(.vertical, Desk.pt(11))
-                .foregroundStyle(prominent || cancel ? Color.black : .white)
-                .background(prominent ? FluxActionColor.confirm : (cancel ? FluxActionColor.cancel : Color.white.opacity(focused ? 0.18 : 0.07)), in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(focused ? 0.9 : 0.14), lineWidth: focused ? 3 : 1).allowsHitTesting(false))
-                .opacity(isEnabled ? 1 : 0.45)
-                .contentShape(shape)
-        }
-        .buttonStyle(FluxBareButtonStyle())
-    }
-}
 #endif

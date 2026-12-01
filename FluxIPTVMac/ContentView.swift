@@ -395,7 +395,6 @@ struct FluxScreen: View, Equatable {
     /// What the lists of a title were asked for: an episode chosen in its
     /// fiche, or the shortcut of the dock whose icon was held.
     @State private var itemDockExtra: DockShortcut?
-    @State private var itemDockOrigin: DockEntry?
     @AppStorage(DockShelf.resumeKey) private var dockShowsResume = true
     @AppStorage(DockShelf.recentsKey) private var dockRecents = true
     @State private var homeKind: IPTVMediaKind?
@@ -1528,7 +1527,12 @@ struct FluxScreen: View, Equatable {
         }
         .sheet(isPresented: $showingEngines, onDismiss: { diagnosticSettings = false }) { enginesPanel }
         #if os(iOS)
-        .sheet(item: $itemOptions) { item in itemPanel(item) }
+        .popover(item: $itemOptions, attachmentAnchor: .point(.center)) { item in
+            itemPanel(item)
+                .frame(idealWidth: 360, idealHeight: 420)
+                .presentationCompactAdaptation(.popover)
+                .accessibilityAction(.escape) { itemOptions = nil }
+        }
         #endif
     }
 
@@ -1580,7 +1584,7 @@ struct FluxScreen: View, Equatable {
         // that Back leaves for that section.
         .onChange(of: library.searchScreen) { _, open in if open { recordPlace() } }
         #endif
-        .onChange(of: itemOptions?.id) { _, id in if id == nil { itemDockExtra = nil; itemDockOrigin = nil } }
+        .onChange(of: itemOptions?.id) { _, id in if id == nil { itemDockExtra = nil } }
     }
 
     private var resultsObservedCatalogue: some View {
@@ -1816,7 +1820,6 @@ struct FluxScreen: View, Equatable {
         return []
         #endif
     }
-    private func favoritesSaved() { favoriteNotice("Listes enregistrées") }
     private func favoriteNotice(_ message: String) {
         favoriteFeedbackTask?.cancel()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { favoriteFeedback = message }
@@ -3886,9 +3889,9 @@ struct FluxScreen: View, Equatable {
                     Image(systemName: symbol).font(Desk.font(.callout, .bold))
                     if let title { Text(title).font(Desk.font(.callout, .semibold)).lineLimit(1) }
                 }
-                .foregroundStyle(lit ? Color.black : .white)
+                .foregroundStyle(.white)
                 .padding(.horizontal, Desk.pt(title == nil ? 12 : 15)).frame(minWidth: Desk.pt(40), minHeight: Desk.pt(40))
-                .background(lit ? Color.white : Color.clear, in: Capsule())
+                .playerGlassKey(Capsule(), highlighted: lit, restingOpacity: 0)
                 .fluxThemedMedia(radius: Desk.pt(20))
                 .scaleEffect(lit && !reduceMotion ? 1.06 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: lit)
@@ -3936,7 +3939,8 @@ struct FluxScreen: View, Equatable {
 
     private var playerTimeline: some View {
         PlayerTimeline(progress: playback.progress, scrubbing: $scrubbing,
-                       seek: { playback.seek($0) }, reveal: { revealPlayerControls() })
+                       seek: { playback.seek($0) }, liveRange: { playback.liveSeekRange },
+                       seekLive: { playback.seekLive(to: $0) }, reveal: { revealPlayerControls() })
     }
 
     private var playerTracksPanel: some View {
@@ -4250,28 +4254,9 @@ struct FluxScreen: View, Equatable {
         }
     }
     private func itemPanel(_ item: IPTVItem) -> some View {
-        FavoriteAssignmentSheet(item: item, open: {
-            itemOptions = nil; openItem(item)
-        }, saved: favoritesSaved, inlineClose: usesDesk ? { itemOptions = nil } : nil,
-        dockChoices: dockChoices(for: item), dockPreferred: itemDockExtra?.id,
-        dockRemoval: itemDockRemoval).environmentObject(library)
-    }
-    private var itemDockRemoval: FavoriteAssignmentSheet.DockRemoval? {
-        #if os(macOS) || os(tvOS)
-        guard let entry = itemDockOrigin, let shortcut = entry.shortcut else { return nil }
-        let title: String
-        switch entry {
-        case .shortcut(_, let section):
-            if let folder = library.dockShelf.section(id: section), folder.isFolder {
-                title = "Retirer de « " + library.dockShelf.path(to: section).map(\.name).joined(separator: " › ") + " »"
-            } else { title = "Retirer de cette section du dock" }
-        case .recent: title = "Retirer des récents du dock"
-        default: return nil
-        }
-        return .init(shortcutID: shortcut.id, title: title, perform: { removeDock(entry) })
-        #else
-        return nil
-        #endif
+        FavoriteAssignmentSheet(item: item, close: { itemOptions = nil },
+                                dockChoices: dockChoices(for: item), dockPreferred: itemDockExtra?.id)
+            .environmentObject(library)
     }
     private var enginesPanel: some View {
         PlaybackSettingsView(playback: playback, startAtDiagnostic: diagnosticSettings, overPlayback: page == .player) { showingEngines = false }
@@ -5667,6 +5652,8 @@ extension FluxScreen {
                 .contentShape(Rectangle()).onTapGesture { itemOptions = nil }
             itemPanel(item)
                 .fluxWindow(radius: Desk.pt(28))
+                .background { Color.clear.contentShape(Rectangle()).onTapGesture {} }
+                .accessibilityAction(.escape) { itemOptions = nil }
                 .shadow(color: .black.opacity(0.45), radius: Desk.pt(30), y: 16)
                 // Like a fiche, the panel never slides under the dock.
                 .padding(dockInsets)
@@ -5714,6 +5701,7 @@ extension FluxScreen {
             if key == .return || key == .escape || key == .space { library.alertMessage = nil }
             return true
         }
+        if itemOptions != nil, key == .escape { itemOptions = nil; return true }
         if playerTracks, key == .escape { closePlayerTracks(); return true }
         if playerSettings != nil, key == .escape { closePlayerSettings(); return true }
         return false
@@ -6231,7 +6219,6 @@ extension FluxScreen {
         // What the catalogue no longer holds can only leave the bar.
         guard let item = dockItem(shortcut) else { removeDock(entry); return }
         focusID = entry.id
-        itemDockOrigin = entry
         itemDockExtra = shortcut.target == .season || shortcut.target == .episode ? shortcut : nil
         itemOptions = item
     }
