@@ -9,7 +9,7 @@ grilles continues Apple dans les deux axes, profils et réaffectation des touche
 Apple, puis mappeur commun Web/Android/webOS/Electron. Les anciennes limites de
 pagination disparaissent ; sélection, recherche et filtres sont conservés.
 
-La revue de reprise a corrigé deux défauts supplémentaires :
+La revue de reprise a corrigé trois défauts supplémentaires :
 
 - [`b6c4ea3`](https://github.com/M4D135/FluxIPTV/commit/b6c4ea381f7a73a994184cd2f570d8b62377fa2c) :
   une direction réaffectée maintenue suit maintenant le nouveau contrôle ayant
@@ -23,12 +23,20 @@ La revue de reprise a corrigé deux défauts supplémentaires :
   ont été ajoutés pour vérifier ces trois cas avec les vrais événements de
   télécommande, en sauvegardant Play/Pause → Valider dans le bundle isolé ;
   leur résultat natif reste en attente.
+- Grille horizontale Mac/tvOS : elle reprend maintenant le nombre de rangées
+  déjà réservé par le bandeau. Sur la capture Mac, le calcul indépendant de la
+  grille n'en retenait qu'une alors que deux rangées complètes tenaient dans
+  son cadre. Les tailles des cartes, les marges et la densité restent celles
+  du calcul existant. Les contrôles natifs horizontal Mac et tvOS sont renforcés
+  pour vérifier les deux rangées et leur visibilité entière.
 
 La [campagne Apple 46747792669](https://github.com/M4D135/FluxIPTV/actions/runs/46747792669)
 valide maintenant le commit [`865b920`](https://github.com/M4D135/FluxIPTV/commit/865b92059d69e4316a3c58e0761bc60a3738dd4d),
 qui réunit les corrections des bancs de saisons et de clavier Mac ci-dessous.
-Les quatre jobs Apple ont démarré. Les changements après `983b23e` concernent
-uniquement les tests et ce suivi ; les sources produit sont inchangées.
+Les quatre jobs Apple ont démarré ; les 303 tests Swift et le paquet de sources
+ont réussi. Cette campagne ne comprend pas encore le correctif de géométrie
+horizontale découvert pendant sa revue visuelle ; il doit être validé sur la
+révision suivante.
 
 ### Preuves de cette reprise
 
@@ -36,7 +44,7 @@ uniquement les tests et ce suivi ; les sources produit sont inchangées.
 |---|---|
 | Windows et Linux natifs | [`b6c4ea3`, exécution 46741384173](https://github.com/M4D135/FluxIPTV/actions/runs/46741384173) : les deux jobs réussissent, avec construction des paquets, installation du DEB/extraction du ZIP et lancement réel du smoke, incluant la direction réaffectée maintenue. Le code Web est identique dans `983b23e`. |
 | Web | Sur les sources de `b6c4ea3` : 34 tests Node réussis ; smoke de 30 037 titres réussi ; menu Télécommande et répétition vérifiés dans Chromium en modes Web, Android TV, webOS et bundle de compatibilité TV. Le nouveau test échouait avant le correctif. |
-| Cœur Swift | Job réussi sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), y compris contrôles de déclarations et régénération Xcode. Les 303 tests avaient également réussi sur `74a5861` ; les fichiers du cœur sont inchangés. |
+| Cœur Swift | Sur [`865b920`, exécution 46747792669](https://github.com/M4D135/FluxIPTV/actions/runs/46747792669) : 303 tests XCTest réussis, zéro échec, puis contrôles de déclarations et régénération Xcode réussis. Les fichiers du cœur sont inchangés. |
 | Android | APK non signé 0.9.39 (81) reconstruit après correctif, CRC ZIP et alignement validés, DEX présent. Les trois ressources du mappeur/bundle TV sont identiques octet pour octet à `b6c4ea3`. SHA-256 APK : `d4bf2674d7c7a0432f32d9fc45817e5202f43e3a97f3def4642507c8e271583b`. |
 | Apple natif | Sur [`983b23e`, exécution 46741565862](https://github.com/M4D135/FluxIPTV/actions/runs/46741565862), les builds iOS Simulator, tvOS Simulator et tvOS ARM64 Release réussissent ; le job iOS se termine avec succès. macOS est bloqué par le réseau avant Swift, et le banc de pile rencontre une attente périmée sur les saisons. Les corrections de ce banc sont à rejouer sur la branche de contrôle `work/three-rooms-validation-20261201`. |
 | Interface Mac | Le [banc natif indépendant 46743781385](https://github.com/M4D135/FluxIPTV/actions/runs/46743781385) a compilé les sources réelles et produit 48 captures sur `983b23e`, puis s'est arrêté sur une ancienne attente du trajet clavier vers Recherche. Les mesures de grille et les fiches précédentes passent. Ce banc ne remplace pas la construction complète de l'application distribuée. |
@@ -86,6 +94,28 @@ ce même film ainsi que la préférence enregistrée. Les autres trajets Haut on
 Intel/ARM et `git diff --check` passent. La prochaine campagne Apple doit
 rejouer ce banc et le banc tvOS corrigé ensemble.
 
+### Deux rangées dans la grille horizontale
+
+La revue de six captures de l'[artifact Mac 15539839781](https://github.com/M4D135/FluxIPTV/actions/runs/46743781385/artifacts/15539839781)
+a montré une rangée dans `keys-axis-horizontal.png`, contre deux complètes
+dans le même cadre en vertical. Les indices successifs 0 à 6 sur cette seule
+rangée prouvent que le composant horizontal utilisait un pas d'une carte.
+Le relevé AppKit vertical mesure un cadre de 1121 × 489 points, deux centres
+de rangées à 402 et 642, et aucune carte partiellement visible.
+
+Le bandeau calcule déjà combien de rangées réserver. Refaire le calcul inverse
+dans le `GeometryProxy` enfant pouvait donner un résultat différent. Le chemin
+Mac/tvOS transmet désormais le nombre calculé par le parent à la grille, sans
+tolérance arbitraire ni modification des hauteurs, marges ou cartes. Le calcul
+non-desk reste en place. L'artefact précédent n'enregistrait pas les dimensions
+SwiftUI exactes : il ne permet pas d'attribuer l'écart à une précision flottante
+ou à l'alignement au pixel en particulier.
+
+Le contrôle Mac existant de rangées entières s'applique aussi à la capture
+horizontale. Le parcours tvOS existant de changement d'axe vérifie la première
+colonne et les deux cartes entièrement dans le cadre. Ces contrôles renforcés
+doivent encore être exécutés nativement sur la révision corrigée.
+
 Le parsing Swift tvOS et le contrôle des déclarations des fichiers modifiés
 passent localement ; ils ne remplacent pas le typecheck Xcode ni les tests du
 simulateur. La revue indépendante de la grille et les neuf tests de navigation
@@ -94,9 +124,11 @@ restent à éprouver sur téléviseur ; les modes Chromium ne constituent pas ce
 preuve matérielle. Le wrapper webOS charge le site publié, dont le déploiement
 reste une opération distincte du push de cette branche.
 
-**Reprise de la validation :** suivre les jobs de `46747792669` sur `865b920`, lire les
-diagnostics d'une éventuelle erreur avant de modifier le produit, puis mettre
-à jour cette section avec les résultats réels. Les trois lots sont déjà
+**Reprise de la validation :** vérifier le commit réellement testé sur
+`work/three-rooms-validation-20261201` ; la correction des deux rangées exige
+une campagne postérieure à `865b920`. Lire les diagnostics d'une éventuelle
+erreur avant de modifier le produit, puis mettre à jour cette section avec
+les résultats réels. Les trois lots sont déjà
 intégrés : ne pas les réimplémenter. Aucun marqueur de validation native n'est
 annoncé tant que ses builds et parcours ne sont pas terminés.
 

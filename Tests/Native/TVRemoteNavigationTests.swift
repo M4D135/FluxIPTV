@@ -1569,6 +1569,22 @@ final class TVRemoteNavigationTests: XCTestCase {
                                      "Changing the scroll axis must not expand the preview over the grid.")
             assertNoCatalogPagination(in: app)
         }
+        // The axis must preserve the two rows already reserved by the compact
+        // banner. Read the actual cards and native viewport, not a layout formula.
+        let prefix = "catalog-card-fixture-movie-"
+        let first = element("\(prefix)0", in: app)
+        XCTAssertTrue(appears(first))
+        XCTAssertTrue(appears(card))
+        XCTAssertGreaterThanOrEqual(perColumn(prefix, in: app), 2,
+                                    "The horizontal catalogue lost a row reserved by the compact banner.")
+        let firstFrame = first.frame, secondFrame = card.frame
+        let viewport = nativeFrame("catalog-grid-viewport", in: app)
+        XCTAssertGreaterThan(secondFrame.midY, firstFrame.maxY,
+                             "The second horizontal-mode title must stand below the first one.")
+        for frame in [firstFrame, secondFrame] {
+            XCTAssertTrue(viewport.insetBy(dx: -2, dy: -2).contains(frame),
+                          "A horizontal-mode row is clipped by the native grid viewport: \(frame)")
+        }
         retainScreenshot("axis-01-horizontal-control-keeps-focus", in: app)
         XCUIRemote.shared.press(.down)
         assertFocus(card, logical: "fixture-movie-1", in: app)

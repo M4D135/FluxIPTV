@@ -833,7 +833,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try verifyDetailBox(in: host, requireFullScreen: true,
                                         reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-box.json")))
                 }
-                if filename == "catalog-films-pages.png" || filename == "catalog-tv.png" {
+                if ["catalog-films-pages.png", "catalog-tv.png", "keys-axis-horizontal.png"].contains(filename) {
                     try verifyWholeCatalogRows(in: host, kind: kind, selectedID: selected?.id,
                                                reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-rows.json")))
                 }

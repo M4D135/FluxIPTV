@@ -3132,12 +3132,12 @@ struct FluxScreen: View, Equatable {
         }
     }
 
-    private func mediaCatalogGrid(cardHeight: CGFloat? = nil) -> some View {
+    private func mediaCatalogGrid(cardHeight: CGFloat? = nil, horizontalRows: Int? = nil) -> some View {
         GeometryReader { geometry in
             let available = max(1, geometry.size.width - 2 * Self.sleeveInset)
             let width = max(1, (available - Self.sleeveColumnGap * CGFloat(max(0, columns - 1))) / CGFloat(max(1, columns)))
             let height = max(1, (width - 2 * Self.sleeveCardHorizontal) * 1.5 + 2 * Self.sleeveCardVertical + (usesDesk ? 0 : 100))
-            let rows = max(1, Int(max(0, geometry.size.height - Self.sleeveRowsEdges + Self.sleeveRowGap) / (height + Self.sleeveRowGap)))
+            let rows = horizontalRows ?? max(1, Int(max(0, geometry.size.height - Self.sleeveRowsEdges + Self.sleeveRowGap) / (height + Self.sleeveRowGap)))
             ScrollView(catalogScrollAxes) {
                 FluxContinuousCatalogGrid(items: visible, axis: catalogScrollAxis, columns: columns,
                                           horizontalRows: rows, cellWidth: width,
@@ -8512,7 +8512,7 @@ extension FluxScreen {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 GeometryReader { geometry in
-                    let banner = selectionBannerHeight(geometry.size)
+                    let layout = selectionBannerLayout(geometry.size)
                     VStack(alignment: .leading, spacing: Self.bannerGap) {
                         // It follows the selection by itself: a move of the remote
                         // along the sleeves does not rebuild the screen around it.
@@ -8520,12 +8520,12 @@ extension FluxScreen {
                             SelectionBanner(item: selectionTitle, placeholder: bannerPlaceholder, stage: selectionStage,
                                             favorite: selectionTitle.map { library.isFavorite($0) } ?? false,
                                             accent: themeAccent,
-                                            storyLines: SelectionBanner.storyLines(height: banner),
+                                            storyLines: SelectionBanner.storyLines(height: layout.height),
                                             textWidth: geometry.size.width * 0.6, low: false)
                         }
                         .padding(.horizontal, Desk.pt(4))
-                        .frame(height: banner)
-                        mediaCatalogGrid().overlay { zoneFrame(.content, radius: Desk.pt(22)) }
+                        .frame(height: layout.height)
+                        mediaCatalogGrid(horizontalRows: layout.rows).overlay { zoneFrame(.content, radius: Desk.pt(22)) }
                     }
                     // Two rows of sleeves are sized to this height.
                     .onChange(of: geometry.size.height, initial: true) { _, height in
@@ -8544,9 +8544,12 @@ extension FluxScreen {
     /// pas les jaquette hors cadre en base", David, 28/11). The banner is
     /// never less than its name, its facts, three lines of the story and
     /// who made it.
-    private func selectionBannerHeight(_ size: CGSize) -> CGFloat {
+    private func selectionBannerLayout(_ size: CGSize) -> (height: CGFloat, rows: Int) {
         let rows = max(2, wholeSleeveRows(size.height - selectionBannerFloor - Self.bannerGap, gridWidth: size.width))
-        return max(selectionBannerFloor, size.height - sleeveRowsHeight(rows, gridWidth: size.width) - Self.bannerGap)
+        // The grid uses the same rows that reserve its height. Inverting its
+        // separately measured GeometryReader height can otherwise lose a row.
+        return (height: max(selectionBannerFloor, size.height - sleeveRowsHeight(rows, gridWidth: size.width) - Self.bannerGap),
+                rows: rows)
     }
 
     /// How many whole rows of sleeves stand in `height` at this width of the grid.
