@@ -13,6 +13,31 @@ public enum RemoteAppearance: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum RemoteNavigation {
+    /// The physical neighbour in a continuous grid, without allocating its rows.
+    /// A vertical catalogue reads across rows of `columns`; a horizontal one
+    /// reads down columns of `horizontalRows`. An outer edge keeps the current
+    /// item, so its caller can hand the direction to a toolbar or the dock.
+    /// Only an empty catalogue or an invalid index returns nil. Moving into an
+    /// incomplete final strip clamps to its last item; it never wraps a row.
+    public static func gridNeighbour(index: Int, count: Int, columns: Int,
+                                     horizontalRows: Int? = nil, action: RemoteAction) -> Int? {
+        guard count > 0, index >= 0, index < count else { return nil }
+        let span = min(count, max(1, horizontalRows ?? columns))
+        let strip = index / span, position = index % span
+        let backward: RemoteAction = horizontalRows == nil ? .up : .left
+        let forward: RemoteAction = horizontalRows == nil ? .down : .right
+        let previous: RemoteAction = horizontalRows == nil ? .left : .up
+        let next: RemoteAction = horizontalRows == nil ? .right : .down
+        if action == previous { return position > 0 ? index - 1 : index }
+        if action == next { return position < span - 1 && index < count - 1 ? index + 1 : index }
+        if action == backward { return strip > 0 ? index - span : index }
+        if action == forward, strip < (count - 1) / span {
+            let start = index - position + span
+            return start + min(position, count - 1 - start)
+        }
+        return index
+    }
+
     /// A click on the aluminium ring uses its polar position; the central disc selects.
     /// dx/dy are relative to the center and normalized to the outer radius.
     public static func clickpad(dx: Double, dy: Double, seconds: Double) -> RemoteAction {

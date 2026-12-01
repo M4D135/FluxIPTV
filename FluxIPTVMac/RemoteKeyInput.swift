@@ -1,0 +1,407 @@
+import SwiftUI
+import Combine
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
+#endif
+
+/// One app-local router; no event tap, accessibility permission or global key
+/// logging. The settings sheet learns from the same adapter as normal playback.
+@MainActor final class FluxRemoteKeys: ObservableObject {
+    static let shared = FluxRemoteKeys()
+    static var platform: RemoteKeyPlatform {
+        #if os(tvOS)
+        .tvOS
+        #elseif os(iOS)
+        .iOS
+        #else
+        .macOS
+        #endif
+    }
+    @Published private(set) var preferences: RemoteKeyPreferences
+    @Published private(set) var capture = RemoteKeyCapture()
+    @Published private(set) var conflict: RemoteKeyAction?
+    @Published private(set) var notice = ""
+    @Published var configuring = false
+    var suspended = false
+    var action: ((RemoteKeyAction, RemoteKeyPhase) -> Bool)?
+    var heldConsumed: ((RemoteKeyStroke) -> Void)?
+    private var timeout: Task<Void, Never>?
+    private let defaults: UserDefaults
+    private struct Press {
+        let action: RemoteKeyAction
+        let native: Bool
+        var consumed: Bool
+        var held = false
+        var timer: Task<Void, Never>?
+        var repeating: Task<Void, Never>?
+    }
+    private var down: [RemoteKeyStroke: Press] = [:]
+    private var captureDown: Set<RemoteKeyStroke> = []
+    private var recentConsumed: (stroke: RemoteKeyStroke, at: TimeInterval)?
+    private var recentMove: (stroke: RemoteKeyStroke, at: TimeInterval)?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        #if os(tvOS)
+        preferences = .load(from: defaults, fallback: .appleClickpad)
+        #else
+        preferences = .load(from: defaults, fallback: .keyboard)
+        #endif
+    }
+    var activeProfile: RemoteKeyProfile {
+        get { preferences.activeProfile }
+        set { cancelCapture(); releaseAll(); preferences.activeProfile = newValue; persist() }
+    }
+    var captureVisible: Bool { capture.waiting || capture.detected != nil || conflict != nil }
+    var availableActions: [RemoteKeyAction] { RemoteKeyAction.available(on: Self.platform) }
+    func key(for action: RemoteKeyAction) -> RemoteKeyStroke? { preferences.bindings()[action] }
+    func reset() { cancelCapture(); releaseAll(); preferences.resetActiveProfile(); persist(); notice = "Profil réinitialisé." }
+    private func persist() {
+        do { try preferences.save(to: defaults) }
+        catch { notice = "Impossible d’enregistrer les touches." }
+    }
+    func learn(_ action: RemoteKeyAction?) {
+        releaseAll(); conflict = nil; notice = ""
+        capture.begin(action, at: ProcessInfo.processInfo.systemUptime)
+        timeout?.cancel()
+        timeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            if capture.expire(at: ProcessInfo.processInfo.systemUptime) { notice = "Aucune touche reçue. Réessayez avec une touche transmise par cet appareil." }
+        }
+    }
+    func cancelCapture() { timeout?.cancel(); timeout = nil; capture.cancel(); conflict = nil }
+    func confirm(swapping: Bool) {
+        guard let stroke = capture.detected, let target = capture.action else { return }
+        if preferences.assign(stroke, to: target, on: Self.platform, replacingConflict: !swapping, swappingConflict: swapping) == .assigned {
+            persist(); cancelCapture(); notice = "Affectation enregistrée."
+        }
+    }
+    private func captureKey(_ stroke: RemoteKeyStroke) {
+        if stroke.isCancellation { cancelCapture(); return }
+        if stroke.isReserved { notice = "Cette combinaison reste réservée au système."; return }
+        let target = capture.action
+        guard capture.receive(stroke, at: ProcessInfo.processInfo.systemUptime) else { return }
+        timeout?.cancel()
+        guard let target else { notice = "Touche détectée."; return }
+        switch preferences.assign(stroke, to: target, on: Self.platform) {
+        case .assigned: persist(); cancelCapture(); notice = "Affectation enregistrée."
+        case .conflict(let other): conflict = other
+        case .reserved: notice = "Cette combinaison reste réservée au système."
+        case .unavailable: notice = "Cette action n’est pas disponible sur cet appareil."
+        }
+    }
+    /// True means this single physical event belongs to the mapper. Original
+    /// arrows are observed, and passed through until an explicit long hold wins.
+    @discardableResult func began(_ stroke: RemoteKeyStroke, repeating: Bool = false, editingText: Bool = false) -> Bool {
+        if capture.waiting {
+            if stroke.isReserved { notice = "Cette combinaison reste réservée au système."; return false }
+            captureDown.insert(stroke)
+            if !repeating { captureKey(stroke) }
+            return true
+        }
+        if captureDown.contains(stroke) { return true }
+        if let press = down[stroke] {
+            if !press.native && press.action.isDirection && !press.held { _ = action?(press.action, .repeatPress) }
+            return press.consumed
+        }
+        guard !repeating, !configuring, !suspended, !editingText else { return false }
+        switch preferences.resolution(for: stroke, on: Self.platform, editingText: editingText) {
+        case .suppressed: captureDown.insert(stroke); return true
+        case .native:
+            guard let intent = stroke.nativeAction, intent.isDirection else { return false }
+            let consumed = action?(intent, .nativePress) ?? false
+            install(stroke, intent: intent, native: true, consumed: consumed)
+            return consumed
+        case .action(let intent):
+            let consumed = intent == .select ? true : (action?(intent, .press) ?? false)
+            // A learnt binding owns its original key even if an action cannot
+            // execute in this screen; it never leaks its former native action.
+            install(stroke, intent: intent, native: false, consumed: true)
+            _ = consumed
+            return true
+        }
+    }
+    private func install(_ stroke: RemoteKeyStroke, intent: RemoteKeyAction, native: Bool, consumed: Bool) {
+        var press = Press(action: intent, native: native, consumed: consumed)
+        if intent.isDirection || intent == .select {
+            let delay: UInt64 = intent == .select ? 650_000_000 : 600_000_000
+            press.timer = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: delay)
+                guard !Task.isCancelled, let self, var current = down[stroke] else { return }
+                let handled = action?(intent, .hold) ?? false
+                if handled || intent == .select {
+                    current.held = true; current.consumed = true; down[stroke] = current
+                    heldConsumed?(stroke)
+                }
+            }
+        }
+        if !native && intent.isDirection && stroke.code.hasPrefix("remote.") {
+            press.repeating = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                while !Task.isCancelled {
+                    guard let self, let current = down[stroke], !current.held else { return }
+                    _ = action?(intent, .repeatPress)
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                }
+            }
+        }
+        down[stroke] = press
+    }
+    @discardableResult func ended(_ stroke: RemoteKeyStroke, cancelled: Bool = false) -> Bool {
+        if captureDown.remove(stroke) != nil {
+            recentConsumed = (stroke, ProcessInfo.processInfo.systemUptime); return true
+        }
+        guard let press = down.removeValue(forKey: stroke) else { return false }
+        press.timer?.cancel(); press.repeating?.cancel()
+        if !cancelled && !press.native && press.action == .select && !press.held { _ = action?(.select, .press) }
+        if press.consumed { recentConsumed = (stroke, ProcessInfo.processInfo.systemUptime) }
+        return press.consumed
+    }
+    private func justConsumed(_ stroke: RemoteKeyStroke) -> Bool {
+        guard let receipt = recentConsumed else { return false }
+        return receipt.stroke == stroke && ProcessInfo.processInfo.systemUptime - receipt.at < 0.15
+    }
+    func observes(_ stroke: RemoteKeyStroke) -> Bool { down[stroke] != nil }
+    func consumes(_ stroke: RemoteKeyStroke) -> Bool { captureDown.contains(stroke) || down[stroke]?.consumed == true }
+    func releaseAll() { for press in down.values { press.timer?.cancel(); press.repeating?.cancel() }; down.removeAll(); captureDown.removeAll() }
+    func ownsNativePress(_ code: String) -> Bool {
+        let stroke = RemoteKeyStroke(code)
+        if capture.waiting || captureDown.contains(stroke) || justConsumed(stroke) { return true }
+        guard !configuring && !suspended else { return false }
+        switch preferences.resolution(for: stroke, on: Self.platform) {
+        case .native: return false
+        case .suppressed, .action: return true
+        }
+    }
+    /// iPad hardware keys enter here before ContentView's legacy keyboard
+    /// cases. Mac events have already passed the app-local NSEvent monitor.
+    @discardableResult func receive(_ press: KeyPress) -> Bool {
+        let stroke = RemoteKeyStroke.keyboard(character: String(press.key.character),
+            shift: press.modifiers.contains(.shift),
+            systemModifier: !press.modifiers.intersection([.command, .control, .option]).isEmpty)
+        if press.phase == .up { return ended(stroke) }
+        return began(stroke, repeating: press.phase == .repeat)
+    }
+    #if os(tvOS)
+    /// Swipes on the tactile Siri Remote arrive as move commands instead
+    /// of button presses. They share the same learned direction identities.
+    var directionMappingActive: Bool {
+        ["up", "down", "left", "right"].contains {
+            preferences.resolution(for: .init("remote." + $0), on: Self.platform) != .native
+        }
+    }
+    @discardableResult func receiveMove(_ direction: MoveCommandDirection) -> Bool {
+        let intent: RemoteKeyAction
+        switch direction {
+        case .up: intent = .up
+        case .down: intent = .down
+        case .left: intent = .left
+        case .right: intent = .right
+        default: return false
+        }
+        let stroke = RemoteKeyStroke("remote." + intent.rawValue)
+        if capture.waiting { captureKey(stroke); return true }
+        if observes(stroke) || captureDown.contains(stroke) { return consumes(stroke) }
+        if justConsumed(stroke) { return true }
+        guard !configuring, !suspended else { return false }
+        switch preferences.resolution(for: stroke, on: Self.platform) {
+        case .native: return false
+        case .suppressed: return true
+        case .action(let mapped):
+            let now = ProcessInfo.processInfo.systemUptime
+            // The same SwiftUI move can bubble from a specialised control
+            // to the catalogue fallback in the same event turn.
+            if let recentMove, recentMove.stroke == stroke, now - recentMove.at < 0.03 { return true }
+            recentMove = (stroke, now)
+            _ = action?(mapped, .press)
+            return true
+        }
+    }
+    #endif
+}
+
+extension View {
+    /// Attach once to the catalogue. Only changes/new shortcuts are consumed;
+    /// text entry, system shortcuts and unchanged native gestures keep ownership.
+    func fluxRemoteKeyInput(suspended: Bool, action: @escaping (RemoteKeyAction, RemoteKeyPhase) -> Bool) -> some View {
+        background(FluxRemoteKeyAdapter(suspended: suspended, action: action).frame(width: 0, height: 0))
+            #if os(tvOS)
+            .onKeyPress(phases: [.down, .repeat, .up]) { press in
+                FluxRemoteKeys.shared.receive(press) ? .handled : .ignored
+            }
+            .onMoveCommand(perform: FluxRemoteKeys.shared.directionMappingActive ? { direction in
+                _ = FluxRemoteKeys.shared.receiveMove(direction)
+            } : nil)
+            #endif
+            #if os(macOS)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                FluxRemoteKeys.shared.releaseAll()
+            }
+            #else
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                FluxRemoteKeys.shared.releaseAll()
+            }
+            #endif
+    }
+}
+
+#if os(macOS)
+private struct FluxRemoteKeyAdapter: NSViewRepresentable {
+    let suspended: Bool
+    let action: (RemoteKeyAction, RemoteKeyPhase) -> Bool
+    final class Target: NSView {
+        var monitor: Any?
+        private var pressedKeys: [UInt16: RemoteKeyStroke] = [:]
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .systemDefined]) { [weak self] event in
+                guard let self, let window, NSApp.isActive,
+                      event.window === window || (event.type == .systemDefined && NSApp.keyWindow === window) else { return event }
+                let router = FluxRemoteKeys.shared
+                // NX auxiliary consumer keys delivered to this application.
+                // Power, volume, brightness and unrecognised system events
+                // deliberately stay with macOS. This is not a global event tap.
+                if event.type == .systemDefined {
+                    guard let media = RemoteMediaKeyEvent(subtype: Int(event.subtype.rawValue), data: event.data1) else { return event }
+                    let consumed = media.isDown ? router.began(media.stroke, repeating: media.isRepeat, editingText: window.firstResponder is NSText)
+                                                : router.ended(media.stroke)
+                    return consumed ? nil : event
+                }
+                let stroke = RemoteKeyStroke.keyboard(character: event.charactersIgnoringModifiers ?? "",
+                    shift: event.modifierFlags.contains(.shift),
+                    systemModifier: !event.modifierFlags.intersection([.command, .control, .option]).isEmpty)
+                let consumed: Bool
+                if event.type == .keyUp { consumed = router.ended(pressedKeys.removeValue(forKey: event.keyCode) ?? stroke) }
+                else {
+                    if !event.isARepeat { pressedKeys[event.keyCode] = stroke }
+                    consumed = router.began(pressedKeys[event.keyCode] ?? stroke, repeating: event.isARepeat,
+                                              editingText: window.firstResponder is NSText) }
+                return consumed ? nil : event
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Target { Target() }
+    func updateNSView(_ view: Target, context: Context) {
+        FluxRemoteKeys.shared.suspended = suspended
+        FluxRemoteKeys.shared.action = action
+    }
+    static func dismantleNSView(_ view: Target, coordinator: ()) {
+        if let monitor = view.monitor { NSEvent.removeMonitor(monitor); view.monitor = nil }
+        FluxRemoteKeys.shared.releaseAll()
+    }
+}
+#elseif os(tvOS)
+private struct FluxRemoteKeyAdapter: UIViewRepresentable {
+    let suspended: Bool
+    let action: (RemoteKeyAction, RemoteKeyPhase) -> Bool
+    final class Target: UIView {
+        let watch = Watch()
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if watch.view !== window { watch.view?.removeGestureRecognizer(watch) }
+            if watch.view == nil { window?.addGestureRecognizer(watch) }
+        }
+    }
+    /// Capture only presses delivered by UIKit. Keyboard text is handled by
+    /// SwiftUI on iOS; no undocumented HID callback or synthetic event is used.
+    final class Watch: UIGestureRecognizer {
+        private var strokes: Set<RemoteKeyStroke> = []
+        private var owning = false
+        func consumeHeld(_ stroke: RemoteKeyStroke) {
+            guard strokes.contains(stroke) else { return }
+            owning = true
+            if state == .possible { state = .began }
+        }
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+            let router = FluxRemoteKeys.shared
+            var observed = false
+            for press in presses {
+                guard press.key == nil, let stroke = Self.stroke(press.type) else { continue }
+                let typing = view?.window?.flatFirstResponder is any UIKeyInput
+                let consumed = router.began(stroke, editingText: typing)
+                if consumed || router.observes(stroke) { strokes.insert(stroke); observed = true }
+                owning = owning || consumed
+            }
+            if owning { state = .began }
+            else if !observed { state = .failed }
+        }
+        override func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+            for stroke in strokes where FluxRemoteKeys.shared.consumes(stroke) { owning = true }
+            if owning && state == .possible { state = .began }
+        }
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(cancelled: false) }
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(cancelled: true) }
+        private func finish(cancelled: Bool) {
+            for stroke in strokes { owning = FluxRemoteKeys.shared.ended(stroke, cancelled: cancelled) || owning }
+            strokes.removeAll()
+            state = owning ? (cancelled ? .cancelled : .ended) : .failed
+        }
+        override func reset() {
+            for stroke in strokes { _ = FluxRemoteKeys.shared.ended(stroke, cancelled: true) }
+            strokes.removeAll(); owning = false; super.reset()
+        }
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { owning }
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+        static func stroke(_ type: UIPress.PressType) -> RemoteKeyStroke? {
+            if #available(tvOS 18.1, *) {
+                if type == .tvRemoteFourColors { return .init("remote.colors") }
+                if type == .tvRemoteOneTwoThree { return .init("remote.numbers") }
+            }
+            return switch type {
+            case .upArrow: .init("remote.up")
+            case .downArrow: .init("remote.down")
+            case .leftArrow: .init("remote.left")
+            case .rightArrow: .init("remote.right")
+            case .select: .init("remote.select")
+            case .menu: .init("remote.menu")
+            case .playPause: .init("remote.playPause")
+            case .pageUp: .init("remote.pageUp")
+            case .pageDown: .init("remote.pageDown")
+            default: nil
+            }
+        }
+    }
+    func makeUIView(context: Context) -> Target {
+        let view = Target()
+        FluxRemoteKeys.shared.heldConsumed = { [weak watch = view.watch] stroke in watch?.consumeHeld(stroke) }
+        view.isUserInteractionEnabled = false; view.accessibilityElementsHidden = true
+        view.watch.allowedPressTypes = [UIPress.PressType.upArrow, .downArrow, .leftArrow, .rightArrow,
+                                        .select, .menu, .playPause, .pageUp, .pageDown].map { NSNumber(value: $0.rawValue) }
+        if #available(tvOS 18.1, *) {
+            view.watch.allowedPressTypes += [UIPress.PressType.tvRemoteFourColors, .tvRemoteOneTwoThree].map { NSNumber(value: $0.rawValue) }
+        }
+        view.watch.allowedTouchTypes = []
+        view.watch.cancelsTouchesInView = true
+        view.watch.delaysTouchesBegan = false; view.watch.delaysTouchesEnded = false
+        return view
+    }
+    func updateUIView(_ view: Target, context: Context) {
+        FluxRemoteKeys.shared.suspended = suspended; FluxRemoteKeys.shared.action = action
+    }
+    static func dismantleUIView(_ view: Target, coordinator: ()) {
+        view.watch.view?.removeGestureRecognizer(view.watch); FluxRemoteKeys.shared.releaseAll(); FluxRemoteKeys.shared.heldConsumed = nil
+    }
+}
+private extension UIView {
+    var flatFirstResponder: UIView? {
+        if isFirstResponder { return self }
+        return subviews.lazy.compactMap { $0.flatFirstResponder }.first
+    }
+}
+#else
+private struct FluxRemoteKeyAdapter: UIViewRepresentable {
+    let suspended: Bool
+    let action: (RemoteKeyAction, RemoteKeyPhase) -> Bool
+    func makeUIView(context: Context) -> UIView { UIView() }
+    func updateUIView(_ view: UIView, context: Context) {
+        FluxRemoteKeys.shared.suspended = suspended; FluxRemoteKeys.shared.action = action
+    }
+    static func dismantleUIView(_ view: UIView, coordinator: ()) { FluxRemoteKeys.shared.releaseAll() }
+}
+#endif

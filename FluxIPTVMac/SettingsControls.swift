@@ -260,7 +260,7 @@ private struct DeskTarget: ViewModifier {
         // The pointer of the remote hands the focus to the control through
         // the focus state of the settings.
         if let pointerFocus {
-            content.focused(pointerFocus, equals: id).fluxPointerTarget(id, pointerFocus)
+            content.focused(pointerFocus, equals: id).fluxPointerTarget(id, pointerFocus, activate: action)
         } else {
             content
         }

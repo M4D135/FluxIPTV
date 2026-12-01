@@ -37,6 +37,8 @@ import { dockOrder, screenNavigation, onHold } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 import { settings } from "./settings.mjs";
 import { mountControls, playbackTime } from "./controls.mjs";
+import { installRemoteControls } from "./remote-controls.mjs";
+import { mountContinuousGrid } from "./continuous-grid.mjs";
 
 const platform = new URLSearchParams(location.search).get("platform");
 const androidTV = platform === "androidtv";
@@ -70,9 +72,59 @@ const prefs = Object.assign(
     muted: "off",
     subs: "off",
     focusLook: "halo",
+    catalogScrollAxis: "vertical",
   },
   storeGet("preferences", {}),
 );
+const remoteControls = installRemoteControls({
+  read: () => storeGet("remote-controls", null),
+  write: state => storePut("remote-controls", state),
+  profile: androidTV ? "android-basic" : webOSTV ? "multimedia" : "keyboard",
+  execute: executeRemoteAction,
+});
+let remoteDockOrigin;
+function executeRemoteAction(action, {token} = {}) {
+  if (action === "back") {
+    if (!document.querySelector("dialog[open]") && route() === "accueil" && token === "BrowserBack") return false;
+    goBack(); return true;
+  }
+  if (action === "playPause") {
+    const video = playDialog.open ? $("#player") : document.querySelector(".film-preview video");
+    if (!video || !video.getClientRects().length || (!video.currentSrc && !video.src)) return false;
+    if (token === "MediaPlay") { if (video.paused) video.play().catch(() => {}); }
+    else if (token === "MediaPause") { if (!video.paused) video.pause(); }
+    else if (video.paused) video.play().catch(() => {});
+    else video.pause();
+    return true;
+  }
+  if (action === "zones") {
+    const modal = [...document.querySelectorAll("dialog[open]")].at(-1);
+    if (modal) modal.querySelector("button:not(:disabled),input,select")?.focus();
+    else cycleZone();
+    return true;
+  }
+  if (action === "dock") {
+    if (document.querySelector("dialog[open]")) return false;
+    if (dock.contains(document.activeElement)) {
+      const origin = remoteDockOrigin;
+      document.body.classList.remove("remote-dock-open"); remoteDockOrigin = null;
+      if (origin?.isConnected) origin.focus(); else roomEntry()?.focus();
+    } else {
+      remoteDockOrigin = document.activeElement;
+      document.body.classList.add("remote-dock-open"); preferredDockItem()?.focus();
+    }
+    return true;
+  }
+  const paths = {home:"accueil", live:"direct", movies:"films", series:"series", favorites:"favoris", search:"recherche", settings:"reglages"};
+  if (!paths[action]) return false;
+  for (const modal of [...document.querySelectorAll("dialog[open]")].reverse()) modal.close();
+  if (route() === paths[action]) roomEntry()?.focus();
+  else location.hash = paths[action];
+  return true;
+}
+document.addEventListener("focusin", event => {
+  if (!dock.contains(event.target)) document.body.classList.remove("remote-dock-open");
+});
 
 if (prefs.liveBufferMinutes !== 0 && prefs.liveBufferMinutes !== 15) {
   prefs.liveBufferMinutes = 15;
@@ -118,6 +170,7 @@ const byRoom = new Map();
 let regionPreferences = {};
 let currentRows = [];
 let gridObserver;
+let catalogGrid;
 let favorites = storeGet("collections", { Favoris: [] }),
   recent = storeGet("recents", []);
 if (!favorites || typeof favorites !== "object" || Array.isArray(favorites))
@@ -176,9 +229,9 @@ function rememberRoom(path) {
     query,
     categoryQuery,
     page,
+    selectedID: lastFocus,
     selectedRegions,
     folded,
-    lastFocus,
   });
 }
 function readRoom(path) {
@@ -190,7 +243,7 @@ function readRoom(path) {
   page = v.page || 0;
   selectedRegions = v.selectedRegions || regionPreferences[path] || [];
   folded = v.folded || false;
-  lastFocus = v.lastFocus || "";
+  lastFocus = v.selectedID || v.lastFocus || "";
 }
 function keyFor(i) {
   if (!itemKeys.has(i.id)) itemKeys.set(i.id, digest(sourceKey + "\n" + i.id));
@@ -494,6 +547,12 @@ function goBack() {
   const opened = [...document.querySelectorAll("dialog[open]")].at(-1);
   if (opened) {
     opened.close();
+    return;
+  }
+  if (document.body.classList.contains("remote-dock-open")) {
+    const origin = remoteDockOrigin;
+    document.body.classList.remove("remote-dock-open"); remoteDockOrigin = null;
+    if (origin?.isConnected) origin.focus(); else roomEntry()?.focus();
     return;
   }
   if (
@@ -1093,6 +1152,8 @@ function sideRow(label, fn, sym, selected = false, n = null) {
   return b;
 }
 async function browse(path) {
+  catalogGrid?.destroy(); catalogGrid = null;
+  gridObserver?.disconnect();
   clearCatalogFront();
   const gen = ++viewGeneration,
     scope = rooms[path]?.kind ? path : activeScope,
@@ -1129,7 +1190,6 @@ async function browse(path) {
   search.setAttribute("aria-label", placeholder);
   const searchBox = el("label", null, "catalog-search");
   searchBox.append(icon("search"), search);
-  const paging = el("div", null, "pages");
   const reveal = namedButton(
     uiText("Afficher les catégories"),
     () => {
@@ -1141,7 +1201,7 @@ async function browse(path) {
   reveal.className = "reveal";
   reveal.hidden = !folded;
   if (folded) top.append(screenNavigation(goBack, backLabel()));
-  top.append(reveal, titles, searchBox, paging);
+  top.append(reveal, titles, searchBox);
   if (scope !== "direct")
     top.append(
       namedButton(
@@ -1155,6 +1215,27 @@ async function browse(path) {
       ),
     );
   top.append(namedButton(uiText("Actualiser"), refresh, "refresh"));
+  const axisButton = button("", () => {
+    savePref("catalogScrollAxis", prefs.catalogScrollAxis === "horizontal" ? "vertical" : "horizontal");
+    syncAxisButton();
+    catalogGrid?.setAxis(prefs.catalogScrollAxis);
+    axisButton.focus();
+  }, "grid", "catalog-axis");
+  axisButton.dataset.catalogAxis = "true";
+  const axisLabel = el("span");
+  axisButton.append(axisLabel);
+  function syncAxisButton() {
+    const horizontal = prefs.catalogScrollAxis === "horizontal";
+    axisLabel.textContent = uiText(horizontal ? "Horizontal" : "Vertical");
+    axisButton.setAttribute("aria-label", uiText("Défilement du catalogue") + " · " + axisLabel.textContent);
+    axisButton.setAttribute("aria-pressed", String(horizontal));
+  }
+  axisButton.addEventListener("keydown", event => {
+    if (event.key !== "ArrowDown" || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault(); event.stopPropagation(); catalogGrid?.focusSelected();
+  });
+  syncAxisButton();
+  top.append(axisButton);
   const zones = namedButton(uiText("Parcourir les zones"), cycleZone, "layout");
   zones.className = "pill catalog-zones";
   zones.append(icon("remote"));
@@ -1456,7 +1537,7 @@ async function browse(path) {
   function positionZoom() {
     if (!raisedTile || !catalogFront) return;
     const r = raisedTile.getBoundingClientRect(), viewport = grid.getBoundingClientRect();
-    catalogFront.hidden = r.bottom <= viewport.top || r.top >= viewport.bottom;
+    catalogFront.hidden = r.bottom <= viewport.top || r.top >= viewport.bottom || r.right <= viewport.left || r.left >= viewport.right;
     Object.assign(catalogFront.style, {
       width: r.width + "px", height: r.height + "px", left: r.left + "px", top: r.top + "px"
     });
@@ -1480,6 +1561,7 @@ async function browse(path) {
   let selectedTile;
   function selectItem(i) {
     lastFocus = i.id;
+    catalogGrid?.select(i.id);
     const tile = tileMap.get(i.id);
     if (!tile || tile === selectedTile) return;
     selectedTile?.removeAttribute("aria-selected");
@@ -1510,39 +1592,13 @@ async function browse(path) {
     if (sortAZ)
       rows = [...rows].sort((a, b) => a.title.localeCompare(b.title, interfaceLocale));
     currentRows = rows;
-    const perPage = kind === "live" ? 100 : 84,
-      pages = Math.ceil(rows.length / perPage);
-    page = Math.min(page, Math.max(0, pages - 1));
-    summary.textContent =
-      textCount(rows.length, r.one, r.many) + " · " + source.label;
-    paging.replaceChildren();
-    grid.replaceChildren();
-    tileMap.clear();
-    selectedTile = null;
-    grid.scrollTop = 0;
-    if (pages > 1) {
-      const prev = namedButton(
-          uiText("Page précédente"),
-          () => {
-            page--;
-            lastFocus = "";
-            draw();
-          },
-          "back",
-        ),
-        next = namedButton(
-          uiText("Page suivante"),
-          () => {
-            page++;
-            lastFocus = "";
-            draw();
-          },
-          "next",
-        );
-      prev.disabled = page === 0;
-      next.disabled = page + 1 === pages;
-      paging.append(prev, el("span", page + 1 + " / " + pages), next);
-    }
+    // Read a legacy in-memory page only once, then keep the title by stable ID.
+    const active = rows.find(i => i.id === lastFocus) ||
+      rows[Math.min(rows.length - 1, Math.max(0, page) * (kind === "live" ? 100 : 84))] || rows[0];
+    page = 0;
+    summary.textContent = textCount(rows.length, r.one, r.many) + " · " + source.label;
+    catalogGrid?.destroy(); catalogGrid = null;
+    grid.replaceChildren(); tileMap.clear(); selectedTile = null;
     if (!rows.length) {
       banner.hidden = true;
       grid.classList.add("empty-grid");
@@ -1568,11 +1624,8 @@ async function browse(path) {
     grid.classList.remove("empty-grid");
     banner.hidden = !bannerEnabled;
     const kept = new Set([...Object.values(favorites).flat(), ...pinnedKeys()]);
-    for (const [j, i] of rows
-      .slice(page * perPage, (page + 1) * perPage)
-      .entries()) {
+    function createTile(i, j) {
       const b = button("", () => openItem(i), null, "media-item");
-      b.dataset.pageIndex = String(j);
       b.setAttribute("aria-label", i.title);
       const cover = sleeve(i);
       b.append(cover);
@@ -1583,7 +1636,7 @@ async function browse(path) {
         b.classList.toggle("is-favorite", kept.has(key));
       });
       if (kind === "live") {
-        cover.append(el("span", String(page * perPage + j + 1), "channel-no"));
+        cover.append(el("span", String(j + 1), "channel-no"));
         b.append(el("strong", i.title), el("small", i.group || ""));
       }
       b.onfocus = () => {
@@ -1593,7 +1646,10 @@ async function browse(path) {
         if (kind === "live") previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
       };
       b.onblur = () => { if (raisedTile === b) { raise(null); stopPreview(); } };
-      b.onmouseenter = () => {
+      // Recycling or scrolling tiles under a stationary pointer must not steal
+      // the keyboard selection (especially while changing the scroll axis).
+      b.onpointermove = event => {
+        if (event.pointerType === "touch" || (!event.movementX && !event.movementY)) return;
         selectItem(i);
         raise(b);
         previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
@@ -1603,12 +1659,28 @@ async function browse(path) {
         e.preventDefault();
         openCollection(i);
       };
+      onHold(b, () => openCollection(i));
       tileMap.set(i.id, b);
-      grid.append(b);
+      return b;
     }
-    const active =
-      rows.find((i) => i.id === lastFocus && tileMap.has(i.id)) ||
-      rows[page * perPage];
+    grid.setAttribute("aria-label", header.textContent);
+    catalogGrid = mountContinuousGrid(grid, {
+      kind, axis:prefs.catalogScrollAxis, createItem:createTile, onViewport:positionZoom,
+      removeItem(id, tile) {
+        tileMap.delete(id);
+        if (tile === selectedTile) selectedTile = null;
+        if (tile === raisedTile) { raise(null); stopPreview(); }
+      },
+      onExit(zone) {
+        if (zone === "top") { axisButton.focus(); return; }
+        if (!folded) (side.querySelector("button.selected") || side.querySelector("button"))?.focus();
+        else {
+          folded = false;
+          browse(path).then(() => (main.querySelector(".sidebar button.selected") || roomEntry())?.focus());
+        }
+      },
+    });
+    catalogGrid.setItems(rows, active?.id);
     if (active) selectItem(active);
   }
   gridObserver?.disconnect();
@@ -1630,6 +1702,8 @@ function roomEntry() {
     main.querySelector(".media-item") || main.querySelector(".sidebar button.selected") || main.querySelector("button");
 }
 function render(returnToDock = false) {
+  catalogGrid?.destroy(); catalogGrid = null;
+  document.body.classList.remove("remote-dock-open"); remoteDockOrigin = null;
   clearCatalogFront();
   gridObserver?.disconnect();
   stopPreview();
@@ -1651,6 +1725,7 @@ function render(returnToDock = false) {
         {
           source,
           prefs,
+          remoteControls,
           goBack,
           backLabel: backLabel(),
           save: savePref,
@@ -1786,6 +1861,7 @@ window.addEventListener("hashchange", () => {
   render(p === "accueil");
 });
 document.addEventListener("flux-remote-back", e => {
+  if (e.defaultPrevented) return;
   if (androidTV && (document.querySelector("dialog[open]") || route() !== "accueil")) {
     e.preventDefault();
     goBack();
@@ -1793,6 +1869,7 @@ document.addEventListener("flux-remote-back", e => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.isComposing) return;
+  if (e.target.closest(".continuous-grid")?.fluxCatalog?.handleKey(e)) return;
   if (tvRemote && (e.keyCode === 461 || e.key === "BrowserBack" || e.key === "GoBack")) {
     e.preventDefault();
     if (e.repeat) return;
@@ -1803,7 +1880,7 @@ document.addEventListener("keydown", (e) => {
     else goBack();
     return;
   }
-  if (tvRemote && !e.altKey && !e.ctrlKey && !e.metaKey) {
+  if ((tvRemote || e.target.closest(".remote-config,[data-remote-dialog]")) && !e.altKey && !e.ctrlKey && !e.metaKey) {
     const modal = e.target.closest("dialog[open]") || Array.from(document.querySelectorAll("dialog[open]")).at(-1);
     const inRoom = route() !== "accueil" && !document.body.classList.contains("is-welcome") && !e.target.closest("#dock");
     if (modal ? modal.id !== "source-dialog" && !modal.classList.contains("dock-fan") : inRoom) {

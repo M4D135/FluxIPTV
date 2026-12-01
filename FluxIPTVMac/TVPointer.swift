@@ -51,6 +51,10 @@ import UIKit.UIGestureRecognizerSubclass
         controllers.removeAll { $0.value == nil || $0.value === controller }
     }
 
+    @discardableResult func mappedNavigation(_ action: RemoteKeyAction) -> Bool {
+        controller?.mappedNavigation(action) ?? false
+    }
+
     /// The control the pointer is handing the focus to, and when. A screen
     /// that sends the remote entering a column to the row chosen there
     /// leaves it where the pointer rests.
@@ -112,6 +116,7 @@ import UIKit.UIGestureRecognizerSubclass
 
     /// What a press of Lecture/Pause does in the screens.
     func playPause(_ action: @escaping () -> Void) {
+        guard !FluxRemoteKeys.shared.ownsNativePress("remote.playPause") else { return }
         guard watchesPlayPause else { action(); return }
         if playPauseDown {
             if !playPauseHeld { wait(action) }
@@ -199,11 +204,13 @@ import UIKit.UIGestureRecognizerSubclass
         /// For a place that is no control: whether its screen has selected
         /// it. A control says nothing: it has the focus or not.
         let holds: (() -> Bool)?
+        var activate: (() -> Void)? = nil
     }
 
     /// By control on screen: two controls may share an identifier, as the
     /// icon of a destination on the home screen and in the bar.
     private var targets: [UUID: Target] = [:]
+    private var navigationTargets: [UUID: Target] = [:]
     /// The identifier that holds the focus now, as the screen says. The
     /// pointer then knows that the control under it took the focus.
     var focusedID: String? {
@@ -212,8 +219,13 @@ import UIKit.UIGestureRecognizerSubclass
 
     var count: Int { targets.count }
 
-    func set(_ token: UUID, _ target: Target) { targets[token] = target }
-    func remove(_ token: UUID) { targets[token] = nil }
+    func set(_ token: UUID, _ target: Target) {
+        navigationTargets[token] = target
+        if !target.frame.isNull && target.frame.width > 12 && target.frame.height > 12 { targets[token] = target }
+        else { targets[token] = nil }
+    }
+    func remove(_ token: UUID) { targets[token] = nil; navigationTargets[token] = nil }
+    func navigationTargets(in layer: UUID) -> [Target] { navigationTargets.values.filter { $0.layer == layer } }
 
     /// The controls of one pointer's screens.
     func targets(in layer: UUID) -> [Target] { targets.values.filter { $0.layer == layer } }
@@ -234,11 +246,16 @@ import UIKit.UIGestureRecognizerSubclass
         weak var scroll: UIScrollView?
         /// A list: over it the pointer becomes a scroll pointer.
         var list = false
+        var horizontal = false
     }
 
     private var pages: [UUID: Page] = [:]
 
-    func setPage(_ token: UUID, _ page: Page) { pages[token] = page }
+    func setPage(_ token: UUID, _ page: Page) {
+        let changed = pages[token]?.horizontal != page.horizontal
+        pages[token] = page
+        if changed { FluxPointerState.shared.controller?.railAxisChanged(token, horizontal: page.horizontal) }
+    }
     func removePage(_ token: UUID) { pages[token] = nil }
 
     func pages(in layer: UUID) -> [Page] { pages.values.filter { $0.layer == layer && $0.scroll != nil && !$0.list } }
@@ -281,6 +298,7 @@ private struct FluxPointerTargetModifier: ViewModifier {
     let id: String
     let focus: (_ again: Bool) -> Void
     let holds: (() -> Bool)?
+    var activate: (() -> Void)? = nil
     /// What stands under a panel is disabled: the pointer leaves it alone.
     @Environment(\.isEnabled) private var enabled
     @Environment(\.fluxPointerLayer) private var layer
@@ -326,12 +344,13 @@ private struct FluxPointerTargetModifier: ViewModifier {
 
     private func record(enabled: Bool) {
         let frame = place.frame
-        guard enabled, let layer, !frame.isNull, frame.width > 12, frame.height > 12 else {
+        let full = place.full.isNull ? frame : place.full
+        guard enabled, let layer, !full.isNull, full.width > 12, full.height > 12 else {
             FluxPointerTargets.shared.remove(place.token)
             return
         }
-        FluxPointerTargets.shared.set(place.token, .init(id: id, frame: frame, full: place.full.isNull ? frame : place.full,
-                                                         layer: layer, focus: focus, holds: holds))
+        FluxPointerTargets.shared.set(place.token, .init(id: id, frame: frame, full: full,
+                                                         layer: layer, focus: focus, holds: holds, activate: activate))
     }
 }
 
@@ -339,8 +358,11 @@ extension View {
     /// The pointer of a television can rest on this control and give it the
     /// focus. After `.focused(binding, equals: id)`, never between a button
     /// and it.
-    func fluxPointerTarget(_ id: String, _ binding: FocusState<String?>.Binding) -> some View {
-        fluxPointerTarget(id, id: id, binding)
+    func fluxPointerTarget(_ id: String, _ binding: FocusState<String?>.Binding, activate: (() -> Void)? = nil) -> some View {
+        modifier(FluxPointerTargetModifier(id: id, focus: { again in
+            if again { binding.wrappedValue = nil }
+            binding.wrappedValue = id
+        }, holds: nil, activate: activate))
     }
 
     /// The same, for a focus state of another kind: `id` names the control.
@@ -384,13 +406,14 @@ extension View {
     /// a pull past a side takes it out. It shows as the scroll pointer only
     /// while the list scrolls: "c jusque quand on est sur le tableau et
     /// qu'on fait haut ou bas c tout sinon pointeur" (David, 28/11).
-    func fluxPointerList() -> some View {
-        modifier(FluxPointerPageModifier(list: true))
+    func fluxPointerList(horizontal: Bool = false) -> some View {
+        modifier(FluxPointerPageModifier(list: true, horizontal: horizontal))
     }
 }
 
 private struct FluxPointerPageModifier: ViewModifier {
     let list: Bool
+    var horizontal = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.fluxPointerLayer) private var layer
     @State private var place = Place()
@@ -415,6 +438,7 @@ private struct FluxPointerPageModifier: ViewModifier {
                 record(enabled: enabled)
             }
             .onChange(of: enabled) { _, now in record(enabled: now) }
+            .onChange(of: horizontal) { _, _ in record(enabled: enabled) }
             .onDisappear { FluxPointerTargets.shared.removePage(place.token) }
     }
 
@@ -423,7 +447,7 @@ private struct FluxPointerPageModifier: ViewModifier {
             FluxPointerTargets.shared.removePage(place.token)
             return
         }
-        FluxPointerTargets.shared.setPage(place.token, .init(frame: place.frame, layer: layer, scroll: scroll, list: list))
+        FluxPointerTargets.shared.setPage(place.token, .init(frame: place.frame, layer: layer, scroll: scroll, list: list, horizontal: horizontal))
     }
 }
 
@@ -590,6 +614,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// pulled past a side of it.
     private var rail: UUID?
     private var railMotion = FluxPointerRail()
+    private var railHorizontal = false
     /// The pointer shows as the scroll pointer only while the list scrolls
     /// under the thumb, and a moment after: "pas top cet ascenseur qui pop
     /// perma la c jusque quand on est sur le tableau et qu'on fait haut ou
@@ -764,6 +789,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     private func restyle() {
         cursor.style(shape: settings.shape, color: settings.color, height: Desk.tv(CGFloat(settings.size.height)),
                      riding: rail != nil && railScrolls)
+        cursor.transform = rail != nil && railScrolls && railHorizontal ? CGAffineTransform(rotationAngle: .pi / 2) : .identity
         cursor.place(at: position)
     }
 
@@ -844,6 +870,34 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             return
         }
         focusMoved()
+    }
+
+    /// A remapped key uses the registered SwiftUI focus binding. The full
+    /// frames include off-screen settings, so the next row can scroll into
+    /// view; pointer hit testing still sees only the clipped visible frames.
+    @discardableResult func mappedNavigation(_ action: RemoteKeyAction) -> Bool {
+        let targets = FluxPointerTargets.shared.navigationTargets(in: layer)
+        let current = targets.first(where: holds)
+        if action == .select {
+            guard let activate = current?.activate else { return false }
+            activate(); return true
+        }
+        guard action.isDirection, let from = current else { return false }
+        let native: RemoteAction
+        switch action {
+        case .up: native = .up
+        case .down: native = .down
+        case .left: native = .left
+        case .right: native = .right
+        default: return false
+        }
+        let choices = targets.filter { $0.id != from.id }
+        let frames = Dictionary(choices.enumerated().map { (String($0.offset), $0.element.full) }, uniquingKeysWith: { first, _ in first })
+        guard let id = DeskKeys.nearest(from: from.full, native, among: frames), let index = Int(id), choices.indices.contains(index) else { return false }
+        let target = choices[index]
+        FluxPointerState.shared.pointing = (target.id, ProcessInfo.processInfo.systemUptime)
+        target.focus(false)
+        return true
     }
 
     /// Restore the single window position when a new panel owns the
@@ -1024,9 +1078,12 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             guard !thumbPresses else { return }
             // A flick up or down on a list glides it on.
             let velocity = pan.velocity(in: view)
-            if pan.state == .ended, rail != nil, abs(velocity.y) >= abs(velocity.x) * CGFloat(FluxPointerRail.dominance) {
-                let flick = settings.motion.move(from: .zero, dx: 0, dy: Double(velocity.y), velocity: Double(abs(velocity.y)))
-                startGlide(Double(flick.y))
+            let axis = FluxPointerRailAxis(horizontal: railHorizontal)
+            if pan.state == .ended, rail != nil, axis.isDominant(velocity) {
+                let along = axis.component(velocity)
+                let flick = settings.motion.move(from: .zero, dx: railHorizontal ? along : 0,
+                                                  dy: railHorizontal ? 0 : along, velocity: abs(along))
+                startGlide(axis.component(flick))
             }
             // A page that has just scrolled looks under the pointer itself.
             if settle == nil, glide == nil { hover(force: true) }
@@ -1062,6 +1119,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     private func enterRail(_ token: UUID, list: CGRect, at point: CGPoint) {
         stopGlide()
         rail = token
+        railHorizontal = FluxPointerTargets.shared.list(token)?.horizontal ?? false
         railMotion = FluxPointerRail()
         railRests()
         railWay = 0
@@ -1077,6 +1135,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         stopGlide()
         guard rail != nil else { return }
         rail = nil
+        railHorizontal = false
         railMotion = FluxPointerRail()
         railScrolls = false
         railCalm?.cancel()
@@ -1099,11 +1158,12 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             return false
         }
         stopGlide()
-        let way = FluxPointerRail.split(dx: dx, dy: dy)
-        let approach = FluxPointerRail.approach(from: position, along: way.along, list: list.frame)
-        let scrolled = scrollRail(scroll, by: way.along - approach)
-        let step = railMotion.move(from: position, dx: way.across, dy: approach + scrolled.rest,
-                                   scrolled: scrolled.moved != 0, list: list.frame)
+        let axis = FluxPointerRailAxis(horizontal: list.horizontal)
+        let way = axis.split(dx: dx, dy: dy)
+        let approach = axis.approach(from: position, along: way.along, list: list.frame)
+        let scrolled = scrollRail(scroll, horizontal: list.horizontal, by: way.along - approach)
+        let step = axis.move(&railMotion, from: position, across: way.across, along: approach + scrolled.rest,
+                             scrolled: scrolled.moved != 0, list: list.frame)
         // The scroll pointer while the list scrolls; the pointer once the
         // thumb goes across.
         if scrolled.moved != 0 {
@@ -1168,17 +1228,22 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// Scrolls `scroll` by `way`, down when positive, as far as it goes.
     /// What is left of the way counts only once the list had ended already:
     /// a flick that reaches the end of the list stops there.
-    private func scrollRail(_ scroll: UIScrollView, by way: Double) -> (moved: Double, rest: Double) {
-        guard way != 0, way.isFinite else { return (0, 0) }
+    private func scrollRail(_ scroll: UIScrollView, horizontal: Bool = false, by way: Double) -> (moved: Double, rest: Double) {
         let inset = scroll.adjustedContentInset
-        let offset = Double(scroll.contentOffset.y)
-        let top = -Double(inset.top)
-        let bottom = max(top, Double(scroll.contentSize.height + inset.bottom - scroll.bounds.height))
-        let room = way > 0 ? bottom - offset : offset - top
-        guard room > 0.5 else { return (0, way) }
-        let moved = way > 0 ? min(way, room) : -min(-way, room)
-        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: CGFloat(offset + moved)), animated: false)
-        return (moved, 0)
+        let step = FluxPointerRailAxis.scroll(offset: Double(horizontal ? scroll.contentOffset.x : scroll.contentOffset.y),
+            content: Double(horizontal ? scroll.contentSize.width : scroll.contentSize.height),
+            viewport: Double(horizontal ? scroll.bounds.width : scroll.bounds.height),
+            leading: Double(horizontal ? inset.left : inset.top), trailing: Double(horizontal ? inset.right : inset.bottom), by: way)
+        let target = horizontal ? CGPoint(x: CGFloat(step.offset), y: scroll.contentOffset.y)
+                                : CGPoint(x: scroll.contentOffset.x, y: CGFloat(step.offset))
+        if target != scroll.contentOffset { scroll.setContentOffset(target, animated: false) }
+        return (step.moved, step.rest)
+    }
+
+    fileprivate func railAxisChanged(_ token: UUID, horizontal: Bool) {
+        guard rail == token, railHorizontal != horizontal else { return }
+        stopGlide(); railHorizontal = horizontal; railMotion = FluxPointerRail()
+        railRests(); restyle()
     }
 
     /// On the list the pointer rides, the control under it, or the nearest
@@ -1231,7 +1296,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         let now = CACurrentMediaTime()
         let elapsed = min(0.05, max(0, now - glideClock))
         glideClock = now
-        let scrolled = scrollRail(scroll, by: glideSpeed * elapsed)
+        let scrolled = scrollRail(scroll, horizontal: list.horizontal, by: glideSpeed * elapsed)
         glideSpeed *= pow(0.995, elapsed * 1000)
         if scrolled.moved != 0 {
             railScrolled(scrolled.moved)
@@ -1274,7 +1339,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     }
 
     @objc private func held(_ hold: UILongPressGestureRecognizer) {
-        guard hold.state == .began else { return }
+        guard hold.state == .began, !FluxRemoteKeys.shared.ownsNativePress("remote.playPause") else { return }
         // Held, the key changes the mode only: its press is dropped. The
         // settings follow, and the pointer says the new mode (`announce`).
         FluxPointerState.shared.playPauseWasHeld()
@@ -1296,6 +1361,12 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+        if press.type == .playPause && FluxRemoteKeys.shared.ownsNativePress("remote.playPause") { return false }
+        if press.type == .select && FluxRemoteKeys.shared.ownsNativePress("remote.select") { return false }
+        return true
+    }
 
     /// The thumb touches the surface: a list that glides stops under it.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -2126,7 +2197,8 @@ struct FluxSelectHold: UIViewRepresentable {
         private var deadline: Task<Void, Never>?
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-            guard presses.contains(where: { $0.type == .select }) else { state = .failed; return }
+            guard !FluxRemoteKeys.shared.ownsNativePress("remote.select"),
+                  presses.contains(where: { $0.type == .select }) else { state = .failed; return }
             began?()
             deadline?.cancel()
             deadline = Task { @MainActor [weak self] in
@@ -2179,7 +2251,7 @@ struct FluxSelectHold: UIViewRepresentable {
 #if !os(tvOS)
 extension View {
     /// Only a television has a pointer that scrolls a list (`fluxPointerList`).
-    func fluxPointerList() -> some View { self }
+    func fluxPointerList(horizontal: Bool = false) -> some View { self }
 }
 
 #endif

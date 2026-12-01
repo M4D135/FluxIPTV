@@ -454,9 +454,9 @@ struct SelectionStageProbe: View {
 /// The name of the selected title and what is known of it, above the
 /// catalogue, as Plex shows it: its category, its name, its year, length,
 /// genres and rating, three lines of its story or more, and who made it.
-/// Unfolded from the line of the search (« Résumé »), the story is read to
-/// its end. It moves with the selection at once; the story and the credits
-/// that its source gives come when the selection rests.
+/// The catalogue keeps this compact preview above its continuous grid. The
+/// detailed title sheet contains the full synopsis. The preview follows the
+/// selection immediately; provider details arrive once that selection rests.
 struct SelectionBanner: View {
     let item: IPTVItem?
     /// What the banner says before a title is selected.

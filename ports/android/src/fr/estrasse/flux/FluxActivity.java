@@ -160,12 +160,50 @@ public final class FluxActivity extends Activity {
         });
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        // Only extra keys delivered by Android are bridged. HOME, power, volume,
+        // voice and other OS controls retain Android's normal handling.
+        String remoteKey = extraRemoteKey(event.getKeyCode());
+        if (remoteKey != null && fullscreen == null && web != null && localIndex(web.getUrl()) &&
+            (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_UP) &&
+            !event.isCtrlPressed() && !event.isAltPressed() && !event.isMetaPressed() && !event.isShiftPressed()) {
+            final KeyEvent original = new KeyEvent(event);
+            String kind = event.getAction() == KeyEvent.ACTION_DOWN ? "keydown" : "keyup";
+            String script = "(()=>{const t=document.activeElement||document.body;return !t.dispatchEvent(new KeyboardEvent('" + kind +
+                "',{key:'" + remoteKey + "',bubbles:true,cancelable:true,repeat:" + (event.getRepeatCount() > 0) + "}))})()";
+            web.evaluateJavascript(script, consumed -> {
+                // An unassigned key keeps its original WebView/system behavior.
+                if (!"true".equals(consumed)) dispatchUnmappedRemoteKey(original);
+            });
+            return true;
+        }
         // WebView consumes DPAD_CENTER on text fields before the page can open the TV keyboard.
         if (television && fullscreen == null && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER)
             return super.dispatchKeyEvent(new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(),
                 KeyEvent.KEYCODE_ENTER, event.getRepeatCount(), event.getMetaState(), event.getDeviceId(),
                 event.getScanCode(), event.getFlags(), event.getSource()));
         return super.dispatchKeyEvent(event);
+    }
+    private void dispatchUnmappedRemoteKey(KeyEvent event) { super.dispatchKeyEvent(event); }
+    private static String extraRemoteKey(int key) {
+        switch (key) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: return "MediaPlayPause";
+            case KeyEvent.KEYCODE_MEDIA_PLAY: return "MediaPlay";
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: return "MediaPause";
+            case KeyEvent.KEYCODE_MEDIA_STOP: return "MediaStop";
+            case KeyEvent.KEYCODE_MEDIA_NEXT: return "MediaTrackNext";
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: return "MediaTrackPrevious";
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: return "MediaFastForward";
+            case KeyEvent.KEYCODE_MEDIA_REWIND: return "MediaRewind";
+            case KeyEvent.KEYCODE_PROG_RED: return "ColorF0Red";
+            case KeyEvent.KEYCODE_PROG_GREEN: return "ColorF1Green";
+            case KeyEvent.KEYCODE_PROG_YELLOW: return "ColorF2Yellow";
+            case KeyEvent.KEYCODE_PROG_BLUE: return "ColorF3Blue";
+            case KeyEvent.KEYCODE_INFO: return "Info";
+            case KeyEvent.KEYCODE_GUIDE: return "Guide";
+            case KeyEvent.KEYCODE_CHANNEL_UP: return "ChannelUp";
+            case KeyEvent.KEYCODE_CHANNEL_DOWN: return "ChannelDown";
+            default: return null;
+        }
     }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }

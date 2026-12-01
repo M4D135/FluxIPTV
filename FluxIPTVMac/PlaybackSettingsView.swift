@@ -65,11 +65,11 @@ struct PlaybackSettingsView: View {
         #if os(tvOS)
         private static let remoteTitle = "Télécommande"
         private static let remoteIcon = "appletvremote.gen4"
-        private static let remoteSubtitle = "Mode classique ou souris, pointeur et touche Retour."
+        private static let remoteSubtitle = "Profils, touches, mode classique ou souris et pointeur."
         #else
-        private static let remoteTitle = "Clavier"
+        private static let remoteTitle = "Télécommande"
         private static let remoteIcon = "keyboard"
-        private static let remoteSubtitle = "Ce que fait la touche Retour dans un écran."
+        private static let remoteSubtitle = "Profils, touches du clavier et raccourcis."
         #endif
     }
 
@@ -146,6 +146,7 @@ struct PlaybackSettingsView: View {
     @State private var newFolderName = ""
     @State private var newFolderInvalid = false
     @AppStorage(DeskBackBehavior.storageKey) private var backBehavior: DeskBackBehavior = .defaultValue
+    @AppStorage(CatalogScrollAxis.storageKey) private var catalogueScrollAxis: CatalogScrollAxis = .vertical
     @AppStorage(FluxQualityPreset.automaticKey) private var automaticQuality = true
     @AppStorage(FluxPanelGlint.storageKey) private var panelGlint: FluxPanelGlint = .defaultValue
     #if os(tvOS)
@@ -180,7 +181,7 @@ struct PlaybackSettingsView: View {
             switch destination {
             case .sources: inline && !overPlayback
             case .dock: (inline || !Self.walked) && !overPlayback
-            case .remote: Self.walked && inline && !overPlayback
+            case .remote: !overPlayback
             default: true
             }
         }
@@ -600,6 +601,10 @@ struct PlaybackSettingsView: View {
                     #endif
                 }
             case .library:
+                section("Défilement du catalogue", "Choisissez le sens de la grille continue. Le titre sélectionné reste visible.") {
+                    DeskChoice(title: InterfaceLanguage.text("Défilement du catalogue"), options: CatalogScrollAxis.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
+                               selection: $catalogueScrollAxis)
+                }
                 section("Historique et confidentialité", "Les listes et les positions restent sur votre appareil.") {
                     Text("\(playback.history.entries.count) positions enregistrées")
                     DeskToggle(title: "Reprise automatique", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
@@ -1256,6 +1261,7 @@ struct PlaybackSettingsView: View {
 
     private var remoteSettings: some View {
         VStack(alignment: .leading, spacing: Desk.pt(16)) {
+            RemoteKeySettings()
             #if os(tvOS)
             // "faut pouvoir choisir mode classique ou mode souris, soit dans
             // option soit un système facile pour basculer, voire les deux" (David, 26/11).

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { remoteSettingsSmoke } from "../../Tests/Web/remote-browser-smoke.mjs";
 const profile = await mkdtemp(path.join(os.tmpdir(), "flux-test-"));
 const app = await electron.launch({
   chromiumSandbox: process.platform === "linux",
@@ -34,6 +35,7 @@ try {
   await page.locator(".dock-positions [data-position=top]").click();
   await page.getByRole("button", {name:"Dock par défaut"}).click();
   assert.equal(await page.locator("#dock").isVisible(), false);
+  await remoteSettingsSmoke(page, {prefix:process.platform});
   await page.evaluate(() => location.hash = "demo");
   await settingsLink.waitFor();
   assert.equal(await settingsLink.count(), 1);

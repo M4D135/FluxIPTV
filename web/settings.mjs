@@ -2,6 +2,7 @@ import { t as uiText, interfaceLanguages } from "./interface-language.mjs";
 import { readSections, saveSections, focusFolderWhenReady } from "./dock-sections.mjs";
 import { openStudio } from "./appearance.mjs";
 import { checkPlatformUpdate, installedRelease } from "./platform-update.mjs";
+import { remoteSettings } from "./remote-settings.mjs";
 import {
   $,
   rooms, dockOrder, screenNavigation,
@@ -20,7 +21,7 @@ const pages = [
   ["Apparence", "eye"],
   ["Graphismes", "grid"],
   ["Dock", "layout"],
-  ["Clavier", "keyboard"],
+  ["Télécommande", "keyboard"],
   ["Vidéo", "movie"],
   ["Réseau", "globe"],
   ["Audio et sous-titres", "audio"],
@@ -52,7 +53,7 @@ export function settings(ctx, section, change) {
   panel.append(el("h1", uiText(section)));
   const { source, prefs, save } = ctx;
   let group = panel;
-  const subtitles = {Sources:"Vos abonnements et vos playlists.", Apparence:"Studio, image du titre, thème, couleurs des écrans et fiches.", Graphismes:"Qualité et réglages graphiques de l’appareil.", Dock:"Emplacement, loupe, icônes, raccourcis et dossiers.", Clavier:"Navigation et touche Retour.", Vidéo:"Moteur de lecture et déplacements dans la vidéo.", Réseau:"Compromis entre zapping et stabilité.", "Audio et sous-titres":"Pistes du média en cours et volume.", Bibliothèque:"Historique de lecture et confidentialité.", Diagnostic:"État du lecteur, sans adresse ni mot de passe."};
+  const subtitles = {Sources:"Vos abonnements et vos playlists.", Apparence:"Studio, image du titre, thème, couleurs des écrans et fiches.", Graphismes:"Qualité et réglages graphiques de l’appareil.", Dock:"Emplacement, loupe, icônes, raccourcis et dossiers.", Télécommande:"Profils, détection et affectation des touches.", Clavier:"Navigation et touche Retour.", Vidéo:"Moteur de lecture et déplacements dans la vidéo.", Réseau:"Compromis entre zapping et stabilité.", "Audio et sous-titres":"Pistes du média en cours et volume.", Bibliothèque:"Historique de lecture et confidentialité.", Diagnostic:"État du lecteur, sans adresse ni mot de passe."};
   const intro = el("header", null, "settings-heading");
   intro.append(panel.firstChild, el("p", uiText(subtitles[section])));
   panel.append(intro);
@@ -323,7 +324,9 @@ export function settings(ctx, section, change) {
       const next = controls[controls.indexOf(event.target) + (event.key === "ArrowUp" ? -1 : 1)];
       if (next) { event.preventDefault(); next.focus(); }
     });
-  } else if (section === "Clavier") {
+  } else if (section === "Télécommande" || section === "Clavier") {
+    if (ctx.remoteControls) panel.append(remoteSettings(ctx.remoteControls));
+    card("Navigation", "Navigation et touche Retour.");
     info(
       uiText("Les flèches déplacent la sélection. Entrée ouvre le titre. Échap revient en arrière et Tab parcourt les commandes."),
     );
@@ -361,6 +364,7 @@ export function settings(ctx, section, change) {
       ["on", "Affichés"],
     ]);
   } else if (section === "Bibliothèque") {
+    choice("Défilement du catalogue", "catalogScrollAxis", [["vertical", "Vertical"], ["horizontal", "Horizontal"]]);
     info(source ? source.label : uiText("Aucune source active."));
     for (const [k, r] of Object.entries(rooms).filter(([, r]) => r.kind))
       panel.append(

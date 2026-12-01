@@ -38,9 +38,6 @@ private struct BrowseRestoreFocusRequest {
     let targetID: String
 }
 
-private struct LiveChannelRowID: Hashable {
-    let firstItemID: String
-}
 #endif
 
 #if FLUX_CATALOG_UI_TESTING
@@ -191,15 +188,13 @@ struct FluxScreen: View, Equatable {
     }
     @State private var liveSidebarVisible = false
     @State private var browserHeight: CGFloat = 900
-    /// The story of the selected title unfolded in the banner above the
-    /// films and the series, one row of sleeves beneath it; folded, it
-    /// holds three lines or more and two whole rows stand beneath (0.9.17:
-    /// "description repliable pour mode grille avec 3 lignes minimum pour
-    /// recherche rapide", "texte tronqué faut pouvoir lire la suite").
-    @AppStorage("fluxiptv.desk.storyOpen.v1") private var storyOpen = false
-    @State private var storyPage = 0
-    @State private var storyPageCount = 1
-    @State private var storyItemID: String?
+    @AppStorage(CatalogScrollAxis.storageKey) private var catalogScrollAxis: CatalogScrollAxis = .vertical
+    @State private var catalogHorizontalRows = 2
+    /// The toggle keeps focus until Down returns to this exact title.
+    @State private var catalogAxisReturnID: String?
+    @State private var catalogDirectionOriginID: String?
+    @State private var catalogDockReturnID: String?
+    @State private var shortcutDockVisible = false
     /// Height of the banner and the sleeves of the films and the series, as
     /// laid out: the sleeves are sized so that two whole rows stand there.
     @State private var catalogueAreaHeight: CGFloat = 0
@@ -281,10 +276,6 @@ struct FluxScreen: View, Equatable {
     @State private var caseRemoteEvent: MediaDetailRemoteEvent?
     @State private var heldSeasonNumber: Int?
     @State private var heldEpisodeID: String?
-    private var catalogPage: Int {
-        get { library.catalogPage }
-        nonmutating set { library.catalogPage = newValue }
-    }
     @State private var pendingBrowseRestore = true
     @State private var browseRestoreTask: Task<Void, Never>?
     #if os(tvOS)
@@ -586,27 +577,15 @@ struct FluxScreen: View, Equatable {
     }
     private var visible: CatalogItems { visibleSlice.items }
     private var groups: [String] { library.scopeGroups }
-    private var catalogPageSize: Int {
-        // The table of the channels: about forty of them, in full rows.
-        if usesDesk && library.contentKind == .live { return DeskChannelGrid.pageSize(columns: columns) }
-        return max(library.contentKind == .live ? 1 : 2,columns)*12
-    }
     /// The preview of the channels is folded away, and nothing plays behind it.
     /// The column of a section folds away. The search and the lists of
     /// favourites keep theirs: it is what they show.
     private var columnFoldable: Bool { usesDesk && !library.searchScreen && !favoritesMode }
     private var columnFolded: Bool { columnFoldable && deskFolds.isFolded(.column, in: library.contentKind) }
-    /// The keys at the foot of a page, under its last row: "quand arrive en
-    /// bas de liste on doit tout remonter jusqu'au debut pour pouvoir
-    /// atteindre les boutons de changement de page" (David, 28/11).
-    static let pageFootPrevID = "page-prev-foot"
-    static let pageFootNextID = "page-next-foot"
-    private var deskFootIDs: [String] {
-        guard usesDesk, page == .catalogue, !visible.isEmpty, catalogPageCount > 1 else { return [] }
-        return (catalogPage > 0 ? [Self.pageFootPrevID] : []) + (catalogPage + 1 < catalogPageCount ? [Self.pageFootNextID] : [])
-    }
-    private var catalogPageCount: Int { visibleSlice.pageCount(size:catalogPageSize) }
-    private var displayedItems: CatalogItems { visibleSlice.window(page:catalogPage,size:catalogPageSize) }
+    private var displayedItems: CatalogItems { visible }
+    private var catalogHorizontalSpan: Int? { catalogScrollAxis == .horizontal ? max(1, catalogHorizontalRows) : nil }
+    private var catalogStripSpan: Int { catalogHorizontalSpan ?? max(1, columns) }
+    private var catalogScrollAxes: Axis.Set { catalogScrollAxis == .vertical ? .vertical : .horizontal }
     /// The preview stays with the channel chosen last wherever the remote
     /// goes on the screen, as on a Mac: the list, the actions beside the
     /// picture, the column, the search field, the dock. "pourquoi l'apercu
@@ -625,7 +604,50 @@ struct FluxScreen: View, Equatable {
         "\(livePreviewAllowed)|\(previewItem?.id ?? "")|\(automaticLivePreview)|\(livePreviewDelay.rawValue)|\(library.selectedSourceID?.uuidString ?? "")"
     }
     private func revealCatalogItem(_ id: String) {
-        if let p = visibleSlice.page(for:id,size:catalogPageSize), p != catalogPage { catalogPage = p }
+        guard visibleSlice.item(id: id) != nil else { return }
+        // Older versions saved a page as well as a stable title ID. The ID
+        // now determines restoration in either axis; paging no longer does.
+        if library.catalogPage != 0 { library.catalogPage = 0 }
+    }
+    private func scrollCatalog(to id: String, reader: ScrollViewProxy?, anchor: UnitPoint? = nil) {
+        guard let reader else { return }
+        if page == .catalogue, let index = visibleSlice.index(of: id) {
+            reader.scrollTo(FluxCatalogStripID(index: index, axis: catalogScrollAxis,
+                                               columns: columns, horizontalRows: catalogHorizontalRows), anchor: anchor)
+        } else {
+            reader.scrollTo(id, anchor: anchor ?? .center)
+        }
+    }
+    private func recenterCatalogSelection() {
+        let selected = focusID == "catalog-axis" ? (previewID ?? catalogAxisReturnID) : (heldItem?.id ?? previewID ?? library.browseItemID)
+        guard page == .catalogue, let item = visibleSlice.item(id: selected) else { return }
+        let axis = catalogScrollAxis
+        Task { @MainActor in
+            await Task.yield()
+            guard page == .catalogue, catalogScrollAxis == axis, visibleSlice.item(id: item.id) != nil else { return }
+            scrollCatalog(to: item.id, reader: scrolls.pane, anchor: .center)
+            if focusID == "catalog-axis" { systemFocus = "catalog-axis" }
+        }
+    }
+    private func toggleCatalogAxis() {
+        catalogAxisReturnID = visibleSlice.item(id: previewID ?? library.browseItemID)?.id ?? visible.first?.id
+        catalogScrollAxis = catalogScrollAxis == .vertical ? .horizontal : .vertical
+        focusID = "catalog-axis"
+        systemFocus = "catalog-axis"
+        recenterCatalogSelection()
+    }
+    private var catalogAxisButton: some View {
+        navButton("Défilement du catalogue", icon: catalogScrollAxis == .vertical ? "arrow.up.arrow.down" : "arrow.left.arrow.right",
+                  id: "catalog-axis", iconOnly: true, compact: usesDesk, action: toggleCatalogAxis)
+            .accessibilityValue(Text(LocalizedStringKey(catalogScrollAxis.title)))
+            .accessibilityHint("Changer le sens de défilement en conservant le titre sélectionné.")
+            #if os(tvOS)
+            .onMoveCommand { direction in
+                if FluxRemoteKeys.shared.receiveMove(direction) { return }
+                if direction == .down, let id = previewID ?? catalogAxisReturnID,
+                   visibleSlice.item(id: id) != nil { handEdge(to: id) }
+            }
+            #endif
     }
     private func rebuildResumeSlice() {
         guard continueOnly else { resumeSlice = CatalogSlice(); return }
@@ -633,7 +655,7 @@ struct FluxScreen: View, Equatable {
         resumeSlice = library.catalogResults.slice(group:group).retaining(ids:ids)
     }
     private func resetCatalogWindow() {
-        rebuildResumeSlice(); catalogPage = 0
+        rebuildResumeSlice(); library.catalogPage = 0; catalogAxisReturnID = nil
     }
     private func entersGridFromScope(_ id: String) -> Bool {
         columnFoldable && page == .catalogue && (id == "group-all" || id == "continue-only"
@@ -674,29 +696,6 @@ struct FluxScreen: View, Equatable {
                 return
             }
             enterGridFromColumn(item)
-        }
-        #endif
-    }
-    /// `foot`: turned from the keys under the last row, the page is read
-    /// again from its first title, which takes the selection.
-    private func changeCatalogPage(_ delta: Int, foot: Bool = false) {
-        let target = max(0,min(catalogPageCount-1,catalogPage+delta))
-        guard target != catalogPage else { return }
-        catalogPage = target
-        // The key that turned the page keeps the selection, to turn the next
-        // one at once: a large catalogue has hundreds of them. At an end of
-        // the catalogue that key goes, and the other one takes the selection.
-        if foot { if let first = displayedItems.first { focusID = first.id } }
-        else if focusID == "page-next" { if target + 1 >= catalogPageCount { focusID = "page-prev" } }
-        else if focusID == "page-prev" { if target == 0 { focusID = "page-next" } }
-        else if let first = displayedItems.first { focusID = first.id }
-        if let first = displayedItems.first { setPreview(first) }
-        #if os(tvOS)
-        // The remote follows: the first title of the page, which a lazy
-        // list builds once it is brought on screen, is asked until it has it.
-        if foot, let first = displayedItems.first {
-            let shown = page
-            sendRemote(to: first.id, reader: scrolls.pane) { page == shown && !deskCovered && focusID == first.id }
         }
         #endif
     }
@@ -850,6 +849,7 @@ struct FluxScreen: View, Equatable {
         return browserPane(reader: reader)
         .onChange(of: page) { previous, destination in
             pendingCatalogFocus = nil
+            shortcutDockVisible = false
             if destination == .catalogue, pendingBrowseRestore { restoreBrowsingContext(); return }
             guard previous == .series,destination == .catalogue,let target=focusID,visibleSlice.item(id:target) != nil else{return}
             revealCatalogItem(target)
@@ -886,6 +886,9 @@ struct FluxScreen: View, Equatable {
             reportSearchFocusFixture()
             #endif
             guard let id = change.id, heldItem == nil else { return }
+            if visibleSlice.item(id: id) != nil, shortcutDockVisible {
+                shortcutDockVisible = false; catalogDockReturnID = nil
+            }
             // Native focus may move while a saved source is still loading.
             // Highlight that control without replacing the saved page/item;
             // restoration reveals and previews its own destination below.
@@ -901,29 +904,18 @@ struct FluxScreen: View, Equatable {
             let sameRow: Bool = {
                 guard page == .catalogue, library.contentKind != .live, !pendingBrowseRestore,
                       let from = visibleSlice.index(of: previous), let to = visibleSlice.index(of: id) else { return false }
-                return from / max(1, columns) == to / max(1, columns)
+                return from / catalogStripSpan == to / catalogStripSpan
             }()
-            if !sameRow { reader.scrollTo(id, anchor: catalogueFocusAnchor(for: id)) }
+            if !sameRow { scrollCatalog(to: id, reader: reader, anchor: catalogueFocusAnchor(for: id)) }
             #else
             if remoteNavigationActive && !searchFocus && !liveGroupSearchFocus {
                 systemFocus = id
-                reader.scrollTo(id, anchor: .center)
+                scrollCatalog(to: id, reader: reader, anchor: .center)
             }
             #endif
         }
-        .onChange(of: catalogPage) { _, _ in
-            guard page == .catalogue else { return }
-            guard let id = heldItem?.id ?? focusID, displayedItems.contains(where: { $0.id == id }) else {
-                // Turned from its keys, the page is read from its top.
-                if let first = displayedItems.first { reader.scrollTo(first.id, anchor: .top) }
-                return
-            }
-            Task { @MainActor in
-                await Task.yield()
-                reader.scrollTo(id, anchor: catalogueFocusAnchor(for: id))
-                if heldItem == nil && remoteNavigationActive && !pendingBrowseRestore { systemFocus=id }
-            }
-        }
+        .onChange(of: catalogScrollAxis) { _, _ in recenterCatalogSelection() }
+        .onChange(of: catalogHorizontalRows) { _, _ in recenterCatalogSelection() }
         #if os(tvOS)
         .onChange(of: searchFocus) { _, focused in
             if focused, page == .catalogue, heldItem == nil, !modalOpen {
@@ -982,6 +974,12 @@ struct FluxScreen: View, Equatable {
             enterColumn()
             return
         }
+        if let id, focusID == "catalog-axis", FluxPointerState.shared.lastFocusHeading.contains(.down),
+           let kept = previewID ?? catalogAxisReturnID, id != kept, visibleSlice.item(id: id) != nil,
+           visibleSlice.item(id: kept) != nil {
+            handEdge(to: kept)
+            return
+        }
         // And the catalogue is entered from the column on the title that
         // was left there, not on the one that faces the row of the column.
         if let id, columnEntryRequest == nil, !pendingBrowseRestore, page == .catalogue, heldItem == nil, !modalOpen,
@@ -992,27 +990,20 @@ struct FluxScreen: View, Equatable {
             restoreBrowsingContext()
             return
         }
-        // At the bottom of the viewport, tvOS may jump to the footer or
-        // dock before the lazy grid has mounted the next row of posters.
-        if let id, page == .catalogue, library.contentKind != .live, heldItem == nil,
-           !modalOpen, !voiceOverEnabled, FluxPointerState.shared.movesSelection,
-           FluxPointerState.shared.lastFocusHeading.contains(.down),
-           visibleSlice.item(id: id) == nil, let index = visibleSlice.index(of: focusID),
-           deskFootIDs.contains(id) || deskZone(of: id) == .dock {
-            let width = max(1, columns)
-            let pageEnd = min(visible.count, (catalogPage + 1) * catalogPageSize)
-            if (index / width + 1) * width < pageEnd {
-                handEdge(to: visible[min(index + width, pageEnd - 1)].id)
+        // A lazy strip may not have mounted the neighbour yet. Keep a
+        // directional move inside the catalogue whenever that neighbour
+        // exists, instead of jumping to the dock at the viewport edge.
+        if let id, page == .catalogue, heldItem == nil, !modalOpen, !voiceOverEnabled,
+           FluxPointerState.shared.movesSelection, let index = visibleSlice.index(of: focusID),
+           catalogDockReturnID == nil, visibleSlice.item(id: id) == nil {
+            let heading = FluxPointerState.shared.lastFocusHeading
+            let action: RemoteAction? = heading.contains(.down) ? .down : heading.contains(.up) ? .up
+                : heading.contains(.right) ? .right : heading.contains(.left) ? .left : nil
+            if let action, let next = RemoteNavigation.gridNeighbour(index: index, count: visible.count,
+                    columns: columns, horizontalRows: catalogHorizontalSpan, action: action), next != index {
+                handEdge(to: visible[next].id)
                 return
             }
-        }
-        // Down from the last row of a page reaches its foot on Page
-        // suivante, whichever title it left: that is what it is pressed for.
-        if let id, id == Self.pageFootPrevID, let from = focusID, visibleSlice.item(id: from) != nil,
-           deskFootIDs.contains(Self.pageFootNextID), !FluxPointerState.shared.active {
-            focusID = Self.pageFootNextID
-            systemFocus = Self.pageFootNextID
-            return
         }
         if id != nil, page == .catalogue, heldItem == nil, !modalOpen {
             browserHasEnteredFocus = true
@@ -1070,17 +1061,16 @@ struct FluxScreen: View, Equatable {
     private func followQuietMove(from: String?, to id: String, reader: ScrollViewProxy) {
         // A move along a row of sleeves leaves the list where it is.
         if library.contentKind != .live, let start = visibleSlice.index(of: from), let end = visibleSlice.index(of: id),
-           start / max(1, columns) == end / max(1, columns) { return }
-        reader.scrollTo(id, anchor: catalogueFocusAnchor(for: id))
+           start / catalogStripSpan == end / catalogStripSpan { return }
+        scrollCatalog(to: id, reader: reader, anchor: catalogueFocusAnchor(for: id))
     }
 
     /// Whether a move of the remote to this title can leave the screen as
     /// it is: it comes from another title of the page shown, on that page,
     /// and the handlers of a move have seen where it comes from.
     private func movesQuietly(to id: String) -> Bool {
-        guard let from = focusID, from == browse.handledFocusID, visibleSlice.item(id: from) != nil,
-              let shown = visibleSlice.page(for: id, size: catalogPageSize) else { return false }
-        return shown == catalogPage
+        guard let from = focusID, from == browse.handledFocusID else { return false }
+        return visibleSlice.item(id: from) != nil && visibleSlice.item(id: id) != nil
     }
 
     /// A move of the remote from one title to another of the page shown.
@@ -1385,6 +1375,7 @@ struct FluxScreen: View, Equatable {
         .onChange(of: showRemote) { _, _ in updateColumns(geometry.size.width) }
         .onChange(of: dockPosition) { _, _ in updateColumns(geometry.size.width) }
         .onChange(of: dockShown) { _, _ in updateColumns(geometry.size.width) }
+        .onChange(of: shortcutDockVisible) { _, _ in updateColumns(geometry.size.width) }
         .onChange(of: density) { _, _ in updateColumns(geometry.size.width) }
         .onChange(of: clubProfile) { _, _ in updateColumns(geometry.size.width) }
         // A panel folded or unfolded, or a column that the search and the
@@ -1449,7 +1440,11 @@ struct FluxScreen: View, Equatable {
         // Held down, the key changes the mode of the remote instead (`TVPointer`).
         .onPlayPauseCommand { FluxPointerState.shared.playPause { dispatch(.playPause) } }
         #else
-        .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .escape, .space, "f", "o", .tab, "\u{19}"], phases: [.down, .repeat]) { press in
+        .onKeyPress(phases: [.down, .repeat, .up]) { press in
+            #if os(iOS)
+            if FluxRemoteKeys.shared.receive(press) { return .handled }
+            #endif
+            guard press.phase != .up else { return .ignored }
             #if os(macOS)
             if deskDismissWithKey(press.key) { return .handled }
             #endif
@@ -1502,6 +1497,116 @@ struct FluxScreen: View, Equatable {
         .onAppear { remoteInput.connect { action in if !modalOpen && !searchFocus && !liveGroupSearchFocus { dispatch(action) } } }
         .onDisappear { remoteInput.disconnect() }
         #endif
+        .fluxRemoteKeyInput(suspended: modalOpen || searchFocus || liveGroupSearchFocus, action: mappedRemoteKey)
+    }
+
+    /// The mapper translates physical keys once; existing product actions own
+    /// navigation, playback, panels and their normal return paths.
+    private func mappedRemoteKey(_ action: RemoteKeyAction, phase: RemoteKeyPhase) -> Bool {
+        guard !modalOpen, !searchFocus, !liveGroupSearchFocus else { return false }
+        if action.isDirection, let direction = RemoteAction(rawValue: action.rawValue) {
+            if phase == .nativePress || phase == .press {
+                if returnFromHeldDock(direction) { return true }
+                catalogDirectionOriginID = visibleSlice.item(id: focusID)?.id
+            }
+            if phase == .nativePress { return false }
+            if phase == .hold {
+                guard page == .catalogue, heldItem == nil, direction == dockPosition.outward else { return false }
+                return focusMappedDock(origin: catalogDirectionOriginID)
+            }
+            #if os(tvOS)
+            if page == .settings || playerSettings != nil {
+                return FluxPointerState.shared.mappedNavigation(action)
+            }
+            #endif
+            dispatch(direction, held: phase == .repeatPress)
+            return true
+        }
+        if action == .select, phase == .hold { dispatch(.options); return true }
+        guard phase == .press else { return false }
+        switch action {
+        case .up, .down, .left, .right: return false
+        case .select:
+            #if os(tvOS)
+            if page == .settings || playerSettings != nil { return FluxPointerState.shared.mappedNavigation(.select) }
+            #endif
+            dispatch(.select)
+        case .back: dispatch(.back)
+        case .playPause: dispatch(.playPause)
+        case .home:
+            dispatch(.home)
+            #if os(iOS)
+            page = .home
+            focusID = currentDockID; systemFocus = focusID
+            #endif
+        case .search: search()
+        case .settings: presentSettings()
+        case .favorites: presentLists()
+        case .live, .movies, .series:
+            let kind: IPTVMediaKind = action == .live ? .live : action == .movies ? .movie : .series
+            #if os(macOS) || os(tvOS)
+            showSection(kind)
+            #else
+            changeKind(kind)
+            #endif
+        case .zones:
+            #if os(macOS) || os(tvOS)
+            return cycleZone(forward: true)
+            #else
+            return false
+            #endif
+        case .pointer:
+            #if os(tvOS)
+            let mode = FluxRemoteMode(rawValue: UserDefaults.standard.string(forKey: FluxRemoteMode.storageKey) ?? "") ?? .defaultValue
+            UserDefaults.standard.set(mode.other.rawValue, forKey: FluxRemoteMode.storageKey)
+            #else
+            return false
+            #endif
+        case .dock: return focusMappedDock(origin: visibleSlice.item(id: focusID)?.id)
+        }
+        return true
+    }
+    /// Holding the arrow towards the dock remembers the cover where that
+    /// physical press began, even when auto-repeat has moved since then.
+    private func focusMappedDock(origin: String?) -> Bool {
+        guard page != .player, heldItem == nil, !modalOpen else { return false }
+        let itemID = visibleSlice.item(id: origin ?? previewID)?.id
+        catalogDockReturnID = itemID
+        dockReturnFocus = itemID ?? focusID
+        searchFocus = false; liveGroupSearchFocus = false
+        #if os(macOS) || os(tvOS)
+        if !dockShown { shortcutDockVisible = true }
+        #if os(macOS)
+        settingsKeys.leave()
+        #endif
+        handDeskFocus(to: currentDockID)
+        #else
+        if !dockShown { shortcutDockVisible = true }
+        focusID = currentDockID
+        Task { @MainActor in
+            await Task.yield()
+            guard focusID == currentDockID else { return }
+            systemFocus = focusID
+        }
+        #endif
+        return true
+    }
+    private func returnFromHeldDock(_ direction: RemoteAction) -> Bool {
+        guard direction == dockPosition.inward, let id = catalogDockReturnID,
+              visibleSlice.item(id: id) != nil else { return false }
+        #if os(macOS) || os(tvOS)
+        guard focusID.map({ dockEntryIDs(hero: showsHome).contains($0) }) ?? false else { return false }
+        catalogDockReturnID = nil; catalogDirectionOriginID = nil
+        shortcutDockVisible = false
+        handDeskFocus(to: id)
+        #else
+        guard FluxDockItem(focusID: focusID ?? "") != nil else { return false }
+        catalogDockReturnID = nil; catalogDirectionOriginID = nil
+        shortcutDockVisible = false
+        focusID = id; systemFocus = id
+        scrollCatalog(to: id, reader: scrolls.pane, anchor: .center)
+        #endif
+        return true
     }
 
     private var sourceSheets: some View {
@@ -1594,7 +1699,7 @@ struct FluxScreen: View, Equatable {
         .onChange(of: library.catalogResults.revision) { _, _ in
             rebuildResumeSlice()
             if !library.isLoading && !library.isFiltering {
-                catalogPage = min(catalogPage, catalogPageCount - 1)
+                library.catalogPage = 0
                 if pendingBrowseRestore { restoreBrowsingContext() }
                 resolveColumnGridEntry()
             }
@@ -1624,12 +1729,7 @@ struct FluxScreen: View, Equatable {
             if !open && pendingBrowseRestore { restoreBrowsingContext() }
         }
         .onChange(of: playback.history.entries) { _, _ in
-            if continueOnly { rebuildResumeSlice(); catalogPage=min(catalogPage,catalogPageCount-1) }
-        }
-        .onChange(of: catalogPageSize) { _, _ in
-            guard !library.isLoading, !library.isFiltering, !pendingBrowseRestore else { return }
-            if let id=heldItem?.id ?? previewID { revealCatalogItem(id) }
-            else { catalogPage=min(catalogPage,catalogPageCount-1) }
+            if continueOnly { rebuildResumeSlice() }
         }
         .onChange(of: columns) { _, _ in
             #if os(macOS) || os(tvOS)
@@ -1741,7 +1841,7 @@ struct FluxScreen: View, Equatable {
     /// catalogue comes back with the update that asks for it, and a slow
     /// Apple TV has not built it yet: it is asked until it answers.
     private func sendRemote(to id: String, reader: ScrollViewProxy? = nil, while valid: @escaping () -> Bool) {
-        reader?.scrollTo(id, anchor: catalogueFocusAnchor(for: id))
+        scrollCatalog(to: id, reader: reader, anchor: catalogueFocusAnchor(for: id))
         #if os(tvOS)
         if visibleSlice.item(id: id) != nil {
             holdRemote(on: id, inCatalogue: true, while: valid)
@@ -1767,7 +1867,7 @@ struct FluxScreen: View, Equatable {
     #if os(tvOS)
     /// The dock is on screen, at the foot of a section or in the middle of
     /// the home screen: one of its icons can be asked to take the remote.
-    private var dockVisibleForRemote: Bool { page != .player && !cinema && entranceItem == nil && (showsHome || dockShown) }
+    private var dockVisibleForRemote: Bool { page != .player && !cinema && entranceItem == nil && (showsHome || dockShown || shortcutDockVisible) }
     #endif
     private func setPreview(_ item: IPTVItem) {
         // A value written again would rebuild the screen for nothing.
@@ -1788,7 +1888,10 @@ struct FluxScreen: View, Equatable {
             #endif
         } else { previewID = item.id; previewItem = item }
     }
-    private func clearPreview() { previewID=nil; previewItem=nil }
+    private func clearPreview() {
+        previewID = nil; previewItem = nil
+        catalogAxisReturnID = nil; catalogDirectionOriginID = nil; catalogDockReturnID = nil
+    }
     private func selectCard(_ item: IPTVItem) {
         // A successful long press presents a sheet before release; the same
         // release must never also fire the short-press playback action.
@@ -2258,7 +2361,7 @@ struct FluxScreen: View, Equatable {
     }
 
     #if os(iOS)
-    private var touchDockVisible: Bool { dockShown && page != .player && !cinema }
+    private var touchDockVisible: Bool { (dockShown || shortcutDockVisible) && page != .player && !cinema }
 
     private var touchDock: some View {
         let items = FluxDockItem.order(from: dockOrder)
@@ -2296,14 +2399,16 @@ struct FluxScreen: View, Equatable {
                         else { presentSettings() }
                     } label: {
                         FluxDockCell(tile: DockTile(entry: .destination(item), name: item.title, full: item.title, face: .destination(item)),
-                                     selected: current == item, focused: current == item, theme: theme, position: placement,
+                                     selected: current == item, focused: remoteNavigationActive ? focusID == item.focusID : current == item,
+                                     theme: theme, position: placement,
                                      metrics: metrics, look: touchDockLook)
                             .frame(width: metrics.cell.width, height: metrics.cell.height)
                             .scaleEffect(scale, anchor: .bottom)
                             .frame(width: metrics.cell.width * scale, height: max(44, metrics.cell.height * scale), alignment: .bottom)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel(item.title)
+                    .buttonStyle(.plain).fluxFocus(nativeFocus, id: item.focusID).id(item.focusID)
+                    .accessibilityLabel(item.title)
                     .accessibilityAddTraits(current == item ? .isSelected : [])
                 }
             }
@@ -2481,6 +2586,7 @@ struct FluxScreen: View, Equatable {
                   active: !library.countryCodes.isEmpty, compact: usesDesk) { presentCountries() }
         #if os(tvOS)
         .onMoveCommand { direction in
+            if FluxRemoteKeys.shared.receiveMove(direction) { return }
             if direction == .right, FluxPointerState.shared.movesSelection {
                 requestColumnGridEntry()
             }
@@ -2579,6 +2685,7 @@ struct FluxScreen: View, Equatable {
             }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: id).id(id)
                 #if os(tvOS)
                 .onMoveCommand(perform: key.hasGrid ? { direction in
+                    if FluxRemoteKeys.shared.receiveMove(direction) { return }
                     if direction == .right, FluxPointerState.shared.movesSelection {
                         requestColumnGridEntry()
                     }
@@ -2688,6 +2795,7 @@ struct FluxScreen: View, Equatable {
                 Spacer(minLength: 10)
                 Text("OK Regarder · Appui long Favoris")
                     .font(.system(size: 20)).foregroundStyle(.white.opacity(0.65))
+                catalogAxisButton
                 navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true) { library.reloadSelected() }
                     .disabled(library.selectedSourceID == nil || library.isLoading)
             }
@@ -2759,6 +2867,7 @@ struct FluxScreen: View, Equatable {
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
+                        catalogAxisButton
                         navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true) { library.reloadSelected() }
                             .disabled(library.selectedSourceID == nil || library.isLoading)
                             .fluxThemedNavigation(radius: 18)
@@ -2778,6 +2887,7 @@ struct FluxScreen: View, Equatable {
                                 .buttonStyle(.plain).accessibilityLabel("Effacer la recherche de chaînes")
                         }
                         if browserHeight < 700 {
+                            catalogAxisButton
                             navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true) { library.reloadSelected() }
                                 .disabled(library.selectedSourceID == nil || library.isLoading)
                         }
@@ -2832,23 +2942,23 @@ struct FluxScreen: View, Equatable {
             }.frame(maxWidth: .infinity)
             Spacer()
         } else {
-            if catalogPageCount > 1 && browserHeight >= 700 { livePagination }
-            ScrollView {
-                if catalogPageCount > 1 && browserHeight < 700 { livePagination }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: televisionLayout ? 24 : 12), count: max(1, columns)), spacing: televisionLayout ? 26 : 12) {
-                    ForEach(displayedItems) { item in liveChannel(item) }
-                }.padding(televisionLayout ? 10 : 3).padding(.bottom, 12)
-            }
-        }
-    }
-    private var livePagination: some View {
-        HStack(spacing: 10) {
-            navButton("Page précédente", icon: "chevron.left", id: "page-prev", iconOnly: true) { changeCatalogPage(-1) }.disabled(catalogPage == 0)
-            Text("\(catalogPage + 1) / \(catalogPageCount)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            navButton("Page suivante", icon: "chevron.right", id: "page-next", iconOnly: true) { changeCatalogPage(1) }.disabled(catalogPage + 1 >= catalogPageCount)
-            Spacer(minLength: 0)
-            if let first = displayedItems.first, let last = displayedItems.last, let start = visibleSlice.index(of: first.id), let end = visibleSlice.index(of: last.id) {
-                Text("\(start + 1)–\(end + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            GeometryReader { geometry in
+                let gap: CGFloat = televisionLayout ? 24 : 12
+                let inset: CGFloat = televisionLayout ? 10 : 3
+                let width = max(1, (geometry.size.width - 2 * inset - CGFloat(max(0, columns - 1)) * gap) / CGFloat(max(1, columns)))
+                let rowHeight: CGFloat = televisionLayout ? max(100, width * 9 / 16 + 64) : 112
+                let rows = max(1, Int(max(0, geometry.size.height - 2 * inset + 12) / (rowHeight + 12)))
+                ScrollView(catalogScrollAxes) {
+                    FluxContinuousCatalogGrid(items: visible, axis: catalogScrollAxis, columns: columns,
+                                              horizontalRows: rows, cellWidth: width, columnSpacing: gap, rowSpacing: 12) { item in
+                        liveChannel(item).frame(height: rowHeight)
+                    }
+                    .padding(inset).padding(.bottom, 12)
+                }
+                .id(catalogScrollAxis)
+                .onChange(of: rows, initial: true) { _, value in
+                    if catalogHorizontalRows != value { catalogHorizontalRows = value }
+                }
             }
         }
     }
@@ -2970,6 +3080,7 @@ struct FluxScreen: View, Equatable {
                     }
                 }
                 Spacer()
+                catalogAxisButton
                 navButton("Actualiser", icon: "arrow.clockwise", id: "reload") { library.reloadSelected() }.disabled(library.selectedSourceID == nil || library.isLoading)
             }.padding(.horizontal, 30)
             HStack(spacing: 10) {
@@ -3006,96 +3117,48 @@ struct FluxScreen: View, Equatable {
                 }.frame(maxWidth: .infinity)
                 Spacer()
             } else {
-                // Both visual concepts always begin in the complete, paginated grid.
-                if catalogPageCount > 1 { catalogPagination }
-                #if os(tvOS)
-                GeometryReader { viewport in
-                    // Headers, search and pagination have already taken their
-                    // space. Keep one complete row inside the remaining view,
-                    // including the 12-point scroll padding above and below.
-                    mediaCatalogGrid(cardHeight: max(0, viewport.size.height - 24))
-                }
-                #else
                 mediaCatalogGrid()
-                #endif
             }
         }
     }
 
     private func mediaCatalogGrid(cardHeight: CGFloat? = nil) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Desk.tv(8)) {
-                if library.contentKind == .live { previewHero }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.sleeveColumnGap), count: columns), spacing: Self.sleeveRowGap) {
-                    ForEach(displayedItems) { item in card(item, height: cardHeight) }
+        GeometryReader { geometry in
+            let available = max(1, geometry.size.width - 2 * Self.sleeveInset)
+            let width = max(1, (available - Self.sleeveColumnGap * CGFloat(max(0, columns - 1))) / CGFloat(max(1, columns)))
+            let height = max(1, (width - 2 * Self.sleeveCardHorizontal) * 1.5 + 2 * Self.sleeveCardVertical + (usesDesk ? 0 : 100))
+            let rows = max(1, Int(max(0, geometry.size.height - Self.sleeveRowsEdges + Self.sleeveRowGap) / (height + Self.sleeveRowGap)))
+            ScrollView(catalogScrollAxes) {
+                FluxContinuousCatalogGrid(items: visible, axis: catalogScrollAxis, columns: columns,
+                                          horizontalRows: rows, cellWidth: width,
+                                          columnSpacing: Self.sleeveColumnGap, rowSpacing: Self.sleeveRowGap) { item in
+                    card(item, height: cardHeight)
                 }
-                #if !os(tvOS)
-                .padding(.horizontal, Self.sleeveInset)
-                #endif
                 .padding(.vertical, Desk.tv(12))
-                #if os(macOS) || os(tvOS)
-                if catalogPageCount > 1 { deskPageFoot.padding(.bottom, Desk.tv(12)) }
+                .fluxPointerList(horizontal: catalogScrollAxis == .horizontal)
+                #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+                .background(TVCatalogControlFrameProbe(identifier: "catalog-grid-content").allowsHitTesting(false))
                 #endif
             }
-            // The pointer rides the grid as a scroll pointer (`fluxPointerList`).
-            .fluxPointerList()
-            #if os(tvOS) && FLUX_CATALOG_UI_TESTING
-            .background {
-                if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
-                    TVCatalogControlFrameProbe(identifier: "catalog-grid-content").allowsHitTesting(false)
-                }
-            }
+            .id(catalogScrollAxis)
+            #if os(macOS)
+            .scrollIndicators(.never)
             #endif
+            .scrollClipDisabled(false)
+            .padding(.horizontal, Self.sleeveInset)
+            .clipped()
+            .onChange(of: rows, initial: true) { _, value in
+                if catalogHorizontalRows != value { catalogHorizontalRows = value }
+            }
         }
-        #if os(macOS)
-        // A reserved scroller narrows the cards below the width used by
-        // sleeveRowsHeight, letting a strip of the following row appear.
-        // .hidden can still reserve that space on a Mac; .never does not.
-        .scrollIndicators(.never)
-        #endif
-        #if os(tvOS)
-        // Keep native scroll clipping explicit as focus and the sidebar
-        // resize the grid. The outside mask also clips the padded viewport.
-        .scrollClipDisabled(false)
-        // Keep the scroll container itself inside the TV safe area. Placing
-        // this existing gap only on the grid lets ScrollView expand its
-        // backing container across the leading safe-area inset, separating
-        // native focus geometry from the visible cards. The usable grid width
-        // and card positions stay the same; no coordinate offset is needed.
-        .padding(.horizontal, Self.sleeveInset)
-        // Nothing of the grid shows outside its frame: a row scrolled past
-        // its top or its foot is cut at its edge ("j'aime pas les jaquette
-        // hors cadre en base, c pas joli ça fait buggé", David, 28/11). Its
-        // sides keep the room that the sleeve under the remote grows into.
-        .clipped()
-        #endif
-        #if os(macOS) || os(tvOS)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("desk-catalog-viewport")
-        #endif
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
         .background(CatalogDetailControlFrameProbe(identifier: "catalog-grid-viewport").allowsHitTesting(false))
-        #endif
-        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
-        .background {
-            if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
-                TVCatalogControlFrameProbe(identifier: "catalog-grid-viewport", reportsGeometry: true).allowsHitTesting(false)
-            }
-        }
+        #elseif os(tvOS) && FLUX_CATALOG_UI_TESTING
+        .background(TVCatalogControlFrameProbe(identifier: "catalog-grid-viewport", reportsGeometry: true).allowsHitTesting(false))
         #endif
         .deskBoxed()
-    }
-
-    private var catalogPagination: some View {
-        HStack(spacing:12) {
-            navButton("Page précédente",icon:"chevron.left",id:"page-prev") { changeCatalogPage(-1) }.disabled(catalogPage==0)
-            Text("Page \(catalogPage+1) / \(catalogPageCount)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            navButton("Page suivante",icon:"chevron.right",id:"page-next") { changeCatalogPage(1) }.disabled(catalogPage+1>=catalogPageCount)
-            Spacer(minLength:0)
-            if let first=displayedItems.first,let last=displayedItems.last,let a=visibleSlice.index(of:first.id),let b=visibleSlice.index(of:last.id) {
-                Text("\(a+1)–\(b+1) / \(visible.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
-        }.padding(.horizontal,30)
     }
 
     /// What a sleeve of the catalogue is drawn from.
@@ -3217,14 +3280,7 @@ struct FluxScreen: View, Equatable {
                 #if os(tvOS)
                 .onAppear { browseFocusTargetAppeared(item.id) }
                 .onDisappear { mountedBrowseFocusTargets.remove(item.id) }
-                // Right at the end of a row reads on to the next one.
-                .onMoveCommand { direction in
-                    if direction == .up, storyOpen, storyFoldShown,
-                       FluxPointerState.shared.movesSelection,
-                       displayedItems.prefix(columns).contains(where: { $0.id == item.id }) {
-                        handEdge(to: "story")
-                    } else if direction == .right { readOnFromRowEnd(item.id) }
-                }
+                .onMoveCommand { direction in handleCatalogMove(direction, from: item.id) }
                 #endif
                 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
                 .background(TVCatalogControlFrameProbe(identifier: "catalog-card-\(item.id)").allowsHitTesting(false))
@@ -3365,6 +3421,7 @@ struct FluxScreen: View, Equatable {
                     .background(TVCatalogControlFrameProbe(identifier: "player-catcher").allowsHitTesting(false))
                     #endif
                     .onMoveCommand { direction in
+                        if FluxRemoteKeys.shared.receiveMove(direction) { return }
                         switch direction {
                         case .left: dispatch(.left)
                         case .right: dispatch(.right)
@@ -3724,6 +3781,7 @@ struct FluxScreen: View, Equatable {
         .focused(nativeFocus, equals: "zap-\(item.id)")
         .onAppear { if zapFocusRequest == item.id { Task { @MainActor in await claimZapFocus(item.id) } } }
         .onMoveCommand { direction in
+            if FluxRemoteKeys.shared.receiveMove(direction) { return }
             switch direction {
             case .left: cycleZapCategory(-1)
             case .right: cycleZapCategory(1)
@@ -4027,6 +4085,7 @@ struct FluxScreen: View, Equatable {
         #endif
         #if os(tvOS)
         .onMoveCommand { direction in
+            if FluxRemoteKeys.shared.receiveMove(direction) { return }
             let keys = playerBarIDs.filter { playback.seekable || ($0 != "rewind" && $0 != "forward") }
             guard let index = keys.firstIndex(of: id) else { return }
             let target: String
@@ -4345,7 +4404,7 @@ struct FluxScreen: View, Equatable {
                   !library.isLoading, !library.isFiltering, page == .catalogue,
                   heldItem == nil, !modalOpen else { return }
             rebuildResumeSlice()
-            catalogPage = min(catalogPage, catalogPageCount - 1)
+            library.catalogPage = 0
             let target: String
             if let item = visibleSlice.item(id: rememberedItemID) {
                 revealCatalogItem(item.id)
@@ -4391,19 +4450,17 @@ struct FluxScreen: View, Equatable {
             liveGroupSearchFocus = false
             systemFocus = target
             pendingBrowseRestore = false
+            Task { @MainActor in
+                await Task.yield()
+                guard page == .catalogue, focusID == target else { return }
+                scrollCatalog(to: target, reader: scrolls.pane, anchor: .center)
+            }
             #endif
         }
     }
     #if os(tvOS)
     private func scrollToRestoredItem(_ id: String) {
-        // LazyVStack knows its rows before their HStacks have built the channel buttons.
-        if library.contentKind == .live, let index = visibleSlice.index(of: id) {
-            let width = max(1, columns)
-            let first = index - (index % catalogPageSize) % width
-            scrolls.pane?.scrollTo(LiveChannelRowID(firstItemID: visible[first].id), anchor: .center)
-        } else {
-            scrolls.pane?.scrollTo(id, anchor: catalogueFocusAnchor(for: id))
-        }
+        scrollCatalog(to: id, reader: scrolls.pane, anchor: catalogueFocusAnchor(for: id))
     }
 
     private func browseFocusTargetAppeared(_ id: String) {
@@ -4855,33 +4912,6 @@ struct FluxScreen: View, Equatable {
         }
         #endif
     }
-    /// On the desk the pages of films and series stand on the line of the
-    /// search; the channels keep theirs in their own panel.
-    /// The pages of a catalogue stand on the line of the search, those of
-    /// the channels too since their tiles (0.9.18).
-    private var deskPagerInBand: Bool { !visible.isEmpty && catalogPageCount > 1 }
-    /// The banner of the films and the series stands above their sleeves:
-    /// the line of the search holds the key of its story.
-    private var storyFoldShown: Bool { usesDesk && library.contentKind != .live && !visible.isEmpty }
-    private var storyPageIDs: [String] { storyOpen && storyPageCount > 1 ? ["story-previous", "story-next"] : [] }
-    private func toggleStory() {
-        storyOpen.toggle()
-        #if os(macOS) || os(tvOS)
-        handDeskFocus(to: "story")
-        #endif
-    }
-    private func turnStoryPage(_ delta: Int) {
-        storyPage = max(0, min(storyPageCount - 1, storyPage + delta))
-    }
-    private func updateStoryPagination(_ itemID: String?, _ count: Int) {
-        if storyItemID != itemID { storyItemID = itemID; storyPage = 0 }
-        let safeCount = max(1, count)
-        if storyPageCount != safeCount { storyPageCount = safeCount }
-        if storyPage >= safeCount { storyPage = safeCount - 1 }
-        #if os(macOS) || os(tvOS)
-        if safeCount == 1, ["story-previous", "story-next"].contains(focusID ?? "") { handDeskFocus(to: "story") }
-        #endif
-    }
     /// Between two rows of sleeves. On a television the sleeve under the
     /// remote grows and leans into it, and the frame of the grid cuts what
     /// passes its edge (0.9.17): the last row shown keeps that room beneath it.
@@ -4896,6 +4926,7 @@ struct FluxScreen: View, Equatable {
     static var sleeveInset: CGFloat { Desk.tv(10) }
     static var sleeveCardHorizontal: CGFloat { Desk.tv(1) }
     static var sleeveCardVertical: CGFloat { Desk.tv(2) }
+    static var sleeveRowsEdges: CGFloat { Desk.tv(12) + sleeveRowGap - Desk.tv(1) }
     private var focusRows: [[String]] {
         if library.sources.isEmpty { return [["add-source"]] }
         var rows: [[String]] = []
@@ -4917,26 +4948,17 @@ struct FluxScreen: View, Equatable {
             // Rows above the grid, from the controls along the top of the
             // window. The navigation column, the actions beside the preview
             // and the dock have their own zones.
-            let pages = !visible.isEmpty && catalogPageCount > 1
-                ? (catalogPage > 0 ? ["page-prev"] : []) + (catalogPage + 1 < catalogPageCount ? ["page-next"] : []) : []
-            // The pages of films and series stand on the line of the search,
-            // and the key that unfolds the story of their banner.
             var toolbar: [String] = deskHeaderIDs
             toolbar.append(DeskZone.searchID)
-            if deskPagerInBand { toolbar.append(contentsOf: pages) }
-            if storyFoldShown {
-                toolbar.append("story")
-                toolbar.append(contentsOf: storyPageIDs)
-            }
+            toolbar.append("catalog-axis")
             if library.selectedSourceID != nil && !library.isLoading { toolbar.append("reload") }
             rows.append(toolbar)
             if library.credentialIssue != nil { rows.append(["reconnect-source"]) }
             if visible.isEmpty && library.credentialIssue == nil && library.contentKind == .live && !library.searchScreen {
                 rows.append(["live-reset"])
             }
-            if !pages.isEmpty && !deskPagerInBand { rows.append(pages) }
         case .catalogue:
-            if library.selectedSourceID != nil && !library.isLoading { rows.append(["reload"]) }
+            rows.append(["catalog-axis"] + (library.selectedSourceID != nil && !library.isLoading ? ["reload"] : []))
             if library.credentialIssue != nil { rows.append(["reconnect-source"]) }
             if library.contentKind == .live {
                 #if os(tvOS)
@@ -4953,7 +4975,6 @@ struct FluxScreen: View, Equatable {
                 if !televisionLayout, library.contentKind == .live, let item = previewItem, visibleSlice.index(of: item.id) != nil {
                     rows.append(["live-watch"] + (!compactNavigation && browserHeight >= 580 ? ["live-favorite"] : []) + (livePreview.player == nil ? [] : ["live-preview-mute"]))
                 }
-                if catalogPageCount>1 {rows.append((catalogPage>0 ? ["page-prev"] : []) + (catalogPage+1<catalogPageCount ? ["page-next"] : []))}
             }
         case .series:
             rows += [["series-back", "series-favorite"]]
@@ -5044,13 +5065,25 @@ struct FluxScreen: View, Equatable {
             // remember where it rests so that only a real move selects a row.
             keyboardPointer = NSEvent.mouseLocation
             focusID = deskMove(action, fresh: fresh)
+            #elseif os(tvOS)
+            if let target = deskMove(action, fresh: !held), target != focusID { handEdge(to: target) }
             #else
-            if page == .catalogue, library.contentKind == .live {
+            if let item = FluxDockItem(focusID: focusID ?? ""), touchDockVisible || page == .home {
+                let ids = FluxDockItem.order(from: dockOrder).map(\.focusID)
+                if action == dockPosition.inward, let target = previewID, visibleSlice.item(id: target) != nil {
+                    focusID = target
+                } else {
+                    focusID = FluxDockNavigation.move(from: item.focusID, action: action, position: dockPosition,
+                        dockIDs: ids, preferredDockID: currentDockID, entryID: previewID) { current, _ in current }
+                }
+            } else if action == .down, focusID == "catalog-axis", let id = previewID ?? catalogAxisReturnID,
+                      visibleSlice.item(id: id) != nil { focusID = id }
+            else if page == .catalogue, library.contentKind == .live, catalogScrollAxis == .vertical {
                 focusID = LiveTVNavigation.move(from: focusID, action: action, channels: visibleSlice,
                                                columns: columns, sidebarIDs: liveSidebarVisible ? liveSidebarIDs : [],
                                                preferredSidebarID: liveScopeID, preferredChannelID: previewID, prefix: focusRows)
             }
-            else if page == .catalogue { focusID=visibleSlice.move(from:focusID,action:action,prefix:focusRows,columns:columns) }
+            else if page == .catalogue { focusID=visibleSlice.move(from:focusID,action:action,prefix:focusRows,columns:columns,horizontalRows:catalogHorizontalSpan) }
             else { focusID = RemoteNavigation.move(from: focusID, action: action, rows: focusRows) }
             #endif
         case .select: activateFocus()
@@ -5128,14 +5161,13 @@ struct FluxScreen: View, Equatable {
         case "navigation-more": showingNavigationMenu = true
         case "live-manage-lists": presentLists()
         case "live-reset": showAllCatalog()
-        case "page-prev": changeCatalogPage(-1)
-        case "page-next": changeCatalogPage(1)
+        case "catalog-axis": toggleCatalogAxis()
         case "hero-play": if let item=previewItem { openItem(item) }
         case "hero-favorite": if let item=previewItem { chooseFavorites(item) }
         case "sources": presentSources()
         case "search": search()
         case "remote": showRemote.toggle()
-        case "lists": presentLists()
+        case "lists", "tab-favorites": presentLists()
         case "categories": showingGroups = true
         case "countries": presentCountries()
         case "continue-only": toggleResumeFilter()
@@ -5148,9 +5180,6 @@ struct FluxScreen: View, Equatable {
         case "mute": playback.toggleMute()
         case "reconnect-source": if let source = library.selectedSource { presentEditSource(source) }
         case "reload": library.reloadSelected()
-        case "story": toggleStory()
-        case "story-previous": turnStoryPage(-1)
-        case "story-next": turnStoryPage(1)
         case "add-source": presentAddSource()
         case "series-back", "player-back": back()
         case "stop": stopPlayback()
@@ -5277,7 +5306,7 @@ extension FluxScreen {
                           favorites: favoritesMode, kind: library.contentKind)
     }
     private var dockVisible: Bool {
-        page != .player && !cinema && entranceItem == nil && !showsHome && dockShown
+        page != .player && !cinema && entranceItem == nil && !showsHome && (dockShown || shortcutDockVisible)
             && (heldItem == nil || caseReleasing)
     }
     /// A fiche, the lists of a title or a message stand above the screen. A
@@ -6379,7 +6408,6 @@ extension FluxScreen {
         if isDeskSidebarID(id) { return .column }
         if focusRows.contains(where: { $0.contains(id) }) { return .top }
         // The keys under the last row belong to the table.
-        if deskFootIDs.contains(id) { return .content }
         return visibleSlice.item(id: id) == nil ? nil : .content
     }
 
@@ -6788,8 +6816,6 @@ extension FluxScreen {
         // The panels that fold away, and the keys under the last row of a page (0.9.12).
         if let panel = DeskPanel.allCases.first(where: { $0.foldID == id }) { setDeskPanel(panel, folded: true); return true }
         if let panel = DeskPanel.allCases.first(where: { $0.unfoldID == id }) { setDeskPanel(panel, folded: false); return true }
-        if id == Self.pageFootPrevID { changeCatalogPage(-1, foot: true); return true }
-        if id == Self.pageFootNextID { changeCatalogPage(1, foot: true); return true }
         if id == DeskZone.searchID { search(); return true }
         if let kind = IPTVMediaKind.allCases.first(where: { Self.searchKindID($0) == id }) { searchIn(kind); return true }
         if id.hasPrefix(Self.searchRecentPrefix) {
@@ -6870,17 +6896,33 @@ extension FluxScreen {
         return liveScopeID
     }
     #if os(tvOS)
-    /// Right on the last title of a row: tvOS finds nothing that way and
-    /// keeps the remote where it is. The next row takes it at once, from left
-    /// to right and from top to bottom, as the keys of a Mac go
-    /// (`DeskNavigation`): "parcours gauche à droite, haut en bas" (David,
-    /// 26/11). After a pause the strip at the edge takes that press itself
-    /// and leads to the same title.
-    private func readOnFromRowEnd(_ id: String) {
-        guard page == .catalogue, heldItem == nil, !deskCovered, !modalOpen, !deskEdges.armed, columns > 1,
-              focusID == id, let index = visibleSlice.index(of: id), index % columns == columns - 1,
-              let target = deskContentMove(from: id, .right), target != id,
-              displayedItems.contains(where: { $0.id == target }) else { return }
+    /// Native focus moves within mounted strips; at their edge, resolve the
+    /// neighbour by catalogue index and mount its strip before handing it focus.
+    private func handleCatalogMove(_ direction: MoveCommandDirection, from id: String) {
+        if FluxRemoteKeys.shared.receiveMove(direction) { return }
+        guard page == .catalogue, heldItem == nil, !deskCovered, !modalOpen,
+              !voiceOverEnabled, FluxPointerState.shared.movesSelection,
+              focusID == id, FluxFocusLedger.shared.real == id,
+              let index = visibleSlice.index(of: id) else { return }
+        let action: RemoteAction
+        switch direction {
+        case .up: action = .up
+        case .down: action = .down
+        case .left: action = .left
+        case .right: action = .right
+        @unknown default: return
+        }
+        guard let target = deskContentMove(from: id, action), target != id else { return }
+        if let next = visibleSlice.index(of: target), mountedBrowseFocusTargets.contains(target) {
+            let physical = RemoteNavigation.gridNeighbour(index: index, count: visible.count, columns: columns,
+                                                           horizontalRows: catalogHorizontalSpan, action: action)
+            let across = catalogScrollAxis == .vertical ? (action == .up || action == .down)
+                : (action == .left || action == .right)
+            let clamped = across && index % catalogStripSpan != next % catalogStripSpan
+            // A mounted ordinary neighbour belongs to UIKit. Intervene only
+            // for a lazy destination, an incomplete strip, a wrap or an exit.
+            if physical == next && !clamped { return }
+        }
         handEdge(to: target)
     }
     #endif
@@ -6888,24 +6930,12 @@ extension FluxScreen {
     private func deskContentMove(from current: String?, _ action: RemoteAction) -> String? {
         switch page {
         case .catalogue:
-            if action == .up, storyOpen, storyFoldShown, let current,
-               displayedItems.prefix(columns).contains(where: { $0.id == current }) { return "story" }
-            // The keys under the last row of a page: Up goes back to that
-            // row, Left and Right from one key to the other, and Down
-            // stays, for the dock to take it.
-            if let current, let index = deskFootIDs.firstIndex(of: current) {
-                let keys = deskFootIDs
-                switch action {
-                case .left: return index > 0 ? keys[index - 1] : current
-                case .right: return index + 1 < keys.count ? keys[index + 1] : current
-                case .up: return displayedItems.last?.id ?? current
-                default: return current
-                }
-            }
+            if action == .down, current == "catalog-axis", let id = previewID ?? catalogAxisReturnID,
+               visibleSlice.item(id: id) != nil { return id }
             return DeskNavigation.move(from: current, action: action, items: visibleSlice, columns: columns,
                                        sidebarIDs: deskSidebarIDs, preferredSidebarID: deskScopeID,
                                        preferredItemID: previewID, toolbar: focusRows, headerIDs: deskHeaderIDs,
-                                       preferredToolbarID: storyOpen && storyFoldShown ? "story" : nil)
+                                       preferredToolbarID: "catalog-axis", horizontalRows: catalogHorizontalSpan)
         case .series, .player:
             return RemoteNavigation.move(from: current, action: action, rows: focusRows)
         case .settings, .home:
@@ -7008,7 +7038,7 @@ extension FluxScreen {
         handDeskFocus(to: item.id)
     }
     /// The width that a bar on a side of the window takes from the screens.
-    private var deskDockInset: CGFloat { dockShown && dockPosition.isVertical ? FluxDockMetrics.thickness(dockPosition) : 0 }
+    private var deskDockInset: CGFloat { (dockShown || shortcutDockVisible) && dockPosition.isVertical ? FluxDockMetrics.thickness(dockPosition) : 0 }
 
     func updateDeskColumns(_ usable: CGFloat) {
         liveSidebarVisible = true
@@ -7111,7 +7141,7 @@ extension FluxScreen {
             holdRemote(on: id) { page == shown && !deskCovered && focusID == id }
         }
         #else
-        if visibleSlice.item(id: id) != nil { scrolls.pane?.scrollTo(id, anchor: .center) }
+        if visibleSlice.item(id: id) != nil { scrollCatalog(to: id, reader: scrolls.pane, anchor: .center) }
         if remoteNavigationActive { systemFocus = id }
         #endif
     }
@@ -7927,41 +7957,13 @@ extension FluxScreen {
             }
         }
     }
-    /// The end of the top band: the actions of a list of favourites, the
-    /// pages of a catalogue, and reload.
+    /// The axis switch replaces the expanding synopsis beside Refresh.
     @ViewBuilder private var deskTopActions: some View {
         favoriteListActions
-        if deskPagerInBand { deskPager }
-        if storyFoldShown {
-            // The story of the selected title, unfolded to its end or folded
-            // to three lines (0.9.17, "texte tronqué faut pouvoir lire la suite").
-            navButton(storyOpen ? "Replier le résumé" : "Lire tout le résumé",
-                      icon: storyOpen ? "chevron.up" : "text.alignleft", id: "story", iconOnly: true, compact: true, action: toggleStory)
-                .fluxThemedNavigation(radius: Desk.tv(16))
-            if storyOpen && storyPageCount > 1 {
-                navButton("Page précédente du résumé", icon: "chevron.left", id: "story-previous", iconOnly: true, compact: true) { turnStoryPage(-1) }
-                    .fluxThemedNavigation(radius: Desk.tv(16))
-                Text("\(storyPage + 1) / \(storyPageCount)").font(Desk.font(.caption)).monospacedDigit()
-                    .accessibilityIdentifier("story-page-count")
-                navButton("Lire la suite du résumé", icon: "chevron.right", id: "story-next", iconOnly: true, compact: true) { turnStoryPage(1) }
-                    .fluxThemedNavigation(radius: Desk.tv(16))
-            }
-        }
+        catalogAxisButton.fluxThemedNavigation(radius: Desk.tv(16))
         navButton("Actualiser", icon: "arrow.clockwise", id: "reload", iconOnly: true, compact: true) { library.reloadSelected() }
             .disabled(library.selectedSourceID == nil || library.isLoading)
             .fluxThemedNavigation(radius: Desk.tv(16))
-    }
-    private var deskPager: some View {
-        HStack(spacing: Desk.pt(4)) {
-            navButton("Page précédente", icon: "chevron.left", id: "page-prev", iconOnly: true, compact: true) { changeCatalogPage(-1) }
-                .disabled(catalogPage == 0)
-            Text("\(catalogPage + 1) / \(catalogPageCount)").font(LiveTVScopeLabel.font(20, .callout).monospacedDigit())
-                .foregroundStyle(.secondary).lineLimit(1).fixedSize()
-                .accessibilityLabel("Page \(catalogPage + 1) sur \(catalogPageCount)")
-            navButton("Page suivante", icon: "chevron.right", id: "page-next", iconOnly: true, compact: true) { changeCatalogPage(1) }
-                .disabled(catalogPage + 1 >= catalogPageCount)
-        }
-        .fluxThemedNavigation(radius: Desk.tv(16))
     }
     private var deskTitleRow: some View {
         HStack(alignment: .center, spacing: Desk.pt(10)) {
@@ -8048,13 +8050,11 @@ extension FluxScreen {
     private var deskTopBand: some View {
         let preset = favoritesMode ? library.selectedPreset : nil
         let bandIDs: Set<String> = [DeskZone.searchID,
-                                    "page-prev", "page-next", "story", "story-previous", "story-next", "reload", "favorite-dock", "favorite-rename", "favorite-rename-save",
+                                    "catalog-axis", "reload", "favorite-dock", "favorite-rename", "favorite-rename-save",
                                     "favorite-rename-cancel", "favorite-delete", "favorite-delete-cancel", "favorite-delete-confirm"]
         let key = TopBandKey(title: deskTitle, subtitle: deskSubtitle, search: library.search, searching: searchFocus,
                              kind: library.contentKind,
-                             pager: deskPagerInBand, page: catalogPage, pages: catalogPageCount,
-                             story: storyFoldShown ? storyOpen : nil,
-                             storyPage: storyPage, storyPages: storyPageCount,
+                             axis: catalogScrollAxis,
                              reloadable: !(library.selectedSourceID == nil || library.isLoading),
                              presetID: preset?.id, presetName: preset?.name, presetLocked: preset?.isDefault ?? true,
                              presetDocked: preset.map { library.dockShelf.showsStack($0.id) } ?? false,
@@ -8084,13 +8084,7 @@ extension FluxScreen {
         let search: String
         let searching: Bool
         let kind: IPTVMediaKind
-        let pager: Bool
-        let page: Int
-        let pages: Int
-        /// The story of the banner unfolded, nil where there is no banner.
-        let story: Bool?
-        let storyPage: Int
-        let storyPages: Int
+        let axis: CatalogScrollAxis
         let reloadable: Bool
         /// A list of favourites on screen, and what can be done with it.
         let presetID: String?
@@ -8276,16 +8270,12 @@ extension FluxScreen {
             } else {
                 GeometryReader { geometry in
                     let tiles = liveTileLayout(geometry.size)
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            liveTileRows(tiles)
+                    ScrollView(catalogScrollAxes) {
+                        liveTileRows(tiles)
                             .padding(.horizontal, Self.tileInset).padding(.vertical, Self.tileEdge)
-                            .fluxPointerList()
-                            if catalogPageCount > 1 { deskPageFoot.padding(.bottom, Desk.pt(8)) }
-                        }
+                            .fluxPointerList(horizontal: catalogScrollAxis == .horizontal)
                     }
-                    // A new page starts at its first row even when the previous page was scrolled to its footer.
-                    .id(catalogPage)
+                    .id(catalogScrollAxis)
                     // Whole rows only, as the sleeves since the 0.9.17: a row
                     // that scrolls past the edge of the frame is cut there,
                     // and the next one starts a point under that edge, the
@@ -8301,8 +8291,9 @@ extension FluxScreen {
                     #endif
                     .onChange(of: geometry.size, initial: true) { _, size in
                         if liveChannelArea != size { liveChannelArea = size }
-                        let count = liveTileLayout(size).columns
-                        if columns != count { columns = count }
+                        let layout = liveTileLayout(size)
+                        if columns != layout.columns { columns = layout.columns }
+                        if catalogHorizontalRows != layout.rows { catalogHorizontalRows = max(1, layout.rows) }
                     }
                 }
             }
@@ -8331,25 +8322,15 @@ extension FluxScreen {
     /// Keep the first cell of a filtered row mounted while the remote moves from its category.
     /// The visual lift lives in the foreground, independently of these focus targets.
     private func liveTileRows(_ layout: DeskChannelTiles) -> some View {
-        let items = displayedItems
-        let count = max(1, layout.columns)
         #if os(macOS)
         let selectedID = remoteNavigationActive ? focusID : hoveredCatalogItemID
         #else
         let selectedID: String? = nil
         #endif
-        return LazyVStack(alignment: .leading, spacing: CGFloat(layout.rowGap)) {
-            ForEach(0..<((items.count + count - 1) / count), id: \.self) { row in
-                let first = items.startIndex + row * count
-                HStack(alignment: .top, spacing: CGFloat(layout.columnGap)) {
-                    ForEach(items[first..<min(first + count, items.endIndex)]) { item in
-                        liveDeskChannel(item, width: CGFloat(layout.tileWidth), selected: selectedID == item.id)
-                    }
-                }
-                #if os(tvOS)
-                .id(LiveChannelRowID(firstItemID: items[first].id))
-                #endif
-            }
+        return FluxContinuousCatalogGrid(items: visible, axis: catalogScrollAxis, columns: layout.columns,
+                                         horizontalRows: max(1, layout.rows), cellWidth: CGFloat(layout.tileWidth),
+                                         columnSpacing: CGFloat(layout.columnGap), rowSpacing: CGFloat(layout.rowGap)) { item in
+            liveDeskChannel(item, width: CGFloat(layout.tileWidth), selected: selectedID == item.id)
         }
     }
 
@@ -8375,32 +8356,6 @@ extension FluxScreen {
     /// Insets for regular tiles. The selected tile is drawn above the viewport.
     static var tileInset: CGFloat { Desk.tv(12) }
     static var tileEdge: CGFloat { Desk.tv(12) }
-
-    /// The keys under the last row of a page: from the bottom of a page the
-    /// next one is a press away (0.9.12), as from the top of the screen.
-    /// The foot answers Down from every title of that row as a whole: a
-    /// television moves the remote only to what stands under it, and under
-    /// most titles of a row of four channels, or of a row of sleeves, stands
-    /// no key, or Page précédente, idle on a first page: "impossible d'aller
-    /// sur boutons page precedente suivante" (David, 28/11, photo of the
-    /// television, the column and the preview folded).
-    var deskPageFoot: some View {
-        HStack(spacing: Desk.pt(14)) {
-            Spacer(minLength: 0)
-            navButton("Page précédente", icon: "chevron.left", id: Self.pageFootPrevID, compact: true) { changeCatalogPage(-1, foot: true) }
-                .disabled(catalogPage == 0)
-            Text("\(catalogPage + 1) / \(catalogPageCount)").font(LiveTVScopeLabel.font(20, .callout).monospacedDigit())
-                .foregroundStyle(.secondary).lineLimit(1).fixedSize()
-                .accessibilityLabel("Page \(catalogPage + 1) sur \(catalogPageCount)")
-            navButton("Page suivante", icon: "chevron.right", id: Self.pageFootNextID, compact: true) { changeCatalogPage(1, foot: true) }
-                .disabled(catalogPage + 1 >= catalogPageCount)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Desk.pt(12)).padding(.top, Desk.pt(4))
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .contain)
-        .deskFocusSection()
-    }
 
     /// What a channel of the list is drawn from.
     private struct ChannelKey: Equatable {
@@ -8462,9 +8417,7 @@ extension FluxScreen {
         .onDisappear { mountedBrowseFocusTargets.remove(item.id) }
         // Right on the last tile of a row reads on to the next one, as the
         // sleeves of the films (0.9.18).
-        .onMoveCommand { direction in
-            if direction == .right { readOnFromRowEnd(item.id) }
-        }
+        .onMoveCommand { direction in handleCatalogMove(direction, from: item.id) }
         #if FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "live-channel-\(item.id)").allowsHitTesting(false))
         #endif
@@ -8558,8 +8511,7 @@ extension FluxScreen {
                                             favorite: selectionTitle.map { library.isFavorite($0) } ?? false,
                                             accent: themeAccent,
                                             storyLines: SelectionBanner.storyLines(height: banner),
-                                            textWidth: geometry.size.width * (storyOpen ? 0.7 : 0.6), low: storyOpen,
-                                            storyPage: storyPage, paginationChanged: updateStoryPagination)
+                                            textWidth: geometry.size.width * 0.6, low: false)
                         }
                         .padding(.horizontal, Desk.pt(4))
                         .frame(height: banner)
@@ -8583,8 +8535,7 @@ extension FluxScreen {
     /// never less than its name, its facts, three lines of the story and
     /// who made it.
     private func selectionBannerHeight(_ size: CGSize) -> CGFloat {
-        let rows = storyOpen ? 1
-            : max(2, wholeSleeveRows(size.height - selectionBannerFloor - Self.bannerGap, gridWidth: size.width))
+        let rows = max(2, wholeSleeveRows(size.height - selectionBannerFloor - Self.bannerGap, gridWidth: size.width))
         return max(selectionBannerFloor, size.height - sleeveRowsHeight(rows, gridWidth: size.width) - Self.bannerGap)
     }
 
@@ -8620,7 +8571,6 @@ extension FluxScreen {
     /// shows ("j'aime pas les jaquette hors cadre en base", David, 28/11).
     /// The frame held 12 points under it at first, over a gap of 8, and the
     /// next row showed a strip of 4 points at its foot.
-    static var sleeveRowsEdges: CGFloat { Desk.tv(12) + sleeveRowGap - Desk.tv(1) }
 
     /// What the banner says before a title is selected.
     private var bannerPlaceholder: (title: String, line: String) {

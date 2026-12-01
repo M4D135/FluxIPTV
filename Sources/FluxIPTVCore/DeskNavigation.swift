@@ -6,10 +6,11 @@ public enum DeskNavigation {
     public static func move(from current: String?, action: RemoteAction, items: CatalogSlice, columns: Int,
                             sidebarIDs: [String], preferredSidebarID: String?, preferredItemID: String?,
                             toolbar: [[String]], trailingIDs: [String] = [], headerIDs: [String] = [],
-                            preferredToolbarID: String? = nil) -> String? {
+                            preferredToolbarID: String? = nil, horizontalRows: Int? = nil) -> String? {
         let rows = toolbar.filter { !$0.isEmpty }
         let all = items.items
         let width = max(1, columns)
+        let height = max(1, horizontalRows ?? 1)
         let gridEntry = items.item(id: preferredItemID)?.id ?? all.first?.id
         let sidebarEntry = preferredSidebarID.flatMap { sidebarIDs.contains($0) ? $0 : nil } ?? sidebarIDs.first
 
@@ -35,20 +36,22 @@ public enum DeskNavigation {
         }
 
         if let index = items.index(of: current) {
-            let row = index / width, column = index % width
+            let row = horizontalRows == nil ? index / width : index % height
+            let column = horizontalRows == nil ? index % width : index / height
+            let neighbour = RemoteNavigation.gridNeighbour(index: index, count: all.count, columns: width,
+                                                           horizontalRows: horizontalRows, action: action) ?? index
             switch action {
             case .left:
-                return column == 0 ? sidebarEntry ?? all[index].id : all[index - 1].id
+                return column == 0 ? sidebarEntry ?? all[index].id : all[neighbour].id
             case .right:
-                let atEnd = column == width - 1 || index == all.count - 1
-                if !atEnd { return all[index + 1].id }
+                if neighbour != index { return all[neighbour].id }
                 if let first = trailingIDs.first { return first }
                 // Reading order: the end of a row of a grid leads to the start
                 // of the next one, as a line of a page does (David, 26/11). A
                 // list of one column keeps Right for the edge.
-                return width > 1 && index + 1 < all.count ? all[index + 1].id : all[index].id
+                return horizontalRows == nil && width > 1 && index + 1 < all.count ? all[index + 1].id : all[index].id
             case .up:
-                if row > 0 { return all[index - width].id }
+                if row > 0 { return all[neighbour].id }
                 // An expanded preview leaves a large gap over the grid.
                 // Its collapse control remains one Up away, independent of
                 // the column of the selected cover or the banner's height.
@@ -63,9 +66,7 @@ public enum DeskNavigation {
                     return keys[min(column, keys.count - 1)]
                 } ?? all[index].id
             case .down:
-                if index + width < all.count { return all[index + width].id }
-                // A shorter last row stays reachable from the row above it.
-                return row < (all.count - 1) / width ? all[all.count - 1].id : all[index].id
+                return all[neighbour].id
             default: return all[index].id
             }
         }
@@ -77,11 +78,18 @@ public enum DeskNavigation {
             case .right: return column + 1 < rows[row].count ? rows[row][column + 1] : trailingIDs.first ?? current
             case .up: return row > 0 ? rows[row - 1][min(column, rows[row - 1].count - 1)] : current
             case .down:
+                // Changing the axis keeps this control focused. Down returns
+                // to the same title, even when it is far from the first strip.
+                if current == "catalog-axis" { return gridEntry ?? current }
                 if row + 1 < rows.count { return rows[row + 1][min(column, rows[row + 1].count - 1)] }
                 // Into the grid under the control left, counted among those
                 // that stand above the grid.
                 let place = rows[row].filter { !headerIDs.contains($0) }.firstIndex(of: current) ?? 0
-                return all.isEmpty ? current : all[min(place, min(width, all.count) - 1)].id
+                guard !all.isEmpty else { return current }
+                let index = horizontalRows == nil
+                    ? min(place, min(width, all.count) - 1)
+                    : min(place, (all.count - 1) / height) * height
+                return all[index].id
             default: return current
             }
         }

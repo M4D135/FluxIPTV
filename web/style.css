@@ -647,10 +647,12 @@ body[data-focus-look="ring"] .dock-item.magnified .dock-tile {
   scroll-padding: 0.3em;
 }
 .media-grid.channels {
+  --catalog-columns: 5;
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .media-grid.posters,
 .season-grid {
+  --catalog-columns: 7;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 .media-item,
@@ -742,9 +744,11 @@ body[data-focus-look="ring"] .dock-item.magnified .dock-tile {
   display: none;
 }
 .folded .media-grid.channels {
+  --catalog-columns: 6;
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 .folded .media-grid.posters {
+  --catalog-columns: 9;
   grid-template-columns: repeat(9, minmax(0, 1fr));
 }
 .empty-grid {
@@ -1295,9 +1299,11 @@ body[data-dock="off"]:not(.room-home) #dock { display: none; }
   .media-grid.posters,
   .folded .media-grid.channels,
   .folded .media-grid.posters {
+    --catalog-columns: 2;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .folded .media-grid {
+    --catalog-columns: 3;
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   }
   .media-item,
@@ -1846,6 +1852,12 @@ body[data-focus-look="lift"]
 .preview-progress progress { width: 100%; accent-color: var(--cyan); }
 .preview-actions [hidden], .preview-actions[hidden] { display: none; }
 .media-grid { position: relative; isolation: isolate; }
+.media-grid.continuous-grid {display:block; direction:ltr; scroll-behavior:auto; overflow-anchor:none; scrollbar-gutter:stable}
+.continuous-grid > .media-item {position:absolute; margin:0; box-sizing:border-box}
+.catalog-extent {pointer-events:none; visibility:hidden}
+html[dir="rtl"] .continuous-grid > .media-item {direction:rtl; text-align:right}
+.catalog-axis {display:flex; align-items:center; gap:.4em; white-space:nowrap}
+.catalog-axis[aria-pressed="true"] {background:#39dafa26; box-shadow:inset 0 0 0 1px #39dafaaa}
 .media-grid .media-item:is(:focus-visible, .raised),
 .media-grid .media-item:is([aria-selected="true"], :focus-visible) .sleeve { outline: none; }
 .catalog-foreground {
@@ -2048,6 +2060,27 @@ body[data-dock="on"]:not(.room-home)[data-dock-position="trailing"] .workbench {
 .play-tray [hidden] {display:none}
 
 .settings .sidebar .settings-check {margin-left:auto; color:var(--cyan)}
+.remote-profiles {display:flex; flex-wrap:wrap; gap:.45em}
+.remote-profiles button {border:1px solid #ffffff35; background:#ffffff0c}
+.remote-profiles button[aria-pressed="true"] {border-color:var(--cyan); background:#39dafa26}
+.remote-action-row {display:flex; gap:.6em; align-items:stretch; min-width:0}
+.remote-binding {display:flex; flex:1; gap:1em; align-items:center; justify-content:space-between; min-width:0; text-align:start}
+.remote-binding kbd {max-width:62%; white-space:normal; text-align:end; color:var(--cyan); font:inherit; font-size:.9em}
+.remote-action-row > button {border:1px solid #ffffff25; background:#ffffff0c}
+.remote-status:empty {display:none}
+.remote-status {color:var(--cyan)}
+.remote-key-dialog {width:min(760px,88vw); max-height:85vh; padding:2em; overflow:auto}
+.remote-key-dialog h2 {margin-top:0}
+.remote-dialog-body {line-height:1.45}
+.remote-capture-prompt {font-size:1.35em; font-weight:600; color:var(--cyan)}
+.remote-dialog-actions {margin-top:1.5em; justify-content:flex-end; flex-wrap:wrap}
+.remote-detected {display:block; font:600 1.5em/1.5 inherit; color:var(--cyan); overflow-wrap:anywhere}
+body.remote-dock-open #dock {display:flex!important; z-index:20}
+@media(max-width:650px) {
+  .remote-binding {flex-direction:column; align-items:flex-start; gap:.3em}
+  .remote-binding kbd {max-width:100%; text-align:start}
+  .remote-action-row > button {padding:.6em}
+}
 .settings-symbol {opacity:.65}
 body[data-dock="off"] .settings-symbol {display:none}
 @media(min-width:651px) {

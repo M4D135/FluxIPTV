@@ -134,27 +134,29 @@ public struct CatalogSlice: Sendable {
         CatalogSlice(items: items.picking(ids.compactMap { index(of: $0) }.sorted()), places: places)
     }
     /// A virtual grid: no allocation of tens of thousands of focus IDs/rows per click.
-    public func move(from current: String?, action: RemoteAction, prefix: [[String]], columns: Int) -> String? {
+    public func move(from current: String?, action: RemoteAction, prefix: [[String]], columns: Int,
+                     horizontalRows: Int? = nil) -> String? {
         guard !items.isEmpty else { return RemoteNavigation.move(from: current, action: action, rows: prefix) }
         let width = max(1,columns)
+        let height = max(1, horizontalRows ?? 1)
         if let i = index(of: current) {
-            let row = i / width, col = i % width
-            switch action {
-            case .left: return items[max(row * width,i-1)].id
-            case .right: return items[min(items.count-1,min(i+1,(row+1)*width-1))].id
-            case .up:
-                if row == 0, let last = prefix.last(where: { !$0.isEmpty }) { return last[min(col,last.count-1)] }
-                return items[max(0,i-width)].id
-            case .down:
-                let nextStart = (row+1)*width
-                guard nextStart < items.count else { return items[i].id }
-                return items[min(items.count-1,nextStart+col)].id
-            default: return items[i].id
+            let row = horizontalRows == nil ? i / width : i % height
+            let column = horizontalRows == nil ? i % width : i / height
+            if action == .up, row == 0, let last = prefix.last(where: { !$0.isEmpty }) {
+                return last[min(column, last.count - 1)]
             }
+            let target = RemoteNavigation.gridNeighbour(index: i, count: items.count, columns: width,
+                                                        horizontalRows: horizontalRows, action: action) ?? i
+            return items[target].id
         }
         let head = prefix.filter { !$0.isEmpty }
         guard let current, let r = head.firstIndex(where: { $0.contains(current) }), let c = head[r].firstIndex(of: current) else { return head.first?.first ?? items.first?.id }
-        if action == .down && r == head.count-1 { return items[min(min(c,width-1),items.count-1)].id }
+        if action == .down && r == head.count-1 {
+            let target = horizontalRows == nil
+                ? min(min(c, width - 1), items.count - 1)
+                : min(c, (items.count - 1) / height) * height
+            return items[target].id
+        }
         return RemoteNavigation.move(from: current,action:action,rows:head)
     }
 }

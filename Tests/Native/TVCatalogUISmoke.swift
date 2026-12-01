@@ -1081,12 +1081,13 @@ enum MainStackWatermark {
         // FLUX_UI_DOCK_HIDDEN=1: the dock hidden under the screens, as the
         // app shows them by default.
         folder[FluxDockVisibility.storageKey] = ProcessInfo.processInfo.environment["FLUX_UI_DOCK_HIDDEN"] != "1"
-        // FLUX_UI_STORY_OPEN=1: the story of the banner of the films and the
-        // series unfolded (0.9.17). Each launch starts from it folded.
-        UserDefaults.standard.removeObject(forKey: "fluxiptv.desk.storyOpen.v1")
-        if ProcessInfo.processInfo.environment["FLUX_UI_STORY_OPEN"] == "1" {
-            folder["fluxiptv.desk.storyOpen.v1"] = true
-        }
+        // Each UI flow starts from its requested axis. This dedicated fixture
+        // bundle is separate from production, and the value stays writable so
+        // the real axis control can persist a change during the flow.
+        let axis = ProcessInfo.processInfo.environment["FLUX_UI_CATALOG_AXIS"]
+            .flatMap(CatalogScrollAxis.init(rawValue:)) ?? .vertical
+        UserDefaults.standard.set(axis.rawValue, forKey: CatalogScrollAxis.storageKey)
+        UserDefaults.standard.removeObject(forKey: RemoteKeyPreferences.storageKey)
         // The mode of the remote is saved by Play/Pause held down: each
         // launch starts from the classic one, or from the pointer it asks
         // for: "pointer", or any screen with FLUX_UI_POINTER=1.

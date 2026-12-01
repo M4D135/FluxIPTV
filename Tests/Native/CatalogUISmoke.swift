@@ -168,6 +168,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     @MainActor private static func configureDefaults(_ overrides: [String: Any] = [:], writable: Bool = false) {
         // This dedicated bundle has a separate preferences domain from FluxIPTV.
         UserDefaults.standard.removePersistentDomain(forName: bundleID)
+        UserDefaults.standard.removeObject(forKey: RemoteKeyPreferences.storageKey)
         let base: [String: Any] = [
             FluxAppearance.glassKey: true,
             FluxAppearance.artworkKey: true,
@@ -179,8 +180,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             LiveTVPreviewDelay.automaticKey: false,
             LiveTVPreviewDelay.storageKey: LiveTVPreviewDelay.three.rawValue,
             TrailerPreviewDelay.automaticKey: false,
-            "fluxiptv.desk.storyOpen.v1": false,
-            // Writable story scenarios register the plan behaviour. Registered
+            CatalogScrollAxis.storageKey: CatalogScrollAxis.vertical.rawValue,
+            // Writable axis scenarios register the plan behaviour. Registered
             // defaults survive removal of the persistent domain: the next
             // scenario must start with the application's actual Back default.
             DeskBackBehavior.storageKey: DeskBackBehavior.defaultValue.rawValue,
@@ -355,20 +356,17 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // walk the bar down to Back, and a second Back shows the home screen.
             Scenario(kind: .live, filename: "keys-dock.png", actions: [.back, .down],
                      expectedFocus: FluxDockItem.live.focusID, defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue]),
-            // Right from the search: the key of the story of the banner
-            // (0.9.17), then reload.
+            // Right from search reaches the axis control, then Reload.
             Scenario(kind: .movie, filename: "keys-top.png", actions: [.back, .up, .right, .right],
                      expectedFocus: "reload", defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue]),
-            // The unfold/reduce key keeps the keyboard when its banner
-            // changes height; it remains reachable when already unfolded.
-            Scenario(kind: .movie, filename: "keys-story-open.png", actions: [.back, .up, .right, .select],
-                     expectedFocus: "story", expectedDefaults: ["fluxiptv.desk.storyOpen.v1": true],
+            Scenario(kind: .movie, filename: "keys-axis-horizontal.png", actions: [.back, .up, .right, .select],
+                     expectedFocus: "catalog-axis", expectedDefaults: [CatalogScrollAxis.storageKey: CatalogScrollAxis.horizontal.rawValue],
                      defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue,
-                                "fluxiptv.desk.storyOpen.v1": false]),
-            Scenario(kind: .movie, filename: "keys-story-reduce.png", actions: [.back, .up, .right, .select],
-                     expectedFocus: "story", expectedDefaults: ["fluxiptv.desk.storyOpen.v1": false],
+                                CatalogScrollAxis.storageKey: CatalogScrollAxis.vertical.rawValue]),
+            Scenario(kind: .movie, filename: "keys-axis-vertical.png", actions: [.back, .up, .right, .select],
+                     expectedFocus: "catalog-axis", expectedDefaults: [CatalogScrollAxis.storageKey: CatalogScrollAxis.vertical.rawValue],
                      defaults: [DeskBackBehavior.storageKey: DeskBackBehavior.plan.rawValue,
-                                "fluxiptv.desk.storyOpen.v1": true]),
+                                CatalogScrollAxis.storageKey: CatalogScrollAxis.horizontal.rawValue]),
             Scenario(kind: .movie, filename: "keys-bar.png", actions: [.back, .right],
                      expectedFocus: DeskZone.homeID),
             Scenario(kind: .movie, filename: "keys-home.png", actions: [.back, .back],
