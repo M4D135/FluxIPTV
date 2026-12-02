@@ -195,6 +195,26 @@ try {
     }
     await page.keyboard.press("Escape");
   }
+  await page.setViewportSize({width:1920,height:1080});
+  await page.evaluate(() => { location.hash="films"; });
+  const tile = grid.locator(".media-item").first();
+  await tile.scrollIntoViewIfNeeded();
+  const box = await tile.boundingBox();
+  const input = await context.newCDPSession(page);
+  await input.send("Emulation.setTouchEmulationEnabled", {enabled:true});
+  const point = {x:Math.floor(box.x + box.width/2), y:Math.floor(box.y + box.height/2)};
+  const before = await page.evaluate(() => localStorage.getItem("flux.web.collections"));
+  await input.send("Input.dispatchTouchEvent", {type:"touchStart",touchPoints:[point]});
+  await page.locator("#lists-dialog[open]").waitFor();
+  await input.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
+  assert.equal(await page.locator("#lists-dialog[open]").count(), 1, "the release must leave the Favorites menu open");
+  assert.equal(await page.locator("#play-dialog[open],#detail-dialog[open]").count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem("flux.web.collections")), before);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !history.state?.fluxCollection);
+  await input.send("Input.dispatchTouchEvent", {type:"touchStart",touchPoints:[point]});
+  await input.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
+  await page.locator("#detail-dialog[open]").waitFor();
   assert.deepEqual(errors,[]);
   console.log("Grille 30 037 titres locaux : limites 84/100 dans les deux sens, 2 axes, 3 catalogues, IDs, recherche, resize, DOM borné, OK remappé court/long et directions remappées maintenues vérifiés.");
   await context.close();

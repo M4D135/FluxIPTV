@@ -127,6 +127,10 @@ export function onHold(button, action) {
   }
   button.addEventListener("pointerdown", event => { if (event.button === 0 && event.isPrimary) begin(); });
   for (const type of ["pointerup", "pointerleave", "pointercancel", "blur"]) button.addEventListener(type, cancel);
+  // A touch release can synthesize its click on the dialog opened by the hold.
+  button.addEventListener("touchend", event => {
+    if (held && event.cancelable) event.preventDefault();
+  }, {passive:false});
   const activation = event => event.key === "Enter" || event.key === " ";
   button.addEventListener("keydown", event => {
     if (!activation(event)) return;
