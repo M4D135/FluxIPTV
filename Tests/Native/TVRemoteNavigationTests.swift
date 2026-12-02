@@ -1042,6 +1042,56 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the test card set two corners with the arrows, the screens kept to its frame, Menu changed nothing and the settings gave the standard margins back")
     }
 
+    /// "et quand il charge le tableau film ou serie il doit rester sur le
+    /// premier en haut a gauche pas en plein milieu de la seconde ligne a
+    /// chaque fois" (David, 1/12). The catalogues of the bench open on their
+    /// second title, as a list that was left there: opened again from the
+    /// home screen, the films and the series stand on their first title.
+    @MainActor
+    func testFilmsAndSeriesOpenOnTheirFirstTitle() {
+        for (scenario, prefix, tab) in [("movies-many", "catalog-card-fixture-movie-", "navigation-tab-movie"),
+                                        ("series-many", "catalog-card-fixture-show-", "navigation-tab-series")] {
+            let app = launch(scenario)
+            let remote = XCUIRemote.shared
+            assertFocus(element(prefix + "1", in: app), in: app)
+            remote.press(.right)
+            assertFocus(element(prefix + "2", in: app), in: app)
+            let home = element("desk-home-screen", in: app)
+            for _ in 0..<3 where !home.exists { remote.press(.menu); _ = home.waitForExistence(timeout: 3 * Self.patience) }
+            XCTAssertTrue(home.exists, "Menu did not lead to the home screen from \(scenario).")
+            assertFocus(element(tab, in: app), in: app)
+            remote.press(.select)
+            let first = element(prefix + "0", in: app), next = element(prefix + "1", in: app)
+            assertFocus(first, in: app)
+            XCTAssertLessThan(first.frame.midX, next.frame.midX)
+            XCTAssertEqual(first.frame.midY, next.frame.midY, accuracy: first.frame.height / 3, "The first title is not at the top left of \(scenario).")
+            retainScreenshot("premier-titre-\(scenario)", in: app)
+            app.terminate()
+        }
+        print("PASS: TV_REMOTE the films and the series, opened again from the home screen, stand on their first title at the top left")
+    }
+
+    /// "pourquoi quand je le démarre sur appletv chambre il va direct dans
+    /// films ? au lieu de rester à l'accueil ?" (David, 1/12). Left for the
+    /// home screen of the television while it showed a catalogue, the
+    /// application comes back on its own home screen.
+    @MainActor
+    func testLeftForTheTelevisionTheApplicationComesBackOnItsHomeScreen() {
+        let app = launch("movies-many")
+        defer { app.terminate() }
+        assertFocus(element("catalog-card-fixture-movie-1", in: app), in: app)
+        XCUIRemote.shared.press(.home)
+        let away = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.state != .runningForeground }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [away], timeout: 15 * Self.patience), .completed, "The application stayed in front.")
+        Thread.sleep(forTimeInterval: 1.5)
+        app.activate()
+        XCTAssertTrue(element("desk-home-screen", in: app).waitForExistence(timeout: 15 * Self.patience),
+                      "The application did not come back on its home screen.")
+        assertFocus(element("navigation-tab-movie", in: app), in: app)
+        retainScreenshot("retour-sur-accueil", in: app)
+        print("PASS: TV_REMOTE left for the home screen of the television while it showed the films, the application came back on its own home screen")
+    }
+
     /// The application its owner installed on this television, with the list
     /// it holds: walked with the remote and photographed. "teste avec ma
     /// playlist sur appletv chambre et capture" (David, 2/12). Nothing is

@@ -1977,7 +1977,14 @@ struct FluxScreen: View, Equatable {
                 library.flushBrowsingPreferences()
             }
             #if os(tvOS)
-            if phase == .background, page == .player { stopPlayback() }
+            // Left for the home screen of the television, the application
+            // comes back on its own: "pourquoi quand je le démarre sur
+            // appletv chambre il va direct dans films ? au lieu de rester à
+            // l'accueil ?" (David, 1/12). A panel left open keeps its screen.
+            if phase == .background {
+                if page == .player { stopPlayback() }
+                if (page == .catalogue || page == .series) && !modalOpen { showHome() }
+            }
             #endif
         }
         .onDisappear { caseDetailTask?.cancel(); caseTransitionTask?.cancel(); seriesTask?.cancel(); entranceTask?.cancel(); favoriteFeedbackTask?.cancel(); playerControlsTask?.cancel(); browseRestoreTask?.cancel(); livePreview.stop(); library.flushBrowsingPreferences() }
@@ -4776,10 +4783,13 @@ struct FluxScreen: View, Equatable {
         zoneMode = false
         focusID = id
     }
-    private func changeKind(_ kind: IPTVMediaKind) {
+    /// `fromTheTop`: the section opens on its first title, not on the one
+    /// it was left on.
+    private func changeKind(_ kind: IPTVMediaKind, fromTheTop: Bool = false) {
         library.flushBrowsingPreferences()
         home()
         library.contentKind = kind
+        if fromTheTop { library.browseItemID = nil }
         restoreBrowsingContext()
     }
     /// Wait for the matching source and filters before restoring a channel or
@@ -7334,16 +7344,21 @@ extension FluxScreen {
         sidebarCountries = false
         // The section shows again what it showed before the search.
         library.leaveSearchScreen()
+        // "quand il charge le tableau film ou serie il doit rester sur le
+        // premier en haut a gauche pas en plein milieu de la seconde ligne a
+        // chaque fois" (David, 1/12): the films and the series open on their
+        // first title. The television opens on the channel it was left on.
+        let fromTheTop = kind != .live
         if library.contentKind == kind {
             home()
-            // The section opens where it was left, as it did at launch. A
-            // television always puts the remote back in its content.
+            if fromTheTop { library.browseItemID = nil }
+            // A television always puts the remote back in its content.
             #if os(tvOS)
             restoreBrowsingContext()
             #else
             if fromHome { restoreBrowsingContext() }
             #endif
-        } else { changeKind(kind) }
+        } else { changeKind(kind, fromTheTop: fromTheTop) }
         // A list opened from the favourites belongs to that destination; the
         // section itself opens on its whole catalogue.
         if leavingFavorites { library.selectedPresetID = nil; library.favoriteDockSectionID = nil }
@@ -8045,14 +8060,10 @@ extension FluxScreen {
                                     .font(.system(size: 72 * scale, weight: .bold)).tracking(-1.6 * scale)
                                     .minimumScaleFactor(0.45)
                                     .accessibilityAddTraits(.isHeader)
-                                if library.isLoading {
-                                    // In the place of the count, which the load
-                                    // is about to give: nothing is drawn over.
-                                    homeListProgress(scale: scale)
-                                } else {
-                                    Text(headline.line)
-                                        .font(.system(size: 23 * scale, weight: .medium)).foregroundStyle(.white.opacity(0.88))
-                                }
+                                Text(headline.line)
+                                    .font(.system(size: 23 * scale, weight: .medium)).foregroundStyle(.white.opacity(0.88))
+                                    // The count is what the load is about to give.
+                                    .opacity(library.isLoading ? 0 : 1)
                             }
                             // A long title of series shrinks before it leaves the window.
                             .lineLimit(1).frame(width: max(200, geometry.size.width - 96))
@@ -8065,6 +8076,19 @@ extension FluxScreen {
                         .alignmentGuide(.top) { $0[.bottom] - layout.nameBottom }
                     }
                     .allowsHitTesting(false)
+                if library.isLoading {
+                    // "il fait une barre de progress de chargement de la liste
+                    // au milieu de l'écran et puis il reste sur accueil", "barre
+                    // dans le theme et couleurs choisies" (David, 1/12). In the
+                    // middle of the screen, between the name and the bar of the
+                    // icons and over neither; an open folder takes its place.
+                    let room = 76 * scale
+                    homeListProgress(scale: scale)
+                        .position(x: geometry.size.width / 2,
+                                  y: max(layout.nameBottom + room, min(geometry.size.height / 2, layout.plateTop - room)))
+                        .opacity(dockFan == nil ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
                 // The bar, at the foot of the screen.
                 dockItself(plan, fan: fan, hero: scale)
                     #if os(tvOS)
@@ -8093,22 +8117,26 @@ extension FluxScreen {
         .accessibilityIdentifier("desk-home-screen")
     }
 
-    /// How far the load of the list is, under the name of the section, while
-    /// the home screen waits for it: the application opens on the home screen
-    /// at once, and its list arrives behind.
+    /// How far the load of the list is, in a window of the theme in the
+    /// middle of the home screen: the application opens on the home screen
+    /// at once, stays there, and its list arrives behind.
     private func homeListProgress(scale: CGFloat) -> some View {
+        let colors = windowLook?.progressColors ?? [themeAccent]
         let fraction = CGFloat(library.completedLoadSteps) / CGFloat(max(1, library.loadStepCount))
+        let width = 400 * scale
         let track = Capsule(style: .continuous)
-        return VStack(spacing: 10 * scale) {
-            Text("Chargement de la liste…")
-                .font(.system(size: 23 * scale, weight: .medium)).foregroundStyle(.white.opacity(0.88))
+        return VStack(spacing: 16 * scale) {
+            Text("Chargement de la liste…").font(.system(size: 28 * scale, weight: .semibold))
             ZStack(alignment: .leading) {
-                track.fill(.white.opacity(0.22))
-                track.fill(themeAccent).frame(width: 320 * scale * min(1, max(0.04, fraction)))
+                track.fill(.primary.opacity(0.20))
+                track.fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                    .frame(width: width * min(1, max(0.04, fraction)))
             }
-            .frame(width: 320 * scale, height: 6 * scale)
+            .frame(width: width, height: 10 * scale)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: fraction)
         }
+        .padding(.horizontal, 34 * scale).padding(.vertical, 26 * scale)
+        .fluxWindow(radius: 24 * scale)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Chargement de la liste…")
         .accessibilityValue(Text(Double(fraction).formatted(.percent.precision(.fractionLength(0)))))

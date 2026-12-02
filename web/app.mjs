@@ -28,7 +28,7 @@ import {
   notice,
   sample,
 } from "./desktop.mjs";
-import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist } from "./sources.mjs";
+import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading } from "./sources.mjs";
 import { hasSavedSource, savedSource, forgetSource } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
@@ -305,7 +305,11 @@ async function restoreSource() {
   const status = el("p", uiText("Ouverture de la source…"));
   status.setAttribute("role", "status");
   dialog.setAttribute("aria-label", uiText("Ouverture de la source…"));
-  dialog.append(status, button(uiText("Annuler"), () => dialog.close(), "close", "action-cancel"));
+  // The list kept from the last time loads behind a bar, in the middle of
+  // the screen, and the application stays on its home screen (David, 1/12).
+  const loading = sourceLoading(() => dialog.close());
+  dialog.classList.add("restore-source");
+  dialog.append(loading.panel);
   dialog.addEventListener("close", () => { job.abort(); dialog.remove(); }, { once: true });
   document.body.append(dialog);
   showDialog(dialog);
@@ -313,7 +317,7 @@ async function restoreSource() {
   try {
     const config = await savedSource();
     if (!config) { dialog.close(); return; }
-    const { source: restored, key } = await openPlaylist(config, job.signal);
+    const { source: restored, key } = await openPlaylist(config, job.signal, undefined, loading.update);
     if (job.signal.aborted || !dialog.open) return;
     dialog.close();
     setSource(restored, key, route());

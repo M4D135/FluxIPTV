@@ -941,6 +941,46 @@ dialog::backdrop {
     radial-gradient(at 0 0, #102c3b, transparent 45%),
     radial-gradient(at 100% 0, #32102f, transparent 50%), #09070b;
 }
+.source-loading {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: .85em;
+}
+#source-dialog .source-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(27em, 88vw);
+  padding: 1.4em;
+  border-radius: 1em;
+  background: var(--glass);
+}
+dialog.restore-source { background: var(--glass); }
+.source-loading progress {
+  appearance: none;
+  -webkit-appearance: none;
+  width: min(21em, 90%);
+  height: .55em;
+  border: 0;
+  border-radius: 1em;
+  overflow: hidden;
+  color: var(--cyan);
+  background: #ffffff24;
+  accent-color: var(--cyan);
+}
+.source-loading progress::-webkit-progress-bar { background: #ffffff24; }
+.source-loading progress::-webkit-progress-value { background: var(--cyan); border-radius: 1em; }
+.source-loading progress::-moz-progress-bar { background: var(--cyan); border-radius: 1em; }
+.source-loading progress:indeterminate {
+  background-image: linear-gradient(90deg, transparent, var(--cyan), transparent);
+  background-size: 55% 100%;
+  background-repeat: no-repeat;
+  animation: source-pending 1.25s ease-in-out infinite alternate;
+}
+@keyframes source-pending { from { background-position: left; } to { background-position: right; } }
+body[data-motion="off"] .source-loading progress { animation: none; background-position: center; }
 .source-layout {
   height: 100%;
   display: grid;

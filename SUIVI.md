@@ -130,22 +130,42 @@ Trois passages :
 
 Ce que la liste (58 224 films, 6 522 séries, 24 757 chaînes) a montré, et ce qui est corrigé :
 
-- **L’ouverture.** L’application s’ouvrait sur le catalogue des films, « 0 films », « Chargement du catalogue… », pendant quelque vingt-cinq secondes, et Menu menait à l’accueil. La liste gardée est choisie pendant que l’application s’ouvre ; `onChange(of: library.selectedSourceID)` appelait alors `home()`, qui, malgré son nom, ouvre le catalogue. Sur Mac et Apple TV, le choix de la liste à l’ouverture ne quitte plus l’accueil, et la reprise du dernier endroit visité attend que sa section s’ouvre. L’accueil écrit « Chargement de la liste… » et une barre à la place du décompte, sous le nom de la section : rien n’est dessiné par-dessus. La barre avance en six étapes pour un compte Xtream (liste choisie, compte vérifié, trois sections, index) et quatre pour une liste M3U (`IPTVLibrary.completedLoadSteps`, `XtreamClient.fetchCatalogSections(didLoadPart:)`). Mesuré sur Chambre : accueil à l’écran à la première capture, 4,6 s après le lancement ; les films, demandés aussitôt, se montrent 13 s plus tard.
+- **L’ouverture.** L’application s’ouvrait sur le catalogue des films, « 0 films », « Chargement du catalogue… », pendant quelque vingt-cinq secondes, et Menu menait à l’accueil. La liste gardée est choisie pendant que l’application s’ouvre ; `onChange(of: library.selectedSourceID)` appelait alors `home()`, qui, malgré son nom, ouvre le catalogue. Sur Mac et Apple TV, le choix de la liste à l’ouverture ne quitte plus l’accueil, et la reprise du dernier endroit visité attend que sa section s’ouvre. L’accueil montre « Chargement de la liste… » et une barre dans une fenêtre du thème, d’abord sous le nom de la section, puis au milieu de l’écran et aux couleurs du thème, comme David l’avait demandé le 1ᵉʳ décembre (voir « Fusion des deux lignes ») : entre le nom et la barre des icônes, sur aucun des deux. La barre avance en six étapes pour un compte Xtream (liste choisie, compte vérifié, trois sections, index) et quatre pour une liste M3U (`IPTVLibrary.completedLoadSteps`, `XtreamClient.fetchCatalogSections(didLoadPart:)`). Mesuré sur Chambre : accueil à l’écran à la première capture, 4,6 s après le lancement ; les films, demandés aussitôt, se montrent 13 s plus tard.
 - **Les noms d’épisodes.** Le fournisseur écrit « FR - WandaVision (2021) (US) - S01E01 - Filmé devant public » : sous chaque vignette le nom commençait pareil et sa fin, qui seule distingue les épisodes, était coupée. `TitleFacts.episodeTitle(_:series:)` retire le nom de la série (tel quel, sans son préfixe de langue, sans ce qui le suit entre parenthèses) et la place de l’épisode (« S01E01 », « 1x04 », « Saison 1 Épisode 6 », en tête ou en fin), et rend `nil` quand il ne reste rien : la fiche écrit alors « Épisode 2 ». Un nom qui commence comme sa série (« Lost and Found ») est gardé. La fiche n’écrit plus « E1 · » devant un nom dont le numéro est déjà à côté.
 - **La fiche d’un film.** « Extrait du film » s’écrivait « Extrai… » : le décompte et ses secondes, à côté de la touche, prenaient sa place. Le décompte est une ligne au pied de la touche, qui se remplit jusqu’au départ de l’extrait.
 
-Vu et laissé : la rangée du haut et celle du bas d’une grille sont coupées quand le titre retenu n’est pas dans la première rangée (Séries, Télévision) ; l’Apple TV de David est réglée sur « Fluide » alors que « Qualité » y est conseillé (son réglage, non touché).
+Vu : la rangée du haut et celle du bas d’une grille étaient coupées parce que le tableau s’ouvrait sur le titre quitté, au milieu de la deuxième rangée ; Films et Séries s’ouvrent maintenant sur leur premier titre (voir « Fusion des deux lignes »). Laissé : l’Apple TV de David est réglée sur « Fluide » alors que « Qualité » y est conseillé (son réglage, non touché).
 
-Non couvert : cette branche n’a pas de banc de l’ouverture à froid. La preuve du correctif est le passage sur Chambre ; l’autre ligne de travail en a un (`Tests/Native/TVHomeStartupTests.swift`, `scripts/test-tvos-home-startup.py`).
+Non couvert : cette branche n’a pas de banc de l’ouverture à froid. La preuve du correctif est le passage sur Chambre.
 
-### Deux lignes de travail après `5c71371`
+### Fusion des deux lignes de travail parties de `5c71371`
 
 Trouvé en cherchant pourquoi l’application de Chambre s’ouvrait autrement avant :
 
-- `~/Projects/FluxIPTV` est sur cette même branche, à `5c71371`, avec **51 fichiers jamais commités** (47 modifiés, 4 nouveaux ; 2 166 lignes ajoutées, 1 266 retirées), écrits le 1ᵉʳ décembre entre 20 h 14 et 20 h 17. `web/version.json` y dit 0.9.41 (83). On y trouve l’ouverture sur l’accueil et sa progression, des grilles continues (`web/catalog-grid.mjs`), le retrait des pages du catalogue. Les paquets d’essai 0.9.40 (82), celui que Chambre portait, et 0.9.41 (83) viennent de cette ligne (`~/Documents/Codex/2026-11-29/con/work/mobile67/`). Ni l’un ni l’autre n’a été publié : le site sert 0.9.39 (81).
-- Cette branche part du même `5c71371` et porte les commits du 1ᵉʳ décembre au soir (`74a5861` et suivants : grilles continues dans `web/continuous-grid.mjs`, profils de télécommande), puis ceux du 2 décembre. C’est une autre réalisation des mêmes demandes.
+- `~/Projects/FluxIPTV` est sur cette même branche, à `5c71371`, avec **51 fichiers jamais commités** (47 modifiés, 4 nouveaux ; 2 166 lignes ajoutées, 1 266 retirées), écrits le 1ᵉʳ décembre entre 20 h 14 et 20 h 17. `web/version.json` y dit 0.9.41 (83). Les paquets d’essai 0.9.40 (82), celui que Chambre portait, et 0.9.41 (83) viennent de cette ligne. Ni l’un ni l’autre n’a été publié.
+- Cette branche part du même `5c71371` et porte les commits du 1ᵉʳ décembre au soir (`74a5861` et suivants), puis ceux du 2 décembre.
 
-Rien n’a été modifié dans l’autre clone. Seul le correctif d’ouverture en a été repris ici, réécrit. À décider par David : comparer les deux lignes et reprendre ce qui manque ici, ou abandonner l’autre.
+Les deux lignes répondent aux mêmes demandes de David, celles du 1ᵉʳ décembre entre 19 h et 20 h, relues dans la mémoire des échanges : l’une dans le dossier de travail, l’autre par les agents lancés ensuite (« go economiser a fond tes tokens avec des agents »). David, le 2 décembre : « elle doit pas arriver sur film au lieu d’accueil / on avait dit que la liste charge avec barre progress sur accueil et reste sur accueil quand on lance l’app / go tout fusionner tout terminer tout commit push deploy », puis « oui tout go ».
+
+Une fusion ligne à ligne ne tient pas : 19 fichiers en conflit, dont 52 endroits de `ContentView.swift`, et là où Git ne voit pas de conflit les deux lignes posent chacune leur grille continue, leur axe de défilement et leurs types (`CatalogScrollAxis` deux fois). La fusion est donc faite demande par demande, cette branche servant de base :
+
+| Demande du 1ᵉʳ décembre (mots de David) | Cette branche | Repris de l’autre ligne |
+|---|---|---|
+| « pourquoi quand je le démarre sur appletv chambre il va direct dans films ? au lieu de rester à l’accueil ? » | absent | l’ouverture reste sur l’accueil ; quittée pour l’accueil du téléviseur pendant qu’elle montrait un catalogue ou une série, l’application revient sur le sien |
+| « il fait une barre de progress de chargement de la liste au milieu de l’écran et puis il reste sur accueil », « barre dans le theme et couleurs choisies » | absent | la barre, au milieu de l’écran, dans une fenêtre du thème et à ses couleurs (`FluxWindowLook.progressColors`) ; sur le web et Android, une barre dans la fenêtre « Ouverture de la source… » (`sourceLoading`, progression de `loadXtream`) |
+| « quand il charge le tableau film ou serie il doit rester sur le premier en haut a gauche pas en plein milieu de la seconde ligne a chaque fois » | reprenait le titre quitté | Films et Séries s’ouvrent sur leur premier titre ; la Télévision garde la chaîne quittée ; le retour d’une fiche garde sa jaquette |
+| « rester appuyé sur valid […] sur une jaquette […] fait pop menu favoris » | présent | — |
+| « pas de fleche suivante quand on est sur fiche film », « ni precedent » | présent | — |
+| « dans reglage le changement de zone ne marche pas » | présent (`settingsHop`) | — |
+| accès au dock sans descendre tout le tableau (« maintenir une touche ou autre ») | présent (direction maintenue, retour à la jaquette) | — |
+| une seule page, flux continu ; choix du défilement vers le bas ou la droite ; bouton du résumé retiré | présent | — |
+| configuration des touches des télécommandes | présent | — |
+
+Laissé dans l’autre ligne, parce que cette branche a sa propre réalisation de la même chose : sa grille continue native et web (`web/catalog-grid.mjs`), son axe de défilement, ses retouches du pointeur et son filtre de recherche par paires de lettres. Son banc de l’ouverture à froid (`Tests/Native/TVHomeStartupTests.swift`, `scripts/test-tvos-home-startup.py`) n’est pas repris non plus : il demande une variante du générateur de cible que cette branche n’a pas.
+
+L’autre ligne est gardée telle qu’elle a été trouvée dans la branche locale `ligne-a-20261201`, et le commit de fusion l’a pour second parent, sans prendre son arbre : l’historique dit d’où viennent les reprises. Rien n’a été modifié dans `~/Projects/FluxIPTV`.
+
+Deux parcours gardent les reprises : `testFilmsAndSeriesOpenOnTheirFirstTitle` et `testLeftForTheTelevisionTheApplicationComesBackOnItsHomeScreen`. La barre de l’accueil n’a pas de parcours : elle se voit sur Chambre.
 
 ### Android : la mise à jour directe (demande du 2 décembre)
 
