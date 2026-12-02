@@ -147,6 +147,24 @@ Trouvé en cherchant pourquoi l’application de Chambre s’ouvrait autrement a
 
 Rien n’a été modifié dans l’autre clone. Seul le correctif d’ouverture en a été repris ici, réécrit. À décider par David : comparer les deux lignes et reprendre ce qui manque ici, ou abandonner l’autre.
 
+### Android : la mise à jour directe (demande du 2 décembre)
+
+« et la maj de la version android aussi stp, et quand on fait update, ça peut pas update direct sans m’envoyer sur le site pour dl ? direct update et restart autonome / il check update au startup / ou pas, au cas ou je vire le site... / ca passera par le store apres pour les maj / la c la version beta quoi... » (David).
+
+- **Ce qui existait** : l’application lit `https://flux.estrasse.fr/version.json` à l’ouverture, sept secondes au plus, et se tait si le site ne répond pas (`web/app.mjs`). Elle proposait un lien vers le site.
+- **Ce qui est ajouté** : la fenêtre propose « Mettre à jour ». La page nomme la version annoncée (`window.prompt("flux-android-update-v1", …)`), jamais une adresse. L’application en déduit la seule adresse du paquet, `https://flux.estrasse.fr/telechargements/<version>/FLUX-Android.apk`, et celle de sa preuve, le `.sha256` que `deploy/web/preparer-mise-a-jour.py` écrit déjà à côté ; elle télécharge, compare l’empreinte, vérifie le nom du paquet et son numéro de build, puis le remet à l’installateur d’Android, qui refuse lui-même un paquet signé d’une autre clé (`UpdatePackage`, `UpdateAccess`, `UpdateReceiver`). La page écrit le téléchargement en pourcentage, puis l’installation ; en cas d’échec elle le dit et montre de nouveau le lien.
+- **Si le site disparaît** : la vérification échoue en silence et rien n’est proposé. Un autre site sous le même nom ne pourrait rien installer : il lui faudrait la clé de signature.
+- **Le magasin** : `FLUX_ANDROID_STORE=1 ports/android/build.sh` construit une édition sans les deux permissions (`REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`) ni le récepteur, où la page garde son lien. Vérifié sur les deux paquets construits.
+
+Éprouvé sur l’émulateur Android 15 (API 35), avec deux paquets d’essai signés d’une clé jetable et servis sur la boucle locale (seule différence avec le paquet réel : l’adresse et HTTP au lieu de HTTPS) :
+
+- la fenêtre s’ouvre au lancement, « Mettre à jour » télécharge la preuve puis le paquet ;
+- la première fois, Android refuse (« n’est pas autorisé à installer des applications inconnues depuis cette source ») et mène au réglage où FLUX s’autorise, une fois pour toutes ; l’annulation ramène à la fenêtre, qui dit l’échec et propose de recommencer ;
+- l’autorisation donnée, la mise à jour s’installe **sans aucune confirmation** (81 → 999, mesuré) ;
+- **la relance automatique est refusée** : Android 10 et suivants interdisent à une application sans écran d’en ouvrir un (« Background activity launch blocked », lu dans le journal du système), que la demande vienne de l’application ou d’une alarme du système, essayée aussi. L’application se ferme et se rouvre à la main. Jusqu’à Android 9, cette règle n’existe pas et `UpdateReceiver` la rouvre. La seule voie sur Android 10 et suivants serait une seconde autorisation (« superposition aux autres applications »), non retenue.
+
+Avant Android 12, Android demande une confirmation à chaque mise à jour. Rien de cela n’a été essayé sur un téléviseur Android réel ; l’essai de bout en bout avec le vrai site ne sera possible qu’à la version qui suivra la première version publiée avec ce mécanisme.
+
 ## 2 décembre · Dock, marges du téléviseur et retour de lecture
 
 Sur Mac et Apple TV, le premier démarrage affiche le dock sous la colonne gauche. Les préférences déjà enregistrées gardent leur priorité. Un second emplacement compact, « Au-dessus de la colonne », s’aligne sur la recherche. Le panneau des films, séries ou chaînes peut occuper toute la hauteur à côté d’un dock compact ou latéral. Dans les écrans de navigation, le témoin de zone et la touche associée se placent dans le coin supérieur droit. Un dock visible sur le bord droit les décale vers la gauche. David a précisé que le témoin devait disparaître sur la vidéo. La lecture d’un film, d’un épisode ou du direct, y compris en pause, libère donc le coin. Ouvrir le Guide TV ou revenir à la fiche rétablit le repère.

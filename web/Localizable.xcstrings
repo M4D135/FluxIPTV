@@ -65260,6 +65260,318 @@
      }
     }
    }
+  },
+  "Mettre à jour": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mettre à jour"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Update"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Actualizar"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Atualizar"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Обновить"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "更新"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "アップデート"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تحديث"
+     }
+    }
+   }
+  },
+  "Téléchargement de la mise à jour…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Téléchargement de la mise à jour…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Downloading the update…"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Descargando la actualización…"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Baixando a atualização…"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Загрузка обновления…"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "正在下载更新…"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "アップデートをダウンロード中…"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "جارٍ تنزيل التحديث…"
+     }
+    }
+   }
+  },
+  "Installation de la mise à jour…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Installation de la mise à jour…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Installing the update…"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Instalando la actualización…"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Instalando a atualização…"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Установка обновления…"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "正在安装更新…"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "アップデートをインストール中…"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "جارٍ تثبيت التحديث…"
+     }
+    }
+   }
+  },
+  "Confirmez l’installation à l’écran.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Confirmez l’installation à l’écran."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Confirm the installation on screen."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Confirma la instalación en pantalla."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Confirme a instalação na tela."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Подтвердите установку на экране."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "请在屏幕上确认安装。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "画面でインストールを確認してください。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "أكِّد التثبيت على الشاشة."
+     }
+    }
+   }
+  },
+  "La mise à jour n’a pas pu être installée.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La mise à jour n’a pas pu être installée."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The update could not be installed."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No se pudo instalar la actualización."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Não foi possível instalar a atualização."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Не удалось установить обновление."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "无法安装更新。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "アップデートをインストールできませんでした。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تعذّر تثبيت التحديث."
+     }
+    }
+   }
+  },
+  "FLUX se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX closes to update itself, then opens again. If it does not come back, open it again."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX se cierra para actualizarse y vuelve a abrirse. Si no vuelve, ábrelo de nuevo."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O FLUX fecha para se atualizar e abre novamente. Se não voltar, abra-o de novo."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX закроется для обновления и откроется снова. Если он не вернётся, откройте его ещё раз."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX 将关闭以进行更新，然后重新打开。如果没有自动返回，请重新打开。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX はアップデートのために終了し、その後もう一度開きます。戻らない場合は、もう一度開いてください。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يُغلق FLUX ليتحدّث ثم يُفتح من جديد. إذا لم يعد، افتحه مرة أخرى."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

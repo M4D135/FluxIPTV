@@ -26,6 +26,7 @@ public final class FluxActivity extends Activity {
     private boolean television;
     private HttpSourceAccess httpSources;
     private MediaAccess media;
+    private UpdateAccess updates;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -40,6 +41,7 @@ public final class FluxActivity extends Activity {
         web = new WebView(this);
         httpSources = new HttpSourceAccess(this);
         media = new MediaAccess(this, httpSources);
+        updates = new UpdateAccess(this);
         frame.addView(web);
         television = getPackageManager().hasSystemFeature("android.software.leanback")
             || (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
@@ -96,12 +98,14 @@ public final class FluxActivity extends Activity {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
-                boolean mediaCommand = MediaAccess.COMMAND.equals(message);
-                if (!mediaCommand && !HttpSourceAccess.COMMAND.equals(message)) return super.onJsPrompt(view, url, message, value, result);
+                boolean mediaCommand = MediaAccess.COMMAND.equals(message), updateCommand = UpdateAccess.COMMAND.equals(message);
+                if (!mediaCommand && !updateCommand && !HttpSourceAccess.COMMAND.equals(message)) return super.onJsPrompt(view, url, message, value, result);
                 // Chromium supplies the origin/document that invoked prompt, including for a subframe.
                 // Only the bundled index may call this, and its CSP permits only an external video frame.
                 if (localIndex(url) && localIndex(view.getUrl())) {
-                    if (mediaCommand) media.command(value, result); else httpSources.command(value, result);
+                    if (mediaCommand) media.command(value, result);
+                    else if (updateCommand) updates.command(value, result);
+                    else httpSources.command(value, result);
                 }
                 else result.confirm("{\"ok\":false}");
                 return true;

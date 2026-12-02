@@ -1,0 +1,95 @@
+package fr.estrasse.flux;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Locale;
+
+/**
+ * The package of an update: where it is, what proves it, and the copy that
+ * checks the proof. No Android class here: the JVM tests of
+ * ports/android/tests run it as it is.
+ *
+ * "quand on fait update, ça peut pas update direct sans m'envoyer sur le site
+ * pour dl ? direct update et restart autonome" (David, 2/12). The page names
+ * a release, never an address: the package of a release has one place, on
+ * one host, next to the SHA-256 that the publication writes for it, and
+ * nothing is handed to the installer of Android unless every byte is the one
+ * that the SHA-256 names.
+ */
+final class UpdatePackage {
+    /** The one host a package may come from. Change it here to host the packages elsewhere. */
+    static final String HOST = "flux.estrasse.fr";
+    static final String NAME = "FLUX-Android.apk";
+    /** Five times the size of the application: a package that is larger is refused. */
+    static final long LARGEST = 160L * 1024 * 1024;
+    /** A proof is one line: a SHA-256, two spaces and the name of the package. */
+    static final int LONGEST_PROOF = 512;
+
+    final String version;
+    final int build;
+
+    private UpdatePackage(String version, int build) {
+        this.version = version;
+        this.build = build;
+    }
+
+    /** The package of a release, or null when the release is not named as the manifest names one. */
+    static UpdatePackage announced(String version, long build) {
+        if (version == null || !version.matches("\\d{1,9}(\\.\\d{1,9}){0,2}")) return null;
+        if (build <= 0 || build > Integer.MAX_VALUE) return null;
+        return new UpdatePackage(version, (int) build);
+    }
+
+    URL address() throws MalformedURLException {
+        return new URL("https", HOST, "/telechargements/" + version + "/" + NAME);
+    }
+
+    /** The file that the publication writes next to the package: `sha256sum` wrote it. */
+    URL proof() throws MalformedURLException {
+        return new URL("https", HOST, "/telechargements/" + version + "/" + NAME + ".sha256");
+    }
+
+    /** The SHA-256 that a proof gives for the package, or null when it is not the proof of this package. */
+    static String digest(String proof) {
+        if (proof == null || proof.length() > LONGEST_PROOF) return null;
+        String[] lines = proof.trim().split("\\r?\\n");
+        if (lines.length != 1) return null;
+        String[] parts = lines[0].split(" [ *]", 2);
+        if (parts.length != 2 || !NAME.equals(parts[1])) return null;
+        String digest = parts[0].toLowerCase(Locale.ROOT);
+        return digest.matches("[0-9a-f]{64}") ? digest : null;
+    }
+
+    /** Reports how far the copy is; a listener may be null. */
+    interface Progress { void received(long bytes); }
+
+    /**
+     * Copies the package from `source` to `target` and tells whether it is the
+     * one that `sha256` names. A source that sends more than the largest
+     * package is abandoned at once.
+     */
+    static boolean copy(InputStream source, OutputStream target, String sha256, Progress progress) throws IOException {
+        MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException impossible) { throw new IOException(impossible); }
+        byte[] buffer = new byte[64 * 1024];
+        long total = 0;
+        for (int read; (read = source.read(buffer)) != -1;) {
+            total += read;
+            if (total > LARGEST) return false;
+            digest.update(buffer, 0, read);
+            target.write(buffer, 0, read);
+            if (progress != null) progress.received(total);
+        }
+        target.flush();
+        if (total == 0) return false;
+        StringBuilder hex = new StringBuilder(64);
+        for (byte value : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", value));
+        return hex.toString().equals(sha256);
+    }
+}

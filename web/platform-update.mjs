@@ -1,9 +1,10 @@
 import { button, el, storeGet, storePut } from "./desktop.mjs";
-import { t } from "./interface-language.mjs";
+import { interfaceLocale, t } from "./interface-language.mjs";
 
 const releaseURL = "https://flux.estrasse.fr/version.json";
 const downloadPage = "https://flux.estrasse.fr/applications.html";
 const lastOffer = "lastOfferedRelease";
+const androidUpdate = "flux-android-update-v1";
 
 function versionParts(release) {
   if (typeof release?.version !== "string" || !/^\d{1,9}(\.\d{1,9}){0,2}$/.test(release.version) ||
@@ -28,6 +29,40 @@ async function readRelease(url) {
     if (!response.ok) throw new Error("release");
     return await response.json();
   } finally { clearTimeout(timeout); }
+}
+
+// The Android application replaces itself with the release of the site:
+// "quand on fait update, ça peut pas update direct sans m'envoyer sur le site
+// pour dl ? direct update et restart autonome" (David, 2/12). The page names
+// the release; the application fetches its package, proves it and hands it to
+// Android. An edition for a store answers nothing here, and the page keeps
+// its link. `ask` is window.prompt, which the application listens to.
+export function androidUpdater(ask = (name, value) => window.prompt(name, value)) {
+  const call = command => {
+    try {
+      const answer = JSON.parse(ask(androidUpdate, JSON.stringify(command)) || "null");
+      return answer && typeof answer === "object" ? answer : null;
+    } catch { return null; }
+  };
+  return call({ action: "status" })?.ok === true ? call : null;
+}
+
+// What the page says while the application updates itself.
+export function updateStatusText(status) {
+  switch (status?.ok === true ? status.state : "failed") {
+    case "downloading": {
+      const text = t("Téléchargement de la mise à jour…");
+      const { received, size } = status;
+      if (!Number.isFinite(received) || !Number.isFinite(size) || size <= 0 || received < 0) return text;
+      return text + " " + new Intl.NumberFormat(interfaceLocale, { style: "percent" }).format(Math.min(1, received / size));
+    }
+    case "installing":
+      return t("Installation de la mise à jour…") + " " +
+        t("FLUX se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le.");
+    case "confirming": return t("Confirmez l’installation à l’écran.");
+    case "idle": return "";
+    default: return t("La mise à jour n’a pas pu être installée.");
+  }
 }
 
 let installed;
@@ -64,15 +99,57 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
   const title = el("h2", t("Mise à jour disponible"));
   title.id = "platform-update-title";
   dialog.append(title, el("p", "FLUX " + latest.version + " (" + latest.build + ")"));
+  const later = button(t("Plus tard"), () => dialog.close());
+  const direct = android ? androidUpdater() : null;
   if (hosted) {
     dialog.append(button(t("Actualiser"), () => location.reload(), "refresh", "action"));
   } else {
     const download = el("a", t("Télécharger la mise à jour"), "action");
     download.href = android ? "https://flux.estrasse.fr/tv" : downloadPage;
     download.addEventListener("click", () => dialog.close());
-    dialog.append(el("p", android ? "flux.estrasse.fr/tv" : "flux.estrasse.fr/applications.html"), download);
+    const address = el("p", android ? "flux.estrasse.fr/tv" : "flux.estrasse.fr/applications.html");
+    if (direct) {
+      // The link stays hidden unless the application cannot update itself.
+      const status = el("p", "");
+      status.setAttribute("role", "status");
+      let busy = false, watch;
+      const show = waiting => {
+        busy = waiting;
+        update.hidden = later.hidden = waiting;
+        address.hidden = download.hidden = waiting || !status.textContent;
+      };
+      const failed = () => {
+        clearInterval(watch);
+        status.textContent = updateStatusText(null);
+        show(false);
+        // Android asks once to let the application install packages, and
+        // leaving that question ends here: the same key tries again.
+        update.focus();
+      };
+      const update = button(t("Mettre à jour"), () => {
+        if (busy) return;
+        if (direct({ action: "start", version: latest.version, build: latest.build })?.ok !== true) return failed();
+        status.textContent = updateStatusText({ ok: true, state: "downloading" });
+        show(true);
+        watch = setInterval(() => {
+          const now = direct({ action: "status" });
+          if (now?.ok !== true || now.state === "failed" || now.state === "idle") failed();
+          else status.textContent = updateStatusText(now);
+        }, 500);
+      }, "refresh", "action");
+      // Back does not close what is being installed.
+      dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+      dialog.addEventListener("close", () => clearInterval(watch), { once: true });
+      address.hidden = download.hidden = true;
+      // The two keys on one line; the link, when it is needed, under them.
+      const keys = el("div", null, "inline");
+      keys.append(update, later);
+      dialog.append(status, keys, address, download);
+    } else {
+      dialog.append(address, download);
+    }
   }
-  dialog.append(button(t("Plus tard"), () => dialog.close()));
+  if (!later.parentNode) dialog.append(later);
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
