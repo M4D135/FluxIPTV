@@ -1170,6 +1170,19 @@ final class TVRemoteNavigationTests: XCTestCase {
         if !homeScreen.exists { loaded("the opening screen") }
         guard home() else { shot("perso-00-perdu", after: 1); return XCTFail("The home screen never came back.") }
         shot("perso-02-accueil", after: 2)
+        // On demand, the list is left to arrive on the home screen: how long
+        // it takes there says whether a slow catalogue is a slow provider.
+        if ProcessInfo.processInfo.environment["FLUX_UI_WALK_WAITS_FOR_THE_LIST"] == "1" {
+            let progress = element("home-playlist-progress", in: app)
+            while progress.exists, Date().timeIntervalSince(launched) < 420 {
+                // A step along the bar and back keeps the screen saver away.
+                remote.press(.right); remote.press(.left)
+                Thread.sleep(forTimeInterval: 4)
+            }
+            print(String(format: "WALK: the list arrived on the home screen %.1f s after the launch%@", Date().timeIntervalSince(launched),
+                         progress.exists ? " (still loading)" : ""))
+            shot("perso-02b-accueil-liste-arrivee", after: 1)
+        }
 
         // Films: the catalogue, a move in it, the fiche of a film, closed
         // before the five seconds of its excerpt.
@@ -3752,7 +3765,14 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.right)
         assertFocus(found, logical: "fixture-movie-0", in: app)
 
-        // The series from the bar: their own column, and no query.
+        // The series from the bar: their own column, and no query. The one
+        // film found stands left of the bar, with nothing under it: Down
+        // leaves it by the strip at the foot of the screen, which takes the
+        // remote only after a pause (`DeskEdges`, `FluxPressCadence`). Pressed
+        // within that pause, as a bench that sees the focus at once does, Down
+        // is left to tvOS, which finds the foot of the column (2/12: the flow
+        // passed while the focus took 0,66 s to be seen, and failed at 0,44 s).
+        Thread.sleep(forTimeInterval: 0.8)
         XCUIRemote.shared.press(.down)
         walkDock(to: element("navigation-tab-series", in: app), in: app)
         XCUIRemote.shared.press(.select)

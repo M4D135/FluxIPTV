@@ -1,5 +1,41 @@
 # Suivi du travail — FLUX IPTV
 
+## 2 décembre au soir · 0.9.42 (84) — fusion, mise à jour directe d’Android, publication
+
+« ensuite, maj la version android push deploy tout », puis « go tout fusionner tout terminer tout commit push deploy » et « oui tout go » (David). Le relais du matin excluait toute publication : ces mots la demandent.
+
+**Le numéro.** 0.9.40 (82) et 0.9.41 (83) ont servi à des paquets d’essai du 1ᵉʳ décembre, jamais publiés ; un appareil qui en porte un doit pouvoir monter : la version publiée est la 0.9.42 (84).
+
+**Ce qu’elle apporte au site, qui servait la 0.9.39 (81).** Les 57 commits de cette branche depuis `5c71371` : grilles continues et profils de télécommande, accueil Palmarès, reprise du lecteur, guide TV plein écran, puis le travail du 2 décembre décrit plus bas — fluidité du catalogue sur l’Apple TV HD, bandes-annonces cherchées ailleurs, fiche des séries, témoin de zone, mire des marges, jaquette imprimée, ouverture sur l’accueil avec sa barre, noms d’épisodes, fusion des deux lignes, mise à jour directe d’Android.
+
+**Les six paquets.** Le Mac et l’Apple TV sont construits depuis `f1994a0`, après les deux correctifs de l’ouverture sur le premier titre ; Android, Windows, Linux et LG depuis `6ed8243`, d’avant ces correctifs, qui ne touchent que le code natif : leur arbre web est celui du site, à la copie du flux du Mac près, qu’aucun d’eux ne lit. Une première archive du Mac et une première Apple TV, d’avant les correctifs, ont été déposées puis remplacées sur le serveur avant toute annonce par le site.
+
+| Paquet | Comment | Contrôlé |
+|---|---|---|
+| `FLUX-macOS.zip` | Release universelle (arm64, x86_64), signée de l’identité de développement des versions précédentes, non notariée ; archive signée par Sparkle, flux `web/mac-appcast.xml` signé | version 0.9.42 (84), `codesign --verify --deep --strict` |
+| `FLUX-Android.apk` | `ports/android/build.sh` puis `sign-macos.sh`, clé de publication du trousseau | empreinte du certificat égale à `ports/android/release-cert.sha256` ; installé et ouvert sur l’émulateur Android 15 ; installé **par-dessus la 0.9.39 publiée** (81 → 84) |
+| `FLUX-Windows-x64.zip`, `flux-iptv_0.9.42_amd64.deb` | `ports/desktop/package.mjs` (Electron 45.5.0) puis `archive.py`, depuis le Mac | contenu et version relus ; non lancés ici, le contrôle hébergé « FLUX Windows et Linux » les reconstruit et les ouvre à chaque envoi |
+| `FLUX-tvOS-non-signe.ipa` | Release tvOS sans signature, `Payload/FluxIPTVTV.app` | identifiant et version relus |
+| `FLUX-LG-webOS.ipk` | l’outil d’origine (`ares-package`) n’est plus sur le Mac : paquet refait à la main dans la forme exacte du précédent, disséqué (archive `ar`, `control.tar.gz`, `data.tar.gz`, mêmes champs, même `Installed-Size`) | structure relue ; **pas essayé sur un téléviseur LG** |
+
+Chaque paquet a son `.sha256` et tous sont dans `SHA256SUMS` (`deploy/web/preparer-mise-a-jour.py`).
+
+**Validation de l’arbre publié.**
+
+- **Banc Apple TV complet** sur l’arbre fusionné (`7a3c673`) : 80 parcours, 9 ignorés, 68 passés, 3 échecs, tous trois repassés ensuite sur l’arbre final :
+  - `testMenuRetracesTheScreensLikeTheBackOfABrowser` — défaut réel de la reprise du premier titre (Menu ne retrouvait plus le titre quitté), corrigé dans `f1994a0` ;
+  - `testTheSearchIsAScreenOfItsOwn` — pas un défaut de l’application : le banc pressait Bas 0,44 s après Droite, avant la pause que les bandes des bords attendent (`DeskEdges`) ; il passait le matin parce que le focus mettait 0,66 s à se voir. Le parcours marque maintenant cette pause. Reste vrai, et ancien : depuis l’unique film d’une recherche, à gauche du dock, un Bas pressé dans la demi-seconde va au pied de la colonne et non au dock ;
+  - `testAFilmRecognizesAndRemovesItsDockSectionFavorite` — le point ouvert plus bas (Menu juste après avoir décoché une section du dock), qui échoue en tête de banc et passe rejoué.
+- Les deux nouveaux parcours passent (`testFilmsAndSeriesOpenOnTheirFirstTitle`, `testLeftForTheTelevisionTheApplicationComesBackOnItsHomeScreen`).
+- **Banc Mac** (captures en arrière-plan) sur l’arbre final : sortie 0. **Cœur** : 332 essais, 1 ignoré, 0 échec. **Web** : 36 essais.
+- **Chambre, avec la liste de David, version finale** : ouverture sur l’accueil, barre au milieu de l’écran ; la liste arrive en 24 s quand on reste sur l’accueil ; Films, ouvert pendant qu’elle charge, se montre 13,5 s plus tard sur son premier titre, en haut à gauche, deux rangées entières.
+
+Entre 20 h 03 et 20 h 15, deux passages sur Chambre ont attendu la liste plus de deux minutes et demie, le téléviseur passant à son économiseur d’écran. Le passage suivant, sur l’accueil sans rien ouvrir, puis un dernier, identique aux deux lents, ont retrouvé 24 s et 13,5 s : le fournisseur, pas l’application. Huit lancements de l’application de David ont été faits dans la soirée, chacun relisant toute sa liste chez son fournisseur : à ne pas répéter sans besoin.
+
+**La version web fusionnée** a été ouverte dans un navigateur depuis l’arbre publié : accueil, dock, aucune erreur de console ; la fenêtre « Charger une liste » montre la barre de l’ouverture pendant la lecture d’une adresse, puis rend son formulaire avec le message d’erreur attendu.
+
+**Android.** La 0.9.39 ne sait pas se mettre à jour seule : elle propose encore le lien du site. À partir de la 0.9.42, la fenêtre propose « Mettre à jour » ; ce chemin ne servira pour de vrai qu’à la version suivante.
+
 ## 2 décembre · Reprise par Claude Code — fluidité mesurée et corrigée sur Chambre
 
 Le relais du 2 décembre (`MASTER-PROMPT-FLUX-IPTV-CLAUDE-CODE-2026-12-02.md`, sur le Bureau du Mac) demandait de mesurer d’abord le candidat sur l’Apple TV HD de la chambre, à 50 Hz et en qualité graphique maximale. **Le candidat du relais ne supprimait pas les pauses** : ses trois passages donnent 545 à 624 ms au pire pendant les déplacements, 1 264 à 1 408 ms à l’ouverture de la fiche et 1 203 à 1 371 ms au retour, comme la référence. Deux causes ont ensuite été trouvées sur l’appareil, corrigées et remesurées.
@@ -153,7 +189,7 @@ Une fusion ligne à ligne ne tient pas : 19 fichiers en conflit, dont 52 endroit
 |---|---|---|
 | « pourquoi quand je le démarre sur appletv chambre il va direct dans films ? au lieu de rester à l’accueil ? » | absent | l’ouverture reste sur l’accueil ; quittée pour l’accueil du téléviseur pendant qu’elle montrait un catalogue ou une série, l’application revient sur le sien |
 | « il fait une barre de progress de chargement de la liste au milieu de l’écran et puis il reste sur accueil », « barre dans le theme et couleurs choisies » | absent | la barre, au milieu de l’écran, dans une fenêtre du thème et à ses couleurs (`FluxWindowLook.progressColors`) ; sur le web et Android, une barre dans la fenêtre « Ouverture de la source… » (`sourceLoading`, progression de `loadXtream`) |
-| « quand il charge le tableau film ou serie il doit rester sur le premier en haut a gauche pas en plein milieu de la seconde ligne a chaque fois » | reprenait le titre quitté | Films et Séries s’ouvrent sur leur premier titre ; la Télévision garde la chaîne quittée ; le retour d’une fiche garde sa jaquette |
+| « quand il charge le tableau film ou serie il doit rester sur le premier en haut a gauche pas en plein milieu de la seconde ligne a chaque fois » | reprenait le titre quitté | Films et Séries, ouverts par le dock ou depuis l’accueil, s’ouvrent sur leur premier titre ; la Télévision garde la chaîne quittée ; le retour d’une fiche garde sa jaquette ; Menu, qui revient à l’écran précédent comme le Précédent d’un navigateur, retrouve la section là où elle a été laissée |
 | « rester appuyé sur valid […] sur une jaquette […] fait pop menu favoris » | présent | — |
 | « pas de fleche suivante quand on est sur fiche film », « ni precedent » | présent | — |
 | « dans reglage le changement de zone ne marche pas » | présent (`settingsHop`) | — |
@@ -166,6 +202,11 @@ Laissé dans l’autre ligne, parce que cette branche a sa propre réalisation d
 L’autre ligne est gardée telle qu’elle a été trouvée dans la branche locale `ligne-a-20261201`, et le commit de fusion l’a pour second parent, sans prendre son arbre : l’historique dit d’où viennent les reprises. Rien n’a été modifié dans `~/Projects/FluxIPTV`.
 
 Deux parcours gardent les reprises : `testFilmsAndSeriesOpenOnTheirFirstTitle` et `testLeftForTheTelevisionTheApplicationComesBackOnItsHomeScreen`. La barre de l’accueil n’a pas de parcours : elle se voit sur Chambre.
+
+Deux défauts de la première reprise, trouvés avant la publication et corrigés :
+
+- sur Chambre, les films, ouverts pendant que la liste chargeait encore, se replaçaient sur le titre quitté : la liste, une fois lue, rendait ce qu’elle avait gardé. L’intention d’ouvrir sur le premier titre est tenue jusqu’à la reprise (`opensFromTheTop`) et abandonnée au retour sur l’accueil ;
+- au banc, `testMenuRetracesTheScreensLikeTheBackOfABrowser` : Menu, revenant aux films, n’y retrouvait plus le titre quitté. Le retour arrière passe par la même action que le dock ; il dit maintenant qu’il revient (`dockAction(_:returning:)`).
 
 ### Android : la mise à jour directe (demande du 2 décembre)
 
