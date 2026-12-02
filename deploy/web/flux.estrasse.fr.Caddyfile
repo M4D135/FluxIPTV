@@ -21,7 +21,7 @@ flux.estrasse.fr {
         @macUpdate path_regexp macUpdate ^/mises-a-jour/([0-9]+\.[0-9]+\.[0-9]+)/FLUX-macOS\.zip$
         redir @macUpdate /telechargements/{re.macUpdate.1}/FLUX-macOS.zip 302
         @androidTV path /tv /tv/
-        redir @androidTV /telechargements/0.9.45/FLUX-Android.apk 302
+        redir @androidTV /telechargements/0.9.46/FLUX-Android.apk 302
         @iphone path /iphone /iphone/
         redir @iphone /?installer=ios 302
     }
