@@ -48,6 +48,14 @@ struct PlaybackSettingsView: View {
             case .diagnostic: "waveform.path.ecg"
             }
         }
+        var tint: Color {
+            switch self {
+            case .sources: .mint
+            case .appearance, .graphics, .dock, .remote: Color(red: 0.79, green: 0.73, blue: 1)
+            case .video, .network, .audio: .cyan
+            case .library, .diagnostic: Color(red: 0.68, green: 0.82, blue: 0.96)
+            }
+        }
         var subtitle: String {
             switch self {
             case .sources: "Vos abonnements et vos playlists."
@@ -329,8 +337,7 @@ struct PlaybackSettingsView: View {
                             ForEach(pages) { destination in
                                 let show = { page = destination; sourceEditor = nil; removingSource = nil }
                                 Button(action: show) {
-                                    LiveTVScopeLabel(title: InterfaceLanguage.text(destination.title), symbol: destination.icon,
-                                                     selected: page == destination, focused: false, accent: .cyan)
+                                    navigationRow(destination)
                                 }
                                 .buttonStyle(DeskFocusStyle(radius: Desk.tv(13), stationary: true))
                                 #if os(tvOS)
@@ -344,6 +351,12 @@ struct PlaybackSettingsView: View {
                                 .accessibilityValue(page == destination ? "Sélectionné" : "")
                                 // The keyboard of a Mac shows each page as it walks the column.
                                 .deskTarget(DeskKeys.pagePrefix + destination.rawValue, follows: true, perform: show)
+                                .overlay(alignment: .top) {
+                                    if destination != pages.first && [.appearance, .video, .library].contains(destination) {
+                                        Divider().padding(.horizontal, Desk.tv(12)).offset(y: -Desk.pt(3))
+                                            .allowsHitTesting(false)
+                                    }
+                                }
                             }
                         }
                         // The row under the remote or the keyboard grows a
@@ -352,7 +365,7 @@ struct PlaybackSettingsView: View {
                         // its sides (David's television, 26/11).
                         .padding(.vertical, Desk.pt(4)).padding(.horizontal, Desk.pt(5))
                     }
-                    Text(versionLabel).font(Desk.font(.caption2).monospacedDigit()).foregroundStyle(.secondary)
+                    Text(versionLabel).font(Desk.font(.caption2).monospacedDigit()).foregroundStyle(.white.opacity(0.68))
                         .padding(.horizontal, Desk.pt(10)).padding(.bottom, Desk.pt(2))
                 }
                 .padding(Desk.tv(13)).frame(width: navigationWidth)
@@ -363,18 +376,15 @@ struct PlaybackSettingsView: View {
                 #endif
 
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: Desk.pt(5)) {
-                        Text(LocalizedStringKey(page.title)).font(Desk.font(.largeTitle, .bold)).accessibilityAddTraits(.isHeader)
-                        Text(LocalizedStringKey(page.subtitle)).font(Desk.font(.callout)).foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, Desk.pt(26)).padding(.top, Desk.pt(22)).padding(.bottom, Desk.pt(14))
+                    pageHeading
                     ScrollViewReader { proxy in
                         ScrollView {
                             pointerScope {
                                 settingsContent
                                     .frame(maxWidth: Desk.pt(960), alignment: .leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, Desk.pt(26)).padding(.bottom, Desk.pt(24))
+                                    .padding(.horizontal, Desk.pt(26)).padding(.top, Desk.pt(10))
+                                    .padding(.bottom, Desk.pt(24))
                             }
                         }
                         // The page stops at the edges of its window. On an
@@ -423,6 +433,57 @@ struct PlaybackSettingsView: View {
         #if !os(tvOS)
         .controlSize(.large)
         #endif
+    }
+
+    private func navigationRow(_ destination: Page) -> some View {
+        let selected = page == destination
+        let shape = RoundedRectangle(cornerRadius: Desk.tv(13), style: .continuous)
+        return HStack(spacing: Desk.tv(12)) {
+            Image(systemName: destination.icon)
+                .font(LiveTVScopeLabel.font(17, .callout, .semibold))
+                .foregroundStyle(destination.tint)
+                .frame(width: Desk.tv(24))
+                .background {
+                    RoundedRectangle(cornerRadius: Desk.tv(8), style: .continuous)
+                        .fill(destination.tint.opacity(selected ? 0.22 : 0.11))
+                        .frame(width: Desk.tv(31), height: Desk.tv(31))
+                }
+                .accessibilityHidden(true)
+            Text(LocalizedStringKey(destination.title))
+                .font(LiveTVScopeLabel.font(20, .callout, selected ? .bold : .regular))
+                .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            if selected {
+                Image(systemName: "chevron.forward").font(LiveTVScopeLabel.font(14, .caption, .bold))
+                    .foregroundStyle(destination.tint).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
+        .background(selected ? destination.tint.opacity(0.15) : Color.clear, in: shape)
+        .contentShape(shape)
+    }
+
+    private var pageHeading: some View {
+        let tile = RoundedRectangle(cornerRadius: Desk.pt(13), style: .continuous)
+        return HStack(spacing: Desk.pt(14)) {
+            Image(systemName: page.icon)
+                .font(Desk.font(.title2, .semibold)).foregroundStyle(page.tint)
+                .frame(width: Desk.pt(50), height: Desk.pt(50))
+                .background(page.tint.opacity(0.13), in: tile)
+                .overlay { tile.strokeBorder(page.tint.opacity(0.36), lineWidth: 1) }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Desk.pt(3)) {
+                Text(LocalizedStringKey(page.title)).font(Desk.font(.largeTitle, .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(LocalizedStringKey(page.subtitle)).font(Desk.font(.callout))
+                    .foregroundStyle(.white.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, Desk.pt(26)).padding(.top, Desk.pt(20)).padding(.bottom, Desk.pt(10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            LinearGradient(colors: [page.tint.opacity(0.12), .clear], startPoint: .leading, endPoint: .trailing)
+        }
+        .overlay(alignment: .bottom) { Divider().allowsHitTesting(false) }
     }
 
     @ViewBuilder private var navigationHeading: some View {
@@ -504,9 +565,17 @@ struct PlaybackSettingsView: View {
     }
 
     private func section<V: View>(_ name: String, _ detail: String, @ViewBuilder content: () -> V) -> some View {
-        let card = VStack(alignment: .leading, spacing: Desk.pt(16)) {
+        let card = VStack(alignment: .leading, spacing: Desk.pt(Self.walked ? 13 : 16)) {
+            #if os(iOS)
             Text(LocalizedStringKey(name)).font(Desk.font(.title2, .bold))
             Text(LocalizedStringKey(detail)).font(Desk.font(.callout)).foregroundStyle(.secondary)
+            #else
+            VStack(alignment: .leading, spacing: Desk.pt(4)) {
+                Text(LocalizedStringKey(name)).font(Desk.font(.title2, .bold)).accessibilityAddTraits(.isHeader)
+                Text(LocalizedStringKey(detail)).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.80))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            #endif
             Divider()
             content()
         }.font(Desk.font(.body)).padding(Desk.pt(18)).frame(maxWidth: .infinity, alignment: .leading)
@@ -1682,9 +1751,14 @@ struct PlaybackSettingsView: View {
 private struct SettingsCard: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.pt(20), style: .continuous)
+        #if os(iOS)
+        let fill = 0.24, border = 0.09
+        #else
+        let fill = 0.33, border = 0.13
+        #endif
         content
-            .background(.black.opacity(0.24), in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.09), lineWidth: 1).allowsHitTesting(false))
+            .background(.black.opacity(fill), in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(border), lineWidth: 1).allowsHitTesting(false))
     }
 }
 
