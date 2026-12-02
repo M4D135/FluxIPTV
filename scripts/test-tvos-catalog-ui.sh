@@ -555,6 +555,22 @@ for line in sys.stdin:
     # The tail rarely says which flows failed: list them, with their first error.
     echo 'Failed remote flows:' >&2
     grep -E "Test Case '.*' failed|error: -\\[" "$capture_root/remote-navigation.log" | cut -c1-400 >&2 || true
+    # Reproduce a live-guide startup loss under the debugger on this same
+    # simulator. XCTest may retain only the AX disconnect, without the crash
+    # stack, while the simulator itself is removed at the end of the run.
+    if [[ -n "${GITHUB_ACTIONS:-}" ]] && grep -q 'Lost connection to the application' "$capture_root/remote-navigation.log" \
+      && grep -Eq 'test(GuideGridKeepsTheTimeSlotAcrossChannels|LiveProgrammeBannerKeepsChannelPlayingWhileBrowsing).*failed' "$capture_root/remote-navigation.log"; then
+      xcrun simctl terminate "$simulator_id" "$bundle_id" >/dev/null 2>&1 || true
+      launch="$(run_bounded 25 env SIMCTL_CHILD_FLUX_UI_REMOTE_TESTING=1 SIMCTL_CHILD_FLUX_UI_SCENARIO=live-guide \
+        xcrun simctl launch --wait-for-debugger "$simulator_id" "$bundle_id")" || true
+      app_pid="${launch##*: }"
+      if [[ "$app_pid" =~ ^[0-9]+$ ]]; then
+        run_bounded 75 xcrun lldb --batch -o "process attach --pid $app_pid" -o continue \
+          -o 'thread backtrace all -c 30' -k 'thread backtrace all -c 30' \
+          > "$capture_root/live-guide-startup-debugger.log" 2>&1 || true
+        xcrun simctl terminate "$simulator_id" "$bundle_id" >/dev/null 2>&1 || true
+      fi
+    fi
   fi
 else
   failed=1

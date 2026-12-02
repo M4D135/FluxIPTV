@@ -112,7 +112,7 @@ for scenario in $scenarios; do
   # long-synopsis fixtures as well, without opening a trailer or a network URL.
   film_details=0
   if [[ "$scenario" == movie ]]; then film_details=1; fi
-  launched="$(env "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" \
+  launched="$(env SIMCTL_CHILD_FLUX_UI_MEASURE_STACK=1 "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" \
     "SIMCTL_CHILD_FLUX_UI_CREDITS=$film_details" "SIMCTL_CHILD_FLUX_UI_LONG_SYNOPSIS=$film_details" \
     xcrun simctl launch --terminate-running-process \
     "$simulator_id" "$bundle_id" 2>&1)" || true

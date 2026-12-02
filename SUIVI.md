@@ -1,5 +1,11 @@
 # Suivi du travail — FLUX IPTV
 
+## 2 décembre · Démarrage du guide sur simulateur Intel
+
+Sur `22b4852`, Xcode 26.3 compile le banc et le parcours Accueil → Guide réussit en 59,542 s. Les deux parcours avec le média local perdent leur processus avant le premier appui. Le journal système de tvOS 26.5 consigne un SIGBUS du processus de test, 14,188 s après son lancement. Le même média et les trois parcours passent sur Chambre. La cause du signal sur Intel reste à confirmer. [Exécution et diagnostics Xcode](https://github.com/M4D135/FluxIPTV/actions/runs/46887312225)
+
+La peinture de la pile est désormais réservée au banc qui la mesure. Ses seuils de 512 Kio sur ARM et 768 Kio sur Intel sont conservés. Une perte de processus au démarrage du guide déclenche une reproduction sous LLDB sur le simulateur du job afin de recueillir les piles avant son retrait.
+
 ## 2 décembre · Guide TV et bandeau du direct sur Apple TV et Mac
 
 Le Guide TV occupe l’écran et présente deux heures de programmes. Il est accessible depuis l’accueil, la colonne Télévision et le bandeau du direct. La télécommande parcourt les chaînes verticalement et les émissions horizontalement. Un appui ouvre les détails. Menu retrouve la cellule exacte, puis le contrôle qui avait ouvert le guide. En direct, Droite ouvre les programmes, OK affiche le synopsis paginé. Le son et l’image continuent pendant la consultation.

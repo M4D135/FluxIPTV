@@ -241,7 +241,9 @@ enum MainStackWatermark {
     private let restoredDefaultsSuite: String?
 
     init() {
-        MainStackWatermark.paintFreeStack()
+        if ProcessInfo.processInfo.environment["FLUX_UI_MEASURE_STACK"] == "1" {
+            MainStackWatermark.paintFreeStack()
+        }
         let fixtureStart = ProcessInfo.processInfo.systemUptime
         do {
             try TVCatalogCapture.require(Bundle.main.bundleIdentifier == TVCatalogCapture.bundleID,
