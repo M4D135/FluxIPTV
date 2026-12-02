@@ -1,5 +1,45 @@
 # Suivi du travail — FLUX IPTV
 
+## 2 décembre, 21 h 30 · 0.9.44 (86) — un fournisseur en HTTP, sur Android, comme dans les autres lecteurs
+
+**Ses mots**, après la 0.9.43 et la capture de son parcours (« HTTPS indisponible… Essayer directement en HTTP », puis la question d’Android) : « non laisse, et aussi cette erreur avec les adresses http fait chier ça marche les autres app , sur android fait chier la commentu vois sur la derniere capture », « non il fait erreur 513 », « en m3u cette adresse est ok aussi ». « non laisse » : le compte rendu en cours ; la relance automatique d’Android et l’entrée WandaVision de son dock restent en l’état.
+
+**Le 513 n’est pas un code de FLUX.** C’est le statut que son fournisseur a répondu à `player_api.php`, que la page rapporte tel quel (« Le fournisseur a renvoyé une erreur HTTP 513. »). Son fournisseur n’a pas été interrogé d’ici (ni ses identifiants ni son adresse ne sont utilisés) : la cause est établie par lecture du code et par reproduction, pas chez lui.
+
+**Ce qui distinguait FLUX des autres lecteurs, sur Android** (`ports/android/src/fr/estrasse/flux/`) :
+
+1. **Il se présentait comme un navigateur.** Les requêtes partent du WebView, et `HttpSource` recopiait son en-tête `User-Agent` vers le fournisseur : « Mozilla/5.0 (Linux; Android … wv) … Chrome/… ». Les applications Apple, qui chargent sa liste, s’annoncent comme des applications ; les autres lecteurs Android aussi. Des fournisseurs refusent les navigateurs.
+2. **Il tentait d’abord du HTTPS sur le port HTTP** (`probeXtreamHTTPS`) : une poignée de main TLS envoyée à un port qui parle HTTP, que le fournisseur reçoit comme une requête illisible, juste avant la vraie.
+3. **Il posait des questions** : le détour « HTTPS est indisponible… Essayer directement en HTTP », puis la fenêtre « Autoriser cette source HTTP ? », puis, à la lecture, « Autoriser la lecture sur cet hôte ? » à chaque flux redirigé vers un autre hôte en clair.
+4. **Il ne lisait pas une liste M3U en HTTP** : seul un compte passait par le transport de l’application.
+
+**Le correctif** (`4903042`) :
+
+- l’identité du WebView n’est plus recopiée : Android donne à la connexion celle de toute application (« Dalvik/2.1.0 (Linux; U; Android …) »), pour le catalogue comme pour les flux ;
+- une adresse tapée ou collée avec `http://` est utilisée telle quelle : plus d’essai HTTPS, plus de détour, plus de fenêtre (`authorize` rend le passage sans question) ; un média en clair sur un hôte public se lit sans question, redirection comprise ; seul le réseau local, où une liste pourrait envoyer un lecteur, demande encore ;
+- une adresse sans protocole est essayée en HTTPS (`reachesHTTPS`, 6 s au plus), puis en HTTP, d’elle-même ;
+- une liste M3U en HTTP est lue par l’application : la page la demande par le passage du fournisseur avec `Accept: application/x-flux-title-list`, et `HttpSource` la rend entière, sans la réécrire ni la plafonner à 2 Mio comme le manifeste d’un flux ; ses titres gardent les adresses de leur fournisseur ;
+- le lien `get.php` d’un compte s’ouvre par l’API du compte et, si elle ne répond pas (hors refus des identifiants), comme la liste qu’il est aussi ; un refus de liste dit maintenant son statut (« … (HTTP 513) ») ;
+- les deux textes de l’ancien détour quittent le catalogue des traductions (1 260 clés).
+
+**Preuves.** Émulateur Android 15, 2 cœurs et 2 Go comme un boîtier, faux fournisseur Xtream en HTTP sur la boucle locale du Mac (`work/claude-qa/android/faux-fournisseur.py`, hors dépôt, aucun identifiant réel), réglé pour répondre **513 à qui se dit navigateur** :
+
+| Essai | Résultat |
+|---|---|
+| 0.9.43 publiée, adresse `get.php` collée, « Essayer directement en HTTP », accord d’Android | « Le fournisseur a renvoyé une erreur HTTP 513. » — le message de la box ; le journal du fournisseur montre « Mozilla/5.0 (Linux; Android 15; … wv) … Chrome/124 » |
+| version corrigée, même adresse dans « URL M3U » | une pression sur « Vérifier et ajouter » : liste chargée, aucune question ; journal : « Dalvik/2.1.0 (Linux; U; Android 15; …) » |
+| lecture d’une chaîne, puis relance de l’application | flux MPEG-TS servi à la même identité, image à l’écran ; à la relance la source revient seule, sans question |
+| onglet « Xtream Codes », `http://…` saisi | liste chargée directement, aucune requête TLS reçue par le fournisseur |
+| onglet « Xtream Codes », adresse sans protocole | deux poignées de main TLS refusées, puis HTTP : liste chargée |
+| liste M3U en HTTP qui n’est pas un lien de compte | liste chargée par l’application, une chaîne de cette liste lue |
+| lien de compte, API en panne (HTTP 500) | repli sur la liste `get.php` : liste chargée |
+| liste de la taille de la sienne par l’API (24 665 chaînes, 58 093 films, 9 000 séries) | barre de chargement, accueil en moins de 10 s, écran Télévision et lecture ; moteur de rendu à 340–390 Mo |
+| la même en liste M3U (14,5 Mo, au-delà de l’ancien plafond de 2 Mio) | chargée : 24 665 chaînes |
+
+Essais : `HttpSourceTest` et `MediaSourceTest` refusent qu’une identité de navigateur parte et exigent qu’une liste de titres de plus de 3 Mio revienne intacte, une lecture n’en recevant jamais ; `Tests/Web/android-http.test.mjs` (5 essais) ; suite web : 43 essais.
+
+**Ce qui n’est pas établi.** Que le 513 de son fournisseur tienne à l’identité de navigateur : c’est la seule différence d’en-tête avec les lecteurs qui marchent, et elle reproduit son message, mais la preuve est sur son boîtier. La redirection d’un flux vers un autre hôte public ne se joue pas sur l’émulateur (tout y est réseau local) : elle est couverte par `MediaSourceTest` et par la lecture de `MediaAccess.allow`. Limites laissées : un fournisseur en HTTPS est encore joint par la page elle-même, donc en navigateur ; les logos en HTTP d’une liste M3U ne s’affichent pas ; le réseau local demande son accord à chaque lecture.
+
 ## 2 décembre, 20 h 45 · 0.9.43 (85) — l’adresse d’un fournisseur collée dans « URL M3U », sur Android
 
 **Le signalement.** Une photo du boîtier Android TV de David (Xiaomi TV Box, 0.9.42) : fenêtre « Charger une liste », onglet « URL M3U », l’adresse de sa liste telle que son fournisseur la donne — `http://…/get.php?username=…&password=…&type=m3u_plus&output=ts` — et l’erreur « Playlist inaccessible. Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U. » La photo montre ses identifiants : ils ne sont recopiés nulle part.
