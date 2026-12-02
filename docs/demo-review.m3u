@@ -1,0 +1,3 @@
+#EXTM3U
+#EXTINF:120 type="movie" group-title="Films",FLUX Demo - Mire de mouvement
+https://raw.githubusercontent.com/M4D135/FluxIPTV/f66fbd5650c9cd3cec314f4d01e907cedd1f057e/Tests/Native/Fixtures/trailer.mp4
