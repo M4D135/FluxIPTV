@@ -346,6 +346,15 @@ export function settings(ctx, section, change) {
       ["on", "Activée"],
       ["off", "Attendre Lecture"],
     ]);
+    // Where the application has the player of its device (Android): the way back to the one
+    // of the page, for a device whose own player would show nothing.
+    if (ctx.devicePlayer) {
+      choice("Lecteur vidéo", "devicePlayer", [
+        ["on", "Lecteur de l’appareil"],
+        ["off", "Lecteur de FLUX"],
+      ]);
+      info(uiText("Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de FLUX seulement si l’image n’apparaît pas."));
+    }
   } else if (section === "Réseau") {
     card("Profils réseau", "Durée accordée à chaque tentative de lecture.");
     numericChoice("Délai d’ouverture", "timeout", [5,10,12,15,20,30,40,60,90], "s");

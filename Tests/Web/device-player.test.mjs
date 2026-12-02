@@ -1,0 +1,260 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createPlayer } from "../../web/player.mjs";
+
+// "son mais pas image, image pop et repart, bref canage sur android" (David, 2/12): the player
+// that fills the screen hands its streams to the player of the device, and the commands of the
+// page read on their video element what that player says.
+class Video extends EventTarget {
+  dataset = { kind: "movie" };
+  muted = false;
+  playbackRate = 1;
+  play() { return Promise.resolve(); }
+  pause() {}
+  load() {}
+  canPlayType() { return ""; }
+  removeAttribute(key) { delete this[key]; }
+}
+
+// Android, as the page sees it: one player, which says its state when asked.
+function android(t, { media = { ok: false } } = {}) {
+  const commands = [], native = { state: "idle" };
+  let clock = 1000;
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  t.mock.method(performance, "now", () => clock);
+  globalThis.location = new URL("https://appassets.androidplatform.net/index.html");
+  globalThis.window = { prompt(name, payload) {
+    const command = JSON.parse(payload);
+    if (name === "flux-android-media-v1") {
+      commands.push(["media", command.action, command.url]);
+      return JSON.stringify(media);
+    }
+    assert.equal(name, "flux-android-player-v1");
+    if (command.action !== "state") commands.push(command);
+    if (command.action === "open") Object.assign(native, { state: native.refuse ? "failed" : "preparing", position: undefined,
+      duration: undefined, rendered: false, seeking: false, refused: native.refuse === "local" });
+    if (command.action === "close") native.state = "idle";
+    if (command.action === "pause" && native.state === "playing") native.state = "paused";
+    if (command.action === "play" && native.state === "paused") native.state = "playing";
+    if (command.action === "seek") Object.assign(native, { seeking: true, position: command.position });
+    const { refuse, ...report } = native;
+    return JSON.stringify({ ok: true, ...report, ...(command.tracks ? { audio: native.audio } : {}) });
+  } };
+  t.after(() => { delete globalThis.location; delete globalThis.window; });
+  return { commands, native, pass(milliseconds = 250) { clock += milliseconds; t.mock.timers.tick(milliseconds); } };
+}
+
+function heard(video) {
+  const events = [];
+  for (const name of ["loadstart", "loadedmetadata", "durationchange", "loadeddata", "playing", "play", "pause",
+    "timeupdate", "seeked", "ended"]) video.addEventListener(name, () => events.push(name));
+  return events;
+}
+
+test("a film is played by the player of the device, and the page reads it on its video", t => {
+  const { commands, native, pass } = android(t);
+  const video = new Video(), events = heard(video), said = [];
+  const player = createPlayer(video, text => said.push(text), () => 20, () => 15, () => true);
+  const film = "http://provider.invalid:8080/movie/u/p/7.mkv";
+  player.play(film, true, [], 120);
+  assert.deepEqual(commands, [{ action: "open", url: film, position: 120, autoplay: true, muted: false }]);
+  // Nothing of the page's own players was asked for.
+  assert.equal(video.src, undefined);
+  assert.equal(video.paused, false);
+  assert.equal(video.currentSrc, film);
+  assert.ok(Number.isNaN(video.duration));
+  assert.equal(video.dataset.positioning, "true");
+  // Android has the film, goes to where it was left, and shows its first picture.
+  Object.assign(native, { state: "playing", position: 120, duration: 5400, seeking: true, width: 1920, height: 1080 });
+  pass();
+  assert.equal(video.dataset.positioning, "true", "the place of a film is not written while it is being found");
+  Object.assign(native, { position: 120.4, seeking: false, rendered: true });
+  pass();
+  assert.deepEqual(events, ["play", "loadstart", "loadedmetadata", "durationchange", "timeupdate", "loadeddata", "playing"]);
+  assert.equal(video.dataset.positioning, undefined);
+  assert.deepEqual([video.currentTime, video.duration, video.videoWidth, video.readyState, video.ended], [120.4, 5400, 1920, 4, false]);
+  assert.equal(said.at(-1), "");
+  assert.equal(player.liveRange(), null);
+  // The commands of the page: pause, a place in the film, the sound, the pace, a language.
+  events.length = 0;
+  video.pause();
+  assert.equal(video.paused, true);
+  video.play();
+  assert.equal(video.paused, false);
+  video.currentTime = 600;
+  assert.deepEqual([video.seeking, video.currentTime], [true, 600]);
+  native.position = 600.2; native.seeking = false;
+  pass();
+  assert.deepEqual([video.seeking, video.currentTime], [false, 600.2]);
+  assert.deepEqual(events, ["pause", "play", "seeked"]);
+  video.muted = true;
+  video.dispatchEvent(new Event("volumechange"));
+  video.playbackRate = 1.5;
+  video.dispatchEvent(new Event("ratechange"));
+  native.audio = [{ id: 1, language: "fra", selected: true }, { id: 2, language: "", selected: false }];
+  const { audio, subtitles } = player.tracks();
+  assert.deepEqual(audio.map(track => [track.id, track.selected]), [[1, true], [2, false]]);
+  assert.match(audio[0].label, /fran/i);
+  assert.equal(audio[1].label, "Piste 2");
+  assert.deepEqual(subtitles, []);
+  player.selectTrack("audio", 2);
+  assert.deepEqual(commands.slice(1), [{ action: "pause" }, { action: "play" }, { action: "seek", position: 600 },
+    { action: "mute", muted: true }, { action: "rate", rate: 1.5 }, { action: "select", track: 2 }]);
+  // Its end is the end of the film for the page too.
+  // Android may say it is back at the start: the page is told the film is at its end.
+  native.state = "ended"; native.position = 0.1;
+  pass();
+  assert.deepEqual([video.ended, video.paused, video.currentTime], [true, true, 5400]);
+  assert.deepEqual(events.slice(3), ["timeupdate", "pause", "ended"]);
+  // Leaving gives the picture back to Android and the video back to the page.
+  player.stop();
+  assert.deepEqual(commands.at(-1), { action: "close" });
+  assert.equal(Object.hasOwn(video, "currentTime"), false);
+  assert.equal(Object.hasOwn(video, "play"), false);
+  const count = commands.length;
+  pass(1000);
+  video.dispatchEvent(new Event("volumechange"));
+  assert.equal(commands.length, count, "a player that was left asks nothing more of Android");
+});
+
+test("a channel whose provider hangs up is asked for again, then given up", t => {
+  const { commands, native, pass } = android(t);
+  const video = new Video(), said = [];
+  video.dataset.kind = "live";
+  const player = createPlayer(video, text => said.push(text), () => 20, () => 15, () => true);
+  const channel = "http://provider.invalid:8080/live/u/p/1.ts";
+  player.play(channel, true);
+  const opened = () => commands.filter(command => command.action === "open").length;
+  // Android does not say when the first picture comes: a second of a stream that runs is one.
+  Object.assign(native, { state: "playing", position: 0 });
+  pass();
+  assert.equal(video.readyState, 1);
+  native.position = 1.2;
+  pass();
+  assert.equal(video.readyState, 4);
+  assert.equal(video.duration, Infinity);
+  // The provider hangs up: three times the channel is asked for again, at once then after a breath.
+  for (const wait of [0, 1500, 3000]) {
+    const before = opened();
+    native.state = "ended";
+    pass();
+    assert.equal(said.at(-1), "Chargement…");
+    assert.equal(video.paused, false, "a channel asked for again is not a channel on pause");
+    if (wait) {
+      pass(wait - 250);
+      assert.equal(opened(), before);
+      pass(250);
+    }
+    assert.equal(opened(), before + 1);
+    assert.deepEqual(commands.at(-1), { action: "open", url: channel, position: 0, autoplay: true, muted: false });
+    Object.assign(native, { state: "playing", position: 0, rendered: true });
+    pass();
+    assert.equal(said.at(-1), "");
+  }
+  // The fourth time in a row is a stream that does not hold: the players of the page are tried, then it is said.
+  native.state = "ended";
+  pass();
+  assert.equal(video.dataset.failed, "true");
+  assert.match(said.at(-1), /^Lecture impossible\. /);
+  assert.equal(commands.at(-1)[0], "media");
+  assert.equal(native.state, "idle");
+});
+
+test("a channel that held for a while is given its three chances again, and one that freezes is asked for again", t => {
+  const { commands, native, pass } = android(t);
+  const video = new Video();
+  video.dataset.kind = "live";
+  const player = createPlayer(video, () => {}, () => 5, () => 15, () => true);
+  player.play("http://provider.invalid/live/u/p/2.ts", true);
+  const opened = () => commands.filter(command => command.action === "open").length;
+  for (let round = 0; round < 5; round++) {
+    Object.assign(native, { state: "playing", position: 0, rendered: true });
+    pass();
+    // Thirty seconds of a channel that runs.
+    for (let second = 1; second <= 31; second++) { native.position = second; pass(1000); }
+    native.state = "failed";
+    pass();
+    pass();
+    assert.equal(opened(), round + 2);
+  }
+  // No word from Android, no picture that moves: after the patience set in the settings, the channel is asked for again.
+  Object.assign(native, { state: "playing", position: 0, rendered: true });
+  pass();
+  native.position = 3;
+  pass();
+  const before = opened();
+  pass(4750);
+  assert.equal(opened(), before);
+  pass(500);
+  // The channel had just been asked for again: this time after a breath.
+  pass(1500);
+  assert.equal(opened(), before + 1);
+  player.stop();
+});
+
+test("what the player of the device refuses is played by the page, every address tried first", t => {
+  const { commands, native, pass } = android(t, { media: { ok: true, url: "https://test.flux-media.invalid/video", session: "fixture" } });
+  const video = new Video();
+  const player = createPlayer(video, () => {}, () => 20, () => 15, () => true);
+  native.refuse = "local";
+  const first = "http://192.168.1.20/films/a.mp4", second = "http://192.168.1.20/films/b.mp4";
+  player.play(first, true, [second], 42);
+  pass();
+  pass();
+  assert.deepEqual(commands.map(command => command.action || command.join(" ")), ["open", "close", "open", "close", "media open " + first]);
+  assert.equal(video.src, "https://test.flux-media.invalid/video");
+  assert.equal(Object.hasOwn(video, "paused"), false);
+  player.stop();
+});
+
+test("a film that Android loses is taken up by the page where it stopped", t => {
+  const { commands, native, pass } = android(t, { media: { ok: true, url: "https://test.flux-media.invalid/video", session: "fixture" } });
+  const video = new Video();
+  const player = createPlayer(video, () => {}, () => 20, () => 15, () => true);
+  player.play("https://provider.invalid/movie/u/p/9.mp4", true);
+  Object.assign(native, { state: "playing", position: 0, duration: 6000, rendered: true });
+  pass();
+  for (let again = 0; again < 4; again++) {
+    native.position = 900 + again;
+    pass();
+    native.state = "failed";
+    pass();
+    if (again === 3) break;
+    pass(1500 * again);
+    assert.deepEqual(commands.at(-1), { action: "open", url: "https://provider.invalid/movie/u/p/9.mp4", position: 900 + again,
+      autoplay: true, muted: false });
+    Object.assign(native, { state: "playing", position: 900 + again, duration: 6000, rendered: true });
+    pass();
+  }
+  assert.equal(video.src, "https://test.flux-media.invalid/video");
+  assert.equal(video.dataset.positioning, "true", "the page goes to where the film was");
+  player.stop();
+});
+
+test("a preview in a sheet, and an application without that player, keep the players of the page", t => {
+  const { commands } = android(t, { media: { ok: true, url: "https://test.flux-media.invalid/video", session: "fixture" } });
+  const preview = new Video();
+  createPlayer(preview, () => {}).play("http://provider.invalid/movie/u/p/7.mp4", true);
+  assert.deepEqual(commands, [["media", "open", "http://provider.invalid/movie/u/p/7.mp4"]]);
+  // Elsewhere than in the application of Android nothing is asked of a player that is not there.
+  globalThis.location = new URL("https://flux.example/");
+  globalThis.window.prompt = () => { throw new Error("a question put to the user"); };
+  const video = new Video();
+  createPlayer(video, () => {}, () => 20, () => 15, () => true).play("https://provider.invalid/movie/u/p/7.mp4", false);
+  assert.equal(video.src, "https://provider.invalid/movie/u/p/7.mp4");
+});
+
+test("the player of the page stays one setting away", t => {
+  const { commands } = android(t, { media: { ok: true, url: "https://test.flux-media.invalid/video", session: "fixture" } });
+  const video = new Video();
+  let wanted = false;
+  const player = createPlayer(video, () => {}, () => 20, () => 15, () => wanted);
+  const film = "http://provider.invalid/movie/u/p/7.mp4";
+  player.play(film, false);
+  assert.deepEqual(commands, [["media", "open", film]]);
+  // The setting is read at each title: no restart of the application between the two players.
+  wanted = true;
+  player.play(film, false);
+  assert.deepEqual(commands.at(-1), { action: "open", url: film, position: 0, autoplay: false, muted: false });
+  player.stop();
+});

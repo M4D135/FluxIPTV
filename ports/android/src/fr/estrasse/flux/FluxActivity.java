@@ -3,6 +3,7 @@ package fr.estrasse.flux;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -27,6 +28,7 @@ public final class FluxActivity extends Activity {
     private HttpSourceAccess httpSources;
     private MediaAccess media;
     private UpdateAccess updates;
+    private NativePlayer nativePlayer;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -42,6 +44,12 @@ public final class FluxActivity extends Activity {
         httpSources = new HttpSourceAccess(this);
         media = new MediaAccess(this, httpSources);
         updates = new UpdateAccess(this);
+        // The player of the device draws under the page, which is clear where its picture is.
+        FrameLayout stage = new FrameLayout(this);
+        stage.setVisibility(View.GONE);
+        frame.addView(stage);
+        nativePlayer = new NativePlayer(this, stage, web, httpSources);
+        web.setBackgroundColor(Color.TRANSPARENT);
         frame.addView(web);
         television = getPackageManager().hasSystemFeature("android.software.leanback")
             || (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
@@ -99,16 +107,23 @@ public final class FluxActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
                 boolean mediaCommand = MediaAccess.COMMAND.equals(message), updateCommand = UpdateAccess.COMMAND.equals(message);
-                if (!mediaCommand && !updateCommand && !HttpSourceAccess.COMMAND.equals(message)) return super.onJsPrompt(view, url, message, value, result);
+                boolean playerCommand = NativePlayer.COMMAND.equals(message);
+                if (!mediaCommand && !updateCommand && !playerCommand && !HttpSourceAccess.COMMAND.equals(message))
+                    return super.onJsPrompt(view, url, message, value, result);
                 // Chromium supplies the origin/document that invoked prompt, including for a subframe.
                 // Only the bundled index may call this, and its CSP permits only an external video frame.
                 if (localIndex(url) && localIndex(view.getUrl())) {
                     if (mediaCommand) media.command(value, result);
+                    else if (playerCommand) nativePlayer.command(value, result);
                     else if (updateCommand) updates.command(value, result);
                     else httpSources.command(value, result);
                 }
                 else result.confirm("{\"ok\":false}");
                 return true;
+            }
+            // Android draws a large play sign over a video that has no picture yet: the page has its own.
+            @Override public Bitmap getDefaultVideoPoster() {
+                return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
             }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (files != null) files.onReceiveValue(null);
@@ -209,9 +224,10 @@ public final class FluxActivity extends Activity {
             default: return null;
         }
     }
-    @Override protected void onPause() { super.onPause(); web.onPause(); }
+    @Override protected void onPause() { super.onPause(); nativePlayer.leave(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
     @Override protected void onDestroy() {
+        nativePlayer.close();
         media.close();
         httpSources.close();
         if (files != null) files.onReceiveValue(null);

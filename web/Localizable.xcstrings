@@ -65572,6 +65572,214 @@
      }
     }
    }
+  },
+  "Lecteur vidéo": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecteur vidéo"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Video player"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reproductor de vídeo"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Leitor de vídeo"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Видеоплеер"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "视频播放器"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ビデオプレーヤー"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "مشغّل الفيديو"
+     }
+    }
+   }
+  },
+  "Lecteur de l’appareil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecteur de l’appareil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Device player"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reproductor del dispositivo"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Leitor do dispositivo"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Плеер устройства"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "设备播放器"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "デバイスのプレーヤー"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "مشغّل الجهاز"
+     }
+    }
+   }
+  },
+  "Lecteur de FLUX": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecteur de FLUX"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX player"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reproductor de FLUX"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Leitor do FLUX"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Плеер FLUX"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUX 播放器"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLUXのプレーヤー"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "مشغّل FLUX"
+     }
+    }
+   }
+  },
+  "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de FLUX seulement si l’image n’apparaît pas.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de FLUX seulement si l’image n’apparaît pas."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The device player also plays what the browser cannot decode. Go back to the FLUX player only if no picture appears."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "El reproductor del dispositivo también reproduce lo que el navegador no decodifica. Vuelva al reproductor de FLUX solo si no aparece la imagen."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O leitor do dispositivo também reproduz o que o navegador não descodifica. Volte ao leitor do FLUX apenas se a imagem não aparecer."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Плеер устройства воспроизводит и то, что не декодирует браузер. Возвращайтесь к плееру FLUX, только если изображение не появляется."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "设备播放器还能播放浏览器无法解码的内容。仅在没有画面时才改回 FLUX 播放器。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "デバイスのプレーヤーは、ブラウザがデコードできない映像も再生します。映像が表示されない場合のみ、FLUXのプレーヤーに戻してください。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "مشغّل الجهاز يشغّل أيضًا ما لا يستطيع المتصفح فك ترميزه. عُد إلى مشغّل FLUX فقط إذا لم تظهر الصورة."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

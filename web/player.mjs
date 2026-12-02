@@ -32,8 +32,177 @@ function androidMedia(command) {
   } catch { return {}; }
 }
 
-function attempts(video, addresses) {
-  const list = [];
+// The player of the device, where the application has one. The page played channels and films
+// itself, with the decoders a browser allows: on a television box that gave sound without a
+// picture ("son mais pas image, image pop et repart, bref canage sur android", David, 2/12),
+// where every other IPTV application, which hands its streams to Android, was fine. Android
+// draws the picture under the page, which keeps its commands and is clear where the picture is.
+function deviceCommand(command) {
+  try {
+    return JSON.parse(window.prompt("flux-android-player-v1", JSON.stringify(command)) || "{}");
+  } catch { return {}; }
+}
+
+export function hasDevicePlayer() {
+  return globalThis.location?.origin === "https://appassets.androidplatform.net" &&
+    deviceCommand({ action: "state" }).ok === true;
+}
+
+function languageName(code) {
+  if (!code) return "";
+  try {
+    return new Intl.DisplayNames([globalThis.document?.documentElement?.lang || "fr"], { type: "language" }).of(code) || code;
+  } catch { return code; }
+}
+
+// What the commands of the page ask of a video, and read on it, is answered by the player of
+// the device: the element stays where it was, with no picture of its own.
+function deviceSession(video, url, { autoplay, startAt, live, timeout, ready, failed, loading }) {
+  const page = globalThis.document?.documentElement;
+  const under = Array.from(globalThis.document?.querySelectorAll?.("dialog[open]") || []).filter(dialog => !dialog.contains(video));
+  let report = {}, wanted = autoplay, prepared = false, shown = false, settled = false, closed = false;
+  let seen = false, moves = false, target = null, origin = null, position = 0, movedAt = 0, reopened = 0;
+  let timer, deadline, steady, again;
+  const emit = name => video.dispatchEvent(new Event(name));
+  const paused = () => report.state === "playing" ? false : !report.state || report.state === "preparing" ? !wanted : true;
+  const volume = () => { deviceCommand({ action: "mute", muted: !!video.muted }); };
+  const speed = () => { deviceCommand({ action: "rate", rate: Number(video.playbackRate) || 1 }); };
+  function seek(value) {
+    if (!Number.isFinite(value)) return;
+    target = Math.max(0, value);
+    emit("seeking");
+    take(deviceCommand({ action: "seek", position: target }));
+  }
+  const shadow = {
+    currentTime: { get: () => target ?? position, set: value => seek(Number(value)) },
+    duration: { get: () => report.duration ?? (prepared ? Infinity : NaN) },
+    paused: { get: paused },
+    ended: { get: () => report.state === "ended" },
+    seeking: { get: () => target !== null || report.seeking === true },
+    readyState: { get: () => shown ? 4 : prepared ? 1 : 0 },
+    videoWidth: { get: () => report.width || 0 },
+    videoHeight: { get: () => report.height || 0 },
+    currentSrc: { get: () => url.href },
+    play: { value() { wanted = true; take(deviceCommand({ action: "play" })); return Promise.resolve(); } },
+    pause: { value() { wanted = false; take(deviceCommand({ action: "pause" })); } },
+  };
+  // A channel whose provider hangs up is asked for again, as every IPTV player does, and a film
+  // takes up where it stopped: at once, then after a breath, for a provider that counts its
+  // connections. Three times in a row is a stream that does not hold.
+  function lost(next) {
+    if (again) return;
+    if (seen && reopened < 3 && !next.refused && next.state !== "idle") {
+      loading();
+      again = setTimeout(() => { again = null; open(live ? 0 : position); }, 1500 * reopened++);
+      return;
+    }
+    failed(next.refused ? "Cette adresse du réseau local demande votre accord." :
+      next.state === "silent" ? "Le serveur vidéo ne fournit aucune image." :
+      next.state === "stalled" ? "Le serveur vidéo ne fournit plus d’image." :
+      "Le lecteur de l’appareil ne peut pas lire ce flux.", live ? 0 : position);
+  }
+  function take(next) {
+    if (closed || again || next?.ok !== true) return;
+    if (next.state === "failed" || next.state === "idle" || (live && next.state === "ended")) { lost(next); return; }
+    const wasPaused = paused(), wasEnded = report.state === "ended", duration = report.duration;
+    report = next;
+    // A film that has ended is at its end, whatever Android then says of its place.
+    const place = next.state === "ended" && next.duration > 0 ? next.duration : next.position;
+    if (target !== null && !next.seeking) {
+      target = null;
+      if (Number.isFinite(place)) position = place;
+      emit("seeked");
+    }
+    if (!prepared && next.state !== "preparing") {
+      prepared = true;
+      emit("loadedmetadata");
+      emit("durationchange");
+    } else if (prepared && next.duration !== duration) emit("durationchange");
+    if (next.state !== "playing") movedAt = performance.now();
+    if (target === null && Number.isFinite(place) && place !== position) {
+      position = place;
+      movedAt = performance.now();
+      if (shown) moves = true;
+      emit("timeupdate");
+    }
+    if (next.state === "playing" && origin === null) origin = position;
+    // The first picture, said by Android; where it does not say, a second of a stream that runs.
+    if (!shown && (next.rendered || (origin !== null && position - origin >= 1))) {
+      shown = seen = true;
+      emit("loadeddata");
+      emit("playing");
+      steady = setTimeout(() => { reopened = 0; }, 30000);
+    }
+    if (!settled && prepared && !next.seeking && (shown || next.state === "paused")) {
+      settled = true;
+      clearTimeout(deadline);
+      ready();
+    }
+    const isPaused = paused();
+    if (isPaused !== wasPaused) emit(isPaused ? "pause" : "play");
+    if (next.state === "ended" && !wasEnded) emit("ended");
+    // A channel that ran and no longer moves has lost its provider without a word of it.
+    if (live && settled && moves && next.state === "playing" && performance.now() - movedAt > timeout)
+      lost({ state: "stalled" });
+  }
+  function open(at) {
+    clearTimeout(deadline);
+    clearTimeout(steady);
+    report = {};
+    prepared = shown = settled = moves = false;
+    target = origin = null;
+    position = at;
+    movedAt = performance.now();
+    emit("loadstart");
+    deadline = setTimeout(() => { if (!settled) lost({ state: "silent" }); }, timeout);
+    const first = deviceCommand({ action: "open", url: url.href, position: at, autoplay: wanted, muted: !!video.muted });
+    if (first.ok !== true) { failed("Android n’a pas pu ouvrir cette source vidéo.", live ? 0 : position); return; }
+    if (Number(video.playbackRate) > 0 && Number(video.playbackRate) !== 1) speed();
+    take(first);
+  }
+  return {
+    // Apart from its making: a stream refused at once gives its place to the next one.
+    open() {
+      for (const [name, descriptor] of Object.entries(shadow))
+        Object.defineProperty(video, name, { configurable: true, ...descriptor });
+      video.addEventListener("volumechange", volume);
+      video.addEventListener("ratechange", speed);
+      page?.classList.add("device-video");
+      for (const dialog of under) dialog.classList.add("under-video");
+      timer = setInterval(() => take(deviceCommand({ action: "state" })), 250);
+      // The commands of the page go away from a picture that plays: they are told it does.
+      if (wanted) emit("play");
+      open(startAt);
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      clearInterval(timer);
+      clearTimeout(deadline);
+      clearTimeout(steady);
+      clearTimeout(again);
+      video.removeEventListener("volumechange", volume);
+      video.removeEventListener("ratechange", speed);
+      for (const name of Object.keys(shadow)) delete video[name];
+      deviceCommand({ action: "close" });
+      page?.classList.remove("device-video");
+      for (const dialog of under) dialog.classList.remove("under-video");
+    },
+    tracks() {
+      const audio = deviceCommand({ action: "state", tracks: true }).audio || [];
+      return {
+        audio: audio.map((track, index) => ({
+          id: track.id, label: languageName(track.language) || "Piste " + (index + 1), selected: track.selected === true,
+        })),
+        subtitles: [],
+      };
+    },
+    select(track) { deviceCommand({ action: "select", track }); },
+  };
+}
+
+function attempts(video, addresses, device = false) {
+  const list = [], first = [];
   for (const value of new Set(addresses)) {
     let url;
     try {
@@ -53,6 +222,8 @@ function attempts(video, addresses) {
     const ts =
       /\.(?:ts|m2ts)$/i.test(url.pathname) || /^ts$/i.test(output || "");
     if (androidMediaURL(url)) {
+      // The player of the device first, for every address: the page plays what it could not.
+      if (device) first.push({ url, method: "device" });
       // The bundled JS demuxers read segments through Android, including provider CDN redirects.
       if (hls || ts) list.push({ url, method: hls ? "hls" : "ts" });
       list.push({ url, method: "native" });
@@ -74,18 +245,24 @@ function attempts(video, addresses) {
       list.push({ url, method: "native" });
     if (hls || ts) list.push({ url, method: hls ? "hls" : "ts" });
   }
-  return list;
+  return [...first, ...list];
 }
 
-export function createPlayer(video, message, timeoutSeconds = () => 20, liveBufferMinutes = () => 15) {
+// `devicePlayer` is for the player that fills the screen: the picture of the device is under
+// the whole page, where a preview in a sheet has no place of its own. It says, at each title,
+// whether its user still wants it.
+export function createPlayer(video, message, timeoutSeconds = () => 20, liveBufferMinutes = () => 15, devicePlayer = () => false) {
   let generation = 0,
     engine,
+    session,
     timer;
   let joinedAt = null;
   let arrival = null;
   let bufferedLive = false;
   let retention = 900;
   function liveRange() {
+    // The player of the device keeps nothing of what a channel has shown.
+    if (session) return null;
     if (joinedAt === null || video.dataset.kind !== "live" || video.readyState < 2) return null;
     // A native live playlist can drop segments much sooner than a MediaSource
     // back buffer. For the latter only expose the contiguous media actually held.
@@ -120,6 +297,11 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
       engine = null;
       old.destroy();
     }
+    if (session) {
+      const old = session;
+      session = null;
+      old.close();
+    }
     video.pause();
     video.removeAttribute("src");
     video.load();
@@ -140,7 +322,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     stop();
     video.hidden = false;
     retention = liveBufferMinutes() === 0 ? Infinity : 900;
-    const queue = attempts(video, [address, ...alternatives]);
+    const queue = attempts(video, [address, ...alternatives], devicePlayer() && hasDevicePlayer());
     const failures = new Map();
     function next() {
       reset();
@@ -170,6 +352,28 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         if (http || !failures.get(format)?.http)
           failures.set(format, { http, status, text: format + " — " + (http ? "HTTP " + status : reason) });
         next();
+      }
+      const timeout = 1000 * Math.min(90, Math.max(5, Number(timeoutSeconds()) || 20));
+      if (method === "device") {
+        session = deviceSession(video, url, {
+          autoplay, startAt, timeout, live: video.dataset.kind === "live",
+          ready() {
+            if (current !== generation) return;
+            delete video.dataset.positioning;
+            message("");
+          },
+          // What follows takes a film up where the player of the device left it.
+          failed(reason, position) {
+            if (current !== generation) return;
+            if (position > 0) startAt = position;
+            failed(reason);
+          },
+          loading() { if (current === generation) message("Chargement…"); },
+        });
+        // Android gathers a few seconds of a stream before it shows it: the wait is said.
+        message("Chargement…");
+        session.open();
+        return;
       }
       if (mediaSession && mediaSession.original !== url.href) closeMediaSession();
       let playbackURL = url.href;
@@ -202,7 +406,6 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
               : "Le navigateur n’a pas pu ouvrir cette vidéo.",
         );
       };
-      const timeout = 1000 * Math.min(90, Math.max(5, Number(timeoutSeconds()) || 20));
       const ready = () => {
         if (current !== generation) return;
         clearTimeout(timer);
@@ -312,6 +515,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     next();
   }
   function tracks() {
+    if (session) return session.tracks();
     const audio = engine?.audioTracks
       ? engine.audioTracks.map((t, id) => ({
           id,
@@ -337,6 +541,10 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     return { audio, subtitles };
   }
   function selectTrack(kind, id) {
+    if (session) {
+      if (kind === "audio") session.select(id);
+      return;
+    }
     if (kind === "audio") {
       if (engine?.audioTracks) engine.audioTrack = id;
       else

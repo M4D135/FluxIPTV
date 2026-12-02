@@ -1245,6 +1245,22 @@ fieldset {
   height: 100%;
   object-fit: contain;
 }
+/* The picture of the player of the device (Android) is drawn under the page: while it plays,
+   whatever is not a command of the player lets it through. */
+html.device-video,
+html.device-video body {
+  background: transparent !important;
+}
+html.device-video body > :not(dialog),
+html.device-video dialog.under-video {
+  visibility: hidden !important;
+}
+html.device-video #play-dialog,
+html.device-video dialog::backdrop {
+  background: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
 .player-head {
   position: absolute;
   top: 4%;

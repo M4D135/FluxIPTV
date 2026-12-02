@@ -35,7 +35,7 @@ import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
 import { dockOrder, screenNavigation, onHold } from "./desktop.mjs";
-import { createPlayer } from "./player.mjs";
+import { createPlayer, hasDevicePlayer } from "./player.mjs";
 import { settings } from "./settings.mjs";
 import { mountControls, playbackTime } from "./controls.mjs";
 import { installRemoteControls } from "./remote-controls.mjs";
@@ -73,6 +73,7 @@ const prefs = Object.assign(
     liveBufferMinutes: 15,
     resume: "on",
     autoplay: "on",
+    devicePlayer: "on",
     muted: "off",
     subs: "off",
     focusLook: "halo",
@@ -186,9 +187,10 @@ if (!favorites || typeof favorites !== "object" || Array.isArray(favorites))
 if (!Array.isArray(favorites.Favoris)) favorites.Favoris = [];
 const itemKeys = new Map();
 let indexed = null;
+// The player that fills the screen is the one of the device where the application has one.
 const player = createPlayer($("#player"), (m) => {
   $("#play-status").textContent = uiText(m);
-}, () => Number(prefs.timeout), () => prefs.liveBufferMinutes);
+}, () => Number(prefs.timeout), () => prefs.liveBufferMinutes, () => prefs.devicePlayer !== "off");
 for (const i of document.querySelectorAll("[data-icon]"))
   i.replaceWith(icon(i.dataset.icon));
 function route() {
@@ -1745,6 +1747,7 @@ function render(returnToDock = false) {
           source,
           prefs,
           remoteControls,
+          devicePlayer: hasDevicePlayer(),
           goBack,
           backLabel: backLabel(),
           save: savePref,
@@ -1802,11 +1805,12 @@ detail.addEventListener("close", () => {
 });
 playDialog.addEventListener("close", () => {
   if (playDialog.open) return;
-  restoreLauncher(playerLauncher);
-  playerLauncher = null;
   recordPosition();
   resumeKey = "";
+  // The page comes back from under the picture of the device before the remote is given its place.
   player.stop();
+  restoreLauncher(playerLauncher);
+  playerLauncher = null;
   nowPlaying = null;
   drawDock();
 });
