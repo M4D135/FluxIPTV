@@ -384,6 +384,10 @@ struct FluxScreen: View, Equatable {
     @State private var heldSeasonNumber: Int?
     @State private var heldEpisodeID: String?
     @State private var pendingBrowseRestore = true
+    /// A section of films or of series was opened from the home screen or
+    /// from the dock: it stands on its first title, whatever title its list,
+    /// which may arrive after it opened, had kept (David, 1/12).
+    @State private var opensFromTheTop = false
     @State private var browseRestoreTask: Task<Void, Never>?
     #if os(tvOS)
     @State private var pendingBrowseFocus: BrowseRestoreFocusRequest?
@@ -4789,6 +4793,7 @@ struct FluxScreen: View, Equatable {
         library.flushBrowsingPreferences()
         home()
         library.contentKind = kind
+        opensFromTheTop = fromTheTop
         if fromTheTop { library.browseItemID = nil }
         restoreBrowsingContext()
     }
@@ -4823,6 +4828,11 @@ struct FluxScreen: View, Equatable {
         let source = library.selectedSourceID
         let kind = library.contentKind
         let context = catalogFocusContext
+        // The list read after the section opened gives back the title it had
+        // kept: on the Apple TV of David, the films, opened while the list
+        // was loading, stood again in the middle of the second row (2/12).
+        if opensFromTheTop, kind != .live { library.browseItemID = nil }
+        opensFromTheTop = false
         let rememberedItemID = library.browseItemID
         browseRestoreTask = Task { @MainActor in
             await Task.yield()
@@ -7324,6 +7334,7 @@ extension FluxScreen {
         library.flushBrowsingPreferences()
         deskHistory.reset()
         homeHover = nil; dockFan = nil
+        opensFromTheTop = false
         page = .home
         focusID = currentDockID
         systemFocus = focusID
@@ -7351,6 +7362,7 @@ extension FluxScreen {
         let fromTheTop = kind != .live
         if library.contentKind == kind {
             home()
+            opensFromTheTop = fromTheTop
             if fromTheTop { library.browseItemID = nil }
             // A television always puts the remote back in its content.
             #if os(tvOS)
