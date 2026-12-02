@@ -23,6 +23,10 @@ Deux parcours de télécommande disaient l’ancien ordre et suivent le nouveau 
 
 Le code web et le code Java n’ont pas changé depuis la 0.9.46.
 
+**Les six paquets et la publication, le 2 décembre vers 23 h.** Mêmes recettes (`work/claude-qa/release-0.9.47/`, hors dépôt) : Mac et Apple TV depuis `4325363`, Android, Windows, Linux et LG depuis `4c0e103` ; version 0.9.47 (89) relue dans chacun, dossier web du paquet Android identique au dépôt, certificat de l’APK égal à `ports/android/release-cert.sha256`, `codesign` du Mac vérifié, treize fichiers, `SHA256SUMS` vérifié. Branche poussée (`2239aff..8368cc4`), paquets déposés et contrôlés sur le serveur, site publié depuis `8368cc4`. Relevé en production : `version.json` dit 0.9.47 (89) ; `/tv` renvoie vers `telechargements/0.9.47/FLUX-Android.apk` ; six paquets à la taille et à l’empreinte des fichiers locaux ; `SHA256SUMS` et flux du Mac identiques au dépôt ; seize fichiers du site identiques au dépôt.
+
+**Pas fait.** La mise à jour directe d’Android n’a pas été rejouée pour ce numéro (le paquet Android ne diffère de la 0.9.46 que par sa version). L’Apple TV de la chambre garde sa version précédente : FLUX y tournait au moment de la publication, l’application de la 0.9.47 est construite pour elle et attend l’accord de David pour la remplacer.
+
 ## 2 décembre, 22 h 15 · 0.9.46 (88) — le filtre au-dessus des pays, et le clavier d’Android seulement sur OK
 
 **Ses mots**, avec une photo de la colonne de la télévision sur son boîtier (sa liste s’y charge : 2 371 chaînes sous « France (FR) ») : « filtre aubdessus de langue carnau defilement sur android ca ouvre le clavier sinon ». Dans la colonne, le bouton des pays était suivi du champ « Filtrer les catégories », puis de la liste : monter depuis la liste passait par le champ, et Android sort son clavier dès qu’un champ de texte a le focus.
