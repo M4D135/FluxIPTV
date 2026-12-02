@@ -35,6 +35,10 @@
 
 **Ce que cela ne change pas ce soir.** Le boîtier de David porte encore l’ancienne logique tant qu’il n’a pas pris une version : il la prend par Réglages › Diagnostic › « Rechercher une mise à jour… », ou en rouvrant FLUX après l’avoir arrêté. À partir de la 0.9.45, les suivantes se proposent d’elles-mêmes.
 
+**Les six paquets et la publication, le 2 décembre vers 21 h 35.** Mêmes recettes (`work/claude-qa/release-0.9.45/`, hors dépôt) : Mac et Apple TV depuis `472b42a`, Android, Windows, Linux et LG depuis `f01c3c4` ; version 0.9.45 (87) relue dans chacun, dossier web du paquet Android identique au dépôt, certificat de l’APK égal à `ports/android/release-cert.sha256`, treize fichiers, `SHA256SUMS` vérifié. Branche poussée (`454de3f..5120a70`), paquets déposés et contrôlés sur le serveur, site publié depuis `5120a70`. Relevé en production : `version.json` dit 0.9.45 (87) ; `/tv` renvoie vers `telechargements/0.9.45/FLUX-Android.apk` ; six paquets à la taille et à l’empreinte des fichiers locaux ; `SHA256SUMS` et flux du Mac identiques au dépôt ; seize fichiers du site identiques au dépôt.
+
+**Avec les paquets publiés**, sur l’émulateur : la 0.9.44 publiée propose la 0.9.45 à son démarrage et s’y met à jour (build 87) ; dans cette 0.9.45, face au faux fournisseur qui refuse les navigateurs et renvoie ses chaînes vers un autre hôte en clair : la liste se charge d’une pression, la chaîne se lit, aucune question. Captures dans `work/claude-qa/android/essai-renvoi/` et `essai-0945/` (hors dépôt).
+
 ## 2 décembre, 21 h 30 · 0.9.44 (86) — un fournisseur en HTTP, sur Android, comme dans les autres lecteurs
 
 **Ses mots**, après la 0.9.43 et la capture de son parcours (« HTTPS indisponible… Essayer directement en HTTP », puis la question d’Android) : « non laisse, et aussi cette erreur avec les adresses http fait chier ça marche les autres app , sur android fait chier la commentu vois sur la derniere capture », « non il fait erreur 513 », « en m3u cette adresse est ok aussi ». « non laisse » : le compte rendu en cours ; la relance automatique d’Android et l’entrée WandaVision de son dock restent en l’état.
