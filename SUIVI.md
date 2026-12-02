@@ -24,6 +24,10 @@
 
 **Vu au passage, non touché** : depuis la grille, Haut mène au bouton de disposition (« Vertical ») plutôt qu’au champ de recherche des titres, qu’on rejoint ensuite par Gauche. Le mode télévision n’a pas été essayé sur un vrai boîtier ni avec le clavier d’Android TV, seulement avec celui de l’émulateur.
 
+**Les six paquets et la publication, le 2 décembre vers 21 h 55.** Mêmes recettes (`work/claude-qa/release-0.9.46/`, hors dépôt) : Mac et Apple TV depuis `c1bc708`, Android, Windows, Linux et LG depuis `6db1db3` ; version 0.9.46 (88) relue dans chacun, dossier web du paquet Android identique au dépôt (`tv-keyboard.mjs` compris), certificat de l’APK égal à `ports/android/release-cert.sha256`, treize fichiers, `SHA256SUMS` vérifié. Branche poussée (`bb18777..cd1ca92`), paquets déposés et contrôlés sur le serveur, site publié depuis `cd1ca92`. Relevé en production : `version.json` dit 0.9.46 (88) ; `/tv` renvoie vers `telechargements/0.9.46/FLUX-Android.apk` ; six paquets à la taille et à l’empreinte des fichiers locaux ; `SHA256SUMS` et flux du Mac identiques au dépôt ; seize fichiers du site identiques au dépôt.
+
+**Avec les paquets publiés**, sur l’émulateur : la 0.9.45 publiée propose la 0.9.46, pose la question d’Android, dit ensuite « La mise à jour n’est pas installée. Si Android vient de vous demander… pressez de nouveau « Mettre à jour ». », et s’installe à la seconde pression (build 88) ; dans la 0.9.46 ainsi arrivée, la colonne de la télévision montre le filtre au-dessus des pays. Captures dans `work/claude-qa/android/essai-0946/` (hors dépôt).
+
 ## 2 décembre, 22 h · 0.9.45 (87) — « Autoriser la lecture sur cet hôte ? » : un boîtier resté en arrière
 
 **Ses mots**, avec une photo de son téléviseur : « c quoi cette merde a la lecture ??? ». La photo montre la fenêtre d’Android « Autoriser la lecture sur cet hôte ? », un hôte de son fournisseur en `http://` et la phrase « Ce média demande une connexion HTTP sans chiffrement. » L’hôte n’est recopié nulle part.
