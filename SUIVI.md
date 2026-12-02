@@ -1,6 +1,6 @@
 # Suivi du travail — FLUX IPTV
 
-## 3 décembre, 0 h 05 · 0.9.49 (91) — chaînes et films lus par le lecteur d’Android
+## 3 décembre, 0 h 00 · 0.9.49 (91) — chaînes et films lus par le lecteur d’Android
 
 **Ses mots**, avec une photo de son téléviseur (une grande icône de lecture, noire sur fond clair, à la place de l’image) : « son mais pas image, image pop et repart, bref canage sur android. aussi, mise a jour playlist on doit pouvoir choisir frequence, 1j 3j manuel. guide des programme aussi on active ou pas car ça fait charger longtemps la playlist si on active donc si pas actif et maj sans lui, a l'activation maj playlist pour recup guide sinon sindesactive on charge pas le guidz ».
 
@@ -24,7 +24,13 @@ Cette version répond à la première phrase, la lecture. La fréquence de mise 
 
 **Limites connues du lecteur de l’appareil** : pas de retour en arrière dans le direct, pas de sous-titres ; Android réunit environ 200 ko d’un flux avant de le montrer (trois secondes sur l’émulateur pour une chaîne `.ts`) ; une chaîne `.ts` absente n’est dite illisible qu’au bout du délai d’ouverture (20 s par défaut), parce qu’Android redemande huit fois l’adresse avant de renoncer — le lecteur de la page le disait en une seconde ; le flux d’essai n’a pas de piste audio, le son n’a donc été vérifié que par l’état du lecteur (coupé, rendu).
 
+**Les six paquets et la publication, le 3 décembre à 0 h 00.** Mêmes recettes (`work/claude-qa/release-0.9.49/`, hors dépôt, avec cette fois `mac.sh` et `verifier.sh`) : Mac et Apple TV depuis `1312d5d`, Android, Windows, Linux et LG depuis `c730e63` ; version 0.9.49 (91) relue dans chacun, dossier web du paquet Android identique au dépôt, certificat de l’APK égal à `ports/android/release-cert.sha256`. Treize fichiers déposés et contrôlés sur le serveur, branche poussée (`cf08b8a`), site publié. En production : `version.json` dit 0.9.49 (91), `/tv` renvoie vers l’APK de la 0.9.49, les six paquets ont la taille et l’empreinte des fichiers construits, l’APK téléchargé en entier a la même empreinte, `SHA256SUMS` est identique, l’annonce Mac nomme la 0.9.49, 33 fichiers du site sont identiques au dépôt.
+
+**Avec les paquets publiés**, sur l’émulateur : la 0.9.48 publiée, installée neuve avec la source d’essai, propose « FLUX 0.9.49 (91) » à son lancement ; Android demande une fois d’autoriser FLUX à installer des applications (première installation), la seconde pression installe ; la 0.9.49 rouvre la liste, et une chaîne s’y lit par le lecteur d’Android (un `VideoView` sous la page, requêtes du lecteur vues par le faux fournisseur), pause comprise.
+
 **Pas vérifié** : rien sur le boîtier de David, ni avec un vrai fournisseur. C’est son essai qui dira si l’image arrive.
+
+**Vu en passant, pas changé** : à la télécommande, l’en-tête du lecteur (Retour, titre, heure) reste affiché pendant la lecture parce que la sélection s’y trouve (`.hide-controls .player-head:focus-within`) ; c’était déjà le cas avec le lecteur de la page.
 
 **Ce qui reste de sa demande** : la fréquence de mise à jour de la liste (1 jour, 3 jours, manuelle), qui demande de garder la liste sur l’appareil — commencé pour le web et Android, pas publié ; le guide des programmes activable — il n’existe que dans les applications Apple, la version web et Android n’en a pas encore.
 
