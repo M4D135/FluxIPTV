@@ -374,9 +374,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         defer { app.terminate() }
         let countries = element("navigation-countries", in: app)
         let reconnect = element("navigation-reconnect-source", in: app)
-        // The column now starts with the Back/Home header.
+        // The column starts with the Back/Home header, then the filter of
+        // the categories, then the countries ("filtre au-dessus de langue",
+        // "fais pareil partout toutes versions", David, 2/12).
         assertFocus(element("desk-back", in: app), logical: "desk-back", in: app)
-        XCUIRemote.shared.press(.down)
+        move(.down, to: countries, maximumPresses: 2, in: app)
         assertFocus(countries, logical: "countries", in: app)
         XCTAssertTrue(reconnect.waitForExistence(timeout: 10))
 
@@ -3063,9 +3065,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertGreaterThan(channel(1).frame.height, originalWidth * 9 / 16 + 20)
         for _ in 0..<6 where !((logical.value as? String) ?? "").hasPrefix("group-") { XCUIRemote.shared.press(.left) }
         assertCondition(NSPredicate(format: "value BEGINSWITH %@", "group-"), on: logical, in: app)
-        // Above the country picker is Home; the fold is to its right.
+        // The countries are the first row above the list; above them the
+        // filter of the categories, then Home; the fold is to its right.
         move(.up, to: element("navigation-countries", in: app), maximumPresses: 3, in: app)
-        XCUIRemote.shared.press(.up)
+        move(.up, to: element("desk-home", in: app), maximumPresses: 2, in: app)
         assertFocus(element("desk-home", in: app), in: app)
         XCUIRemote.shared.press(.right)
         assertFocus(fold, in: app)

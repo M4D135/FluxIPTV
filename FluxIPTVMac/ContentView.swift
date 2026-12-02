@@ -3094,7 +3094,7 @@ struct FluxScreen: View, Equatable {
             Label("VOTRE TÉLÉVISION", systemImage: "tv")
                 .font(.caption.weight(.semibold)).tracking(1.5).foregroundStyle(.secondary)
                 .padding(.horizontal, 10).padding(.top, 4)
-            liveCountryButton
+            // The filter above the countries, as in the column of the desk.
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Filtrer les catégories", text: $library.groupSearch)
@@ -3110,6 +3110,7 @@ struct FluxScreen: View, Equatable {
                 }
             }.font(.callout).padding(11)
                 .background(.black.opacity(0.15), in: RoundedRectangle(cornerRadius: 13))
+            liveCountryButton
             ScrollViewReader { categoryReader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 5) {
@@ -8273,7 +8274,10 @@ extension FluxScreen {
     @ViewBuilder private var scopeSidebar: some View {
         let kind = library.contentKind
         sidebarHeading(kind == .live ? "TÉLÉVISION" : kind == .movie ? "FILMS" : "SÉRIES")
-        if facetAvailable { liveCountryButton }
+        // The filter of the categories above the countries, on every
+        // screen: "filtre au-dessus de langue", then "fais pareil partout
+        // toutes versions" (David, 2/12). The list and the countries are
+        // next to each other, and no field of text stands between them.
         #if os(tvOS)
         // The field of the television opens its own keyboard. As fine as a
         // row of the column since the 0.9.18 (`LiveTVScopeLabel.font`).
@@ -8320,6 +8324,7 @@ extension FluxScreen {
         .frame(minHeight: Self.fineFieldHeight + 2 * Desk.tv(3))
         .fluxWindow(radius: Desk.tv(14))
         #endif
+        if facetAvailable { liveCountryButton }
         ScrollViewReader { reader in
             let _ = (scrolls.column = reader)
             ScrollView {
