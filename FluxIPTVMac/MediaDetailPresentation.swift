@@ -83,6 +83,9 @@ struct MediaDetailPresentation: View {
     /// True when the last episode selection came from the keyboard or remote;
     /// only then does the list scroll to it. A pointer never moves the list.
     @State private var keyboardSelection = false
+    #if os(macOS)
+    @State private var episodePointerPosition = NSEvent.mouseLocation
+    #endif
     #if os(tvOS)
     /// Control that is being handed the remote, until it says it has it.
     @State private var claiming: String?
@@ -594,7 +597,11 @@ struct MediaDetailPresentation: View {
         .accessibilityIdentifier("media-detail-episode-\(episode.id)")
         .accessibilityLabel("Épisode \(number), \(episode.name)")
         .accessibilityHint("Lire cet épisode.")
+        #if os(macOS)
+        .onContinuousHover { pointAtEpisode(episode, phase: $0) }
+        #else
         .onHover { inside in if inside { focusedID = id; selectedEpisodeID = episode.id } }
+        #endif
     }
     #endif
 
@@ -730,7 +737,28 @@ struct MediaDetailPresentation: View {
             seasonLoading = false; seasonFailed = true
         }
     }
-    private func setFocus(_ id: String) { focusedID = id; nativeFocus = id }
+    private func setFocus(_ id: String) {
+        #if os(macOS)
+        episodePointerPosition = NSEvent.mouseLocation
+        #endif
+        focusedID = id
+        nativeFocus = id
+    }
+
+    #if os(macOS)
+    private func pointAtEpisode(_ episode: IPTVItem, phase: HoverPhase) {
+        guard case .active = phase else { return }
+        let position = NSEvent.mouseLocation
+        // Opening or scrolling a season can slide another episode under a resting pointer.
+        guard position != episodePointerPosition else { return }
+        episodePointerPosition = position
+        let id = "episode:\(episode.id)"
+        guard selectedEpisodeID != episode.id || focusedID != id else { return }
+        keyboardSelection = false
+        focusedID = id
+        selectedEpisodeID = episode.id
+    }
+    #endif
     /// The control that a fiche opens on: what plays the title, or Back
     /// while a series has no episode to play yet.
     private var openingFocus: String { item.isSeriesCollection && selectedEpisode == nil ? "back" : "play" }
@@ -1017,8 +1045,8 @@ struct MediaDetailPresentation: View {
     }
 
     private func crewLine(_ title: String, people: [IPTVPersonCredit], id: String) -> some View {
-        (Text(title + "  ").foregroundColor(.white.opacity(0.55))
-         + Text(crewText(people)).foregroundColor(.white.opacity(0.90)))
+        (Text(InterfaceLanguage.text(title) + "  ").foregroundColor(.white.opacity(0.75))
+         + Text(crewText(people)).foregroundColor(.white))
             .font(Desk.font(.caption))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1028,12 +1056,17 @@ struct MediaDetailPresentation: View {
     private func castPortrait(_ person: IPTVPersonCredit, index: Int, width: CGFloat, imageHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Desk.tv(4)) {
             FilmCastPhoto(person: person, index: index)
+                #if os(macOS) || os(tvOS)
+                .frame(width: min(width, imageHeight), height: imageHeight)
+                .clipShape(Circle())
+                #else
                 .frame(width: width, height: imageHeight)
                 .clipShape(RoundedRectangle(cornerRadius: Desk.tv(12)))
+                #endif
             Text(person.name).font(Desk.font(.caption, .semibold))
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             if let role = TitleFacts.clean(person.role) {
-                Text(role).font(Desk.font(.caption2)).foregroundStyle(.white.opacity(0.62))
+                Text(role).font(Desk.font(.caption2)).foregroundStyle(.white.opacity(0.78))
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1372,6 +1405,18 @@ private struct MediaDetailControlStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Desk.tv(16), style: .continuous)
+        #if os(iOS)
+        let ink = emphasized ? Color.yellow : .white
+        let fill = primary ? Color.cyan.opacity(highlighted ? 0.4 : 0.28)
+            : emphasized ? Color.yellow.opacity(highlighted ? 0.25 : 0.15)
+            : .white.opacity(highlighted ? 0.16 : 0.05)
+        #else
+        let ink = primary ? Color(white: 0.09) : emphasized ? Color(red: 1, green: 0.84, blue: 0.45) : .white
+        let fill = primary ? Color.white.opacity(highlighted ? 1 : 0.92)
+            : emphasized ? Color(red: 0.21, green: 0.15, blue: 0.06).opacity(0.88)
+            : .black.opacity(highlighted ? 0.50 : 0.33)
+        #endif
         configuration.label
             .minimumScaleFactor(emphasized ? 0.8 : 1)
             #if os(iOS)
@@ -1384,13 +1429,20 @@ private struct MediaDetailControlStyle: ButtonStyle {
             .padding(.horizontal, Desk.tv(compact ? 8 : 18)).padding(.vertical, Desk.tv(12))
             .frame(minWidth: emphasized ? Desk.tv(150) : compact ? Desk.tv(48) : nil, minHeight: Desk.tv(66))
             #endif
-            .foregroundStyle((emphasized ? Color.yellow : .white).opacity(isEnabled ? 1 : 0.5))
-            .background(primary ? Color.cyan.opacity(highlighted ? 0.4 : 0.28)
-                        : emphasized ? Color.yellow.opacity(highlighted ? 0.25 : 0.15)
-                        : .white.opacity(highlighted ? 0.16 : 0.05), in: RoundedRectangle(cornerRadius: Desk.tv(16)))
+            .foregroundStyle(ink.opacity(isEnabled ? 1 : 0.5))
+            .background(fill, in: shape)
             .fluxWindow(radius: Desk.tv(16))
-            .overlay(RoundedRectangle(cornerRadius: Desk.tv(16)).strokeBorder(highlighted && isEnabled ? .white
+            .overlay(shape.strokeBorder(highlighted && isEnabled ? .white
                 : emphasized ? .yellow.opacity(0.65) : .white.opacity(0.2), lineWidth: highlighted && isEnabled ? 3 : emphasized ? 2 : 1))
+            #if os(macOS) || os(tvOS)
+            .overlay {
+                if highlighted && isEnabled {
+                    shape.inset(by: -Desk.tv(4)).stroke(.white, lineWidth: Desk.tv(2))
+                        .shadow(color: .black.opacity(0.75), radius: Desk.tv(2))
+                        .allowsHitTesting(false)
+                }
+            }
+            #endif
             .opacity(configuration.isPressed ? 0.82 : 1)
             .contentShape(RoundedRectangle(cornerRadius: Desk.tv(16)))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
@@ -1418,7 +1470,10 @@ private struct MediaDetailEpisodeStyle: ButtonStyle {
 // MARK: - Desk fiche (Mac and Apple TV): a glass sheet over the blurred catalogue
 
 extension MediaDetailPresentation {
-    private var sectionTint: Color { item.isSeriesCollection ? .purple : item.kind == .live ? .cyan : .orange }
+    private var sectionTint: Color {
+        if item.isSeriesCollection { return Color(red: 0.78, green: 0.70, blue: 1) }
+        return item.kind == .live ? .cyan : Color(red: 1, green: 0.76, blue: 0.49)
+    }
     private var sectionTitle: String { item.isSeriesCollection ? "SÉRIE" : item.kind == .live ? "EN DIRECT" : "CINÉMA" }
     private var sectionSymbol: String { item.isSeriesCollection ? "square.stack.3d.up.fill" : item.kind == .live ? "tv.fill" : "film.fill" }
     private var caseYear: String? { details.year ?? item.details.year }
@@ -1438,12 +1493,13 @@ extension MediaDetailPresentation {
     }
 
     private var kindBadge: some View {
-        Label(LocalizedStringKey(sectionTitle), systemImage: sectionSymbol)
-            .font(Desk.system(12, .bold)).tracking(1.6)
-            .foregroundStyle(sectionTint)
-            .padding(.horizontal, Desk.pt(11)).padding(.vertical, Desk.pt(6))
-            .background(sectionTint.opacity(0.16), in: Capsule())
-            .overlay(Capsule().strokeBorder(sectionTint.opacity(0.35), lineWidth: 1))
+        Label {
+            Text(LocalizedStringKey(sectionTitle)).tracking(1.3)
+        } icon: {
+            Image(systemName: sectionSymbol).foregroundStyle(sectionTint)
+        }
+        .font(Desk.system(12, .semibold))
+        .foregroundStyle(.white.opacity(0.88))
     }
 
     private func clean(_ value: String?) -> String? { TitleFacts.clean(value) }
@@ -1462,8 +1518,8 @@ extension MediaDetailPresentation {
             Text(text).font(Desk.system(13, .semibold)).lineLimit(1)
         }
         .padding(.horizontal, Desk.pt(11)).padding(.vertical, Desk.pt(6))
-        .background(.white.opacity(0.10), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1))
+        .foregroundStyle(.white.opacity(0.91))
+        .background(.white.opacity(0.09), in: Capsule())
     }
 
     private var chips: some View {
@@ -1501,10 +1557,10 @@ extension MediaDetailPresentation {
                 .frame(width: edgeWidth).frame(maxHeight: .infinity)
                 .deskFocusSection()
             VStack(alignment: .leading, spacing: Desk.tv(18)) {
-                HStack {
+                HStack(spacing: Desk.tv(20)) {
                     control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
-                    Spacer(minLength: Desk.tv(12))
                     kindBadge
+                    Spacer(minLength: Desk.tv(12))
                 }
                 .deskFocusSection()
                 HStack(alignment: .top, spacing: gap) {
@@ -1548,21 +1604,33 @@ extension MediaDetailPresentation {
                 ArtworkView(url: item.backdropURL ?? item.logoURL, fit: false) { Color.clear }
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .clipped()
-                LinearGradient(colors: [.black.opacity(0.52), .black.opacity(0.12), .clear],
-                               startPoint: .leading, endPoint: .trailing)
+                readingScrim
             }
         }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var readingScrim: some View {
+        ZStack {
+            LinearGradient(stops: [
+                .init(color: .black.opacity(0.86), location: 0),
+                .init(color: .black.opacity(0.73), location: 0.38),
+                .init(color: .black.opacity(0.22), location: 0.72),
+                .init(color: .black.opacity(0.12), location: 1)
+            ], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, .black.opacity(0.48)], startPoint: .center, endPoint: .bottom)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private var filmInformation: some View {
         VStack(alignment: .leading, spacing: Desk.tv(10)) {
             Text(item.name)
-                .font(.system(size: Desk.tv(46), weight: .bold, design: .rounded)).tracking(-0.4)
+                .font(.system(size: Desk.tv(53), weight: .bold)).tracking(-0.7)
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("media-detail-title")
             chips
-            HStack(spacing: Desk.tv(6)) {
+            HStack(spacing: Desk.tv(12)) {
                 playbackControl
                 control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris",
                         icon: isFavorite ? "star.fill" : "star", action: askFavorites)
@@ -1600,7 +1668,7 @@ extension MediaDetailPresentation {
             let current = max(0, min(filmSynopsisPage, pages.count - 1))
             VStack(alignment: .leading, spacing: gap) {
                 Text("SYNOPSIS").font(Desk.font(.caption, .bold)).tracking(1.3)
-                    .foregroundStyle(.white.opacity(0.60)).frame(height: titleHeight, alignment: .leading)
+                    .foregroundStyle(.white.opacity(0.82)).frame(height: titleHeight, alignment: .leading)
                 Text(pages[current])
                     .font(.system(size: fontSize)).lineSpacing(Desk.tv(5))
                     .foregroundStyle(.white.opacity(0.94))
@@ -1651,7 +1719,7 @@ extension MediaDetailPresentation {
             let indices = Array(first..<min(first + capacity, all.count))
             VStack(alignment: .leading, spacing: Desk.tv(8)) {
                 Text("DISTRIBUTION").font(Desk.font(.caption, .bold)).tracking(1.3)
-                    .foregroundStyle(.white.opacity(0.60)).accessibilityAddTraits(.isHeader)
+                    .foregroundStyle(.white.opacity(0.82)).accessibilityAddTraits(.isHeader)
                 HStack(alignment: .center, spacing: gap) {
                     if count > 1 {
                         control("cast-previous", title: "Acteurs précédents", icon: "chevron.left", iconOnly: true) { moveCast(-1) }
@@ -1706,8 +1774,8 @@ extension MediaDetailPresentation {
                         seasonList
                     }.frame(width: left).deskFocusSection()
                     episodeColumn.deskFocusSection()
-                    episodePanel.padding(Desk.pt(12))
-                        .background(.black.opacity(0.48), in: RoundedRectangle(cornerRadius: Desk.pt(16)))
+                    episodePanel.padding(Desk.pt(14))
+                        .background(.black.opacity(0.64), in: RoundedRectangle(cornerRadius: Desk.pt(20), style: .continuous))
                         .frame(width: right).deskFocusSection()
             }
             .padding(padding)
@@ -1716,6 +1784,7 @@ extension MediaDetailPresentation {
                 .padding(.leading, padding).padding(.top, padding + backHeight + gap)
         }
         .frame(width: sheet.width, height: sheet.height, alignment: .topLeading)
+        .background(readingScrim.ignoresSafeArea())
         #if FLUX_CATALOG_UI_TESTING && os(macOS)
         .background(CatalogDetailControlFrameProbe(identifier: "media-detail-fullscreen").allowsHitTesting(false))
         #endif
@@ -1744,11 +1813,11 @@ extension MediaDetailPresentation {
             HStack(spacing: Desk.pt(8)) {
                 Text(seasonTitle(season)).font(Desk.font(.callout, selected ? .semibold : .regular)).lineLimit(1)
                 Spacer(minLength: 4)
-                Text("\(season.episodes.count)").font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                Text("\(season.episodes.count)").font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.white.opacity(0.78))
                 if selected { Image(systemName: "checkmark").font(Desk.font(.caption, .bold)).foregroundStyle(sectionTint) }
             }
             .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(10))
-            .background(selected ? sectionTint.opacity(0.24) : .white.opacity(focused ? 0.11 : 0.04), in: shape)
+            .background(selected ? sectionTint.opacity(0.28) : .white.opacity(focused ? 0.13 : 0.04), in: shape)
             .overlay(shape.strokeBorder(focused ? Color.white.opacity(0.8) : .clear, lineWidth: Desk.pt(2)).allowsHitTesting(false))
             #if os(tvOS)
             .background(focusReport(id))
@@ -1784,14 +1853,14 @@ extension MediaDetailPresentation {
         VStack(alignment: .leading, spacing: Desk.pt(10)) {
             kindBadge
             Text(item.name)
-                .font(.system(size: Desk.size(26), weight: .bold, design: .rounded)).tracking(-0.3)
+                .font(.system(size: Desk.size(30), weight: .bold)).tracking(-0.45)
                 .lineLimit(1).fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             HStack(alignment: .firstTextBaseline, spacing: Desk.pt(10)) {
                 Text(seasonTitle(selectedSeason)).font(Desk.font(.title3, .semibold)).accessibilityAddTraits(.isHeader)
                 if !episodes.isEmpty {
                     Text(InterfaceLanguage.text("Épisodes") + " · " + String(episodes.count))
-                        .font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.6))
+                        .font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.78))
                 }
             }
             if seasonLoading {
@@ -1844,6 +1913,7 @@ extension MediaDetailPresentation {
         let focused = focusedID == id
         let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
         let history = playback.history.entries[episode.id]
+        let episodeLabel = InterfaceLanguage.format("Épisode %lld", episodeNumber(episode))
         return Button {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
         } label: {
@@ -1857,7 +1927,9 @@ extension MediaDetailPresentation {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Desk.pt(9), style: .continuous))
                 VStack(alignment: .leading, spacing: Desk.pt(4)) {
-                    Text("Épisode \(episodeNumber(episode))").font(Desk.system(12, .bold)).foregroundStyle(sectionTint)
+                    if episode.name.compare(episodeLabel, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame {
+                        Text(episodeLabel).font(Desk.system(12, .semibold)).foregroundStyle(sectionTint)
+                    }
                     Text(episode.name).font(Desk.system(15, .semibold)).lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let history, history.resumable { ProgressView(value: history.fraction).tint(sectionTint).frame(height: 3) }
@@ -1866,7 +1938,7 @@ extension MediaDetailPresentation {
                     Label("Vu", systemImage: "checkmark.circle.fill").font(Desk.font(.caption, .bold))
                 }
                 if let duration = durationText(episode.details.duration) {
-                    Text(duration).font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.white.opacity(0.65))
+                    Text(duration).font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.white.opacity(0.80))
                 }
                 Image(systemName: "play.fill").font(Desk.font(.caption)).foregroundStyle(.white.opacity(selected ? 0.95 : 0))
             }
@@ -1896,10 +1968,9 @@ extension MediaDetailPresentation {
         .accessibilityIdentifier("media-detail-episode-\(episode.id)")
         .accessibilityLabel("Épisode \(episodeNumber(episode)), \(episode.name)")
         .accessibilityHint("Lire cet épisode.")
+        .accessibilityAddTraits(selected ? .isSelected : [])
         #if os(macOS)
-        .onHover { inside in
-            if inside { keyboardSelection = false; focusedID = id; selectedEpisodeID = episode.id }
-        }
+        .onContinuousHover { pointAtEpisode(episode, phase: $0) }
         #endif
     }
 
@@ -1944,7 +2015,7 @@ extension MediaDetailPresentation {
         VStack(alignment: .leading, spacing: Desk.pt(12)) {
             if let episode = selectedEpisode {
                 episodeStill(episode, season: episode.seasonNumber ?? selectedSeason?.number ?? 1)
-                Text(episode.name).font(Desk.system(20, .bold)).lineLimit(2)
+                Text(episode.name).font(Desk.system(23, .bold)).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 DeskFlow(spacing: Desk.pt(8)) {
                     if let duration = durationText(episode.details.duration ?? details.duration) { chip(duration, symbol: "clock") }
@@ -2062,8 +2133,8 @@ private struct FilmCastPhoto: View {
             } else {
                 let initials = person.name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
                 ZStack {
-                    Color.white.opacity(0.05)
-                    Text(initials).font(Desk.font(.title2, .semibold)).foregroundStyle(.secondary)
+                    Color.white.opacity(0.12)
+                    Text(initials).font(Desk.font(.title2, .semibold)).foregroundStyle(.white.opacity(0.83))
                 }.accessibilityHidden(true)
             }
         }
