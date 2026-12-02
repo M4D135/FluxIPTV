@@ -55,6 +55,20 @@ build_host_make() {
     )
 }
 
+install_pkg_config_macros() {
+    # A runner may provide the pkg-config executable while our isolated aclocal
+    # cannot find its macros. Use the same source and SHA-512 lock as VLC.
+    local archive=pkg-config-0.28-1.tar.gz
+    curl --fail --location --retry 3 "https://downloads.videolan.org/pub/contrib/pkgconfiglite/$archive" \
+        -o "$work/$archive"
+    (
+        cd "$work"
+        awk -v name="$archive" '$2 == name' "$vlc/extras/tools/SHA512SUMS" | shasum -a 512 --check
+    )
+    mkdir -p "$work/host-tools/share/aclocal"
+    tar -xOzf "$work/$archive" pkg-config-lite-0.28-1/pkg.m4 > "$work/host-tools/share/aclocal/pkg.m4"
+}
+
 build() {
     mkdir "$artifacts"
     local receipt="$artifacts/source-receipt.txt"
@@ -100,10 +114,13 @@ OPTIONS
     fi
 
     build_host_make
+    install_pkg_config_macros
     export MAKE="$work/host-tools/bin/make"
     export GNUMAKEFLAGS="--jobserver-style=fifo"
     export VLC_PATH="$work/host-tools/bin:${VLC_PATH:-$PATH}"
+    export ACLOCAL_PATH="$work/host-tools/share/aclocal${ACLOCAL_PATH:+:$ACLOCAL_PATH}"
     printf 'gnu_make=4.4.1\ngnu_make_source_sha256=%s\n' "$make_sha256" >> "$receipt"
+    printf 'pkg_m4_sha256=%s\n' "$(shasum -a 256 "$work/host-tools/share/aclocal/pkg.m4" | cut -d' ' -f1)" >> "$receipt"
     cd "$wrapper"
     export FLUX_TV_NOTICES_TOOL="$repo/scripts/collect-tv-decoder-notices.py"
     # The consuming app signs its embedded copy when exporting the Store archive.
