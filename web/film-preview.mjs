@@ -4,7 +4,8 @@ import { createPlayer } from "./player.mjs";
 import { trailerRoute } from "./metadata.mjs";
 
 export function filmPreview(item, dialog, signal) {
-  const delay = 3000;
+  // Five seconds, as on the Apple TV: "mets pas 3s extrait film serie, plutot 5s" (David, 2/12).
+  const delay = 5000;
   let movie = item, timer, frame, cancelled = false, overlay, player, mediaSlot;
   let releaseEmbed;
   const nav = el("div", null, "preview-toolbar");
@@ -15,7 +16,10 @@ export function filmPreview(item, dialog, signal) {
   bar.max = delay;
   indicator.hidden = true;
   indicator.append(bar, label);
-  const stay = button(uiText("Rester sur la fiche"), cancel);
+  // A key of one sign, as on the Apple TV: spelled out, it ran past the row of the sheet and was
+  // cut by it ("bouton coupé", David's box, 2/12). Its name stays what a screen reader says.
+  const stay = namedButton(uiText("Rester sur la fiche"), cancel, "close");
+  stay.classList.add("preview-stay");
   stay.hidden = true;
   controls.append(trigger, stay, nav);
 
@@ -55,7 +59,7 @@ export function filmPreview(item, dialog, signal) {
     if (!trailer && !movie.url) return;
     const current = overlay = el("section", null, "film-preview");
     current.setAttribute("aria-label", trailer ? uiText("Bande-annonce") : uiText("Extrait du film"));
-    const back = button(uiText("Revoir la jaquette"), () => close(true));
+    const back = namedButton(uiText("Revoir la jaquette"), () => close(true), "image");
     const screen = el("div", null, "preview-screen");
     current.append(screen);
     mediaSlot.classList.add("is-previewing");

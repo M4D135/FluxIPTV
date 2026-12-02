@@ -1940,7 +1940,8 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 #details .film-actions, #details .preview-actions, #details .preview-toolbar {
   display: flex; align-items: center; flex-wrap: nowrap; gap: 0;
 }
-#details .film-actions { flex: 0 0 auto; min-height: 3.15em; padding: 3px; margin: -3px; overflow-x: auto; }
+/* The keys of a sheet are never cut: what does not fit on the line goes under it. */
+#details .film-actions { flex: 0 0 auto; min-height: 3.15em; padding: 3px; margin: -3px; flex-wrap: wrap; row-gap: .35em; overflow: visible; }
 #details .film-actions button { min-height: 2.65em; padding: .44em .6em; margin-inline-end: .38em; font-size: .92em; }
 #details .detail-primary-actions { display: flex; flex: none; align-items: stretch; gap: .55em; max-width: 100%; }
 #details .film-actions .detail-primary-actions { margin-inline-end: .38em; }
