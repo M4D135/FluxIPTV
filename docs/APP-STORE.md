@@ -12,17 +12,30 @@ Décision du 2 décembre 2026 pour la version 0.9.39 (81). Créer deux fiches Ap
 Depuis la racine du dépôt, sur un Mac avec Xcode et les SDK des deux plateformes. Le Mac peut être construit indépendamment. Pour Apple TV, placer le framework reconstruit dans `build/AppStoreDecoder/VLCKit.xcframework` avant de lancer l’archive. La cible de vente lie et embarque ce framework local par Xcode. Ces commandes construisent les archives de contrôle sans signature de distribution.
 
 ```bash
-FLUX_APP_STORE=1 python3 scripts/generate-xcodeproj.py
+FLUX_APP_STORE=1 python3 scripts/generate-xcodeproj.py --mac-tv-only
 xcodebuild -project FluxIPTV-AppStore.xcodeproj -scheme FluxIPTV -configuration Release \
-  -destination 'generic/platform=macOS' -onlyUsePackageVersionsFromResolvedFile \
+  -destination 'generic/platform=macOS' \
   -archivePath build/AppStore-Mac.xcarchive CODE_SIGNING_ALLOWED=NO archive
 xcodebuild -project FluxIPTV-AppStore.xcodeproj -scheme FluxIPTVTV -configuration Release \
-  -destination 'generic/platform=tvOS' -onlyUsePackageVersionsFromResolvedFile \
+  -destination 'generic/platform=tvOS' \
   -archivePath build/AppStore-TV.xcarchive CODE_SIGNING_ALLOWED=NO archive
 python3 scripts/check-app-store-archive.py build/AppStore-Mac.xcarchive build/AppStore-TV.xcarchive
 ```
 
 Le projet généré sélectionne le canal App Store. La cible tvOS utilise le décodeur préparé depuis les sources épinglées. Le Mac conserve le bac à sable, le client réseau et la lecture des fichiers choisis. Le contrôle local inspecte le bundle, ses ressources, l’exécutable et le décodeur liés, les architectures, les versions et les mécanismes de mise à jour. Pour l’envoi, créer des archives de distribution dans Xcode, puis utiliser **Organizer › Distribute App › Validate App** avec les identifiants et profils du titulaire. Le serveur Apple effectue ses propres contrôles. [Soumettre avec les SDK demandés](https://developer.apple.com/app-store/submitting/)
+
+## Essayer la révision sur ses appareils
+
+Sur un Mac de développement, récupérer la branche de livraison, générer le projet comme ci-dessus et ouvrir `FluxIPTV-AppStore.xcodeproj`. Dans Xcode, sélectionner `FluxIPTV` et **My Mac**, puis **Product › Run**. Pour la version tvOS complète avec le décodeur reconstruit, sélectionner `FluxIPTVTV`, une Apple TV appairée et l’équipe de développement, puis **Product › Run**. L’installation sous l’identifiant du produit met à jour la copie personnelle de cet identifiant. Le build 81 est inférieur au 82 déjà observé sur « Chambre ».
+
+Pour qualifier le lecteur sans remplacer FLUX sur une Apple TV, utiliser le banc indépendant. La première commande emploie la bibliothèque distribuée par VideoLAN. La seconde qualifie la reconstruction déposée dans `build/AppStoreDecoder`. Chaque commande imprime le chemin du projet temporaire à ouvrir dans Xcode.
+
+```bash
+python3 scripts/prepare-tvos-playback-smoke.py
+python3 scripts/prepare-tvos-playback-smoke.py --store-decoder
+```
+
+Choisir le schéma `FluxPlaybackQualification`, régler l’équipe de développement, sélectionner « Chambre » ou « Séjour » et lancer **Product › Run**. Le banc affiche les étapes et journalise les mesures d’images et d’audio. Pour le parcours complet, la console doit aboutir à `PASS: playback resume and recovery (Apple AVPlayer + VLC)`. Son identifiant `com.m4d135.FluxIPTV.PlaybackQualification` permet de retirer uniquement le banc une fois l’essai terminé.
 
 ## Parcours pour App Review
 

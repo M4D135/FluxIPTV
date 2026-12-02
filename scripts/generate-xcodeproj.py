@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate the shared and Apple TV-only Xcode projects from the same sources."""
 from __future__ import annotations
+import argparse
 import hashlib
 import os
 import plistlib
@@ -110,8 +111,10 @@ def generate(platforms, project_name):
     objects.append(item('core', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in CORE) + '); path = FluxIPTVCore; sourceTree = "<group>"'))
     objects.append(item('mac-parent', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in MAC) + ' ' + ref_list(['meta '+s for s in META] + backdrops + ['dockpack-resources', 'privacy-resource', 'privacy-policy', 'vlc-license', 'strings-catalog'] + catalogs + (['compat'] if compat else [])) + '); path = FluxIPTVMac; name = FluxIPTVShared; sourceTree = "<group>"'))
     objects.append(item('products', 'PBXGroup', f'children = ({ref_list([k(p, "product") for p in platforms])}); name = Products; sourceTree = "<group>"'))
-    objects.append(item('vlc-package', 'XCRemoteSwiftPackageReference', 'repositoryURL = "https://github.com/videolan/vlckit.git"; requirement = {kind = revision; revision = 7f98c70f9f0c11fbdf828220890bd6280361ae99; }'))
-    package_keys = ['vlc-package']
+    package_keys = []
+    if any(p['suffix'] == 'ios' or (p['suffix'] == 'tv' and not APP_STORE) for p in platforms):
+        objects.append(item('vlc-package', 'XCRemoteSwiftPackageReference', 'repositoryURL = "https://github.com/videolan/vlckit.git"; requirement = {kind = revision; revision = 7f98c70f9f0c11fbdf828220890bd6280361ae99; }'))
+        package_keys.append('vlc-package')
     if not APP_STORE and any(p['suffix'] == 'mac' for p in platforms):
         objects.append(item('update-package', 'XCRemoteSwiftPackageReference', 'repositoryURL = "https://github.com/sparkle-project/Sparkle.git"; requirement = {kind = exactVersion; version = 2.10.1; }'))
         package_keys.append('update-package')
@@ -227,6 +230,13 @@ def generate(platforms, project_name):
     print(f'Generated {output} ({len(MAC) + len(CORE)} shared Swift files, {len(platforms)} targets)')
 
 
+parser = argparse.ArgumentParser(description='Generate the FLUX Xcode projects.')
+parser.add_argument('--mac-tv-only', action='store_true',
+                    help='Generate the Mac and Apple TV Store schemes without resolving the iOS SDK.')
+args = parser.parse_args()
+if args.mac_tv_only and not APP_STORE:
+    parser.error('--mac-tv-only requires FLUX_APP_STORE=1')
+
 if APP_STORE:
     project_name = 'FluxIPTV-AppStore.xcodeproj'
     store = ROOT / project_name
@@ -243,11 +253,15 @@ if APP_STORE:
     (store / 'Mac.entitlements').write_bytes(plistlib.dumps(entitlements))
     mac = dict(mac, info_path=f'{project_name}/Info-Mac.plist',
                extra=mac['extra'].replace('FluxIPTVMac/FluxIPTV.entitlements', f'{project_name}/Mac.entitlements'))
-    generate([mac, ios, tv], project_name)
-    # The TV-only project pins the same dependency graph as the Store project.
+    generate([mac, tv] if args.mac_tv_only else [mac, ios, tv], project_name)
     lock = Path('project.xcworkspace/xcshareddata/swiftpm/Package.resolved')
-    (store / lock.parent).mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / 'FluxIPTV-AppleTV.xcodeproj' / lock, store / lock)
+    if args.mac_tv_only:
+        (store / lock).unlink(missing_ok=True)
+        (store / 'xcshareddata/xcschemes/FluxIPTViOS.xcscheme').unlink(missing_ok=True)
+    else:
+        # The iOS Store target uses the same package as the direct TV project.
+        (store / lock.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'FluxIPTV-AppleTV.xcodeproj' / lock, store / lock)
 else:
     generate(PLATFORMS, 'FluxIPTV.xcodeproj')
     generate([p for p in PLATFORMS if p['suffix'] == 'tv'], 'FluxIPTV-AppleTV.xcodeproj')
