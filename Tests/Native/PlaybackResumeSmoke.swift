@@ -23,6 +23,20 @@ private struct SmokeFailure: Error, CustomStringConvertible {
     init(_ message: String) { description = message }
 }
 
+@MainActor private final class FullScreenProbe: NSObject, NSWindowDelegate {
+    private(set) var inFullScreen = false
+    func windowDidEnterFullScreen(_ notification: Notification) { inFullScreen = true }
+    func windowDidExitFullScreen(_ notification: Notification) { inFullScreen = false }
+}
+
+// VLCKit 3's stop calls libvlc_media_player_stop_async. Only that command
+// crosses the queue; the controller's state and UI stay on the main actor.
+private final class LateVLCStop: Operation, @unchecked Sendable {
+    private let decoder: VLCMediaPlayer
+    init(_ decoder: VLCMediaPlayer) { self.decoder = decoder }
+    override func main() { decoder.stop() }
+}
+
 // This logger exists only in the local-fixture executable. Keep the video
 // output's errors, without enabling VLC's verbose stream/network logging.
 private final class VideoOutputDiagnostics: NSObject, VLCLogging {
@@ -278,7 +292,16 @@ private final class AudioEvidence: @unchecked Sendable {
         guard playback.opening, playback.playbackError == nil else {
             throw SmokeFailure(playback.playbackError ?? "The resume was not interrupted while opening")
         }
-        weak var interruptedDecoder = vlcDecoder(playback)
+        // Model two commands queued by the old sessions. The queue holds their
+        // actual targets until the next film is playing, even on a fast Mac.
+        let lateStops = OperationQueue()
+        lateStops.isSuspended = true
+        defer { lateStops.isSuspended = false }
+        func queueStop() throws {
+            guard let decoder = vlcDecoder(playback) else { throw SmokeFailure("Missing VLC target for a late stop") }
+            lateStops.addOperation(LateVLCStop(decoder))
+        }
+        if engine == .vlc { try queueStop() }
         playback.stop()
         window.contentView = nil
 
@@ -287,9 +310,13 @@ private final class AudioEvidence: @unchecked Sendable {
         let missingURL = mediaURL.deletingLastPathComponent().appendingPathComponent("missing-resume.mov")
         mount()
         playback.play(resumed, urls: [missingURL])
-        weak var failedDecoder: VLCMediaPlayer?
+        if engine == .vlc {
+            try await wait("Missing-media attempt did not start its VLC decoder", playback: playback) {
+                vlcDecoder(playback) != nil || playback.playbackError != nil
+            }
+            try queueStop()
+        }
         try await wait("The missing resumed media did not report a playback error", playback: playback) {
-            if failedDecoder == nil { failedDecoder = vlcDecoder(playback) }
             return playback.playbackError != nil
         }
         guard !playback.opening, !playback.isPlaying, playback.playingItem?.id == id else {
@@ -297,10 +324,14 @@ private final class AudioEvidence: @unchecked Sendable {
         }
         print("\(engine.rawValue) · interrupted resume, then real missing-media error")
 
-        for kind in [IPTVMediaKind.movie, .live] {
+        let windowProbe = FullScreenProbe()
+        window.delegate = windowProbe
+        defer { window.delegate = nil }
+        for kind in [IPTVMediaKind.movie, .series, .live] {
             let nextID = "\(id)-next-\(kind.rawValue)"
             let next = IPTVItem(id: nextID, sourceID: UUID(), name: nextID, group: "Integration", logoURL: nil,
-                                kind: kind, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov")
+                                kind: kind, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov",
+                                seasonNumber: kind == .series ? 1 : nil, episodeNumber: kind == .series ? 2 : nil)
             mount()
             playback.play(next, urls: [mediaURL])
             try await wait("A later \(kind.rawValue) stayed black after the failed resume", playback: playback) {
@@ -309,21 +340,49 @@ private final class AudioEvidence: @unchecked Sendable {
             guard playback.playbackError == nil, playback.engine == engine.preferred, playback.playingItem?.id == nextID else {
                 throw SmokeFailure(playback.playbackError ?? "Recovery changed the engine or selected media")
             }
-            if engine == .native {
-                try await checkAV(playback, expected: 0)
-            } else {
-                guard vlcDecoder(playback) != nil else {
-                    throw SmokeFailure("Cannot observe the recovered VLC session")
-                }
-                // A late command to an old session must not stop the new one.
-                // Weak references also accept a session already destroyed.
-                interruptedDecoder?.stop()
-                failedDecoder?.stop()
-                try await checkVLC(playback, expected: 0)
+            if engine == .vlc, kind == .movie {
+                lateStops.isSuspended = false
+                try await wait("Late VLC stop commands did not finish") { lateStops.operationCount == 0 }
+                print("VLC · delivered late stop to both retired decoders during the next film")
             }
+            func checkRecoveredOutput() async throws {
+                if engine == .native { try await checkAV(playback, expected: 0) }
+                else { try await checkVLC(playback, expected: 0) }
+            }
+            if kind == .series {
+                window.toggleFullScreen(nil)
+                try await wait("Episode window never entered full screen") { windowProbe.inFullScreen }
+                try await checkRecoveredOutput()
+                print("\(engine.rawValue) · episode has pictures and audio in full screen")
+                window.toggleFullScreen(nil)
+                try await wait("Episode window never returned from full screen") { !windowProbe.inFullScreen }
+            }
+            try await checkRecoveredOutput()
             print("\(engine.rawValue) · recovered \(kind.rawValue) has new pictures and audio from the beginning")
             playback.stop()
             window.contentView = nil
+        }
+        if engine == .vlc {
+            // A VOD candidate carrying only audio must go through the real
+            // missing-picture watchdog before the next video variant can open.
+            mount()
+            let audioOnly = mediaURL.deletingLastPathComponent().appendingPathComponent("tone.caf")
+            playback.play(resumed, urls: [audioOnly, mediaURL])
+            for software in [false, true] {
+                try await wait("VLC did not decode the audio-only candidate (software=\(software))", playback: playback) {
+                    let retry = Mirror(reflecting: playback).children.first { $0.label == "softwareVideoRetry" }?.value as? Bool
+                    guard retry == software, let decoder = vlcDecoder(playback), decoder.isPlaying else { return false }
+                    return !decoder.hasVideoOut && (decoder.media?.statistics.decodedAudio ?? 0) > 0
+                }
+            }
+            try await wait("VLC did not recover from the audio-only variant", playback: playback) {
+                !playback.opening && (playback.isPlaying || playback.playbackError != nil)
+            }
+            guard playback.playbackError == nil, playback.engine == .vlc else {
+                throw SmokeFailure(playback.playbackError ?? "VLC recovery changed engine")
+            }
+            try await checkVLC(playback, expected: 64)
+            print("VLC · hardware and software attempts without picture, resumed on the next video variant")
         }
     }
 
@@ -380,8 +439,8 @@ private final class AudioEvidence: @unchecked Sendable {
         let domain = Bundle.main.bundleIdentifier!
         defaults.removePersistentDomain(forName: domain)
         defer { defaults.removePersistentDomain(forName: domain) }
-        let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 320, height: 180), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.level = .floating
+        let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 320, height: 180), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.collectionBehavior = [.fullScreenPrimary]
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
 

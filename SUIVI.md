@@ -1,5 +1,17 @@
 # Suivi du travail — FLUX IPTV
 
+## 2 décembre · qualification de la reprise sur Mac et diagnostic des campagnes Apple
+
+Point de départ vérifié sur GitHub et dans un clone propre de `work/fluxiptv-web` :
+`f66fbd5650c9cd3cec314f4d01e907cedd1f057e` (arbre `87e8cd7`). Les deux projets
+Xcode, le générateur et les configurations Web et Android indiquent 0.9.39 (81).
+
+- **Lecture sur Mac physique**. Sur M5, macOS 27.2.1, Xcode 27.2, `bash scripts/test-playback-resume.sh --engine all` réussit sur `f66fbd5`. Le format OpenGL accéléré, le contexte et `makeCurrent` réussissent. Chacun des six parcours AVPlayer donne trois images distinctes et neuf blocs PCM. Les six parcours VLC passent aussi. Après le 404, le film affiche 6 → 13 images et l’audio décodé avance de 4 → 6 blocs, puis le direct affiche 0 → 5 images et 0 → 4 blocs audio. Le flux fournisseur d’origine reste inconnu.
+- **Banc renforcé**. `Tests/Native/PlaybackResumeSmoke.swift` (blob `e6e5489f6174156bc2ae1fabdd16606ae08e303f`) exige désormais la livraison des arrêts aux deux anciens décodeurs pendant le film suivant. Le même contrôleur lit ensuite un épisode en plein écran puis en fenêtre et une chaîne. Une variante audio seule exerce les deux tentatives VLC matériel/logiciel avant la reprise de la variante vidéo à 65,067 s. Sur le même M5, `--engine all` réussit avec 8 mesures AVPlayer et 9 VLC. Empreinte SHA-256 du journal `6327a17a37664d5ff660030ae84293482a388e85ce81057690b5d2b504330a5c`. David a confirmé que les deux Apple TV ont présenté l’écran noir. Le moteur de l’incident reste inconnu.
+- **Cœur**. Sur le même clone, `swift test` réussit (303 tests), `bash scripts/check-state-declarations.sh` vérifie 152 fichiers, puis `python3 scripts/generate-xcodeproj.py` reproduit les deux projets suivis sans différence.
+- **Interface Mac**. Dans la [campagne du lecteur](https://github.com/M4D135/FluxIPTV/actions/runs/46757268968/job/143036132756), l’archive `15547823613` contient 72 PNG de référence avant l’échéance globale de 420 s, jusqu’à `home-more.png` à 22:48:18 UTC. Les écritures ont continué après le contrôle des 12 icônes et 55 points de dégagement. La capture `catalog-films-pages.png` manque. L’[ancien job Mac](https://github.com/M4D135/FluxIPTV/actions/runs/46750211984/job/143011184202) avait terminé avec 81 captures et la recherche native en environ 385 s. Les dates des PNG renseignent la progression réelle malgré les sorties groupées du journal.
+- **Interface tvOS**. Comparaison des [journaux récents](https://github.com/M4D135/FluxIPTV/actions/runs/46757268968/job/143036132802) avec le [job précédent](https://github.com/M4D135/FluxIPTV/actions/runs/46750211984/job/143011184148) : 21 méthodes avec assertion en échec contre 20, dont 20 communes. Le test supplémentaire de la fiche série atteint « Favorites » au lieu de « Favoris ». Les deux campagnes sont interrompues avant la finalisation du résultat XCTest. Les artefacts [texte](https://github.com/M4D135/FluxIPTV/actions/runs/46757268968/artifacts/15557130018), [navigation](https://github.com/M4D135/FluxIPTV/actions/runs/46757268968/artifacts/15556656034) et [complet](https://github.com/M4D135/FluxIPTV/actions/runs/46757268968/artifacts/15554989839) portent sur `004565d`. Les parcours locaux utilisent un simulateur isolé.
+
 ## 1er décembre · écran noir après reprise : récupération du lecteur — 0.9.39 (81)
 
 Le signalement porte sur une reprise de film noire, suivie de lectures également
@@ -66,7 +78,7 @@ du banc complet sur l'arbre `5e4ffc5` ; le code du lecteur reste celui de
 Sur `004565d`, les 303 tests Swift et les quatre compilations Apple — macOS,
 iOS Simulator, tvOS Simulator et tvOS pour appareil — réussissent. Les jobs iOS
 et tvOS pour appareil sont terminés avec succès, mesure de pile comprise ;
-les parcours d'interface Mac/tvOS continuent. La campagne complète n'est pas
+les deux jobs Mac/tvOS Simulator se terminent en échec dans les bancs d’interface. La campagne complète n'est pas
 verte, son job de lecture initial incluant VLC étant en échec.
 Le parsing Swift macOS 14, iOS 17 et tvOS 17 réussit, ainsi que les contrôles
 YAML, shell et `git diff --check`. Le préparateur VLC du banc est appelé par
@@ -101,7 +113,7 @@ le retour aux actions courtes et l'accès par Droite de Voir à Favoris.
 À 390 pixels de large, les deux boutons restent côte à côte sans débordement.
 Le parsing Swift tvOS 17, iOS 17 et macOS 14 réussit ; les assertions UI natives
 renforcées font partie de la campagne `46757268968` sur `004565d`, dont le
-parcours tvOS est encore en cours. La campagne Apple `46750211984` citée
+parcours tvOS s’est terminé en échec. La campagne Apple `46750211984` citée
 ci-dessous porte sur `b95c54a`, avant ces ajustements.
 Le commit [`acb3772`](https://github.com/M4D135/FluxIPTV/commit/acb3772b82cc38e03384063f73daef9ec0092396)
 est poussé ; les deux jobs Windows et Linux de
@@ -144,7 +156,7 @@ qui réunit les corrections des bancs de saisons et de clavier Mac ainsi que
 les deux rangées horizontales. Les 303 tests Swift, les contrôles du projet et
 le paquet de sources et les quatre builds Apple ont réussi. Les jobs macOS,
 iOS et tvOS pour appareil sont terminés avec succès ; le parcours d'interface
-tvOS est encore en cours. La campagne `46757268968` teste aussi ces changements,
+tvOS s’est terminé en échec. La campagne `46757268968` teste aussi ces changements,
 avec les ajustements des favoris et du lecteur décrits en tête de ce fichier.
 La passe précédente sur `865b920` a été remplacée par
 ce push ; ses succès intermédiaires sont conservés dans le tableau ci-dessous.
@@ -157,7 +169,7 @@ ce push ; ses succès intermédiaires sont conservés dans le tableau ci-dessous
 | Web | Sur les sources de `b6c4ea3` : 34 tests Node réussis ; smoke de 30 037 titres réussi ; menu Télécommande et répétition vérifiés dans Chromium en modes Web, Android TV, webOS et bundle de compatibilité TV. Le nouveau test échouait avant le correctif. |
 | Cœur Swift | Sur [`b95c54a`, exécution 46750211984](https://github.com/M4D135/FluxIPTV/actions/runs/46750211984) : 303 tests XCTest réussis, zéro échec, puis contrôles de déclarations et régénération Xcode réussis. Les fichiers du cœur sont inchangés. |
 | Android | APK non signé 0.9.39 (81) reconstruit après correctif, CRC ZIP et alignement validés, DEX présent. Les trois ressources du mappeur/bundle TV sont identiques octet pour octet à `b6c4ea3`. SHA-256 APK : `d4bf2674d7c7a0432f32d9fc45817e5202f43e3a97f3def4642507c8e271583b`. |
-| Apple natif | Sur [`b95c54a`, exécution 46750211984](https://github.com/M4D135/FluxIPTV/actions/runs/46750211984), les quatre builds Apple réussissent. Les jobs macOS et iOS sont terminés avec succès, ainsi que tvOS ARM64 Release avec sa mesure de pile. Le contrôle Keychain, les trois essais vidéo Mac et le parcours de catalogue Mac réussissent. Le parcours d'interface tvOS reste en cours. |
+| Apple natif | Sur [`b95c54a`, exécution 46750211984](https://github.com/M4D135/FluxIPTV/actions/runs/46750211984), les quatre builds Apple réussissent. Les jobs macOS et iOS sont terminés avec succès, ainsi que tvOS ARM64 Release avec sa mesure de pile. Le contrôle Keychain, les trois essais vidéo Mac et le parcours de catalogue Mac réussissent. Le parcours d'interface tvOS s’est terminé en échec. |
 | Interface Mac | Le [banc natif indépendant 46743781385](https://github.com/M4D135/FluxIPTV/actions/runs/46743781385) a compilé les sources réelles et produit 48 captures sur `983b23e`, puis s'est arrêté sur une ancienne attente du trajet clavier vers Recherche. Les mesures de grille et les fiches précédentes passent. Ce banc ne remplace pas la construction complète de l'application distribuée. |
 
 ### Incident de validation macOS

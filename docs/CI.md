@@ -1,4 +1,4 @@
-# GitHub Actions — FLUX IPTV 0.9.20 — build 61
+# GitHub Actions — FLUX IPTV 0.9.39 — build 81
 
 Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions/workflows/ci.yml) vérifie le commit indiqué en tête de chaque exécution. Il fonctionne sur `main`, sur les branches `work/three-rooms-*`, sur les pull requests et par lancement manuel.
 
@@ -7,12 +7,14 @@ Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions
 | Job | Travail | Fichiers disponibles |
 |---|---|---|
 | Tests du cœur | Swift 6.2 sur Linux, garde syntaxique et déclarations SwiftUI, présence des fonds dessinés et cohérence des projets Xcode partagé et Apple TV générés | Journal des tests et vérifications |
-| Reprise et récupération vidéo | Banc macOS indépendant compilant les vrais contrôleur et surface AVPlayer/VLC ; images et audio vérifiés après reprise, interruption et changement de média | Versions d'outils et journal `playback-resume-native.log` |
-| macOS | Compilation Xcode de `FluxIPTV`, signature désactivée | Journal, résultat `.xcresult`, application compressée si la compilation réussit |
-| iOS | Compilation Xcode de `FluxIPTViOS` pour simulateur | Journal, résultat `.xcresult`, application de simulateur compressée si la compilation réussit |
-| tvOS | Compilation de `FluxIPTV-AppleTV.xcodeproj`, schéma `FluxIPTVTV`, pour simulateur | Journal, résultat `.xcresult`, application de simulateur compressée si la compilation réussit |
-| tvOS pour appareil | Compilation ARM64 Release optimisée du même projet Apple TV, en module entier et sans symboles, signature désactivée | Journal, résultat `.xcresult`, application non signée |
+| Reprise et récupération vidéo | Banc macOS indépendant sur le moteur AVPlayer (`--engine native`), avec vérification des images et de l’audio après reprise, interruption et changement de média | Versions d'outils et journal `playback-resume-native.log` |
+| macOS | Compilation Xcode de `FluxIPTV`, signature désactivée | Journal, résultat `.xcresult` |
+| iOS | Compilation Xcode de `FluxIPTViOS` pour simulateur | Journal, résultat `.xcresult` |
+| tvOS | Compilation de `FluxIPTV-AppleTV.xcodeproj`, schéma `FluxIPTVTV`, pour simulateur | Journal, résultat `.xcresult` |
+| tvOS pour appareil | Compilation ARM64 Release optimisée du même projet Apple TV, en module entier et sans symboles, signature désactivée | Journal, résultat `.xcresult` |
 | Pack des sources | Archive de tous les fichiers suivis par Git dans le commit exécuté | ZIP complet, SHA-256 et identifiant du commit |
+
+Les étapes de conditionnement et de conservation des applications exigent un dépôt privé et la réussite des étapes précédentes du job. Sur le dépôt public, les artefacts disponibles sont les diagnostics et le pack de sources. Le workflow Desktop construit ses paquets pour les essais Windows et Linux sans les téléverser.
 
 Les quatre compilations Apple sont indépendantes : l’échec de l’une n’annule pas les autres. Le job du pack des sources est lui aussi indépendant. Un pack disponible ne signifie donc pas que tous les tests ou toutes les compilations sont réussis.
 
@@ -20,9 +22,7 @@ Les jobs Apple utilisent l’image `macos-26-intel` et Xcode **26.3** explicitem
 
 Le job indépendant `AVPlayer resume and recovery` exécute
 `scripts/test-playback-resume.sh --engine native` avec les mêmes sources du
-lecteur. Il ne dépend pas des longs parcours de catalogue. Ses six vérifications
-couvrent reprise/redémarrage des films et séries, puis film et direct après une
-reprise interrompue et une erreur HTTP réelle dans le même contrôleur. Le banc
+lecteur. Il ne dépend pas des longs parcours de catalogue. Les huit mesures AVPlayer couvrent reprise et redémarrage du film et de la série, puis film, épisode en plein écran et en fenêtre, et direct après une reprise interrompue et une erreur HTTP dans le même contrôleur. Le banc
 utilise une vidéo et un son locaux, et exige de nouvelles images ainsi que du
 PCM non silencieux. Son résultat ne qualifie ni VLC ni le matériel Apple TV.
 
@@ -46,8 +46,7 @@ Un échec de création du contexte laisse le test VLC en échec, sans le remplac
 par un rendu en mémoire ni retirer l'exigence d'images affichées.
 Le run [46761091483](https://github.com/M4D135/FluxIPTV/actions/runs/46761091483)
 établit cet échec de contexte sur les deux runners hébergés testés. La
-qualification VLC doit donc être obtenue sur un Mac disposant de cette sortie
-graphique ; les succès AVPlayer ne la remplacent pas.
+qualification VLC sur un Mac physique M5 est consignée dans `SUIVI.md`. Le moteur mobile embarqué sur tvOS demande un essai distinct.
 
 Jusqu’à la 0.9.9, le job macOS exécutait aussi deux bancs du lecteur des bandes-annonces : `scripts/test-youtube-session.sh`, avec une API IFrame locale, et `scripts/test-native-youtube.sh --live`, qui interrogeait YouTube. Depuis le build 33, aucune fiche ne propose plus de bande-annonce. La 0.9.10 retire ce lecteur et YouTubeKit de l’application, et ces deux bancs avec eux.
 
@@ -118,14 +117,14 @@ Le workflow dispose uniquement de la permission GitHub `contents: read`. Il ne p
 Le workflow `Native tvOS navigation check` réutilise
 `scripts/test-tvos-catalog-ui.sh` sur `macos-26-intel`, avec Xcode
 26.3 et la même patience de 3 que la CI complète. Il démarre sur les branches
-`work/tvos-navigation-check-*` ou manuellement. La sélection de treize parcours
+`work/tvos-navigation-check-*` ou manuellement. La sélection de dix-neuf parcours
 vérifie les trois colonnes coulissantes, l'entrée depuis Pays/Langue et le
 retour direct à la chaîne mémorisée, le titre et l'image de la sélection,
-la fiche et ses films voisins, les crédits, la bande-annonce, le synopsis
+la fiche et ses films voisins, les crédits, la grande jaquette, le synopsis
 complet, les favoris du dock, la position du pointeur, le retour au bouton de
 reconnexion et le focus de la fiche plein écran. Une garde refuse tout nom
 absent ou dupliqué. Trois jobs reçoivent les indices 0, 1 et 2 de cette même
-liste, puis prennent un test sur trois : leur union contient les treize
+liste, puis prennent un test sur trois : leur union contient les dix-neuf
 méthodes, sans omission ni duplication. Un groupe en échec n'annule pas les autres.
 
 Ce passage ne produit pas les captures initiales de catalogue ni les autres
@@ -170,7 +169,7 @@ vidéos. Ces artefacts sont conservés 14 jours, y compris après un échec.
 
 1. Ouvrir [Actions](https://github.com/M4D135/FluxIPTV/actions).
 2. Choisir l’exécution correspondant au commit voulu et consulter les résultats de ses jobs.
-3. Dans **Artifacts**, télécharger le pack des sources ou les fichiers de la plateforme voulue.
+3. Dans **Artifacts**, télécharger le pack des sources ou les diagnostics de la plateforme voulue.
 4. Pour le pack des sources, comparer l’empreinte du ZIP au fichier SHA-256 fourni et consulter le fichier indiquant le commit.
 
 Les archives d’applications conservent leur structure et leurs permissions. Le build macOS n’est pas une distribution signée ou notariée. Les builds iOS et tvOS Simulator ciblent les simulateurs. Le build tvOS pour appareil est non signé ; ouvrir `FluxIPTV-AppleTV.xcodeproj` et sélectionner une équipe de signature pour l’installation sur une vraie Apple TV.
