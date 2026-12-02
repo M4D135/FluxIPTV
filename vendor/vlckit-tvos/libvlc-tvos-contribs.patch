@@ -1,0 +1,61 @@
+--- a/contrib/src/freetype2/rules.mak
++++ b/contrib/src/freetype2/rules.mak
+@@ -30,6 +30,11 @@
+ FREETYPE_CONF := -Dpng=disabled -Dbzip2=disabled -Dharfbuzz=disabled \
+                  -Dbrotli=disabled
+ 
++ifdef HAVE_TVOS
++# The portable FreeType stream reads the font and seeks for its length.
++FREETYPE_CONF += -Dmmap=disabled
++endif
++
+ .freetype2: freetype crossfile.meson
+ ifndef AD_CLAUSES
+ 	$(REQUIRE_GPL)
+--- a/contrib/src/harfbuzz/rules.mak
++++ b/contrib/src/harfbuzz/rules.mak
+@@ -16,6 +16,9 @@
+ 	$(UNPACK)
+ 	$(APPLY) $(SRC)/harfbuzz/0001-disable-building-hb-gpu-encode-all-app.patch
+ 	$(APPLY) $(SRC)/harfbuzz/0001-Ignore-Wunused-template.patch
++ifdef HAVE_TVOS
++	$(APPLY) $(SRC)/harfbuzz/tvos-font-length.patch
++endif
+ 	$(MOVE)
+ 
+ DEPS_harfbuzz = freetype2 $(DEPS_freetype2) png $(DEPS_png)
+diff --git a/contrib/src/harfbuzz/tvos-font-length.patch b/contrib/src/harfbuzz/tvos-font-length.patch
+new file mode 100644
+--- /dev/null
++++ b/contrib/src/harfbuzz/tvos-font-length.patch
+@@ -0,0 +1,30 @@
++--- a/src/hb-blob.cc
+++++ b/src/hb-blob.cc
++@@ -577,9 +577,9 @@
++ 
++   if (fd != -1)
++   {
++-    struct stat st;
++-    if (fstat (fd, &st) != -1)
++-      file->length = (unsigned long) st.st_size;
+++    off_t length = lseek (fd, 0, SEEK_END);
+++    if (length != (off_t) -1)
+++      file->length = (unsigned long) length;
++     else
++     {
++       close (fd);
++@@ -627,10 +627,10 @@
++   if (unlikely (fd == -1)) return nullptr;
++   auto fd_guard = hb_make_scope_guard ([&]() { close (fd); });
++ 
++-  struct stat st;
++-  if (unlikely (fstat (fd, &st) == -1)) return nullptr;
++-
++-  file->length = (unsigned long) st.st_size;
+++  off_t length = lseek (fd, 0, SEEK_END);
+++  if (unlikely (length == (off_t) -1)) return nullptr;
+++
+++  file->length = (unsigned long) length;
++ 
++ #ifdef _PATH_RSRCFORKSPEC
++   if (unlikely (file->length == 0))

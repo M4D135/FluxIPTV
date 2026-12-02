@@ -24,6 +24,19 @@ python3 scripts/check-app-store-archive.py build/AppStore-Mac.xcarchive build/Ap
 
 Le projet généré sélectionne le canal App Store. La cible tvOS utilise le décodeur préparé depuis les sources épinglées. Le Mac conserve le bac à sable, le client réseau et la lecture des fichiers choisis. Le contrôle local inspecte le bundle, ses ressources, l’exécutable et le décodeur liés, les architectures, les versions et les mécanismes de mise à jour. Pour l’envoi, créer des archives de distribution dans Xcode, puis utiliser **Organizer › Distribute App › Validate App** avec les identifiants et profils du titulaire. Le serveur Apple effectue ses propres contrôles. [Soumettre avec les SDK demandés](https://developer.apple.com/app-store/submitting/)
 
+## Reconstruire le décodeur de l’Apple TV
+
+Le décodeur interne conserve les API de VLCKit. Le script de reconstruction récupère les révisions exactes du wrapper et de libVLC et utilise les règles de dépendances de cet arbre. Il applique les corrections de FLUX aux sources avant compilation. Prévoir un Mac avec le SDK tvOS, l’accès aux archives amont et un volume de travail pour les outils, les contributions et les objets natifs. Le chemin temporaire doit être vide et sans espaces pour les outils de build amont.
+
+```bash
+decoder_work=$(mktemp -d /tmp/flux-vlc-build.XXXXXX)
+bash scripts/build-store-tv-decoder.sh "$decoder_work"
+mkdir -p build/AppStoreDecoder
+ditto "$decoder_work/artifacts/VLCKit.xcframework" build/AppStoreDecoder/VLCKit.xcframework
+```
+
+Le résultat attendu est un XCFramework tvOS arm64 pour appareil. Son reçu associe les sources, les patches, la version de Xcode et les empreintes des fichiers. Les sources de la tranche livrée, ses corrections et les notices de ses dépendances doivent rester disponibles pour la distribution commerciale. La CI de reconstruction utilise des permissions de lecture et conserve des artefacts de qualification. Le passage du contrôle binaire précède les essais physiques des images, du son et des sous-titres.
+
 ## Essayer la révision sur ses appareils
 
 Sur un Mac de développement, récupérer la branche de livraison, générer le projet comme ci-dessus et ouvrir `FluxIPTV-AppStore.xcodeproj`. Dans Xcode, sélectionner `FluxIPTV` et **My Mac**, puis **Product › Run**. Pour la version tvOS complète avec le décodeur reconstruit, sélectionner `FluxIPTVTV`, une Apple TV appairée et l’équipe de développement, puis **Product › Run**. L’installation sous l’identifiant du produit met à jour la copie personnelle de cet identifiant. Le build 81 est inférieur au 82 déjà observé sur « Chambre ».
@@ -36,6 +49,12 @@ python3 scripts/prepare-tvos-playback-smoke.py --store-decoder
 ```
 
 Choisir le schéma `FluxPlaybackQualification`, régler l’équipe de développement, sélectionner « Chambre » ou « Séjour » et lancer **Product › Run**. Le banc affiche les étapes et journalise les mesures d’images et d’audio. Pour le parcours complet, la console doit aboutir à `PASS: playback resume and recovery (Apple AVPlayer + VLC)`. Son identifiant `com.m4d135.FluxIPTV.PlaybackQualification` permet de retirer uniquement le banc une fois l’essai terminé.
+
+Pour vérifier aussi les glyphes rendus par le décodeur après changement de FreeType ou HarfBuzz, ajouter l’argument de lancement `--subtitle-capture` au schéma du banc. Au marqueur `CAPTURE SUBTITLE`, capturer l’écran de l’appareil avec la commande ci-dessous. L’image doit comporter « FLUX SUBTITLE 742 ». Le texte est une piste ASS distincte de la mire vidéo et de l’interface de l’app.
+
+```bash
+xcrun devicectl device capture screenshot --device 'Chambre' --destination /tmp/flux-chambre-subtitle.png
+```
 
 ## Parcours pour App Review
 

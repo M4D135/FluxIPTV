@@ -1,0 +1,63 @@
+--- a/VLCKit.xcodeproj/project.pbxproj
++++ b/VLCKit.xcodeproj/project.pbxproj
+@@ -7,6 +7,8 @@
+ 	objects = {
+ 
+ /* Begin PBXBuildFile section */
++		F10C00000000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F10C00000000000000000002 /* PrivacyInfo.xcprivacy */; };
++		F10C00000000000000000004 /* ThirdPartyNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = F10C00000000000000000005 /* ThirdPartyNotices.txt */; };
+ 		3C4A7E1A281C538100577290 /* VLCMediaMetaData.h in Headers */ = {isa = PBXBuildFile; fileRef = 3C4A7E19281C538100577290 /* VLCMediaMetaData.h */; settings = {ATTRIBUTES = (Public, ); }; };
+ 		3C4A7E1E281C53AF00577290 /* VLCMediaMetaData.m in Sources */ = {isa = PBXBuildFile; fileRef = 3C4A7E1D281C53AF00577290 /* VLCMediaMetaData.m */; };
+ 		3CB1FD002ABC1A3500997CFB /* VLCMediaPlayerTitleDescription.h in Headers */ = {isa = PBXBuildFile; fileRef = 3CB1FCFF2ABC1A3500997CFB /* VLCMediaPlayerTitleDescription.h */; settings = {ATTRIBUTES = (Public, ); }; };
+@@ -219,6 +221,8 @@
+ /* End PBXCopyFilesBuildPhase section */
+ 
+ /* Begin PBXFileReference section */
++		F10C00000000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
++		F10C00000000000000000005 /* ThirdPartyNotices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdPartyNotices.txt; sourceTree = "<group>"; };
+ 		3C4A7E19281C538100577290 /* VLCMediaMetaData.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = VLCMediaMetaData.h; sourceTree = "<group>"; };
+ 		3C4A7E1D281C53AF00577290 /* VLCMediaMetaData.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = VLCMediaMetaData.m; sourceTree = "<group>"; };
+ 		3CB1FCFF2ABC1A3500997CFB /* VLCMediaPlayerTitleDescription.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = VLCMediaPlayerTitleDescription.h; sourceTree = "<group>"; };
+@@ -880,6 +884,8 @@
+ 		7DE26F0F2BA6DDB0000CC89C /* Resources */ = {
+ 			isa = PBXGroup;
+ 			children = (
++				F10C00000000000000000002 /* PrivacyInfo.xcprivacy */,
++				F10C00000000000000000005 /* ThirdPartyNotices.txt */,
+ 			);
+ 			path = Resources;
+ 			sourceTree = "<group>";
+@@ -1082,6 +1088,7 @@
+ 				7D8939241B500D1C008F2B14 /* Headers */,
+ 				7D8939231B500D1C008F2B14 /* Frameworks */,
+ 				7DEBDB04203C5722000A7D2F /* CopyFiles */,
++				F10C00000000000000000003 /* Resources */,
+ 			);
+ 			buildRules = (
+ 			);
+@@ -1169,6 +1176,15 @@
+ /* End PBXProject section */
+ 
+ /* Begin PBXResourcesBuildPhase section */
++		F10C00000000000000000003 /* Resources */ = {
++			isa = PBXResourcesBuildPhase;
++			buildActionMask = 2147483647;
++			files = (
++				F10C00000000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
++				F10C00000000000000000004 /* ThirdPartyNotices.txt in Resources */,
++			);
++			runOnlyForDeploymentPostprocessing = 0;
++		};
+ 		ED2560B321F3AA4600396F9B /* Resources */ = {
+ 			isa = PBXResourcesBuildPhase;
+ 			buildActionMask = 2147483647;
+--- a/compileAndBuildVLCKit.sh
++++ b/compileAndBuildVLCKit.sh
+@@ -629,6 +629,7 @@
+ fi
+ if [ "$TVOS" = "yes" ]; then
+     info "Building VLCKit.xcframework for tvOS"
++    python3 "$FLUX_TV_NOTICES_TOOL" "$ROOT_DIR" "$ROOT_DIR/Resources/ThirdPartyNotices.txt"
+ 
+     frameworks=""
+     platform=""

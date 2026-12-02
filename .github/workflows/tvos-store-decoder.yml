@@ -1,0 +1,60 @@
+name: Rebuild tvOS Store decoder
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['work/tvos-store-decoder-*']
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record toolchain and disk space
+        run: |
+          xcodebuild -version
+          xcrun --sdk appletvos --show-sdk-version
+          df -h "$RUNNER_TEMP"
+          command -v cmake >/dev/null && cmake --version || true
+          command -v ninja >/dev/null && ninja --version || true
+      - name: Build VLCKit from the pinned sources for Apple TV
+        shell: bash
+        run: bash scripts/build-store-tv-decoder.sh "$RUNNER_TEMP/flux-vlc-store"
+      - name: Archive the Store app with the rebuilt framework
+        shell: bash
+        run: |
+          mkdir -p build/AppStoreDecoder
+          ditto "$RUNNER_TEMP/flux-vlc-store/artifacts/VLCKit.xcframework" build/AppStoreDecoder/VLCKit.xcframework
+          FLUX_APP_STORE=1 python3 scripts/generate-xcodeproj.py --mac-tv-only
+          xcodebuild -project FluxIPTV-AppStore.xcodeproj -scheme FluxIPTVTV -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -archivePath "$RUNNER_TEMP/FluxTV.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          python3 scripts/check-app-store-archive.py "$RUNNER_TEMP/FluxTV.xcarchive"
+      - name: Package the rebuilt framework for physical playback tests
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/flux-vlc-store/artifacts"
+          tar -czf "$RUNNER_TEMP/tvos-store-decoder.tar.gz" .
+          shasum -a 256 "$RUNNER_TEMP/tvos-store-decoder.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tvos-store-decoder-${{ github.sha }}
+          path: ${{ runner.temp }}/tvos-store-decoder.tar.gz
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tvos-store-build-log-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/flux-vlc-store/build.log
+            ${{ runner.temp }}/flux-vlc-store/artifacts/source-receipt.txt
+            ${{ runner.temp }}/flux-vlc-store/artifacts/undefined-symbols.txt
+            ${{ runner.temp }}/flux-vlc-store/artifacts/required-reason-callers.txt
+          if-no-files-found: warn
+          retention-days: 14
