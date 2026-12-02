@@ -1,58 +1,50 @@
-# Publier FLUX IPTV sur l’App Store
+# Vendre FLUX IPTV sur Mac et Apple TV
 
-État au 26 novembre 2026, version 0.9.4. David : « je vais la publier un jour, faut regarder bien les exigences d’Apple sur le code, sécurité, etc. et corriger ».
+Décision du 2 décembre 2026 pour la version 0.9.39 (81). Créer deux fiches App Store Connect, avec un prix de téléchargement pour chacune. Un client peut acheter l’édition de son choix. Les identifiants sont déjà distincts, ce qui correspond à ce modèle de vente. [Plateformes et achat universel](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/) · [Prix d’une app](https://developer.apple.com/help/app-store-connect/manage-app-pricing/set-a-price/)
 
-Ce document liste ce que la revue d’Apple et App Store Connect exigent, ce que la 0.9.4 a corrigé, et ce qui reste à faire au moment de publier. Une première relecture a été faite par le Spark ; chaque point a ensuite été vérifié dans le code et dans la documentation d’Apple. Trois de ses propositions ont été écartées, car elles auraient cassé l’application ou étaient inexactes (voir « Écarté »).
+| Édition | Schéma Xcode | Identifiant du bundle | Destination d’archive |
+|---|---|---|---|
+| Mac | `FluxIPTV` | `com.m4d135.FluxIPTV` | `generic/platform=macOS` |
+| Apple TV | `FluxIPTVTV` | `com.m4d135.FluxIPTV.tv` | `generic/platform=tvOS` |
 
-## Corrigé dans la 0.9.4
+## Construire les archives
 
-| Exigence | Ce qui a été fait |
-|---|---|
-| **Manifeste de confidentialité** (obligatoire depuis mai 2024, refus ITMS-91053 sinon) | `FluxIPTVMac/PrivacyInfo.xcprivacy`, copié dans les trois applications. Aucun suivi, aucune donnée collectée. Raisons déclarées :<br>• `UserDefaults` : CA92.1, les réglages de l’app ;<br>• `SystemBootTime` : 35F9.1, l’intervalle entre deux appuis de touche ;<br>• `FileTimestamp` : C617.1 et 3B52.1, utilisés par VLCKit sur les fichiers de l’app et ceux choisis par l’utilisateur ;<br>• `DiskSpace` : E174.1, utilisé par VLCKit. |
-| **Chiffrement à l’export** | `ITSAppUsesNonExemptEncryption = NO` dans les trois `Info.plist`. L’app n’utilise que le HTTPS du système et le trousseau, qui sont exemptés. App Store Connect ne pose donc plus la question à chaque envoi. |
-| **Réseau local** | `NSLocalNetworkUsageDescription` dans les trois `Info.plist`. Un serveur IPTV peut être chez l’utilisateur (box, NAS) : iOS affiche alors cette phrase dans sa demande d’autorisation. |
-| **Bandes-annonces YouTube sur Apple TV** (règles 5.2.2 et 5.2.3, conditions d’utilisation de YouTube) | Réglé par la 0.9.10 : aucune version ne contient plus YouTubeKit, qui lisait sur tvOS le flux d’une vidéo YouTube sans passer par le lecteur officiel, contrairement aux conditions de YouTube.<br>Depuis le build 33, les fiches montrent le boîtier du titre et ne proposent plus de bande-annonce ; le lecteur des bandes-annonces et YouTubeKit étaient pourtant restés dans l’application. La 0.9.10 les retire.<br>`FLUX_APP_STORE=1 scripts/generate-xcodeproj.py` écrit toujours `FluxIPTV-AppStore.xcodeproj`, compilé avec `FLUX_APP_STORE` ; cette condition n’écarte plus rien. |
-| **Licences** (LGPL 2.1 de VLCKit) | Réglages › Diagnostic › Licences : nom du composant, licence, adresse de son code source. VLCKit est un framework dynamique séparé, ce que demande la LGPL pour pouvoir le remplacer. Le code de FLUX est public. |
-| **Retour à l’accueil de l’Apple TV** (règle de tvOS : Retour à la racine quitte l’app) | La touche Retour n’est pas interceptée à l’accueil de FLUX. Le nouveau comportement de Retour (« Remonter à la barre ») ne s’applique qu’à l’intérieur des écrans. |
+Depuis la racine du dépôt, sur un Mac avec Xcode et les SDK des deux plateformes. Le Mac peut être construit indépendamment. Pour Apple TV, placer le framework reconstruit dans `build/AppStoreDecoder/VLCKit.xcframework` avant de lancer l’archive. La cible de vente lie et embarque ce framework local par Xcode. Ces commandes construisent les archives de contrôle sans signature de distribution.
 
-## Écarté
+```bash
+FLUX_APP_STORE=1 python3 scripts/generate-xcodeproj.py
+xcodebuild -project FluxIPTV-AppStore.xcodeproj -scheme FluxIPTV -configuration Release \
+  -destination 'generic/platform=macOS' -onlyUsePackageVersionsFromResolvedFile \
+  -archivePath build/AppStore-Mac.xcarchive CODE_SIGNING_ALLOWED=NO archive
+xcodebuild -project FluxIPTV-AppStore.xcodeproj -scheme FluxIPTVTV -configuration Release \
+  -destination 'generic/platform=tvOS' -onlyUsePackageVersionsFromResolvedFile \
+  -archivePath build/AppStore-TV.xcarchive CODE_SIGNING_ALLOWED=NO archive
+python3 scripts/check-app-store-archive.py build/AppStore-Mac.xcarchive build/AppStore-TV.xcarchive
+```
 
-- **Ajouter `NSAllowsArbitraryLoadsInWebContent` à ATS.** Dès qu’une de ces clés est présente, iOS et tvOS ignorent `NSAllowsArbitraryLoads` : `NSAllowsArbitraryLoadsForMedia`, `NSAllowsArbitraryLoadsInWebContent`, `NSAllowsLocalNetworking`. Les comptes Xtream en HTTP ne répondraient plus. On garde `NSAllowsArbitraryLoads` seul, avec la justification écrite plus bas.
-- **Supprimer les appels au trousseau « fichier » du Mac** (`SecKeychainSetUserInteractionAllowed`). Une API publique dépréciée n’est pas un motif de refus. Ces deux appels lisent sans dialogue les identifiants déjà enregistrés (TN3137 d’Apple). On les garde.
-- **Codes de raison inventés** (« CA1.0 », « C6.0 »…). Les codes retenus ci-dessus sont ceux de la documentation d’Apple.
+Le projet généré sélectionne le canal App Store. La cible tvOS utilise le décodeur préparé depuis les sources épinglées. Le Mac conserve le bac à sable, le client réseau et la lecture des fichiers choisis. Le contrôle local inspecte le bundle, ses ressources, l’exécutable et le décodeur liés, les architectures, les versions et les mécanismes de mise à jour. Pour l’envoi, créer des archives de distribution dans Xcode, puis utiliser **Organizer › Distribute App › Validate App** avec les identifiants et profils du titulaire. Le serveur Apple effectue ses propres contrôles. [Soumettre avec les SDK demandés](https://developer.apple.com/app-store/submitting/)
 
-## À faire au moment de publier
+## Parcours pour App Review
 
-1. **Archiver** depuis `FluxIPTV-AppStore.xcodeproj` (`FLUX_APP_STORE=1 scripts/generate-xcodeproj.py`), en configuration Release.
-2. **Lire le courriel d’App Store Connect** après le premier envoi. S’il signale `ITMS-91053` pour `Frameworks/VLCKit.framework/VLCKit`, ajouter dans le framework un manifeste avec les mêmes raisons. Il faut alors une phase de script qui le copie puis re-signe le framework. Le manifeste de l’app couvre normalement ces appels, mais Apple n’a jamais dit clairement s’il couvre aussi les frameworks.
-3. **Notes pour la revue**, à coller dans App Store Connect :
+À l’ouverture de FLUX, sélectionner **Charger une liste** puis **URL M3U**. Coller l’adresse ci-dessous, choisir **Vérifier et ajouter**, ouvrir **Films**, sélectionner **FLUX Demo - Mire de mouvement** et lancer le film. La playlist est publique, sans identifiant et sans abonnement. La vidéo de 120 secondes est une mire animée silencieuse du dépôt. Le public et l’équipe de revue ont accès au même parcours.
 
-   > FLUX IPTV is a media player only. It ships no content, no channel list, and no account. Users add their own M3U playlist or Xtream Codes account from their provider. Many providers serve HTTP only, hence NSAllowsArbitraryLoads: the app connects only to the servers the user enters. Credentials stay in the Keychain on the device. To test, add this playlist in Settings › Sources › Add › M3U: (URL of the demo playlist below).
+```text
+https://raw.githubusercontent.com/M4D135/FluxIPTV/9a7b26ca21603807d3db2843947c176b3329102f/docs/demo-review.m3u
+```
 
-4. **Liste de démonstration pour la revue.** Une M3U qui ne contient que les flux d’essai publiés par Apple, à héberger à une adresse fixe, par exemple dans le dépôt. Ne jamais y mettre de chaîne d’un fournisseur.
-5. **Politique de confidentialité.** Une page publique est obligatoire, même sans collecte. Brouillon : [CONFIDENTIALITE.md](CONFIDENTIALITE.md).
-6. **Étiquettes de confidentialité** : « Aucune donnée collectée ».
-7. **Classification d’âge.** Répondre au questionnaire. Le contenu vient de l’utilisateur et n’est pas filtré : une classification élevée est probable.
-8. **Captures** :
-   - Apple TV 1920 × 1080 ou 3840 × 2160 ;
-   - iPhone 6,9 pouces ;
-   - iPad 13 pouces ;
-   - Mac 16:10.
-   Les bancs en produisent déjà de propres.
-9. **Métadonnées.** Ne citer ni chaîne, ni film, ni fournisseur. Ne montrer dans les captures que des titres fictifs, comme ceux des bancs.
+Texte proposé pour le champ **Notes for Review** des deux fiches, à accompagner de cette adresse.
 
-## La boutique à venir
+> FLUX IPTV plays playlists and streams supplied by the user. To test it without an account, choose “Load a list”, select “M3U URL” and paste the demo URL above. Choose “Check and add”, open “Films” and play “FLUX Demo - Mire de mouvement”. The moving test pattern is intentionally silent. After 40 seconds, leave the player and reopen the film to try resume. The app supports HTTPS. Some user-supplied IPTV servers, including local devices, only offer HTTP for both the playlist or provider API and the media itself. Their host names are unknown in advance. This is the reason for the App Transport Security exception. The source form warns about sending credentials over HTTP. Privacy information is available in Settings under Library.
 
-- Les thèmes, fonds et packs d’icônes se vendent en **achats intégrés**, par StoreKit 2 (règle 3.1.1). Aucun paiement extérieur, aucun lien vers un site d’achat.
-- Chaque collection est un achat **non consommable**.
-- **Essayer reste gratuit**, comme dans le studio aujourd’hui.
-- Un bouton **« Restaurer les achats »** est obligatoire.
-- Les droits sont relus au lancement (`Transaction.currentEntitlements`) puis suivis (`Transaction.updates`).
-- Le partage familial est possible.
-- Les images vendues restent dans l’app, ou se téléchargent depuis un hébergement d’Apple (fichiers hébergés par l’App Store). Aucun code n’est téléchargé (règle 2.5.2).
+Réunir des captures de la version de vente sur chaque plateforme, avec des médias dont les droits sont documentés. Les captures d’un banc de diagnostic peuvent contenir des marqueurs de test ou des contenus tiers. Apple examine également la disponibilité des sources de démonstration et les droits des services et visuels présentés. [App Review Guidelines, notamment 2.1, 2.4.5, 5.1.1 et 5.2](https://developer.apple.com/app-store/review/guidelines/)
 
-## Rappels techniques
+## Confidentialité, décodeur et chiffrement
 
-- Le Mac est en bac à sable : client réseau, et lecture des fichiers choisis par l’utilisateur.
-- Aucune API privée. Ni `dlopen`, ni `NSSelectorFromString`, ni clé `_privée`.
-- Ni publicité, ni suivi, ni analytique.
+- La politique se lit dans Réglages › Bibliothèque, même hors ligne. Utiliser son adresse publique dans les deux fiches. Le support est le suivi public du projet. Les déclarations App Privacy doivent couvrir les pratiques de l’app et de ses partenaires, notamment les portraits facultatifs de TVmaze et le lecteur officiel YouTube sur Mac. Le manifeste livré dans le bundle de l’app décrit les usages déclarés par le projet. [Politique publique](https://github.com/M4D135/FluxIPTV/blob/work/fluxiptv-web/docs/CONFIDENTIALITE.md) · [Support](https://github.com/M4D135/FluxIPTV/issues) · [App Privacy Details](https://developer.apple.com/app-store/app-privacy-details/)
+- Le Mac embarque le framework universel VLCKit 3.7.3 (`319ed2c0`, libVLC `79128878`). Le paquet mobile est épinglé à `7f98c70f` (libVLC `f7caf7922`). La LGPL 2.1 est incluse et Réglages › Diagnostic indique les attributions. Pour la vente dans les territoires retenus, conserver les sources correspondantes, les notices des composants et les justificatifs de droits applicables aux codecs et aux visuels. [Licence et distribution de la révision VideoLAN](https://github.com/videolan/vlckit/blob/7f98c70f9f0c11fbdf828220890bd6280361ae99/README.md#license)
+- Sur tvOS, Apple demande un manifeste dans le bundle du SDK qui appelle une API à motif obligatoire. Le binaire VideoLAN épinglé importe notamment `mach_absolute_time`, `stat`, `fstatfs` et `NSUserDefaults`. Le paquet source n’apporte pas de manifeste. Le dSYM de la tranche arm64 identifie les deux appels à `fstatfs` dans `IsRemote(fd)` de libVLC. Ils lisent le drapeau `MNT_LOCAL` pour adapter la lecture à un volume réseau. La raison `E174.1` permet au code de FLUX de vérifier la place avant écriture du tampon dans `LiveTransportBuffer.swift`. Elle ne décrit pas le comportement du SDK. David a retenu la reconstruction interne en conservant VLC. La vente tvOS avec le binaire officiel identifié reste bloquée. La reconstruction doit aussi justifier les appels restants du SDK (y compris les bibliothèques liées) et inclure son manifeste. Pour reprendre l’audit, examiner `nm -u` et symboliser les appels avec le dSYM dont l’UUID est identique à celui du Mach-O. Le contrôle d’archive reconnaît la tranche auditée par son UUID et signale le blocage, même si on lui ajoute simplement un fichier de manifeste. [Deux appels et implémentation dans libVLC](https://github.com/videolan/vlc/blob/f7caf7922478f6cb7f1654b813d0c462d3e86f4a/modules/access/file.c#L73) · [Motifs admis par Apple](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons) [API à motif obligatoire](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) · [Exigences pour les SDK tiers](https://developer.apple.com/support/third-party-SDK-requirements/)
+- Les binaires du décodeur contiennent notamment libssh2 et libgcrypt. Le titulaire doit répondre aux questions de chiffrement pour chaque édition et territoire, fournir les justificatifs demandés et reporter la réponse ou le code délivré par Apple si applicable. La configuration laisse la question ouverte. [Conformité à l’exportation](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/) · [Documents relatifs au chiffrement](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)
+
+## Réglages du compte vendeur
+
+Le titulaire active le contrat des applications payantes et complète les informations fiscales et bancaires. Pour chaque fiche, renseigner prix, territoires, classification d’âge, droits de contenu, support, politique de confidentialité et contact de revue. Vérifier la disponibilité du nom de chaque fiche et du couple version/build dans le compte avant signature. Pour l’Union européenne, renseigner le statut de professionnel et les coordonnées demandées s’il y a lieu. [Contrats payants](https://developer.apple.com/help/app-store-connect/manage-agreements/sign-and-update-agreements/) · [Statut de professionnel dans l’UE](https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/)

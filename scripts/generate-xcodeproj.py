@@ -99,7 +99,13 @@ def generate(platforms, project_name):
     catalogs = sorted({ASSETS[p['suffix']][0] for p in platforms})
     for catalog in catalogs:
         objects.append(item(catalog, 'PBXFileReference', f'lastKnownFileType = folder.assetcatalog; path = {CATALOG_PATHS[catalog]}; sourceTree = "<group>"'))
-    objects.append(item('root', 'PBXGroup', f'children = ({uid("core-parent")}, {uid("mac-parent")}, {uid("products")},); sourceTree = "<group>"'))
+    root_groups = ['core-parent', 'mac-parent', 'products']
+    if APP_STORE and any(p['suffix'] == 'tv' for p in platforms):
+        objects.append(item('store-tv-decoder', 'PBXFileReference',
+                            'lastKnownFileType = wrapper.xcframework; path = build/AppStoreDecoder/VLCKit.xcframework; sourceTree = SOURCE_ROOT'))
+        root_groups.append('store-tv-decoder')
+    children = ', '.join(uid(group) for group in root_groups)
+    objects.append(item('root', 'PBXGroup', f'children = ({children},); sourceTree = "<group>"'))
     objects.append(item('core-parent', 'PBXGroup', f'children = ({uid("core")},); path = Sources; sourceTree = "<group>"'))
     objects.append(item('core', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in CORE) + '); path = FluxIPTVCore; sourceTree = "<group>"'))
     objects.append(item('mac-parent', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in MAC) + ' ' + ref_list(['meta '+s for s in META] + backdrops + ['dockpack-resources', 'privacy-resource', 'privacy-policy', 'vlc-license', 'strings-catalog'] + catalogs + (['compat'] if compat else [])) + '); path = FluxIPTVMac; name = FluxIPTVShared; sourceTree = "<group>"'))
@@ -117,12 +123,22 @@ def generate(platforms, project_name):
         for file in target_sources:
             objects.append(item(bkey(p,file), 'PBXBuildFile', f'fileRef = {fref(file)}'))
         objects.append(item(k(p,'sources-phase'), 'PBXSourcesBuildPhase', f'buildActionMask = 2147483647; files = ({ref_list([bkey(p,file) for file in target_sources])}); runOnlyForDeploymentPostprocessing = 0'))
-        use_vlc = p['suffix'] != 'mac'
-        if use_vlc:
+        framework_keys = []
+        product_keys = []
+        embed = ''
+        if APP_STORE and p['suffix'] == 'tv':
+            objects.append(item(k(p,'vlc-build'), 'PBXBuildFile', f'fileRef = {uid("store-tv-decoder")}'))
+            objects.append(item(k(p,'vlc-embed'), 'PBXBuildFile',
+                                f'fileRef = {uid("store-tv-decoder")}; settings = {{ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy,); }}'))
+            objects.append(item(k(p,'embed-frameworks'), 'PBXCopyFilesBuildPhase',
+                                f'buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = ({u("vlc-embed")},); name = "Embed tvOS decoder"; runOnlyForDeploymentPostprocessing = 0'))
+            framework_keys.append(k(p, 'vlc-build'))
+            embed = ' ' + u('embed-frameworks') + ','
+        elif p['suffix'] != 'mac':
             objects.append(item(k(p,'vlc-product'), 'XCSwiftPackageProductDependency', f'package = {uid("vlc-package")}; productName = VLCKit'))
             objects.append(item(k(p,'vlc-build'), 'PBXBuildFile', f'productRef = {u("vlc-product")}'))
-        framework_keys = [k(p, 'vlc-build')] if use_vlc else []
-        product_keys = [k(p, 'vlc-product')] if use_vlc else []
+            framework_keys.append(k(p, 'vlc-build'))
+            product_keys.append(k(p, 'vlc-product'))
         if p['suffix'] == 'mac' and not APP_STORE:
             objects.append(item(k(p,'update-product'), 'XCSwiftPackageProductDependency', f'package = {uid("update-package")}; productName = Sparkle'))
             objects.append(item(k(p,'update-build'), 'PBXBuildFile', f'productRef = {u("update-product")}'))
@@ -146,7 +162,7 @@ def generate(platforms, project_name):
                 'name = "Prepare stable macOS decoder"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; '
                 r'shellScript = "/bin/bash \"$SRCROOT/scripts/prepare-mac-decoder.sh\"";'))
             prepare = uid('prepare-mac-decoder') + ', '
-        objects.append(item(k(p,'target'), 'PBXNativeTarget', f'buildConfigurationList = {u("target-configs")}; buildPhases = ({prepare}{u("sources-phase")}, {u("frameworks-phase")}, {u("resources-phase")},); buildRules = (); dependencies = (); packageProductDependencies = ({ref_list(product_keys)}); name = {n}; productName = {n}; productReference = {u("product")}; productType = "com.apple.product-type.application"'))
+        objects.append(item(k(p,'target'), 'PBXNativeTarget', f'buildConfigurationList = {u("target-configs")}; buildPhases = ({prepare}{u("sources-phase")}, {u("frameworks-phase")}, {u("resources-phase")},{embed}); buildRules = (); dependencies = (); packageProductDependencies = ({ref_list(product_keys)}); name = {n}; productName = {n}; productReference = {u("product")}; productType = "com.apple.product-type.application"'))
         info_path = p.get('info_path', 'FluxIPTVMac/' + p['plist'])
         for config in ['Debug','Release']:
             settings = f"""

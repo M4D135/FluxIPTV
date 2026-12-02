@@ -2,6 +2,8 @@
 
 Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions/workflows/ci.yml) vérifie le commit indiqué en tête de chaque exécution. Il fonctionne sur `main`, sur les branches `work/three-rooms-*`, sur les pull requests et par lancement manuel.
 
+Pour les éditions payantes macOS et tvOS, la génération du projet de distribution et le contrôle des vraies archives sont décrits dans [le dossier App Store](APP-STORE.md). Le contrôle lit les ressources et binaires livrés. Une archive locale sans identité de distribution ne vérifie pas l’admissibilité du compte ni la validation serveur.
+
 ## Ce que produit une exécution
 
 | Job | Travail | Fichiers disponibles |

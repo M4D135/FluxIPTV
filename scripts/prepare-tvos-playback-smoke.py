@@ -16,8 +16,8 @@ NAME = 'FluxPlaybackQualification'
 BUNDLE_ID = 'com.m4d135.FluxIPTV.PlaybackQualification'
 
 
-def prepare(directory: Path) -> Path:
-    source_project = ROOT / 'FluxIPTV-AppleTV.xcodeproj'
+def prepare(directory: Path, store_decoder: bool = False) -> Path:
+    source_project = ROOT / ('FluxIPTV-AppStore.xcodeproj' if store_decoder else 'FluxIPTV-AppleTV.xcodeproj')
     project = directory / f'{NAME}.xcodeproj'
     project.mkdir()
     model = json.loads(subprocess.check_output([
@@ -25,11 +25,22 @@ def prepare(directory: Path) -> Path:
     ]))
     objects = model['objects']
     root = objects[model['rootObject']]
-    target, = (objects[key] for key in root['targets'])
+    target_key = next(key for key in root['targets'] if objects[key]['name'] == 'FluxIPTVTV')
+    target = objects[target_key]
+    root['targets'] = [target_key]
     target['name'] = target['productName'] = NAME
     objects[target['productReference']]['path'] = f'{NAME}.app'
     main_group = objects[root['mainGroup']]
     main_group['children'] = [root['productRefGroup']]
+    if store_decoder:
+        root['packageReferences'] = []
+        reference, = (key for key, entry in objects.items()
+                      if entry.get('lastKnownFileType') == 'wrapper.xcframework')
+        decoder = ROOT / objects[reference]['path']
+        if not (decoder / 'Info.plist').is_file():
+            raise SystemExit(f'Décodeur tvOS reconstruit introuvable : {decoder}')
+        objects[reference].update(path=str(decoder), sourceTree='<absolute>')
+        main_group['children'].append(reference)
 
     sources = sorted((ROOT / 'Sources/FluxIPTVCore').glob('*.swift'))
     sources.extend(ROOT / 'FluxIPTVMac' / f'{stem}.swift' for stem in ('PlaybackController', 'PlayerSurface', 'LiveTransportBuffer'))
@@ -73,8 +84,9 @@ def prepare(directory: Path) -> Path:
     (project / 'project.pbxproj').write_bytes(plistlib.dumps(model))
     # The binary package revision and checksums remain those of the app.
     lockfile = Path('project.xcworkspace/xcshareddata/swiftpm/Package.resolved')
-    (project / lockfile).parent.mkdir(parents=True)
-    shutil.copyfile(source_project / lockfile, project / lockfile)
+    if not store_decoder:
+        (project / lockfile).parent.mkdir(parents=True)
+        shutil.copyfile(source_project / lockfile, project / lockfile)
     scheme_path = Path('xcshareddata/xcschemes')
     scheme = ET.parse(source_project / scheme_path / 'FluxIPTVTV.xcscheme')
     for ref in scheme.findall('.//BuildableReference'):
@@ -89,6 +101,7 @@ def prepare(directory: Path) -> Path:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--parent', type=Path, help='Place the new temporary directory under this existing directory.')
+    parser.add_argument('--store-decoder', action='store_true', help='Exercise the rebuilt device framework from the generated Store project.')
     args = parser.parse_args()
     directory = Path(tempfile.mkdtemp(prefix='flux-playback-tv-', dir=args.parent)).resolve()
-    print(prepare(directory))
+    print(prepare(directory, args.store_decoder))

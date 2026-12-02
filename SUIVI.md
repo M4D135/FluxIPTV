@@ -26,12 +26,54 @@ Sur Mac M5, Node 24.18 et Chromium 158, 34 tests Node réussis dont les trois du
 
 La [CI Desktop de `5f1b866`](https://github.com/M4D135/FluxIPTV/actions/runs/46840627671) a réussi sur Windows 2025 et Ubuntu 24.04, y compris la construction des paquets et le smoke de l’application extraite ou installée.
 
+Le correctif tactile additionnel `3fbaab5` consomme le relâchement après l’ouverture des listes par appui long. La [CI Desktop après ce correctif](https://github.com/M4D135/FluxIPTV/actions/runs/46848431074) a réussi.
+
 ### Délais de rendu et résultats XCTest
 
 - Sur `004565d`, la dernière image Mac s’écrit encore une seconde avant le délai global de 420 s. L’ancien job complet avait atteint le même écran après 337 s. L’attente globale masquait aussi les erreurs déjà collectées. Le banc suit désormais la préparation, chaque image et chaque recherche individuellement. Les intervalles observés entre deux PNG atteignaient 30 s. La garde de 60 s s’applique à une seule étape, et le workflow conserve son plafond de 20 minutes. Les assertions portent toujours sur les rectangles, la sélection, le focus et les images.
 - Sur M5, le pointeur matériel immobile était à l’intérieur de la fenêtre lors de son ouverture. `onContinuousHover` basculait le direct du bandeau vers les commandes avant la première flèche (`cinema-controls` → `player-back` → `zap-list`). La position réelle est mémorisée à l’entrée dans le direct ; la première notification à position identique laisse les flèches changer de chaîne. `keys-zap` atteint ensuite `fixture-live-1` en gardant `cinema-controls`. Une mise en veille écran à 09:32:30 (heure de Paris, `pmset -g log`) a par ailleurs rendu noirs les PNG WindowServer alors que les caches de vue montraient les interfaces. Le script garde l’écran actif uniquement pendant la capture avec `caffeinate -d`.
 - Sur tvOS Intel, du début d’un scénario au début du suivant (lancement, rapport, capture compris), les trois configurations de grand catalogue ont pris 34,9 / 23,4 / 33,6 s dans l’ancien job réussi pour ces images, puis 40,6 / 44,6 / 38,4 s dans le job qui manque ces trois rapports. Le délai externe commençait avant l’indexation de la fixture et pouvait couper l’observation native avant son propre rapport d’échec. La cause de chaque dépassement historique n’est pas récupérable dans les journaux de processus vides. Chaque lancement a désormais un identifiant unique, une trace de préparation et deux attentes bornées. L’entrée dans l’observation ne vaut jamais réussite. Sur le simulateur 27.2 du M5, `FLUX_TVOS_CAPTURES='welcome movies-many movies-many-lean folds-column-movie:movies-many' bash scripts/test-tvos-catalog-ui.sh` réalise les quatre captures 1920 × 1080. Préparation mesurée à 1–2 s, observation à 3–4 s ; le bouton d’accueil et le focus ont le même rectangle de 353 × 81 pt. La largeur minimale tvOS garantit aussi la cible avec un libellé plus court.
 - Le workflow général conserve toutes les captures sur la destination tvOS et répartit les 67 méthodes XCUIRemote sur trois jobs indépendants. L’exécution locale de la sélection YAML confirme 23/22/22 méthodes sans doublon ni omission ; le workflow ciblé garde ses 19 méthodes. Les sept mesures optionnelles gardent leurs conditions habituelles. Chaque groupe finalise et exporte son propre résultat ; chaque assertion échouée fait toujours échouer son groupe.
+
+Le [job Mac sur Intel](https://github.com/M4D135/FluxIPTV/actions/runs/46842947194) a terminé le catalogue sur `c53a51f`. Sur M5, le banc qui envoie directement les mouvements synthétiques tombait parfois sur zéro zone de suivi, alors que le point appartenait au rectangle de vue. Une sonde de la classe AppKit réelle reproduit 0 puis 1 récepteur après mise à jour des tracking areas. `15d49ac` synchronise ces zones avant l’événement. Sur l’arbre isolé `9a7b26c` avec le fichier exact de `15d49ac`, le script catalogue termine en 328,99 s, 81 captures / 162 PNG, étape la plus lente 8,82 s. Le survol atteint 4 rangées de chaînes et 2 rangées de films avec un récepteur unique, le dock montre 12 icônes avec 56 pt de dégagement et les 3 recherches natives passent. SHA-256 du journal : `e4b71a3cfc5475c401622f65e770e907b55e4d54551465159213137d9975af69`.
+
+### Navigation tvOS — reprise des 21 assertions distinctes
+
+Les journaux de XCTest ont été comparés par nom de méthode. Chaque ligne ci-dessous a ensuite une fin de test réussie sur Apple TV Simulator 27.2 (M5) avec XCUIRemote. La dernière colonne identifie un lot de la campagne locale. La fixture impose la langue du système et de FLUX pour conserver les assertions françaises exactes.
+
+| Test de la campagne `004565d` | Échec examiné et contrôle exercé | Lot XCTest réussi |
+|---|---|---|
+| `testAFilmRecognizesAndRemovesItsDockSectionFavorite` | Libellé français exact du statut favori du dock. | `french` |
+| `testAFilmRecognizesAndRemovesItsNestedDockFavorite` | Même statut après ouverture du dossier imbriqué. | `navigation` |
+| `testBackHeldGoesStraightToTheHomeScreen` | Libellé Retour en français et appui long vers l’accueil. | `french` |
+| `testContinuousChannelsKeepTheirColumnAfterSidebarChanges` | Le trajet vers le repli de colonne passe par l’en-tête Accueil. | `fixes` |
+| `testCountryChangeReopenAndMenuPreservesSelection` | Libellé Pays et ponctuation française à la réouverture. | `navigation` |
+| `testDockShortcutsOfASeriesOpenItsSeasonsAndItsEpisodes` | Le dock range les raccourcis excédentaires dans Autres raccourcis. Le parcours y ouvre la saison puis l’épisode. | `fixes` |
+| `testFailedSourceReconnectHighlightFollowsRemoteFocus` | La première destination de la colonne est l’en-tête Retour/Accueil. Le parcours rejoint ensuite le sélecteur de pays. | `navigation` |
+| `testFilmFicheHoldsTheRemoteAndGivesItBack` | Le bouton Favoris de la fiche film est contrôlé dans la langue effective de la fixture. | `french` |
+| `testHeldDirectionVisitsDockAndReturnsToOriginalCover` | Retour à la jaquette d’origine puis appui long ouvrant son menu. | `geometry` |
+| `testHoldingFavoriteAddsOnlyToGeneralFavorites` | Le parcours distingue le libellé français et l’état ajouté. | `navigation` |
+| `testHorizontalCataloguesCrossFormerPagesInBothDirections` | Le défilement programmatique horizontal et celui du focus UIKit se disputaient la destination. Focus vérifié au-delà du titre 64 dans les deux sens. | `fixes` |
+| `testPlayerPanelsKeepTheRemoteWhileAStreamPlays` | Le panneau « Profils réseau » est vérifié dans la langue de la fixture. | `french` |
+| `testRestoredChannelCanLoseAndRegainRemoteFocus` | Le libellé Pays emploie la ponctuation française. | `french` |
+| `testSavedFilmOffersResumeRestartAndCancel` | Les trois actions du dialogue de reprise sont vérifiées en français. | `french` |
+| `testSeriesFicheColumnsOpenOnWhatIsSelected` | Libellé « Favoris » sur la fiche série. Seul cas supplémentaire par rapport à la campagne précédente. | `french` |
+| `testSeriesFicheDefaultsToFirstEpisodeAndChangesSeason` | Valeur d’accessibilité « Sélectionnée » pour la saison ouverte. | `french` |
+| `testTheCinemaSidebarStaysVisibleWhileBrowsing` | Valeur « Sélectionné » et présence de la colonne. | `navigation` |
+| `testTheDockKeepsShortcutsAndOpensItsFolder` | Lecture/Pause rejoint la zone du dock depuis le catalogue. | `fixes` |
+| `testTheFilmTrailerPlaysAndReducesToTheCompleteDescription` | Extrait local au format 16:9, mesuré 1106 × 622 ; la fiche donne accès aux huit pages de texte. Contrôle du dernier fragment dans la vue native. | `geometry` |
+| `testThePointerChoosesTheLanguagesOverThePicture` | État « Sélectionnée » de la piste confirmée au pointeur. | `navigation` |
+| `testThemedCatalogueRaisesMovieAndChannelOverNeighbours` | Le seuil de 100 porte sur la zone vraiment recouverte. La partie exposée du numéro voisin doit rester visible. | `geometry` |
+
+Dans `654a39a`, UIKit garde la main sur le défilement d’une jaquette déjà focalisée. Les films regagnent leur rangée verticale sur quatorze rangées dans chaque sens, et les catalogues franchissent les anciennes pages sur les deux axes. Quand le placement du premier titre accaparait 0,75 s, le chronomètre d’une touche réaffectée partait trop tard : sur un maintien de 1,1 s la répétition ne se produisait pas. Son échéance suit maintenant l’enfoncement réel. Après trois changements d’axe, Lecture/Pause réaffecté à Droite mène du film 1 au film 5 et les déplacements inverses repassent par chaque colonne. Les 61 méthodes fonctionnelles sur 68 ont chacune réussi dans les lots locaux successifs sous tvOS 27.2 ; les 7 mesures de performance sont optionnelles. Les trois groupes CI correspondent désormais à 23/23/22.
+
+Sur une configuration système en anglais (`en-US`, `en_US`), la fixture française a aussi passé les cinq vérifications linguistiques. Un parcours de Réglages désactivait la reprise pour la prochaine app de test. L’enchaînement réel Réglages (18,469 s), puis choix Reprendre à 1:04 / Lire depuis le début / Annuler (7,239 s), passe après activation explicite de la reprise à la préparation de cette fixture. Les huit cas du lot grilles/reprise ont ainsi chacun réussi sur ce système. [Exécution Intel complète sur l’arbre de navigation](https://github.com/M4D135/FluxIPTV/actions/runs/46852944140)
+
+### Décision sur le SDK de l’édition Apple TV payante
+
+L’archive de `654a39a` confirme la présence du framework macOS universel et de la tranche tvOS arm64. La politique et la licence dans les deux apps correspondent aux fichiers versionnés. SHA-256 des exécutables Release de ces archives locales, sans identité de distribution : Mac `e608213ebde50281ca860b1ca131d2dc3926f7d94226220f7843d5831814e1dc`, Apple TV `033505d5430eae6ea62b6ba46a9ad3a1c268345928256966ae478960834acae6`. Le Mac passe le contrôle d’archive. Sur tvOS, la bibliothèque officielle échoue au contrôle par composant décrit dans [le dossier App Store](docs/APP-STORE.md). Le manifeste de l’app a un usage propre et vérifié de la capacité libre avant écriture du tampon dans `LiveTransportBuffer.swift`.
+
+Le Mach-O tvOS officiel et son dSYM partagent l’UUID `6401751E-DF73-3E2E-9713-8F7E26D09CF2`. Les deux appels à `fstatfs` se trouvent dans FileOpen et FileControl de libVLC et ne lisent que le drapeau local/distant du volume. Les sources sont celles de VLCKit `7f98c70f`, base libVLC `f7caf792` et douze patches. Le binaire indique `d107c01fbc804b91353b7ef8c51b8ef6459df0e4` après application des patches. Les dépendances précompilées en cache local ne contiennent pas les objets d’édition de liens. David a retenu la reconstruction à partir des sources en conservant VLC. La distribution du binaire officiel et la qualification de la reconstruction sont deux états distincts.
 
 ### Lecture physique sur les appareils du signalement
 
