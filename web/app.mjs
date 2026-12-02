@@ -1127,7 +1127,10 @@ async function seriesScreen(i) {
         title.append(progress);
       }
       if (ep.duration) row.append(el("small", ep.duration, "episode-duration"));
-      row.onfocus = row.onpointerenter = () => select(ep, row);
+      row.onfocus = () => select(ep, row);
+      row.onpointermove = event => {
+        if (event.pointerType !== "touch" && (event.movementX || event.movementY)) select(ep, row);
+      };
       grid.append(row);
       if (ep.id === preferred) target = row;
     }

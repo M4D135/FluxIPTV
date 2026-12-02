@@ -68,8 +68,11 @@ export function navigateTV(event, {main, dialog, roomEntry, showCategories}) {
   if (dialog) {
     const season = node.closest(".series-seasons");
     const actions = node.closest(".series-preview .inline");
+    const primary = node.parentElement?.classList.contains("detail-primary-actions");
     const currentEpisode = dialog.querySelector('.episode-list [aria-current="true"]');
-    if ((season && key === forward) || (actions && key === backward && node === available(actions)[0])) next = currentEpisode;
+    if (primary && key === forward && node.nextElementSibling) next = node.nextElementSibling;
+    else if (primary && key === backward && node.previousElementSibling) next = node.previousElementSibling;
+    else if ((season && key === forward) || (actions && key === backward && node === available(actions)[0])) next = currentEpisode;
     else if (!node.closest(".episode-list")) {
       const buttons = available(dialog);
       next = buttons.includes(node) ? inDirection(node, buttons, key) : buttons[0];

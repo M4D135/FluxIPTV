@@ -153,6 +153,45 @@ try {
       await play.focus();
       await page.keyboard.press("F3");
       assert.equal(await favorite.evaluate(node => node === document.activeElement), true);
+      if (room === "films") {
+        const viewport = page.viewportSize();
+        await page.setViewportSize({width:320,height:568});
+        await favorite.click(); // The credits must not cover the actions on a short phone.
+        await page.locator("#lists-dialog[open]").waitFor();
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => !history.state?.fluxCollection);
+        await page.setViewportSize(viewport);
+      } else {
+        const episodes = page.locator("#details .episode-list button");
+        await episodes.nth(2).hover();
+        assert.equal(await episodes.nth(2).getAttribute("aria-current"), "true");
+        await page.locator('#details [data-season="2"]').focus();
+        await page.keyboard.press("F2");
+        await page.waitForFunction(() => document.querySelector('#details [data-season="2"]').getAttribute("aria-pressed") === "true");
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await episodes.first().getAttribute("aria-current"), "true", "a stationary pointer keeps the keyboard's season selection");
+        await page.setViewportSize({width:390,height:844});
+        const row = page.locator("#lists-body").getByRole("button", {name:"Favoris",exact:true});
+        for (const saved of [false, true]) {
+          assert.equal(await favorite.getAttribute("aria-label"), saved ? "Dans les favoris" : "Favoris");
+          const playBox = await play.boundingBox(), favoriteBox = await favorite.boundingBox();
+          assert(playBox && favoriteBox, "the selected episode keeps both actions visible on a phone");
+          assert(Math.abs(favoriteBox.y - playBox.y) < 2 && favoriteBox.x >= playBox.x + playBox.width);
+          assert(playBox.x >= 0 && favoriteBox.x + favoriteBox.width <= 390 && favoriteBox.y + favoriteBox.height <= 844);
+          await favorite.focus();
+          await page.keyboard.press("ArrowLeft");
+          assert.equal(await play.evaluate(node => node === document.activeElement), true);
+          await page.keyboard.press("F3");
+          assert.equal(await favorite.evaluate(node => node === document.activeElement), true);
+          await page.keyboard.press("F2");
+          await row.waitFor();
+          assert.equal(await row.getAttribute("aria-pressed"), String(saved));
+          await row.click();
+          await page.keyboard.press("Escape");
+          await page.waitForFunction(() => !history.state?.fluxCollection);
+        }
+        assert.equal(await favorite.getAttribute("aria-label"), "Favoris");
+      }
     }
     await page.keyboard.press("Escape");
   }
