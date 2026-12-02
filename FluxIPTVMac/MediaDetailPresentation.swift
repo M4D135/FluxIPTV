@@ -1428,6 +1428,9 @@ private struct MediaDetailControlStyle: ButtonStyle {
             .font(.system(size: Desk.tv(22), weight: emphasized ? .bold : .semibold))
             .padding(.horizontal, Desk.tv(compact ? 8 : 18)).padding(.vertical, Desk.tv(12))
             .frame(minWidth: emphasized ? Desk.tv(150) : compact ? Desk.tv(48) : nil, minHeight: Desk.tv(66))
+            #if os(macOS)
+            .frame(minWidth: primary || emphasized ? 100 : nil, minHeight: primary || emphasized ? 44 : nil)
+            #endif
             #endif
             .foregroundStyle(ink.opacity(isEnabled ? 1 : 0.5))
             .background(fill, in: shape)
