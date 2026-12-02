@@ -172,9 +172,11 @@ function extension(value, fallback) {
     ? value
     : fallback;
 }
+// `kept` is the list as it was read the last time ({ items, account }): nothing is then asked
+// of the provider until a film or a series is opened.
 export async function loadXtream(
   { server, username, password, tvFormat = "m3u8", transportOrigin, androidMedia = false },
-  signal, progress,
+  signal, progress, kept,
 ) {
   const base = address(server);
   if (!base || !username || !password || base.username || base.password)
@@ -240,6 +242,21 @@ export async function loadXtream(
       throw new Error(uiText("Le serveur a renvoyé une réponse Xtream illisible."));
     }
   }
+  const seriesIDs = new Map();
+  const movies = new Map();
+  const endpoints = [base];
+  if (kept) {
+    // The other door of the provider, as it said it the day the list was read.
+    for (const href of kept.account?.endpoints || []) {
+      const endpoint = address(href);
+      if (endpoint && !endpoints.some(known => known.origin === endpoint.origin)) endpoints.push(endpoint);
+    }
+    for (const item of kept.items) {
+      if (item.kind === "series") seriesIDs.set(item.id, item.id.slice("series-".length));
+      else if (item.kind === "movie") movies.set(item.id, item);
+    }
+    return catalogue(kept.items);
+  }
   const info = await request();
   if (
     !info?.user_info ||
@@ -258,9 +275,6 @@ export async function loadXtream(
   const liveFormats = [preferred, other].filter(
     (format) => !formats.length || formats.includes(format),
   );
-  const seriesIDs = new Map();
-  const movies = new Map();
-  const endpoints = [base];
   const port = String(info.server_info?.https_port || "");
   if (base.protocol === "https:" && /^\d{1,5}$/.test(port) && +port > 0 && +port <= 65535 &&
       String(info.server_info.url || "").toLowerCase() === base.hostname) {
@@ -362,8 +376,11 @@ export async function loadXtream(
   );
   if (!items.length && outcomes.some((p) => p.status === "rejected"))
     throw new Error(uiText("Catalogue Xtream indisponible."));
-  return {
+  // A catalogue of which a part failed is shown, and asked for again the next time.
+  return { ...catalogue(items), partial: outcomes.some(part => part.status === "rejected") };
+  function catalogue(items) { return {
     items,
+    account: { endpoints: endpoints.map(endpoint => endpoint.href) },
     async details(id, detailSignal) {
       const item = movies.get(id);
       if (!item) return null;
@@ -433,5 +450,5 @@ export async function loadXtream(
         (a, b) => a.season - b.season || a.episode - b.episode,
       );
     },
-  };
+  }; }
 }

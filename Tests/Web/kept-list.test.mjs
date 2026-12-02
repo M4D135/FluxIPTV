@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { loadXtream } from "../../web/catalogue.mjs";
+import { openPlaylist } from "../../web/sources.mjs";
+
+// "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12): the list
+// of a source stays on the device between two updates, and the source opens with it.
+
+// The private store of a browser, as far as the application uses it.
+function privateStore() {
+  const bases = new Map();
+  return { bases, open(name) {
+    const request = {};
+    queueMicrotask(() => {
+      const fresh = !bases.has(name);
+      if (fresh) bases.set(name, new Map());
+      const records = bases.get(name);
+      request.result = { createObjectStore() {}, close() {}, transaction() {
+        const tx = { abort() {} };
+        const done = answer => { queueMicrotask(() => tx.oncomplete?.()); return answer; };
+        tx.objectStore = () => ({
+          put: (value, key) => done((records.set(key, value), {})),
+          get: key => done({ result: records.get(key) }),
+          delete: key => done((records.delete(key), {})),
+          count: key => done({ result: records.has(key) ? 1 : 0 }),
+        });
+        return tx;
+      } };
+      if (fresh) request.onupgradeneeded?.();
+      request.onsuccess?.();
+    });
+    return request;
+  } };
+}
+
+test("the list of a source is kept on the device, closed to whoever reads its store", async t => {
+  const store = privateStore();
+  globalThis.indexedDB = store;
+  t.after(() => { delete globalThis.indexedDB; });
+  const { saveCatalogue, savedCatalogue, forgetCatalogue } = await import("../../web/saved-source.mjs?kept-list");
+  // More titles than one slice holds, with what the names of a provider are made of.
+  const items = Array.from({ length: 9001 }, (_, n) => ({ id: "live-" + n, kind: "live", title: "FR: Chaîne d’essai " + n + " ᴴᴰ\n«" + n + "»",
+    url: "http://provider.invalid:8080/live/user/secret/" + n + ".ts", alternatives: [] }));
+  const before = Date.now();
+  const savedAt = await saveCatalogue({ items, account: { endpoints: ["http://provider.invalid:8080/"] }, transportOrigin: "https://abcd.flux-source.invalid" }, 91);
+  assert.ok(savedAt >= before);
+  const record = store.bases.get("flux.sources").get("catalogue");
+  assert.deepEqual([record.savedAt, record.build], [savedAt, 91]);
+  // Nothing of an address, and so nothing of an identifier, is written in clear.
+  const written = Buffer.from(record.ciphertext).toString("latin1");
+  for (const word of ["provider.invalid", "secret", "live-9000"]) assert.equal(written.includes(word), false);
+  const kept = await savedCatalogue(91);
+  assert.deepEqual(kept, { savedAt, items, account: { endpoints: ["http://provider.invalid:8080/"] }, transportOrigin: "https://abcd.flux-source.invalid" });
+  // Another build of the application reads its provider itself: it may not read it the same way.
+  assert.equal(await savedCatalogue(92), undefined);
+  assert.equal(await savedCatalogue(), undefined);
+  // An empty list is not worth keeping, and a source that is left takes its list with it.
+  assert.equal(await saveCatalogue({ items: [] }, 91), undefined);
+  assert.notEqual(await savedCatalogue(91), undefined);
+  await forgetCatalogue();
+  assert.equal(await savedCatalogue(91), undefined);
+});
+
+test("an account opens with its kept list, and asks its provider only for what is opened", async t => {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    const address = new URL(url);
+    asked.push(address.origin + address.pathname + "?" + address.searchParams.get("action") + ":" + (address.searchParams.get("vod_id") || address.searchParams.get("series_id")));
+    return Response.json(address.searchParams.get("action") === "get_vod_info"
+      ? { info: { plot: "Un film." }, movie_data: { container_extension: "mkv" } }
+      : { episodes: { 1: [{ id: 41, episode_num: 1, title: "Premier", container_extension: "mp4" }] } });
+  });
+  const film = { id: "movie-7", kind: "movie", title: "Film", streamId: "7", url: "https://provider.invalid/movie/user/secret/7.mp4", alternatives: [] };
+  const kept = { items: [{ id: "live-1", kind: "live", title: "Une", url: "https://provider.invalid/live/user/secret/1.m3u8", alternatives: [] },
+    film, { id: "series-3", kind: "series", title: "Série" }], account: { endpoints: ["https://provider.invalid/", "https://provider.invalid:8443/"] } };
+  const list = await loadXtream({ server: "https://provider.invalid", username: "user", password: "secret" }, new AbortController().signal, undefined, kept);
+  assert.equal(list.items, kept.items);
+  assert.deepEqual(asked, [], "the list is not asked of the provider");
+  assert.deepEqual(list.account.endpoints, kept.account.endpoints);
+  // A film and a series are still asked for when they are opened, by the doors the provider gave.
+  const details = await list.details("movie-7");
+  assert.deepEqual([details.url, ...details.alternatives], ["https://provider.invalid/movie/user/secret/7.mkv",
+    "https://provider.invalid:8443/movie/user/secret/7.mkv", film.url]);
+  const [episode] = await list.episodes("series-3");
+  assert.equal(episode.url, "https://provider.invalid/series/user/secret/41.mp4");
+  assert.deepEqual(asked, ["https://provider.invalid/player_api.php?get_vod_info:7", "https://provider.invalid/player_api.php?get_series_info:3"]);
+});
+
+test("a list read at its provider says the doors of the account and whether a part is missing", async t => {
+  t.mock.method(globalThis, "fetch", async url => {
+    const action = new URL(url).searchParams.get("action");
+    if (!action) return Response.json({ user_info: { auth: 1, status: "Active" }, server_info: { url: "provider.invalid", https_port: "8443" } });
+    if (action === "get_series") return new Response(null, { status: 500 });
+    return Response.json(action === "get_live_streams" ? [{ name: "Une", stream_id: 1 }] : []);
+  });
+  const list = await loadXtream({ server: "https://provider.invalid", username: "user", password: "secret" }, new AbortController().signal);
+  assert.deepEqual(list.account, { endpoints: ["https://provider.invalid/", "https://provider.invalid:8443/"] });
+  assert.equal(list.partial, true);
+  assert.equal(list.items.length, 1);
+});
+
+test("a source opens with the list kept for it, and reads it again when asked", async t => {
+  globalThis.location = new URL("https://flux.example/");
+  t.after(() => { delete globalThis.location; });
+  const read = t.mock.method(globalThis, "fetch", async () =>
+    Object.defineProperty(new Response("#EXTM3U\n#EXTINF:-1,Nouvelle\nhttps://provider.invalid/live/2.ts\n"), "url", { value: "https://provider.invalid/list.m3u" }));
+  const kept = { items: [{ id: "m3u-a", kind: "live", title: "Gardée", url: "https://provider.invalid/live/1.ts" }], transportOrigin: "" };
+  const config = { format: "url", name: "", address: "https://provider.invalid/list.m3u" };
+  const opened = await openPlaylist(config, new AbortController().signal, undefined, undefined, kept);
+  assert.equal(opened.kept, true);
+  assert.equal(opened.source.items, kept.items);
+  assert.equal(read.mock.callCount(), 0);
+  // « Actualiser » reads the list at its provider.
+  assert.deepEqual((await opened.source.refresh(new AbortController().signal)).items.map(item => item.title), ["Nouvelle"]);
+  assert.equal(read.mock.callCount(), 1);
+  // Without a kept list, the source is read as before.
+  const fresh = await openPlaylist(config, new AbortController().signal);
+  assert.equal(fresh.kept, false);
+  assert.deepEqual(fresh.source.items.map(item => item.title), ["Nouvelle"]);
+});
+
+test("on Android a kept list is used only with the way its titles were given", async t => {
+  const proxy = "https://0123456789abcdef0123456789abcdef.flux-source.invalid";
+  globalThis.location = new URL("https://appassets.androidplatform.net/index.html");
+  globalThis.window = { prompt: (_name, payload) => JSON.stringify(JSON.parse(payload).action === "restore" ? { ok: true, proxyOrigin: proxy } : { ok: true }) };
+  t.after(() => { delete globalThis.location; delete globalThis.window; });
+  const read = t.mock.method(globalThis, "fetch", async () => new Response("#EXTM3U\n#EXTINF:-1,Relue\nhttp://provider.invalid/live/2.ts\n"));
+  const config = { format: "url", name: "", address: "http://provider.invalid/list.m3u" };
+  const item = { id: "m3u-a", kind: "live", title: "Gardée", url: "http://provider.invalid/live/1.ts" };
+  const same = await openPlaylist(config, new AbortController().signal, undefined, undefined, { items: [item], transportOrigin: proxy });
+  assert.deepEqual([same.kept, same.source.items[0].title, same.source.transportOrigin, read.mock.callCount()], [true, "Gardée", proxy, 0]);
+  // Another way lent by the application: the addresses kept with the old one are not trusted.
+  const other = await openPlaylist(config, new AbortController().signal, undefined, undefined,
+    { items: [item], transportOrigin: "https://ffffffffffffffffffffffffffffffff.flux-source.invalid" });
+  assert.deepEqual([other.kept, other.source.items[0].title, read.mock.callCount()], [false, "Relue", 1]);
+});

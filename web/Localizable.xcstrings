@@ -65780,6 +65780,422 @@
      }
     }
    }
+  },
+  "Mise à jour de la liste": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mise à jour de la liste"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "List update"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Actualización de la lista"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Atualização da lista"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Обновление списка"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "列表更新"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "リストの更新"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تحديث القائمة"
+     }
+    }
+   }
+  },
+  "La liste reste sur l’appareil et s’ouvre sans attendre. FLUX la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La liste reste sur l’appareil et s’ouvre sans attendre. FLUX la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The list stays on the device and opens without waiting. FLUX reads it again from the provider when it opens, once this delay has passed, or with Refresh."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La lista se queda en el dispositivo y se abre sin esperar. FLUX vuelve a leerla en el proveedor al abrirse, cuando ha pasado este plazo, o con Actualizar."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A lista fica no dispositivo e abre sem esperar. O FLUX volta a lê-la no fornecedor ao abrir, quando este prazo tiver passado, ou com Atualizar."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Список хранится на устройстве и открывается без ожидания. FLUX заново загружает его у провайдера при запуске, когда этот срок истёк, или по кнопке «Обновить»."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "列表保存在设备上，打开时无需等待。超过此期限后，FLUX 会在启动时向提供商重新读取列表，也可以使用“刷新”。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "リストはデバイスに保存され、待たずに開きます。この期間を過ぎると、FLUXは起動時にプロバイダーからリストを読み直します。「更新」でも読み直せます。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تبقى القائمة على الجهاز وتُفتح دون انتظار. يعيد FLUX قراءتها من المزوّد عند فتحه بعد انقضاء هذه المدة، أو عبر «تحديث»."
+     }
+    }
+   }
+  },
+  "Fréquence": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Fréquence"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Frequency"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Frecuencia"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Frequência"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Частота"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "频率"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "頻度"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "التكرار"
+     }
+    }
+   }
+  },
+  "1 jour": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "1 jour"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "1 day"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "1 día"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "1 dia"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "1 день"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "1 天"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "1日"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يوم واحد"
+     }
+    }
+   }
+  },
+  "3 jours": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "3 jours"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "3 days"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "3 días"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "3 dias"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "3 дня"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "3 天"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "3日"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "3 أيام"
+     }
+    }
+   }
+  },
+  "Manuelle": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Manuelle"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Manual"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Manual"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Manual"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Вручную"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "手动"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "手動"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يدوي"
+     }
+    }
+   }
+  },
+  "Liste lue chez le fournisseur le %@.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Liste lue chez le fournisseur le %@."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "List read from the provider on %@."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lista leída en el proveedor el %@."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lista lida no fornecedor em %@."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Список загружен у провайдера: %@."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "列表于 %@ 从提供商读取。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "リストは%@にプロバイダーから読み込みました。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "قُرئت القائمة من المزوّد في %@."
+     }
+    }
+   }
+  },
+  "La liste n’a pas pu être mise à jour : %@ FLUX montre celle du %@.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La liste n’a pas pu être mise à jour : %@ FLUX montre celle du %@."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The list could not be updated: %1$@ FLUX shows the one from %2$@."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No se pudo actualizar la lista: %1$@ FLUX muestra la del %2$@."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Não foi possível atualizar a lista: %1$@ O FLUX mostra a de %2$@."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Не удалось обновить список: %1$@ FLUX показывает список от %2$@."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "无法更新列表：%1$@ FLUX 显示的是 %2$@ 的列表。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "リストを更新できませんでした：%1$@ FLUXは%2$@のリストを表示しています。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تعذّر تحديث القائمة: %1$@ يعرض FLUX قائمة %2$@."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

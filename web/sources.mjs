@@ -148,7 +148,9 @@ export function sourceLoading(cancel) {
   return { panel, update(value, total) { bar.max = total; bar.value = value; } };
 }
 
-export async function openPlaylist(config, signal, transportOrigin, progress) {
+// `kept` is the list this source gave the last time it was read ({ items, account,
+// transportOrigin }): the source opens with it, and its provider is asked nothing.
+export async function openPlaylist(config, signal, transportOrigin, progress, kept) {
   const { loadXtream, parseM3U } = await import("./catalogue.mjs");
   const { format, name } = config;
   let key = "m3u", label, type, refresh, restoredGrant;
@@ -168,8 +170,8 @@ export async function openPlaylist(config, signal, transportOrigin, progress) {
       }
       androidRoute(transportOrigin);
     }
-    refresh = (signal, report) => loadXtream({ server: endpoint.href, username: config.username,
-      password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal, report);
+    refresh = (signal, report, kept) => loadXtream({ server: endpoint.href, username: config.username,
+      password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal, report, kept);
   } else {
     const url = format === "url" ? usableURL(config.address) : null;
     label = url?.hostname || "Playlist locale";
@@ -189,7 +191,8 @@ export async function openPlaylist(config, signal, transportOrigin, progress) {
       route.pathname = url.pathname;
       route.search = url.search;
     }
-    refresh = async signal => {
+    refresh = async (signal, _report, kept) => {
+      if (kept) return { items: kept.items };
       let text = config.text, base;
       if (url) {
         let response;
@@ -216,11 +219,15 @@ export async function openPlaylist(config, signal, transportOrigin, progress) {
     };
   }
   try {
-    const data = await refresh(signal, progress);
+    // The titles of a kept list carry the way the application of Android lent their provider
+    // that day: with another way, the list is read again.
+    const usable = kept?.items?.length && (kept.transportOrigin || "") === (transportOrigin || "") ? kept : undefined;
+    const data = await refresh(signal, progress, usable);
     if (!data.items?.length) throw new Error(uiText("Cette source ne contient aucun titre lisible."));
     if (restoredGrant) androidHTTP("commit", restoredGrant, true);
     const filterID = await digest(format === "xtream" ? key : format === "url" ? config.address : config.text);
-    return { source: { ...data, label: name || label, type, refresh, filterID }, key };
+    return { source: { ...data, label: name || label, type, refresh: (signal, report) => refresh(signal, report), filterID,
+      transportOrigin: transportOrigin || "" }, key, kept: Boolean(usable) };
   } catch (error) {
     if (restoredGrant) androidHTTP("discard", restoredGrant);
     throw error;
@@ -472,7 +479,7 @@ export function bindSourceForm(setSource) {
         candidateOrigin = undefined;
       } else forgetAndroidHTTP();
       $("#source-dialog").close();
-      setSource(source, key);
+      setSource(source, key, remember);
     } catch (err) {
       if (!job.signal.aborted) result.textContent = err.message;
     } finally {

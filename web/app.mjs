@@ -1,5 +1,5 @@
 import { t as uiText, interfaceLocale, setInterfaceLanguage, staticTranslations } from "./interface-language.mjs";
-import {checkPlatformUpdate} from "./platform-update.mjs";
+import {checkPlatformUpdate, installedRelease} from "./platform-update.mjs";
 import {
   readSections,
   saveSections,
@@ -29,7 +29,7 @@ import {
   sample,
 } from "./desktop.mjs";
 import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading } from "./sources.mjs";
-import { hasSavedSource, savedSource, forgetSource } from "./saved-source.mjs";
+import { canSaveSource, hasSavedSource, savedSource, forgetSource, saveCatalogue, savedCatalogue, forgetCatalogue } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
@@ -74,6 +74,7 @@ const prefs = Object.assign(
     resume: "on",
     autoplay: "on",
     devicePlayer: "on",
+    listRefresh: "1",
     muted: "off",
     subs: "off",
     focusLook: "halo",
@@ -299,15 +300,39 @@ function setSource(next, key, destination = "accueil") {
   history.replaceState(null, "", "#" + destination);
   render();
 }
-bindSourceForm((next, key) => setSource(next, key, $("#source-dialog").dataset.destination || "accueil"));
+// The list of the source stays on the device between two updates: "mise à jour playlist on doit
+// pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12). `listDate` is when it was last read
+// at its provider.
+let listDate = 0;
+const listAge = () => prefs.listRefresh === "manual" ? Infinity : (Number(prefs.listRefresh) === 3 ? 3 : 1) * 86400000;
+async function keepList(read) {
+  // A catalogue of which a part failed is asked for again the next time.
+  if (!canSaveSource || read.partial || !await hasSavedSource()) return;
+  try {
+    const { build } = await installedRelease();
+    const savedAt = await saveCatalogue({ items: read.items, account: read.account, transportOrigin: read.transportOrigin }, build);
+    if (savedAt && source === read) listDate = savedAt;
+  } catch {}
+}
+bindSourceForm((next, key, remembered) => {
+  listDate = Date.now();
+  setSource(next, key, $("#source-dialog").dataset.destination || "accueil");
+  if (remembered) void keepList(next);
+  else void forgetCatalogue();
+});
 async function disconnectSource() {
   try {
     await forgetSource();
+    await forgetCatalogue();
     forgetAndroidHTTP();
+    listDate = 0;
     setSource(null, "");
   } catch (error) { notice(uiText("Déconnecter la source"), error.message); }
 }
 
+function listDay(time) {
+  return new Intl.DateTimeFormat(interfaceLocale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(time));
+}
 async function restoreSource() {
   if (!await hasSavedSource() || source || document.querySelector("dialog[open]")) return;
   const dialog = el("dialog", "", "sheet compact");
@@ -327,10 +352,25 @@ async function restoreSource() {
   try {
     const config = await savedSource();
     if (!config) { dialog.close(); return; }
-    const { source: restored, key } = await openPlaylist(config, job.signal, undefined, loading.update);
+    // The list kept on the device opens at once; its provider is asked again when it is older
+    // than its user chose, and a provider that does not answer leaves the kept list in place.
+    const kept = await installedRelease().then(release => savedCatalogue(release.build)).catch(() => undefined);
+    const due = !kept || Date.now() - kept.savedAt >= listAge() || kept.savedAt > Date.now() + 60000;
+    let opened, missed;
+    if (due) {
+      try { opened = await openPlaylist(config, job.signal, undefined, loading.update); }
+      catch (error) {
+        if (!kept || job.signal.aborted) throw error;
+        missed = error;
+      }
+    }
+    opened ||= await openPlaylist(config, job.signal, undefined, loading.update, kept);
     if (job.signal.aborted || !dialog.open) return;
     dialog.close();
-    setSource(restored, key, route());
+    listDate = opened.kept ? kept.savedAt : Date.now();
+    setSource(opened.source, opened.key, route());
+    if (!opened.kept) void keepList(opened.source);
+    else if (missed) notice(uiText("Mise à jour de la liste"), uiText("La liste n’a pas pu être mise à jour : %@ FLUX montre celle du %@.", missed.message, listDay(kept.savedAt)));
   } catch (error) {
     if (!dialog.open) return;
     status.textContent = error.message;
@@ -361,6 +401,8 @@ async function refresh() {
     Object.assign(old, data);
     indexed = null;
     itemKeys.clear();
+    listDate = Date.now();
+    void keepList(old);
     render();
   } catch {
     if (!job.signal.aborted)
@@ -1748,6 +1790,7 @@ function render(returnToDock = false) {
           prefs,
           remoteControls,
           devicePlayer: hasDevicePlayer(),
+          listDate: canSaveSource && listDate ? listDay(listDate) : "",
           goBack,
           backLabel: backLabel(),
           save: savePref,
