@@ -14,6 +14,12 @@
 
 **Vérifié** dans un navigateur à la taille d’un téléviseur (960 × 540, `?platform=androidtv#demo`, catalogue de démonstration) : pendant le décompte, « Voir le film », « Favoris », « Extrait du film » et ✕ tiennent sur la ligne ; pendant l’extrait, « Pause », le son et l’image de la jaquette aussi (dernière touche à 337 px d’une colonne qui finit à 405) ; à 1 440 × 900 hors mode télévision, la rangée tient de même. Suite web : 50 essais. Pas de nouvel essai : la fiche n’a pas de banc web.
 
+**Les six paquets et la publication, le 2 décembre à 23 h 05.** Mêmes recettes (`work/claude-qa/release-0.9.48/`, hors dépôt) : Mac et Apple TV depuis `c3f40df`, Android, Windows, Linux et LG depuis `6199008` ; version 0.9.48 (90) relue dans chacun, dossier web du paquet Android identique au dépôt, certificat de l’APK égal à `ports/android/release-cert.sha256`, treize fichiers, `SHA256SUMS` vérifié. Branche poussée (`97b39b9..9a621b0`), paquets déposés et contrôlés sur le serveur, site publié depuis `9a621b0`. Relevé en production : `version.json` dit 0.9.48 (90) ; `/tv` renvoie vers `telechargements/0.9.48/FLUX-Android.apk` ; six paquets à la taille et à l’empreinte des fichiers locaux ; `SHA256SUMS` et flux du Mac identiques au dépôt ; seize fichiers du site identiques au dépôt. Les APK des 0.9.46, 0.9.47 et 0.9.48 ont la même taille au octet près et des empreintes différentes : la signature aligne le paquet, le contenu a été comparé fichier par fichier.
+
+**Avec les paquets publiés**, sur l’émulateur : la 0.9.46 publiée propose la 0.9.48 et s’y met à jour d’une seule pression, sans question d’Android (l’autorisation avait été donnée à la mise à jour précédente) ; dans la 0.9.48, la fiche d’un film du faux fournisseur montre « Voir le film », « Favoris », « Extrait du film » et ✕ pendant le décompte, l’extrait démarre seul au bout de cinq secondes, et la rangée montre alors « Pause », le son et l’image de la jaquette. Captures dans `work/claude-qa/android/essai-0948/` (hors dépôt).
+
+**Pas vérifié** : la fiche sur le boîtier de David, ni le cas exact de sa photo, « Bande-annonce » (un film dont la bande-annonce est trouvée), que ni le catalogue de démonstration ni le faux fournisseur ne donnent.
+
 ## 2 décembre, 22 h 45 · 0.9.47 (89) — le filtre au-dessus des pays dans les applications Apple aussi
 
 **Ses mots**, à la question laissée par la 0.9.46 (les applications Apple gardaient l’ordre pays, puis filtre) : « fais pareilnpartout », « toutes versions ».
