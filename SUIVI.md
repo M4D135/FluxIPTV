@@ -1,6 +1,6 @@
 # Suivi du travail — FLUX IPTV
 
-## 2 décembre, 21 h · 0.9.43 (85) — l’adresse d’un fournisseur collée dans « URL M3U », sur Android
+## 2 décembre, 20 h 45 · 0.9.43 (85) — l’adresse d’un fournisseur collée dans « URL M3U », sur Android
 
 **Le signalement.** Une photo du boîtier Android TV de David (Xiaomi TV Box, 0.9.42) : fenêtre « Charger une liste », onglet « URL M3U », l’adresse de sa liste telle que son fournisseur la donne — `http://…/get.php?username=…&password=…&type=m3u_plus&output=ts` — et l’erreur « Playlist inaccessible. Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U. » La photo montre ses identifiants : ils ne sont recopiés nulle part.
 
@@ -11,6 +11,21 @@
 **La preuve avant publication.** Émulateur Android 15, faux fournisseur Xtream en HTTP sur la boucle locale du Mac (aucun identifiant réel) : l’adresse `get.php` collée dans « URL M3U » → « HTTPS indisponible… Essayer directement en HTTP » → question d’Android → liste chargée (les 12 chaînes du faux fournisseur comptées à l’accueil) → source retrouvée à la relance. `Tests/Web/xtream-link.test.mjs` (2 essais) ; suite web : 38 essais.
 
 **Les six paquets**, refaits par les recettes de la 0.9.42 (`work/claude-qa/release-0.9.43/`, hors dépôt) : Mac et Apple TV depuis `0e85bc4`, Android, Windows, Linux et LG depuis `4e24f1c` (le même arbre, plus le flux du Mac). Relus un par un : version 0.9.43 (85) dans chacun ; `sources.mjs` du paquet Android identique au dépôt, octet pour octet, comme tout son dossier web ; correctif présent dans l’archive applicative de Windows et de Linux, identique entre les deux ; certificat de l’APK égal à `ports/android/release-cert.sha256` ; `codesign` du Mac vérifié, archive et flux signés par Sparkle ; treize fichiers, `SHA256SUMS` vérifié. Le code natif d’Apple n’a pas changé depuis la 0.9.42 : pas de nouveau passage des bancs Apple TV et Mac.
+
+**Publication, le 2 décembre vers 20 h 45.** Branche poussée (`e4f1b28..19f0788`), treize fichiers déposés dans `telechargements/0.9.43/` et contrôlés sur le serveur par `sha256sum`, site publié depuis `19f0788` par `deploy/web/publier.sh`. Relevé ensuite en production : `version.json` dit 0.9.43 (85) ; `/tv` renvoie vers `telechargements/0.9.43/FLUX-Android.apk` ; les six paquets ont la taille et l’empreinte des fichiers locaux ; `SHA256SUMS` et le flux du Mac sont ceux du dépôt, et l’adresse que ce flux annonce (`mises-a-jour/0.9.43/FLUX-macOS.zip`) renvoie à l’archive déposée ; seize fichiers du site comparés au dépôt, tous identiques ; contrôle hébergé « FLUX Windows et Linux » réussi sur `19f0788`.
+
+**La mise à jour directe d’Android, pour la première fois en vrai.** Émulateur Android 15, la 0.9.42 **publiée** installée à neuf (signée de la clé de publication), le site en 0.9.43 :
+
+1. à l’ouverture, la fenêtre « Mise à jour disponible — FLUX 0.9.43 (85) » se montre d’elle-même ;
+2. « Mettre à jour » → « Téléchargement de la mise à jour… 32 % » : le paquet vient de `telechargements/0.9.43/`, son empreinte de `FLUX-Android.apk.sha256` ;
+3. Android pose la question du premier passage (l’appareil « n’est pas autorisé à installer des applications inconnues de cette source », bouton Paramètres) ; l’autorisation donnée et le retour fait, la fenêtre dit « La mise à jour n’a pas pu être installée. », le focus sur « Mettre à jour » ;
+4. la seconde pression installe sans autre question ; l’application se ferme et ne se rouvre pas seule (Android 10 et suivants), l’appareil porte la 0.9.43 (85).
+
+À améliorer : juste après l’autorisation, le message devrait dire de presser de nouveau « Mettre à jour », ou la reprise se faire seule.
+
+**Le correctif dans le paquet publié.** Dans cette 0.9.43 arrivée par la mise à jour : l’adresse `get.php` du faux fournisseur collée dans « URL M3U » → « HTTPS indisponible… » et « Essayer directement en HTTP » → question d’Android → accueil « 12 chaînes », écran Télévision et ses douze chaînes → la première se lit en MPEG-TS (une seule demande `…/101.ts` chez le faux fournisseur, sans repli ; l’image avance d’une capture à l’autre) → source retrouvée à la relance. Captures dans `work/claude-qa/android/essai-0943/` (hors dépôt).
+
+Reste à voir en vrai : le boîtier de David avec son fournisseur, dont les réponses, les redirections et les flux ne sont pas ceux du faux ; le transport natif laisse 30 s à chaque réponse (`HttpSource`), ce qui peut manquer un soir où le fournisseur traîne. Petit défaut relevé, non corrigé : à l’accueil web, « en direct » n’est pas traduit hors du français (« 12 channels en direct »).
 
 ## 2 décembre au soir · 0.9.42 (84) — fusion, mise à jour directe d’Android, publication
 
