@@ -1,5 +1,29 @@
 # Suivi du travail — FLUX IPTV
 
+## 2 décembre, 22 h 15 · 0.9.46 (88) — le filtre au-dessus des pays, et le clavier d’Android seulement sur OK
+
+**Ses mots**, avec une photo de la colonne de la télévision sur son boîtier (sa liste s’y charge : 2 371 chaînes sous « France (FR) ») : « filtre aubdessus de langue carnau defilement sur android ca ouvre le clavier sinon ». Dans la colonne, le bouton des pays était suivi du champ « Filtrer les catégories », puis de la liste : monter depuis la liste passait par le champ, et Android sort son clavier dès qu’un champ de texte a le focus.
+
+**Ce qui est fait** (`a70ab8e`) :
+
+- **l’ordre demandé** : le champ « Filtrer les catégories » est au-dessus du bouton des pays (`web/app.mjs`). La télécommande va de la liste aux pays et retour sans traverser un champ. Vaut pour toutes les éditions web (site, Android, Windows, Linux, LG). **Les applications Apple gardent leur ordre** (pays, puis filtre, dans `scopeSidebar`) : leur champ n’ouvre pas de clavier au passage ; les aligner reste à décider.
+- **la cause** : sur Android TV, un champ de texte que la télécommande ne fait que traverser ne fait plus sortir le clavier (`web/tv-keyboard.mjs`, posé quand la page est ouverte en `?platform=androidtv`). Le champ est tenu (`inputmode="none"`) tant que OK n’y est pas pressé ; OK le rend à son clavier (celui de son genre : la touche « rechercher » sous un champ de recherche) ; la touche de validation du clavier le range et laisse le focus sur le champ ; Retour le range aussi, et OK le rouvre du premier coup (la page le sait à sa hauteur retrouvée) ; quitter le champ le range. Un champ où son écran vient de poser le focus (le nom d’une nouvelle liste) est saisi tout de suite ; un formulaire garde son OK, qui l’envoie ; le formulaire d’une source, qui faisait déjà ainsi, garde ses règles. Tous les champs de texte de l’application en profitent, la recherche des titres comprise.
+
+**Preuves, sur l’émulateur Android en mode télévision** (deux paquets d’essai où ce mode est forcé, écran en paysage, touches de télécommande par `adb`, clavier lu dans `dumpsys input_method`) :
+
+| Touches | Code publié (0.9.45) | Code corrigé |
+|---|---|---|
+| de la grille : Gauche, puis Haut | sur le champ, **clavier sorti** | sur les pays, pas de clavier |
+| Haut encore | — | sur le champ, **pas de clavier** |
+| OK | — | clavier sorti, touche « rechercher » |
+| saisie, touche de validation du clavier | — | clavier rangé, focus resté sur le champ, texte gardé |
+| OK, Retour, OK | — | sorti, rangé, sorti du premier coup |
+| Retour, Bas, Bas | — | pays, puis liste, sans clavier |
+
+`Tests/Web/tv-keyboard.test.mjs` (5 essais : passage, OK, validation, Retour, pointeur, champ ouvert par son écran, formulaire, ce qui n’est pas à lui) ; suite web : 50 essais.
+
+**Vu au passage, non touché** : depuis la grille, Haut mène au bouton de disposition (« Vertical ») plutôt qu’au champ de recherche des titres, qu’on rejoint ensuite par Gauche. Le mode télévision n’a pas été essayé sur un vrai boîtier ni avec le clavier d’Android TV, seulement avec celui de l’émulateur.
+
 ## 2 décembre, 22 h · 0.9.45 (87) — « Autoriser la lecture sur cet hôte ? » : un boîtier resté en arrière
 
 **Ses mots**, avec une photo de son téléviseur : « c quoi cette merde a la lecture ??? ». La photo montre la fenêtre d’Android « Autoriser la lecture sur cet hôte ? », un hôte de son fournisseur en `http://` et la phrase « Ce média demande une connexion HTTP sans chiffrement. » L’hôte n’est recopié nulle part.
