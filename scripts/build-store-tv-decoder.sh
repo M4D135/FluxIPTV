@@ -30,6 +30,7 @@ manifest="$vendor/PrivacyInfo.xcprivacy"
 resource_patch="$repo/scripts/patches/vlckit-privacy-resource.patch"
 wrapper_commit=7f98c70f9f0c11fbdf828220890bd6280361ae99
 vlc_commit=f7caf7922478f6cb7f1654b813d0c462d3e86f4a
+make_sha256=dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
 
 fetch_source() {
     local name=$1 dest=$2 revision=$3
@@ -38,6 +39,20 @@ fetch_source() {
     GIT_TERMINAL_PROMPT=0 git -C "$dest" fetch --no-tags --depth=1 origin "$revision"
     git -C "$dest" checkout --quiet --detach FETCH_HEAD
     [[ $(git -C "$dest" rev-parse HEAD) == "$revision" ]]
+}
+
+build_host_make() {
+    # Xcode's GNU make 3.81 and nested Ninja recipes share an anonymous pipe.
+    # GNU make 4.4's named FIFO also works across Meson/CMake child processes.
+    local archive="$work/make-4.4.1.tar.gz"
+    curl --fail --location --retry 3 https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz -o "$archive"
+    printf '%s  %s\n' "$make_sha256" "$archive" | shasum -a 256 --check
+    tar -xzf "$archive" -C "$work"
+    (
+        cd "$work/make-4.4.1"
+        ./configure --prefix="$work/host-tools" --disable-nls --without-guile --disable-dependency-tracking
+        /usr/bin/make -j1 install
+    )
 }
 
 build() {
@@ -84,8 +99,12 @@ OPTIONS
         return
     fi
 
+    build_host_make
+    export MAKE="$work/host-tools/bin/make"
+    export GNUMAKEFLAGS="--jobserver-style=fifo"
+    export VLC_PATH="$work/host-tools/bin:${VLC_PATH:-$PATH}"
+    printf 'gnu_make=4.4.1\ngnu_make_source_sha256=%s\n' "$make_sha256" >> "$receipt"
     cd "$wrapper"
-    export VLC_PATH="${VLC_PATH:-$PATH}"
     export FLUX_TV_NOTICES_TOOL="$repo/scripts/collect-tv-decoder-notices.py"
     # The consuming app signs its embedded copy when exporting the Store archive.
     echo 'CODE_SIGNING_ALLOWED = NO' > "$work/FrameworkBuild.xcconfig"
