@@ -1097,15 +1097,18 @@ enum MainStackWatermark {
             .flatMap(CatalogScrollAxis.init(rawValue:)) ?? .vertical
         UserDefaults.standard.set(axis.rawValue, forKey: CatalogScrollAxis.storageKey)
         UserDefaults.standard.removeObject(forKey: RemoteKeyPreferences.storageKey)
-        // Exercise a saved custom binding through real XCUIRemote events.
+        // Exercise saved custom bindings through real XCUIRemote events.
         // This is the isolated fixture bundle, before the production router
         // is created; no focus or activation is injected by this preference.
-        if ProcessInfo.processInfo.environment["FLUX_UI_SELECT_KEY"] == "playPause" {
+        let environment = ProcessInfo.processInfo.environment
+        let mappedAction: RemoteKeyAction? = environment["FLUX_UI_SELECT_KEY"] == "playPause" ? .select
+            : environment["FLUX_UI_RIGHT_KEY"] == "playPause" ? .right : nil
+        if let mappedAction {
             var preferences = RemoteKeyPreferences(profile: .appleClickpad)
-            let assigned = preferences.assign(.init("remote.playPause"), to: .select,
+            let assigned = preferences.assign(.init("remote.playPause"), to: mappedAction,
                                               on: .tvOS, replacingConflict: true)
             guard assigned == .assigned else {
-                fail(TVCatalogUIFailure.assertion("Could not prepare the custom Select binding."))
+                fail(TVCatalogUIFailure.assertion("Could not prepare the custom \(mappedAction) binding."))
             }
             do { try preferences.save(to: .standard) }
             catch { fail(error) }

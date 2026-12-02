@@ -117,20 +117,20 @@ import UIKit.UIGestureRecognizerSubclass
             install(stroke, intent: intent, native: true, consumed: consumed)
             return consumed
         case .action(let intent):
-            let consumed = intent == .select ? true : (action?(intent, .press) ?? false)
-            // A learnt binding owns its original key even if an action cannot
-            // execute in this screen; it never leaks its former native action.
+            // Start the hold and repeat clocks at key-down. Moving a large
+            // catalogue can synchronously lay out its destination.
             install(stroke, intent: intent, native: false, consumed: true)
-            _ = consumed
+            if intent != .select { _ = action?(intent, .press) }
             return true
         }
     }
     private func install(_ stroke: RemoteKeyStroke, intent: RemoteKeyAction, native: Bool, consumed: Bool) {
+        let began = ContinuousClock.now
         var press = Press(action: intent, native: native, consumed: consumed)
         if intent.isDirection || intent == .select {
-            let delay: UInt64 = intent == .select ? 650_000_000 : 600_000_000
+            let holdDeadline = began + .milliseconds(intent == .select ? 650 : 600)
             press.timer = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: delay)
+                try? await Task.sleep(until: holdDeadline, clock: .continuous)
                 guard !Task.isCancelled, let self, var current = down[stroke] else { return }
                 let handled = action?(intent, .hold) ?? false
                 if handled || intent == .select {
@@ -141,7 +141,7 @@ import UIKit.UIGestureRecognizerSubclass
         }
         if !native && intent.isDirection && stroke.code.hasPrefix("remote.") {
             press.repeating = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                try? await Task.sleep(until: began + .milliseconds(300), clock: .continuous)
                 while !Task.isCancelled {
                     guard let self, let current = down[stroke], !current.held else { return }
                     _ = action?(intent, .repeatPress)

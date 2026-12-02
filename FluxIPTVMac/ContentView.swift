@@ -922,6 +922,18 @@ struct FluxScreen: View, Equatable {
         #if os(tvOS)
         .onChange(of: searchFocus) { _, focused in
             if focused, page == .catalogue, heldItem == nil, !modalOpen {
+                // Search spans the columns above the grid. At the top of
+                // the visible scroll area UIKit can jump there even when a
+                // previous catalogue row still exists above the viewport.
+                if !voiceOverEnabled, !FluxPointerState.shared.active, !pendingBrowseRestore,
+                   FluxPointerState.shared.lastFocusHeading.contains(.up),
+                   let id = focusID, visibleSlice.item(id: id) != nil,
+                   let target = deskContentMove(from: id, .up), target != id,
+                   target == "catalog-axis" || visibleSlice.item(id: target) != nil {
+                    searchFocus = false
+                    handEdge(to: target)
+                    return
+                }
                 browserHasEnteredFocus = true
                 resolveBrowseRestoreFocus()
             }
@@ -1057,17 +1069,6 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     #if os(tvOS)
-    /// The list follows a quiet move at once. Followed once the move was
-    /// drawn, as the other moves are, it cost a quarter more down a list of
-    /// channels, and the screen was drawn again at each row of a grid
-    /// (bench of the 0.9.10, tvOS simulator).
-    private func followQuietMove(from: String?, to id: String, reader: ScrollViewProxy) {
-        // A move along a row of sleeves leaves the list where it is.
-        if library.contentKind != .live, let start = visibleSlice.index(of: from), let end = visibleSlice.index(of: id),
-           start / catalogStripSpan == end / catalogStripSpan { return }
-        scrollCatalog(to: id, reader: reader, anchor: catalogueFocusAnchor(for: id))
-    }
-
     /// Whether a move of the remote to this title can leave the screen as
     /// it is: it comes from another title of the page shown, on that page,
     /// and the handlers of a move have seen where it comes from.
@@ -1084,7 +1085,6 @@ struct FluxScreen: View, Equatable {
     /// whole screen at every row: two fifths of the work of a press, measured.
     private func moveQuietly(to item: IPTVItem) {
         let id = item.id
-        let previous = focusID
         if !library.isLoading && !library.isFiltering, library.browseItemID != id { library.browseItemID = id }
         if browse.previewID != id {
             if item.kind == .live { livePreview.stop() }
@@ -1095,7 +1095,12 @@ struct FluxScreen: View, Equatable {
         browse.handledFocusID = id
         browse.movedQuietly()
         browse.changed()
-        if let pane = scrolls.pane { followQuietMove(from: previous, to: id, reader: pane) }
+        // UIKit already scrolls a focused cover or a horizontal channel tile
+        // into view. A second scroll can unmount that native focus target.
+        // The vertical channel list keeps its centred selection.
+        if library.contentKind == .live, catalogScrollAxis == .vertical {
+            scrollCatalog(to: id, reader: scrolls.pane, anchor: .center)
+        }
         if systemFocus != id { systemFocus = id }
         let part = deskZone(of: id)
         if litPart != part { litPart = part }
