@@ -1,6 +1,6 @@
 # Suivi du travail — FLUX IPTV
 
-## 2 décembre, 23 h · 0.9.47 (89) — le filtre au-dessus des pays dans les applications Apple aussi
+## 2 décembre, 22 h 45 · 0.9.47 (89) — le filtre au-dessus des pays dans les applications Apple aussi
 
 **Ses mots**, à la question laissée par la 0.9.46 (les applications Apple gardaient l’ordre pays, puis filtre) : « fais pareilnpartout », « toutes versions ».
 
@@ -23,11 +23,11 @@ Deux parcours de télécommande disaient l’ancien ordre et suivent le nouveau 
 
 Le code web et le code Java n’ont pas changé depuis la 0.9.46.
 
-**Les six paquets et la publication, le 2 décembre vers 23 h.** Mêmes recettes (`work/claude-qa/release-0.9.47/`, hors dépôt) : Mac et Apple TV depuis `4325363`, Android, Windows, Linux et LG depuis `4c0e103` ; version 0.9.47 (89) relue dans chacun, dossier web du paquet Android identique au dépôt, certificat de l’APK égal à `ports/android/release-cert.sha256`, `codesign` du Mac vérifié, treize fichiers, `SHA256SUMS` vérifié. Branche poussée (`2239aff..8368cc4`), paquets déposés et contrôlés sur le serveur, site publié depuis `8368cc4`. Relevé en production : `version.json` dit 0.9.47 (89) ; `/tv` renvoie vers `telechargements/0.9.47/FLUX-Android.apk` ; six paquets à la taille et à l’empreinte des fichiers locaux ; `SHA256SUMS` et flux du Mac identiques au dépôt ; seize fichiers du site identiques au dépôt.
+**Les six paquets et la publication, le 2 décembre à 22 h 45.** Mêmes recettes (`work/claude-qa/release-0.9.47/`, hors dépôt) : Mac et Apple TV depuis `4325363`, Android, Windows, Linux et LG depuis `4c0e103` ; version 0.9.47 (89) relue dans chacun, dossier web du paquet Android identique au dépôt, certificat de l’APK égal à `ports/android/release-cert.sha256`, `codesign` du Mac vérifié, treize fichiers, `SHA256SUMS` vérifié. Branche poussée (`2239aff..8368cc4`), paquets déposés et contrôlés sur le serveur, site publié depuis `8368cc4`. Relevé en production : `version.json` dit 0.9.47 (89) ; `/tv` renvoie vers `telechargements/0.9.47/FLUX-Android.apk` ; six paquets à la taille et à l’empreinte des fichiers locaux ; `SHA256SUMS` et flux du Mac identiques au dépôt ; seize fichiers du site identiques au dépôt.
 
 **Pas fait.** La mise à jour directe d’Android n’a pas été rejouée pour ce numéro (le paquet Android ne diffère de la 0.9.46 que par sa version). L’Apple TV de la chambre garde sa version précédente : FLUX y tournait au moment de la publication, l’application de la 0.9.47 est construite pour elle et attend l’accord de David pour la remplacer.
 
-## 2 décembre, 22 h 15 · 0.9.46 (88) — le filtre au-dessus des pays, et le clavier d’Android seulement sur OK
+## 2 décembre, 21 h 50 · 0.9.46 (88) — le filtre au-dessus des pays, et le clavier d’Android seulement sur OK
 
 **Ses mots**, avec une photo de la colonne de la télévision sur son boîtier (sa liste s’y charge : 2 371 chaînes sous « France (FR) ») : « filtre aubdessus de langue carnau defilement sur android ca ouvre le clavier sinon ». Dans la colonne, le bouton des pays était suivi du champ « Filtrer les catégories », puis de la liste : monter depuis la liste passait par le champ, et Android sort son clavier dès qu’un champ de texte a le focus.
 
@@ -55,7 +55,7 @@ Le code web et le code Java n’ont pas changé depuis la 0.9.46.
 
 **Avec les paquets publiés**, sur l’émulateur : la 0.9.45 publiée propose la 0.9.46, pose la question d’Android, dit ensuite « La mise à jour n’est pas installée. Si Android vient de vous demander… pressez de nouveau « Mettre à jour ». », et s’installe à la seconde pression (build 88) ; dans la 0.9.46 ainsi arrivée, la colonne de la télévision montre le filtre au-dessus des pays. Captures dans `work/claude-qa/android/essai-0946/` (hors dépôt).
 
-## 2 décembre, 22 h · 0.9.45 (87) — « Autoriser la lecture sur cet hôte ? » : un boîtier resté en arrière
+## 2 décembre, 21 h 30 · 0.9.45 (87) — « Autoriser la lecture sur cet hôte ? » : un boîtier resté en arrière
 
 **Ses mots**, avec une photo de son téléviseur : « c quoi cette merde a la lecture ??? ». La photo montre la fenêtre d’Android « Autoriser la lecture sur cet hôte ? », un hôte de son fournisseur en `http://` et la phrase « Ce média demande une connexion HTTP sans chiffrement. » L’hôte n’est recopié nulle part.
 
@@ -94,7 +94,7 @@ Le code web et le code Java n’ont pas changé depuis la 0.9.46.
 
 **Avec les paquets publiés**, sur l’émulateur : la 0.9.44 publiée propose la 0.9.45 à son démarrage et s’y met à jour (build 87) ; dans cette 0.9.45, face au faux fournisseur qui refuse les navigateurs et renvoie ses chaînes vers un autre hôte en clair : la liste se charge d’une pression, la chaîne se lit, aucune question. Captures dans `work/claude-qa/android/essai-renvoi/` et `essai-0945/` (hors dépôt).
 
-## 2 décembre, 21 h 30 · 0.9.44 (86) — un fournisseur en HTTP, sur Android, comme dans les autres lecteurs
+## 2 décembre, 21 h 15 · 0.9.44 (86) — un fournisseur en HTTP, sur Android, comme dans les autres lecteurs
 
 **Ses mots**, après la 0.9.43 et la capture de son parcours (« HTTPS indisponible… Essayer directement en HTTP », puis la question d’Android) : « non laisse, et aussi cette erreur avec les adresses http fait chier ça marche les autres app , sur android fait chier la commentu vois sur la derniere capture », « non il fait erreur 513 », « en m3u cette adresse est ok aussi ». « non laisse » : le compte rendu en cours ; la relance automatique d’Android et l’entrée WandaVision de son dock restent en l’état.
 
