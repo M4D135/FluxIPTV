@@ -1,5 +1,11 @@
-#if os(macOS) && FLUX_MAC_VLC && FLUX_PLAYBACK_RESUME_SMOKE
+#if FLUX_PLAYBACK_RESUME_SMOKE && (os(tvOS) || (os(macOS) && FLUX_MAC_VLC))
+#if os(macOS)
 import AppKit
+typealias SmokeWindow = NSWindow
+#else
+import UIKit
+typealias SmokeWindow = UIWindow
+#endif
 import AVFoundation
 import CoreImage
 import MediaToolbox
@@ -23,11 +29,33 @@ private struct SmokeFailure: Error, CustomStringConvertible {
     init(_ message: String) { description = message }
 }
 
+private extension SmokeWindow {
+    func mountPlayback(_ playback: PlaybackController) {
+        let surface = PlayerSurface(playback: playback, quiet: true)
+        #if os(macOS)
+        contentView = NSHostingView(rootView: surface)
+        #else
+        rootViewController = UIHostingController(rootView: surface)
+        #endif
+    }
+
+    func unmountPlayback() {
+        #if os(macOS)
+        contentView = nil
+        #else
+        rootViewController = UIViewController()
+        #endif
+    }
+}
+
+#if os(macOS)
 @MainActor private final class FullScreenProbe: NSObject, NSWindowDelegate {
     private(set) var inFullScreen = false
     func windowDidEnterFullScreen(_ notification: Notification) { inFullScreen = true }
     func windowDidExitFullScreen(_ notification: Notification) { inFullScreen = false }
 }
+
+#endif
 
 // VLCKit 3's stop calls libvlc_media_player_stop_async. Only that command
 // crosses the queue; the controller's state and UI stay on the main actor.
@@ -39,6 +67,7 @@ private final class LateVLCStop: Operation, @unchecked Sendable {
 
 // This logger exists only in the local-fixture executable. Keep the video
 // output's errors, without enabling VLC's verbose stream/network logging.
+#if os(macOS)
 private final class VideoOutputDiagnostics: NSObject, VLCLogging {
     var level: VLCLogLevel = .error
     private let lock = NSLock()
@@ -58,6 +87,8 @@ private final class VideoOutputDiagnostics: NSObject, VLCLogging {
         if lock.withLock({ recorded.insert(diagnostic).inserted }) { print(diagnostic) }
     }
 }
+
+#endif
 
 private final class AudioEvidence: @unchecked Sendable {
     private let lock = NSLock()
@@ -96,7 +127,11 @@ private final class AudioEvidence: @unchecked Sendable {
     }
 }
 
-@main private struct PlaybackResumeSmoke {
+#if os(macOS)
+@main
+#endif
+enum PlaybackResumeSmoke {
+    #if os(macOS)
     @MainActor static func main() {
         // Preserve the timing of native diagnostics when CI captures stdout.
         setbuf(stdout, nil)
@@ -113,9 +148,11 @@ private final class AudioEvidence: @unchecked Sendable {
         app.run()
     }
 
+    #endif
+
     // The checked-in trailer provides the moving picture. Add a generated tone
     // using Apple's media frameworks so a clean checkout needs no media encoder.
-    private static func writeMedia(video: URL, to movie: URL) async throws {
+    static func writeMedia(video: URL, to movie: URL) async throws {
         let tone = movie.deletingLastPathComponent().appendingPathComponent("tone.caf")
         let format = AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1)!
         let block = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_000)!
@@ -171,9 +208,9 @@ private final class AudioEvidence: @unchecked Sendable {
         let seekIssued = fields.first(where: { $0.label == "resumeSeekIssued" })?.value as? Bool ?? false
         let bookmark = fields.first(where: { $0.label == "pendingResume" })?.value as? Double
         let software = fields.first(where: { $0.label == "softwareVideoRetry" })?.value as? Bool ?? false
-        let surface = fields.first(where: { $0.label == "surface" })?.value as? NSView
+        let surface = fields.first(where: { $0.label == "surface" })?.value as? PlatformVideoView
         let decoder = vlcDecoder(controller)
-        let output = decoder?.drawable as? NSView
+        let output = decoder?.drawable as? PlatformVideoView
         let state = decoder.map { String($0.state.rawValue) } ?? "absent"
         let hasVideo = decoder?.hasVideoOut == true
         let playing = decoder?.isPlaying == true
@@ -188,10 +225,11 @@ private final class AudioEvidence: @unchecked Sendable {
         let outputMounted = output?.window != nil
         let phase = "gen=\(generation) state=\(state) opening=\(controller.opening) playing=\(playing) software=\(software) seekIssued=\(seekIssued) hasVideoOut=\(hasVideo) surfaceMounted=\(surfaceMounted) outputMounted=\(outputMounted) error=\(controller.playbackError != nil)"
         let stateKey = "\(phase) picture=\((stats?.displayedPictures ?? 0) > 0) video=\((stats?.decodedVideo ?? 0) > 0) audio=\((stats?.decodedAudio ?? 0) > 0)"
-        let message = "TRACE VLC \(phase) clock=\(clock) duration=\(length) seekable=\(decoder?.isSeekable == true) bookmark=\(bookmark.map { String($0) } ?? "none") displayed=\(displayed) decodedVideo=\(decodedVideo) decodedAudio=\(decodedAudio) surface=\(surface.map { NSStringFromRect($0.bounds) } ?? "none") output=\(output.map { NSStringFromRect($0.bounds) } ?? "none")"
+        let message = "TRACE VLC \(phase) clock=\(clock) duration=\(length) seekable=\(decoder?.isSeekable == true) bookmark=\(bookmark.map { String($0) } ?? "none") displayed=\(displayed) decodedVideo=\(decodedVideo) decodedAudio=\(decodedAudio) surface=\(surface.map { String(describing: $0.bounds) } ?? "none") output=\(output.map { String(describing: $0.bounds) } ?? "none")"
         return (stateKey, message)
     }
 
+    #if os(macOS)
     @MainActor private static func checkVideoOutputEnvironment(_ window: NSWindow) {
         // Match modules/video_output/macosx.m in the bundled libVLC 79128878.
         // This is a diagnostic probe, not an alternate renderer or a skip gate.
@@ -210,6 +248,8 @@ private final class AudioEvidence: @unchecked Sendable {
         NSOpenGLContext.clearCurrentContext()
         print("TRACE OpenGL accelerated=\(CGDisplayUsesOpenGLAcceleration(CGMainDisplayID())) pixelFormat=\(format != nil) context=\(context != nil) makeCurrent=\(current) screens=\(NSScreen.screens.count) windowVisible=\(window.isVisible)")
     }
+
+    #endif
 
     @MainActor private static func checkAV(_ controller: PlaybackController, expected: Double) async throws {
         guard let item = controller.player.currentItem,
@@ -263,7 +303,7 @@ private final class AudioEvidence: @unchecked Sendable {
         print("VLC \((decoder.time.value?.doubleValue ?? 0) / 1000) s, pictures \(initial.displayedPictures)→\(stats.displayedPictures), audio \(initial.decodedAudio)→\(stats.decodedAudio)")
     }
 
-    @MainActor private static func checkSessionRecovery(_ engine: PlaybackSettings.Engine, mediaURL: URL, window: NSWindow) async throws {
+    @MainActor private static func checkSessionRecovery(_ engine: PlaybackSettings.Engine, mediaURL: URL, window: SmokeWindow) async throws {
         let id = "recovery-\(engine.rawValue)"
         let resumed = IPTVItem(id: id, sourceID: UUID(), name: id, group: "Integration", logoURL: nil,
                                kind: .movie, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov")
@@ -275,13 +315,13 @@ private final class AudioEvidence: @unchecked Sendable {
         var settings = playback.settings
         settings.engine = engine
         playback.saveSettings(settings, restart: false)
-        defer { playback.stop(); window.contentView = nil }
+        defer { playback.stop(); window.unmountPlayback() }
 
         // Keep the controller, but leave and re-enter its actual SwiftUI surface,
         // as returning to a fiche and opening another title does in the app.
         func mount() {
-            window.contentView = nil
-            window.contentView = NSHostingView(rootView: PlayerSurface(playback: playback, quiet: true))
+            window.unmountPlayback()
+            window.mountPlayback(playback)
         }
         mount()
         playback.play(resumed, urls: [mediaURL])
@@ -303,7 +343,7 @@ private final class AudioEvidence: @unchecked Sendable {
         }
         if engine == .vlc { try queueStop() }
         playback.stop()
-        window.contentView = nil
+        window.unmountPlayback()
 
         // A real HTTP failure, while trying the same saved bookmark. This tests
         // item/session recovery; it does not pretend to force AVPlayer.status.failed.
@@ -324,9 +364,11 @@ private final class AudioEvidence: @unchecked Sendable {
         }
         print("\(engine.rawValue) · interrupted resume, then real missing-media error")
 
+        #if os(macOS)
         let windowProbe = FullScreenProbe()
         window.delegate = windowProbe
         defer { window.delegate = nil }
+        #endif
         for kind in [IPTVMediaKind.movie, .series, .live] {
             let nextID = "\(id)-next-\(kind.rawValue)"
             let next = IPTVItem(id: nextID, sourceID: UUID(), name: nextID, group: "Integration", logoURL: nil,
@@ -349,7 +391,13 @@ private final class AudioEvidence: @unchecked Sendable {
                 if engine == .native { try await checkAV(playback, expected: 0) }
                 else { try await checkVLC(playback, expected: 0) }
             }
+            #if os(macOS)
             if kind == .series {
+                // ContentView's cinema command operates on the app's key
+                // window. A background accessory window can ignore the toggle.
+                window.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                try await wait("Episode window did not receive focus for full screen") { window.isKeyWindow }
                 window.toggleFullScreen(nil)
                 try await wait("Episode window never entered full screen") { windowProbe.inFullScreen }
                 try await checkRecoveredOutput()
@@ -357,10 +405,11 @@ private final class AudioEvidence: @unchecked Sendable {
                 window.toggleFullScreen(nil)
                 try await wait("Episode window never returned from full screen") { !windowProbe.inFullScreen }
             }
+            #endif
             try await checkRecoveredOutput()
             print("\(engine.rawValue) · recovered \(kind.rawValue) has new pictures and audio from the beginning")
             playback.stop()
-            window.contentView = nil
+            window.unmountPlayback()
         }
         if engine == .vlc {
             // A VOD candidate carrying only audio must go through the real
@@ -372,7 +421,9 @@ private final class AudioEvidence: @unchecked Sendable {
                 try await wait("VLC did not decode the audio-only candidate (software=\(software))", playback: playback) {
                     let retry = Mirror(reflecting: playback).children.first { $0.label == "softwareVideoRetry" }?.value as? Bool
                     guard retry == software, let decoder = vlcDecoder(playback), decoder.isPlaying else { return false }
-                    return !decoder.hasVideoOut && (decoder.media?.statistics.decodedAudio ?? 0) > 0
+                    // Mobile VLC can report a video output on audio-only input.
+                    guard let stats = decoder.media?.statistics else { return false }
+                    return stats.decodedVideo == 0 && stats.displayedPictures == 0 && stats.decodedAudio > 0
                 }
             }
             try await wait("VLC did not recover from the audio-only variant", playback: playback) {
@@ -418,6 +469,7 @@ private final class AudioEvidence: @unchecked Sendable {
         print("TS retained \(range) s after \(bytes.count) bytes in a \(capacity)-byte ring")
     }
 
+    #if os(macOS)
     @MainActor private static func run() async throws {
         let args = CommandLine.arguments
         guard args.count == 5 || (args.count == 7 && args[5] == "--engine"),
@@ -430,27 +482,35 @@ private final class AudioEvidence: @unchecked Sendable {
         case "vlc": engines = [.vlc]
         default: throw SmokeFailure("Expected --engine all, native or vlc")
         }
-        let scope = engines.map(\.title).joined(separator: " + ")
-        print("Playback resume and recovery scope: \(scope)")
         try await writeMedia(video: URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]))
-        try checkLiveTimeline()
-        if engines.contains(.vlc) { try checkRetention(URL(fileURLWithPath: args[4])) }
-        let defaults = UserDefaults.standard
-        let domain = Bundle.main.bundleIdentifier!
-        defaults.removePersistentDomain(forName: domain)
-        defer { defaults.removePersistentDomain(forName: domain) }
         let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 320, height: 180), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.collectionBehavior = [.fullScreenPrimary]
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
 
+        try await run(engines: engines, mediaURL: mediaURL, transport: URL(fileURLWithPath: args[4]), window: window)
+    }
+    #endif
+
+    @MainActor static func run(engines: [PlaybackSettings.Engine], mediaURL: URL, transport: URL, window: SmokeWindow) async throws {
+        let scope = engines.map(\.title).joined(separator: " + ")
+        print("Playback resume and recovery scope: \(scope)")
+        try checkLiveTimeline()
+        if engines.contains(.vlc) { try checkRetention(transport) }
+        let defaults = UserDefaults.standard
+        let domain = Bundle.main.bundleIdentifier!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+
         // Seed ordinary persisted history before constructing each fresh controller.
         // A previously completed title can be in the middle of a second viewing.
         for engine in engines {
+            #if os(macOS)
             if engine == .vlc {
                 checkVideoOutputEnvironment(window)
                 VLCLibrary.shared().loggers = [VideoOutputDiagnostics()]
             }
+            #endif
             for kind in [IPTVMediaKind.movie, .series] {
                 let id = "smoke-\(engine.rawValue)-\(kind.rawValue)"
                 let item = IPTVItem(id: id, sourceID: UUID(), name: id, group: "Integration", logoURL: nil,
@@ -465,7 +525,7 @@ private final class AudioEvidence: @unchecked Sendable {
                 var settings = playback.settings
                 settings.engine = engine
                 playback.saveSettings(settings, restart: false)
-                window.contentView = NSHostingView(rootView: PlayerSurface(playback: playback, quiet: true))
+                window.mountPlayback(playback)
                 defer { playback.stop() }
                 for fromBeginning in [false, true] {
                     print("\(kind.rawValue) · \(engine.rawValue) · \(fromBeginning ? "restart" : "resume")")

@@ -27,6 +27,17 @@ La [CI Desktop de `5f1b866`](https://github.com/M4D135/FluxIPTV/actions/runs/468
 - Sur tvOS Intel, du début d’un scénario au début du suivant (lancement, rapport, capture compris), les trois configurations de grand catalogue ont pris 34,9 / 23,4 / 33,6 s dans l’ancien job réussi pour ces images, puis 40,6 / 44,6 / 38,4 s dans le job qui manque ces trois rapports. Le délai externe commençait avant l’indexation de la fixture et pouvait couper l’observation native avant son propre rapport d’échec. La cause de chaque dépassement historique n’est pas récupérable dans les journaux de processus vides. Chaque lancement a désormais un identifiant unique, une trace de préparation et deux attentes bornées. L’entrée dans l’observation ne vaut jamais réussite. Sur le simulateur 27.2 du M5, `FLUX_TVOS_CAPTURES='welcome movies-many movies-many-lean folds-column-movie:movies-many' bash scripts/test-tvos-catalog-ui.sh` réalise les quatre captures 1920 × 1080. Préparation mesurée à 1–2 s, observation à 3–4 s ; le bouton d’accueil et le focus ont le même rectangle de 353 × 81 pt. La largeur minimale tvOS garantit aussi la cible avec un libellé plus court.
 - Le workflow général conserve toutes les captures sur la destination tvOS et répartit les 67 méthodes XCUIRemote sur trois jobs indépendants. L’exécution locale de la sélection YAML confirme 23/22/22 méthodes sans doublon ni omission ; le workflow ciblé garde ses 19 méthodes. Les sept mesures optionnelles gardent leurs conditions habituelles. Chaque groupe finalise et exporte son propre résultat ; chaque assertion échouée fait toujours échouer son groupe.
 
+### Lecture physique sur les appareils du signalement
+
+Le banc de `34e4f5c` étendu à tvOS utilise le vrai contrôleur, ses surfaces et le VLCKit mobile épinglé, une mire et une tonalité locales, un serveur HTTP sur boucle locale et un 404 réel. `python3 scripts/prepare-tvos-playback-smoke.py` prépare un projet Xcode distinct ; le schéma `FluxPlaybackQualification` conserve les données de l’app personnelle. Le banc Mac partagé a repassé `bash scripts/test-playback-resume.sh --engine all` avec 17 mesures. Journal SHA-256 `b4f6f25dcbb760494242712f22d2032b305b1cd3260dd2f8bcfaf75a20c70172`.
+
+| Matériel · tvOS 26.6.1 (23L781) | Mesures AVPlayer / VLC | Film VLC après 404 et deux arrêts tardifs | Reprise après les tentatives matérielle et logicielle |
+|---|---|---|---|
+| Apple TV HD | 7 / 8 | Images affichées 7 → 13, blocs audio 141 → 161 | 65,979 s, images 34 → 40, audio 526 → 546 |
+| Apple TV 4K (1ʳᵉ génération) | 7 / 8 | Images affichées 4 → 10, blocs audio 141 → 161 | 65,978 s, images 33 → 39, audio 526 → 546 |
+
+Le même exécutable de qualification Release a servi sur les deux appareils (SHA-256 `9ad72551f3d708fa18c8ceea15677a549d4e9a46efba923b93bc13aee46ac264`). Les deux processus terminent avec le code 0. Journaux SHA-256 `3a31196fffde87775b137dcec39d24dbfbfde97ceb37d7d2c89dcf6ffa984df6` et `dc660a359cbb881dc952ec515d3b13c5f9c0d92d1d9897a4a86861e1d7705e27`. Le simulateur tvOS 27.2 réussit les mêmes mesures. Après désinstallation, le contrôle `devicectl` trouve zéro application de diagnostic sur les deux téléviseurs. Les mesures qualifient les fixtures ; l’origine exacte de l’incident sur le flux utilisateur reste inconnue.
+
 ## 1er décembre · écran noir après reprise : récupération du lecteur — 0.9.39 (81)
 
 Le signalement porte sur une reprise de film noire, suivie de lectures également
