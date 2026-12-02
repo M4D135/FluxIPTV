@@ -946,8 +946,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let views = descendants(host)
         let cells = views.compactMap { $0 as? CatalogDetailControlProbeView }
         let receivers = views.compactMap { $0 as? CatalogCellPointerView }
-        // Offscreen fixture windows do not receive the WindowServer tracking update.
-        if CatalogCaptureOptions.background { receivers.forEach { $0.updateTrackingAreas() } }
+        // This fixture calls mouseMoved directly. AppKit can defer installing
+        // tracking areas even after a visible window has laid out its cells.
+        receivers.forEach { $0.updateTrackingAreas() }
         var previous: CatalogCellPointerView?
         var move: NSEvent?
         let ids = cells.map(\.controlIdentifier).filter { $0.hasPrefix(cellPrefix) }.prefix(2)
@@ -960,7 +961,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             let point = CGPoint(x: bounds.midX, y: bounds.midY)
             let targets = receivers.filter { view in
                 view.window === window && view.trackingAreas.contains {
-                    ($0.owner as? NSView) === view && $0.options.contains(.mouseEnteredAndExited)
+                    ($0.owner as? NSView) === view && $0.options.contains([.activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved])
                         && ($0.options.contains(.inVisibleRect) ? view.visibleRect : $0.rect).contains(view.convert(point, from: nil))
                 }
             }
