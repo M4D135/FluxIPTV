@@ -157,6 +157,58 @@
     }
    }
   },
+  "Politique de confidentialité": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Politique de confidentialité"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Privacy policy"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Política de privacidad"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Política de privacidade"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Политика конфиденциальности"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "隐私政策"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "プライバシーポリシー"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "سياسة الخصوصية"
+     }
+    }
+   }
+  },
   "Proposer de reprendre les films et les épisodes": {
    "localizations": {
     "fr": {
@@ -14661,6 +14713,58 @@
      "stringUnit": {
       "state": "translated",
       "value": "‏Dock · %@"
+     }
+    }
+   }
+  },
+  "Données de l’API · CC BY-SA 4.0": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Données de l’API · CC BY-SA 4.0"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "API data · CC BY-SA 4.0"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Datos de la API · CC BY-SA 4.0"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dados da API · CC BY-SA 4.0"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Данные API · CC BY-SA 4.0"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "API 数据 · CC BY-SA 4.0"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "API データ · CC BY-SA 4.0"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "بيانات واجهة API · CC BY-SA 4.0"
      }
     }
    }
@@ -50697,6 +50801,58 @@
      "stringUnit": {
       "state": "translated",
       "value": "الإصدار %@"
+     }
+    }
+   }
+  },
+  "Version en ligne": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Version en ligne"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Online version"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Versión en línea"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Versão on-line"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Онлайн-версия"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在线版本"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "オンライン版"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "الإصدار عبر الإنترنت"
      }
     }
    }

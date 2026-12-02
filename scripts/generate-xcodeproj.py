@@ -3,6 +3,8 @@
 from __future__ import annotations
 import hashlib
 import os
+import plistlib
+import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,11 +60,7 @@ def bkey(p, file): return k(p, 'build ' + str(file.relative_to(ROOT)))
 
 def ref_list(ids): return ' '.join(uid(i) + ',' for i in ids)
 
-# The build sent to the App Store: FLUX_APP_STORE=1 writes it apart, in
-# FluxIPTV-AppStore.xcodeproj, compiled with FLUX_APP_STORE. It left out
-# YouTubeKit, against the terms of YouTube (rules 5.2.2 and 5.2.3); since the
-# 0.9.10 no build holds it, and the condition leaves nothing out. See
-# docs/APP-STORE.md.
+# Generate the distribution project separately to preserve direct updates.
 APP_STORE = os.environ.get('FLUX_APP_STORE') == '1'
 
 def conditions(config):
@@ -93,6 +91,8 @@ def generate(platforms, project_name):
     objects.append(item('strings-catalog', 'PBXFileReference', 'lastKnownFileType = text.json.xcstrings; name = Localizable.xcstrings; path = ../web/Localizable.xcstrings; sourceTree = "<group>"'))
     objects.append(item('dockpack-resources', 'PBXFileReference', 'lastKnownFileType = folder; path = DockPacks; sourceTree = "<group>"'))
     # What the applications and VLCKit read of the device, for the App Store.
+    objects.append(item('privacy-policy', 'PBXFileReference', 'lastKnownFileType = text; path = ../docs/CONFIDENTIALITE.md; sourceTree = "<group>"'))
+    objects.append(item('vlc-license', 'PBXFileReference', 'lastKnownFileType = text; path = ../docs/VLCKit-LGPL-2.1.txt; sourceTree = "<group>"'))
     objects.append(item('privacy-resource', 'PBXFileReference', 'lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"'))
     # The icons, drawn by scripts/make-icons.swift: one catalog for the Mac
     # and the iPhone, one for the layered icon and the Top Shelf of tvOS.
@@ -102,7 +102,7 @@ def generate(platforms, project_name):
     objects.append(item('root', 'PBXGroup', f'children = ({uid("core-parent")}, {uid("mac-parent")}, {uid("products")},); sourceTree = "<group>"'))
     objects.append(item('core-parent', 'PBXGroup', f'children = ({uid("core")},); path = Sources; sourceTree = "<group>"'))
     objects.append(item('core', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in CORE) + '); path = FluxIPTVCore; sourceTree = "<group>"'))
-    objects.append(item('mac-parent', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in MAC) + ' ' + ref_list(['meta '+s for s in META] + backdrops + ['dockpack-resources', 'privacy-resource', 'strings-catalog'] + catalogs + (['compat'] if compat else [])) + '); path = FluxIPTVMac; name = FluxIPTVShared; sourceTree = "<group>"'))
+    objects.append(item('mac-parent', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in MAC) + ' ' + ref_list(['meta '+s for s in META] + backdrops + ['dockpack-resources', 'privacy-resource', 'privacy-policy', 'vlc-license', 'strings-catalog'] + catalogs + (['compat'] if compat else [])) + '); path = FluxIPTVMac; name = FluxIPTVShared; sourceTree = "<group>"'))
     objects.append(item('products', 'PBXGroup', f'children = ({ref_list([k(p, "product") for p in platforms])}); name = Products; sourceTree = "<group>"'))
     objects.append(item('vlc-package', 'XCRemoteSwiftPackageReference', 'repositoryURL = "https://github.com/videolan/vlckit.git"; requirement = {kind = revision; revision = 7f98c70f9f0c11fbdf828220890bd6280361ae99; }'))
     package_keys = ['vlc-package']
@@ -132,10 +132,12 @@ def generate(platforms, project_name):
         objects.append(item(k(p,'backdrop-build'), 'PBXBuildFile', f'fileRef = {uid("backdrop-tv-resources" if p["suffix"] == "tv" else "backdrop-resources")}'))
         objects.append(item(k(p,'dockpack-build'), 'PBXBuildFile', f'fileRef = {uid("dockpack-resources")}'))
         objects.append(item(k(p,'strings-build'), 'PBXBuildFile', f'fileRef = {uid("strings-catalog")}'))
+        objects.append(item(k(p,'policy-build'), 'PBXBuildFile', f'fileRef = {uid("privacy-policy")}'))
+        objects.append(item(k(p,'license-build'), 'PBXBuildFile', f'fileRef = {uid("vlc-license")}'))
         objects.append(item(k(p,'privacy-build'), 'PBXBuildFile', f'fileRef = {uid("privacy-resource")}'))
         catalog, icon = ASSETS[p['suffix']]
         objects.append(item(k(p,'assets-build'), 'PBXBuildFile', f'fileRef = {uid(catalog)}'))
-        objects.append(item(k(p,'resources-phase'), 'PBXResourcesBuildPhase', f'buildActionMask = 2147483647; files = ({u("backdrop-build")}, {u("dockpack-build")}, {u("strings-build")}, {u("privacy-build")}, {u("assets-build")},); runOnlyForDeploymentPostprocessing = 0'))
+        objects.append(item(k(p,'resources-phase'), 'PBXResourcesBuildPhase', f'buildActionMask = 2147483647; files = ({u("backdrop-build")}, {u("dockpack-build")}, {u("strings-build")}, {u("privacy-build")}, {u("policy-build")}, {u("license-build")}, {u("assets-build")},); runOnlyForDeploymentPostprocessing = 0'))
         prepare = ''
         if p['suffix'] == 'mac':
             objects.append(item('prepare-mac-decoder', 'PBXShellScriptBuildPhase',
@@ -145,13 +147,14 @@ def generate(platforms, project_name):
                 r'shellScript = "/bin/bash \"$SRCROOT/scripts/prepare-mac-decoder.sh\"";'))
             prepare = uid('prepare-mac-decoder') + ', '
         objects.append(item(k(p,'target'), 'PBXNativeTarget', f'buildConfigurationList = {u("target-configs")}; buildPhases = ({prepare}{u("sources-phase")}, {u("frameworks-phase")}, {u("resources-phase")},); buildRules = (); dependencies = (); packageProductDependencies = ({ref_list(product_keys)}); name = {n}; productName = {n}; productReference = {u("product")}; productType = "com.apple.product-type.application"'))
+        info_path = p.get('info_path', 'FluxIPTVMac/' + p['plist'])
         for config in ['Debug','Release']:
             settings = f"""
             ASSETCATALOG_COMPILER_APPICON_NAME = {icon};
             CODE_SIGN_STYLE = Automatic;
             CURRENT_PROJECT_VERSION = 81;
             GENERATE_INFOPLIST_FILE = NO;
-            INFOPLIST_FILE = FluxIPTVMac/{p['plist']};
+            INFOPLIST_FILE = {info_path};
             SDKROOT = {p['sdk']};
             {p['deployment']}
             {p['family']}
@@ -209,7 +212,26 @@ def generate(platforms, project_name):
 
 
 if APP_STORE:
-    generate(PLATFORMS, 'FluxIPTV-AppStore.xcodeproj')
+    project_name = 'FluxIPTV-AppStore.xcodeproj'
+    store = ROOT / project_name
+    store.mkdir(exist_ok=True)
+    mac, ios, tv = PLATFORMS
+    # The direct Mac channel uses Sparkle helpers. Exclude its feed, keys and
+    # sandbox exceptions from the Store app as well as excluding the SDK itself.
+    inputs = ROOT / 'FluxIPTVMac'
+    info = plistlib.loads((inputs / mac['plist']).read_bytes())
+    info = {key: value for key, value in info.items() if not key.startswith('SU')}
+    (store / 'Info-Mac.plist').write_bytes(plistlib.dumps(info))
+    entitlements = plistlib.loads((inputs / 'FluxIPTV.entitlements').read_bytes())
+    entitlements.pop('com.apple.security.temporary-exception.mach-lookup.global-name')
+    (store / 'Mac.entitlements').write_bytes(plistlib.dumps(entitlements))
+    mac = dict(mac, info_path=f'{project_name}/Info-Mac.plist',
+               extra=mac['extra'].replace('FluxIPTVMac/FluxIPTV.entitlements', f'{project_name}/Mac.entitlements'))
+    generate([mac, ios, tv], project_name)
+    # The TV-only project pins the same dependency graph as the Store project.
+    lock = Path('project.xcworkspace/xcshareddata/swiftpm/Package.resolved')
+    (store / lock.parent).mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / 'FluxIPTV-AppleTV.xcodeproj' / lock, store / lock)
 else:
     generate(PLATFORMS, 'FluxIPTV.xcodeproj')
     generate([p for p in PLATFORMS if p['suffix'] == 'tv'], 'FluxIPTV-AppleTV.xcodeproj')

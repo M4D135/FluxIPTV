@@ -32,7 +32,9 @@ struct FluxIPTVApp: App {
             // pointer, for the remote in the mode « Souris ».
             FluxRemoteHost {
                 ContentView()
+                    #if !FLUX_APP_STORE
                     .modifier(FluxPlatformUpdate())
+                    #endif
                     .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))
                     .environment(\.layoutDirection, InterfaceLanguage.resolve(language) == "ar" ? .rightToLeft : .leftToRight)
                     .environmentObject(library)
@@ -41,7 +43,7 @@ struct FluxIPTVApp: App {
             }
             #else
             ContentView()
-                #if os(iOS)
+                #if os(iOS) && !FLUX_APP_STORE
                 .modifier(FluxPlatformUpdate())
                 #endif
                 .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))

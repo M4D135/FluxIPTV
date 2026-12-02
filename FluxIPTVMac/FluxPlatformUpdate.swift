@@ -25,7 +25,7 @@ struct FluxPlatformRelease: Codable, Equatable {
     }
 }
 
-#if os(iOS) || os(tvOS)
+#if (os(iOS) || os(tvOS)) && !FLUX_APP_STORE
 import SwiftUI
 
 @MainActor

@@ -108,6 +108,7 @@ struct PlaybackSettingsView: View {
     @State private var sourceEditor: SourceEditor?
     @State private var removingSource: IPTVSource?
     @State private var confirmingClear = false
+    @State private var showingPrivacyPolicy = false
     @AppStorage(FluxAppearance.glassKey) private var glass = FluxAppearance.richDefault
     @AppStorage(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
     @AppStorage(FluxAppearance.artworkKey) private var artwork = true
@@ -268,6 +269,11 @@ struct PlaybackSettingsView: View {
                 AppearanceStudio(shelf: shelf, kind: library.contentKind) { studio = nil }
             }
         }
+        #endif
+        #if os(tvOS)
+        .fullScreenCover(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
+        #else
+        .sheet(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
         #endif
         .confirmationDialog("Effacer les positions de reprise ?",
                             isPresented: Binding(get: { confirmingClear && !inline }, set: { confirmingClear = $0 })) {
@@ -619,11 +625,13 @@ struct PlaybackSettingsView: View {
                         settingsKey("Effacer l’historique", role: .destructive) { confirmingClear = true }
                     }
                     Text("Les identifiants restent dans le stockage choisi pour chaque source. Les sources et les favoris ne sont pas supprimés par cette action.").font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    settingsKey(InterfaceLanguage.text("Politique de confidentialité")) { showingPrivacyPolicy = true }
+                        .accessibilityIdentifier("settings-privacy-policy")
                 }
             case .diagnostic:
                 #if os(macOS) && canImport(Sparkle) && !FLUX_APP_STORE
                 FluxMacUpdateButton()
-                #elseif os(iOS) || os(tvOS)
+                #elseif (os(iOS) || os(tvOS)) && !FLUX_APP_STORE
                 FluxManualUpdateButton()
                 #endif
                 section("État du lecteur", "Aucune adresse de flux ni aucun mot de passe ne sont affichés ici.") {
@@ -642,6 +650,7 @@ struct PlaybackSettingsView: View {
                     #if !os(macOS) || FLUX_MAC_VLC
                     licenceRow("VLCKit", "LGPL 2.1 · lecture des flux", "code.videolan.org/videolan/VLCKit")
                     #endif
+                    licenceRow("TVmaze", "Données de l’API · CC BY-SA 4.0", "www.tvmaze.com/api#licensing")
                     Text("VLCKit est un composant séparé que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application.")
                         .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -1617,9 +1626,15 @@ struct PlaybackSettingsView: View {
                 Text(LocalizedStringKey(name)).font(Desk.font(.body, .semibold))
                 Text(LocalizedStringKey(detail)).font(Desk.font(.callout)).foregroundStyle(.secondary)
             }
-            Text(source).font(Desk.font(.caption).monospaced()).foregroundStyle(.white.opacity(0.7))
+            #if os(tvOS)
+            Text(verbatim: source).font(Desk.font(.caption).monospaced()).foregroundStyle(.white.opacity(0.7))
+            #else
+            if let url = URL(string: "https://" + source) {
+                Link(destination: url) { Text(verbatim: source) }.font(Desk.font(.caption))
+            }
+            #endif
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private func choice(_ title: String, value: Binding<Int>, values: [Int], unit: String) -> some View {
@@ -1710,5 +1725,52 @@ private struct FluxDockSwatch: View {
             }
             .frame(width: side, height: side)
         }
+    }
+}
+
+private struct FluxPrivacyPolicy: View {
+    @Environment(\.dismiss) private var dismiss
+    private static let publicURL = URL(string: "https://github.com/M4D135/FluxIPTV/blob/work/fluxiptv-web/docs/CONFIDENTIALITE.md")!
+
+    private static let paragraphs: [String] = {
+        guard let url = Bundle.main.url(forResource: "CONFIDENTIALITE", withExtension: "md"),
+              let policy = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return policy.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: "\n\n").filter { !$0.hasPrefix("# ") }
+    }()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Desk.pt(16)) {
+            HStack {
+                Text("Politique de confidentialité").font(.title).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Fermer") { dismiss() }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: Desk.pt(16)) {
+                    ForEach(Self.paragraphs, id: \.self) { paragraph in
+                        if paragraph.hasPrefix("## ") {
+                            Text(verbatim: String(paragraph.dropFirst(3))).font(.headline).accessibilityAddTraits(.isHeader)
+                        } else {
+                            Text((try? AttributedString(markdown: paragraph)) ?? AttributedString(paragraph))
+                                .fixedSize(horizontal: false, vertical: true)
+                                #if os(tvOS)
+                                .focusable()
+                                #endif
+                        }
+                    }
+                    #if os(tvOS)
+                    Text(verbatim: Self.publicURL.absoluteString).font(.footnote).focusable()
+                    #else
+                    Link("Version en ligne", destination: Self.publicURL)
+                    #endif
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding()
+        #if os(macOS)
+        .frame(minWidth: 480, idealWidth: 640, minHeight: 360, idealHeight: 580)
+        #endif
     }
 }
