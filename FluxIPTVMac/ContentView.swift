@@ -6933,14 +6933,17 @@ extension FluxScreen {
 
     // MARK: Destinations
 
-    private func dockAction(_ item: FluxDockItem) {
+    /// `returning`: Back shows this screen again, where it was left; opened
+    /// from the bar, the films and the series stand on their first title.
+    private func dockAction(_ item: FluxDockItem, returning: Bool = false) {
         dockFan = nil
         switch item {
         case .live, .movie, .series:
-            if let kind = item.mediaKind { showSection(kind) }
+            if let kind = item.mediaKind { showSection(kind, fromTheTop: !returning) }
         case .search:
-            // From the home screen the search opens in the section used last.
-            if page == .home { showSection(library.contentKind) }
+            // From the home screen the search opens in the section used
+            // last, which keeps the title it was left on.
+            if page == .home { showSection(library.contentKind, fromTheTop: false) }
             search()
         case .favorites: enterFavorites()
         case .settings: openSettings()
@@ -7039,7 +7042,7 @@ extension FluxScreen {
     func deskLeaveScreen() {
         zoneMode = false
         guard let current = FluxDockItem(focusID: currentDockID) else { showHome(); return }
-        if let previous = deskHistory.leave(current) { dockAction(previous) } else { showHome() }
+        if let previous = deskHistory.leave(current) { dockAction(previous, returning: true) } else { showHome() }
     }
 
     /// Screen that Back shows — nil is the home screen — and its name.
@@ -7340,7 +7343,7 @@ extension FluxScreen {
         systemFocus = focusID
     }
 
-    private func showSection(_ kind: IPTVMediaKind) {
+    private func showSection(_ kind: IPTVMediaKind, fromTheTop opening: Bool = true) {
         columnGridRequest = nil
         let leavingFavorites = favoritesMode, fromHome = page == .home
         #if os(tvOS)
@@ -7358,8 +7361,10 @@ extension FluxScreen {
         // "quand il charge le tableau film ou serie il doit rester sur le
         // premier en haut a gauche pas en plein milieu de la seconde ligne a
         // chaque fois" (David, 1/12): the films and the series open on their
-        // first title. The television opens on the channel it was left on.
-        let fromTheTop = kind != .live
+        // first title. The television opens on the channel it was left on,
+        // and Back shows a section again where it was left, as the Back of a
+        // browser does (David, 26/11).
+        let fromTheTop = opening && kind != .live
         if library.contentKind == kind {
             home()
             opensFromTheTop = fromTheTop
