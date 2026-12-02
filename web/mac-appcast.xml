@@ -8,10 +8,10 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
       <sparkle:version>84</sparkle:version>
       <sparkle:shortVersionString>0.9.42</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://flux.estrasse.fr/mises-a-jour/0.9.42/FLUX-macOS.zip" type="application/octet-stream" length="68455569" sparkle:edSignature="yMbS+TRINIz/0ybRIIIvcdUbtoYXy+okTf3wXOl7TAzr/6w2X6x1sjCiadGXswsFvYRg5yMCHWAdQayH9bgcBA=="></enclosure>
+      <enclosure url="https://flux.estrasse.fr/mises-a-jour/0.9.42/FLUX-macOS.zip" type="application/octet-stream" length="68454441" sparkle:edSignature="IHdEtGMqwfruOQ50Cwf3WY9YKa29oIKsbywdTwfYxPJQLUruCtmAgQs7d0bUmrLgHP+CCRCxuB6ONcPU/LkQCA=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: +K+q4EE7JH9a4pQ99D1tiB3LI8vZG7dGMJu503tAe7bMijmM3DwMZc/eh+tN+CzamBt8WseajTIB+z5vanwcAA==
+edSignature: V54wz+al21PQ4mnU0OSlMJcHPfsJoPM9m1JPz/2zS0oW1keCIe+Bf6J8XpC/oyqW/PjanCnm0nrrhuZYA08MDQ==
 length: 943
 -->
