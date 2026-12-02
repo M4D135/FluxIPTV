@@ -56,6 +56,26 @@ function usableURL(value) {
   return u;
 }
 
+// The link a provider hands out for a list, …/get.php?username=…&password=…,
+// names an Xtream Codes account. Pasted as the address of a playlist it could
+// not be read by the Android application, which reaches an HTTP provider only
+// as an account (David's box, 2/12: "Playlist inaccessible"). It is opened as
+// the account it names. Null for any other address.
+export function xtreamAccountFromLink(address) {
+  let url;
+  try { url = new URL(String(address).trim()); } catch { return null; }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+      !/\/get\.php$/i.test(url.pathname)) return null;
+  const username = url.searchParams.get("username"), password = url.searchParams.get("password");
+  if (!username || !password) return null;
+  const output = (url.searchParams.get("output") || "").toLowerCase();
+  return {
+    server: url.origin + url.pathname.replace(/get\.php$/i, ""),
+    username, password,
+    tvFormat: ["ts", "mpegts"].includes(output) ? "ts" : ["m3u8", "hls"].includes(output) ? "m3u8" : null,
+  };
+}
+
 const androidApp = () => globalThis.location?.origin === "https://appassets.androidplatform.net";
 const httpUnavailable = "L’accès HTTP à ce serveur n’a pas été autorisé.";
 function androidHTTP(action, origin, remember = false) {
@@ -131,8 +151,12 @@ export async function openPlaylist(config, signal, transportOrigin, progress) {
           response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
         } catch (error) {
           if (signal?.aborted) throw error;
+          // The application of Android reaches an HTTP provider as an
+          // account, never as an address: WireGuard is the way of the site.
           const hint = url.protocol === "http:" && location.protocol === "https:"
-            ? " Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
+            ? androidApp()
+              ? " " + uiText("Pour un fournisseur en HTTP, utilisez l’onglet Xtream Codes ou importez le fichier M3U.")
+              : " Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
             : " Vérifiez l’adresse et l’autorisation d’accès depuis Flux, ou importez le fichier M3U.";
           throw new Error(uiText("Playlist inaccessible.") + hint);
         }
@@ -332,8 +356,13 @@ export function bindSourceForm(setSource) {
     const remember = $("#remember-source").checked && canSaveSource;
     let transportOrigin;
     try {
-      if (format === "xtream") {
-        const u = usableURL($("#server").value.trim());
+      // An account, typed in its fields or named by the link of its playlist.
+      const account = format === "xtream"
+        ? { server: $("#server").value.trim(), username: $("#username").value.trim(),
+            password: $("#password").value, tvFormat: $("#format-tv").value }
+        : format === "url" ? xtreamAccountFromLink($("#address").value) : null;
+      if (account) {
+        const u = usableURL(account.server);
         if (u.origin === location.origin)
           throw new Error(uiText("Indiquez le serveur de votre fournisseur IPTV."));
         let endpoint = u;
@@ -354,8 +383,8 @@ export function bindSourceForm(setSource) {
         }
         if (endpoint.origin === location.origin)
           throw new Error(uiText("Indiquez le serveur de votre fournisseur IPTV."));
-        Object.assign(config, { server: u.href, endpoint: endpoint.href, username: $("#username").value.trim(),
-          password: $("#password").value, tvFormat: $("#format-tv").value });
+        Object.assign(config, { format: "xtream", server: u.href, endpoint: endpoint.href, username: account.username,
+          password: account.password, tvFormat: account.tvFormat || $("#format-tv").value });
       } else if (format === "file") {
         const file = $("#playlist").files[0];
         if (!file) throw new Error(uiText("Choisissez un fichier M3U."));

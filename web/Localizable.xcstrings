@@ -65572,6 +65572,58 @@
      }
     }
    }
+  },
+  "Pour un fournisseur en HTTP, utilisez l’onglet Xtream Codes ou importez le fichier M3U.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pour un fournisseur en HTTP, utilisez l’onglet Xtream Codes ou importez le fichier M3U."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "For an HTTP provider, use the Xtream Codes tab or import the M3U file."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Para un proveedor en HTTP, usa la pestaña Xtream Codes o importa el archivo M3U."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Para um provedor em HTTP, use a aba Xtream Codes ou importe o arquivo M3U."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Для провайдера по HTTP используйте вкладку Xtream Codes или импортируйте файл M3U."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "对于 HTTP 提供商，请使用 Xtream Codes 选项卡或导入 M3U 文件。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "HTTP のプロバイダーには、Xtream Codes タブを使うか、M3U ファイルを読み込んでください。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "لمزوّد يعمل عبر HTTP، استخدم تبويب Xtream Codes أو استورد ملف M3U."
+     }
+    }
+   }
   }
  },
  "version": "1.0"
