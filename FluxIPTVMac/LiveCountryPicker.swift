@@ -96,6 +96,9 @@ struct LiveCountryPicker: View {
                         if matches.isEmpty {
                             Text("Aucun résultat").foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity).padding(.vertical, 30)
+                                #if os(macOS) && FLUX_CATALOG_UI_TESTING
+                                .background(CatalogDetailControlFrameProbe(identifier: "country-search-empty").allowsHitTesting(false))
+                                #endif
                         }
                     }.padding(4)
                 }

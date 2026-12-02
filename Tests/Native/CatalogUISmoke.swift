@@ -153,6 +153,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                 "The CI process still sees Reduce Transparency; native glass cannot be assessed.")
                 }
                 try await run(output: output)
+                if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("country-search.png") ?? true {
+                    try await verifyCountrySearch(output: output)
+                }
                 if CatalogCaptureOptions.background || CatalogCaptureOptions.only != nil {
                     print("PARTIAL: local captures only; run without FLUX_CATALOG_UI_BACKGROUND/ONLY for the complete check.")
                     exit(0)
@@ -860,10 +863,71 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         try require(captureFailures.isEmpty, captureFailures.joined(separator: "\n"))
         if CatalogCaptureOptions.background || CatalogCaptureOptions.only != nil {
-            print("Local capture run: the native search-focus scenarios need the key window and were not exercised.")
+            print("Local capture run: skipping the catalogue search submission scenarios.")
             return
         }
         try await verifySearchSubmission(source: source, items: items, playback: playback)
+    }
+
+    /// Send keys to the native search field and inspect the picker as displayed.
+    @MainActor private static func verifyCountrySearch(output: URL) async throws {
+        beginStage("country-search.png")
+        let entries = [("DE", "Allemagne", 1), ("ES", "Espagne", 2), ("FR", "France", 3), ("US", "États-Unis", 4)]
+        var selectionChanges = 0
+        let picker = LiveCountryPicker(entries: entries, live: true, selection: ["FR"], select: { _ in selectionChanges += 1 }, close: {})
+            .preferredColorScheme(.dark)
+        let host = NSHostingView(rootView: picker.frame(maxWidth: .infinity, maxHeight: .infinity))
+        let window = CatalogCaptureOptions.window(title: "FLUX — Pays")
+        window.contentView = host
+        CatalogCaptureOptions.show(window)
+        defer { window.close() }
+
+        func visibleControls(_ view: NSView) -> [CatalogDetailControlProbeView] {
+            // LazyVStack retains the NSViews for old results, hidden and clipped.
+            guard !view.isHidden else { return [] }
+            if let row = view as? CatalogDetailControlProbeView {
+                return row.visibleRect.intersects(row.bounds) ? [row] : []
+            }
+            return view.subviews.flatMap(visibleControls)
+        }
+        func visibleIDs() -> Set<String> {
+            Set(visibleControls(host).map(\.controlIdentifier))
+        }
+        func press(_ character: String, keyCode: UInt16) throws {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime,
+                                                   windowNumber: window.windowNumber, context: nil,
+                                                   characters: character, charactersIgnoringModifiers: character,
+                                                   isARepeat: false, keyCode: keyCode) else {
+                    throw CatalogUIFailure.assertion("AppKit could not create the country search keystroke.")
+                }
+                NSApp.sendEvent(event)
+            }
+        }
+        for _ in 0..<100 where !(window.firstResponder is NSTextView) {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        guard let editor = window.firstResponder as? NSTextView else {
+            throw CatalogUIFailure.assertion("Country search did not focus its native text field.")
+        }
+        let keyCodes: [Character: UInt16] = ["a": 0, "s": 1, "d": 2, "g": 5, "z": 6, "e": 14, "t": 17, "p": 35, "n": 45]
+        for (query, expected) in [("de", ["DE"]), ("pagne", ["ES"]), ("etats", ["US"]), ("zz", []), ("", ["all", "DE", "ES", "FR", "US"])] {
+            editor.selectAll(nil)
+            if query.isEmpty { try press("\u{7f}", keyCode: 51) }
+            for character in query {
+                guard let keyCode = keyCodes[character] else { throw CatalogUIFailure.assertion("Missing fixture key for \(character).") }
+                try press(String(character), keyCode: keyCode)
+            }
+            let expectedIDs: Set<String> = expected.isEmpty ? ["country-search-empty"] : Set(expected.map { "country-search-result-\($0)" })
+            for _ in 0..<100 where visibleIDs() != expectedIDs { try await Task.sleep(nanoseconds: 20_000_000) }
+            try require(editor.string == query, "The native country search field received \(editor.string) instead of \(query).")
+            try require(visibleIDs() == expectedIDs, "Country search for \(query) displayed \(visibleIDs().sorted()), expected \(expectedIDs.sorted()).")
+        }
+        try require(selectionChanges == 0 && visibleControls(host).filter(\.selectedControl).map(\.controlIdentifier) == ["country-search-result-FR"],
+                    "Typing and clearing a country search lost the selected country.")
+        try await capture(host, window: window, to: output.appendingPathComponent("country-search.png"))
+        print("PASS: native country search matches ISO code, country name and unaccented input, shows its empty state, and retains the selected country.")
     }
 
     /// Exercise the production submit handler against the real 150 ms filter,
