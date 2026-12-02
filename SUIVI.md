@@ -1,5 +1,28 @@
 # Suivi du travail — FLUX IPTV
 
+## 2 décembre, 23 h · 0.9.47 (89) — le filtre au-dessus des pays dans les applications Apple aussi
+
+**Ses mots**, à la question laissée par la 0.9.46 (les applications Apple gardaient l’ordre pays, puis filtre) : « fais pareilnpartout », « toutes versions ».
+
+**Ce qui est fait** (`03d164a`). Dans `FluxIPTVMac/ContentView.swift`, les deux colonnes qui empilaient le bouton des pays et le champ « Filtrer les catégories » le font dans l’ordre de la colonne web : l’en-tête, le filtre, les pays, puis la liste.
+
+- `scopeSidebar`, la colonne du bureau : Apple TV et Mac ;
+- `liveSidebar`, la colonne classique.
+
+Les dispositions étroites (iPhone, bandeau horizontal des catégories) n’empilent pas les deux : le filtre y vit dans le panneau des catégories, rien n’y change. L’ordre logique de la télécommande (`deskSidebarIDs` : pays, toutes les chaînes, …) ne nommait pas le champ et ne change pas ; sur Apple TV le moteur de focus suit la géométrie : la liste et les pays se touchent, et depuis l’en-tête on passe par le filtre avant les pays — une pression de plus de ce côté, une de moins de l’autre. Le champ de l’Apple TV n’ouvre toujours son clavier que sur Sélection.
+
+Deux parcours de télécommande disaient l’ancien ordre et suivent le nouveau : `testFailedSourceReconnectHighlightFollowsRemoteFocus` (de Retour, Bas mène au filtre puis aux pays) et `testContinuousChannelsKeepTheirColumnAfterSidebarChanges` (des pays, Haut mène au filtre puis à Accueil).
+
+**Validation** (arbre `03d164a`, d’avant le relèvement de version) :
+
+- types vérifiés sur Apple TV, Mac et iPhone ;
+- cinq parcours de la colonne joués seuls au simulateur Apple TV, passés : les deux ci-dessus, `testCountryChangeReopenAndMenuPreservesSelection`, `testCountrySearchFiltersAndRestoresSelection`, `testRestoredChannelCanLoseAndRegainRemoteFocus` ;
+- **banc Apple TV complet** : 80 parcours, 9 ignorés, 69 passés, 2 échecs, tous deux passés rejoués seuls — `testAFilmRecognizesAndRemovesItsDockSectionFavorite`, le point ouvert connu, et `testAxisToggleKeepsCompactPreviewAndSelectedTitle`, joué pendant que le banc du Mac chargeait la machine (les deux bancs avaient été lancés ensemble : ne pas le refaire) ;
+- **banc Mac** (captures en arrière-plan) : sortie 0 ;
+- captures relues : colonne de l’Apple TV (`restored-02-focus-away-on-pays`) et colonne du Mac (`catalog-tv.png`), filtre au-dessus des pays, rien ne se chevauche.
+
+Le code web et le code Java n’ont pas changé depuis la 0.9.46.
+
 ## 2 décembre, 22 h 15 · 0.9.46 (88) — le filtre au-dessus des pays, et le clavier d’Android seulement sur OK
 
 **Ses mots**, avec une photo de la colonne de la télévision sur son boîtier (sa liste s’y charge : 2 371 chaînes sous « France (FR) ») : « filtre aubdessus de langue carnau defilement sur android ca ouvre le clavier sinon ». Dans la colonne, le bouton des pays était suivi du champ « Filtrer les catégories », puis de la liste : monter depuis la liste passait par le champ, et Android sort son clavier dès qu’un champ de texte a le focus.
