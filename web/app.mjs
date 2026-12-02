@@ -33,6 +33,7 @@ import { hasSavedSource, savedSource, forgetSource } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
+import { keepKeyboardForOK } from "./tv-keyboard.mjs";
 import { dockOrder, screenNavigation, onHold } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
 import { settings } from "./settings.mjs";
@@ -42,7 +43,10 @@ import { mountContinuousGrid } from "./continuous-grid.mjs";
 
 const platform = new URLSearchParams(location.search).get("platform");
 const androidTV = platform === "androidtv";
-if (androidTV) document.body.classList.add("android-tv");
+if (androidTV) {
+  document.body.classList.add("android-tv");
+  keepKeyboardForOK();
+}
 const webOSApp = platform === "webos";
 const webOSTV = webOSApp || /\bweb[o0]s\b/i.test(navigator.userAgent);
 const tvRemote = androidTV || webOSTV || /Android TV|Google[ -]?TV|Smart[ -]?TV|BRAVIA|SHIELD Android TV|\bAFT[A-Z0-9]+\b|HbbTV|\bCrKey\b|\bMiTV/i.test(navigator.userAgent);
@@ -1452,13 +1456,14 @@ async function browse(path) {
         (rows.get(selectedRegions[0]) || rows.get("")).focus();
       }, "globe", "region",
     );
-    listRows.append(lang);
     const catInput = el("input");
     catInput.type = "search";
     catInput.placeholder = uiText("Filtrer les catégories");
     catInput.value = categoryQuery;
     catInput.setAttribute("aria-label", catInput.placeholder);
-    listRows.append(catInput);
+    // The filter above the countries: "filtre au-dessus de langue" (David, 2/12). The remote
+    // goes from the list to the countries and back without crossing a field of text.
+    listRows.append(catInput, lang);
     listRows.append(
       sideRow(
         r.all,
