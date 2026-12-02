@@ -1,5 +1,40 @@
 # Suivi du travail — FLUX IPTV
 
+## 2 décembre, 22 h · 0.9.45 (87) — « Autoriser la lecture sur cet hôte ? » : un boîtier resté en arrière
+
+**Ses mots**, avec une photo de son téléviseur : « c quoi cette merde a la lecture ??? ». La photo montre la fenêtre d’Android « Autoriser la lecture sur cet hôte ? », un hôte de son fournisseur en `http://` et la phrase « Ce média demande une connexion HTTP sans chiffrement. » L’hôte n’est recopié nulle part.
+
+**Ce que la photo établit.**
+
+- **Le boîtier n’avait pas la 0.9.44.** Cette phrase est dans les paquets publiés des 0.9.42 et 0.9.43, et plus dans celui de la 0.9.44 (cherchée dans les trois `classes.dex` : 1, 1, 0). C’est la question que la 0.9.44 a retirée.
+- **Son fournisseur renvoie chaque flux vers un autre hôte, en clair** : le cas qui ne se jouait pas sur l’émulateur.
+- **Le 513 n’était pas, ou pas seulement, l’identité de navigateur** : sur cette version ancienne, qui s’annonce encore « Mozilla … Chrome », sa liste s’est chargée et une chaîne s’est lancée. La section 0.9.44 donnait cette cause pour probable et non prouvée ; elle reste inconnue. Les autres écarts retirés par la 0.9.44 restent ceux qu’il a dénoncés (le détour, les questions).
+
+**Le cas rejoué avec les paquets publiés.** Le faux fournisseur renvoie maintenant ses chaînes (302) vers un autre hôte public en clair, `http://flux.estrasse.fr/assets/direct-0.ts`, que le site renvoie à son tour en HTTPS (`flux=ailleurs`) :
+
+| Paquet publié | La même chaîne |
+|---|---|
+| 0.9.43 | « Autoriser la lecture sur cet hôte ? — http://flux.estrasse.fr — Ce média demande une connexion HTTP sans chiffrement. » : la fenêtre de la photo, mot pour mot |
+| 0.9.44 | lue, image à l’écran, aucune question ; la requête reçue par le fournisseur porte l’identité « Dalvik/2.1.0 … » |
+
+**Pourquoi le boîtier était resté en arrière.** FLUX ne cherchait une version qu’au chargement de sa page (`web/app.mjs`), et un téléviseur laisse ses applications ouvertes : revenir dans FLUX ne redémarre rien. De plus une version n’était proposée qu’une fois (`lastOfferedRelease`) : remise à « Plus tard », ou la fenêtre refermée, elle ne revenait que par Réglages › Diagnostic › « Rechercher une mise à jour… ».
+
+**Le correctif** (`fa09a64`) :
+
+- la version du site est redemandée quand FLUX revient au premier plan (`visibilitychange`), au plus tous les quarts d’heure, et tout de suite après un essai sans réseau ; la fenêtre attend toujours qu’un lecteur ou une autre fenêtre se ferme ;
+- une version remise à plus tard est proposée de nouveau douze heures après (`offeredLately`) ;
+- après la question d’Android du premier passage, la fenêtre dit : « La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser FLUX à installer des applications, pressez de nouveau « Mettre à jour ». » (huit langues), au lieu de « La mise à jour n’a pas pu être installée. »
+
+**Preuves.** Paquet d’essai au code corrigé sous le numéro 0.9.43 (85), pour que le site ait une version à lui proposer, sur l’émulateur :
+
+1. démarrage sans réseau : accueil, aucune fenêtre ; retour à l’écran d’Android, réseau rétabli, retour dans FLUX **sans le redémarrer** : « Mise à jour disponible — FLUX 0.9.44 (86) » ;
+2. « Plus tard », sortie, retour : pas de nouvelle fenêtre ;
+3. première mise à jour : « Mettre à jour », question d’Android, autorisation donnée, retour : le nouveau message, le focus sur « Mettre à jour ».
+
+`Tests/Web/platform-update.test.mjs` : 7 essais (les douze heures, le message après une question) ; suite web : 45 essais.
+
+**Ce que cela ne change pas ce soir.** Le boîtier de David porte encore l’ancienne logique tant qu’il n’a pas pris une version : il la prend par Réglages › Diagnostic › « Rechercher une mise à jour… », ou en rouvrant FLUX après l’avoir arrêté. À partir de la 0.9.45, les suivantes se proposent d’elles-mêmes.
+
 ## 2 décembre, 21 h 30 · 0.9.44 (86) — un fournisseur en HTTP, sur Android, comme dans les autres lecteurs
 
 **Ses mots**, après la 0.9.43 et la capture de son parcours (« HTTPS indisponible… Essayer directement en HTTP », puis la question d’Android) : « non laisse, et aussi cette erreur avec les adresses http fait chier ça marche les autres app , sur android fait chier la commentu vois sur la derniere capture », « non il fait erreur 513 », « en m3u cette adresse est ok aussi ». « non laisse » : le compte rendu en cours ; la relance automatique d’Android et l’entrée WandaVision de son dock restent en l’état.
