@@ -206,6 +206,9 @@ struct FluxScreen: View, Equatable {
     @State private var livePreview = LiveTVPreviewController()
     @AppStorage(LiveTVPreviewDelay.storageKey) private var livePreviewDelay: LiveTVPreviewDelay = LiveTVPreviewDelay.platformDefault
     @AppStorage(LiveTVPreviewDelay.automaticKey) private var automaticLivePreview = true
+    #if os(macOS) || os(tvOS)
+    @Environment(\.locale) private var interfaceLocale
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     @State private var series: IPTVItem?
     @State private var seasons: [IPTVSeason] = []
@@ -978,7 +981,7 @@ struct FluxScreen: View, Equatable {
         // content of the column is redirected to its selected row. The
         // request is consumed before the binding is written, so that
         // later moves never snap back.
-        if let request = sidebarFocusRequest, let id, id == "countries-back" || id.hasPrefix("country-") {
+        if let request = sidebarFocusRequest, let id, id == "countries-back" || id == "countries-find" || id.hasPrefix("country-") {
             sidebarFocusRequest = nil
             focusID = request
             if id != request { systemFocus = request }
@@ -2320,6 +2323,51 @@ struct FluxScreen: View, Equatable {
     /// Saved sources are restored synchronously by IPTVLibrary. An empty
     /// library starts here, without reopening an import sheet after dismissal.
     private var firstSourceWelcome: some View {
+        #if os(macOS) || os(tvOS)
+        VStack(spacing: Desk.tv(26)) {
+            Image(systemName: "play.rectangle.on.rectangle")
+                .font(.system(size: Desk.tv(68), weight: .light))
+                .foregroundStyle(.white.opacity(0.9)).accessibilityHidden(true)
+            VStack(spacing: Desk.tv(14)) {
+                Text("Bienvenue dans FLUX")
+                    .font(.system(size: Desk.tv(62), weight: .bold)).tracking(-Desk.tv(1.6))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Chargez votre liste pour retrouver vos chaînes, films et séries.")
+                    .font(.system(size: Desk.tv(28))).foregroundStyle(.white.opacity(0.86))
+                    .frame(maxWidth: Desk.tv(700)).fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.center)
+            Button { presentAddSource() } label: {
+                FluxFocused(id: "add-source", logical: selectedByKeyboard("add-source")) { focused in
+                    Label("Charger une liste", systemImage: "plus")
+                        .font(.system(size: Desk.tv(27), weight: .semibold))
+                        .padding(.horizontal, Desk.tv(33)).frame(minWidth: Desk.tv(300), minHeight: Desk.tv(72))
+                        .foregroundStyle(.black)
+                        .background(.white.opacity(focused ? 1 : 0.88), in: Capsule())
+                        .overlay { Capsule().inset(by: -Desk.tv(5)).stroke(focused ? .white : .clear, lineWidth: Desk.tv(2)) }
+                        .contentShape(Capsule())
+                }
+            }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "add-source")
+                .id("add-source").accessibilityIdentifier("welcome-load-source")
+                #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+                .background(TVCatalogControlFrameProbe(identifier: "welcome-load-source").allowsHitTesting(false))
+                #endif
+            HStack(spacing: Desk.tv(10)) {
+                Text("Xtream Codes")
+                Text(verbatim: "·").accessibilityHidden(true)
+                Text("Lien M3U")
+                #if os(macOS)
+                Text(verbatim: "·").accessibilityHidden(true)
+                Text("Fichier M3U")
+                #endif
+            }
+            .font(.system(size: Desk.tv(21), weight: .medium)).foregroundStyle(.white.opacity(0.78))
+        }
+        .padding(Desk.tv(38)).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RadialGradient(colors: [.black.opacity(0.58), .clear], center: .center,
+                                   startRadius: Desk.tv(100), endRadius: Desk.tv(690)).allowsHitTesting(false))
+        .deskBoxed()
+        #else
         let homePlan = FluxBackdropChoices.reading(backdropChoices).plan(for: .home)
         let wall = homePlan.mode == .automatic || homePlan.shown == [.art("accueil-flux")]
         #if os(iOS)
@@ -2382,6 +2430,7 @@ struct FluxScreen: View, Equatable {
         #endif
         .padding(short ? 10 : portraitWall ? 20 : 36).frame(maxWidth: .infinity, maxHeight: .infinity)
         .deskBoxed()
+        #endif
     }
 
     private var liveHeader: some View { header }
@@ -2595,9 +2644,34 @@ struct FluxScreen: View, Equatable {
     }
     /// Countries of the channels, or languages of the films and series.
     private var facetEntries: [(code: String, name: String, count: Int)] {
-        library.contentKind == .live
+        let entries = library.contentKind == .live
             ? library.liveCountries.map { ($0.code, $0.name, $0.channelCount) }
             : library.mediaLanguages.map { ($0.code, $0.name, $0.titleCount) }
+        #if os(macOS) || os(tvOS)
+        if interfaceLocale.language.languageCode?.identifier != "fr" {
+            return entries.map { (code: $0.0, name: facetName($0.0), count: $0.2) }.sorted { left, right in
+                if left.code == LiveCountry.unknownCode { return false }
+                if right.code == LiveCountry.unknownCode { return true }
+                return left.name.compare(right.name, options: [.caseInsensitive], locale: interfaceLocale) == .orderedAscending
+            }
+        }
+        #endif
+        return entries
+    }
+
+    private func facetName(_ code: String) -> String {
+        let live = library.contentKind == .live
+        let fallback = live ? LiveCountry.displayName(for: code) : MediaLanguage.displayName(for: code)
+        #if os(macOS) || os(tvOS)
+        if code == LiveCountry.unknownCode || (!live && [MediaLanguage.originalCode, MediaLanguage.multipleCode].contains(code)) {
+            return InterfaceLanguage.text(fallback)
+        }
+        let name = live ? interfaceLocale.localizedString(forRegionCode: code) : interfaceLocale.localizedString(forLanguageCode: code)
+        if let name, !name.isEmpty {
+            return name.prefix(1).uppercased(with: interfaceLocale) + name.dropFirst()
+        }
+        #endif
+        return fallback
     }
     /// A catalogue whose titles carry no language label offers no such filter.
     private var facetAvailable: Bool {
@@ -2610,13 +2684,44 @@ struct FluxScreen: View, Equatable {
             return library.countryCodes.sorted().map { $0.uppercased() }.joined(separator: " + ")
         }
         // Films and series are filtered by the language of their label.
-        if library.contentKind != .live { return MediaLanguage.displayName(for: code) }
-        let name = LiveCountry.displayName(for: code)
+        if library.contentKind != .live { return facetName(code) }
+        let name = facetName(code)
         return code == LiveCountry.unknownCode ? name : "\(name) · \(code)"
     }
     private var liveCountryButton: some View {
-        navButton(liveCountryTitle, icon: library.contentKind == .live ? "globe.europe.africa" : "character.bubble", id: "countries",
+        #if os(macOS) || os(tvOS)
+        let live = library.contentKind == .live
+        let first = library.countryCode
+        let title = first.map(facetName)
+            ?? InterfaceLanguage.text(live ? "Tous les pays" : "Toutes les langues")
+        let remaining = library.countryCodes.count - 1
+        let button = Button { pointerSelect("countries"); presentCountries() } label: {
+            FluxFocused(id: "countries", logical: selectedByKeyboard("countries")) { focused in
+                HStack(spacing: Desk.tv(10)) {
+                    Image(systemName: live ? "globe" : "character.bubble")
+                    Text(title).lineLimit(1)
+                    if remaining > 0 {
+                        Text(verbatim: "+\(remaining.formatted())").monospacedDigit()
+                            .font(LiveTVScopeLabel.font(17, .caption, .semibold))
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(LiveTVScopeLabel.font(15, .caption, .semibold))
+                }
+                .font(LiveTVScopeLabel.font(21, .callout, .semibold))
+                .foregroundStyle(focused ? Color.black : Color.white)
+                .padding(.horizontal, Desk.tv(13)).frame(minHeight: Desk.tv(47))
+                .background(focused ? .white : first == nil ? .white.opacity(0.10) : themeAccent.opacity(0.29),
+                            in: RoundedRectangle(cornerRadius: Desk.tv(13), style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Desk.tv(13)))
+            }
+        }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "countries").id("countries")
+            .accessibilityIdentifier("navigation-countries")
+        #else
+        let button = navButton(liveCountryTitle, icon: library.contentKind == .live ? "globe.europe.africa" : "character.bubble", id: "countries",
                   active: !library.countryCodes.isEmpty, compact: usesDesk) { presentCountries() }
+        #endif
+        return button
         #if os(tvOS)
         .onMoveCommand { direction in
             if FluxRemoteKeys.shared.receiveMove(direction) { return }
@@ -2628,7 +2733,7 @@ struct FluxScreen: View, Equatable {
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "live-country-picker"))
         #endif
-        .accessibilityLabel("\(library.contentKind == .live ? "Pays" : "Langue") : \(liveCountryTitle)")
+        .accessibilityLabel("\(InterfaceLanguage.text(library.contentKind == .live ? "Pays" : "Langue")) : \(InterfaceLanguage.text(liveCountryTitle))")
     }
     private func selectLiveCountry(_ code: String?) {
         library.toggleCountry(code)
@@ -6867,6 +6972,7 @@ extension FluxScreen {
         }
         if id == Self.searchClearID { clearSearch(); return true }
         if id == "countries-back" { closeCountries(); return true }
+        if id == "countries-find" { showingCountries = true; return true }
         if id.hasPrefix("favorite-new-"), let kind = IPTVMediaKind(rawValue: String(id.dropFirst("favorite-new-".count))) {
             beginNewList(kind); return true
         }
@@ -6889,7 +6995,7 @@ extension FluxScreen {
         // A folded column is the key that unfolds it.
         if columnFolded { return [DeskPanel.column.unfoldID] }
         if sidebarCountries && facetAvailable {
-            return ["countries-back", "country-all"] + facetEntries.map { "country-\($0.code)" }
+            return ["countries-back", "countries-find", "country-all"] + facetEntries.map { "country-\($0.code)" }
         }
         return (facetAvailable ? ["countries"] : []) + ["group-all"]
             + library.currentPresets.map { "live-preset-\($0.id)" }
@@ -6904,7 +7010,7 @@ extension FluxScreen {
         if library.searchScreen || favoritesMode { return deskSidebarIDs.contains(id) }
         if columnFolded { return id == DeskPanel.column.unfoldID }
         if sidebarCountries && facetAvailable {
-            if id == "countries-back" || id == "country-all" { return true }
+            if id == "countries-back" || id == "countries-find" || id == "country-all" { return true }
             guard id.hasPrefix("country-") else { return false }
             let code = id.dropFirst("country-".count)
             return facetEntries.contains { $0.code == code }
@@ -7409,11 +7515,11 @@ extension FluxScreen {
                         ZStack {
                             VStack(spacing: 8 * scale) {
                                 Text(headline.title)
-                                    .font(.system(size: 66 * scale, weight: .bold)).tracking(-0.5)
+                                    .font(.system(size: 72 * scale, weight: .bold)).tracking(-1.6 * scale)
                                     .minimumScaleFactor(0.45)
                                     .accessibilityAddTraits(.isHeader)
                                 Text(headline.line)
-                                    .font(.system(size: 21 * scale, weight: .medium)).foregroundStyle(.white.opacity(0.82))
+                                    .font(.system(size: 23 * scale, weight: .medium)).foregroundStyle(.white.opacity(0.88))
                             }
                             // A long title of series shrinks before it leaves the window.
                             .lineLimit(1).frame(width: max(200, geometry.size.width - 96))
@@ -7456,27 +7562,32 @@ extension FluxScreen {
 
     /// Name of the application and of its source, then the date and the time.
     private var homeBar: some View {
-        HStack(spacing: Desk.pt(12)) {
-            HStack(spacing: Desk.pt(10)) {
-                Image(systemName: "play.tv.fill").foregroundStyle(themeAccent)
-                Text("FLUX").font(Desk.font(.callout, .heavy)).tracking(4)
-                if let source = library.selectedSource {
-                    Text(source.name).font(Desk.font(.callout, .medium)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
-                }
+        HStack(alignment: .firstTextBaseline, spacing: Desk.tv(16)) {
+            Text(verbatim: "FLUX").font(Desk.font(.headline, .heavy)).tracking(Desk.tv(2.4))
+            if let source = library.selectedSource {
+                Rectangle().fill(.white.opacity(0.39)).frame(width: 1, height: Desk.tv(16))
+                    .accessibilityHidden(true)
+                Text(source.name).font(Desk.font(.callout, .medium)).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(.white.opacity(0.83))
             }
-            .padding(.horizontal, Desk.pt(16)).frame(height: Desk.pt(38)).fluxWindow(radius: Desk.pt(19))
-            Spacer(minLength: Desk.pt(12))
+            Spacer(minLength: Desk.tv(14))
             TimelineView(.everyMinute) { context in
-                HStack(spacing: Desk.pt(12)) {
-                    Text(context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                        .font(Desk.font(.callout, .medium)).foregroundStyle(.white.opacity(0.72))
-                    Text(context.date.formatted(.dateTime.hour().minute()))
-                        .font(Desk.font(.callout, .bold).monospacedDigit())
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Desk.tv(13)) {
+                        Text(context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                            .foregroundStyle(.white.opacity(0.78))
+                        Text(context.date.formatted(.dateTime.hour().minute())).bold().monospacedDigit()
+                    }.fixedSize()
+                    Text(context.date.formatted(.dateTime.hour().minute())).bold().monospacedDigit()
                 }
-                .padding(.horizontal, Desk.pt(16)).frame(height: Desk.pt(38)).fluxWindow(radius: Desk.pt(19))
-            }
+                .font(Desk.font(.callout, .medium))
+            }.layoutPriority(1)
         }
-        .padding(.horizontal, Desk.pt(24)).padding(.top, Desk.pt(14)).frame(height: Self.homeBarHeight, alignment: .top)
+        .foregroundStyle(.white)
+        .padding(.horizontal, Desk.tv(42)).padding(.top, Desk.tv(22))
+        .frame(height: Self.homeBarHeight, alignment: .top)
+        .background(LinearGradient(colors: [.black.opacity(0.54), .clear], startPoint: .top, endPoint: .bottom))
+
     }
 }
 #endif
@@ -7655,27 +7766,30 @@ extension FluxScreen {
     }
 
     @ViewBuilder private var countriesSidebar: some View {
-        Button { pointerSelect("countries"); closeCountries() } label: {
-            FluxFocused(id: "countries-back", logical: selectedByKeyboard("countries-back")) { focusedBack in
-                HStack(spacing: Desk.pt(8)) {
-                    Image(systemName: "chevron.left").font(LiveTVScopeLabel.font(15, .caption, .bold))
-                    Text(library.contentKind == .live ? "Pays des chaînes" : library.contentKind == .movie ? "Langue des films" : "Langue des séries")
-                        .font(LiveTVScopeLabel.font(20, .callout, .semibold))
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
-                .background(.white.opacity(focusedBack ? 0.14 : 0.06), in: RoundedRectangle(cornerRadius: Desk.pt(13)))
-                .overlay { RoundedRectangle(cornerRadius: Desk.pt(13)).strokeBorder(focusedBack ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
-                .contentShape(RoundedRectangle(cornerRadius: Desk.pt(13)))
-            }
-        }
-        .buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "countries-back").id("countries-back")
-        .accessibilityLabel("Revenir aux catégories")
+        let live = library.contentKind == .live
+        HStack(spacing: Desk.tv(10)) {
+            DeskHeaderButton(symbol: "chevron.left", title: InterfaceLanguage.text("Revenir aux catégories"),
+                             identifier: "countries-back", focused: selectedByKeyboard("countries-back")) {
+                pointerSelect("countries"); closeCountries()
+            }.fluxFocus(nativeFocus, id: "countries-back").id("countries-back")
+            Text(live ? "Pays" : "Langue")
+                .font(LiveTVScopeLabel.font(29, .title2, .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            DeskHeaderButton(symbol: "magnifyingglass", title: InterfaceLanguage.text(live ? "Rechercher un pays" : "Rechercher une langue"),
+                             identifier: "countries-find", focused: selectedByKeyboard("countries-find")) {
+                pointerSelect("countries-find"); showingCountries = true
+            }.fluxFocus(nativeFocus, id: "countries-find").id("countries-find")
+        }.padding(.horizontal, Desk.tv(4)).padding(.top, Desk.tv(4))
+        Text("Sélection multiple")
+            .font(LiveTVScopeLabel.font(17, .caption, .medium))
+            .foregroundStyle(.secondary).padding(.horizontal, Desk.tv(9))
         ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
-                    countryRow(code: nil, name: library.contentKind == .live ? "Tous les pays" : "Toutes les langues",
+                LazyVStack(alignment: .leading, spacing: Desk.tv(3)) {
+                    countryRow(code: nil, name: InterfaceLanguage.text(live ? "Tous les pays" : "Toutes les langues"),
                                count: facetEntries.reduce(0) { $0 + $1.count })
+                    Divider().padding(.horizontal, Desk.tv(10)).padding(.vertical, Desk.tv(5))
                     ForEach(facetEntries, id: \.code) { entry in
                         countryRow(code: entry.code, name: entry.name, count: entry.count)
                     }
@@ -7711,24 +7825,38 @@ extension FluxScreen {
         let selected = key.selected
         return Button { pointerSelect(id); selectLiveCountry(code) } label: {
           FluxFocused(id: id, logical: key.keyboard) { focused in
-            HStack(spacing: Desk.pt(10)) {
-                if library.contentKind == .live {
-                    Text(flag(code)).font(LiveTVScopeLabel.font(23, .title3)).frame(width: Desk.tv(30))
-                } else {
-                    // A language has no flag: its code, as playlists write it.
-                    Text(code == nil ? "•" : code == MediaLanguage.unknownCode ? "?" : code == MediaLanguage.multipleCode ? "MULTI" : (code ?? "").uppercased())
-                        .font(Desk.system(10, .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                        .frame(width: Desk.tv(30), height: Desk.tv(20))
-                        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: Desk.pt(5)))
-                }
-                Text(name).font(LiveTVScopeLabel.font(20, .callout, selected ? .semibold : .regular))
+            let ink = focused ? Color.black : Color.white
+            HStack(spacing: Desk.tv(9)) {
+                Group {
+                    if code == nil {
+                        Image(systemName: key.live ? "globe" : "character.bubble")
+                            .font(LiveTVScopeLabel.font(23, .title3, .medium))
+                    } else if key.live && code != LiveCountry.unknownCode {
+                        Text(flag(code)).font(LiveTVScopeLabel.font(25, .title3))
+                    } else if key.live {
+                        Image(systemName: "questionmark.circle").font(LiveTVScopeLabel.font(22, .title3))
+                    } else if let code {
+                        Text(code == MediaLanguage.unknownCode ? "?" : code.uppercased())
+                            .font(LiveTVScopeLabel.font(13, .caption2, .bold)).minimumScaleFactor(0.65)
+                            .padding(.horizontal, Desk.tv(3)).frame(minHeight: Desk.tv(21))
+                            .background(ink.opacity(0.12), in: RoundedRectangle(cornerRadius: Desk.tv(4)))
+                    }
+                }.frame(width: Desk.tv(34)).accessibilityHidden(true)
+                Text(name).font(LiveTVScopeLabel.font(21, .callout, selected || focused ? .semibold : .regular))
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(count)").font(LiveTVScopeLabel.font(16, .caption).monospacedDigit()).foregroundStyle(.secondary)
-                if selected { Image(systemName: "checkmark").font(LiveTVScopeLabel.font(15, .caption, .bold)).foregroundStyle(themeAccent) }
+                Text(count, format: .number)
+                    .font(LiveTVScopeLabel.font(17, .caption, .medium).monospacedDigit())
+                    .foregroundStyle(ink.opacity(focused ? 0.72 : 0.76))
+                Image(systemName: "checkmark.circle.fill")
+                    .font(LiveTVScopeLabel.font(18, .callout, .semibold))
+                    .foregroundStyle(focused ? ink : .white).opacity(selected ? 1 : 0)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
-            .background(selected ? themeAccent.opacity(0.16) : .white.opacity(focused ? 0.09 : 0), in: RoundedRectangle(cornerRadius: Desk.tv(13)))
-            .overlay { RoundedRectangle(cornerRadius: Desk.tv(13)).strokeBorder(focused ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
+            .foregroundStyle(ink)
+            .padding(.horizontal, Desk.tv(11)).padding(.vertical, Desk.tv(10))
+            .frame(minHeight: Desk.tv(49))
+            .background(focused ? .white : selected ? themeAccent.opacity(0.29) : .clear,
+                        in: RoundedRectangle(cornerRadius: Desk.tv(13), style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Desk.tv(13)))
           }
         }
@@ -7737,6 +7865,7 @@ extension FluxScreen {
         .buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: id).id(id)
         .accessibilityIdentifier("live-country-option-\(code ?? "all")")
         .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityValue("\(count) \(library.contentKind == .live ? "chaînes" : "titres")\(selected ? ", sélectionné" : "")")
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "live-country-option-\(code ?? "all")").allowsHitTesting(false))

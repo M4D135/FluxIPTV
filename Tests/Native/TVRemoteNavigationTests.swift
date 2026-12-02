@@ -86,6 +86,59 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testCountrySearchFiltersAndRestoresSelection() {
+        let app = launch("live-fr")
+        defer { app.terminate() }
+        let countries = element("navigation-countries", in: app)
+        let france = app.buttons["live-country-option-FR"].firstMatch
+        let spain = app.buttons["live-country-option-ES"].firstMatch
+        let search = element("countries-find", in: app)
+        assertFocus(element("live-channel-fixture-country-fr-0", in: app), logical: "fixture-country-fr-0", in: app)
+        XCUIRemote.shared.press(.left)
+        move(.up, to: countries, maximumPresses: 8, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(france, logical: "country-FR", in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("NOT (value CONTAINS[c] 'sélectionné')", on: france, in: app)
+        move(.up, to: app.buttons["live-country-option-all"].firstMatch, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.up)
+        if !holdsFocus(search) {
+            assertFocus(element("countries-back", in: app), logical: "countries-back", in: app)
+            XCUIRemote.shared.press(.right)
+        }
+        assertFocus(search, logical: "countries-find", in: app)
+        XCUIRemote.shared.press(.select)
+
+        let field = app.textFields["country-search-query"]
+        let results = app.scrollViews["country-search-results"]
+        let result = results.buttons["live-country-option-ES"]
+        XCTAssertTrue(appears(results.buttons["live-country-option-FR"]))
+        assertFocus(field, in: app)
+        XCUIRemote.shared.press(.select)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(appears(keyboard))
+        app.typeText("Esp")
+        assertCondition("value == 'Esp'", on: field, in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: keyboard, in: app)
+        XCTAssertEqual(results.buttons.count, 1)
+        XCTAssertEqual(result.label, "Espagne")
+        move(.down, to: result, maximumPresses: 2, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("selected == true", on: result, in: app)
+        retainScreenshot("country-search-selected-spain", in: app)
+
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: field, in: app)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: spain, in: app)
+        XCUIRemote.shared.press(.menu)
+        assertSpanishResults(in: app)
+        assertFocus(countries, logical: "countries", in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(spain, logical: "country-ES", in: app)
+    }
+
+    @MainActor
     func testRestoredChannelCanLoseAndRegainRemoteFocus() {
         let app = launch("live-restored")
         defer { app.terminate() }

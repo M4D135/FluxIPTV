@@ -9,8 +9,14 @@ struct LiveCountryPicker: View {
     let select: (String?) -> Void
     let close: () -> Void
     @FocusState private var focusedCountry: String?
-    #if os(tvOS)
-    @State private var awaitingInitialFocus = true
+    #if os(macOS) || os(tvOS)
+    @State private var query = ""
+    private var matches: [(code: String, name: String, count: Int)] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty ? entries : entries.filter {
+            $0.name.localizedStandardContains(term) || $0.code.localizedStandardContains(term)
+        }
+    }
     #endif
 
     private var allCount: Int { entries.reduce(0) { $0 + $1.count } }
@@ -26,6 +32,9 @@ struct LiveCountryPicker: View {
     }
 
     var body: some View {
+        #if os(macOS) || os(tvOS)
+        searchPanel
+        #else
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -42,44 +51,66 @@ struct LiveCountryPicker: View {
                         .overlay(RoundedRectangle(cornerRadius: 15)
                             .strokeBorder(focusedCountry == "close" ? Color.white : .clear, lineWidth: 2))
                         .focused($focusedCountry, equals: "close").id("close")
-                        #if os(tvOS)
-                        .focusEffectDisabled()
-                        #endif
                 }.padding(32)
             }
             .onAppear {
                 let target = initialFocusKey
-                #if !os(tvOS)
                 focusedCountry = target
-                #endif
                 reader.scrollTo(target, anchor: .center)
             }
             .onChange(of: focusedCountry) { _, code in
                 guard let code else { return }
-                #if os(tvOS)
-                if awaitingInitialFocus {
-                    // The first nonnil binding comes from the native sheet's
-                    // actual focus entry. onAppear runs before that handoff.
-                    // Consume this request before writing the binding so later
-                    // remote navigation cannot snap back to the saved country.
-                    awaitingInitialFocus = false
-                    let target = initialFocusKey
-                    #if FLUX_CATALOG_UI_TESTING
-                    print("COUNTRY_INITIAL_FOCUS: native=\(code), requested=\(target)")
-                    #endif
-                    reader.scrollTo(target, anchor: .center)
-                    if code != target { focusedCountry = target }
-                    return
-                }
-                #endif
                 reader.scrollTo(code, anchor: .center)
             }
         }
         .fluxSheetSize(width: 820, height: 650)
-        #if os(tvOS)
-        .onExitCommand(perform: close)
         #endif
     }
+
+    #if os(macOS) || os(tvOS)
+    private var searchPanel: some View {
+        VStack(alignment: .leading, spacing: Desk.tv(18)) {
+            HStack {
+                Text(live ? "Rechercher un pays" : "Rechercher une langue")
+                    .font(.title.bold()).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button(action: close) {
+                    Image(systemName: "xmark.circle.fill").font(.title2)
+                        .accessibilityLabel("Fermer")
+                }.buttonStyle(.plain)
+            }
+            TextField("Rechercher", text: $query)
+                .focused($focusedCountry, equals: "search")
+                .accessibilityIdentifier("country-search-query")
+                .onSubmit { focusedCountry = matches.first?.code ?? "search" }
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            countryRow(code: nil, name: InterfaceLanguage.text(live ? "Tous les pays" : "Toutes les langues"), count: allCount)
+                            Divider()
+                        }
+                        ForEach(matches, id: \.code) { entry in
+                            countryRow(code: entry.code, name: entry.name, count: entry.count)
+                        }
+                        if matches.isEmpty {
+                            Text("Aucun résultat").foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity).padding(.vertical, 30)
+                        }
+                    }.padding(4)
+                }
+                .accessibilityIdentifier("country-search-results")
+                .onChange(of: focusedCountry) { _, target in
+                    if let target, target != "search" { reader.scrollTo(target) }
+                }
+            }
+        }
+        .padding(Desk.tv(32))
+        .fluxSheetSize(width: 710, height: 640)
+        .onAppear { focusedCountry = "search" }
+        .onExitCommand(perform: close)
+    }
+    #endif
 
     private func countryRow(code: String?, name: String, count: Int) -> some View {
         let key = code ?? "all"
@@ -114,6 +145,9 @@ struct LiveCountryPicker: View {
         #if FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: "live-country-option-\(code ?? "all")"))
         #endif
+        #endif
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        .background(CatalogDetailControlFrameProbe(identifier: "country-search-result-\(key)", selected: selected).allowsHitTesting(false))
         #endif
         .accessibilityLabel(name)
         .accessibilityIdentifier("live-country-option-\(key)")
