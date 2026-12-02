@@ -77,6 +77,8 @@ Le Mach-O tvOS officiel et son dSYM partagent l’UUID `6401751E-DF73-3E2E-9713-
 
 Dans `515bbdb` la cible de vente tvOS lie son XCFramework local et le banc séparé accepte `--store-decoder`. Sur le SDK 27.2, une archive tvOS et un build du banc ont exercé ce lien avec l’ancienne tranche comme témoin ; son UUID et son rejet sont conservés. Dans `9794f38`, l’option `--mac-tv-only` donne exactement les deux schémas de vente et ne résout aucun paquet iOS. La nouvelle archive Mac a passé le contrôle avec le framework tvOS absent ; SHA-256 de son exécutable universel `1b7bd45071f8535c81416233d453a30ac9db1a4345d3ae09f82d1e481d36fa52`. Les 303 tests du cœur réussissent et la garde syntaxique vérifie 153 fichiers.
 
+Le banc autonome dispose d’un argument `--subtitle-capture` pour qualifier les modifications des fontes. La piste ASS séparée a été essayée avec le décodeur officiel sur tvOS Simulator 27.2 : la sélection de piste réussit et Vision lit réellement « FLUX SUBTITLE 742 » dans la capture du simulateur à 00:00:02.017. La séquence complète de reprise réussit ensuite. Ce témoin précède la mesure du framework reconstruit.
+
 ### Lecture physique sur les appareils du signalement
 
 Le banc de `34e4f5c` étendu à tvOS utilise le vrai contrôleur, ses surfaces et le VLCKit mobile épinglé, une mire et une tonalité locales, un serveur HTTP sur boucle locale et un 404 réel. `python3 scripts/prepare-tvos-playback-smoke.py` prépare un projet Xcode distinct ; le schéma `FluxPlaybackQualification` conserve les données de l’app personnelle. Le banc Mac partagé a repassé `bash scripts/test-playback-resume.sh --engine all` avec 17 mesures. Journal SHA-256 `b4f6f25dcbb760494242712f22d2032b305b1cd3260dd2f8bcfaf75a20c70172`.

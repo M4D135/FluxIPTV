@@ -287,6 +287,37 @@ enum PlaybackResumeSmoke {
         Mirror(reflecting: controller).children.first(where: { $0.label == "vlcPlayer" })?.value as? VLCMediaPlayer
     }
 
+    #if os(tvOS)
+    /// Keep a known ASS cue on screen long enough for an independent device
+    /// screenshot. Selecting a track alone does not demonstrate glyph rendering.
+    @MainActor private static func showSubtitleFixture(_ playback: PlaybackController) async throws {
+        guard let decoder = vlcDecoder(playback) else { throw SmokeFailure("Missing VLC decoder for subtitle fixture") }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ass")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let subtitle = """
+        [Script Info]
+        ScriptType: v4.00+
+        PlayResX: 640
+        PlayResY: 360
+        [V4+ Styles]
+        Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+        Style: Default,Helvetica,34,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,3,0,2,10,10,32,1
+        [Events]
+        Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+        Dialogue: 0,0:00:00.00,0:01:49.00,Default,,0,0,0,,FLUX SUBTITLE 742
+        """
+        try subtitle.write(to: url, atomically: true, encoding: .utf8)
+        guard decoder.addPlaybackSlave(url, type: .subtitle, enforce: true) == 0 else {
+            throw SmokeFailure("Could not load the ASS subtitle fixture")
+        }
+        try await wait("VLC did not select the subtitle track", seconds: 10, playback: playback) {
+            decoder.textTracks.contains(where: { $0.isSelected })
+        }
+        print("CAPTURE SUBTITLE: FLUX SUBTITLE 742")
+        try await Task.sleep(nanoseconds: 20_000_000_000)
+    }
+    #endif
+
     @MainActor private static func checkVLC(_ controller: PlaybackController, expected: Double) async throws {
         // VLCKit keeps the actual decoder private to the app. Inspect its public
         // output statistics without adding test accessors to the shipping controller.
@@ -536,6 +567,12 @@ enum PlaybackResumeSmoke {
                     else { throw SmokeFailure(playback.playbackError ?? "Engine or watched state changed") }
                     if engine == .native { try await checkAV(playback, expected: fromBeginning ? 0 : 64) }
                     else { try await checkVLC(playback, expected: fromBeginning ? 0 : 64) }
+                    #if os(tvOS)
+                    if engine == .vlc && kind == .movie && fromBeginning &&
+                        ProcessInfo.processInfo.arguments.contains("--subtitle-capture") {
+                        try await showSubtitleFixture(playback)
+                    }
+                    #endif
                     playback.stop()
                 }
             }
