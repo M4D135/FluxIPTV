@@ -32,6 +32,10 @@ Chaque paquet a son `.sha256` et tous sont dans `SHA256SUMS` (`deploy/web/prepar
 
 Entre 20 h 03 et 20 h 15, deux passages sur Chambre ont attendu la liste plus de deux minutes et demie, le téléviseur passant à son économiseur d’écran. Le passage suivant, sur l’accueil sans rien ouvrir, puis un dernier, identique aux deux lents, ont retrouvé 24 s et 13,5 s : le fournisseur, pas l’application. Huit lancements de l’application de David ont été faits dans la soirée, chacun relisant toute sa liste chez son fournisseur : à ne pas répéter sans besoin.
 
+**Publication, le 2 décembre vers 20 h 25.** Branche poussée (`21ce2f6..418e584`), paquets déposés dans `telechargements/0.9.42/` et contrôlés sur le serveur par `sha256sum`, site publié depuis `418e584` par `deploy/web/publier.sh`. Relevé ensuite en production : `version.json` dit 0.9.42 (84) ; `/tv` renvoie vers `telechargements/0.9.42/FLUX-Android.apk` ; les six paquets ont la taille et l’empreinte des fichiers construits, `SHA256SUMS` est identique ; le flux du Mac servi est celui du dépôt et l’archive qu’il annonce se télécharge ; quatorze fichiers du site comparés à ceux du dépôt, aucun écart. Les applications de banc ont été retirées de Chambre, qui garde la 0.9.42 avec la liste et les réglages de David.
+
+Reste à voir en vrai : la mise à jour proposée par une 0.9.39 installée (Mac par Sparkle, Android et bureau par leur fenêtre), et le paquet LG sur un téléviseur.
+
 **La version web fusionnée** a été ouverte dans un navigateur depuis l’arbre publié : accueil, dock, aucune erreur de console ; la fenêtre « Charger une liste » montre la barre de l’ouverture pendant la lecture d’une adresse, puis rend son formulaire avec le message d’erreur attendu.
 
 **Android.** La 0.9.39 ne sait pas se mettre à jour seule : elle propose encore le lien du site. À partir de la 0.9.42, la fenêtre propose « Mettre à jour » ; ce chemin ne servira pour de vrai qu’à la version suivante.
