@@ -174,7 +174,7 @@ selected_flows="${FLUX_TVOS_FLOWS:-}"
 # these screens, without the remote flows: a drawing is looked at again in
 # minutes. A delivery captures everything.
 selected_captures="${FLUX_TVOS_CAPTURES:-}"
-capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-column-live:live-many folds-column-movie:movies-many nodock:movies-many story:movies-many series-many nodock:series-many'
+capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-column-live:live-many folds-column-movie:movies-many nodock:movies-many horizontal:movies-many series-many nodock:series-many'
 if [[ -n "$selected_flows" ]]; then
   capture_cases=''
   printf 'Selected remote flows only, no captures: %s\n' "$selected_flows"
@@ -210,14 +210,12 @@ for capture_case in $capture_cases; do
     capture_label="$scenario-folds-$folds"
     scenario_root="$capture_root/folds/$folds"
   fi
-  # "nodock:movies-many": the screen of a scenario as the app shows it by
-  # default since the 0.9.17, without the dock; "story:movies-many" the same
-  # with the story of its banner unfolded. Their files go apart too.
+  # Capture the default dock-free layout in both catalogue orientations.
   dock_hidden=''
-  story_open=''
-  if [[ "$scenario" == nodock || "$scenario" == story ]]; then
+  horizontal=''
+  if [[ "$scenario" == nodock || "$scenario" == horizontal ]]; then
     dock_hidden=1
-    if [[ "$scenario" == story ]]; then story_open=1; fi
+    if [[ "$scenario" == horizontal ]]; then horizontal=1; fi
     variant="$scenario"
     scenario="${capture_case#*:}"
     capture_label="$scenario-$variant"
@@ -269,7 +267,7 @@ for capture_case in $capture_cases; do
   # Terminate any surviving fixture process before each launch, including repeats.
   if ! run_bounded 30 env "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" "SIMCTL_CHILD_FLUX_UI_THEME=$theme" \
     "SIMCTL_CHILD_FLUX_UI_FOLDS=${folds//+/,}" \
-    "SIMCTL_CHILD_FLUX_UI_DOCK_HIDDEN=$dock_hidden" "SIMCTL_CHILD_FLUX_UI_STORY_OPEN=$story_open" \
+    "SIMCTL_CHILD_FLUX_UI_DOCK_HIDDEN=$dock_hidden" "SIMCTL_CHILD_FLUX_UI_HORIZONTAL_CATALOGUE=$horizontal" \
     xcrun simctl launch --terminate-running-process \
     "--stdout=$scenario_root/$scenario-stdout.log" "--stderr=$scenario_root/$scenario-stderr.log" \
     "$simulator_id" "$bundle_id" >> "$capture_root/simulator.log" 2>&1; then
@@ -567,7 +565,7 @@ if [[ -n "$selected_flows" ]]; then
   printf 'PASS: selected remote flows only; the captures were not run.\n'
   exit 0
 fi
-printf 'PASS: Forty-two native tvOS screens (thirty-five scenarios, two of them again in a theme of the app, three with panels folded, two without the dock, one of them with the story of its banner unfolded) have native focus matching the measured intended control, bounded everywhere but on the bare picture of a channel, whose banner stands alone inside the safe area, and nonempty compositor captures; both production search submissions reject stale activation; France, Spain and the country picker preserve the mixed catalogue; browsing filters survive section changes, preferences recreation and catalogue refresh; the actual UI restores saved filters and native focus without a seeded selection on all three cold launches.\n'
+printf 'PASS: Forty-two native tvOS screens (thirty-five scenarios, two of them again in a theme of the app, three with panels folded, two without the dock, one of them with horizontal catalogue navigation) have native focus matching the measured intended control, bounded everywhere but on the bare picture of a channel, whose banner stands alone inside the safe area, and nonempty compositor captures; both production search submissions reject stale activation; France, Spain and the country picker preserve the mixed catalogue; browsing filters survive section changes, preferences recreation and catalogue refresh; the actual UI restores saved filters and native focus without a seeded selection on all three cold launches.\n'
 printf 'Review the PNGs in %s for actual glass, readable menus, channel size, clipping, episode restoration and country selection.\n' "$capture_root"
 printf 'XCUIRemote also checks native simulator navigation with retained XCTest screenshots; physical Apple TV hardware rendering and provider playback still need their own verification.
 '

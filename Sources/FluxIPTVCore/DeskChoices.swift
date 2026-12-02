@@ -132,3 +132,20 @@ public enum FluxPanelGlint: String, CaseIterable, Identifiable, Sendable {
         }
     }
 }
+
+/// Reading direction of the continuous catalogue grid across channels, films and series.
+public enum CatalogScrollAxis: String, CaseIterable, Identifiable, Equatable, Sendable {
+    case vertical
+    case horizontal
+
+    public static let storageKey = "fluxiptv.catalog.axis.v1"
+    public static let defaultValue: Self = .vertical
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .vertical: "Vertical"
+        case .horizontal: "Horizontal"
+        }
+    }
+}

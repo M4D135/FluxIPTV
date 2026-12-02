@@ -28,10 +28,11 @@ import {
   notice,
   sample,
 } from "./desktop.mjs";
-import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist } from "./sources.mjs";
+import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading } from "./sources.mjs";
 import { hasSavedSource, savedSource, forgetSource } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
+import { createCatalogGrid, catalogGrid } from "./catalog-grid.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { dockOrder, screenNavigation, onHold } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
@@ -57,6 +58,7 @@ const prefs = Object.assign(
     glass: "on",
     dock: "off",
     dockPosition: "bottom",
+    catalogFlow: "vertical",
     dockRecents: "on",
     magnify: "normal",
     back: "bar",
@@ -100,7 +102,6 @@ let source = null,
   query = "",
   categoryQuery = "",
   sublist = "",
-  page = 0,
   folded = false,
   sortAZ = false,
   selectedRegions = [],
@@ -114,6 +115,10 @@ let source = null,
   lastFocus = "",
   originRoute = "accueil",
   roomHistory = [];
+let userInputRevision = 0;
+for (const type of ["keydown", "pointerdown"]) {
+  document.addEventListener(type, () => { userInputRevision++; }, true);
+}
 const byRoom = new Map();
 let regionPreferences = {};
 let currentRows = [];
@@ -175,7 +180,6 @@ function rememberRoom(path) {
     sublist,
     query,
     categoryQuery,
-    page,
     selectedRegions,
     folded,
     lastFocus,
@@ -187,7 +191,6 @@ function readRoom(path) {
   sublist = v.sublist || "";
   query = v.query || "";
   categoryQuery = v.categoryQuery || "";
-  page = v.page || 0;
   selectedRegions = v.selectedRegions || regionPreferences[path] || [];
   folded = v.folded || false;
   lastFocus = v.lastFocus || "";
@@ -234,7 +237,7 @@ function setSource(next, key, destination = "accueil") {
   roomHistory = [];
   originRoute = destination;
   history.replaceState(null, "", "#" + destination);
-  render();
+  render(false, true);
 }
 bindSourceForm((next, key) => setSource(next, key, $("#source-dialog").dataset.destination || "accueil"));
 async function disconnectSource() {
@@ -252,7 +255,9 @@ async function restoreSource() {
   const status = el("p", uiText("Ouverture de la source…"));
   status.setAttribute("role", "status");
   dialog.setAttribute("aria-label", uiText("Ouverture de la source…"));
-  dialog.append(status, button(uiText("Annuler"), () => dialog.close(), "close", "action-cancel"));
+  const loading = sourceLoading(() => dialog.close());
+  dialog.classList.add("restore-source");
+  dialog.append(loading.panel);
   dialog.addEventListener("close", () => { job.abort(); dialog.remove(); }, { once: true });
   document.body.append(dialog);
   showDialog(dialog);
@@ -260,7 +265,7 @@ async function restoreSource() {
   try {
     const config = await savedSource();
     if (!config) { dialog.close(); return; }
-    const { source: restored, key } = await openPlaylist(config, job.signal);
+    const { source: restored, key } = await openPlaylist(config, job.signal, undefined, loading.update);
     if (job.signal.aborted || !dialog.open) return;
     dialog.close();
     setSource(restored, key, route());
@@ -281,8 +286,9 @@ function demo() {
 async function refresh() {
   if (!source) return;
   const old = source;
+  const input = userInputRevision, entryRoute = route();
   if (!old.refresh) {
-    render();
+    render(false, true);
     return;
   }
   refreshJob?.abort();
@@ -294,13 +300,42 @@ async function refresh() {
     Object.assign(old, data);
     indexed = null;
     itemKeys.clear();
-    render();
+    if (input === userInputRevision && route() === entryRoute) render(false, true);
+    else if (route() === entryRoute) {
+      const current = () => source === old && route() === entryRoute && refreshJob === job;
+      function redraw() {
+        if (!current()) return;
+        const modal = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
+        if (modal) modal.addEventListener("close", redraw, { once: true });
+        else if (main.querySelector(".catalog")) redrawCatalog(entryRoute);
+        else render();
+      }
+      redraw();
+    }
   } catch {
     if (!job.signal.aborted)
       notice(
         uiText("Actualiser"),
         uiText("Impossible de mettre à jour le catalogue. La source précédente reste disponible."),
       );
+  }
+}
+// Update the data under a moving remote or text caret without losing the selection.
+async function redrawCatalog(path) {
+  const field = document.activeElement;
+  const zone = field.closest(".sidebar") ? ".sidebar" : field.closest(".catalog-top") ? ".catalog-top" : null;
+  const label = node => node.getAttribute("aria-label") || node.textContent;
+  const caret = field.matches("input") ? [field.selectionStart, field.selectionEnd] : null;
+  const revision = userInputRevision;
+  const drawing = browse(path), generation = viewGeneration;
+  await drawing;
+  if (revision !== userInputRevision || generation !== viewGeneration || document.activeElement !== document.body) return;
+  const target = field.dataset.mediaId
+    ? catalogTile(field.dataset.mediaId)
+    : zone && Array.from(main.querySelector(zone).querySelectorAll("button,input")).find(n => label(n) === label(field));
+  if (target) {
+    target.focus();
+    if (caret) target.setSelectionRange(...caret);
   }
 }
 function pinnedKeys() {
@@ -311,42 +346,57 @@ function savedKeys(name) {
     ? [...new Set([...favorites.Favoris, ...pinnedKeys()])]
     : favorites[name] || [];
 }
-function updateStars() {
-  const kept = new Set([...Object.values(favorites).flat(), ...pinnedKeys()]);
-  for (const element of document.querySelectorAll("[data-favorite-key]")) {
-    const on = kept.has(element.dataset.favoriteKey);
-    element.classList.toggle("is-favorite", on);
-    if (element.classList.contains("favorite-control")) {
-      element.setAttribute("aria-label", on ? uiText("Dans les favoris") : uiText("Favoris"));
-      element.lastChild.textContent = on ? uiText("Dans les favoris") : uiText("Favoris");
-    }
+function paintStar(element, kept) {
+  const on = kept.has(element.dataset.favoriteKey);
+  element.classList.toggle("is-favorite", on);
+  if (element.classList.contains("favorite-control")) {
+    const text = on ? uiText("Dans les favoris") : uiText("Favoris");
+    element.setAttribute("aria-label", text);
+    if (element.lastChild.nodeType === Node.TEXT_NODE) element.lastChild.textContent = text;
   }
+}
+function favoriteMembership() {
+  return new Set([...Object.values(favorites).flat(), ...pinnedKeys()]);
+}
+let catalogMembership;
+function updateStars() {
+  const kept = catalogMembership = favoriteMembership();
+  for (const element of document.querySelectorAll("[data-favorite-key]")) paintStar(element, kept);
 }
 async function addGeneralFavorite(item) {
   if (!item) return;
   const origin = source;
   const key = item.seriesKey || await keyFor(item);
   if (!origin || source !== origin) return;
+  let ok = true;
   if (!favorites.Favoris.includes(key)) {
-    favorites.Favoris.push(key);
-    storePut("collections", favorites);
+    const next = { ...favorites, Favoris: [...favorites.Favoris, key] };
+    ok = storePut("collections", next);
+    if (ok) { favorites = next; updateStars(); }
   }
-  updateStars();
   const status = document.getElementById("quick-favorite-status") || el("div", null, "favorite-feedback");
   status.id = "quick-favorite-status";
   status.setAttribute("role", "status");
   ([...document.querySelectorAll("dialog[open]")].at(-1) || document.body).append(status);
-  status.textContent = uiText("Ajouté aux favoris");
+  status.textContent = uiText(ok ? "Ajouté aux favoris" : "Impossible d’enregistrer sur cet appareil.");
   clearTimeout(favoriteStatusTimer);
   favoriteStatusTimer = setTimeout(() => status.remove(), 1500);
 }
 let favoriteStatusTimer;
 function filmFavorite(item) {
   const action = button(uiText("Favoris"), () => openCollection(item), "star", "favorite-control");
-  keyFor(item).then((key) => { action.dataset.favoriteKey = key; updateStars(); });
+  keyFor(item).then((key) => { action.dataset.favoriteKey = key; paintStar(action, favoriteMembership()); });
   return onHold(action, () => addGeneralFavorite(item));
 }
-async function openCollection(item) {
+function collectionHold(control, item, episode) {
+  onHold(control, () => openCollection(item, episode));
+  control.oncontextmenu = event => {
+    event.preventDefault();
+    if (event.button === 2) openCollection(item, episode);
+  };
+  return control;
+}
+async function openCollection(item, episode = null) {
   clearCatalogFront();
   stopPreview();
   const dialog = $("#lists-dialog"), box = $("#lists-body");
@@ -373,7 +423,7 @@ async function openCollection(item) {
     }
     const originalTile = launcher?.closest(".media-item");
     const replacement = originalTile
-      ? Array.from(main.querySelectorAll(".media-item")).find(node => node.dataset.favoriteKey === originalTile.dataset.favoriteKey)
+      ? catalogTile(originalTile.dataset.mediaId)
       : launcher?.closest(".dock-item") && Array.from(dock.querySelectorAll(".dock-item")).find(node => node.getAttribute("aria-label") === launcher.getAttribute("aria-label"));
     const target = launcher?.isConnected ? launcher : replacement || roomEntry();
     const modal = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
@@ -381,11 +431,13 @@ async function openCollection(item) {
   }, { once: true });
 
   const key = await keyFor(item);
+  const episodeKey = episode ? await keyFor(episode) : null;
+  let dockKey = episodeKey || key;
   if (!dialog.open || title.parentNode !== box || origin !== source) return;
   const pinned = el("p", null, "pinned-info"), error = el("p");
   error.setAttribute("role", "alert");
   function updatePinned() {
-    const names = readSections().filter(section => section.keys.includes(key)).map(section => section.name);
+    const names = readSections().filter(section => section.keys.includes(dockKey)).map(section => section.name);
     pinned.hidden = !names.length;
     pinned.textContent = names.length ? uiText("En favori dans le dock · %@", names.join(", ")) : "";
   }
@@ -421,13 +473,21 @@ async function openCollection(item) {
       return written(true);
     });
   }
+  function setDockMembership(section, on) {
+    const members = new Set(section.keys);
+    if (on) members.add(dockKey); else members.delete(dockKey);
+    section.keys = [...members];
+    if (episode && dockKey === episodeKey) {
+      if (on) {
+        section.episodes = { ...section.episodes, [dockKey]: { seriesKey: key, id: episode.id, title: episode.title } };
+      } else if (section.episodes) delete section.episodes[dockKey];
+    }
+  }
   function dockChoice(section) {
-    return toggleRow(dockRows, section.name, section.folder ? "folder" : "layout", section.keys.includes(key), on => {
+    return toggleRow(dockRows, section.name, section.folder ? "folder" : "layout", section.keys.includes(dockKey), on => {
       const sections = readSections(), current = sections.find(s => s.id === section.id);
       if (!current) return written(false);
-      const members = new Set(current.keys);
-      if (on) members.add(key); else members.delete(key);
-      current.keys = [...members];
+      setDockMembership(current, on);
       return written(saveSections(sections));
     });
   }
@@ -466,6 +526,20 @@ async function openCollection(item) {
     written(true);
     return listChoice(name, true);
   });
+  const choices = el("div", null, "inline switch");
+  if (episode) {
+    for (const [label, target] of [[uiText("Série"), key], [episode.title, episodeKey]]) {
+      const action = button(label, () => {
+        dockKey = target;
+        for (const tab of choices.children) tab.setAttribute("aria-pressed", String(tab === action));
+        dockRows.replaceChildren();
+        for (const section of readSections()) dockChoice(section);
+        updatePinned();
+      });
+      action.setAttribute("aria-pressed", String(target === dockKey));
+      choices.append(action);
+    }
+  } else choices.hidden = true;
   for (const section of readSections()) dockChoice(section);
   function createDock(folder) {
     return createAction(folder ? "Créer un dossier du dock" : "Créer une section du dock",
@@ -473,13 +547,14 @@ async function openCollection(item) {
         const sections = readSections();
         if (name.includes("/") || sections.some(s => s.name.localeCompare(name, "fr", { sensitivity: "base" }) === 0)) return;
         const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
-        const section = { id, name, folder, keys: [key] };
+        const section = { id, name, folder, keys: [] };
+        setDockMembership(section, true);
         if (written(saveSections([...sections, section]))) return dockChoice(section);
       });
   }
   error.hidden = true;
   box.append(el("small", uiText("Listes"), "eyebrow"), listRows, createList,
-    el("small", uiText("Dock"), "eyebrow"), dockRows, createDock(false), createDock(true), error);
+    el("small", uiText("Dock"), "eyebrow"), choices, dockRows, createDock(false), createDock(true), error);
   listRows.querySelector("button")?.focus();
 }
 
@@ -589,6 +664,14 @@ async function drawDock() {
     const r = rooms[k];
     const a = el("a", null, "dock-item");
     a.href = "#" + k;
+    if (source && (k === "films" || k === "series")) {
+      a.addEventListener("click", event => {
+        if (route() === k && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          render(false, true);
+        }
+      });
+    }
     a.draggable = true;
     const dragType = "application/x-flux-dock";
     a.ondragstart = event => {
@@ -628,7 +711,10 @@ async function drawDock() {
   const roomButtons = [...dock.children];
   function install(sections, items) {
     disposeDockLayout?.();
-    disposeDockLayout = renderSections(dock, roomButtons, sections, items, openItem, openCollection, () => {
+    disposeDockLayout = renderSections(dock, roomButtons, sections, items, item => {
+      if (item.seriesParent) { detailLauncher = document.activeElement; seriesScreen(item.seriesParent, item.id); }
+      else openItem(item);
+    }, item => item.seriesParent ? openCollection(item.seriesParent, item) : openCollection(item), () => {
       section = "Dock";
       if (route() === "reglages") render();
       else location.hash = "reglages";
@@ -657,7 +743,14 @@ async function drawDock() {
       }
       if (keys.size) sections.push({ id: "activity", folder: false, keys: [...keys] });
     }
-    if (revision === dockRevision && source === token && path === route()) install(sections, items);
+    if (revision !== dockRevision || source !== token || path !== route()) return;
+    const entries = new Map();
+    for (const section of sections) for (const key of section.keys) {
+      const ep = section.episodes?.[key], parent = ep && items.get(ep.seriesKey);
+      if (parent) entries.set(key, { ...ep, kind: "episode", seriesParent: parent, art: parent.art });
+      else if (items.has(key)) entries.set(key, items.get(key));
+    }
+    install(sections, entries);
   }
 }
 function welcome() {
@@ -758,7 +851,13 @@ function recordPosition() {
 }
 let detailLauncher, playerLauncher;
 function restoreLauncher(node) {
-  if (!tvRemote || !node?.isConnected || !node.getClientRects().length) return;
+  // Native dialogs restore focus synchronously but dispatch close later. A quick arrow
+  // after Back may already have selected another tile by the time this callback runs.
+  const active = document.activeElement;
+  if (active && active !== document.body && active.isConnected && !active.closest("dialog:not([open])")) return;
+  if (node?.dataset.mediaId && !node.isConnected)
+    node = catalogTile(node.dataset.mediaId);
+  if (!node?.isConnected || !node.getClientRects().length) return;
   const opened = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
   if (!opened || opened.contains(node)) node.focus();
 }
@@ -830,7 +929,7 @@ function sleeve(i, cls = "") {
     );
   return cover;
 }
-function filmSheet(i, focusOffset) {
+function filmSheet(i) {
   let playable = i;
   shownItem = i;
   detailJob?.abort();
@@ -841,17 +940,6 @@ function filmSheet(i, focusOffset) {
   const top = el("div", null, "detail-top");
   const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
   top.append(back, badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
-  const pool = currentRows.filter(row => row.kind === i.kind);
-  const index = pool.findIndex(row => row.id === i.id);
-  const neighbours = el("div", null, "film-neighbours");
-  let nextFocus;
-  for (const [offset, label, glyph] of [[-1,"Film précédent","back"], [1,"Film suivant","next"]]) {
-    if (index < 0 || !pool[index + offset]) continue;
-    const neighbour = namedButton(uiText(label), () => filmSheet(pool[index + offset], offset), glyph);
-    neighbour.className = offset < 0 ? "prev-film" : "next-film";
-    neighbours.append(neighbour);
-    if (focusOffset === offset) nextFocus = neighbour;
-  }
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
@@ -867,8 +955,8 @@ function filmSheet(i, focusOffset) {
   media.append(sleeve(i));
   const credits = el("section", null, "credits");
   box.dataset.layout = "film";
-  box.replaceChildren(top, col, media, credits, neighbours);
-  (nextFocus || actions.firstElementChild).focus({preventScroll:true});
+  box.replaceChildren(top, col, media, credits);
+  actions.firstElementChild.focus({preventScroll:true});
   const observers = [];
   function disconnectReaders() {
     for (const observer of observers) observer.disconnect();
@@ -962,7 +1050,7 @@ function filmSheet(i, focusOffset) {
     });
   }
 }
-async function seriesScreen(i) {
+async function seriesScreen(i, episodeID) {
   shownItem = i;
   detailJob?.abort();
   const job = (detailJob = new AbortController());
@@ -997,7 +1085,7 @@ async function seriesScreen(i) {
   const state = ep => viewed[keys.get(ep.id)] || { resumable: Number(legacy[keys.get(ep.id)]) >= 30 };
   const ordered = numbers.flatMap(number => seasons.get(number));
   const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
-  const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
+  const first = ordered.find(ep => ep.id === episodeID) || resume || ordered.find(ep => !state(ep).completed) || ordered[0];
   box.replaceChildren();
   const art = safeImage(i.backdrop || i.art);
   if (art) box.append(image(art, "detail-bg season-bg"));
@@ -1014,7 +1102,10 @@ async function seriesScreen(i) {
   box.dataset.layout = "episodes";
   box.append(rail, column, panel);
   const seasonName = n => n === "0" ? uiText("Spéciaux") : uiText("Saison %@", n);
-  let selectedRow;
+  let selectedRow, selectedEpisode;
+  const star = onHold(button(uiText("Favoris"), () => openCollection(i, selectedEpisode), "star", "favorite-control"), () => addGeneralFavorite(i));
+  star.dataset.favoriteKey = seriesKey;
+  paintStar(star, favoriteMembership());
   for (const number of numbers) {
     const tab = button(seasonName(number), () => display(number));
     tab.dataset.season = number;
@@ -1025,6 +1116,7 @@ async function seriesScreen(i) {
     if (selectedRow === row) return;
     selectedRow?.removeAttribute("aria-current");
     selectedRow = row;
+    selectedEpisode = ep;
     row.setAttribute("aria-current", "true");
     const still = el("div", null, "series-still");
     const photo = safeImage(ep.art || i.backdrop || i.art);
@@ -1037,7 +1129,7 @@ async function seriesScreen(i) {
     }
     const actions = el("div", null, "inline");
     actions.append(button(uiText("Regarder") + " " + code, () => openPlayer({ ...ep, kind: "episode", seriesKey }), "play", "accent"),
-      onHold(namedButton(uiText("Favoris et listes"), () => openCollection(i), "star"), () => addGeneralFavorite(i)));
+      star);
     const synopsis = ep.synopsis || i.synopsis;
     if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
     panel.replaceChildren(still, el("h2", ep.title), tags, actions);
@@ -1066,6 +1158,7 @@ async function seriesScreen(i) {
       }
       if (ep.duration) row.append(el("small", ep.duration, "episode-duration"));
       row.onfocus = row.onpointerenter = () => select(ep, row);
+      collectionHold(row, i, ep);
       grid.append(row);
       if (ep.id === preferred) target = row;
     }
@@ -1129,7 +1222,6 @@ async function browse(path) {
   search.setAttribute("aria-label", placeholder);
   const searchBox = el("label", null, "catalog-search");
   searchBox.append(icon("search"), search);
-  const paging = el("div", null, "pages");
   const reveal = namedButton(
     uiText("Afficher les catégories"),
     () => {
@@ -1141,20 +1233,42 @@ async function browse(path) {
   reveal.className = "reveal";
   reveal.hidden = !folded;
   if (folded) top.append(screenNavigation(goBack, backLabel()));
-  top.append(reveal, titles, searchBox, paging);
+  top.append(reveal, titles, searchBox);
   if (scope !== "direct")
     top.append(
       namedButton(
         uiText("Changer l’ordre des titres"),
         () => {
           sortAZ = !sortAZ;
-          page = 0;
+          lastFocus = "";
           draw();
         },
         "list",
       ),
     );
-  top.append(namedButton(uiText("Actualiser"), refresh, "refresh"));
+  let starredItem;
+  const star = onHold(namedButton(uiText("Favoris"), () => starredItem && openCollection(starredItem), "star"), () => addGeneralFavorite(starredItem));
+  star.className = "favorite-control catalog-star";
+  star.hidden = true;
+  const flow = namedButton("", () => {
+    savePref("catalogFlow", prefs.catalogFlow === "horizontal" ? "vertical" : "horizontal");
+    if (rows.length) {
+      const anchor = Math.max(0, rows.findIndex(item => item.id === lastFocus));
+      viewport.reset(rows.length, prefs.catalogFlow, anchor);
+      selectItem(rows[anchor]);
+    } else grid.dataset.flow = prefs.catalogFlow;
+    showFlow();
+  }, "catalogFlow");
+  flow.className = "catalog-flow";
+  flow.disabled = true;
+  function showFlow() {
+    const horizontal = prefs.catalogFlow === "horizontal";
+    flow.dataset.horizontal = String(horizontal);
+    flow.title = uiText("Défilement du catalogue") + " · " + uiText(horizontal ? "Horizontal" : "Vertical");
+    flow.setAttribute("aria-label", flow.title);
+  }
+  showFlow();
+  top.append(star, flow, namedButton(uiText("Actualiser"), refresh, "refresh"));
   const zones = namedButton(uiText("Parcourir les zones"), cycleZone, "layout");
   zones.className = "pill catalog-zones";
   zones.append(icon("remote"));
@@ -1199,12 +1313,15 @@ async function browse(path) {
   side.append(listRows);
   function choose(fn) {
     stopPreview();
-    page = 0;
     lastFocus = "";
     fn();
-    browse(path).then(() => {
-      if (tvRemote && route() === path && document.activeElement === document.body)
-        (main.querySelector(".side-row.selected") || roomEntry())?.focus();
+    const input = userInputRevision;
+    const drawn = browse(path), generation = viewGeneration;
+    drawn.then(() => {
+      if (route() !== path || generation !== viewGeneration || input !== userInputRevision ||
+          document.querySelector("dialog[open]") || document.activeElement !== document.body) return;
+      if (path === "films" || path === "series") (main.querySelector(".media-grid .media-item") || roomEntry())?.focus();
+      else if (tvRemote) (main.querySelector(".side-row.selected") || roomEntry())?.focus();
     });
   }
   const favoriteKeys = new Map(Object.keys(favorites).map(name => [name, savedKeys(name)]));
@@ -1349,7 +1466,7 @@ async function browse(path) {
           if (original.join() !== selectedRegions.join()) {
             regionPreferences[scope] = selectedRegions;
             if (source.filterID) storePut("regions." + source.filterID, regionPreferences);
-            categoryQuery = ""; page = 0; lastFocus = "";
+            categoryQuery = ""; lastFocus = "";
             browse(path).then(() => main.querySelector(".region")?.focus());
           } else lang.focus();
         }, {once: true});
@@ -1476,14 +1593,20 @@ async function browse(path) {
     catalogFront = layer;
     positionZoom();
   }
-  grid.onscroll = positionZoom;
   let selectedTile;
   function selectItem(i) {
     lastFocus = i.id;
     const tile = tileMap.get(i.id);
-    if (!tile || tile === selectedTile) return;
+    if (!tile || (tile === selectedTile && starredItem === i)) return;
     selectedTile?.removeAttribute("aria-selected");
     selectedTile = tile;
+    starredItem = i;
+    star.hidden = false;
+    keyFor(i).then(key => {
+      if (starredItem !== i) return;
+      star.dataset.favoriteKey = key;
+      paintStar(star, catalogMembership);
+    });
     tile.setAttribute("aria-selected", "true");
     if (!bannerEnabled) return;
     banner.replaceChildren(
@@ -1510,40 +1633,17 @@ async function browse(path) {
     if (sortAZ)
       rows = [...rows].sort((a, b) => a.title.localeCompare(b.title, interfaceLocale));
     currentRows = rows;
-    const perPage = kind === "live" ? 100 : 84,
-      pages = Math.ceil(rows.length / perPage);
-    page = Math.min(page, Math.max(0, pages - 1));
-    summary.textContent =
-      textCount(rows.length, r.one, r.many) + " · " + source.label;
-    paging.replaceChildren();
-    grid.replaceChildren();
-    tileMap.clear();
+    summary.textContent = textCount(rows.length, r.one, r.many) + " · " + source.label;
     selectedTile = null;
-    grid.scrollTop = 0;
-    if (pages > 1) {
-      const prev = namedButton(
-          uiText("Page précédente"),
-          () => {
-            page--;
-            lastFocus = "";
-            draw();
-          },
-          "back",
-        ),
-        next = namedButton(
-          uiText("Page suivante"),
-          () => {
-            page++;
-            lastFocus = "";
-            draw();
-          },
-          "next",
-        );
-      prev.disabled = page === 0;
-      next.disabled = page + 1 === pages;
-      paging.append(prev, el("span", page + 1 + " / " + pages), next);
-    }
+    starredItem = null;
+    catalogMembership = favoriteMembership();
+    const anchor = Math.max(0, rows.findIndex(i => i.id === lastFocus));
+    grid.classList.toggle("empty-grid", !rows.length);
+    banner.hidden = !rows.length || !bannerEnabled;
+    viewport.reset(rows.length, prefs.catalogFlow, anchor);
     if (!rows.length) {
+      starredItem = null;
+      star.hidden = true;
       banner.hidden = true;
       grid.classList.add("empty-grid");
       grid.append(
@@ -1565,14 +1665,16 @@ async function browse(path) {
       );
       return;
     }
-    grid.classList.remove("empty-grid");
-    banner.hidden = !bannerEnabled;
-    const kept = new Set([...Object.values(favorites).flat(), ...pinnedKeys()]);
-    for (const [j, i] of rows
-      .slice(page * perPage, (page + 1) * perPage)
-      .entries()) {
+    selectItem(rows[anchor]);
+  }
+  const viewport = createCatalogGrid(grid, { onScroll: positionZoom, removeTile(node) {
+    tileMap.delete(node.dataset.mediaId);
+    if (node === raisedTile) { raise(null); stopPreview(); }
+    if (node === selectedTile) selectedTile = null;
+  }, makeTile(j) {
+      const i = rows[j];
       const b = button("", () => openItem(i), null, "media-item");
-      b.dataset.pageIndex = String(j);
+      b.dataset.mediaId = i.id;
       b.setAttribute("aria-label", i.title);
       const cover = sleeve(i);
       b.append(cover);
@@ -1580,10 +1682,10 @@ async function browse(path) {
       keyFor(i).then((key) => {
         if (i.kind === "movie") markItem(cover, key);
         b.dataset.favoriteKey = key;
-        b.classList.toggle("is-favorite", kept.has(key));
+        b.classList.toggle("is-favorite", catalogMembership.has(key));
       });
       if (kind === "live") {
-        cover.append(el("span", String(page * perPage + j + 1), "channel-no"));
+        cover.append(el("span", String(j + 1), "channel-no"));
         b.append(el("strong", i.title), el("small", i.group || ""));
       }
       b.onfocus = () => {
@@ -1593,48 +1695,62 @@ async function browse(path) {
         if (kind === "live") previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
       };
       b.onblur = () => { if (raisedTile === b) { raise(null); stopPreview(); } };
-      b.onmouseenter = () => {
+      b.onpointermove = event => {
+        if (event.pointerType === "touch" || (selectedTile === b && raisedTile === b)) return;
         selectItem(i);
         raise(b);
         previewItem(i, catalogFront?.querySelector(".sleeve") || cover);
       };
       b.onmouseleave = () => { stopPreview(); if (raisedTile === b) raise(null); };
-      b.oncontextmenu = (e) => {
-        e.preventDefault();
-        openCollection(i);
-      };
+      collectionHold(b, i);
       tileMap.set(i.id, b);
-      grid.append(b);
-    }
-    const active =
-      rows.find((i) => i.id === lastFocus && tileMap.has(i.id)) ||
-      rows[page * perPage];
-    if (active) selectItem(active);
+      if (i.id === lastFocus) {
+        b.setAttribute("aria-selected", "true");
+        selectedTile = b;
+      }
+      return b;
+  }});
+  flow.disabled = false;
+  function resizeGrid() {
+    viewport.layout();
+    positionZoom();
   }
   gridObserver?.disconnect();
-  gridObserver = new ResizeObserver(positionZoom);
-  gridObserver.observe(stage);
+  gridObserver = new ResizeObserver(resizeGrid);
+  gridObserver.observe(grid);
   search.oninput = () => {
     query = search.value;
-    page = 0;
+    lastFocus = "";
     draw();
   };
-  draw();
-  if (path === "recherche" && !query) search.focus();
+  if (query !== search.value) search.oninput();
+  else draw();
+  if (path === "recherche" && !query && document.activeElement === document.body) search.focus();
 }
 function preferredDockItem() {
   return dock.querySelector("[aria-current]") || dock.querySelector('[data-room="' + homeRoom + '"]') || dock.querySelector(".dock-item");
+}
+function catalogTile(id) {
+  const grid = main.querySelector(".media-grid");
+  if (!grid || !id) return;
+  const mounted = Array.from(grid.querySelectorAll(".media-item")).find(tile => tile.dataset.mediaId === id);
+  if (mounted) return mounted;
+  const index = currentRows.findIndex(item => String(item.id) === id);
+  if (index >= 0) return catalogGrid(grid)?.reveal(index);
 }
 function roomEntry() {
   return main.querySelector(".welcome-load") || main.querySelector('.media-item[aria-selected="true"]') ||
     main.querySelector(".media-item") || main.querySelector(".sidebar button.selected") || main.querySelector("button");
 }
-function render(returnToDock = false) {
+function render(returnToDock = false, focusFirstTitle = false) {
   clearCatalogFront();
   gridObserver?.disconnect();
   stopPreview();
   viewGeneration++;
   const p = route();
+  const firstTitle = focusFirstTitle && (p === "films" || p === "series");
+  if (firstTitle) lastFocus = "";
+  const input = userInputRevision;
   document.title =
     (p === "accueil" ? uiText("Accueil") : rooms[p].title) + " · FLUX IPTV";
   const deskHome = p === "accueil" && Boolean(source);
@@ -1653,6 +1769,7 @@ function render(returnToDock = false) {
           prefs,
           goBack,
           backLabel: backLabel(),
+          cycleZone,
           save: savePref,
           open: openSource,
           refresh,
@@ -1663,6 +1780,7 @@ function render(returnToDock = false) {
         (n) => {
           section = n;
           render();
+          main.querySelector(".settings .sidebar [aria-current=page]")?.focus({ preventScroll: true });
         },
       ),
     );
@@ -1672,8 +1790,12 @@ function render(returnToDock = false) {
     home();
   } else {
     if (rooms[p]?.kind) activeScope = p;
-    browse(p).then(() => {
-      if (tvRemote && route() === p && document.activeElement === document.body) roomEntry()?.focus();
+    const drawn = browse(p);
+    const generation = viewGeneration;
+    drawn.then(() => {
+      if (route() !== p || generation !== viewGeneration || input !== userInputRevision || document.querySelector("dialog[open]")) return;
+      if (firstTitle) (main.querySelector(".media-grid .media-item") || roomEntry())?.focus({ preventScroll: true });
+      else if (tvRemote && document.activeElement === document.body) roomEntry()?.focus();
     });
   }
   if (tvRemote && p === "reglages" && document.activeElement === document.body) roomEntry()?.focus();
@@ -1682,19 +1804,71 @@ function render(returnToDock = false) {
     else if (initial || p === "reglages") roomEntry()?.focus();
   }
 }
+// Keep the control that handed focus to the dock, including the tile before a held arrow.
+let dockReturn, lastZone, lastContentControl;
+const zoneSelector = ".sidebar,.catalog-top,.media-grid,.settings-panel,#dock";
+document.addEventListener("focusin", event => {
+  const node = event.target;
+  if (node.closest("#zones,.catalog-zones,.settings-zones,dialog")) return;
+  const zone = node.closest(zoneSelector);
+  if (zone) lastZone = zone;
+  if (zone && main.contains(node)) lastContentControl = node;
+  if (zone === dock && main.contains(event.relatedTarget)) dockReturn = event.relatedTarget;
+});
+function focusDock(origin = document.activeElement) {
+  const target = preferredDockItem();
+  if (!target?.getClientRects().length || document.querySelector("dialog[open]")) return false;
+  if (origin?.closest("#zones,.catalog-zones,.settings-zones")) origin = lastContentControl;
+  target.focus();
+  if (main.contains(origin)) dockReturn = origin;
+  return true;
+}
+function returnFromDock() {
+  const target = dockReturn?.isConnected && dockReturn.getClientRects().length ? dockReturn : catalogTile(dockReturn?.dataset.mediaId) || roomEntry();
+  target?.focus({ preventScroll: true });
+}
+function dockDirection() {
+  return { leading: "ArrowLeft", trailing: "ArrowRight", top: "ArrowUp" }[dockSide()] || "ArrowDown";
+}
 function cycleZone() {
   const nodes = [
-    main.querySelector(".sidebar button"),
+    main.querySelector(".sidebar [aria-current=page],.sidebar button.selected") || main.querySelector(".sidebar button"),
     main.querySelector(".catalog-search input"),
-    main.querySelector(".media-item"),
-    dock.querySelector("[aria-current]") || dock.querySelector("a"),
-  ].filter(node => node && node.getClientRects().length);
-  const active = document.activeElement;
-  let n = nodes.findIndex(
-    (e) => e === active || e.parentElement?.contains(active),
-  );
-  nodes[(n + 1) % nodes.length]?.focus();
+    main.querySelector(".media-item[aria-selected=true]") || main.querySelector(".media-grid .media-item"),
+    main.querySelector(".settings-panel button:not(.settings-zones),.settings-panel input,.settings-panel select"),
+    preferredDockItem(),
+  ].filter(node => node?.getClientRects().length);
+  if (!nodes.length) return;
+  const current = nodes.findIndex(node => node.closest(zoneSelector) === lastZone);
+  const next = nodes[(current + 1) % nodes.length];
+  if (dock.contains(next)) focusDock();
+  else next.focus();
 }
+// A tap moves one control immediately. Holding the arrow toward the visible dock jumps there.
+let dockHold;
+function endDockHold() {
+  if (dockHold) clearTimeout(dockHold.timer);
+  dockHold = null;
+}
+document.addEventListener("keydown", event => {
+  if (dockHold?.key === event.key) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
+  endDockHold();
+  const origin = document.activeElement;
+  if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+      event.key !== dockDirection() || !origin?.closest(".catalog,.settings") ||
+      origin.closest("input,textarea,select,[contenteditable=true],dialog") ||
+      document.querySelector("dialog[open]") || !dock.getClientRects().length) return;
+  dockHold = { key: event.key, timer: setTimeout(() => {
+    if (main.contains(origin) && !document.querySelector("dialog[open]")) focusDock(origin);
+  }, 600) };
+}, true);
+document.addEventListener("keyup", event => { if (dockHold?.key === event.key) endDockHold(); }, true);
+document.addEventListener("pointerdown", endDockHold, true);
+window.addEventListener("blur", endDockHold);
 $("#zones").onclick = cycleZone;
 document
   .querySelectorAll("[data-dismiss]")
@@ -1783,7 +1957,7 @@ window.addEventListener("hashchange", () => {
   else if (originRoute !== p) roomHistory.push(originRoute);
   originRoute = p;
   readRoom(p);
-  render(p === "accueil");
+  render(p === "accueil", true);
 });
 document.addEventListener("flux-remote-back", e => {
   if (androidTV && (document.querySelector("dialog[open]") || route() !== "accueil")) {
@@ -1803,11 +1977,13 @@ document.addEventListener("keydown", (e) => {
     else goBack();
     return;
   }
-  if (tvRemote && !e.altKey && !e.ctrlKey && !e.metaKey) {
+  if (!e.altKey && !e.ctrlKey && !e.metaKey) {
     const modal = e.target.closest("dialog[open]") || Array.from(document.querySelectorAll("dialog[open]")).at(-1);
     const inRoom = route() !== "accueil" && !document.body.classList.contains("is-welcome") && !e.target.closest("#dock");
-    if (modal ? modal.id !== "source-dialog" && !modal.classList.contains("dock-fan") : inRoom) {
-      if (navigateTV(e, { main, dialog: modal, roomEntry, showCategories() {
+    const spatial = modal ? tvRemote && modal.id !== "source-dialog" && !modal.classList.contains("dock-fan")
+      : inRoom && (tvRemote || e.target.closest(".settings,.catalog"));
+    if (spatial) {
+      if (navigateTV(e, { main, dialog: modal, roomEntry, focusDock, dockDirection, showCategories() {
         folded = false;
         browse(route()).then(() => (main.querySelector(".sidebar button.selected") || roomEntry())?.focus());
       }})) return;
@@ -1863,12 +2039,14 @@ document.addEventListener("keydown", (e) => {
     ].includes(e.key)
   )
     return;
-  // Every direct child of a populated catalogue grid is a visible media button.
-  // Read its page index without measuring the other 83–99 tiles on each press.
-  const mediaGrid = list.classList.contains("media-grid") && e.target.parentNode === list && e.target.hasAttribute("data-page-index");
-  const a = mediaGrid ? list.children : Array.from(list.querySelectorAll("a,button:not(:disabled)"))
-    .filter(x => x.getClientRects().length);
-  const at = mediaGrid ? Number(e.target.dataset.pageIndex) : a.indexOf(e.target);
+  const viewport = catalogGrid(list);
+  if (viewport) {
+    e.preventDefault();
+    viewport.move(Number(e.target.dataset.mediaIndex), e.key);
+    return;
+  }
+  const a = Array.from(list.querySelectorAll("a,button:not(:disabled)")).filter(x => x.getClientRects().length);
+  const at = a.indexOf(e.target);
   if (at < 0) return;
   if (list === dock) {
     e.preventDefault();
@@ -1884,7 +2062,7 @@ document.addEventListener("keydown", (e) => {
       a[key === "Home" ? 0 : a.length - 1].focus();
     } else {
       const inward = {leading:"ArrowRight", trailing:"ArrowLeft", top:"ArrowDown"}[side] || "ArrowUp";
-      if (e.key === inward) roomEntry()?.focus();
+      if (e.key === inward) returnFromDock();
     }
     return;
   }

@@ -43,8 +43,6 @@ struct MediaDetailPresentation: View {
     /// Fetched for this title only: portraits are never guessed from names.
     var credits = IPTVTitleCredits()
     /// Nil at a catalogue boundary; changing a title never wraps the list.
-    var onPrevious: (() -> Void)? = nil
-    var onNext: (() -> Void)? = nil
     var initialSeasons: [IPTVSeason] = []
     var initialSeasonNumber: Int? = nil
     var initialEpisodeID: String? = nil
@@ -74,7 +72,6 @@ struct MediaDetailPresentation: View {
     @State private var filmSynopsisPageCount = 1
     @State private var castPage = 0
     @State private var castPageCount = 1
-    @State private var filmEdgeReturnID = "play"
     @State private var focusedID = "play"
     @FocusState private var nativeFocus: String?
     @State private var startingPlayback = false
@@ -94,7 +91,7 @@ struct MediaDetailPresentation: View {
          initialSeasons: [IPTVSeason] = [], initialSeasonNumber: Int? = nil,
          initialEpisodeID: String? = nil, suspended: Bool = false,
          expanded: Bool = true, hero: MediaDetailHero? = nil,
-         credits: IPTVTitleCredits = .init(), onPrevious: (() -> Void)? = nil, onNext: (() -> Void)? = nil,
+         credits: IPTVTitleCredits = .init(),
          seasonChanged: @escaping (Int) -> Void = { _ in }) {
         self.expanded = expanded
         self.hero = hero
@@ -109,8 +106,6 @@ struct MediaDetailPresentation: View {
         self.isFavorite = isFavorite
         self.remoteEvent = remoteEvent
         self.credits = credits
-        self.onPrevious = onPrevious
-        self.onNext = onNext
         self.initialSeasons = initialSeasons
         self.initialSeasonNumber = initialSeasonNumber
         self.initialEpisodeID = initialEpisodeID
@@ -269,20 +264,6 @@ struct MediaDetailPresentation: View {
             #if os(tvOS)
             if old != nil, focusedID != value, FluxPointerState.shared.isPointing(at: value) { cancelAutomaticTrailer() }
             #endif
-            if let old, value == "detail-previous" || value == "detail-next" {
-                #if os(tvOS)
-                // Both arrows span the full height as focus sections. Moving
-                // inward can land on the opposite arrow across the film.
-                if old == (value == "detail-next" ? "detail-previous" : "detail-next"),
-                   FluxPointerState.shared.lastFocusHeading.contains(value == "detail-next" ? .right : .left),
-                   !UIAccessibility.isVoiceOverRunning,
-                   !FluxPointerState.shared.isPointing(at: value) {
-                    setFocus(focusRows.joined().contains(filmEdgeReturnID) ? filmEdgeReturnID : openingFocus)
-                    return
-                }
-                #endif
-                if focusRows.joined().contains(old) { filmEdgeReturnID = old }
-            }
             focusedID = value
             if value.hasPrefix("episode:") { selectedEpisodeID = String(value.dropFirst("episode:".count)) }
             #if os(tvOS)
@@ -478,11 +459,7 @@ struct MediaDetailPresentation: View {
                     }
                     .accessibilityIdentifier("media-detail-cast")
                 }
-                HStack {
-                    filmNeighbourControl(previous: true)
-                    Spacer()
-                    filmNeighbourControl(previous: false)
-                }
+
             }
         }
     }
@@ -545,9 +522,14 @@ struct MediaDetailPresentation: View {
         let id = "episode:\(episode.id)"
         let selected = episode.id == selectedEpisodeID
         let number = episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
-        return Button {
+        return FluxHoldButton(hold: {
+            cancelAutomaticTrailer()
+            selectedEpisodeID = episode.id
+            setFocus(id)
+            favorite(episode)
+        }, opensFavoriteLists: true, action: {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
-        } label: {
+        }) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .top, spacing: 12) {
                     ArtworkView(url: episode.backdropURL ?? episode.logoURL ?? item.logoURL, fit: false) {
@@ -593,7 +575,7 @@ struct MediaDetailPresentation: View {
         .id(id)
         .accessibilityIdentifier("media-detail-episode-\(episode.id)")
         .accessibilityLabel("Épisode \(number), \(episode.name)")
-        .accessibilityHint("Lire cet épisode.")
+        .accessibilityHint("Cliquer pour ouvrir. Maintenir pour choisir les favoris et les listes.")
         .onHover { inside in if inside { focusedID = id; selectedEpisodeID = episode.id } }
     }
     #endif
@@ -614,7 +596,9 @@ struct MediaDetailPresentation: View {
         FluxHoldButton(hold: id == "favorite" ? quickFavorite : nil, action: { cancelAutomaticTrailer(); setFocus(id); action() }) {
             Group {
                 if iconOnly { Image(systemName: icon).accessibilityLabel(LocalizedStringKey(title)) }
-                else { Label(LocalizedStringKey(title), systemImage: icon).lineLimit(1) }
+                else if id == "favorite" {
+                    Label { Text(LocalizedStringKey(title)).lineLimit(1) } icon: { Image(systemName: icon).foregroundStyle(.yellow) }
+                } else { Label(LocalizedStringKey(title), systemImage: icon).lineLimit(1) }
             }
             #if os(tvOS)
             .background(focusReport(id))
@@ -830,8 +814,6 @@ struct MediaDetailPresentation: View {
             case "trailer": operateTrailer()
             case "trailer-back": returnFromTrailer()
             case "trailer-cancel": cancelAutomaticTrailer(); setFocus("trailer")
-            case "detail-previous": moveToNeighbour(previous: true)
-            case "detail-next": moveToNeighbour(previous: false)
             case "synopsis-previous": moveFilmSynopsis(-1)
             case "synopsis-next": moveFilmSynopsis(1)
             case "cast-previous": moveCast(-1)
@@ -840,42 +822,12 @@ struct MediaDetailPresentation: View {
             case "retry-episodes": seasonReload = UUID()
             default: startPlayback()
             }
-        case .previous: if !item.isSeriesCollection { moveToNeighbour(previous: true) }
-        case .next: if !item.isSeriesCollection { moveToNeighbour(previous: false) }
         default: break
         }
     }
 
-    /// Horizontal arrows first visit the controls of the current row, then
-    /// the visible edge arrow. Only a second outward press changes the film.
     private func moveWithinFilm(_ action: RemoteAction) {
-        if focusedID == "detail-previous" || focusedID == "detail-next" {
-            let previous = focusedID == "detail-previous"
-            if action == (previous ? .left : .right) { moveToNeighbour(previous: previous); return }
-            let central = focusRows.flatMap { $0 }
-            let target: String
-            if action == .up { target = "back" }
-            else if action == .down { target = focusRows.last?.first ?? openingFocus }
-            else { target = central.contains(filmEdgeReturnID) ? filmEdgeReturnID : openingFocus }
-            setFocus(target)
-            return
-        }
-        if let row = focusRows.first(where: { $0.contains(focusedID) }) {
-            if action == .left, row.first == focusedID, onPrevious != nil {
-                filmEdgeReturnID = focusedID; setFocus("detail-previous"); return
-            }
-            if action == .right, row.last == focusedID, onNext != nil {
-                filmEdgeReturnID = focusedID; setFocus("detail-next"); return
-            }
-        }
         if let target = RemoteNavigation.move(from: focusedID, action: action, rows: focusRows) { setFocus(target) }
-    }
-
-    private func moveToNeighbour(previous: Bool) {
-        guard !suspended, !startingPlayback,
-              let change = previous ? onPrevious : onNext else { return }
-        cancelHandoff(); cancelAutomaticTrailer(); trailer.stop()
-        change()
     }
 
     private func moveFilmSynopsis(_ delta: Int) {
@@ -968,33 +920,6 @@ struct MediaDetailPresentation: View {
         HStack(spacing: Desk.tv(10)) {
             trailerControl
             trailerStatus
-        }
-    }
-
-    @ViewBuilder private func filmNeighbourControl(previous: Bool) -> some View {
-        if item.kind == .movie {
-            let id = previous ? "detail-previous" : "detail-next"
-            let available = previous ? onPrevious != nil : onNext != nil
-            control(id, title: previous ? "Film précédent" : "Film suivant",
-                    icon: previous ? "chevron.left" : "chevron.right", iconOnly: true) {
-                moveToNeighbour(previous: previous)
-            }
-            .disabled(!available)
-            .accessibilityHint(available ? "Afficher la fiche de ce film sans revenir au catalogue." : "Fin de cette sélection de films.")
-            #if os(tvOS)
-            .onMoveCommand { direction in
-                guard focusedID == id, FluxPointerState.shared.movesSelection else { return }
-                if direction == (previous ? .left : .right) { moveToNeighbour(previous: previous); return }
-                switch direction {
-                case .left: moveWithinFilm(.left)
-                case .right: moveWithinFilm(.right)
-                case .up: moveWithinFilm(.up)
-                case .down: moveWithinFilm(.down)
-                @unknown default: break
-                }
-                claimFocus()
-            }
-            #endif
         }
     }
 
@@ -1486,36 +1411,27 @@ extension MediaDetailPresentation {
 
     private func filmSheet(_ sheet: CGSize) -> some View {
         let padding = Desk.tv(6)
-        let edgeWidth = Desk.tv(36)
         let gap = Desk.tv(8)
-        let columnWidth = max(1, sheet.width - 2 * (padding + edgeWidth + gap) - gap)
+        let columnWidth = max(1, sheet.width - 2 * padding - gap)
         let mediaWidth = min(columnWidth * 0.63, max(columnWidth * 0.50, columnWidth - Desk.tv(570)))
-        return HStack(spacing: gap) {
-            filmNeighbourControl(previous: true)
-                .frame(width: edgeWidth).frame(maxHeight: .infinity)
-                .deskFocusSection()
-            VStack(alignment: .leading, spacing: Desk.tv(18)) {
-                HStack {
-                    control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
-                    Spacer(minLength: Desk.tv(12))
-                    kindBadge
-                }
-                .deskFocusSection()
-                HStack(alignment: .top, spacing: gap) {
-                    filmInformation
-                    filmMedia.frame(width: mediaWidth)
-                }
-                .frame(maxHeight: .infinity)
-                if !titleCredits.cast.isEmpty {
-                    filmCastStrip.frame(height: min(Desk.tv(240), max(Desk.tv(154), sheet.height * 0.21)))
-                }
-                controlsHint
+        return VStack(alignment: .leading, spacing: Desk.tv(18)) {
+            HStack {
+                control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
+                Spacer(minLength: Desk.tv(12))
+                kindBadge
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            filmNeighbourControl(previous: false)
-                .frame(width: edgeWidth).frame(maxHeight: .infinity)
-                .deskFocusSection()
+            .deskFocusSection()
+            HStack(alignment: .top, spacing: gap) {
+                filmInformation
+                filmMedia.frame(width: mediaWidth)
+            }
+            .frame(maxHeight: .infinity)
+            if !titleCredits.cast.isEmpty {
+                filmCastStrip.frame(height: min(Desk.tv(240), max(Desk.tv(154), sheet.height * 0.21)))
+            }
+            controlsHint
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, padding)
         .padding(.vertical, Desk.tv(20))
         .frame(width: sheet.width, height: sheet.height)
@@ -1559,7 +1475,7 @@ extension MediaDetailPresentation {
             HStack(spacing: Desk.tv(6)) {
                 playbackControl
                 control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris",
-                        icon: isFavorite ? "star.fill" : "star", iconOnly: true, action: askFavorites)
+                        icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 if trailerRoute != .unavailable { trailerControlWithStatus }
                 if trailer.phase == .countdown {
                     control("trailer-cancel", title: "Rester sur la fiche", icon: "xmark", iconOnly: true) {
@@ -1838,9 +1754,14 @@ extension MediaDetailPresentation {
         let focused = focusedID == id
         let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
         let history = playback.history.entries[episode.id]
-        return Button {
+        return FluxHoldButton(hold: {
+            cancelAutomaticTrailer()
+            selectedEpisodeID = episode.id
+            setFocus(id)
+            favorite(episode)
+        }, opensFavoriteLists: true, action: {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
-        } label: {
+        }) {
             HStack(spacing: Desk.pt(12)) {
                 Color.black.opacity(0.4)
                     .frame(width: Desk.pt(116), height: Desk.pt(65))
@@ -1889,7 +1810,7 @@ extension MediaDetailPresentation {
         .zIndex(focused ? 1 : 0)
         .accessibilityIdentifier("media-detail-episode-\(episode.id)")
         .accessibilityLabel("Épisode \(episodeNumber(episode)), \(episode.name)")
-        .accessibilityHint("Lire cet épisode.")
+        .accessibilityHint("Cliquer pour ouvrir. Maintenir pour choisir les favoris et les listes.")
         #if os(macOS)
         .onHover { inside in
             if inside { keyboardSelection = false; focusedID = id; selectedEpisodeID = episode.id }
@@ -1948,7 +1869,7 @@ extension MediaDetailPresentation {
                 }
                 HStack(spacing: Desk.pt(8)) {
                     playbackControl
-                    control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", iconOnly: true, action: askFavorites)
+                    control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                     control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
                         descriptionPage = 0; expandedDescription = true; setFocus("description-back")
                     }

@@ -39,13 +39,20 @@ jobs:
         testTheBannerAndThePictureFollowTheSelection
         testTheFilmFicheBrowsesNeighboursAndShowsItsCredits
         testTheFilmTrailerPlaysAndReducesToTheCompleteDescription
-        testTheExpandedSynopsisCanBeReadToItsEndAndFoldedAgain
         testAFilmRecognizesAndRemovesItsDockSectionFavorite
         testRemoveARecentChannelFromTheHomeDock
         testAFilmRecognizesAndRemovesItsNestedDockFavorite
         testThePointerKeepsItsPositionWhenAListOpensAndCloses
         testFailedSourceReconnectHighlightFollowsRemoteFocus
         testFilmFicheHoldsTheRemoteAndGivesItBack
+        testHoldDirectionOpensDockAndReturnsToStartingPoster
+        testHoldingAPosterReturnsToItAndReenteringFilmsStartsAtTheTopLeft
+        testReenteringSeriesStartsOnTheTopLeftPoster
+        testPlayPauseCyclesSettingsColumnControlsAndDock
+        testFilmGridCrossesTheFormerPageAndReturnsInTheSameColumn
+        testSeriesGridCrossesTheFormerPageAndReturnsInTheSameColumn
+        testLiveGridCrossesFortyChannelsAndReturnsInTheSameColumn
+        testSwitchingCatalogueAxisPreservesThePosterAndReturnsFromItsFiche
     steps:
       - uses: actions/checkout@v4
       - name: Record the Intel Apple toolchain
@@ -58,7 +65,7 @@ jobs:
           xcodebuild -showsdks 2>&1 | tee build/logs/xcode-sdks.log
           xcrun swiftc --version 2>&1 | tee build/logs/swift-version.log
           xcrun simctl list -j runtimes > build/logs/simulator-runtimes.json
-      - name: Verify all thirteen tests and select this group
+      - name: Verify the navigation tests and select this group
         run: |
           python3 - <<'PY' 2>&1 | tee build/logs/selected-remote-flows.log
           import os
@@ -66,8 +73,8 @@ jobs:
           from pathlib import Path
 
           flows = os.environ['FLUX_TVOS_ALL_FLOWS'].split()
-          if len(flows) != 13 or len(set(flows)) != 13:
-              raise SystemExit('Expected exactly thirteen distinct remote test names.')
+          if not flows or len(flows) != len(set(flows)):
+              raise SystemExit('Expected a nonempty list of distinct remote test names.')
           source = Path('Tests/Native/TVRemoteNavigationTests.swift').read_text()
           methods = set(re.findall(r'^\s*func\s+(test\w+)\s*\(', source, re.MULTILINE))
           missing = [flow for flow in flows if flow not in methods]
@@ -80,7 +87,7 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as environment:
               environment.write('FLUX_TVOS_FLOWS=' + ' '.join(selected) + '\n')
           print('\n'.join(selected))
-          print(f'PASS: all thirteen tests exist; group {shard} selects {len(selected)} disjoint flows.')
+          print(f'PASS: all {len(flows)} tests exist; group {shard} selects {len(selected)} disjoint flows.')
           PY
       - name: Exercise this group of production remote flows
         timeout-minutes: 145

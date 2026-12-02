@@ -6,7 +6,7 @@ public enum DeskNavigation {
     public static func move(from current: String?, action: RemoteAction, items: CatalogSlice, columns: Int,
                             sidebarIDs: [String], preferredSidebarID: String?, preferredItemID: String?,
                             toolbar: [[String]], trailingIDs: [String] = [], headerIDs: [String] = [],
-                            preferredToolbarID: String? = nil) -> String? {
+                            preferredToolbarID: String? = nil, horizontalRows: Int? = nil) -> String? {
         let rows = toolbar.filter { !$0.isEmpty }
         let all = items.items
         let width = max(1, columns)
@@ -35,6 +35,31 @@ public enum DeskNavigation {
         }
 
         if let index = items.index(of: current) {
+            if let horizontalRows {
+                let height = max(1, horizontalRows)
+                let column = index / height, row = index % height
+                switch action {
+                case .left:
+                    return column == 0 ? sidebarEntry ?? all[index].id : all[index - height].id
+                case .right:
+                    if index + height < all.count { return all[index + height].id }
+                    if column < (all.count - 1) / height { return all[all.count - 1].id }
+                    return trailingIDs.first ?? all[index].id
+                case .up:
+                    if row > 0 { return all[index - 1].id }
+                    if let preferredToolbarID, rows.contains(where: { $0.contains(preferredToolbarID) }) {
+                        return preferredToolbarID
+                    }
+                    return rows.last.map { line in
+                        let above = line.filter { !headerIDs.contains($0) }
+                        let keys = above.isEmpty ? line : above
+                        return keys[min(column, keys.count - 1)]
+                    } ?? all[index].id
+                case .down:
+                    return row + 1 < height && index + 1 < all.count ? all[index + 1].id : all[index].id
+                default: return all[index].id
+                }
+            }
             let row = index / width, column = index % width
             switch action {
             case .left:
@@ -80,6 +105,12 @@ public enum DeskNavigation {
                 if row + 1 < rows.count { return rows[row + 1][min(column, rows[row + 1].count - 1)] }
                 // Into the grid under the control left, counted among those
                 // that stand above the grid.
+                if let horizontalRows {
+                    if let selected = items.item(id: preferredItemID) { return selected.id }
+                    let height = max(1, horizontalRows)
+                    let place = rows[row].filter { !headerIDs.contains($0) }.firstIndex(of: current) ?? 0
+                    return all.isEmpty ? current : all[min(place, (all.count - 1) / height) * height].id
+                }
                 let place = rows[row].filter { !headerIDs.contains($0) }.firstIndex(of: current) ?? 0
                 return all.isEmpty ? current : all[min(place, min(width, all.count) - 1)].id
             default: return current

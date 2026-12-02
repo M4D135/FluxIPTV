@@ -101,6 +101,7 @@ struct PlaybackSettingsView: View {
     /// Each new value hands the remote to the row of the page shown: a
     /// television enters the settings so from the bar, away from the screen.
     var pagesRequest = 0
+    var goToDock: (() -> Void)? = nil
 
     @EnvironmentObject private var library: IPTVLibrary
     @State private var draft = PlaybackSettings()
@@ -108,6 +109,7 @@ struct PlaybackSettingsView: View {
     @State private var sourceEditor: SourceEditor?
     @State private var removingSource: IPTVSource?
     @State private var confirmingClear = false
+    @AppStorage(CatalogScrollAxis.storageKey) private var catalogAxis: CatalogScrollAxis = .defaultValue
     @AppStorage(FluxAppearance.glassKey) private var glass = FluxAppearance.richDefault
     @AppStorage(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
     @AppStorage(FluxAppearance.artworkKey) private var artwork = true
@@ -160,6 +162,8 @@ struct PlaybackSettingsView: View {
     #if os(tvOS)
     /// Page under the remote: walking the list shows each page at once.
     @FocusState private var focusedPage: Page?
+    @FocusState private var contentFocus: String?
+    @State private var firstContentControl: String?
     /// Back, Home or Fermer, at the top of the column: the pointer of the
     /// remote gives them the focus by their names. "mode pointeur
     /// impossible de cliquer sur precedent ou home" (David, 28/11): up to
@@ -254,6 +258,15 @@ struct PlaybackSettingsView: View {
             if new != page { page = new; sourceEditor = nil; removingSource = nil }
         }
         .onChange(of: pagesRequest) { _, _ in focusedPage = page }
+        .onPlayPauseCommand {
+            FluxPointerState.shared.playPause {
+                if contentFocus != nil {
+                    if let goToDock { goToDock() } else { focusedPage = page }
+                } else {
+                    enterSettingsContent()
+                }
+            }
+        }
         #endif
         #if os(tvOS)
         .fullScreenCover(item: $sourceEditor) { editor in
@@ -345,6 +358,21 @@ struct PlaybackSettingsView: View {
                         // its sides (David's television, 26/11).
                         .padding(.vertical, Desk.pt(4)).padding(.horizontal, Desk.pt(5))
                     }
+                    #if os(tvOS) || os(macOS)
+                    if showsZoneButton {
+                        Button(action: enterSettingsContent) {
+                            Label("Parcourir les zones", systemImage: "arrow.right.to.line")
+                                .font(Desk.font(.callout, .semibold))
+                        }
+                        .deskKey()
+                        .accessibilityIdentifier("settings-next-zone")
+                        #if os(tvOS)
+                        .focused($headerFocus, equals: "settings-next-zone")
+                        .fluxPointerTarget("settings-next-zone", $headerFocus)
+                        #endif
+                        .deskTarget(DeskKeys.pagePrefix + "next-zone", perform: enterSettingsContent)
+                    }
+                    #endif
                     Text(versionLabel).font(Desk.font(.caption2).monospacedDigit()).foregroundStyle(.secondary)
                         .padding(.horizontal, Desk.pt(10)).padding(.bottom, Desk.pt(2))
                 }
@@ -517,11 +545,33 @@ struct PlaybackSettingsView: View {
     /// reaches by their names, and which it scrolls by pushing its edges.
     @ViewBuilder private func pointerScope<V: View>(@ViewBuilder _ content: () -> V) -> some View {
         #if os(tvOS)
-        DeskPointerScope { content() }.fluxPointerPage()
+        content().environment(\.deskPointerFocus, $contentFocus)
+            .onPreferenceChange(FirstSettingsControl.self) { firstContentControl = $0 }
+            .fluxPointerPage()
         #else
         content()
         #endif
     }
+
+    #if os(tvOS) || os(macOS)
+    private var showsZoneButton: Bool {
+        #if os(tvOS)
+        true
+        #else
+        keys != nil
+        #endif
+    }
+
+    private func enterSettingsContent() {
+        #if os(tvOS)
+        if let firstContentControl { contentFocus = firstContentControl }
+        else if let goToDock { goToDock() }
+        else { focusedPage = page }
+        #else
+        _ = keys?.enterContent()
+        #endif
+    }
+    #endif
 
     private var settingsContent: some View {
         VStack(alignment: .leading, spacing: Desk.pt(16)) {
@@ -600,6 +650,11 @@ struct PlaybackSettingsView: View {
                     #endif
                 }
             case .library:
+                section("Catalogue", "Sens de parcours des chaînes, des films et des séries.") {
+                    DeskChoice(title: "Défilement du catalogue",
+                               options: CatalogScrollAxis.allCases.map { ($0, $0.title) },
+                               selection: $catalogAxis)
+                }
                 section("Historique et confidentialité", "Les listes et les positions restent sur votre appareil.") {
                     Text("\(playback.history.entries.count) positions enregistrées")
                     DeskToggle(title: "Reprise automatique", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
@@ -826,6 +881,12 @@ struct PlaybackSettingsView: View {
                 }
                 // Where a bar that is not shown would stand does not matter.
                 .disabled(!dockShown).opacity(dockShown ? 1 : 0.4)
+                #if os(tvOS)
+                if dockShown {
+                    Text("Maintenez la flèche vers le dock pour le rejoindre. La flèche vers le contenu vous ramène à votre sélection.")
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                #endif
             }
             section("Loupe et sélection", "L’icône sous la télécommande, le clavier ou le pointeur grandit, et ses voisines un peu moins.") {
                 DeskChoice(title: "Agrandissement", options: FluxDockZoom.allCases.map { ($0, $0.title) }, selection: $dockZoom)

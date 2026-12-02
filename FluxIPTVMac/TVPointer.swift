@@ -29,6 +29,17 @@ import UIKit.UIGestureRecognizerSubclass
     /// Whether the pointer is the remote now.
     var active: Bool { controller?.pointerActive ?? false }
 
+    struct CatalogInput {
+        let layer: UUID
+        let current: () -> String?
+        let neighbour: (String, RemoteAction) -> String?
+        let move: (String, String) -> Void
+        let dockDirection: () -> RemoteAction?
+        let enterDock: (String) -> Void
+        let returnFromDock: (RemoteAction) -> (() -> Void)?
+    }
+    var catalogInput: CatalogInput?
+
     /// The controllers of the pointer on screen, the last one above the
     /// others: a panel that covers the whole screen brings its own, as the
     /// studio does.
@@ -220,8 +231,9 @@ import UIKit.UIGestureRecognizerSubclass
 
     /// The control of `layer` under `point`, chosen as `FluxPointerTarget.pick` does.
     func target(at point: CGPoint, tolerance: Double, in layer: UUID) -> Target? {
-        let list = targets(in: layer)
-        return FluxPointerTarget.pick(point, frames: list.map(\.frame), tolerance: tolerance).map { list[$0] }
+        FluxPointerTarget.pick(point, among: targets.values, tolerance: tolerance) { target in
+            target.layer == layer ? target.frame : nil
+        }
     }
 
     /// A page that the pointer scrolls by pushing its edges (`fluxPointerPage`),
@@ -604,6 +616,26 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     private var railScrolledAt: CFTimeInterval = 0
     private var railCalm: Task<Void, Never>?
 
+    private var gridInput: FluxPointerState.CatalogInput? {
+        guard !UIAccessibility.isVoiceOverRunning, !FluxPointerState.shared.suspended,
+              let input = FluxPointerState.shared.catalogInput, input.layer == layer else { return nil }
+        return input
+    }
+    private var dockHold: Task<Void, Never>?
+    private var heldDockDirection = false
+    private var dockReturnOnRelease: (() -> Void)?
+    private lazy var gridTouch: FluxGridTouchWatch = {
+        let watch = FluxGridTouchWatch()
+        watch.origin = { [weak self] in self?.gridInput?.current() }
+        watch.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+        watch.allowedPressTypes = []
+        watch.cancelsTouchesInView = false
+        watch.delaysTouchesBegan = false
+        watch.delaysTouchesEnded = false
+        watch.delegate = self
+        return watch
+    }()
+
     private lazy var pan: UIPanGestureRecognizer = {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
@@ -640,16 +672,45 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         arrows.cancelsTouchesInView = false
         arrows.delaysTouchesEnded = false
         arrows.delegate = self
+        arrows.began = { [weak self] direction in
+            guard let self else { return }
+            gridTouch.clear()
+            dockHold?.cancel(); dockHold = nil
+            heldDockDirection = false
+            guard let input = gridInput else { return }
+            if let restore = input.returnFromDock(direction) {
+                dockReturnOnRelease = restore
+                heldDockDirection = true
+                return
+            }
+            guard input.dockDirection() == direction, let origin = input.current() else { return }
+            dockHold = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                guard !Task.isCancelled, let self, self.arrowDown, let live = self.gridInput,
+                      live.dockDirection() == direction else { return }
+                self.heldDockDirection = true
+                live.enterDock(origin)
+            }
+        }
         arrows.changed = { [weak self] down in
             guard let self else { return }
             arrowDown = down
             arrowsUntil = ProcessInfo.processInfo.systemUptime + 0.6
-            if !down { arrowRose = ProcessInfo.processInfo.systemUptime }
+            if !down {
+                arrowRose = ProcessInfo.processInfo.systemUptime
+                dockHold?.cancel(); dockHold = nil
+                heldDockDirection = false
+                if let restore = dockReturnOnRelease {
+                    dockReturnOnRelease = nil
+                    DispatchQueue.main.async { restore() }
+                }
+            }
         }
         arrows.interrupted = { [weak self] in
             // A click or Back may open or close a panel immediately after
             // an arrow. That transition is not another directional move.
             guard let self else { return }
+            dockHold?.cancel(); dockHold = nil; dockReturnOnRelease = nil; heldDockDirection = false; gridTouch.clear()
             arrowDown = false
             arrowsUntil = 0
             arrowRose = 0
@@ -688,7 +749,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         cursor.alpha = 0
         view.addSubview(cursor)
         view.addSubview(toast)
-        for recognizer in [pan, hold, playPauseWatch, arrows, idleClick] as [UIGestureRecognizer] { view.addGestureRecognizer(recognizer) }
+        for recognizer in [pan, hold, playPauseWatch, arrows, idleClick, gridTouch] as [UIGestureRecognizer] { view.addGestureRecognizer(recognizer) }
         FluxPointerState.shared.enter(self)
         #if FLUX_CATALOG_UI_TESTING
         probe.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -788,7 +849,8 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         let active = pointerActive
         if !active { leaveRail() }
         pan.isEnabled = active
-        arrows.isEnabled = active
+        arrows.isEnabled = !FluxPointerState.shared.suspended
+        gridTouch.isEnabled = !active && !FluxPointerState.shared.suspended
         hold.isEnabled = settings.toggles && !FluxPointerState.shared.suspended
         playPauseWatch.isEnabled = hold.isEnabled
         if hold.isEnabled { FluxPointerState.shared.watchesPlayPause = true }
@@ -807,12 +869,31 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         // A swipe goes no longer from one control to the next: the pointer
         // goes where the thumb goes. What the screens move themselves, and
         // the arrows, still move.
+        let heading = context.focusHeading
+        if !heading.isEmpty && heldDockDirection { return false }
+        if !pointerActive, !heading.isEmpty, let origin = gridTouch.startID, let input = gridInput {
+            // Let UIKit recognise a swipe with its normal sensitivity. A diagonal flick
+            // maps to one neighbour, even if the native focus search favours a distant tile.
+            if gridTouch.moved { return false }
+            let direction = gridTouch.direction(for: heading)
+            if let direction {
+                gridTouch.moved = true
+                if let target = input.neighbour(origin, direction) {
+                    DispatchQueue.main.async { input.move(origin, target) }
+                    return false
+                }
+            }
+        }
         guard pointerActive, !context.focusHeading.isEmpty else { return true }
         return arrowsMove
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        // The first step is immediate. Do not let tvOS autorepeat through more
+        // rows while this same press is on its way to becoming a dock shortcut.
+        if dockHold != nil, arrowDown, !context.focusHeading.isEmpty { heldDockDirection = true }
+
         FluxPointerState.shared.lastFocusHeading = context.focusHeading
         // Where the remote is, in either mode, for the edges of the screen.
         if let next = context.nextFocusedItem, let frame = frame(of: next), frame.width > 12, frame.height > 12 {
@@ -1713,6 +1794,55 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     #endif
 }
 
+/// Passive observer: UIKit keeps the remote's tap, click and native swipe threshold.
+private final class FluxGridTouchWatch: UIGestureRecognizer {
+    var origin: () -> String? = { nil }
+    private var originID: String?
+    private var fingerDown = false
+    private var finishedAt: TimeInterval = 0
+    private var start = CGPoint.zero
+    private var delta = CGPoint.zero
+    var moved = false
+
+    var startID: String? {
+        fingerDown || (moved && ProcessInfo.processInfo.systemUptime - finishedAt < 0.18) ? originID : nil
+    }
+    func clear() { originID = nil; moved = false; fingerDown = false }
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        clear()
+        guard touches.count == 1, let touch = touches.first, let id = origin() else { state = .failed; return }
+        originID = id
+        start = touch.location(in: view)
+        delta = .zero
+        fingerDown = true
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let point = touches.first?.location(in: view) else { return }
+        delta = CGPoint(x: point.x - start.x, y: point.y - start.y)
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        fingerDown = false
+        finishedAt = ProcessInfo.processInfo.systemUptime
+        state = .failed
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { clear(); state = .failed }
+
+    func direction(for heading: UIFocusHeading) -> RemoteAction? {
+        let x = abs(delta.x), y = abs(delta.y)
+        if max(x, y) >= 8 {
+            if x > 1.2 * y { return delta.x > 0 ? .right : .left }
+            if y > 1.2 * x { return delta.y > 0 ? .down : .up }
+        }
+        if heading.contains(.left) { return .left }
+        if heading.contains(.right) { return .right }
+        if heading.contains(.up) { return .up }
+        if heading.contains(.down) { return .down }
+        return nil
+    }
+}
+
 /// Says at once when an arrow goes down and when it rises. A long press,
 /// even of no duration, begins on the next turn of the run loop: the focus
 /// engine has by then refused to move for the arrow (bench of the 0.9.5,
@@ -1720,19 +1850,29 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 /// press goes on to the screens: this only watches it.
 private final class FluxArrowWatch: UIGestureRecognizer {
     var changed: (_ down: Bool) -> Void = { _ in }
+    var began: (RemoteAction) -> Void = { _ in }
     var interrupted: () -> Void = {}
     private var down = false
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-        let arrows: Set<UIPress.PressType> = [.upArrow, .downArrow, .leftArrow, .rightArrow]
-        guard presses.contains(where: { arrows.contains($0.type) }) else {
+        guard let direction = presses.compactMap({ press -> RemoteAction? in
+            switch press.type {
+            case .upArrow: .up
+            case .downArrow: .down
+            case .leftArrow: .left
+            case .rightArrow: .right
+            default: nil
+            }
+        }).first else {
             down = false
             interrupted()
             state = .failed
             return
         }
+        if down { return }
         down = true
         changed(true)
+        began(direction)
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {
@@ -2113,8 +2253,17 @@ private final class FluxPointerToast: UIVisualEffectView {
 }
 /// A SwiftUI button receives Select as a native press on tvOS. Observe the
 /// focused button in the window, including when the pointer moved focus to it.
-struct FluxSelectHold: UIViewRepresentable {
+struct FluxSelectHold: View {
     @Environment(\.isFocused) private var focused
+    let began: () -> Void
+    let held: () -> Void
+
+    var body: some View {
+        if focused { FocusedSelectWatch(began: began, held: held) }
+    }
+}
+
+private struct FocusedSelectWatch: UIViewRepresentable {
     let began: () -> Void
     let held: () -> Void
 
@@ -2145,15 +2294,17 @@ struct FluxSelectHold: UIViewRepresentable {
 
     final class Target: UIView {
         let watch = Watch()
-        var buttonHasFocus = false { didSet { if buttonHasFocus != oldValue { installGesture() } } }
-        override func didMoveToWindow() { super.didMoveToWindow(); installGesture() }
-        private func installGesture() {
-            if watch.view !== window || !buttonHasFocus {
-                watch.cancelPending()
-                watch.view?.removeGestureRecognizer(watch)
-            }
-            if buttonHasFocus && watch.view == nil { window?.addGestureRecognizer(watch) }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard watch.view !== window else { return }
+            watch.cancelPending()
+            watch.view?.removeGestureRecognizer(watch)
+            window?.addGestureRecognizer(watch)
         }
+    }
+    static func dismantleUIView(_ view: Target, coordinator: ()) {
+        view.watch.cancelPending()
+        view.watch.view?.removeGestureRecognizer(view.watch)
     }
     func makeUIView(context: Context) -> Target {
         let view = Target()
@@ -2169,7 +2320,6 @@ struct FluxSelectHold: UIViewRepresentable {
     func updateUIView(_ view: Target, context: Context) {
         view.watch.began = began
         view.watch.held = held
-        view.buttonHasFocus = focused
     }
 }
 

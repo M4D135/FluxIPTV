@@ -66,6 +66,26 @@ final class CatalogSearchTests: XCTestCase {
         XCTAssertNil(found.slice(group: "Absente").index(of: "m0"))
     }
 
+    func testPairFilterStillChecksAdjacentAndRepeatedLettersExactly() throws {
+        let items = [
+            item("separate", "ab xb xc bc", group: "A"),
+            item("ordered", "XábcX", group: "A"),
+            item("category", "", group: "ABC"),
+            item("one", "ab", group: "A"),
+            item("two", "c", group: "A"),
+            item("repeat", "aba", group: "A"),
+            item("many", "ababa", group: "A")
+        ]
+        let index = CatalogIndex(items)
+        let queries = [("abc", ["ordered", "category"]), ("aba", ["repeat", "many"]),
+                       ("ababa", ["many"]), ("c", ["separate", "ordered", "category", "two"])]
+        for (query, expected) in queries {
+            let hits = try index.matching(kind: .movie, search: query)
+            XCTAssertEqual(hits.all.items.map(\.id), expected)
+            XCTAssertEqual(try index.count(kind: .movie, search: query), expected.count)
+        }
+    }
+
     func testPartsOfTheCatalogueReadTheirTitlesWithoutCopies() {
         let items = (0..<500).map { item("m\($0)", "Film \($0)", group: "Rayon \($0 % 7)") }
         let index = CatalogIndex(items)

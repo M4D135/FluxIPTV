@@ -24,7 +24,8 @@ public enum LiveTVPreviewDelay: Int, CaseIterable, Identifiable, Sendable {
 /// more; the launch removes them where they are left.
 public enum FluxRetiredPreferences {
     public static let keys = ["fluxiptv.dock.shown.v1", "fluxiptv.liveTV.automaticPreview.v1",
-                              "fluxiptv.liveTV.previewDelay.v1", "fluxiptv.liveTV.previewDelay.migrated.v2"]
+                              "fluxiptv.liveTV.previewDelay.v1", "fluxiptv.liveTV.previewDelay.migrated.v2",
+                              "fluxiptv.desk.storyOpen.v1"]
 
     public static func forget(_ defaults: UserDefaults = .standard) {
         for key in keys where defaults.object(forKey: key) != nil { defaults.removeObject(forKey: key) }

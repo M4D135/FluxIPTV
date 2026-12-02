@@ -53,7 +53,8 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
         return low < lower + count && picks[low] == place ? low - lower : nil
     }
 
-    /// The category of the item at `position`, read without copying the item.
+    /// Read individual catalogue fields without retaining a whole item for each title.
+    fileprivate func name(at position: Int) -> String { storage[Int(place(position))].name }
     fileprivate func group(at position: Int) -> String { storage[Int(place(position))].group }
 
     /// The items from `range`, without copying them.
@@ -134,10 +135,27 @@ public struct CatalogSlice: Sendable {
         CatalogSlice(items: items.picking(ids.compactMap { index(of: $0) }.sorted()), places: places)
     }
     /// A virtual grid: no allocation of tens of thousands of focus IDs/rows per click.
-    public func move(from current: String?, action: RemoteAction, prefix: [[String]], columns: Int) -> String? {
+    public func move(from current: String?, action: RemoteAction, prefix: [[String]], columns: Int,
+                     horizontalRows: Int? = nil) -> String? {
         guard !items.isEmpty else { return RemoteNavigation.move(from: current, action: action, rows: prefix) }
         let width = max(1,columns)
         if let i = index(of: current) {
+            if let horizontalRows {
+                let height = max(1, horizontalRows)
+                let col = i / height, row = i % height
+                switch action {
+                case .left: return col > 0 ? items[i - height].id : items[i].id
+                case .right:
+                    if i + height < items.count { return items[i + height].id }
+                    return col < (items.count - 1) / height ? items[items.count - 1].id : items[i].id
+                case .up:
+                    if row == 0, let last = prefix.last(where: { !$0.isEmpty }) { return last[min(col, last.count - 1)] }
+                    return items[max(0, i - 1)].id
+                case .down:
+                    return row + 1 < height && i + 1 < items.count ? items[i + 1].id : items[i].id
+                default: return items[i].id
+                }
+            }
             let row = i / width, col = i % width
             switch action {
             case .left: return items[max(row * width,i-1)].id
@@ -154,7 +172,13 @@ public struct CatalogSlice: Sendable {
         }
         let head = prefix.filter { !$0.isEmpty }
         guard let current, let r = head.firstIndex(where: { $0.contains(current) }), let c = head[r].firstIndex(of: current) else { return head.first?.first ?? items.first?.id }
-        if action == .down && r == head.count-1 { return items[min(min(c,width-1),items.count-1)].id }
+        if action == .down && r == head.count-1 {
+            if let horizontalRows {
+                let height = max(1, horizontalRows)
+                return items[min(c, (items.count - 1) / height) * height].id
+            }
+            return items[min(min(c,width-1),items.count-1)].id
+        }
         return RemoteNavigation.move(from: current,action:action,rows:head)
     }
 }
@@ -277,18 +301,41 @@ struct CatalogSearchKeys: Sendable {
     private let ends: [Int32]
     /// The folded name of each category, by its number.
     let groups: [[UInt8]]
+    /// One bit per hashed adjacent byte pair. A missing bit rules out the
+    /// name; passing this test still requires an exact substring match.
+    private let namePairs: [UInt64]
+
+    private static func pairs(_ bytes: UnsafeBufferPointer<UInt8>, from start: Int, to end: Int) -> UInt64 {
+        guard end - start >= 2 else { return 0 }
+        var result: UInt64 = 0
+        var previous = Int(bytes[start])
+        for offset in (start + 1)..<end {
+            let next = Int(bytes[offset])
+            result |= UInt64(1) << ((previous * 31 + next) & 63)
+            previous = next
+        }
+        return result
+    }
 
     init(_ items: CatalogItems, groups: CatalogGroups) {
         var names: [UInt8] = []
         names.reserveCapacity(items.count * 32)
         var ends: [Int32] = []
         ends.reserveCapacity(items.count)
-        for item in items {
-            CatalogSearch.append(item.name, to: &names)
+        for position in items.indices {
+            CatalogSearch.append(items.name(at: position), to: &names)
             ends.append(Int32(names.count))
         }
         self.names = names
         self.ends = ends
+        self.namePairs = names.withUnsafeBufferPointer { bytes in
+            var start = 0
+            return ends.map { limit in
+                let end = Int(limit)
+                defer { start = end }
+                return Self.pairs(bytes, from: start, to: end)
+            }
+        }
         self.groups = groups.names.map(CatalogSearch.fold)
     }
 
@@ -296,8 +343,10 @@ struct CatalogSearchKeys: Sendable {
     func withNames<Result>(_ needle: [UInt8], _ body: ((Int) -> Bool) throws -> Result) rethrows -> Result {
         try names.withUnsafeBufferPointer { text in
             try needle.withUnsafeBufferPointer { term in
-                try ends.withUnsafeBufferPointer { ends in
+                let requiredPairs = Self.pairs(term, from: 0, to: term.count)
+                return try ends.withUnsafeBufferPointer { ends in
                     try body { position in
+                        if namePairs[position] & requiredPairs != requiredPairs { return false }
                         let start = position == 0 ? 0 : Int(ends[position - 1]), end = Int(ends[position])
                         guard term.count <= end - start, let base = text.baseAddress, let wanted = term.baseAddress else { return false }
                         return ByteSearch.contains(base + start, end - start, wanted, term.count)
@@ -401,7 +450,8 @@ public struct CatalogIndex: Sendable {
         var labels: [IPTVMediaKind: [String?]] = [:]
         var labelUse: [String: Int] = [:]
         for kind in mediaKinds {
-            let found = (slices[kind] ?? []).map { MediaLanguage.titleLabel(of: $0.name) }
+            let titles = slices[kind] ?? []
+            let found = titles.indices.map { MediaLanguage.titleLabel(of: titles.name(at: $0)) }
             for label in found { if let label { labelUse[label, default: 0] += 1 } }
             labels[kind] = found
         }
@@ -414,6 +464,7 @@ public struct CatalogIndex: Sendable {
         var found: [IPTVMediaKind: [String: Int]] = [:]
         for kind in mediaKinds {
             let titles = slices[kind] ?? []
+            var counts: [String: Int] = [:]
             var codesOfKind: [String] = []
             codesOfKind.reserveCapacity(titles.count)
             for (position, label) in (labels[kind] ?? []).enumerated() {
@@ -429,8 +480,9 @@ public struct CatalogIndex: Sendable {
                 }
                 let language = code ?? MediaLanguage.unknownCode
                 codesOfKind.append(language)
-                found[kind, default: [:]][language, default: 0] += 1
+                counts[language, default: 0] += 1
             }
+            found[kind] = counts
             detected[kind] = codesOfKind
         }
         var languageCodes = [""]
@@ -440,8 +492,11 @@ public struct CatalogIndex: Sendable {
         var byGroup: [IPTVMediaKind: [String: [String: Int]]] = [:]
         for kind in mediaKinds {
             let titles = slices[kind] ?? []
+            let counts = found[kind] ?? [:]
+            var totalsOfKind: [String: Int] = [:]
+            var groupsOfKind: [String: [String: Int]] = [:]
             for (position, code) in (detected[kind] ?? []).enumerated() {
-                let stray = code != MediaLanguage.unknownCode && (found[kind]?[code] ?? 0) < Self.titleLabelThreshold
+                let stray = code != MediaLanguage.unknownCode && (counts[code] ?? 0) < Self.titleLabelThreshold
                 let language = stray ? MediaLanguage.unknownCode : code
                 let number: UInt16
                 if let known = numbers[language] { number = known }
@@ -451,9 +506,11 @@ public struct CatalogIndex: Sendable {
                     languageCodes.append(language)
                 }
                 languageOfPlace[Int(titles.place(position))] = number
-                totals[kind, default: [:]][language, default: 0] += 1
-                byGroup[kind, default: [:]][titles.group(at: position), default: [:]][language, default: 0] += 1
+                totalsOfKind[language, default: 0] += 1
+                groupsOfKind[titles.group(at: position), default: [:]][language, default: 0] += 1
             }
+            totals[kind] = totalsOfKind
+            byGroup[kind] = groupsOfKind
         }
         self.languageOfPlace = languageOfPlace
         self.languageCodes = languageCodes

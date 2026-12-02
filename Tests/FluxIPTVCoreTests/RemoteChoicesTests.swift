@@ -231,6 +231,12 @@ final class RemoteChoicesTests: XCTestCase {
         XCTAssertNil(FluxPointerTarget.pick(CGPoint(x: 900, y: 120), frames: [panel, button]))
         XCTAssertEqual(FluxPointerTarget.pick(CGPoint(x: 806, y: 120), frames: [panel, button], tolerance: 12), 0)
         XCTAssertNil(FluxPointerTarget.pick(CGPoint(x: 900, y: 120), frames: [.null, .zero], tolerance: 12))
+        let frames = [CGRect(x: 0, y: 0, width: 10, height: 10), CGRect(x: 16, y: 18, width: 5, height: 5)]
+        let corner = CGPoint(x: 13, y: 14)
+        XCTAssertEqual(FluxPointerTarget.pick(corner, frames: frames, tolerance: 5), 0)
+        XCTAssertNil(FluxPointerTarget.pick(corner, frames: frames, tolerance: 4.9))
+        XCTAssertEqual(FluxPointerTarget.pick(corner, among: frames.indices, tolerance: 5) { $0 == 0 ? nil : frames[$0] }, 1)
+
     }
 
     func testTheFocusedControlIsKnownByWhereItStands() {

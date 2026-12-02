@@ -1,3 +1,5 @@
+import { catalogGrid } from "./catalog-grid.mjs";
+
 // The dock, the welcome page and the source form have their own remote controls.
 const controls = "button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary";
 
@@ -45,7 +47,7 @@ function editingText(node, key) {
 }
 
 // Use one handler per press. Native controls keep text editing, seeking and activation.
-export function navigateTV(event, {main, dialog, roomEntry, showCategories}) {
+export function navigateTV(event, {main, dialog, roomEntry, focusDock, dockDirection, showCategories}) {
   const node = event.target;
   const key = event.key;
   if (key === "Enter" && event.repeat) { event.preventDefault(); return true; }
@@ -75,6 +77,17 @@ export function navigateTV(event, {main, dialog, roomEntry, showCategories}) {
       next = buttons.includes(node) ? inDirection(node, buttons, key) : buttons[0];
     }
   } else if (grid?.contains(node)) {
+    const viewport = catalogGrid(grid);
+    if (viewport) {
+      event.preventDefault();
+      if (viewport.move(Number(node.dataset.mediaIndex), key)) return true;
+      if (key === dockDirection() && focusDock(node)) return true;
+      if (key === backward) {
+        const category = chosenCategory();
+        if (category?.getClientRects().length) category.focus(); else showCategories();
+      } else if (key === "ArrowUp") inDirection(node, available(top), key)?.focus();
+      return true;
+    }
     const tiles = Array.from(grid.children);
     const at = tiles.indexOf(node);
     const columns = Math.max(1,getComputedStyle(grid).gridTemplateColumns.split(/\s+/).length);
@@ -104,6 +117,7 @@ export function navigateTV(event, {main, dialog, roomEntry, showCategories}) {
     next = roomEntry();
   }
   event.preventDefault();
-  next?.focus();
+  if (next) next.focus();
+  else if (!dialog && key === dockDirection()) focusDock(node);
   return true;
 }

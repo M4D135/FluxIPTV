@@ -55,6 +55,9 @@ export function settings(ctx, section, change) {
   const subtitles = {Sources:"Vos abonnements et vos playlists.", Apparence:"Studio, image du titre, thème, couleurs des écrans et fiches.", Graphismes:"Qualité et réglages graphiques de l’appareil.", Dock:"Emplacement, loupe, icônes, raccourcis et dossiers.", Clavier:"Navigation et touche Retour.", Vidéo:"Moteur de lecture et déplacements dans la vidéo.", Réseau:"Compromis entre zapping et stabilité.", "Audio et sous-titres":"Pistes du média en cours et volume.", Bibliothèque:"Historique de lecture et confidentialité.", Diagnostic:"État du lecteur, sans adresse ni mot de passe."};
   const intro = el("header", null, "settings-heading");
   intro.append(panel.firstChild, el("p", uiText(subtitles[section])));
+  const zones = namedButton(uiText("Parcourir les zones"), ctx.cycleZone, "layout");
+  zones.className = "pill settings-zones";
+  intro.append(zones);
   panel.append(intro);
   function card(title, description) {
     group = el("section", null, "prefs-card");
@@ -327,6 +330,7 @@ export function settings(ctx, section, change) {
     info(
       uiText("Les flèches déplacent la sélection. Entrée ouvre le titre. Échap revient en arrière et Tab parcourt les commandes."),
     );
+    info(uiText("Maintenez la flèche vers le dock pour le rejoindre. La flèche vers le contenu vous ramène à votre sélection."));
     choice("Retour dans un écran", "back", [
       ["screen", "Quitter l’écran"],
       ["bar", "Revenir au dock"],
@@ -361,6 +365,7 @@ export function settings(ctx, section, change) {
       ["on", "Affichés"],
     ]);
   } else if (section === "Bibliothèque") {
+    choice("Défilement du catalogue", "catalogFlow", [["vertical", "Vertical"], ["horizontal", "Horizontal"]]);
     info(source ? source.label : uiText("Aucune source active."));
     for (const [k, r] of Object.entries(rooms).filter(([, r]) => r.kind))
       panel.append(

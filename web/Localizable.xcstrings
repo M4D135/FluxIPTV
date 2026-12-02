@@ -2081,6 +2081,58 @@
     }
    }
   },
+  "Maintenez la flèche vers le dock pour le rejoindre. La flèche vers le contenu vous ramène à votre sélection.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Maintenez la flèche vers le dock pour le rejoindre. La flèche vers le contenu vous ramène à votre sélection."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hold the arrow toward the dock to reach it. Press the arrow toward the content to return to your selection."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mantén pulsada la flecha hacia el dock para ir a él. Pulsa la flecha hacia el contenido para volver a tu selección."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mantenha a seta em direção ao dock pressionada para acessá-lo. Pressione a seta em direção ao conteúdo para voltar à sua seleção."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Удерживайте стрелку в сторону док-панели, чтобы перейти к ней. Стрелка в сторону содержимого вернёт вас к выбранному элементу."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "按住指向程序坞的方向键即可前往程序坞。按指向内容区域的方向键即可返回之前的选择。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dock の方向の矢印キーを長押しすると Dock に移動します。コンテンツの方向の矢印キーを押すと、選択していた項目に戻ります。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "اضغط مطولًا على السهم باتجاه شريط التطبيقات للانتقال إليه. اضغط على السهم باتجاه المحتوى للعودة إلى اختيارك."
+     }
+    }
+   }
+  },
   "Maintenir pour ajouter aux favoris": {
    "localizations": {
     "fr": {
@@ -9825,6 +9877,58 @@
      "stringUnit": {
       "state": "translated",
       "value": "جارٍ تحميل الحلقات..."
+     }
+    }
+   }
+  },
+  "Chargement de la liste…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Chargement de la liste…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Loading playlist…"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cargando la lista…"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Carregando a lista…"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Загрузка плейлиста…"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "正在加载播放列表…"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "プレイリストを読み込み中…"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "جارٍ تحميل قائمة التشغيل…"
      }
     }
    }
@@ -55325,6 +55429,266 @@
      "stringUnit": {
       "state": "translated",
       "value": "✓ تمت المشاهدة"
+     }
+    }
+   }
+  },
+  "Catalogue": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Catalogue"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Catalogue"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Catálogo"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Catálogo"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Каталог"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "目录"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "カタログ"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "الكتالوج"
+     }
+    }
+   }
+  },
+  "Défilement du catalogue": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Défilement du catalogue"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Catalogue scrolling"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Desplazamiento del catálogo"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Rolagem do catálogo"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Прокрутка каталога"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "目录滚动方向"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "カタログのスクロール"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تمرير الكتالوج"
+     }
+    }
+   }
+  },
+  "Horizontal": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Horizontal"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Horizontal"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Horizontal"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Horizontal"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Горизонтально"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "横向"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "横方向"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "أفقي"
+     }
+    }
+   }
+  },
+  "Sens de parcours des chaînes, des films et des séries.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sens de parcours des chaînes, des films et des séries."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Browsing direction for channels, movies and series."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dirección de desplazamiento para canales, películas y series."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sentido de navegação para canais, filmes e séries."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Направление просмотра каналов, фильмов и сериалов."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "频道、电影和剧集的浏览方向。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "チャンネル、映画、シリーズのスクロール方向。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "اتجاه التصفح للقنوات والأفلام والمسلسلات."
+     }
+    }
+   }
+  },
+  "Vertical": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vertical"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vertical"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vertical"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vertical"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Вертикально"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "纵向"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "縦方向"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "عمودي"
      }
     }
    }

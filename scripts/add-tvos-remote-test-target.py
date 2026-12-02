@@ -25,15 +25,19 @@ def replace_once(pattern: str, replacement, text: str) -> str:
     return result
 
 
-def configure(smoke_repo: Path, bundle_id: str) -> None:
+def configure(smoke_repo: Path, bundle_id: str, startup: bool = False) -> None:
     smoke_repo = smoke_repo.resolve()
     fixture = smoke_repo / "FluxIPTVMac/FluxIPTVApp.swift"
-    source = smoke_repo / "Tests/Native/TVRemoteNavigationTests.swift"
+    test_file = "TVHomeStartupTests.swift" if startup else "TVRemoteNavigationTests.swift"
+    source = smoke_repo / "Tests/Native" / test_file
     project = smoke_repo / "FluxIPTV-AppleTV.xcodeproj"
     project_file = project / "project.pbxproj"
     if (smoke_repo / ".git").exists() or smoke_repo == Path(__file__).resolve().parent.parent:
         raise ValueError("Refusing to modify the working repository; use its disposable smoke copy.")
-    if "@main @MainActor private struct TVCatalogUISmoke" not in fixture.read_text():
+    if startup:
+        if bundle_id != "com.m4d135.FluxIPTV.TVHomeStartup" or "struct FluxIPTVApp: App" not in fixture.read_text():
+            raise ValueError("The launch regression needs the production app in its isolated test bundle.")
+    elif "@main @MainActor private struct TVCatalogUISmoke" not in fixture.read_text():
         raise ValueError("The temporary app entry point must already be the TV catalogue fixture.")
     if not source.is_file() or not project_file.is_file() or project_file.is_symlink():
         raise ValueError("The smoke copy is missing its regular project file or remote test source.")
@@ -72,7 +76,7 @@ def configure(smoke_repo: Path, bundle_id: str) -> None:
     edit_object("project", extend_project)
     objects = [
         object_text("remote-ui-source", "PBXFileReference",
-                    'lastKnownFileType = sourcecode.swift; path = TVRemoteNavigationTests.swift; sourceTree = "<group>";'),
+                    f'lastKnownFileType = sourcecode.swift; path = {test_file}; sourceTree = "<group>";'),
         object_text("remote-ui-group", "PBXGroup",
                     f'children = ({uid("remote-ui-source")},); path = Tests/Native; sourceTree = "<group>";'),
         object_text("remote-ui-build", "PBXBuildFile", f'fileRef = {uid("remote-ui-source")};'),
@@ -147,8 +151,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke-repository", required=True, type=Path)
     parser.add_argument("--app-bundle-id", required=True)
+    parser.add_argument("--production-startup", action="store_true")
     args = parser.parse_args()
     try:
-        configure(args.smoke_repository, args.app_bundle_id)
+        configure(args.smoke_repository, args.app_bundle_id, args.production_startup)
     except (OSError, ValueError, ET.ParseError) as error:
         parser.exit(1, f"Cannot configure temporary tvOS remote tests: {error}\n")

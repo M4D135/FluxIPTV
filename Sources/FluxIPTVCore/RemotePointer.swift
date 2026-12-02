@@ -243,21 +243,33 @@ public enum FluxPointerTarget {
     /// the panel. Without one, the nearest frame within `tolerance`, so that
     /// the narrow gap between two titles does not lose the selection.
     public static func pick(_ point: CGPoint, frames: [CGRect], tolerance: Double = 0) -> Int? {
-        var best: (index: Int, area: Double)?
-        for (index, frame) in frames.enumerated() where !frame.isNull && !frame.isEmpty && frame.contains(point) {
-            let area = Double(frame.width * frame.height)
-            if best == nil || area < best!.area { best = (index, area) }
+        pick(point, among: frames.indices, tolerance: tolerance) { frames[$0] }
+    }
+
+    /// The frame can be absent when a control belongs to another window layer.
+    public static func pick<Candidates: Sequence>(_ point: CGPoint, among candidates: Candidates, tolerance: Double,
+                                                  frameOf: (Candidates.Element) -> CGRect?) -> Candidates.Element? {
+        var inside: Candidates.Element?
+        var smallestArea = Double.infinity
+        var near: Candidates.Element?
+        var nearestSquared = Double.infinity
+        let radiusSquared = tolerance * tolerance
+        for candidate in candidates {
+            guard let frame = frameOf(candidate), !frame.isNull, !frame.isEmpty else { continue }
+            if frame.contains(point) {
+                let area = Double(frame.width * frame.height)
+                if inside == nil || area < smallestArea { inside = candidate; smallestArea = area }
+            } else if inside == nil && tolerance > 0 {
+                let dx = max(0, Double(frame.minX - point.x), Double(point.x - frame.maxX))
+                let dy = max(0, Double(frame.minY - point.y), Double(point.y - frame.maxY))
+                let squared = dx * dx + dy * dy
+                if squared <= radiusSquared && (near == nil || squared < nearestSquared) {
+                    near = candidate
+                    nearestSquared = squared
+                }
+            }
         }
-        if let best { return best.index }
-        guard tolerance > 0 else { return nil }
-        var nearest: (index: Int, distance: Double)?
-        for (index, frame) in frames.enumerated() where !frame.isNull && !frame.isEmpty {
-            let dx = max(Double(frame.minX - point.x), 0, Double(point.x - frame.maxX))
-            let dy = max(Double(frame.minY - point.y), 0, Double(point.y - frame.maxY))
-            let distance = (dx * dx + dy * dy).squareRoot()
-            if distance <= tolerance, nearest == nil || distance < nearest!.distance { nearest = (index, distance) }
-        }
-        return nearest?.index
+        return inside ?? near
     }
 
     /// Whether the control that has the focus, drawn at `focused`, is the

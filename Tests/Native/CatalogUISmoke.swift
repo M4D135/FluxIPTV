@@ -430,9 +430,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // and OK gives the dock the one chosen.
             Scenario(kind: .movie, filename: "keys-settings-themes.png", settings: .appearance,
                      actions: [.up, .right, .down, .down, .right, .select], expectedFocus: "dock-theme-*"),
-            // Past the last row of the column the keyboard returns to the dock.
+            // The same quick jump as Tab (and Play on a remote), from the
+            // dock into the column and on to the first actual control.
+            Scenario(kind: .movie, filename: "keys-settings-zones.png", settings: .graphics,
+                     actions: [.playPause, .playPause], expectedFocus: "preset-automatic"),
+            // Past the zone button at the foot of the column, return to the dock.
             Scenario(kind: .movie, filename: "keys-settings-dock.png", settings: .appearance,
-                     actions: [.up] + Array(repeating: .down, count: 9), expectedFocus: FluxDockItem.settings.focusID),
+                     actions: [.up] + Array(repeating: .down, count: 10), expectedFocus: FluxDockItem.settings.focusID),
             // "ne pas laisser de fonctionnalité vide": keys a pause apart, each
             // a fresh press. The television starts on its first channel, as
             // the screen asks since the 0.9.12 (up to the 0.9.11 the first

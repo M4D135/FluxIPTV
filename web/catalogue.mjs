@@ -174,7 +174,7 @@ function extension(value, fallback) {
 }
 export async function loadXtream(
   { server, username, password, tvFormat = "m3u8", transportOrigin, androidMedia = false },
-  signal,
+  signal, progress,
 ) {
   const base = address(server);
   if (!base || !username || !password || base.username || base.password)
@@ -349,7 +349,11 @@ export async function loadXtream(
     }
     return rows;
   }
-  const outcomes = await Promise.allSettled(catalogTypes.map(loadType));
+  let completed = 1; // Authentication succeeded. Each finished catalogue contributes one more step.
+  progress?.(completed, 1 + catalogTypes.length);
+  const outcomes = await Promise.allSettled(catalogTypes.map(type => loadType(type).finally(() => {
+    if (!signal?.aborted) progress?.(++completed, 1 + catalogTypes.length);
+  })));
   if (signal?.aborted)
     throw new DOMException(uiText("Chargement annulé."), "AbortError");
   const items = outcomes.flatMap((part) =>

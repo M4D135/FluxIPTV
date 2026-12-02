@@ -37,6 +37,35 @@ public enum RemoteNavigation {
         }
     }
 
+    /// One neighbour on the current or adjacent strip. At an outer edge UIKit chooses the next zone.
+    public static func gridNeighbour(index: Int, count: Int, columns: Int, direction: RemoteAction,
+                                     horizontal: Bool = false) -> Int? {
+        guard index >= 0, index < count else { return nil }
+        let lanes = max(1, columns)
+        if horizontal {
+            switch direction {
+            case .up: return index % lanes > 0 ? index - 1 : nil
+            case .down: return index % lanes < lanes - 1 && index + 1 < count ? index + 1 : nil
+            case .left: return index >= lanes ? index - lanes : nil
+            case .right:
+                let columnStart = index - index % lanes
+                guard count - columnStart > lanes else { return nil }
+                return index + min(lanes, count - 1 - index)
+            default: return nil
+            }
+        }
+        switch direction {
+        case .left: return index % lanes > 0 ? index - 1 : nil
+        case .right: return index % lanes < lanes - 1 && index + 1 < count ? index + 1 : nil
+        case .up: return index >= lanes ? index - lanes : nil
+        case .down:
+            let rowStart = index - index % lanes
+            guard count - rowStart > lanes else { return nil }
+            return index + min(lanes, count - 1 - index)
+        default: return nil
+        }
+    }
+
     /// A click selects; a swipe chooses its dominant axis. A long stationary press opens options.
     public static func touch(dx: Double, dy: Double, seconds: Double, threshold: Double = 24) -> RemoteAction {
         if max(abs(dx), abs(dy)) < threshold { return seconds >= 0.65 ? .options : .select }

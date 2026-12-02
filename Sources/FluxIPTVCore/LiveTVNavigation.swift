@@ -3,7 +3,7 @@
 public enum LiveTVNavigation {
     public static func move(from current: String?, action: RemoteAction, channels: CatalogSlice,
                             columns: Int, sidebarIDs: [String], preferredSidebarID: String?, preferredChannelID: String? = nil,
-                            prefix: [[String]]) -> String? {
+                            prefix: [[String]], horizontalRows: Int? = nil) -> String? {
         if let current, let sidebarIndex = sidebarIDs.firstIndex(of: current) {
             switch action {
             case .right: return channels.item(id: preferredChannelID)?.id ?? channels.items.first?.id ?? prefix.last?.first ?? current
@@ -13,10 +13,11 @@ public enum LiveTVNavigation {
             default: return current
             }
         }
-        if action == .left, let index = channels.index(of: current), index.isMultiple(of: max(1, columns)),
+        if action == .left, let index = channels.index(of: current),
+           horizontalRows != nil ? index < max(1, horizontalRows!) : index.isMultiple(of: max(1, columns)),
            let first = sidebarIDs.first {
             return preferredSidebarID.flatMap { sidebarIDs.contains($0) ? $0 : nil } ?? first
         }
-        return channels.move(from: current, action: action, prefix: prefix, columns: columns)
+        return channels.move(from: current, action: action, prefix: prefix, columns: columns, horizontalRows: horizontalRows)
     }
 }

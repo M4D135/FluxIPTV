@@ -24,7 +24,8 @@ public struct XtreamClient: Sendable {
     }
 
     public func fetchCatalogSections(
-        server: URL, username: String, password: String, sourceID: UUID
+        server: URL, username: String, password: String, sourceID: UUID,
+        didLoadPart: (@Sendable () async -> Void)? = nil
     ) async throws -> CatalogResponse {
         let auth = try await request(server: server, username: username, password: password, action: nil)
         guard let user = auth as? [String: Any],
@@ -32,6 +33,7 @@ public struct XtreamClient: Sendable {
             throw IPTVError.invalidResponse
         }
         guard Self.string(info["auth"]) == "1" else { throw IPTVError.authenticationFailed }
+        await didLoadPart?()
 
         @Sendable func load(_ kind: IPTVMediaKind) async -> [IPTVItem]? {
             let actions: (String, String)
@@ -40,8 +42,10 @@ public struct XtreamClient: Sendable {
             case .movie: actions = ("get_vod_streams", "get_vod_categories")
             case .series: actions = ("get_series", "get_series_categories")
             }
-            return await section(server: server, username: username, password: password, streams: actions.0,
-                                 categories: actions.1, sourceID: sourceID, kind: kind)
+            let items = await section(server: server, username: username, password: password, streams: actions.0,
+                                      categories: actions.1, sourceID: sourceID, kind: kind)
+            await didLoadPart?()
+            return items
         }
         #if os(tvOS)
         // Keep only one large JSON response in memory while decoding it on the television.

@@ -21,6 +21,20 @@ struct FluxWindowLook: Equatable {
     let second: Color
 }
 
+extension FluxWindowLook {
+    var progressColors: [Color] {
+        switch theme {
+        case .phosphor: [DockSkin.phosphorInk.color]
+        case .greenDesk: [DockSkin.deskGreen.color, .white]
+        case .fourColor: [DockSkin.fourOrange.color]
+        case .bevel, .eightColor: [DockSkin.silver.color, .white]
+        case .artDeco: [Color(red: 0.80, green: 0.55, blue: 0.33), Color(red: 0.95, green: 0.78, blue: 0.52)]
+        case .amber, .ceramic: [Color(red: 0.93, green: 0.77, blue: 0.50)]
+        default: [accent, second]
+        }
+    }
+}
+
 private struct FluxWindowLookKey: EnvironmentKey {
     static let defaultValue: FluxWindowLook? = nil
 }

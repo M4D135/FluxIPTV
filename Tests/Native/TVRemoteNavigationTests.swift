@@ -5,6 +5,33 @@ import CoreImage
 /// These tests observe accessibility state and rendered text. Every navigation/activation
 /// comes from XCUIRemote, through the real tvOS focus engine and production UI.
 final class TVRemoteNavigationTests: XCTestCase {
+    @MainActor
+    func testPlayPauseCyclesSettingsColumnControlsAndDock() {
+        for hideDock in [false, true] {
+            let app = launch("settings-remote", environment: ["FLUX_UI_DOCK_HIDDEN": hideDock ? "1" : "0"])
+            let page = element("settings-page-remote", in: app)
+            let first = element("settings-remote-mode-classic", in: app)
+            let dock = element("navigation-settings", in: app)
+            let next = element("settings-next-zone", in: app)
+            assertFocus(page, in: app)
+            XCUIRemote.shared.press(.playPause)
+            assertFocus(first, in: app)
+            XCUIRemote.shared.press(.playPause)
+            if !hideDock {
+                assertFocus(dock, in: app)
+                XCUIRemote.shared.press(.playPause)
+            }
+            assertFocus(page, in: app)
+            move(.down, to: next, maximumPresses: 8, in: app)
+            if !hideDock { retainScreenshot("reglages-parcourir-les-zones", in: app) }
+            XCUIRemote.shared.press(.select)
+            XCTAssertFalse(holdsFocus(next))
+            XCUIRemote.shared.press(.playPause)
+            assertFocus(hideDock ? element("settings-page-diagnostic", in: app) : dock, in: app)
+            app.terminate()
+        }
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -1105,16 +1132,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(sheetFrame.height, app.frame.height * 0.8, "Film page: \(sheetFrame)")
         XCTAssertFalse(element("navigation-tab-movie", in: app).exists, "The dock must not cover the full-screen film page.")
 
-        // The actions are one row. Its edge reaches the visible next-film
-        // arrow without changing the film until that arrow is activated.
+        XCTAssertFalse(next.exists)
+        XCTAssertFalse(element("media-detail-detail-previous", in: app).exists)
         XCUIRemote.shared.press(.right)
         assertFocus(favorite, in: app)
-        XCUIRemote.shared.press(.right)
-        assertFocus(next, in: app)
         assertCondition(NSPredicate(format: "label == %@", "La dernière séance"),
                         on: element("media-detail-title", in: app), in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocus(favorite, in: app)
         // Up from the actions reaches the close button.
         move(.left, to: play, maximumPresses: 3, in: app)
         XCUIRemote.shared.press(.up)
@@ -1177,7 +1200,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("exists == false", on: play, in: app)
         assertFocus(card, logical: "fixture-movie-1", in: app)
         XCTAssertTrue(appears(element("desk-sidebar", in: app)))
-        print("PASS: TV_REMOTE the full-screen film page reached its edge arrow and Close, opened and closed the lists, saved a favourite, kept its synopsis inline and returned directly to its sleeve")
+        print("PASS: TV_REMOTE the full-screen film page reached its visible actions and Close, opened and closed the lists, saved a favourite, kept its synopsis inline and returned directly to its sleeve")
     }
 
     @MainActor
@@ -1212,7 +1235,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         // The right edge also gives access to the cast controls below it.
         // Every page remains in the fiche; the last actor cannot be lost
         // beyond a horizontal scroll view that the remote cannot enter.
-        move(.right, to: next, maximumPresses: 3, in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(favorite, in: app)
         move(.down, to: castNext, maximumPresses: 3, in: app)
         for _ in 0..<12 {
             if finalActor.exists { break }
@@ -1267,52 +1291,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         assertFocus(play, in: app)
 
-        // Selecting an edge changes title. One arrow from Play only reaches
-        // it; the catalogue underneath must not regain the remote.
+        XCTAssertFalse(previous.exists)
+        XCTAssertFalse(next.exists)
         XCUIRemote.shared.press(.left)
-        assertFocus(previous, in: app)
         XCTAssertEqual(title.label, "La dernière séance")
-        XCUIRemote.shared.press(.select)
-        assertCondition(NSPredicate(format: "label == %@", "Au-delà des dunes"), on: title, in: app)
-        assertFocus(play, in: app)
-        XCTAssertFalse(previous.isEnabled, "The first film must not wrap to the last one.")
-        XCTAssertFalse(element("media-detail-producers", in: app).exists,
-                       "The previous film retained the other title's production credit.")
-        XCUIRemote.shared.press(.left)
-        assertFocus(play, in: app)
-        XCTAssertEqual(title.label, "Au-delà des dunes")
-
-        // An outward press while already on an edge performs the same
-        // change as OK, in both directions.
-        move(.right, to: next, maximumPresses: 3, in: app)
-        XCUIRemote.shared.press(.right)
-        assertCondition(NSPredicate(format: "label == %@", "La dernière séance"), on: title, in: app)
-        assertFocus(play, in: app)
-        move(.right, to: next, maximumPresses: 3, in: app)
-        XCUIRemote.shared.press(.select)
-        assertCondition(NSPredicate(format: "label == %@", "Les lumières du port"), on: title, in: app)
-        assertFocus(play, in: app)
-        XCTAssertFalse(next.isEnabled, "The last film must not wrap to the first one.")
-        XCUIRemote.shared.press(.right)
-        assertFocus(favorite, in: app)
-        XCUIRemote.shared.press(.right)
-        assertFocus(favorite, in: app)
-        XCTAssertEqual(title.label, "Les lumières du port")
-        move(.left, to: previous, maximumPresses: 3, in: app)
-        XCUIRemote.shared.press(.left)
-        assertCondition(NSPredicate(format: "label == %@", "La dernière séance"), on: title, in: app)
-        assertFocus(play, in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocus(previous, in: app)
-        XCUIRemote.shared.press(.select)
-        assertCondition(NSPredicate(format: "label == %@", "Au-delà des dunes"), on: title, in: app)
-        assertFocus(play, in: app)
-        retainScreenshot("film-neighbours-03-first-film-after-both-directions", in: app)
-
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: play, in: app)
-        assertFocus(element("catalog-card-fixture-movie-0", in: app), logical: "fixture-movie-0", in: app)
-        print("PASS: TV_REMOTE the film showed supplied names, roles and portraits, paged through every actor, changed films by edge OK and outward directions without wrapping, and returned to the last film visited")
+        assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
     }
 
     @MainActor
@@ -1457,127 +1442,7 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testTheExpandedSynopsisCanBeReadToItsEndAndFoldedAgain() {
-        let app = launch("movies", environment: ["FLUX_UI_LONG_SYNOPSIS": "1"])
-        defer { app.terminate() }
-        let card = element("catalog-card-fixture-movie-1", in: app)
-        let search = app.textFields.matching(identifier: "desk-search").firstMatch
-        let fold = element("navigation-story", in: app)
-        let next = element("navigation-story-next", in: app)
-        let previous = element("navigation-story-previous", in: app)
-        let story = element("selection-banner-story", in: app)
-        let banner = element("selection-banner", in: app)
-        assertFocus(card, logical: "fixture-movie-1", in: app)
-        XCUIRemote.shared.press(.up)
-        assertCondition("hasFocus == true", on: search, in: app)
-        move(.right, to: fold, maximumPresses: 4, in: app)
-        XCUIRemote.shared.press(.select)
-        assertFocus(fold, in: app)
-        assertCondition(NSPredicate(format: "label == %@", "Replier le résumé"), on: fold, in: app)
-        XCTAssertTrue(appears(next), "The full synopsis has no way to reach its remaining pages.")
-        move(.right, to: next, maximumPresses: 3, in: app)
-        var reachedEnd = false
-        var pages: Set<String> = []
-        var trace: [String] = []
-        var positions: [String] = []
-        var declaredPageCount: Int?
-        let maximumPages = 24
-        func failWithTrace(_ message: String) {
-            retainSynopsisTrace(trace)
-            retainScreenshot("synopsis-page-failure", in: app)
-            XCTFail(message)
-        }
-        for attempt in 0..<maximumPages {
-            guard let page = seen(story) else {
-                failWithTrace("The expanded story disappeared after \(positions.joined(separator: " → ")).")
-                return
-            }
-            let snapshotText = page.value as? String ?? ""
-            let numbers = page.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-            guard page.label.hasPrefix("Résumé, page "), numbers.count == 2,
-                  numbers[0] > 0, numbers[0] <= numbers[1] else {
-                failWithTrace("The expanded synopsis has no usable native page index/count: \(page.label).")
-                return
-            }
-            let index = numbers[0], count = numbers[1]
-            guard let reading = readNativeSynopsis("selection-banner-story", expectedPage: index,
-                                                   expectedCount: count, in: app) else { return }
-            let text = reading.text
-            trace.append("\(page.label)\n\(text)")
-            positions.append("\(index)/\(count)")
-            print("TV_REMOTE synopsis \(index)/\(count): \(text.count) characters; suffix=\(text.suffix(90))")
-            guard count <= maximumPages else {
-                failWithTrace("The synopsis declares \(count) native pages, above the explicit defensive limit \(maximumPages); this is not evidence of truncated text.")
-                return
-            }
-            guard index == attempt + 1, declaredPageCount == nil || declaredPageCount == count else {
-                failWithTrace("The synopsis did not progress through one stable sequence of pages: \(positions.joined(separator: " → ")).")
-                return
-            }
-            declaredPageCount = count
-            guard !text.isEmpty else {
-                failWithTrace("The expanded synopsis page \(index)/\(count) exposes empty text.")
-                return
-            }
-            pages.insert(text)
-            guard banner.frame.insetBy(dx: -2, dy: -2).contains(page.frame) else {
-                failWithTrace("The expanded synopsis page \(index)/\(count) extends outside its banner and is clipped.")
-                return
-            }
-            if index == count {
-                let visibleEnd = synopsisEndIsVisible(story, name: "expanded-synopsis-final-page")
-                XCTAssertTrue(text.contains("FIN_SYNOPSIS_COMPLET"), "The complete final-page text lost its end marker.")
-                reachedEnd = visibleEnd && text.contains("FIN_SYNOPSIS_COMPLET")
-                break
-            }
-            XCUIRemote.shared.press(.select)
-            let expectedLabel = "Résumé, page \(index + 1) sur \(count)"
-            let changed = NSPredicate(format: "label == %@ AND value != %@ AND value != ''", expectedLabel, snapshotText)
-            let expectation = XCTNSPredicateExpectation(predicate: changed, object: story)
-            let result = XCTWaiter.wait(for: [expectation], timeout: 10 * Self.patience)
-            guard result == .completed else {
-                let latest = seen(story)
-                let latestText = latest?.value as? String ?? ""
-                trace.append("After OK from \(index)/\(count): \(latest?.label ?? "missing page")\n\(latestText)")
-                failWithTrace("Synopsis OK from \(index)/\(count) did not advance both index and text: label=\(latest?.label ?? "missing"), textChanged=\(latestText != snapshotText), snapshotSuffix=\(latestText.suffix(90)).")
-                return
-            }
-            assertFocus(next, in: app)
-        }
-        retainSynopsisTrace(trace)
-        let finalSuffix = trace.last.map { String($0.suffix(90)) } ?? "none"
-        XCTAssertTrue(reachedEnd,
-                      "The last native synopsis page does not visibly contain its end marker; see the captured Text and OCR attachment. Sequence: \(positions.joined(separator: " → ")); last complete-text suffix: \(finalSuffix).")
-        XCTAssertGreaterThan(pages.count, 1, "This regression must read more than a single page.")
-        retainScreenshot("synopsis-01-final-page", in: app)
-        // The last page cannot strand the remote: Previous and Reduce stay
-        // on the top row, even though the expanded banner fills the height.
-        XCUIRemote.shared.press(.left)
-        assertFocus(previous, in: app)
-        XCUIRemote.shared.press(.select)
-        assertFocus(previous, in: app)
-        if let count = declaredPageCount {
-            assertCondition(NSPredicate(format: "label == %@", "Résumé, page \(count - 1) sur \(count)"), on: story, in: app)
-            guard let earlier = readNativeSynopsis("selection-banner-story", expectedPage: count - 1,
-                                                   expectedCount: count, in: app) else { return }
-            XCTAssertFalse(earlier.text.contains("FIN_SYNOPSIS_COMPLET"))
-        }
-        move(.left, to: fold, maximumPresses: 3, in: app)
-        XCUIRemote.shared.press(.select)
-        assertFocus(fold, in: app)
-        assertCondition(NSPredicate(format: "label == %@", "Lire tout le résumé"), on: fold, in: app)
-        XCTAssertFalse(next.exists)
-        XCUIRemote.shared.press(.select)
-        assertFocus(fold, in: app)
-        assertCondition(NSPredicate(format: "label BEGINSWITH %@", "Résumé, page "), on: story, in: app)
-        XCUIRemote.shared.press(.select)
-        assertFocus(fold, in: app)
-        retainScreenshot("synopsis-02-folded-again", in: app)
-        print("PASS: TV_REMOTE every synopsis page remained inside its banner through the last paragraph, and Previous, Reduce and reopening stayed reachable")
-    }
-
-    @MainActor
-    private func retainSynopsisTrace(_ pages: [String], name: String = "expanded-synopsis-native-pages") {
+    private func retainSynopsisTrace(_ pages: [String], name: String) {
         let attachment = XCTAttachment(string: pages.joined(separator: "\n\n---\n\n"))
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -1687,6 +1552,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.up)
         assertFocus(episode14, in: app)
         assertCondition(NSPredicate(format: "label CONTAINS %@", "E14"), on: play, in: app)
+        retainScreenshot("series-episode14-avant-maintien", in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1.05)
+        let favorite = element("favorite-list-0", in: app)
+        assertFocus(favorite, in: app)
+        retainScreenshot("series-episode14-options", in: app)
+        XCUIRemote.shared.press(.menu)
+        assertFocus(episode14, in: app)
+        assertCondition(NSPredicate(format: "label CONTAINS %@", "E14"), on: play, in: app)
+        retainScreenshot("series-episode14-retour", in: app)
 
         // Left again: the seasons, on the one in use. Entering changes nothing.
         XCUIRemote.shared.press(.left)
@@ -1997,63 +1871,127 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testPagesOfALargeCatalogueTurnUnderTheRemote() {
-        // Fifty-eight thousand films: the catalogue of a real subscription.
-        let app = launch("movies-many")
-        defer { app.terminate() }
-        let card = element("catalog-card-fixture-movie-1", in: app)
-        let search = app.textFields.matching(identifier: "desk-search").firstMatch
-        let next = element("navigation-page-next", in: app)
-        let previous = element("navigation-page-prev", in: app)
-        assertFocus(card, logical: "fixture-movie-1", in: app)
-        // Twelve rows a page, as many sleeves a row as two whole rows
-        // under the banner leave room for (0.9.17).
-        let size = sleevesPerRow(in: app) * 12
-        let pages = (58_093 + size - 1) / size
-        XCTAssertTrue(app.staticTexts["Page 1 sur \(pages)"].exists, "The catalogue does not count \(pages) pages of \(size) films.")
-        retainScreenshot("pages-01-films-of-a-large-catalogue", in: app)
-
-        // One press up is the line of the search, where the pages are; the
-        // banner of the selected film stands right under it (0.9.14), and
-        // the jackets right under the banner.
-        XCUIRemote.shared.press(.up)
-        assertCondition("hasFocus == true", on: search, in: app)
-        let banner = element("selection-banner", in: app)
-        XCTAssertLessThan(banner.frame.minY, 240, "The banner starts right under one line of controls.")
-        XCTAssertLessThan(card.frame.minY - banner.frame.maxY, 60, "The catalogue starts right under the banner.")
-        // Page suivante is the next key: the previous one has nothing to
-        // show yet. It keeps the remote, to turn the next page at once.
-        XCUIRemote.shared.press(.right)
-        assertFocus(next, in: app)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Page 2 sur \(pages)"].waitForExistence(timeout: 10))
-        assertFocus(next, in: app)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Page 3 sur \(pages)"].waitForExistence(timeout: 10))
-        assertFocus(next, in: app)
-        assertCondition("exists == false", on: card, in: app)
-        // Page précédente is beside it, and Down enters the page from its top.
-        XCUIRemote.shared.press(.left)
-        assertFocus(previous, in: app)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.staticTexts["Page 2 sur \(pages)"].waitForExistence(timeout: 10))
-        assertFocus(previous, in: app)
-        XCUIRemote.shared.press(.down)
-        assertOneHasFocus((size..<(size + size / 12)).map { element("catalog-card-fixture-movie-\($0)", in: app) }, in: app)
-        retainScreenshot("pages-02-second-page", in: app)
-        print("PASS: TV_REMOTE the pages of a catalogue of 58 093 films stood on the line of the search, Page suivante and Page précédente kept the remote while they turned, and Down entered the page from its top")
+    func testFilmGridCrossesTheFormerPageAndReturnsInTheSameColumn() {
+        verifyContinuousGrid(scenario: "movies-many", cell: "catalog-card-", item: "fixture-movie-", initial: 1)
     }
 
-    /// "la colonne c long a parcourir, faut un tableau et pour l'aperçu faut
-    /// pouvoir le replier du coup, pareil pour liste de gauche", and "quand
-    /// arrive en bas de liste on doit tout remonter jusqu'au debut pour
-    /// pouvoir atteindre les boutons de changement de page" (David, 28/11):
-    /// the channels stand in tiles since the 0.9.18, the preview in the tile
-    /// under the remote ("comme canal+"); the column folds away to a strip
-    /// and comes back from it, and Down from the last row of a page reaches
-    /// Page suivante, which shows the next one from its top.
     @MainActor
-    func testThePanelsFoldAndTheFootOfAPageTurnsIt() {
+    func testSeriesGridCrossesTheFormerPageAndReturnsInTheSameColumn() {
+        verifyContinuousGrid(scenario: "series-many", cell: "catalog-card-", item: "fixture-show-", initial: 1)
+    }
+
+    @MainActor
+    func testLiveGridCrossesFortyChannelsAndReturnsInTheSameColumn() {
+        verifyContinuousGrid(scenario: "live-many", cell: "live-channel-", item: "fixture-live-", initial: 0)
+    }
+
+    @MainActor
+    private func verifyContinuousGrid(scenario: String, cell: String, item: String, initial: Int,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+        let app = launch(scenario)
+        defer { app.terminate() }
+        func check(_ index: Int) {
+            let id = item + String(index)
+            assertFocus(element(cell + id, in: app), logical: id, in: app, file: file, line: line)
+        }
+        check(initial)
+        let columns = perRow(cell + item, in: app)
+        guard columns >= 3 else {
+            XCTFail("Expected a grid of at least three columns; measured \(columns).", file: file, line: line)
+            return
+        }
+        let rows = scenario == "live-many" ? max(8, (40 + columns - 1) / columns) : 12
+        let pager = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "navigation-page-"))
+        XCTAssertEqual(pager.count, 0, file: file, line: line)
+        XCUIRemote.shared.press(.right)
+        let origin = initial + 1
+        check(origin)
+        let logical = element("flux-catalog-logical-focus", in: app)
+        func travel(_ direction: XCUIRemote.Button, to index: Int) {
+            XCUIRemote.shared.press(direction)
+            let expected = item + String(index)
+            let target = element(cell + expected, in: app)
+            let deadline = Date().addingTimeInterval(4 * Self.patience)
+            while Date() < deadline {
+                if logical.value as? String == expected, holdsFocus(target) { return }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+            }
+            retainScreenshot("grille-\(scenario)-mouvement-\(index)", in: app)
+            XCTFail("Expected \(expected) after one D-pad press, found \(logical.value ?? "none").", file: file, line: line)
+        }
+        for row in 1..<rows { travel(.down, to: origin + row * columns) }
+        let beforeBoundary = origin + (rows - 1) * columns
+        check(beforeBoundary)
+        XCUIRemote.shared.press(.down)
+        check(beforeBoundary + columns)
+        XCTAssertEqual(pager.count, 0, file: file, line: line)
+        XCUIRemote.shared.press(.left)
+        check(beforeBoundary + columns - 1)
+        XCUIRemote.shared.press(.right)
+        check(beforeBoundary + columns)
+        retainScreenshot("grille-continue-\(scenario)-apres-la-frontiere", in: app)
+        for row in (0..<rows).reversed() { travel(.up, to: origin + row * columns) }
+        check(origin)
+    }
+
+    @MainActor
+    func testSwitchingCatalogueAxisPreservesThePosterAndReturnsFromItsFiche() {
+        let app = launch("movies-many")
+        defer { app.terminate() }
+        let posterID = "fixture-movie-0"
+        let poster = element("catalog-card-" + posterID, in: app)
+        let axis = element("navigation-catalog-axis", in: app)
+        let logical = element("flux-catalog-logical-focus", in: app)
+        let banner = element("selection-banner", in: app)
+        let title = "Au-delà des dunes"
+        let bannerTitle = banner.staticTexts.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.left)
+        assertFocus(poster, logical: posterID, in: app)
+        assertCondition("exists == true", on: bannerTitle, in: app)
+        XCUIRemote.shared.press(.up)
+        move(.right, to: axis, maximumPresses: 8, in: app)
+        let second = element("catalog-card-fixture-movie-1", in: app)
+        XCTAssertGreaterThan(second.frame.midX - poster.frame.midX, poster.frame.width / 2)
+        let verticalLabel = axis.label
+        let verticalValue = axis.value as? String
+        XCUIRemote.shared.press(.select)
+        assertFocus(axis, in: app)
+        XCTAssertTrue(axis.label != verticalLabel || axis.value as? String != verticalValue,
+                      "The axis control must announce the new reading direction.")
+        assertCondition("exists == true", on: bannerTitle, in: app)
+        // On this 1080p television the catalogue fits two rows. In horizontal
+        // mode the first two posters stack in one column, top to bottom.
+        XCTAssertLessThan(abs(second.frame.midX - poster.frame.midX), poster.frame.width / 2)
+        XCTAssertGreaterThan(second.frame.midY - poster.frame.midY, poster.frame.height / 2)
+        XCUIRemote.shared.press(.down)
+        assertFocus(poster, logical: posterID, in: app)
+
+        XCUIRemote.shared.press(.right)
+        assertCondition(NSPredicate(format: "value BEGINSWITH %@ AND value != %@", "fixture-movie-", posterID),
+                        on: logical, in: app)
+        guard let neighbour = logical.value as? String else { XCTFail("Missing selected title"); return }
+        assertFocus(element("catalog-card-" + neighbour, in: app), logical: neighbour, in: app)
+        XCUIRemote.shared.press(.left)
+        assertFocus(poster, logical: posterID, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        assertCondition(NSPredicate(format: "label == %@", title), on: element("media-detail-title", in: app), in: app)
+        XCUIRemote.shared.press(.menu)
+        assertFocus(poster, logical: posterID, in: app)
+        retainScreenshot("grille-horizontale-retour-fiche", in: app)
+        XCUIRemote.shared.press(.up)
+        move(.right, to: axis, maximumPresses: 8, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(axis, in: app)
+        XCTAssertEqual(axis.label, verticalLabel)
+        XCTAssertEqual(axis.value as? String, verticalValue)
+        XCUIRemote.shared.press(.down)
+        assertFocus(poster, logical: posterID, in: app)
+    }
+
+    @MainActor
+    func testTheLiveCatalogueSidebarFoldsAndUnfolds() {
         let app = launch("live-many")
         defer { app.terminate() }
         let logical = element("flux-catalog-logical-focus", in: app)
@@ -2091,98 +2029,6 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("exists == false", on: unfoldColumn, in: app)
         assertCondition(NSPredicate(format: "value == %@", "group-all"), on: logical, in: app)
 
-        // Down from the last row of a page: its foot, on Page suivante,
-        // which shows the next page with the remote on its first channel.
-        // About forty channels a page in whole rows (`DeskChannelGrid`).
-        XCUIRemote.shared.press(.right)
-        assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
-        // The expanded sidebar sets the row width for this page.
-        let currentRow = perRow("live-channel-fixture-live-", in: app)
-        let next = element("navigation-page-next-foot", in: app)
-        move(.down, to: next, maximumPresses: 24, in: app)
-        retainScreenshot("folds-03-foot-of-the-page", in: app)
-        XCUIRemote.shared.press(.select)
-        let size = currentRow * max(8, Int((40.0 / Double(currentRow)).rounded(.up)))
-        assertFocus(channel(size), logical: "fixture-live-\(size)", in: app)
-        assertCondition("exists == false", on: channel(0), in: app)
-        retainScreenshot("folds-04-next-page-from-its-top", in: app)
-        print("PASS: TV_REMOTE the channels stood in tiles, \(row) a row, with no panel of a preview; the column folded to its strip and came back from it, and Down from the last row of a page reached Page suivante, which showed the next page from its first channel")
-    }
-
-    /// "impossible d'aller sur boutons page precedente suivante" (David,
-    /// 28/11, photo of the television): the column and the preview folded,
-    /// four channels a row, Down from the second channel of the last row of
-    /// the first page went nowhere. A television moves the remote only to
-    /// what stands under it, and under that channel stood only Page
-    /// précédente, idle on a first page. The foot answers Down from every
-    /// channel of the last row, on Page suivante.
-    @MainActor
-    func testDownFromEveryChannelOfTheLastRowReachesTheFoot() {
-        let app = launch("live-many")
-        defer { app.terminate() }
-        let logical = element("flux-catalog-logical-focus", in: app)
-        func channel(_ index: Int) -> XCUIElement { element("live-channel-fixture-live-\(index)", in: app) }
-        let next = element("navigation-page-next-foot", in: app)
-        let foldColumn = element("desk-column-fold", in: app)
-        let unfoldColumn = element("desk-column-unfold", in: app)
-        assertFocus(channel(0), logical: "fixture-live-0", in: app)
-
-        // The column folded from the key at its top: the tiles take the
-        // whole width (the preview has no panel since the 0.9.18), four
-        // channels a row on the photo (0.9.12).
-        for _ in 0..<6 where !((logical.value as? String) ?? "").hasPrefix("group-") { XCUIRemote.shared.press(.left) }
-        assertCondition(NSPredicate(format: "value BEGINSWITH %@", "group-"), on: logical, in: app)
-        move(.up, to: foldColumn, maximumPresses: 6, in: app)
-        XCUIRemote.shared.press(.select)
-        assertCondition("exists == true", on: unfoldColumn, in: app)
-        assertCondition(NSPredicate(format: "value BEGINSWITH %@", "fixture-live-"), on: logical, in: app)
-        let row = perRow("live-channel-fixture-live-", in: app)
-        XCTAssertGreaterThanOrEqual(row, 4, "The channels stand fewer than four a row with the column folded.")
-
-        // About forty channels a page in whole rows (`DeskChannelGrid`):
-        // down the column of the channel that has the remote to the last
-        // row, then along it to its second channel, TF1 on the photo.
-        let size = row * max(8, Int((40.0 / Double(row)).rounded(.up))), last = size - row
-        let kept = Int(((logical.value as? String) ?? "").replacingOccurrences(of: "fixture-live-", with: "")) ?? 0
-        let column = kept % row
-        move(.down, to: channel(last + column), maximumPresses: 12, in: app)
-        move(column > 1 ? .left : .right, to: channel(last + 1), maximumPresses: row, in: app)
-        XCUIRemote.shared.press(.down)
-        assertFocus(next, in: app)
-        retainScreenshot("foot-01-down-from-the-second-channel", in: app)
-        // Up gives the remote back to the row; from its first channel, under
-        // which no key stands at all, Down reaches the foot as well.
-        XCUIRemote.shared.press(.up)
-        assertOneHasFocus((last..<size).map { channel($0) }, in: app)
-        move(.left, to: channel(last), maximumPresses: row, in: app)
-        XCUIRemote.shared.press(.down)
-        assertFocus(next, in: app)
-        XCUIRemote.shared.press(.select)
-        assertFocus(channel(size), logical: "fixture-live-\(size)", in: app)
-        print("PASS: TV_REMOTE the column folded, \(row) channels a row, Down from the second and the first channel of the last row of a page reached Page suivante, which showed the next page from its first channel")
-    }
-
-    /// The same foot under the films: Down from the first sleeve of the
-    /// last row of a page, under which no key stands, reaches Page suivante.
-    @MainActor
-    func testDownFromTheFirstSleeveOfTheLastRowReachesTheFoot() {
-        let app = launch("movies-many")
-        defer { app.terminate() }
-        func sleeve(_ index: Int) -> XCUIElement { element("catalog-card-fixture-movie-\(index)", in: app) }
-        let next = element("navigation-page-next-foot", in: app)
-        assertFocus(sleeve(1), logical: "fixture-movie-1", in: app)
-        // Twelve rows a page; five sleeves a row at least, more where two
-        // whole rows under the banner ask for narrower ones (0.9.17).
-        let row = sleevesPerRow(in: app), size = row * 12
-        XCTAssertGreaterThanOrEqual(row, 5, "The films stand fewer than five a row.")
-        move(.down, to: sleeve(size - row + 1), maximumPresses: 13, in: app)
-        move(.left, to: sleeve(size - row), maximumPresses: 2, in: app)
-        XCUIRemote.shared.press(.down)
-        assertFocus(next, in: app)
-        retainScreenshot("foot-02-down-from-the-first-sleeve", in: app)
-        XCUIRemote.shared.press(.select)
-        assertFocus(sleeve(size), logical: "fixture-movie-\(size)", in: app)
-        print("PASS: TV_REMOTE Down from the first film of the last row of a page reached Page suivante, which showed the next page from its first film")
     }
 
     /// A page of twelve rows of films keeps the line of the search and the bar many
@@ -2190,6 +2036,66 @@ final class TVRemoteNavigationTests: XCTestCase {
     /// the zones of the screen as the hands of a clock: one press from the
     /// content to the bar below, one more to the column on the left, one
     /// more to the search above, and one more back to the title that was left.
+    @MainActor
+    func testHoldDirectionOpensDockAndReturnsToStartingPoster() {
+        let app = launch("movies-many")
+        defer { app.terminate() }
+        let row = sleevesPerRow(in: app)
+        let originID = "fixture-movie-\(1 + 2 * row)"
+        let origin = element("catalog-card-" + originID, in: app)
+        move(.down, to: origin, maximumPresses: 3, in: app)
+        retainScreenshot("films-jaquette-avant-dock", in: app)
+        XCUIRemote.shared.press(.down, forDuration: 0.95)
+        assertFocus(element("navigation-tab-movie", in: app), in: app)
+        retainScreenshot("films-dock-apres-maintien-bas", in: app)
+        XCUIRemote.shared.press(.up)
+        assertFocus(origin, logical: originID, in: app)
+        retainScreenshot("films-jaquette-apres-retour-du-dock", in: app)
+    }
+
+    @MainActor
+    func testHoldingAPosterReturnsToItAndReenteringFilmsStartsAtTheTopLeft() {
+        let app = launch("movies-many")
+        defer { app.terminate() }
+        let origin = element("catalog-card-fixture-movie-2", in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(origin, in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1)
+        assertFocus(element("favorite-list-0", in: app), in: app)
+        retainScreenshot("films-options-jaquette", in: app)
+        XCTAssertFalse(element("media-detail-play", in: app).exists)
+        XCUIRemote.shared.press(.menu)
+        assertFocus(origin, in: app)
+        XCUIRemote.shared.press(.playPause)
+        assertFocus(element("navigation-tab-movie", in: app), in: app)
+        XCUIRemote.shared.press(.select)
+        let first = element("catalog-card-fixture-movie-0", in: app)
+        let next = element("catalog-card-fixture-movie-1", in: app)
+        assertFocus(first, logical: "fixture-movie-0", in: app)
+        XCTAssertLessThan(first.frame.midX, next.frame.midX)
+        XCTAssertEqual(first.frame.midY, next.frame.midY, accuracy: first.frame.height / 3)
+        retainScreenshot("films-rentree-premiere-jaquette", in: app)
+    }
+
+    @MainActor
+    func testReenteringSeriesStartsOnTheTopLeftPoster() {
+        let app = launch("series-many")
+        defer { app.terminate() }
+        let prefix = "catalog-card-fixture-show-"
+        assertFocus(element(prefix + "1", in: app), in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(element(prefix + "2", in: app), in: app)
+        XCUIRemote.shared.press(.playPause)
+        assertFocus(element("navigation-tab-series", in: app), in: app)
+        XCUIRemote.shared.press(.select)
+        let first = element(prefix + "0", in: app)
+        assertFocus(first, logical: "fixture-show-0", in: app)
+        let next = element(prefix + "1", in: app)
+        XCTAssertLessThan(first.frame.midX, next.frame.midX)
+        XCTAssertEqual(first.frame.midY, next.frame.midY, accuracy: first.frame.height / 3)
+        retainScreenshot("series-rentree-premiere-jaquette", in: app)
+    }
+
     @MainActor
     func testPlayPauseWalksTheZonesOfALongPage() {
         let app = launch("movies-many")

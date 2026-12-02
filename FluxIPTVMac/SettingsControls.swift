@@ -234,9 +234,8 @@ private struct DeskTarget: ViewModifier {
     let action: () -> Void
     #if os(macOS)
     @Environment(DeskKeys.self) private var keys: DeskKeys?
-    /// A control that cannot be used is passed over, as on a television.
-    @Environment(\.isEnabled) private var isEnabled
     #endif
+    @Environment(\.isEnabled) private var isEnabled
     #if os(tvOS)
     @Environment(\.deskPointerFocus) private var pointerFocus
     #endif
@@ -261,6 +260,7 @@ private struct DeskTarget: ViewModifier {
         // the focus state of the settings.
         if let pointerFocus {
             content.focused(pointerFocus, equals: id).fluxPointerTarget(id, pointerFocus)
+                .preference(key: FirstSettingsControl.self, value: isEnabled ? id : nil)
         } else {
             content
         }
@@ -271,6 +271,14 @@ private struct DeskTarget: ViewModifier {
 }
 
 #if os(tvOS)
+/// The first available action in the reading order of the current settings page.
+struct FirstSettingsControl: PreferenceKey {
+    static let defaultValue: String? = nil
+    static func reduce(value: inout String?, nextValue: () -> String?) {
+        if value == nil { value = nextValue() }
+    }
+}
+
 private struct DeskPointerFocusKey: EnvironmentKey {
     static var defaultValue: FocusState<String?>.Binding? { nil }
 }
@@ -284,18 +292,6 @@ extension EnvironmentValues {
     }
 }
 
-/// The controls of the settings under the pointer of the remote: the
-/// pointer gives each one the focus as the remote reaches it, by name.
-struct DeskPointerScope<Content: View>: View {
-    @FocusState private var focus: String?
-    private let content: Content
-
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
-
-    var body: some View {
-        content.environment(\.deskPointerFocus, $focus)
-    }
-}
 #endif
 
 extension View {

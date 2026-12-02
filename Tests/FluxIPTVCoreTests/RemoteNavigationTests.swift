@@ -2,6 +2,15 @@ import XCTest
 @testable import FluxIPTVCore
 
 final class RemoteNavigationTests: XCTestCase {
+    func testShortGridGesturesKeepTheirColumnAndYieldAtThePageEdge() {
+        XCTAssertEqual(RemoteNavigation.gridNeighbour(index: 3, count: 13, columns: 5, direction: .down), 8)
+        XCTAssertEqual(RemoteNavigation.gridNeighbour(index: 8, count: 13, columns: 5, direction: .down), 12)
+        XCTAssertNil(RemoteNavigation.gridNeighbour(index: 4, count: 13, columns: 5, direction: .right))
+        XCTAssertNil(RemoteNavigation.gridNeighbour(index: 5, count: 13, columns: 5, direction: .left))
+        XCTAssertNil(RemoteNavigation.gridNeighbour(index: 11, count: 13, columns: 5, direction: .down))
+        XCTAssertNil(RemoteNavigation.gridNeighbour(index: 0, count: 0, columns: 1, direction: .up))
+    }
+
     func testDirectionalFocusAndUnequalRows() {
         let rows = [["a", "b"], ["c", "d", "e"], [], ["f"]]
         XCTAssertEqual(RemoteNavigation.move(from: "b", action: .down, rows: rows), "d")

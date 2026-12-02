@@ -57,6 +57,7 @@ const shapes = {
   search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 6 6"/>',
   star: '<path fill="currentColor" d="m12 1.8 3 6.5 7.3.8-5.5 4.9 1.6 7.1-6.4-3.7-6.4 3.7 1.6-7.1-5.5-4.9 7.3-.8Z"/>',
   gear: '<path fill="currentColor" fill-rule="evenodd" stroke="none" d="m10 1 4 0 .8 3 2 .9 2.7-1.6 2.3 3.3-2.1 2.3.4 2.1 2.9 1.2-1 3.9-3.1-.1-1.4 1.6.4 3-3.8 1.6-1.8-2.5-2.1-.2-2.2 2.2-3.3-2.4 1.1-2.9-1-1.9-3.1-.5.1-4.1 3-.8.9-2L3.2 5.6 6.4 3l2.5 1.8 1-.5Zm2 6.5a4.5 4.5 0 1 0 .01 9 4.5 4.5 0 0 0-.01-9Z"/>',
+  catalogFlow: '<path d="M12 3v18m-5-5 5 5 5-5M7 8l5-5 5 5"/>',
   up: '<path d="m5 15 7-7 7 7"/>',
   down: '<path d="m5 9 7 7 7-7"/>',
   back: '<path d="m15 5-7 7 7 7"/>',
@@ -116,12 +117,29 @@ export function button(text, action, symbol, cls = "") {
 export function onHold(button, action) {
   let timer, held = false;
   function cancel() { clearTimeout(timer); timer = undefined; }
-  function begin() {
+  function begin(key) {
     cancel(); held = false;
     timer = setTimeout(() => {
       timer = undefined;
       if (!button.isConnected) return;
       held = true;
+      // The menu can transfer focus before the physical key is released.
+      if (key) {
+        const finish = event => {
+          if (event.type !== "blur" && event.key !== key) return;
+          if (event.type === "keydown" && !event.repeat) { clear(); return; }
+          if (event.type !== "blur") { event.preventDefault(); event.stopImmediatePropagation(); }
+          if (event.type !== "keydown") clear();
+        };
+        function clear() {
+          window.removeEventListener("keydown", finish, true);
+          window.removeEventListener("keyup", finish, true);
+          window.removeEventListener("blur", finish);
+        }
+        window.addEventListener("keydown", finish, true);
+        window.addEventListener("keyup", finish, true);
+        window.addEventListener("blur", finish);
+      }
       action();
     }, 650);
   }
@@ -131,7 +149,7 @@ export function onHold(button, action) {
   button.addEventListener("keydown", event => {
     if (!activation(event)) return;
     event.preventDefault(); event.stopPropagation();
-    if (!event.repeat && timer === undefined) begin();
+    if (!event.repeat && timer === undefined) begin(event.key);
   });
   button.addEventListener("keyup", event => {
     if (!activation(event)) return;

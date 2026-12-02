@@ -451,12 +451,7 @@ struct SelectionStageProbe: View {
 
 // MARK: - The banner
 
-/// The name of the selected title and what is known of it, above the
-/// catalogue, as Plex shows it: its category, its name, its year, length,
-/// genres and rating, three lines of its story or more, and who made it.
-/// Unfolded from the line of the search (« Résumé »), the story is read to
-/// its end. It moves with the selection at once; the story and the credits
-/// that its source gives come when the selection rests.
+/// A compact preview of the selected title. Provider details arrive once the selection rests.
 struct SelectionBanner: View {
     let item: IPTVItem?
     /// What the banner says before a title is selected.
@@ -469,15 +464,6 @@ struct SelectionBanner: View {
     /// How wide the text runs: the picture behind shows at its right, as
     /// on Plex, and white text keeps off its brightest part.
     let textWidth: CGFloat
-    /// The story unfolded: the text stands at the foot of the banner, right
-    /// above the sleeves, and the picture of the title fills what it leaves
-    /// above it, as the heroes of the Apple TV app do.
-    var low = false
-    /// The selected page of an unfolded story. Its controls stand in the
-    /// top band so they remain reachable above the expanded banner.
-    var storyPage = 0
-    var paginationChanged: (_ itemID: String?, _ count: Int) -> Void = { _, _ in }
-
     // The heights of its lines, in the points of a television: the banner
     // leaves two whole rows of sleeves beneath it (0.9.17, "compacte le
     // haut limite"), so its name is drawn at 40 points and its story at
@@ -492,62 +478,12 @@ struct SelectionBanner: View {
     }
     /// The height of the banner with that many lines of its story.
     static func height(storyLines: Int) -> CGFloat { fixedHeight + CGFloat(storyLines) * storyLine }
-    /// The lines of the story that a banner of that height holds: three at
-    /// least, as many as it holds when the story is unfolded.
+    /// Number of synopsis lines that fit within the allotted preview height.
     static func storyLines(height: CGFloat) -> Int {
         max(3, min(16, Int(((height - fixedHeight) / storyLine + 0.01).rounded(.down))))
     }
 
-    private struct Pagination: Equatable {
-        let itemID: String?
-        let count: Int
-    }
-    private struct Reading: Equatable {
-        let text: String
-        let width: CGFloat
-        let height: CGFloat
-        let fontSize: CGFloat
-    }
-    @MainActor private static var lastReading: (key: Reading, pages: [String])?
-
-    /// The same system font and width as the rendered story. Measuring the
-    /// pages prevents an expanded banner from silently cutting off a long
-    /// synopsis at its former sixteen-line limit.
-    @MainActor private static func pages(_ text: String, width: CGFloat, lines: Int) -> [String] {
-        #if os(macOS)
-        let font = NSFont.systemFont(ofSize: Desk.tv(22))
-        #elseif os(iOS)
-        let font = UIFont.preferredFont(forTextStyle: .callout)
-        #else
-        let font = UIFont.systemFont(ofSize: Desk.tv(22))
-        #endif
-        let key = Reading(text: text, width: max(font.pointSize * 2, width - Desk.tv(4)),
-                          height: max(Self.storyLine, CGFloat(max(1, lines)) * Self.storyLine - Desk.tv(2)),
-                          fontSize: font.pointSize)
-        if let cached = lastReading, cached.key == key { return cached.pages }
-        let pages = SynopsisPages.fitting(text) { candidate in
-            let rect = (candidate as NSString).boundingRect(with: CGSize(width: key.width, height: .greatestFiniteMagnitude),
-                                                           options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                           attributes: [.font: font], context: nil)
-            return ceil(rect.height) <= key.height
-        }
-        lastReading = (key, pages)
-        return pages
-    }
-
-    private var story: String? {
-        item.flatMap { TitleFacts.clean(stage.info(for: $0).details.synopsis) }
-    }
-    private var visiblePages: [String] {
-        let story = self.story
-        guard low, let story else { return [story ?? ""] }
-        return Self.pages(story, width: textWidth, lines: storyLines)
-    }
-
     var body: some View {
-        let pages = visiblePages
-        let page = max(0, min(storyPage, pages.count - 1))
-        let renderedStory = story
         VStack(alignment: .leading, spacing: Self.gap) {
             if let item {
                 let details = stage.info(for: item).details
@@ -556,12 +492,12 @@ struct SelectionBanner: View {
                 Text(item.name)
                     .font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
                 facts(details)
-                if let story = renderedStory {
-                    Text(low ? pages[page] : story).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.9))
-                        .lineLimit(low ? nil : storyLines).fixedSize(horizontal: false, vertical: true)
+                if let story = TitleFacts.clean(details.synopsis) {
+                    Text(story).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.9))
+                        .lineLimit(storyLines).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("selection-banner-story")
-                        .accessibilityLabel(low ? "Résumé, page \(page + 1) sur \(pages.count)" : "Résumé")
-                        .accessibilityValue(low ? pages[page] : story)
+                        .accessibilityLabel("Résumé")
+                        .accessibilityValue(story)
                 }
                 if let credits = credits(details) {
                     Text(credits).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
@@ -572,21 +508,10 @@ struct SelectionBanner: View {
             }
         }
         .frame(maxWidth: textWidth, alignment: .leading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: low ? .bottomLeading : .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(item?.name ?? placeholder.title)
         .accessibilityIdentifier("selection-banner")
-        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
-        .background {
-            if let story = renderedStory {
-                TVCatalogSynopsisProbe(identifier: "selection-banner-story", text: low ? pages[page] : story,
-                                       page: page, count: pages.count).allowsHitTesting(false)
-            }
-        }
-        #endif
-        .onChange(of: Pagination(itemID: item?.id, count: pages.count), initial: true) { _, next in
-            paginationChanged(next.itemID, next.count)
-        }
     }
 
     /// Year, length, genres, rating and the star of a favourite, on one line.
@@ -614,5 +539,49 @@ struct SelectionBanner: View {
         let direction = TitleFacts.people(details.director, limit: 2)
         if !direction.isEmpty { parts.append("Réalisation : " + direction.joined(separator: ", ")) }
         return parts.isEmpty ? nil : parts.joined(separator: "   ·   ")
+    }
+}
+
+// MARK: - Continuous catalogue grid
+
+/// Scroll destination for one row or column, including strips not mounted yet.
+struct FluxCatalogStripID: Hashable {
+    let index: Int
+}
+
+struct FluxContinuousCatalogGrid<Cell: View>: View {
+    let items: CatalogItems
+    let horizontal: Bool
+    let lanes: Int
+    let cellWidth: CGFloat
+    let columnGap: CGFloat
+    let rowGap: CGFloat
+    @ViewBuilder let cell: (IPTVItem) -> Cell
+
+    var body: some View {
+        let lanes = max(1, lanes)
+        let count = items.isEmpty ? 0 : (items.count - 1) / lanes + 1
+        let strips = (0..<count).lazy.map(FluxCatalogStripID.init(index:))
+        if horizontal {
+            LazyHStack(alignment: .top, spacing: columnGap) {
+                ForEach(strips, id: \.self) { strip in
+                    VStack(alignment: .leading, spacing: rowGap) { cells(in: strip, lanes: lanes) }
+                }
+            }
+        } else {
+            LazyVStack(alignment: .leading, spacing: rowGap) {
+                ForEach(strips, id: \.self) { strip in
+                    HStack(alignment: .top, spacing: columnGap) { cells(in: strip, lanes: lanes) }
+                }
+            }
+        }
+    }
+
+    private func cells(in strip: FluxCatalogStripID, lanes: Int) -> some View {
+        let first = strip.index * lanes
+        let last = first + min(lanes, items.count - first)
+        return ForEach(items[first..<last]) { item in
+            cell(item).frame(width: cellWidth, alignment: .leading)
+        }
     }
 }

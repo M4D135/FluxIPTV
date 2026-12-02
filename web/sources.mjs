@@ -80,7 +80,22 @@ export async function digest(s) {
   ).join("");
 }
 
-export async function openPlaylist(config, signal, transportOrigin) {
+export function sourceLoading(cancel) {
+  const panel = document.createElement("section"), label = document.createElement("p");
+  const bar = document.createElement("progress"), button = document.createElement("button");
+  panel.className = "source-loading";
+  label.textContent = uiText("Ouverture de la source…");
+  label.setAttribute("role", "status");
+  bar.setAttribute("aria-label", label.textContent);
+  button.type = "button";
+  button.textContent = uiText("Annuler");
+  button.className = "action-cancel";
+  button.onclick = cancel;
+  panel.append(label, bar, button);
+  return { panel, update(value, total) { bar.max = total; bar.value = value; } };
+}
+
+export async function openPlaylist(config, signal, transportOrigin, progress) {
   const { loadXtream, parseM3U } = await import("./catalogue.mjs");
   const { format, name } = config;
   let key = "m3u", label, type, refresh, restoredGrant;
@@ -102,8 +117,8 @@ export async function openPlaylist(config, signal, transportOrigin) {
       if (route.protocol !== "https:" || !route.hostname.endsWith(".flux-source.invalid") ||
           route.origin !== transportOrigin) throw new Error(uiText(httpUnavailable));
     }
-    refresh = signal => loadXtream({ server: endpoint.href, username: config.username,
-      password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal);
+    refresh = (signal, report) => loadXtream({ server: endpoint.href, username: config.username,
+      password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal, report);
   } else {
     const url = format === "url" ? usableURL(config.address) : null;
     label = url?.hostname || "Playlist locale";
@@ -132,7 +147,7 @@ export async function openPlaylist(config, signal, transportOrigin) {
     };
   }
   try {
-    const data = await refresh(signal);
+    const data = await refresh(signal, progress);
     if (!data.items?.length) throw new Error(uiText("Cette source ne contient aucun titre lisible."));
     if (restoredGrant) androidHTTP("commit", restoredGrant, true);
     const filterID = await digest(format === "xtream" ? key : format === "url" ? config.address : config.text);
@@ -147,13 +162,19 @@ export function bindSourceForm(setSource) {
   const $ = (s) => document.querySelector(s);
   let pending,
     format = "xtream";
-  let candidateOrigin;
+  let candidateOrigin, loading;
+  function endLoading() {
+    loading?.panel.remove();
+    loading = null;
+    $("#source-dialog .source-layout").hidden = false;
+  }
   function discardCandidate() {
     if (!candidateOrigin) return;
     androidHTTP("discard", candidateOrigin);
     candidateOrigin = undefined;
   }
   function cancelImport() {
+    endLoading();
     pending?.abort();
     discardCandidate();
     pending = null;
@@ -300,7 +321,12 @@ export function bindSourceForm(setSource) {
     const job = new AbortController();
     pending = job;
     const result = $("#source-result");
-    result.textContent = uiText("Ouverture de la source…");
+    result.textContent = "";
+    loading = sourceLoading(() => { cancelImport(); $("#connect").focus(); });
+    $("#source-dialog .source-layout").hidden = true;
+    $("#source-dialog").append(loading.panel);
+    loading.panel.querySelector("button").focus();
+    const progress = loading.update;
     $("#connect").setAttribute("aria-disabled", "true");
     const config = { format, name: $("#source-name").value.trim() };
     const remember = $("#remember-source").checked && canSaveSource;
@@ -318,7 +344,7 @@ export function bindSourceForm(setSource) {
         ) {
           endpoint = await probeXtreamHTTPS(u, job.signal);
           if (!endpoint) {
-            if (!job.signal.aborted) showHttpOptions(result, u.href);
+            if (!job.signal.aborted) { endLoading(); showHttpOptions(result, u.href); }
             return;
           }
         }
@@ -342,7 +368,7 @@ export function bindSourceForm(setSource) {
       } else {
         config.address = usableURL($("#address").value.trim()).href;
       }
-      const { source, key } = await openPlaylist(config, job.signal, transportOrigin);
+      const { source, key } = await openPlaylist(config, job.signal, transportOrigin, progress);
       if (job.signal.aborted || pending !== job) return;
       if (remember) await saveSource(config, job.signal);
       else if (canSaveSource && await hasSavedSource()) await forgetSource(job.signal);
@@ -357,6 +383,9 @@ export function bindSourceForm(setSource) {
       if (!job.signal.aborted) result.textContent = err.message;
     } finally {
       if (pending === job) {
+        const busyFocused = loading?.panel.contains(document.activeElement);
+        endLoading();
+        if (busyFocused && $("#source-dialog").open) $("#connect").focus();
         discardCandidate();
         pending = null;
         $("#connect").removeAttribute("aria-disabled");
