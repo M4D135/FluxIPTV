@@ -75,4 +75,30 @@ final class TitleFactsTests: XCTestCase {
                        "https://image.example.org/s.jpg")
         XCTAssertEqual(IPTVTitleInfo(item: listed).backdropURL, listed.backdropURL)
     }
+
+    /// The sleeve printed for a title that came without a picture.
+    func testATitleWithoutAPictureIsPrintedFromItsName() {
+        var label = TitleFacts.printed(name: "FR - Le grand départ (1998)", year: nil)
+        XCTAssertEqual(label.title, "Le grand départ")
+        XCTAssertEqual(label.year, "1998")
+        // The year of the source is the one printed; the brackets leave all the same.
+        label = TitleFacts.printed(name: "Le grand départ (1998)", year: "2001-03-04")
+        XCTAssertEqual(label.title, "Le grand départ")
+        XCTAssertEqual(label.year, "2001")
+        // Brackets that hold no year, or a number that is not one, are part of the title.
+        XCTAssertEqual(TitleFacts.printed(name: "Blade Runner (Final Cut)", year: nil).title, "Blade Runner (Final Cut)")
+        XCTAssertEqual(TitleFacts.printed(name: "Apollo (13)", year: "0").title, "Apollo (13)")
+        XCTAssertNil(TitleFacts.printed(name: "Apollo (13)", year: "0").year)
+        // A title that is only a year in brackets keeps it.
+        XCTAssertEqual(TitleFacts.printed(name: "(1917)", year: nil).title, "(1917)")
+        XCTAssertEqual(TitleFacts.printed(name: "1917", year: "2019").title, "1917")
+        // The same name, the same ink, whatever its capitals; and an ink of the palette.
+        XCTAssertEqual(TitleFacts.ink(for: "Le grand départ", among: 8), TitleFacts.ink(for: "LE GRAND DÉPART", among: 8))
+        XCTAssertEqual(TitleFacts.ink(for: "Le grand départ", among: 8), TitleFacts.ink(for: "Le grand départ", among: 8))
+        XCTAssertTrue((0..<8).contains(TitleFacts.ink(for: "Dune", among: 8)))
+        XCTAssertEqual(TitleFacts.ink(for: "Dune", among: 1), 0)
+        // Several inks are in use among a handful of titles.
+        let used = Set(["Dune", "Alien", "Heat", "Ran", "Solaris", "Brazil", "Amélie", "Tenet", "Drive", "Fargo"].map { TitleFacts.ink(for: $0, among: 8) })
+        XCTAssertGreaterThanOrEqual(used.count, 4)
+    }
 }

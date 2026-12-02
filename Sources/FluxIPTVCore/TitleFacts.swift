@@ -63,4 +63,43 @@ public enum TitleFacts {
             .filter { !$0.isEmpty && seen.insert($0).inserted }
             .prefix(limit).map { $0 }
     }
+
+    /// What the sleeve of a title without a picture prints: its title,
+    /// without the label of its language nor its year in brackets, and its
+    /// year. No regular expression here: a catalogue whose titles have no
+    /// picture prints dozens of sleeves at once.
+    public static func printed(name: String, year: String?) -> (title: String, year: String?) {
+        var title = MediaLanguage.bareTitle(of: name).trimmingCharacters(in: .whitespaces)
+        var printedYear = clean(year).flatMap(yearDigits)
+        if title.hasSuffix(")"), let open = title.lastIndex(of: "(") {
+            let inside = String(title[title.index(after: open)..<title.index(before: title.endIndex)])
+            if let found = yearDigits(inside), found == inside {
+                printedYear = printedYear ?? found
+                let bare = title[..<open].trimmingCharacters(in: .whitespaces)
+                if !bare.isEmpty { title = bare }
+            }
+        }
+        return (title, printedYear)
+    }
+
+    /// The first four digits standing alone that read as a year.
+    private static func yearDigits(_ text: String) -> String? {
+        var run = ""
+        for character in text + " " {
+            if character.isASCII, character.isNumber { run.append(character); continue }
+            if run.count == 4, let number = Int(run), (1880...2100).contains(number) { return run }
+            run = ""
+        }
+        return nil
+    }
+
+    /// A number below `count` that a name always gives again, at every
+    /// launch and on every device, whatever its capitals: the ink of the
+    /// sleeve printed for a title without a picture.
+    public static func ink(for name: String, among count: Int) -> Int {
+        guard count > 1 else { return 0 }
+        var hash: UInt32 = 2_166_136_261
+        for scalar in name.lowercased().unicodeScalars { hash = (hash ^ scalar.value) &* 16_777_619 }
+        return Int(hash % UInt32(count))
+    }
 }

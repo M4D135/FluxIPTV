@@ -95,6 +95,27 @@ Les libellés « Voir S%lld · E%lld » et « Reprendre S%lld · E%lld » n’é
 
 Restent tels quels, vus et jugés voulus : la jaquette sélectionnée qui recouvre le bord de ses voisines (elles ne portent pas de texte), les noms tronqués sous les icônes du dock, les rangées de la fin d’une liste de réglages coupées par le bord de leur fenêtre, et les néons des fonds dessinés qui passent derrière un titre.
 
+### Lot graphique : jaquette imprimée des titres sans image
+
+Un titre sans image affichait une carte noire avec un petit symbole et son nom brut. Sa jaquette est maintenant **imprimée d’après son nom** (`SleevePrint`, `FluxIPTVMac/CatalogSleeveArtwork.swift`) : une encre parmi huit, que le même nom redonne toujours, le symbole de son genre en filigrane, son titre sans préfixe de langue ni année entre parenthèses, et son année (`TitleFacts.printed` et `TitleFacts.ink`, testés dans `TitleFactsTests`). Deux dégradés et deux textes, rien de plus à dessiner sur une Apple TV HD. Elle ne remplace pas l’attente d’une image qui existe : une couleur qui céderait la place à l’affiche une seconde plus tard ferait clignoter le tableau.
+
+### Marges de l’écran : une mire, comme dans les jeux
+
+« ca mord encore en bord d’ecran, faudrait pouvoir choisir dans option les marges ou carrement la mire par exemple comme dans les jeux » (David, 2/12 au soir, avec une photo de la Bravia de la chambre : l’image y est rognée sur les quatre bords, la colonne et la ligne du haut touchent le bord, le témoin du coin est coupé).
+
+Beaucoup de téléviseurs montrent un peu moins que l’image qu’ils reçoivent, et de combien dépend de chacun : les marges du bureau (48 en haut, 36 sur les côtés, 28 en bas), plus étroites que celles de tvOS (60 et 80), ne conviennent pas à celui-là. Elles se règlent désormais **par téléviseur** :
+
+- **Réglages › Graphismes › Marges de l’écran › « Régler avec la mire »** ouvre une mire sur toute l’image, bords compris (`ScreenCalibrationView`, Apple TV seulement). Elle montre le cadre que le bureau tiendra. On règle deux coins l’un après l’autre avec les quatre flèches, 4 points par appui : le coin haut gauche, puis le coin bas droit ; chacun emmène ses deux bords. OK passe au coin suivant puis enregistre ; Lecture/Pause redonne les valeurs d’origine ; Menu sort sans rien changer. Les quatre valeurs sont affichées sur la mire et dans les réglages.
+- Les marges sont celles de l’appareil (`ScreenMargins`, cœur, testé ; clé `fluxiptv.screen.margins.v1`) : chaque bord va de 0 à 200 points en largeur et 130 en hauteur. Tout l’écran les suit aussitôt : le bureau, le guide, les lignes de la fiche d’une série, la jaquette agrandie. « Valeurs d’origine » apparaît dans les réglages dès qu’elles ont été changées.
+- `FluxTelevisionMargins` ne savait que réduire les marges de tvOS ; il sait aussi les élargir.
+- Un banc ne garde ces marges qu’en mémoire : le parcours `testTheTestCardSetsTheMarginsOfTheScreen` les règle, vérifie que l’écran s’y tient, que Menu ne change rien et que les réglages rendent les valeurs d’origine, sans rien laisser aux parcours suivants.
+
+À savoir pour ce téléviseur : le réglage « Zone d’affichage » d’une Bravia (« Plein pixel » au lieu de « Normal » ou « +1 ») montre toute l’image et règle la question pour toutes les applications ; tvOS a aussi sa propre mire, dans Réglages › Vidéo et audio › Calibrer › Zoom et surbalayage. La mire de FLUX sert quand on ne veut ou ne peut pas toucher au téléviseur. Non essayé sur la Bravia au moment d’écrire ces lignes.
+
+### Point ouvert : Menu juste après avoir décoché une section du dock
+
+`testAFilmRecognizesAndRemovesItsDockSectionFavorite` échoue quand il est le premier parcours du banc complet (deux fois sur deux, sur `21ce2f6` puis `4cc30d5`) et réussit rejoué seul (deux fois sur deux). Les chronologies disent pourquoi : dans le banc complet, simulateur déjà chaud, Menu part 1,4 s après l’appui qui décoche « Raccourcis » dans « Favoris, listes et dock », et le panneau reste ouvert, la sélection toujours sur la ligne ; seul, simulateur froid, Menu part 2,5 s après et ferme le panneau. Un spectateur rapide peut donc voir Menu sans effet à cet instant et devoir appuyer une seconde fois. La cause n’est pas trouvée : sans touche réaffectée, le routeur des touches (`FluxRemoteKeys.began`) laisse Menu au système, et `onExitCommand` ferme le panneau quand il le reçoit ; reste à savoir ce qui retient l’appui pendant la seconde qui suit le changement du dock. Le parcours n’a pas été rejoué sur l’arbre du relais dans les conditions du banc complet : je ne sais pas si le défaut précède cette reprise.
+
 ## 2 décembre · Dock, marges du téléviseur et retour de lecture
 
 Sur Mac et Apple TV, le premier démarrage affiche le dock sous la colonne gauche. Les préférences déjà enregistrées gardent leur priorité. Un second emplacement compact, « Au-dessus de la colonne », s’aligne sur la recherche. Le panneau des films, séries ou chaînes peut occuper toute la hauteur à côté d’un dock compact ou latéral. Dans les écrans de navigation, le témoin de zone et la touche associée se placent dans le coin supérieur droit. Un dock visible sur le bord droit les décale vers la gauche. David a précisé que le témoin devait disparaître sur la vidéo. La lecture d’un film, d’un épisode ou du direct, y compris en pause, libère donc le coin. Ouvrir le Guide TV ou revenir à la fiche rétablit le repère.

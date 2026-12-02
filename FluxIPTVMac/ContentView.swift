@@ -910,7 +910,7 @@ struct FluxScreen: View, Equatable {
         // system, for UIKit as for SwiftUI; what ignores the safe area (the
         // picture of a title, the backdrops, the video) still fills the
         // whole screen.
-        .background(FluxTelevisionMargins().frame(width: 0, height: 0).accessibilityHidden(true))
+        .background(FluxTelevisionMargins(margins: Desk.screenMargins).frame(width: 0, height: 0).accessibilityHidden(true))
         #endif
     }
 

@@ -2125,8 +2125,12 @@ extension MediaDetailPresentation {
                     .scaleEffect(focused && !reduceMotion ? 1.06 : 1, anchor: .bottom)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focused)
                 HStack(alignment: .firstTextBaseline, spacing: Desk.tv(8)) {
-                    Text("\(number)").font(.system(size: Desk.tv(22), weight: .bold).monospacedDigit())
-                        .foregroundStyle(selected || focused ? sectionTint : Color.white.opacity(0.6))
+                    // Its number before its name; "Épisode 12" alone when it
+                    // has no other name, and not "12 Épisode 12".
+                    if episodeIsNamed(episode) {
+                        Text("\(number)").font(.system(size: Desk.tv(22), weight: .bold).monospacedDigit())
+                            .foregroundStyle(selected || focused ? sectionTint : Color.white.opacity(0.6))
+                    }
                     Text(episodeIsNamed(episode) ? episode.name : InterfaceLanguage.format("Épisode %lld", number))
                         .font(.system(size: Desk.tv(22), weight: .semibold)).lineLimit(1)
                         .foregroundStyle(.white.opacity(selected || focused ? 1 : 0.9))

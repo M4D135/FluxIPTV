@@ -975,6 +975,73 @@ final class TVRemoteNavigationTests: XCTestCase {
 
     /// Settings controls keep their own focus state; their header must still
     /// execute the screen action when Select comes from a different button.
+    /// "ca mord encore en bord d'ecran, faudrait pouvoir choisir dans option
+    /// les marges ou carrement la mire par exemple comme dans les jeux"
+    /// (David, 2/12, on a photograph of his television). The test card sets
+    /// two corners with the arrows; the screens then keep to the frame it
+    /// saved, Menu leaves it without changing anything, and the settings
+    /// give the standard margins back.
+    @MainActor
+    func testTheTestCardSetsTheMarginsOfTheScreen() throws {
+        // The position of the dock makes the fixture publish its frames.
+        let app = launch("settings-graphics", environment: ["FLUX_UI_DOCK_POSITION": "bottom"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let key = app.buttons["Régler avec la mire"].firstMatch
+        let reset = app.buttons["Valeurs d’origine"].firstMatch
+        let card = element("screen-calibration", in: app)
+        XCTAssertTrue(appears(key), "The settings do not offer the test card.")
+        XCTAssertFalse(reset.exists, "The standard margins offer to be given back.")
+        let standard = try XCTUnwrap(try dockFrames(app)["safe"])
+        XCTAssertEqual(standard.minX, 36, accuracy: 1)
+        XCTAssertEqual(standard.minY, 48, accuracy: 1)
+        XCTAssertEqual(standard.maxX, 1920 - 36, accuracy: 1)
+        XCTAssertEqual(standard.maxY, 1080 - 28, accuracy: 1)
+        if !holdsFocus(key) { remote.press(.right) }
+        move(.down, to: key, maximumPresses: 12, in: app)
+        remote.press(.select)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "corner=top-leading top=48 leading=36 bottom=28 trailing=36"), on: card, in: app)
+        retainScreenshot("mire-01-coin-haut-gauche", in: app)
+        // The top left corner: three steps to the right, two down.
+        for _ in 0..<3 { remote.press(.right) }
+        for _ in 0..<2 { remote.press(.down) }
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "top=56 leading=48 bottom=28 trailing=36"), on: card, in: app)
+        remote.press(.select)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "corner=bottom-trailing"), on: card, in: app)
+        // The bottom right corner: two steps to the left, one up.
+        for _ in 0..<2 { remote.press(.left) }
+        remote.press(.up)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "top=56 leading=48 bottom=32 trailing=44"), on: card, in: app)
+        retainScreenshot("mire-02-coin-bas-droit", in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: card, in: app)
+        assertCondition("exists == true", on: reset, in: app)
+        let set = try XCTUnwrap(try dockFrames(app)["safe"])
+        XCTAssertEqual(set.minX, 48, accuracy: 1, "The screens do not keep to the left side that was set.")
+        XCTAssertEqual(set.minY, 56, accuracy: 1, "The screens do not keep to the top that was set.")
+        XCTAssertEqual(set.maxX, 1920 - 44, accuracy: 1, "The screens do not keep to the right side that was set.")
+        XCTAssertEqual(set.maxY, 1080 - 32, accuracy: 1, "The screens do not keep to the foot that was set.")
+        retainScreenshot("mire-03-marges-reglees", in: app)
+        // Menu leaves the card without keeping what was moved.
+        assertFocus(key, in: app)
+        remote.press(.select)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "corner=top-leading top=56 leading=48"), on: card, in: app)
+        remote.press(.right)
+        remote.press(.menu)
+        assertCondition("exists == false", on: card, in: app)
+        XCTAssertEqual(try XCTUnwrap(try dockFrames(app)["safe"]).minX, 48, accuracy: 1, "Menu kept what the card had moved.")
+        // The settings give the standard margins back.
+        move(.right, to: reset, maximumPresses: 3, in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: reset, in: app)
+        let again = try XCTUnwrap(try dockFrames(app)["safe"])
+        XCTAssertEqual(again.minX, standard.minX, accuracy: 1)
+        XCTAssertEqual(again.minY, standard.minY, accuracy: 1)
+        XCTAssertEqual(again.maxX, standard.maxX, accuracy: 1)
+        XCTAssertEqual(again.maxY, standard.maxY, accuracy: 1)
+        print("PASS: TV_REMOTE the test card set two corners with the arrows, the screens kept to its frame, Menu changed nothing and the settings gave the standard margins back")
+    }
+
     @MainActor
     func testRemappedSelectActivatesSettingsBackAndHome() {
         for destination in ["desk-back", "desk-home"] {
@@ -2280,8 +2347,12 @@ final class TVRemoteNavigationTests: XCTestCase {
                 // A fiche is one part of the screen: no plan of the parts is
                 // shown over it ("si on a qu'une zone tu peux le virer
                 // l'indicateur c inutile", David, 2/12). The one of the
-                // catalogue is behind the fiche, out of reach as all of it is.
-                XCTAssertFalse(element("desk-zone-hint", in: app).exists, "\(label): the plan of the parts shows over a fiche.")
+                // catalogue is behind the sheet of the film, which covers the
+                // whole of it: the sheet is opaque and holds its place.
+                let sheet = element("media-detail-fullscreen", in: app).frame
+                let hint = try XCTUnwrap(current["desk-zone-hint"])
+                XCTAssertTrue(sheet.insetBy(dx: -1, dy: -1).contains(hint),
+                              "\(label): the sheet of the film \(sheet) leaves the plan of the parts \(hint) in sight.")
             }
             print("TV_DOCK transition \(label) frames=\(current)")
             for id in ["catalog-main-panel", "catalog-sidebar", "catalog-grid-viewport", "catalog-dock"] {

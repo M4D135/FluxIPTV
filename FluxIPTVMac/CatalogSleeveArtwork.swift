@@ -31,17 +31,27 @@ struct CatalogSleeveArtwork: View {
                     .frame(width: spine)
                     .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.22)).frame(width: 0.7) }
                 #endif
-                ArtworkView(url: item.logoURL, fit: true) {
-                    VStack(spacing: Desk.tv(10)) {
-                        Image(systemName: item.kind == .series ? "square.stack.3d.up" : "film")
-                            .font(.largeTitle).foregroundStyle(.secondary)
-                        if titled {
-                            Text(item.name).font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.86))
-                                .multilineTextAlignment(.center).lineLimit(5).minimumScaleFactor(0.7)
-                                .padding(.horizontal, Desk.tv(10))
+                Group {
+                    if item.logoURL == nil {
+                        // No picture was given for this title: its sleeve is
+                        // printed from its name, as a video club labels a
+                        // tape that came without its jacket.
+                        SleevePrint(item: item, titled: titled)
+                    } else {
+                        ArtworkView(url: item.logoURL, fit: true) {
+                            // While the picture comes, and when it never does.
+                            VStack(spacing: Desk.tv(10)) {
+                                Image(systemName: item.kind == .series ? "square.stack.3d.up" : "film")
+                                    .font(.largeTitle).foregroundStyle(.secondary)
+                                if titled {
+                                    Text(item.name).font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.86))
+                                        .multilineTextAlignment(.center).lineLimit(5).minimumScaleFactor(0.7)
+                                        .padding(.horizontal, Desk.tv(10))
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.black.opacity(0.72))
@@ -76,5 +86,60 @@ struct CatalogSleeveArtwork: View {
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .center)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// The sleeve of a title that came without a picture, printed from its name:
+/// a colour that the name always gives again, the mark of its kind, its
+/// title in full and its year. A black card with a small symbol said nothing
+/// of a catalogue where a third of the titles have no picture ("un gros
+/// travail d'amélioration … et surtout graphique", David, 2/12). Two
+/// gradients and two texts: nothing that a television draws twice.
+struct SleevePrint: View {
+    let item: IPTVItem
+    /// False where the name already stands under the sleeve.
+    var titled = true
+
+    /// Eight inks of a printer of jackets, from the lightest part to the darkest.
+    private static let inks: [(Color, Color)] = [
+        (Color(red: 0.16, green: 0.42, blue: 0.47), Color(red: 0.05, green: 0.16, blue: 0.20)),
+        (Color(red: 0.30, green: 0.27, blue: 0.56), Color(red: 0.10, green: 0.08, blue: 0.24)),
+        (Color(red: 0.52, green: 0.24, blue: 0.40), Color(red: 0.20, green: 0.07, blue: 0.16)),
+        (Color(red: 0.60, green: 0.33, blue: 0.19), Color(red: 0.23, green: 0.10, blue: 0.06)),
+        (Color(red: 0.38, green: 0.44, blue: 0.22), Color(red: 0.12, green: 0.16, blue: 0.07)),
+        (Color(red: 0.24, green: 0.36, blue: 0.56), Color(red: 0.07, green: 0.12, blue: 0.24)),
+        (Color(red: 0.55, green: 0.20, blue: 0.22), Color(red: 0.21, green: 0.06, blue: 0.08)),
+        (Color(red: 0.33, green: 0.36, blue: 0.42), Color(red: 0.10, green: 0.11, blue: 0.14))
+    ]
+
+    var body: some View {
+        let label = TitleFacts.printed(name: item.name, year: item.details.year)
+        let ink = Self.inks[TitleFacts.ink(for: label.title, among: Self.inks.count)]
+        return GeometryReader { geometry in
+            let width = geometry.size.width
+            ZStack(alignment: .bottomLeading) {
+                LinearGradient(colors: [ink.0, ink.1], startPoint: .top, endPoint: .bottom)
+                Image(systemName: item.kind == .series ? "square.stack.3d.up.fill" : "film.fill")
+                    .font(.system(size: width * 0.30))
+                    .foregroundStyle(.white.opacity(0.16))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, width * 0.18)
+                if titled {
+                    VStack(alignment: .leading, spacing: width * 0.025) {
+                        Text(label.title)
+                            .font(.system(size: max(11, width * 0.105), weight: .bold))
+                            .lineLimit(4).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
+                        if let year = label.year {
+                            Text(year).font(.system(size: max(9, width * 0.075), weight: .medium).monospacedDigit())
+                                .opacity(0.74)
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, width * 0.09).padding(.bottom, width * 0.09).padding(.top, width * 0.20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                }
+            }
+        }
     }
 }

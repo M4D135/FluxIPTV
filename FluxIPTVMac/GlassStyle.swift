@@ -698,7 +698,10 @@ enum Desk {
     /// title, the backdrops and the video still reach the edges.
     static var screenMargins: EdgeInsets {
         #if os(tvOS)
-        EdgeInsets(top: tv(48), leading: tv(36), bottom: tv(28), trailing: tv(36))
+        // Those of this television: the standard ones, or what its owner
+        // set on the test card when it cuts the edges of the picture.
+        let margins = DeskMargins.shared.value
+        return EdgeInsets(top: margins.top, leading: margins.leading, bottom: margins.bottom, trailing: margins.trailing)
         #else
         EdgeInsets(top: tv(24), leading: tv(28), bottom: tv(20), trailing: tv(28))
         #endif
@@ -887,6 +890,32 @@ extension View {
 #if os(tvOS)
 import UIKit
 
+/// The margins of the desk on this television (`ScreenMargins`), kept from
+/// one launch to the next. Observed: what was laid out from them is laid out
+/// again when the test card saves others. A bench keeps them in memory only:
+/// a flow that sets them leaves nothing to the flows that follow.
+@Observable final class DeskMargins {
+    static let shared = DeskMargins()
+    private(set) var value: ScreenMargins
+
+    private init() {
+        #if FLUX_CATALOG_UI_TESTING
+        value = .standard
+        #else
+        value = ScreenMargins.stored(UserDefaults.standard.data(forKey: ScreenMargins.storageKey))
+        #endif
+    }
+
+    func save(_ margins: ScreenMargins) {
+        guard margins != value else { return }
+        value = margins
+        #if !FLUX_CATALOG_UI_TESTING
+        if margins.isStandard { UserDefaults.standard.removeObject(forKey: ScreenMargins.storageKey) }
+        else { UserDefaults.standard.set(margins.storedData, forKey: ScreenMargins.storageKey) }
+        #endif
+    }
+}
+
 /// Narrows the margins that tvOS keeps around the picture of a television,
 /// 60 points above and below and 80 at the sides, to those of the desk
 /// (`Desk.screenMargins`), for the controller that shows the application.
@@ -896,6 +925,9 @@ import UIKit
 /// the edge of the screen, and the focus held the last row of a grid out
 /// of that strip.
 struct FluxTelevisionMargins: UIViewRepresentable {
+    /// Read where the screen is built, so that it is laid out again when
+    /// the margins are set on the test card (`ScreenCalibrationView`).
+    let margins: EdgeInsets
     func makeUIView(context: Context) -> Probe { Probe() }
     func updateUIView(_ probe: Probe, context: Context) { probe.apply() }
 
@@ -921,9 +953,11 @@ struct FluxTelevisionMargins: UIViewRepresentable {
             system = UIEdgeInsets(top: system.top - added.top, left: system.left - added.left,
                                   bottom: system.bottom - added.bottom, right: system.right - added.right)
             if system == .zero { system = window.safeAreaInsets }
+            // Narrower than those of the system as a rule, and wider on a
+            // television whose owner brought the sides further in.
             let wanted = Desk.screenMargins
-            let margins = UIEdgeInsets(top: min(0, wanted.top - system.top), left: min(0, wanted.leading - system.left),
-                                       bottom: min(0, wanted.bottom - system.bottom), right: min(0, wanted.trailing - system.right))
+            let margins = UIEdgeInsets(top: wanted.top - system.top, left: wanted.leading - system.left,
+                                       bottom: wanted.bottom - system.bottom, right: wanted.trailing - system.right)
             if margins != added { root.additionalSafeAreaInsets = margins }
         }
     }

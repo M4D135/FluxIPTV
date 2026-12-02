@@ -145,6 +145,8 @@ struct PlaybackSettingsView: View {
     @AppStorage(SelectionShade.storageKey) private var selectionShade: SelectionShade = SelectionShade.defaultValue
     #if os(tvOS)
     @State private var studio: StudioShelf?
+    /// The test card of the margins of the screen is shown.
+    @State private var calibratingScreen = false
     #endif
     @AppStorage(FluxDockItem.orderKey) private var dockOrder = ""
     @AppStorage(FluxDockZoom.storageKey) private var dockZoom: FluxDockZoom = .defaultValue
@@ -287,6 +289,8 @@ struct PlaybackSettingsView: View {
         }
         #endif
         #if os(tvOS)
+        // The test card of the margins fills the whole picture, edges included.
+        .fullScreenCover(isPresented: $calibratingScreen) { ScreenCalibrationView { calibratingScreen = false } }
         .fullScreenCover(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
         #else
         .sheet(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
@@ -1318,6 +1322,22 @@ struct PlaybackSettingsView: View {
                         .font(Desk.font(.caption)).foregroundStyle(.secondary)
                 }
             }
+            #if os(tvOS)
+            // "faudrait pouvoir choisir dans option les marges ou carrement
+            // la mire par exemple comme dans les jeux" (David, 2/12).
+            section("Marges de l’écran", "Si l’image dépasse des bords du téléviseur, réglez-les avec la mire.") {
+                HStack(spacing: Desk.pt(12)) {
+                    settingsKey("Régler avec la mire", prominent: true) { calibratingScreen = true }
+                    if !DeskMargins.shared.value.isStandard {
+                        settingsKey("Valeurs d’origine") { DeskMargins.shared.save(.standard) }
+                    }
+                }
+                let margins = DeskMargins.shared.value
+                Text("Haut \(Int(margins.top)) · Bas \(Int(margins.bottom)) · Gauche \(Int(margins.leading)) · Droite \(Int(margins.trailing))")
+                    .font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("settings-screen-margins")
+            }
+            #endif
             section("Réglages détaillés", "Chacun se change à part ; en changer un quitte Automatique.") {
                 DeskToggle(title: "Liquid Glass", isOn: detail($glass))
                 #if os(tvOS)
