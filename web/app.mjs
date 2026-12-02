@@ -140,6 +140,10 @@ if (prefs.dockResume == null) {
 const translateTemplate = staticTranslations(document.body);
 translateTemplate();
 void checkPlatformUpdate().catch(() => {});
+// A television leaves its applications open: coming back to FLUX looks for a release again.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void checkPlatformUpdate().catch(() => {});
+});
 
 if (prefs.magnify === "on") prefs.magnify = "normal";
 

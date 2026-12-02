@@ -3,7 +3,13 @@ import { interfaceLocale, t } from "./interface-language.mjs";
 
 const releaseURL = "https://flux.estrasse.fr/version.json";
 const downloadPage = "https://flux.estrasse.fr/applications.html";
-const lastOffer = "lastOfferedRelease";
+const lastOffer = "lastOfferedRelease", lastOfferTime = "lastOfferedReleaseAt";
+// A television leaves its applications open, and « Plus tard » is not never: FLUX asks the site
+// again when it comes back to the front, a quarter of an hour apart at most, and a release put
+// off is offered again half a day later. David's box, 2/12: it stayed two releases behind, on a
+// question its update had removed, because the release was only looked for when FLUX started.
+const checkEvery = 15 * 60 * 1000, offerEvery = 12 * 60 * 60 * 1000;
+let checkedAt = -Infinity;
 const androidUpdate = "flux-android-update-v1";
 
 function versionParts(release) {
@@ -11,6 +17,11 @@ function versionParts(release) {
       !Number.isSafeInteger(release.build) || release.build < 0) return null;
   const [major, minor = 0, patch = 0] = release.version.split(".").map(Number);
   return [major, minor, patch, release.build];
+}
+
+// Whether this release was offered a short while ago: it is not offered again until then.
+export function offeredLately(versionID, offered, at, now = Date.now()) {
+  return offered === versionID && Number.isFinite(at) && at <= now && now - at < offerEvery;
 }
 
 export function shouldOfferRelease(installed, latest, previous) {
@@ -47,9 +58,14 @@ export function androidUpdater(ask = (name, value) => window.prompt(name, value)
   return call({ action: "status" })?.ok === true ? call : null;
 }
 
-// What the page says while the application updates itself.
-export function updateStatusText(status) {
-  switch (status?.ok === true ? status.state : "failed") {
+// What the page says while the application updates itself. `asked` tells that Android put a
+// question in between: the first time, whether FLUX may install applications, and answering it
+// ends that installation whatever the answer. The same key starts it again.
+export function updateStatusText(status, asked = false) {
+  const state = status?.ok === true ? status.state : "failed";
+  if (asked && !["downloading", "installing", "confirming", "idle"].includes(state))
+    return t("La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser FLUX à installer des applications, pressez de nouveau « Mettre à jour ».");
+  switch (state) {
     case "downloading": {
       const text = t("Téléchargement de la mise à jour…");
       const { received, size } = status;
@@ -82,18 +98,30 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
     await installedRelease();
     return;
   }
-  const [current, latest] = await Promise.all([installedRelease(), readRelease(releaseURL)]);
+  if (!manual) {
+    if (Date.now() - checkedAt < checkEvery) return;
+    checkedAt = Date.now();
+  }
+  let current, latest;
+  try {
+    [current, latest] = await Promise.all([installedRelease(), readRelease(releaseURL)]);
+  } catch (error) {
+    // A box that starts before its network asks again as soon as FLUX is looked at.
+    checkedAt = -Infinity;
+    throw error;
+  }
   if (!versionParts(current) || !versionParts(latest)) throw new Error("release");
   if (!shouldOfferRelease(current, latest)) return t("FLUX est à jour.");
   const versionID = versionParts(latest).join(".");
-  if (!manual && storeGet(lastOffer, "") === versionID) return;
+  const offered = () => offeredLately(versionID, storeGet(lastOffer, ""), Number(storeGet(lastOfferTime, NaN)));
+  if (!manual && offered()) return;
 
   // A source picker or a player may have opened while the manifest was loading.
   for (let opened; (opened = document.querySelector("dialog[open]"));) {
     if (opened.querySelector("#platform-update-title")) return;
     await new Promise(resolve => opened.addEventListener("close", resolve, { once: true }));
   }
-  if (!manual && storeGet(lastOffer, "") === versionID) return;
+  if (!manual && offered()) return;
   const dialog = el("dialog", "", "sheet compact");
   dialog.setAttribute("aria-labelledby", "platform-update-title");
   const title = el("h2", t("Mise à jour disponible"));
@@ -112,7 +140,7 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
       // The link stays hidden unless the application cannot update itself.
       const status = el("p", "");
       status.setAttribute("role", "status");
-      let busy = false, watch;
+      let busy = false, asked = false, watch;
       const show = waiting => {
         busy = waiting;
         update.hidden = later.hidden = waiting;
@@ -120,7 +148,8 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
       };
       const failed = () => {
         clearInterval(watch);
-        status.textContent = updateStatusText(null);
+        status.textContent = updateStatusText(null, asked);
+        asked = false;
         show(false);
         // Android asks once to let the application install packages, and
         // leaving that question ends here: the same key tries again.
@@ -134,7 +163,10 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
         watch = setInterval(() => {
           const now = direct({ action: "status" });
           if (now?.ok !== true || now.state === "failed" || now.state === "idle") failed();
-          else status.textContent = updateStatusText(now);
+          else {
+            if (now.state === "confirming") asked = true;
+            status.textContent = updateStatusText(now);
+          }
         }, 500);
       }, "refresh", "action");
       // Back does not close what is being installed.
@@ -154,4 +186,5 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
   document.body.append(dialog);
   dialog.showModal();
   storePut(lastOffer, versionID);
+  storePut(lastOfferTime, Date.now());
 }

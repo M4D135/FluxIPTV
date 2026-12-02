@@ -65520,6 +65520,58 @@
      }
     }
    }
+  },
+  "La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser FLUX à installer des applications, pressez de nouveau « Mettre à jour ».": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser FLUX à installer des applications, pressez de nouveau « Mettre à jour »."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The update is not installed. If Android has just asked you to allow FLUX to install apps, press “Update” again."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La actualización no está instalada. Si Android acaba de pedirle que permita a FLUX instalar aplicaciones, pulse «Actualizar» de nuevo."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A atualização não está instalada. Se o Android acabou de pedir para permitir que o FLUX instale aplicações, prima «Atualizar» novamente."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Обновление не установлено. Если Android только что попросил разрешить FLUX устанавливать приложения, нажмите «Обновить» ещё раз."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "更新尚未安装。如果 Android 刚刚请您允许 FLUX 安装应用，请再次按“更新”。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "アップデートはインストールされていません。Android から FLUX にアプリのインストールを許可するよう求められた場合は、もう一度「アップデート」を押してください。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "لم يُثبَّت التحديث. إذا طلب منك Android للتو السماح لـ FLUX بتثبيت التطبيقات، فاضغط على «تحديث» مرة أخرى."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

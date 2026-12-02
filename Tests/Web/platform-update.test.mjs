@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { androidUpdater, shouldOfferRelease, updateStatusText } from "../../web/platform-update.mjs";
+import { androidUpdater, offeredLately, shouldOfferRelease, updateStatusText } from "../../web/platform-update.mjs";
 
 test("compares release numbers numerically, including rebuilds", () => {
   const installed = {version: "0.9.30", build: 72};
@@ -52,4 +52,27 @@ test("says where the update of the Android application stands", () => {
   assert.equal(updateStatusText({ok: true, state: "idle"}), "");
   for (const failed of [null, {}, {ok: false, state: "downloading"}, {ok: true, state: "failed"}, {ok: true, state: "else"}])
     assert.equal(updateStatusText(failed), "La mise à jour n’a pas pu être installée.");
+});
+
+test("after a question of Android, says to press the key again", () => {
+  // The first time, Android asks whether FLUX may install applications: answering ends that
+  // installation, and the page said it "could not be installed" to someone who had just allowed it.
+  for (const failed of [null, {ok: true, state: "failed"}, {ok: false}])
+    assert.match(updateStatusText(failed, true), /^La mise à jour n’est pas installée\. Si Android vient de vous demander .* pressez de nouveau « Mettre à jour »\.$/);
+  // While it goes on, the page says where it stands, question or not.
+  assert.equal(updateStatusText({ok: true, state: "confirming"}, true), "Confirmez l’installation à l’écran.");
+  assert.match(updateStatusText({ok: true, state: "installing"}, true), /^Installation de la mise à jour…/);
+  assert.equal(updateStatusText({ok: true, state: "idle"}, true), "");
+});
+
+test("a release put off is offered again half a day later", () => {
+  // "Plus tard" is not never, and a television leaves its applications open (David's box, 2/12).
+  const at = Date.UTC(2026, 11, 2, 20, 0), hour = 60 * 60 * 1000;
+  assert.equal(offeredLately("0.9.44.86", "0.9.44.86", at, at + 1), true);
+  assert.equal(offeredLately("0.9.44.86", "0.9.44.86", at, at + 11 * hour), true);
+  assert.equal(offeredLately("0.9.44.86", "0.9.44.86", at, at + 12 * hour), false);
+  // Another release, an offer of before this rule, a clock set back: offered now.
+  assert.equal(offeredLately("0.9.45.87", "0.9.44.86", at, at + 1), false);
+  for (const unknown of [NaN, undefined, null, "", at + hour])
+    assert.equal(offeredLately("0.9.44.86", "0.9.44.86", Number(unknown === null || unknown === "" ? NaN : unknown), at), false, String(unknown));
 });
