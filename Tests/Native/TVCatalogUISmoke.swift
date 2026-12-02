@@ -1096,6 +1096,9 @@ enum MainStackWatermark {
         let axis = ProcessInfo.processInfo.environment["FLUX_UI_CATALOG_AXIS"]
             .flatMap(CatalogScrollAxis.init(rawValue:)) ?? .vertical
         UserDefaults.standard.set(axis.rawValue, forKey: CatalogScrollAxis.storageKey)
+        // The player-settings flow changes this switch. Each launch starts
+        // from the normal enabled default and can still toggle it.
+        UserDefaults.standard.removeObject(forKey: "fluxiptv.resumeEnabled")
         UserDefaults.standard.removeObject(forKey: RemoteKeyPreferences.storageKey)
         // Exercise saved custom bindings through real XCUIRemote events.
         // This is the isolated fixture bundle, before the production router
