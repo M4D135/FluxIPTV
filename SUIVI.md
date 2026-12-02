@@ -83,6 +83,10 @@ La [compilation du décodeur FLUX pour Apple TV](https://github.com/M4D135/FluxI
 
 GitHub a clos le premier job de reconstruction après 15 minutes sans lui attribuer de machine (« The job was not acquired by Runner of type hosted even after multiple attempts », capacité macOS arm64). Aucune commande de build n’y a été exécutée. Le workflow utilise maintenant le pool Intel qui a attribué les trois machines de navigation, avec le même Xcode 26.3 et la même cible de compilation tvOS arm64.
 
+La [deuxième campagne de reconstruction](https://github.com/M4D135/FluxIPTV/actions/runs/46861500811) a effectivement exécuté le checkout et le relevé d’environnement sur Intel, puis est entrée dans la construction du SDK. Dans le [groupe 0 de navigation Intel](https://github.com/M4D135/FluxIPTV/actions/runs/46852944140/job/143362078855), les deux essais du retour depuis Pays ont laissé le focus sur Retour alors que le filtre Espagne restait enregistré et que la commande Pays était montée.
+
+La fermeture sur tvOS réutilise désormais la restitution native `holdRemote(on: "countries")` jusqu’à ce que le bouton Pays reçoive le focus, avec les mêmes conditions d’écran. Le parcours local inchangé passe en 38,640 s sur tvOS 27.2 : Espagne est sélectionnée, les deux fermetures rendent la télécommande à Pays, et Retour à la racine sort de l’app. Le workflow ciblé accepte un ou plusieurs noms XCTest pour vérifier les différences du runner Intel sur une seule machine.
+
 ### Lecture physique sur les appareils du signalement
 
 Le banc de `34e4f5c` étendu à tvOS utilise le vrai contrôleur, ses surfaces et le VLCKit mobile épinglé, une mire et une tonalité locales, un serveur HTTP sur boucle locale et un 404 réel. `python3 scripts/prepare-tvos-playback-smoke.py` prépare un projet Xcode distinct ; le schéma `FluxPlaybackQualification` conserve les données de l’app personnelle. Le banc Mac partagé a repassé `bash scripts/test-playback-resume.sh --engine all` avec 17 mesures. Journal SHA-256 `b4f6f25dcbb760494242712f22d2032b305b1cd3260dd2f8bcfaf75a20c70172`.

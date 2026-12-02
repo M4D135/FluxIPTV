@@ -9,6 +9,10 @@ on:
         description: Run every remote navigation test
         type: boolean
         default: false
+      test_names:
+        description: Re-run these space-separated XCTest methods on one runner
+        type: string
+        default: ''
   workflow_call:
     inputs:
       full_suite:
@@ -35,12 +39,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: ${{ fromJSON(inputs.test_names && '[0]' || '[0,1,2]') }}
     timeout-minutes: 170
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       TEST_RUNNER_FLUX_UI_PATIENCE: '3'
       FLUX_TVOS_FULL_SUITE: ${{ inputs.full_suite }}
+      FLUX_TVOS_REQUESTED: ${{ inputs.test_names }}
       FLUX_TVOS_SHARD: ${{ matrix.shard }}
       FLUX_TVOS_ALL_FLOWS: >-
         testTheTelevisionSidebarStaysVisibleWhileBrowsingChannels
@@ -86,13 +91,19 @@ jobs:
           targeted = os.environ['FLUX_TVOS_ALL_FLOWS'].split()
           if len(targeted) != 19 or len(set(targeted)) != 19 or not set(targeted) <= set(methods):
               raise SystemExit('Expected nineteen distinct targeted tests present in the suite.')
-          flows = methods if os.environ['FLUX_TVOS_FULL_SUITE'] == 'true' else targeted
+          text = os.environ.get('FLUX_TVOS_REQUESTED', '')
+          requested = text.split()
+          if text and not requested:
+              raise SystemExit('Specify at least one XCTest method name.')
+          if requested and (os.environ['FLUX_TVOS_FULL_SUITE'] == 'true' or not set(requested) <= set(methods)):
+              raise SystemExit('Choose either a full suite or verified XCTest method names.')
+          flows = requested or (methods if os.environ['FLUX_TVOS_FULL_SUITE'] == 'true' else targeted)
           if len(set(flows)) != len(flows):
               raise SystemExit('Duplicate remote test names.')
           shard = int(os.environ['FLUX_TVOS_SHARD'])
           if shard not in range(3):
               raise SystemExit('Unknown remote-flow group.')
-          selected = flows[shard::3]
+          selected = flows if requested else flows[shard::3]
           with open(os.environ['GITHUB_ENV'], 'a') as environment:
               environment.write('FLUX_TVOS_FLOWS=' + ' '.join(selected) + '\n')
           print('\n'.join(selected))

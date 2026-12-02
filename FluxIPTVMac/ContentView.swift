@@ -6377,18 +6377,25 @@ extension FluxScreen {
     }
 
     /// Closes the list of countries or languages, back on the button that
-    /// opened it. That button returns to the column with this update: it can
-    /// take the focus only once it is there, and before that a television
-    /// settles on the nearest control, the filter of the categories.
+    /// opened it. When the selected row disappears, tvOS can give the remote
+    /// to Back while the button that opened the list is mounting again.
     private func closeCountries() {
         sidebarCountries = false
         focusID = "countries"
+        #if os(tvOS)
+        sidebarFocusRequest = nil
+        liveGroupSearchFocus = false
+        holdRemote(on: "countries") {
+            page == .catalogue && !sidebarCountries && !deskCovered && focusID == "countries"
+        }
+        #else
         Task { @MainActor in
             await Task.yield()
             guard !sidebarCountries, page == .catalogue, focusID == "countries" else { return }
             liveGroupSearchFocus = false
             systemFocus = "countries"
         }
+        #endif
     }
 
     /// Shows the screen that came before this one, down to the home screen.
