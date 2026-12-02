@@ -1,7 +1,7 @@
 {
   "name": "flux-iptv",
   "productName": "FLUX IPTV",
-  "version": "0.9.49",
+  "version": "0.9.50",
   "description": "Télévision, films et séries de votre catalogue IPTV",
   "author": "M4D135",
   "private": true,
