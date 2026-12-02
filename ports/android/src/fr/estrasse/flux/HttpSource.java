@@ -13,6 +13,8 @@ class HttpSource implements Closeable {
     static final String APP = "https://appassets.androidplatform.net";
     private static final Pattern HLS_URI = Pattern.compile("([,:]\\s*(?:URI|SERVER-URI|X-ASSET-URI|X-ASSET-LIST)=\")([^\"]*)(\")");
     private static final int MAX_PLAYLIST = 2 * 1024 * 1024;
+    /** What the page accepts when it reads a list of titles: the M3U of a provider, which no player follows. */
+    static final String TITLE_LIST = "application/x-flux-title-list";
     final URI origin;
     final String token, proxy;
     private final Set<HttpURLConnection> connections = new HashSet<>();
@@ -69,6 +71,9 @@ class HttpSource implements Closeable {
         if (value.startsWith("?")) return URI.create(base.getScheme() + "://" + base.getRawAuthority() + base.getRawPath() + value);
         return base.resolve(value);
     }
+
+    /** A list of titles is handed over as the provider sent it, whatever its size. A playback never asks for one. */
+    boolean readsTitleLists() { return true; }
 
     static final class Response {
         final int code;
@@ -130,6 +135,9 @@ class HttpSource implements Closeable {
             return options;
         }
         if (!"GET".equals(method) && !"HEAD".equals(method)) return new Response(405, "text/plain");
+        boolean titles = false;
+        for (Map.Entry<String,String> h : requestHeaders.entrySet())
+            if (h.getKey().equalsIgnoreCase("Accept") && TITLE_LIST.equals(h.getValue())) titles = readsTitleLists();
         HttpURLConnection conn = null;
         try {
             Resource resource = resource(webURL);
@@ -148,9 +156,12 @@ class HttpSource implements Closeable {
                 conn.setConnectTimeout(12000);
                 conn.setReadTimeout(30000);
                 conn.setRequestProperty("Accept-Encoding", "identity");
+                // The provider is addressed as by any Android application, under the identity Android
+                // gives one. The WebView's own, a browser's, is not forwarded: providers turn browsers
+                // away ("non il fait erreur 513", David's box, 2/12, where other players were served).
                 for (Map.Entry<String,String> h : requestHeaders.entrySet()) {
                     String k = h.getKey().toLowerCase(Locale.ROOT);
-                    if (k.equals("range") || k.equals("if-range") || k.equals("user-agent") || k.equals("accept"))
+                    if (k.equals("range") || k.equals("if-range") || k.equals("accept") && !TITLE_LIST.equals(h.getValue()))
                         conn.setRequestProperty(h.getKey(), h.getValue());
                 }
                 int status = conn.getResponseCode();
@@ -175,7 +186,7 @@ class HttpSource implements Closeable {
                 InputStream raw = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
                 if (raw == null) return response;
                 BufferedInputStream stream = new BufferedInputStream(raw);
-                if (status == 200 && isPlaylist(url, mime, stream)) {
+                if (status == 200 && !titles && isPlaylist(url, mime, stream)) {
                     byte[] data;
                     try (InputStream input = stream) { data = rewritePlaylist(url, input); }
                     Response list = new Response(status, "application/vnd.apple.mpegurl");

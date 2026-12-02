@@ -81,6 +81,8 @@ final class MediaSource extends HttpSource {
         entryURL = proxy + "/play" + extension(entry);
     }
 
+    @Override boolean readsTitleLists() { return false; }
+
     static URI mediaOrigin(URI uri) {
         String scheme = uri.getScheme();
         String host = uri.getHost();

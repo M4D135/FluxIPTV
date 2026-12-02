@@ -21061,58 +21061,6 @@
     }
    }
   },
-  "HTTPS est indisponible. Vous pouvez autoriser une connexion HTTP à ce serveur.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "HTTPS est indisponible. Vous pouvez autoriser une connexion HTTP à ce serveur."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "HTTPS is unavailable. You can allow an HTTP connection to this server."
-     }
-    },
-    "es": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "HTTPS no está disponible. Puedes permitir una conexión HTTP a este servidor."
-     }
-    },
-    "pt": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "HTTPS indisponível. Pode autorizar uma ligação HTTP a este servidor."
-     }
-    },
-    "ru": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "HTTPS недоступен. Вы можете разрешить подключение к этому серверу по HTTP."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "无法使用 HTTPS。你可以允许通过 HTTP 连接此服务器。"
-     }
-    },
-    "ja": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "HTTPS を利用できません。このサーバーへの HTTP 接続を許可できます。"
-     }
-    },
-    "ar": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "يتعذر الاتصال عبر HTTPS. يمكنك السماح باتصال HTTP بهذا الخادم."
-     }
-    }
-   }
-  },
   "L’accès HTTP à ce serveur n’a pas été autorisé.": {
    "localizations": {
     "fr": {
@@ -65569,58 +65517,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "يُغلق FLUX ليتحدّث ثم يُفتح من جديد. إذا لم يعد، افتحه مرة أخرى."
-     }
-    }
-   }
-  },
-  "Pour un fournisseur en HTTP, utilisez l’onglet Xtream Codes ou importez le fichier M3U.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Pour un fournisseur en HTTP, utilisez l’onglet Xtream Codes ou importez le fichier M3U."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "For an HTTP provider, use the Xtream Codes tab or import the M3U file."
-     }
-    },
-    "es": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Para un proveedor en HTTP, usa la pestaña Xtream Codes o importa el archivo M3U."
-     }
-    },
-    "pt": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Para um provedor em HTTP, use a aba Xtream Codes ou importe o arquivo M3U."
-     }
-    },
-    "ru": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Для провайдера по HTTP используйте вкладку Xtream Codes или импортируйте файл M3U."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "对于 HTTP 提供商，请使用 Xtream Codes 选项卡或导入 M3U 文件。"
-     }
-    },
-    "ja": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "HTTP のプロバイダーには、Xtream Codes タブを使うか、M3U ファイルを読み込んでください。"
-     }
-    },
-    "ar": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "لمزوّد يعمل عبر HTTP، استخدم تبويب Xtream Codes أو استورد ملف M3U."
      }
     }
    }

@@ -1,7 +1,6 @@
 package fr.estrasse.flux;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.webkit.JsPromptResult;
@@ -13,16 +12,18 @@ import java.security.*;
 import java.util.UUID;
 import org.json.*;
 
-/** Only the local main document can dispatch these commands; the caller checks both document URLs. */
+/**
+ * Only the local main document can dispatch these commands; the caller checks both document URLs.
+ * The provider it names is the one its user typed or chose: an HTTP address is reached as typed,
+ * as in any IPTV player, with no question asked ("cette erreur avec les adresses http fait chier,
+ * ça marche les autres app", David, 2/12).
+ */
 final class HttpSourceAccess {
     static final String COMMAND = "flux-android-http-v1";
-    private final Activity activity;
     private final SharedPreferences grants;
     private volatile HttpSource active, candidate;
-    private AlertDialog confirmation;
 
     HttpSourceAccess(Activity activity) {
-        this.activity = activity;
         grants = activity.getSharedPreferences("http-source-grant", Activity.MODE_PRIVATE);
     }
 
@@ -93,7 +94,7 @@ final class HttpSourceAccess {
                 case "authorize":
                     if (known != null) reply(result, true, known);
                     else if (saved != null) reply(result, true, stage(origin, saved));
-                    else ask(origin, result);
+                    else reply(result, true, stage(origin, UUID.randomUUID().toString().replace("-", "")));
                     return;
                 case "restore":
                     if (saved == null) { reply(result, false, null); return; }
@@ -129,21 +130,6 @@ final class HttpSourceAccess {
         return candidate = new HttpSource(origin, token);
     }
 
-    private void ask(URI origin, JsPromptResult result) {
-        if (confirmation != null || activity.isFinishing() || activity.isDestroyed()) {
-            reply(result, false, null); return;
-        }
-        confirmation = new AlertDialog.Builder(activity)
-            .setTitle("Autoriser cette source HTTP ?")
-            .setMessage(origin + "\n\nLa connexion au fournisseur, y compris les identifiants IPTV, utilisera HTTP sans chiffrement.")
-            .setNegativeButton(android.R.string.cancel, (dialog, button) -> reply(result, false, null))
-            .setPositiveButton(android.R.string.ok, (dialog, button) ->
-                reply(result, true, stage(origin, UUID.randomUUID().toString().replace("-", ""))))
-            .setOnCancelListener(dialog -> reply(result, false, null))
-            .setOnDismissListener(dialog -> confirmation = null)
-            .show();
-    }
-
     WebResourceResponse intercept(WebResourceRequest request) {
         Uri address = request.getUrl();
         HttpSource first = active, second = candidate;
@@ -158,7 +144,6 @@ final class HttpSourceAccess {
     }
 
     void close() {
-        if (confirmation != null) confirmation.cancel();
         if (candidate != null) candidate.close();
         if (active != null) active.close();
         active = candidate = null;

@@ -48,6 +48,10 @@ final class MediaAccess {
     }
 
     private boolean allow(MediaSource source, URI origin, boolean local, boolean downgrade) {
+        // A public host is played without a question, in clear too: the list is its user's choice,
+        // and its provider sends a player wherever its streams are. Only the local network, where
+        // a list could point a player, still asks.
+        if (!local) return true;
         if (!downgrade && providers.authorized(origin)) return true;
         String permission = (downgrade ? "downgrade:" : "media:") + origin;
         String key = source.token + "/" + permission;
@@ -85,8 +89,7 @@ final class MediaAccess {
         if (waiting.get(key) != pending || activity.isFinishing() || activity.isDestroyed()) {
             finish(key, pending, false); return;
         }
-        String reason = downgrade ? "Le média HTTPS demande de continuer en HTTP sans chiffrement." :
-            "http".equals(origin.getScheme()) ? "Ce média demande une connexion HTTP sans chiffrement." :
+        String reason = downgrade ? "Le média HTTPS demande de continuer en HTTP sur le réseau local." :
             "Ce média demande une connexion au réseau local.";
         pending.dialog = new AlertDialog.Builder(activity).setTitle("Autoriser la lecture sur cet hôte ?")
             .setMessage(origin + "\n\n" + reason)

@@ -224,10 +224,11 @@ export async function loadXtream(
       );
     }
     if (!response.ok) {
+      // `refused` marks an account its provider turns away: no other way in is tried with it.
       if (!action && [401, 403, 511].includes(response.status))
-        throw new Error(
+        throw Object.assign(new Error(
           `Le fournisseur a refusé l’accès (HTTP ${response.status}). Vérifiez vos identifiants et l’état de votre abonnement.`,
-        );
+        ), { refused: true });
       throw new Error(
         `Le fournisseur a renvoyé une erreur HTTP ${response.status}.`,
       );
@@ -245,7 +246,7 @@ export async function loadXtream(
     ![true, 1, "1"].includes(info.user_info.auth) ||
     /^(disabled|banned|expired|inactive)$/i.test(info.user_info.status || "")
   )
-    throw new Error(uiText("Le fournisseur a refusé cette connexion."));
+    throw Object.assign(new Error(uiText("Le fournisseur a refusé cette connexion.")), { refused: true });
   const advertised = info.user_info.allowed_output_formats;
   const formats = Array.isArray(advertised)
     ? advertised.map((value) =>

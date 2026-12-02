@@ -1,5 +1,27 @@
 import { canSaveSource, saveSource, forgetSource, hasSavedSource } from "./saved-source.mjs";
 import { t as uiText } from "./interface-language.mjs";
+// Whether anything answers over TLS at this address. The application of Android asks it of an
+// address typed without a protocol, before it falls back on HTTP. An answer the page may not
+// read is an answer: nothing is read from it.
+export async function reachesHTTPS(url, signal, patience = 6000) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
+  const timeout = setTimeout(cancel, patience);
+  try {
+    await fetch(url, { mode: "no-cors", signal: controller.signal, credentials: "omit", cache: "no-store",
+      referrerPolicy: "no-referrer" });
+    return true;
+  } catch {
+    if (signal?.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
+    return false;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
 // Some Xtream APIs return an empty authentication challenge even over valid TLS.
 export async function probeXtreamHTTPS(url, signal) {
   const secure = new URL(url);
@@ -78,6 +100,17 @@ export function xtreamAccountFromLink(address) {
 
 const androidApp = () => globalThis.location?.origin === "https://appassets.androidplatform.net";
 const httpUnavailable = "L’accès HTTP à ce serveur n’a pas été autorisé.";
+// What the page accepts when it reads the list of a provider through the application of Android:
+// the list is handed over as sent, where the manifest of a stream would be rewritten for its player.
+export const titleList = "application/x-flux-title-list";
+// The application of Android reaches an HTTP provider itself. This is the address it lends the page
+// for that provider, checked before anything is asked of it.
+function androidRoute(transportOrigin) {
+  const route = new URL(transportOrigin);
+  if (route.protocol !== "https:" || !route.hostname.endsWith(".flux-source.invalid") ||
+      route.origin !== transportOrigin) throw new Error(uiText(httpUnavailable));
+  return route;
+}
 function androidHTTP(action, origin, remember = false) {
   const reply = window.prompt("flux-android-http-v1", JSON.stringify({ action, origin, remember }));
   const result = JSON.parse(reply || "{}");
@@ -133,9 +166,7 @@ export async function openPlaylist(config, signal, transportOrigin, progress) {
           restoredGrant = endpoint.origin;
         }
       }
-      const route = new URL(transportOrigin);
-      if (route.protocol !== "https:" || !route.hostname.endsWith(".flux-source.invalid") ||
-          route.origin !== transportOrigin) throw new Error(uiText(httpUnavailable));
+      androidRoute(transportOrigin);
     }
     refresh = (signal, report) => loadXtream({ server: endpoint.href, username: config.username,
       password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal, report);
@@ -143,26 +174,40 @@ export async function openPlaylist(config, signal, transportOrigin, progress) {
     const url = format === "url" ? usableURL(config.address) : null;
     label = url?.hostname || "Playlist locale";
     type = url ? "URL M3U" : "Fichier M3U";
+    // An HTTP list is read by the application of Android itself, as any IPTV player reads it:
+    // "cette erreur avec les adresses http fait chier, ça marche les autres app" (David, 2/12).
+    let route = url;
+    if (url && androidApp() && url.protocol === "http:") {
+      if (!transportOrigin) {
+        try { transportOrigin = androidHTTP("restore", url.origin); }
+        catch {
+          transportOrigin = androidHTTP("authorize", url.origin);
+          restoredGrant = url.origin;
+        }
+      }
+      route = androidRoute(transportOrigin);
+      route.pathname = url.pathname;
+      route.search = url.search;
+    }
     refresh = async signal => {
       let text = config.text, base;
       if (url) {
         let response;
         try {
-          response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+          response = await fetch(route, { signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+            ...(route === url ? {} : { headers: { Accept: titleList } }) });
         } catch (error) {
           if (signal?.aborted) throw error;
-          // The application of Android reaches an HTTP provider as an
-          // account, never as an address: WireGuard is the way of the site.
           const hint = url.protocol === "http:" && location.protocol === "https:"
-            ? androidApp()
-              ? " " + uiText("Pour un fournisseur en HTTP, utilisez l’onglet Xtream Codes ou importez le fichier M3U.")
-              : " Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
+            ? " Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
             : " Vérifiez l’adresse et l’autorisation d’accès depuis Flux, ou importez le fichier M3U.";
           throw new Error(uiText("Playlist inaccessible.") + hint);
         }
-        if (!response.ok) throw new Error(uiText("Le fournisseur a refusé la playlist ou ne la trouve pas."));
+        if (!response.ok)
+          throw new Error(uiText("Le fournisseur a refusé la playlist ou ne la trouve pas.") + " (HTTP " + response.status + ")");
         text = await response.text();
-        base = response.url;
+        // The titles of a list read through the application keep the addresses their provider gave them.
+        base = route === url ? response.url : url.href;
       }
       if (/^[ \t]*#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/im.test(text))
         throw new Error(uiText("Ce fichier est un flux HLS. Importez une playlist M3U de titres qui contient son adresse."));
@@ -315,18 +360,15 @@ export function bindSourceForm(setSource) {
     cancelImport();
     $("#source-result").textContent = "";
   });
+  // The site and the desktop cannot reach an HTTP provider from their HTTPS page.
   function showHttpOptions(result, address) {
-    if (androidApp()) {
-      result.textContent = uiText("HTTPS est indisponible. Vous pouvez autoriser une connexion HTTP à ce serveur.");
-    } else {
-      result.textContent =
-        "Flux n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez ";
-      const link = document.createElement("a");
-      link.href = "http://10.66.66.1/flux/";
-      link.textContent = uiText("Flux sur le VPN");
-      link.referrerPolicy = "no-referrer";
-      result.append(link, ". En HTTP, la liaison avec le fournisseur est en clair.");
-    }
+    result.textContent =
+      "Flux n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez ";
+    const link = document.createElement("a");
+    link.href = "http://10.66.66.1/flux/";
+    link.textContent = uiText("Flux sur le VPN");
+    link.referrerPolicy = "no-referrer";
+    result.append(link, ". En HTTP, la liaison avec le fournisseur est en clair.");
     const direct = document.createElement("button");
     direct.type = "button";
     direct.onclick = () => {
@@ -334,7 +376,6 @@ export function bindSourceForm(setSource) {
     };
     direct.textContent = uiText("Essayer directement en HTTP");
     result.append(document.createElement("br"), direct);
-    if (tvForm && androidApp()) direct.focus();
   }
   $("#source-form").onsubmit = (event) => {
     event.preventDefault();
@@ -352,21 +393,35 @@ export function bindSourceForm(setSource) {
     loading.panel.querySelector("button").focus();
     const progress = loading.update;
     $("#connect").setAttribute("aria-disabled", "true");
-    const config = { format, name: $("#source-name").value.trim() };
+    let config = { format, name: $("#source-name").value.trim() };
     const remember = $("#remember-source").checked && canSaveSource;
     let transportOrigin;
+    // The application of Android reaches an HTTP provider itself, with no detour and no question.
+    const reachDirectly = origin => {
+      transportOrigin = androidHTTP("authorize", origin, remember);
+      candidateOrigin = origin;
+    };
     try {
       // An account, typed in its fields or named by the link of its playlist.
+      const link = format === "url" ? $("#address").value.trim() : null;
       const account = format === "xtream"
         ? { server: $("#server").value.trim(), username: $("#username").value.trim(),
             password: $("#password").value, tvFormat: $("#format-tv").value }
-        : format === "url" ? xtreamAccountFromLink($("#address").value) : null;
+        : link ? xtreamAccountFromLink(link) : null;
       if (account) {
         const u = usableURL(account.server);
         if (u.origin === location.origin)
           throw new Error(uiText("Indiquez le serveur de votre fournisseur IPTV."));
         let endpoint = u;
-        if (
+        if (androidApp()) {
+          // An address typed with its protocol is used as typed. One typed without is tried
+          // over HTTPS, then over HTTP, where most providers are.
+          if (!account.server.includes("://") && !(await reachesHTTPS(new URL("player_api.php", u), job.signal))) {
+            endpoint = new URL(u);
+            endpoint.protocol = "http:";
+          }
+          if (endpoint.protocol === "http:") reachDirectly(endpoint.origin);
+        } else if (
           location.protocol === "https:" &&
           u.protocol === "http:" &&
           directHTTP !== u.href
@@ -376,10 +431,6 @@ export function bindSourceForm(setSource) {
             if (!job.signal.aborted) { endLoading(); showHttpOptions(result, u.href); }
             return;
           }
-        }
-        if (androidApp() && endpoint.protocol === "http:" && directHTTP === u.href) {
-          transportOrigin = androidHTTP("authorize", endpoint.origin, remember);
-          candidateOrigin = endpoint.origin;
         }
         if (endpoint.origin === location.origin)
           throw new Error(uiText("Indiquez le serveur de votre fournisseur IPTV."));
@@ -395,9 +446,23 @@ export function bindSourceForm(setSource) {
           reader.readAsText(file);
         });
       } else {
-        config.address = usableURL($("#address").value.trim()).href;
+        const address = usableURL(link);
+        config.address = address.href;
+        if (androidApp() && address.protocol === "http:") reachDirectly(address.origin);
       }
-      const { source, key } = await openPlaylist(config, job.signal, transportOrigin, progress);
+      let opened;
+      try {
+        opened = await openPlaylist(config, job.signal, transportOrigin, progress);
+      } catch (error) {
+        // The link of an account is also the address of a list: what the account does not
+        // give, the list may. The first refusal is the one told if the list fails too.
+        if (!account || !link || error.refused || job.signal.aborted || pending !== job) throw error;
+        const listed = { format: "url", name: config.name, address: usableURL(link).href };
+        try { opened = await openPlaylist(listed, job.signal, transportOrigin, progress); }
+        catch { throw error; }
+        config = listed;
+      }
+      const { source, key } = opened;
       if (job.signal.aborted || pending !== job) return;
       if (remember) await saveSource(config, job.signal);
       else if (canSaveSource && await hasSavedSource()) await forgetSource(job.signal);

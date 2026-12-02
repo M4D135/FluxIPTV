@@ -9,6 +9,16 @@ import java.util.*;
 public final class HttpSourceTest {
     private static final String PROVIDER = "http://provider.invalid:8123";
     private static int opened;
+    private static String accepted;
+    /** The list of a provider: titles and the addresses of their streams, on other hosts too, heavier than any manifest. */
+    private static final byte[] TITLES;
+    static {
+        StringBuilder list = new StringBuilder("#EXTM3U\n");
+        for (int n = 0; list.length() <= 3 * 1024 * 1024; n++)
+            list.append("#EXTINF:-1 tvg-id=\"\" group-title=\"FR| ESSAI\",Chaîne ").append(n)
+                .append("\nhttp://streams.invalid:8080/live/essai/essai/").append(n).append(".ts\n");
+        TITLES = list.toString().getBytes(StandardCharsets.UTF_8);
+    }
 
     private static final class Connection extends HttpURLConnection {
         final Map<String,String> headers = new HashMap<>();
@@ -33,8 +43,8 @@ public final class HttpSourceTest {
                 responseCode = 206; data = "1234";
                 headers.put("Content-Range", "bytes 5-8/20"); headers.put("Accept-Ranges", "bytes");
             } else if (path.equals("/movie")) data = "media";
-            else throw new AssertionError("Unexpected path");
-            body = data.getBytes(StandardCharsets.UTF_8);
+            else if (!path.equals("/titles")) throw new AssertionError("Unexpected path");
+            body = path.equals("/titles") ? TITLES : data.getBytes(StandardCharsets.UTF_8);
             headers.put("Content-Length", String.valueOf(body.length));
         }
         public void connect() {}
@@ -44,6 +54,10 @@ public final class HttpSourceTest {
             if (url.getPath().equals("/range") && !"bytes=5-8".equals(getRequestProperty("Range")))
                 throw new AssertionError("Missing range");
             if (getInstanceFollowRedirects()) throw new AssertionError("Unchecked redirect");
+            // The provider is not told a browser is calling, nor what the page calls a list of titles.
+            if (getRequestProperty("User-Agent") != null) throw new AssertionError("Browser identity forwarded");
+            accepted = getRequestProperty("Accept");
+            if (HttpSource.TITLE_LIST.equals(accepted)) throw new AssertionError("Title list marker forwarded");
             return responseCode;
         }
         public InputStream getInputStream() { return new ByteArrayInputStream(body); }
@@ -87,12 +101,23 @@ public final class HttpSourceTest {
             // WebView checks available() and reads again after reaching the end of a partial response.
             assert stream.read() == -1 && stream.available() == 0 && stream.read() == -1;
         }
+        Map<String,String> browser = new HashMap<>();
+        browser.put("User-Agent", "Mozilla/5.0 (Linux; Android 9; MIBOX4 Build/PI; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Safari/537.36");
+        browser.put("Accept", "*/*");
+        assert source.fetch(URI.create(source.proxy + "/movie"), "GET", browser).code == 200 && "*/*".equals(accepted);
+        // Asked as a list of titles, the list of a provider comes whole and untouched, addresses of other hosts included.
+        browser.put("accept", HttpSource.TITLE_LIST);
+        browser.remove("Accept");
+        HttpSource.Response titles = source.fetch(URI.create(source.proxy + "/titles"), "GET", browser);
+        assert titles.code == 200 && accepted == null && Arrays.equals(read(titles.body), TITLES) && TITLES.length > 3 * 1024 * 1024;
+        // Asked as a player would, it is a manifest, and too large a one.
+        assert get(source, "/titles").code >= 400;
         previous = opened;
         assert source.fetch(URI.create(source.proxy + "/movie"), "GET", Collections.singletonMap("Origin","https://foreign.invalid")).code == 403;
         assert source.fetch(URI.create(source.proxy + "/movie"), "POST", Collections.emptyMap()).code == 405;
         assert opened == previous;
         source.close();
         assert get(source, "/movie").code >= 400;
-        System.out.println("PASS: HLS after redirect, absolute and relative segments and keys, bounded redirects, host and port isolation, byte ranges, request origin and revocation");
+        System.out.println("PASS: HLS after redirect, absolute and relative segments and keys, bounded redirects, host and port isolation, byte ranges, no browser identity, whole lists of titles, request origin and revocation");
     }
 }

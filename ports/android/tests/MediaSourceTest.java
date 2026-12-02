@@ -21,8 +21,9 @@ public final class MediaSourceTest {
         public boolean usingProxy() {return false;}
         public int getResponseCode() {
             assert !getInstanceFollowRedirects();
-            for (String secret : new String[]{"Authorization", "Proxy-Authorization", "Cookie", "Referer", "X-Private"})
+            for (String secret : new String[]{"Authorization", "Proxy-Authorization", "Cookie", "Referer", "X-Private", "User-Agent"})
                 assert getRequestProperty(secret) == null : secret;
+            assert !HttpSource.TITLE_LIST.equals(getRequestProperty("Accept"));
             return responseCode;
         }
         public String getHeaderField(String k) {return headers.get(k);}
@@ -79,7 +80,7 @@ public final class MediaSourceTest {
     }
     public static void main(String[] args) throws Exception {
         if (!MediaSourceTest.class.desiredAssertionStatus()) throw new AssertionError("Run with -ea");
-        for (String h : new String[]{"Authorization","Proxy-Authorization","Referer","Cookie","X-Private"}) outbound.put(h,"fixture");
+        for (String h : new String[]{"Authorization","Proxy-Authorization","Referer","Cookie","X-Private","User-Agent"}) outbound.put(h,"fixture");
         Network n = new Network(); List<String> consents = new ArrayList<>();
         MediaSource.Consent allow=(s,o,local,down)->{consents.add(o.getScheme()+":"+local+":"+down);return s.interactive;};
         MediaSource live = new MediaSource(URI.create("https://provider.test/live"),false,allow,n);
@@ -91,6 +92,10 @@ public final class MediaSourceTest {
         assert body(get(live,resources.get(2))).equals("ts-packets");
         assert n.requests.stream().anyMatch(u->u.getHost().equals("cdn.test")) && consents.isEmpty();
         assert body(get(live,variant+"?_HLS_msn=2&_HLS_part=1")).startsWith("#EXTM3U");
+        // A playback is never handed a manifest as a list of titles: its addresses stay behind the session.
+        outbound.put("Accept", HttpSource.TITLE_LIST);
+        assert links(body(get(live,variant))).equals(resources) && !body(get(live,variant)).contains("media.test");
+        outbound.remove("Accept");
         assert get(live,variant+"?url=http://lan.test").code==403;
         String tampered=resources.get(0);int i=tampered.indexOf("/r/")+6;
         assert get(live,tampered.substring(0,i)+(tampered.charAt(i)=='X'?'Y':'X')+tampered.substring(i+1)).code==403;
@@ -109,6 +114,6 @@ public final class MediaSourceTest {
         count = n.requests.size();
         assert get(live,live.entryURL).code == 403 && n.requests.size() == count;
         assert get(movie,live.entryURL).code==403;live.close();assert get(live,live.entryURL).code==403;
-        System.out.println("PASS: HLS across HTTPS redirect and CDN origins, nested audio/variant/key/map/TS, signed queries, range seek, no credential headers, private redirect blocked, downgrade consent, capability isolation and revocation");
+        System.out.println("PASS: HLS across HTTPS redirect and CDN origins, nested audio/variant/key/map/TS, signed queries, range seek, no credential headers, no browser identity, private redirect blocked, downgrade consent, capability isolation and revocation");
     }
 }
