@@ -1,6 +1,6 @@
 # Suivi du travail — FLUX IPTV
 
-## 3 décembre, 0 h 30 · 0.9.50 (92) — la liste gardée sur l’appareil, relue tous les 1 ou 3 jours, ou à la demande (web, Android)
+## 3 décembre, 0 h 19 · 0.9.50 (92) — la liste gardée sur l’appareil, relue tous les 1 ou 3 jours, ou à la demande (web, Android)
 
 **Ses mots** (2/12, avec la demande de la 0.9.49) : « mise a jour playlist on doit pouvoir choisir frequence, 1j 3j manuel ».
 
@@ -16,6 +16,10 @@
 - huit textes ajoutés au catalogue, en huit langues.
 
 **Vérifié** : 62 tests web (5 nouveaux, `Tests/Web/kept-list.test.mjs` : la liste gardée ne laisse rien lire de ses adresses dans le stockage, un compte s’ouvre sans demande au fournisseur, « Actualiser » relit). Dans un navigateur, avec le faux fournisseur : rechargement sans aucune demande au fournisseur ; liste de 2 jours gardée avec « 3 jours », relue avec « 1 jour » ; liste de 5 jours gardée avec « Manuelle » ; fournisseur en panne → liste gardée et avis « La liste n’a pas pu être mise à jour : … FLUX montre celle du 28 nov. » ; « Actualiser » → date du jour ; fiche d’un film et épisodes demandés à l’ouverture seulement ; déconnexion → plus rien de gardé. Sur l’émulateur Android, application d’essai, liste de la taille de la sienne (24 665 chaînes, 58 093 films, 9 000 séries, 23,6 Mo une fois chiffrée) : relancée, l’application la rouvre en 2 s sans une seule demande au fournisseur ; une chaîne s’y lit, la fiche d’un film s’ouvre.
+
+**Les six paquets et la publication, le 3 décembre à 0 h 19.** Mêmes recettes (`work/claude-qa/release-0.9.50/`, hors dépôt) : Mac et Apple TV depuis `2902a02`, Android, Windows, Linux et LG depuis `bb517a8` ; version 0.9.50 (92) relue dans chacun, dossier web du paquet Android identique au dépôt, certificat de l’APK égal à `ports/android/release-cert.sha256`. Treize fichiers déposés et contrôlés sur le serveur, branche poussée (`eebd3b5`), site publié. En production : `version.json` dit 0.9.50 (92), `/tv` renvoie vers l’APK de la 0.9.50, les six paquets ont la taille et l’empreinte des fichiers construits, `SHA256SUMS` est identique, l’annonce Mac nomme la 0.9.50, 33 fichiers du site sont identiques au dépôt.
+
+**Avec les paquets publiés**, sur l’émulateur : la 0.9.49 publiée, avec la grande liste d’essai, se met à jour en 0.9.50 (Réglages → Diagnostic → « Rechercher une mise à jour… », la proposition du lancement ayant été écartée par mon premier essai) ; au premier lancement de la 0.9.50 la liste est relue une fois chez le fournisseur (7 demandes), au second elle est ouverte en 4 s sans aucune demande ; Réglages → Sources montre « Mise à jour de la liste », la fréquence « 1 jour » et la date de lecture.
 
 **Pas fait dans cette version** : le même réglage dans les applications Apple (leur liste est encore relue à chaque ouverture) ; le guide des programmes activable — il n’existe que dans les applications Apple, la version web et Android n’a pas de guide.
 
