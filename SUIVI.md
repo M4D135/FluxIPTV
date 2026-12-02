@@ -1,5 +1,33 @@
 # Suivi du travail — FLUX IPTV
 
+## 3 décembre, 0 h 05 · 0.9.49 (91) — chaînes et films lus par le lecteur d’Android
+
+**Ses mots**, avec une photo de son téléviseur (une grande icône de lecture, noire sur fond clair, à la place de l’image) : « son mais pas image, image pop et repart, bref canage sur android. aussi, mise a jour playlist on doit pouvoir choisir frequence, 1j 3j manuel. guide des programme aussi on active ou pas car ça fait charger longtemps la playlist si on active donc si pas actif et maj sans lui, a l'activation maj playlist pour recup guide sinon sindesactive on charge pas le guidz ».
+
+Cette version répond à la première phrase, la lecture. La fréquence de mise à jour de la liste et le guide des programmes sont le travail qui suit (voir « Ce qui reste »).
+
+**La cause, telle que je la comprends** (pas reproduite : l’émulateur montre l’image). Sur Android, la page lisait les flux elle-même, avec les décodeurs d’un navigateur (hls.js et mpegts.js dans le WebView). Les autres applications IPTV, qui marchent sur le même boîtier, confient le flux au lecteur de l’appareil. La grande icône de sa photo est l’affiche qu’Android dessine sur une vidéo qui n’a pas d’image ; elle revenait à chaque nouvel essai du lecteur de la page.
+
+**Ce qui est fait** (`4d6ab61`) :
+
+- chaînes, films et épisodes sont lus par **le lecteur d’Android** (`NativePlayer`, un `VideoView` placé sous le WebView au fond transparent) ; la page garde ses commandes par-dessus et reste transparente là où est l’image (`html.device-video`) ;
+- l’élément vidéo de la page répond par ce lecteur (`deviceSession`, `web/player.mjs`) : pause, déplacements, curseur, « Reprendre à », vitesse, son, piste audio, fin du film et marque « vu » passent par les mêmes commandes qu’avant ;
+- chaque adresse d’un titre est d’abord proposée au lecteur de l’appareil, puis aux lecteurs de la page : ce que l’un refuse, les autres l’essaient ;
+- un fournisseur qui raccroche, ou une chaîne qui se fige, est redemandée (aussitôt, puis après une pause, trois fois de suite au plus) ; un film reprend où il s’est arrêté ;
+- Android ne dessine plus sa grande icône de lecture sur une vidéo sans image ;
+- **Réglages → Vidéo → Lecteur vidéo** rend le lecteur de la page (« Lecteur de FLUX ») à qui le veut, sans relancer l’application ; quatre textes ajoutés au catalogue, en huit langues ;
+- une liste ne peut pas pointer le lecteur de l’appareil vers le réseau local, sauf chez le fournisseur tapé par l’utilisateur (la règle du lecteur de la page est gardée).
+
+**Trouvé en l’essayant à la télécommande** : un `VideoView` demande la sélection dès sa création et la gardait, ajouté sous la page ; le WebView la perdait et les touches n’atteignaient plus les commandes du lecteur. Corrigé avant publication (`NativePlayer` la lui retire, son cadre la refuse à ce qu’il contient) ; relevé par l’inspecteur du WebView sur l’APK d’essai : sélection sur « Retour » à l’ouverture, bas → « Chaînes », droite → « Pause », OK met en pause puis relance, Retour rend la sélection à la chaîne d’où l’on venait.
+
+**Vérifié** : 57 tests web (dont 7 nouveaux, `Tests/Web/device-player.test.mjs`, avec un faux lecteur) ; ressources pour anciens téléviseurs reconstruites. Sur l’émulateur Android (API 35), avec un faux fournisseur HTTP sur la boucle locale, application d’essai signée d’une clé jetable : direct HLS glissant et direct MPEG-TS continu à 2 Mbit/s (image sous les commandes, commandes qui se masquent, pause, reprise, chaîne suivante, Retour) ; fournisseur qui raccroche après douze secondes (« Chargement… », puis l’image revient) ; chaîne figée (redemandée après le délai d’ouverture) ; adresses absentes (« Lecture impossible. HLS — HTTP 404 · MPEG-TS — HTTP 404 ») ; film MP4 de dix minutes servi par plages (durée 10:00, + 15 s quatre fois → 1:04, curseur au milieu → 5:01, « Reprendre à 5:04 », vitesse × 2 : huit secondes de film en quatre, son coupé puis rendu) ; film de six secondes (fin, relecture) ; touche Accueil puis retour dans l’application (film en pause à sa place, il repart) ; écran tenu allumé pendant la lecture ; tout le parcours à la télécommande, application forcée en mode téléviseur.
+
+**Limites connues du lecteur de l’appareil** : pas de retour en arrière dans le direct, pas de sous-titres ; Android réunit environ 200 ko d’un flux avant de le montrer (trois secondes sur l’émulateur pour une chaîne `.ts`) ; une chaîne `.ts` absente n’est dite illisible qu’au bout du délai d’ouverture (20 s par défaut), parce qu’Android redemande huit fois l’adresse avant de renoncer — le lecteur de la page le disait en une seconde ; le flux d’essai n’a pas de piste audio, le son n’a donc été vérifié que par l’état du lecteur (coupé, rendu).
+
+**Pas vérifié** : rien sur le boîtier de David, ni avec un vrai fournisseur. C’est son essai qui dira si l’image arrive.
+
+**Ce qui reste de sa demande** : la fréquence de mise à jour de la liste (1 jour, 3 jours, manuelle), qui demande de garder la liste sur l’appareil — commencé pour le web et Android, pas publié ; le guide des programmes activable — il n’existe que dans les applications Apple, la version web et Android n’en a pas encore.
+
 ## 2 décembre, 22 h 55 · 0.9.48 (90) — un bouton coupé sur la fiche d’un film
 
 **Ses mots**, avec une photo de la fiche d’un film sur son boîtier : « bouyon couoé ». La rangée montre « Voir le film », « Favoris », « Bande-annonce », puis « Rester sur la f… », coupé au bord de la colonne, pendant le décompte de l’extrait (« 3 s » sous la jaquette).
