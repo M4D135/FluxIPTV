@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   rebuild:
-    runs-on: macos-26
+    # Cross-compile for the Apple TV device SDK on the Intel runner pool.
+    runs-on: macos-26-intel
     timeout-minutes: 360
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
