@@ -160,7 +160,6 @@ fixture_app="$smoke_root/DerivedData/Build/Products/Debug-appletvsimulator/FluxI
 # Keep installation bounded without changing any native scenario deadline.
 run_bounded 120 xcrun simctl install "$simulator_id" "$fixture_app" >> "$capture_root/simulator.log" 2>&1
 data_container="$(run_bounded 15 xcrun simctl get_app_container "$simulator_id" "$bundle_id" data)"
-ready_file="$data_container/Library/Caches/FluxTVCatalogUI-ready.json"
 failed=0
 capture_paths=()
 # Retain every restoration attempt while exposing only the last successful one
@@ -179,7 +178,7 @@ if [[ -n "$selected_flows" ]]; then
   capture_cases=''
   printf 'Selected remote flows only, no captures: %s\n' "$selected_flows"
 elif [[ -n "$selected_captures" ]]; then
-  capture_cases="$selected_captures"
+  if [[ "$selected_captures" != all ]]; then capture_cases="$selected_captures"; fi
   printf 'Selected captures only, no remote flows: %s\n' "$selected_captures"
 fi
 for capture_case in $capture_cases; do
@@ -264,10 +263,12 @@ for capture_case in $capture_cases; do
     country-picker) filename='live-country-picker.png' ;;
     live-restored) filename='live-restored.png' ;;
   esac
-  rm -f "$ready_file" "$scenario_root/$scenario-ready.json" "$scenario_root/$filename" \
+  capture_id="$(uuidgen)"
+  ready_file="$data_container/Library/Caches/FluxTVCatalogUI-$capture_id-ready.json"
+  rm -f "$scenario_root/$scenario-ready.json" "$scenario_root/$filename" \
     "$scenario_root/$scenario-stdout.log" "$scenario_root/$scenario-stderr.log"
   # Terminate any surviving fixture process before each launch, including repeats.
-  if ! run_bounded 30 env "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" "SIMCTL_CHILD_FLUX_UI_THEME=$theme" \
+  if ! run_bounded 30 env "SIMCTL_CHILD_FLUX_UI_CAPTURE_ID=$capture_id" "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" "SIMCTL_CHILD_FLUX_UI_THEME=$theme" \
     "SIMCTL_CHILD_FLUX_UI_FOLDS=${folds//+/,}" \
     "SIMCTL_CHILD_FLUX_UI_DOCK_HIDDEN=$dock_hidden" "SIMCTL_CHILD_FLUX_UI_CATALOG_AXIS=$catalog_axis" \
     xcrun simctl launch --terminate-running-process \
@@ -276,15 +277,30 @@ for capture_case in $capture_cases; do
     printf 'Failed to launch the %s scenario.\n' "$capture_label" >&2
     scenario_failed=1
   fi
-  ready=false
+  # Indexing 58,093 fixture films and mounting SwiftUI precede the focus probe.
+  # Give each phase its own bound. Never accept its start marker as a result.
+  started=$SECONDS
+  observation_started=false
   for ((attempt = 0; attempt < 30; attempt++)); do
-    if [[ -f "$ready_file" ]]; then
-      cp "$ready_file" "$scenario_root/$scenario-ready.json"
-      ready=true
+    if [[ -f "$ready_file" ]] || grep -Fxq "FLUX_UI_OBSERVING $scenario" "$scenario_root/$scenario-stderr.log" 2>/dev/null; then
+      observation_started=true
       break
     fi
     sleep 1
   done
+  observing=$SECONDS
+  if [[ "$observation_started" == true ]]; then
+    for ((attempt = 0; attempt < 30; attempt++)); do
+      [[ -f "$ready_file" ]] && break
+      sleep 1
+    done
+  fi
+  ready=false
+  if [[ -f "$ready_file" ]]; then
+    cp "$ready_file" "$scenario_root/$scenario-ready.json"
+    ready=true
+  fi
+  printf '%s: preparation %d s, observation started=%s, waiting for result %d s.\n' "$capture_label" "$((observing-started))" "$observation_started" "$((SECONDS-observing))"
   # A fresh tvOS simulator may show its first-use Control Center tip over the
   # first screenshot. Let that system overlay expire after readiness is proven.
   if [[ "$scenario" == home && "$ready" == true ]]; then sleep 10; fi
@@ -293,7 +309,7 @@ for capture_case in $capture_cases; do
     >> "$capture_root/simulator.log" 2>&1; then scenario_failed=1; fi
   capture_paths+=("$scenario_root/$filename")
   if [[ "$ready" != true ]]; then
-    printf 'No readiness report for %s after 30 seconds; its screenshot is diagnostic only.\n' "$capture_label" >&2
+    printf 'No readiness report for %s within the fixture preparation and focus deadlines; its screenshot is diagnostic only.\n' "$capture_label" >&2
     scenario_failed=1
   elif ! python3 - "$scenario_root/$scenario-ready.json" "$scenario" <<'PY'
 import json

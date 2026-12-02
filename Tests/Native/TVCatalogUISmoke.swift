@@ -242,6 +242,7 @@ enum MainStackWatermark {
 
     init() {
         MainStackWatermark.paintFreeStack()
+        let fixtureStart = ProcessInfo.processInfo.systemUptime
         do {
             try TVCatalogCapture.require(Bundle.main.bundleIdentifier == TVCatalogCapture.bundleID,
                                          "Run this fixture through scripts/test-tvos-catalog-ui.sh.")
@@ -286,6 +287,7 @@ enum MainStackWatermark {
                let film = library.catalogItem(id: "fixture-movie-1") {
                 library.cacheFixtureInfo(try TVCatalogFixture.creditedInfo(for: film), for: film)
             }
+            fputs(String(format: "Catalogue fixture %@: %d items prepared in %.2f s\n", fixture.scenario, fixture.items.count, ProcessInfo.processInfo.systemUptime - fixtureStart), stderr)
             self.fixture = fixture
             self.restoredDefaultsSuite = restoredDefaultsSuite
             _library = StateObject(wrappedValue: library)
@@ -368,6 +370,7 @@ enum MainStackWatermark {
                         }
                     }
                 }
+                .environment(\.locale, Locale(identifier: TVCatalogCapture.language))
                 .environmentObject(library)
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)
@@ -997,8 +1000,9 @@ enum MainStackWatermark {
 @MainActor private enum TVCatalogCapture {
     static let bundleID = "com.m4d135.FluxIPTV.TVCatalogUISmoke"
     private static var reportURL: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("FluxTVCatalogUI-ready.json")
+        let launch = ProcessInfo.processInfo.environment["FLUX_UI_CAPTURE_ID"].flatMap(UUID.init(uuidString:))
+        let filename = launch.map { "FluxTVCatalogUI-\($0.uuidString)-ready.json" } ?? "FluxTVCatalogUI-ready.json"
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(filename)
     }
 
     /// What a user keeps in the dock, through the production model: two
@@ -1071,10 +1075,12 @@ enum MainStackWatermark {
             && !(ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] ?? "").hasSuffix("-light")
     }
 
+    static let language = "fr"
+
     static func configureDefaults() {
         // A separate bundle in a newly created simulator has no user profiles.
         // Volatile overrides leave even that disposable persistent domain alone.
-        var folder: [String: Any] = [:]
+        var folder: [String: Any] = [InterfaceLanguage.preferenceKey: language]
         // "dock-folder": the folder of the favourite films, open above the dock.
         if ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "dock-folder" {
             folder["fluxiptv.fixture.dockFan"] = DockEntry.stack(listID: FavoritePresets.defaultID(for: .movie)).id
@@ -1213,6 +1219,7 @@ enum MainStackWatermark {
     static func awaitInitialFocus(fixture: TVCatalogFixture, library: IPTVLibrary,
                                   playback: PlaybackController, searches: TVCatalogSearchObservations) async {
         do {
+            fputs("FLUX_UI_OBSERVING \(fixture.scenario)\n", stderr)
             let persistence: [String: Any]
             if fixture.opensCountryPicker {
                 persistence = try await verifyBrowsingPersistence(fixture: fixture)

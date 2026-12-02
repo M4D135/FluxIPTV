@@ -528,6 +528,9 @@ struct FluxScreen: View, Equatable {
             fixturePictureStandIn = true
             _page = State(initialValue: .player)
             _cinemaControls = State(initialValue: false)
+            #if os(macOS)
+            _keyboardPointer = State(initialValue: NSEvent.mouseLocation)
+            #endif
             _zapSurfing = State(initialValue: true)
             _zapBanner = State(initialValue: true)
         }
@@ -2343,6 +2346,9 @@ struct FluxScreen: View, Equatable {
                     .font(.system(size: televisionLayout ? 29 : 20, weight: .semibold))
                     .padding(.horizontal, televisionLayout ? 34 : 24)
                     .padding(.vertical, televisionLayout ? 23 : short ? 9 : 16)
+                    #if os(tvOS)
+                    .frame(minWidth: 300)
+                    #endif
                     .fluxThemedNavigation(selected: true, tint: .cyan, radius: 24)
                     .overlay(FluxFocused(id: "add-source", logical: selectedByKeyboard("add-source")) { focused in
                         RoundedRectangle(cornerRadius: 24).strokeBorder(focused ? .white : .clear, lineWidth: 3)
@@ -3468,6 +3474,11 @@ struct FluxScreen: View, Equatable {
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: zapListVisible)
             .onContinuousHover { phase in
                 if case .active(let location) = phase {
+                    #if os(macOS)
+                    // SwiftUI reports a hover when a new player window opens
+                    // under a stationary pointer. Keep channel keys on the picture.
+                    if zapSurfing && keyboardPointer == NSEvent.mouseLocation { return }
+                    #endif
                     // The pointer asks for the commands.
                     zapSurfing = false
                     revealPlayerControls()
@@ -4769,6 +4780,7 @@ struct FluxScreen: View, Equatable {
         // go on, or in the list.
         if entering { zapSurfing = bare; focusID = bare ? "cinema-controls" : "playpause" }
         #if os(macOS)
+        if bare { keyboardPointer = NSEvent.mouseLocation }
         playback.play(item, urls: urls, preview: preview, fromBeginning: fromBeginning)
         playback.accountDiagnostic = { [weak library] in await library?.accountDiagnostic(for: item) }
         #else

@@ -98,4 +98,6 @@ if [[ "${GITHUB_ACTIONS:-false}" == true ]]; then
     "$(defaults read com.apple.universalaccess reduceTransparency)" "$(defaults read com.apple.universalaccess reduceMotion)"
 fi
 
-"$smoke_app/Contents/MacOS/CatalogUISmoke" "$capture_root"
+# Idle display sleep yields a black WindowServer image even while the view cache
+# and native controls remain populated. The assertion lasts only for this process.
+/usr/bin/caffeinate -d "$smoke_app/Contents/MacOS/CatalogUISmoke" "$capture_root"

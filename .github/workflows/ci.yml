@@ -74,11 +74,6 @@ jobs:
     # Keep Xcode 26 / Liquid Glass on the standard Intel runner pool.
     # Native harnesses follow the host architecture; device builds stay ARM64.
     runs-on: macos-26-intel
-    # The Apple TV entry took fifty minutes with fourteen remote flows on
-    # the hosted machine of 65875ef, and a machine twice as slow has been met.
-    # With thirty-two flows, it took a hundred minutes on main for 6c27b8b,
-    # and two hours for 8d17f5c, whose flows ended ten seconds before their
-    # bound.
     timeout-minutes: 170
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -147,16 +142,11 @@ jobs:
         # (647d5ae, e5e24fb on main); over ten once (e5e24fb on the branch).
         timeout-minutes: 20
         run: bash scripts/test-catalog-ui.sh 2>&1 | tee build/logs/catalog-ui-native.log
-      - name: Capture and navigate the native Apple TV interface
+      - name: Capture the native Apple TV interface
         if: ${{ !cancelled() && matrix.platform == 'tvOS' && steps.apple_build.outcome == 'success' }}
-        # Thirty-six launches, then thirty-two remote flows bounded to a
-        # hundred and ten minutes; eighty-six minutes in all on main for
-        # 6c27b8b, a hundred and ten for 8d17f5c.
         timeout-minutes: 145
         env:
-          # These machines answer the remote flows three times more slowly
-          # than a Mac: the screen keeps as much longer what leaves by
-          # itself, and the flows wait as much longer for it. See docs/CI.md.
+          FLUX_TVOS_CAPTURES: all
           TEST_RUNNER_FLUX_UI_PATIENCE: '3'
         run: bash scripts/test-tvos-catalog-ui.sh 2>&1 | tee build/logs/tvos-catalog-ui-native.log
       - name: Measure the main thread stack of the Apple TV screens
@@ -208,20 +198,6 @@ jobs:
           if-no-files-found: warn
           include-hidden-files: true
           retention-days: 14
-      - name: Save readable tvOS navigation diagnostics
-        if: always() && matrix.platform == 'tvOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: tvos-navigation-readable-${{ github.run_attempt }}
-          path: |
-            build/logs/*.log
-            build/logs/tvos-catalog-ui/*.log
-            build/logs/tvos-catalog-ui/*.json
-            build/logs/tvos-catalog-ui/remote-navigation-attachments/*.txt
-            build/logs/tvos-catalog-ui/remote-navigation-attachments/*.json
-            build/logs/tvos-catalog-ui/remote-navigation-attachments/*.png
-          if-no-files-found: warn
-          retention-days: 14
       - name: Save Apple diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -233,6 +209,11 @@ jobs:
           if-no-files-found: warn
           include-hidden-files: true
           retention-days: 14
+
+  tvos-remote-navigation:
+    uses: ./.github/workflows/tvos-navigation-check.yml
+    with:
+      full_suite: true
 
   source-pack:
     name: Complete source pack

@@ -4,12 +4,22 @@ on:
   push:
     branches: ['work/tvos-navigation-check-*']
   workflow_dispatch:
+    inputs:
+      full_suite:
+        description: Run every remote navigation test
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      full_suite:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: tvos-remote-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -30,6 +40,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       TEST_RUNNER_FLUX_UI_PATIENCE: '3'
+      FLUX_TVOS_FULL_SUITE: ${{ inputs.full_suite }}
       FLUX_TVOS_SHARD: ${{ matrix.shard }}
       FLUX_TVOS_ALL_FLOWS: >-
         testTheTelevisionSidebarStaysVisibleWhileBrowsingChannels
@@ -63,21 +74,21 @@ jobs:
           xcodebuild -showsdks 2>&1 | tee build/logs/xcode-sdks.log
           xcrun swiftc --version 2>&1 | tee build/logs/swift-version.log
           xcrun simctl list -j runtimes > build/logs/simulator-runtimes.json
-      - name: Verify all nineteen tests and select this group
+      - name: Verify the test list and select this group
         run: |
           python3 - <<'PY' 2>&1 | tee build/logs/selected-remote-flows.log
           import os
           import re
           from pathlib import Path
 
-          flows = os.environ['FLUX_TVOS_ALL_FLOWS'].split()
-          if len(flows) != 19 or len(set(flows)) != 19:
-              raise SystemExit('Expected exactly nineteen distinct remote test names.')
           source = Path('Tests/Native/TVRemoteNavigationTests.swift').read_text()
-          methods = set(re.findall(r'^\s*func\s+(test\w+)\s*\(', source, re.MULTILINE))
-          missing = [flow for flow in flows if flow not in methods]
-          if missing:
-              raise SystemExit('Remote tests not found: ' + ', '.join(missing))
+          methods = re.findall(r'^\s*func\s+(test\w+)\s*\(', source, re.MULTILINE)
+          targeted = os.environ['FLUX_TVOS_ALL_FLOWS'].split()
+          if len(targeted) != 19 or len(set(targeted)) != 19 or not set(targeted) <= set(methods):
+              raise SystemExit('Expected nineteen distinct targeted tests present in the suite.')
+          flows = methods if os.environ['FLUX_TVOS_FULL_SUITE'] == 'true' else targeted
+          if len(set(flows)) != len(flows):
+              raise SystemExit('Duplicate remote test names.')
           shard = int(os.environ['FLUX_TVOS_SHARD'])
           if shard not in range(3):
               raise SystemExit('Unknown remote-flow group.')
@@ -85,7 +96,7 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as environment:
               environment.write('FLUX_TVOS_FLOWS=' + ' '.join(selected) + '\n')
           print('\n'.join(selected))
-          print(f'PASS: all nineteen tests exist; group {shard} selects {len(selected)} disjoint flows.')
+          print(f'PASS: {len(flows)} tests in scope; group {shard} selects {len(selected)} disjoint flows.')
           PY
       - name: Exercise this group of production remote flows
         timeout-minutes: 145

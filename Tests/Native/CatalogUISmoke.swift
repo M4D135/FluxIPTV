@@ -119,6 +119,21 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     /// by a pause, each key is a fresh press, which may cross an edge.
     private static let keyGap = "fluxiptv.fixture.keyGap"
 
+    // The full gallery makes steady progress at different rates on hosted Macs.
+    // Bound a single stalled screen, including a blocked main thread, and name it.
+    @MainActor private static var stageTimeout: DispatchWorkItem?
+    @MainActor private static func beginStage(_ name: String) {
+        stageTimeout?.cancel()
+        let timeout = DispatchWorkItem {
+            fputs("FAIL: catalogue stage \(name) made no progress for 60 seconds.\n", stderr)
+            exit(1)
+        }
+        stageTimeout = timeout
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: timeout)
+        print("Catalogue stage: \(name)")
+        fflush(stdout)
+    }
+
     @MainActor static func main() {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
@@ -150,15 +165,6 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 fputs("FAIL: \(error)\n", stderr)
                 exit(1)
             }
-        }
-        Task { @MainActor in
-            // A hosted runner may take twice the time of a Mac at home: the
-            // run of 0.9.2 on its branch went past 150 s, the same on main not,
-            // and that of 0.9.9 on main went past 240 s, the same on its
-            // branch not. The deadline catches a screen that never comes.
-            try? await Task.sleep(nanoseconds: CatalogCaptureOptions.gallery ? 600_000_000_000 : 420_000_000_000)
-            fputs("FAIL: catalogue UI smoke exceeded its rendering deadline.\n", stderr)
-            exit(1)
         }
         application.run()
     }
@@ -251,6 +257,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     }
 
     @MainActor private static func run(output: URL) async throws {
+        beginStage("catalogue and artwork fixtures")
         try await CatalogCountsSmoke.run()
         for picture in FluxBackdropLibrary.all {
             let resource = picture.resource
@@ -613,6 +620,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         var captureFailures: [String] = []
         for scenario in scenarios where CatalogCaptureOptions.only?.contains(scenario.filename) ?? (!scenario.gallery || CatalogCaptureOptions.gallery) {
+            beginStage(scenario.filename)
+            let start = ProcessInfo.processInfo.systemUptime
             let kind = scenario.kind
             configureDefaults(scenario.defaults, writable: !scenario.expectedDefaults.isEmpty)
             let library = IPTVLibrary(catalogFixture: source,
@@ -838,10 +847,15 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                                reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-rows.json")))
                 }
             }
-            catch { captureFailures.append("\(filename): \(error)") }
+            catch {
+                let message = "\(filename): \(error)"
+                fputs("FAIL: \(message)\n", stderr)
+                captureFailures.append(message)
+            }
             window.orderOut(nil)
             window.contentView = nil
             window.close()
+            print(String(format: "Catalogue stage %@ finished in %.2f s", filename, ProcessInfo.processInfo.systemUptime - start))
             await Task.yield()
         }
         try require(captureFailures.isEmpty, captureFailures.joined(separator: "\n"))
@@ -862,6 +876,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             ("dunes", nil, "port")
         ]
         for scenario in scenarios {
+            beginStage("search \(scenario.query) → \(scenario.replacement ?? scenario.query)")
             let library = IPTVLibrary(catalogFixture: source, items: items, kind: .movie)
             let original = library.catalogResults.all.items.first
             try require(original?.id != "fixture-movie-1", "The search fixture needs a different old first item.")
