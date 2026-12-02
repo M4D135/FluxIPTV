@@ -13,6 +13,22 @@ PLATFORMS = {
     "macosx": ("com.m4d135.FluxIPTV", {"arm64", "x86_64"}),
     "appletvos": ("com.m4d135.FluxIPTV.tv", {"arm64"}),
 }
+# Direct Mach-O imports in the decoder. Objective-C selectors and the actual
+# reasons for using an API are reviewed separately in the vendor manifest.
+PRIVACY_IMPORTS = {
+    "SystemBootTime": {"_mach_absolute_time"},
+    "FileTimestamp": {
+        "_stat", "_fstat", "_lstat", "_fstatat", "_getattrlist", "_fgetattrlist",
+        "_getattrlistat", "_getattrlistbulk", "_NSFileCreationDate",
+        "_NSFileModificationDate", "_NSURLCreationDateKey", "_NSURLContentModificationDateKey",
+    },
+    "UserDefaults": {"_OBJC_CLASS_$_NSUserDefaults", "_OBJC_METACLASS_$_NSUserDefaults"},
+    "DiskSpace": {
+        "_statvfs", "_fstatvfs", "_NSFileSystemFreeSize", "_NSFileSystemSize",
+        "_NSURLVolumeAvailableCapacityKey", "_NSURLVolumeAvailableCapacityForImportantUsageKey",
+        "_NSURLVolumeAvailableCapacityForOpportunisticUsageKey", "_NSURLVolumeTotalCapacityKey",
+    },
+}
 
 
 def read_plist(path):
@@ -22,6 +38,44 @@ def read_plist(path):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def verify_tvos_decoder(framework, audited_manifest):
+    decoder = framework / "VLCKit"
+    output = subprocess.check_output(["nm", "-arch", "arm64", "-u", "-j", decoder], text=True)
+    imports = set(output.splitlines())
+    # Keep Objective-C class names intact and also recognise Darwin's versioned
+    # C imports, for example _stat$INODE64.
+    imports.update(name.partition("$")[0] for name in output.splitlines())
+    forbidden = imports & {"_fstatfs", "_statfs"}
+    require(not forbidden, f"VLCKit tvOS importe encore {', '.join(sorted(forbidden))}. Voir docs/APP-STORE.md.")
+    uuid = subprocess.check_output(["dwarfdump", "--uuid", decoder], text=True)
+    require("6401751E-DF73-3E2E-9713-8F7E26D09CF2" not in uuid.upper(),
+            "VLCKit tvOS officiel non corrigé. Voir docs/APP-STORE.md.")
+
+    manifest = framework / "PrivacyInfo.xcprivacy"
+    require(manifest.is_file(), "Manifeste du framework VLCKit manquant")
+    privacy = read_plist(manifest)
+    require(isinstance(privacy, dict), "Manifeste du framework VLCKit invalide")
+    entries = privacy.get("NSPrivacyAccessedAPITypes")
+    require(isinstance(entries, list) and entries, "Catégories d’API de VLCKit manquantes")
+    declared = set()
+    for entry in entries:
+        require(isinstance(entry, dict), "Déclaration d’API de VLCKit invalide")
+        category = entry.get("NSPrivacyAccessedAPIType")
+        require(isinstance(category, str) and category.strip(), "Catégorie d’API de VLCKit invalide")
+        reasons = entry.get("NSPrivacyAccessedAPITypeReasons")
+        require(isinstance(reasons, list) and reasons and
+                all(isinstance(reason, str) and reason.strip() for reason in reasons),
+                f"Motifs de VLCKit manquants ou invalides pour {category}")
+        declared.add(category)
+    for category, symbols in PRIVACY_IMPORTS.items():
+        found = symbols & imports
+        if found:
+            require(f"NSPrivacyAccessedAPICategory{category}" in declared,
+                    f"Catégorie {category} absente du manifeste VLCKit pour {', '.join(sorted(found))}")
+    require(audited_manifest.is_file(), "Manifeste de référence de la reconstruction tvOS manquant")
+    require(privacy == read_plist(audited_manifest), "Manifeste de VLCKit différent du manifeste audité")
 
 
 def verify(archive):
@@ -64,18 +118,10 @@ def verify(archive):
         entitlements = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", ":-", app], stderr=subprocess.DEVNULL))
         require(entitlements.get("com.apple.security.app-sandbox") is True, "Sandbox absente de la signature")
         require("com.apple.security.temporary-exception.mach-lookup.global-name" not in entitlements, "Exception de l’installateur présente")
+    if not mac:
+        verify_tvos_decoder(framework, ROOT / "vendor/vlckit-tvos/PrivacyInfo.xcprivacy")
     print(f"{identifier} {version['version']} ({version['build']}) · SDK {info['DTSDKName']} · {' '.join(sorted(architectures))}")
     print(f"  Exécutable SHA-256 {hashlib.sha256(image).hexdigest()} · signature d’archive {'présente' if identity else 'absente'}")
-    if not mac:
-        # Both call sites in this exact vendor slice query mount flags. A copied
-        # privacy file alone cannot turn that into a free-space check.
-        uuid = subprocess.check_output(["dwarfdump", "--uuid", framework / "VLCKit"], text=True)
-        if "6401751E-DF73-3E2E-9713-8F7E26D09CF2" in uuid.upper():
-            raise ValueError("VLCKit tvOS épinglé appelle fstatfs pour le type de volume. Voir docs/APP-STORE.md.")
-        manifest = framework / "PrivacyInfo.xcprivacy"
-        require(manifest.is_file(), "Manifeste du framework VLCKit manquant")
-        require(read_plist(manifest).get("NSPrivacyAccessedAPITypes"), "Motifs d’API de VLCKit manquants")
-
 
 
 if __name__ == "__main__":
