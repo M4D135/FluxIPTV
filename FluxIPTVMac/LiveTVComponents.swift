@@ -204,13 +204,17 @@ struct LiveTVChannelRow: View {
     var nameLines = 1
     /// A television is read from the sofa; a Mac shows the same row at
     /// the size of its window.
-    private var k: CGFloat {
+    private var k: CGFloat { Self.k }
+    private static var k: CGFloat {
         #if os(iOS)
         1
         #else
         1.3 * Desk.scale
         #endif
     }
+    /// The height of a row whose name stands on one line: a list shows whole
+    /// rows by it.
+    static var height: CGFloat { 64 * k }
     /// Secondary text keeps a size that is read from a sofa.
     private var small: CGFloat {
         #if os(iOS)
@@ -297,6 +301,9 @@ struct LiveTVChannelTile: View {
     /// `DeskChannelTiles` adds to the height of a picture. The actual text
     /// frames use these same heights, independent of platform font metrics.
     static var captionHeight: CGFloat { gap + nameHeight + Desk.tv(1) + groupHeight }
+    /// What the tile under the remote covers of each of its neighbours: half
+    /// of what it gains, and a little air.
+    static func captionInset(width: CGFloat) -> CGFloat { width * (Desk.liveSelectionScale - 1) / 2 + Desk.tv(2) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Desk.tv(12), style: .continuous)
@@ -322,18 +329,22 @@ struct LiveTVChannelTile: View {
             .frame(width: width, height: width * 9 / 16)
             .clipShape(shape)
             .overlay { shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8).allowsHitTesting(false) }
+            // The tile under the remote grows over its neighbours, by what
+            // `captionInset` keeps clear at the sides of their names: it
+            // covered their first letter (captures of the 2/12, "aucune
+            // collision de quoique ce soit", David).
             Text(item.name)
                 .font(.system(size: Self.nameSize, weight: highlighted ? .semibold : .medium))
                 .foregroundStyle(.white.opacity(highlighted ? 1 : 0.88))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(height: Self.nameHeight, alignment: .leading)
-                .padding(.top, Self.gap)
+                .padding(.top, Self.gap).padding(.horizontal, Self.captionInset(width: width))
             Text(item.group)
                 .font(.system(size: Self.groupSize))
                 .foregroundStyle(.white.opacity(0.55))
                 .lineLimit(1)
                 .frame(height: Self.groupHeight, alignment: .leading)
-                .padding(.top, Desk.tv(1))
+                .padding(.top, Desk.tv(1)).padding(.horizontal, Self.captionInset(width: width))
         }
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())

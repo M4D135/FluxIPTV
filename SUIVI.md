@@ -45,12 +45,12 @@ Pic mémoire échantillonné inchangé (76,6 Mio). Manifestes des sources : réf
 
 ### Lecteur et fiches : demandes du 2 décembre, suite
 
-- « pourquoi les elements du coin droite ne sont pas bien dans le coin ? et pourquoi mettre l’heure ? on s’en branle en fait de l’heure » → l’heure est retirée de l’en-tête du lecteur, et sa dernière touche se tient au coin, à la marge de Retour. La place du témoin de zone n’y est plus réservée que lorsqu’il s’affiche, sur les réglages du lecteur. L’heure du bandeau d’une chaîne, à côté des horaires de son programme, et celle de l’accueil sont restées.
+- « pourquoi les elements du coin droite ne sont pas bien dans le coin ? et pourquoi mettre l’heure ? on s’en branle en fait de l’heure » → l’heure est retirée de l’en-tête du lecteur, et sa dernière touche se tient au coin, à la marge de Retour. Le témoin de zone ne s’affiche plus sur le lecteur, même sur ses réglages. L’heure du bandeau d’une chaîne, à côté des horaires de son programme, et celle de l’accueil sont restées.
 - « les reglages langue sous titres etc faut les garder une fois setté, ça evite d’avoir a les remettre ou reconfigurer a chaque episode de serie par exemple, pareil film » → `TrackMemory` (cœur) garde le son et les sous-titres choisis, par ce qui les nomme : la langue d’abord (« Français », « eng », « AC3 5.1 FR »), puis le genre de piste (malentendants, commentaire). Le titre suivant reçoit la piste qui y répond le mieux, une fois pour le son puis une fois pour les sous-titres, avec AVPlayer comme avec VLC ; ce que le spectateur change ensuite à la main n’est jamais défait. Une série garde son propre son (une série en version originale ne change pas les films). Les sous-titres sont gardés par langue du son qui joue : des sous-titres mis sous une langue étrangère ne reviennent pas sous sa propre langue. Rien n’est forcé quand le titre n’a pas de piste qui réponde. Le direct n’est pas concerné.
 - **Dock sous une fiche.** Le dock reste en place sous une fiche pour que rien ne bouge à sa fermeture, mais une fiche qui laisse voir son décor le laissait voir aussi, en transparence au pied de l’écran des séries. Il s’efface avec l’ouverture de la fiche et revient avec sa fermeture.
 - **Jaquette soulevée au bord.** Le candidat du relais recentrait la jaquette soulevée dans le cadre du catalogue : au-dessus d’un dock en bas, elle était décalée de 5 points sans raison, et `testThemedCatalogueRaisesMovieAndChannelOverNeighbours` échouait (vérifié sur l’arbre du relais seul). Elle n’est plus retenue qu’aux vraies marges du téléviseur (`liftCentre`), ce que vérifie toujours le parcours des positions du dock.
 - **Banc Mac, épisode en pause.** Le scénario `player-episode-paused` du relais affichait la fiche de la série au lieu du lecteur (l’initialisation de banc d’une série écrasait la page du lecteur) et échouait donc sur « le témoin apparaît sur la vidéo ». Il montre maintenant le lecteur en pause et réussit.
-- « la colonne de droite avec aperçu on se sert que du haut en fait, on peut pas revoir cette interface series ? propose des délires à faire » puis « go A alors on va voir » → trois maquettes proposées ; **concept A retenu** : affiche plein écran, saisons en onglets, épisodes en rail. À faire, avec en option la reprise sur le prochain épisode non vu, l’épisode suivant automatique, l’avancement par saison.
+- « la colonne de droite avec aperçu on se sert que du haut en fait, on peut pas revoir cette interface series ? propose des délires à faire » puis « go A alors on va voir » → trois maquettes proposées ; **concept A retenu** : saisons en onglets, épisodes en rail. Fait, voir « Écran des séries, témoin de zone et collisions » plus bas. Reste en option l’épisode suivant automatique.
 
 ### Bandes-annonces : repli, autres sources, langue (demandes du 2 décembre)
 
@@ -65,6 +65,35 @@ Pic mémoire échantillonné inchangé (76,6 Mio). Manifestes des sources : réf
 ### Menus : ce qui n’était pas traduit
 
 Les noms et les valeurs des réglages dessinés par le bureau (`DeskChoice`, `DeskToggle`) étaient affichés tels qu’écrits, en français, quelle que soit la langue choisie. Ils passent désormais par le catalogue de traductions, comme les autres touches. Quarante-trois libellés manquaient au catalogue et y sont en huit langues : options du pointeur (formes, tailles, vitesses, couleurs), délais d’aperçu, assombrissement, thèmes, et les nouveaux textes des bandes-annonces. Restent hors catalogue les noms propres (VHS, DVD, VLC, FLUX). L’allemand et l’italien ne font pas partie des huit langues.
+
+### Écran des séries, témoin de zone et collisions (demandes du 2 décembre, fin d’après-midi)
+
+Demandes de David, dans ses mots, sur les captures du simulateur :
+
+- « pochette petite sur ta capture améliore cette interface c pas terrible là, faut que ça soit pratique aussi a gerer a la telecommande » (sur le premier jet du concept A) ;
+- « collision avec l’indicateur de zone et aussi si on a qu’une zone tu peux le virer l’indicateur c inutile » (sur l’ancienne fiche série, où le témoin mordait sur le panneau de droite) ;
+- « verifie partout sur les interface qu’on ait aucune collision de quoique ce soit que tout soit rangé parfaitement bien à sa place ».
+
+**Fiche d’une série** (`seriesSheet`, `FluxIPTVMac/MediaDetailPresentation.swift`). Elle reprend la grammaire de la fiche d’un film : « Retour au catalogue » et le genre en haut, le titre, les faits, les actions et l’épisode choisi à gauche, **la pochette à droite, aussi haute que la place le permet** (environ 365 × 525 points sur un téléviseur, contre 167 × 243 au premier jet). Dessous, les saisons en une ligne d’onglets, avec leur nombre d’épisodes en pastille (« 3/16 » quand la saison est entamée, une coche quand elle est vue), et les épisodes de la saison en rail : image, numéro, nom, durée, avancement sur l’image, coche des épisodes vus. Les deux lignes vont jusqu’aux bords de l’écran, comme les rayons d’un téléviseur. La grande image de l’épisode du premier jet est retirée : agrandie à 800 points, l’image que donne un fournisseur aurait été floue, et elle disputait la place à la pochette.
+
+À la télécommande :
+
+- la fiche s’ouvre sur l’épisode à poursuivre, et OK le lance : celui qu’on regardait, ou celui qui suit le dernier vu en entier (`ViewingHistory.episodeToResume`, testé dans `ViewingHistoryTests`) ; la touche dit « Reprendre S2 · E3 » quand l’épisode est entamé. Lecture/Pause le lance depuis n’importe où dans la fiche ;
+- Bas mène aux saisons, sur celle en cours, puis aux épisodes, sur celui choisi ; Gauche et Droite suivent une ligne, et parcourir les saisons montre aussitôt les épisodes de chacune ; OK sur une saison entre dans ses épisodes ; Haut depuis les saisons revient à « Voir », quelle que soit la touche au-dessus de l’onglet quitté (le haut de la fiche est une seule zone pour le moteur de focus : au premier jet, Haut depuis un onglet placé sous l’image ne menait nulle part) ;
+- l’onglet et l’épisode sous la télécommande s’éclairent eux-mêmes. La mise en avant native de tvOS faisait grossir l’onglet par-dessus ses voisins et rognait le nom de l’épisode au contour de son image : l’onglet devient blanc sans grandir, l’image de l’épisode monte de 6 % depuis son pied, moins que l’écart entre deux épisodes.
+
+Les libellés « Voir S%lld · E%lld » et « Reprendre S%lld · E%lld » n’étaient pas au catalogue de traductions : ils y sont en huit langues.
+
+**Témoin de zone** (`DeskMiniMap`). Il ne s’affiche plus sur un écran qui n’a qu’une partie : accueil, fiche d’un film ou d’une série, guide des programmes, réglages du lecteur. Sur l’accueil il cachait l’heure. Là où il reste, il ne flotte plus dans le coin de l’écran : dans un catalogue il ferme la rangée de la recherche, à la hauteur de ses touches et au bord du panneau qu’elle surmonte (il se tenait 11 points plus haut et dépassait ce bord de 7) ; dans les réglages il ferme l’en-tête de la page (il était à cheval sur le bord de la fenêtre). Seul un dock placé en haut de l’écran lui laisse encore le coin, dans sa propre rangée. Comme il fait partie de la rangée de la recherche, il reste à sa place avec le catalogue derrière la fiche d’un film ou le panneau des favoris : rien ne bouge à leur ouverture ni à leur fermeture. La marge qui lui était réservée dans le lecteur et dans le guide est rendue à leurs touches.
+
+**Collisions relevées en passant en revue les 42 écrans du banc Apple TV et 48 du banc Mac**, et corrigées :
+
+- **Vignette de chaîne sélectionnée.** Elle grandissait d’un neuvième par-dessus ses voisines et couvrait la première lettre de leur nom (« anorama 2 », « RISME: GRAND ÉCRAN… ») ; au bord du tableau, sa plaque franchissait le cadre. Elle grandit de 8 % (`Desk.liveSelectionScale`), les noms se tiennent en retrait de ce qu’elle gagne (`LiveTVChannelTile.captionInset`) et le tableau garde 18 points à ses côtés. Les jaquettes des films et des séries, qui ne portent pas de texte hors de leur image, gardent leur neuvième.
+- **Liste de zapping du lecteur.** La ligne sous la télécommande, agrandie par tvOS, était coupée par le bord du panneau, son numéro avec ; la ligne du pied était coupée en son milieu contre les touches. La liste garde à ses côtés ce que la ligne gagne et ne montre que des lignes entières.
+- **Réglages › Télécommande.** « Détecter une touche » et « Réinitialiser ce profil » n’avaient pas de fond : leurs noms se lisaient comme une seule ligne. Ce sont deux touches.
+- **Studio d’apparence.** La dernière ligne des descriptions de la rangée passée au-dessus restait visible sous l’aperçu du thème : elle s’estompe.
+
+Restent tels quels, vus et jugés voulus : la jaquette sélectionnée qui recouvre le bord de ses voisines (elles ne portent pas de texte), les noms tronqués sous les icônes du dock, les rangées de la fin d’une liste de réglages coupées par le bord de leur fenêtre, et les néons des fonds dessinés qui passent derrière un titre.
 
 ## 2 décembre · Dock, marges du téléviseur et retour de lecture
 

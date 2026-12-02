@@ -898,9 +898,7 @@ struct FluxScreen: View, Equatable {
         GeometryReader { geometry in
             responsiveBrowser(geometry: geometry)
                 #if os(macOS) || os(tvOS)
-                .overlay(alignment: .topTrailing) {
-                    if programmeGuide == nil && (page != .player || playerSettings != nil) { cornerZoneHint }
-                }
+                .overlay(alignment: .topTrailing) { cornerZoneHint }
                 #endif
         }
         #if os(macOS)
@@ -2268,13 +2266,19 @@ struct FluxScreen: View, Equatable {
         series=collection;seasons=allSeasons;seasonNumber=episode.seasonNumber ?? heldSeasonNumber
         playItem(episode)
     }
+    /// The episode a season opens on when none was asked for: the one that
+    /// was being watched, or the one after the last that was watched whole.
+    private func episodeToResume(in season: Int?) -> String? {
+        guard let season, let episodes = seasons.first(where: { $0.number == season })?.episodes else { return nil }
+        return playback.history.episodeToResume(among: episodes.map(\.id))
+    }
     private func heldOverlay(_ item:IPTVItem,reader:ScrollViewProxy)->some View {
         MediaDetailPresentation(item:item,details:heldDetails,
             close:{putCaseBack(reader:reader)},play:{playHeld()},
             playEpisode:{playHeldEpisode($0,$1)},favorite:{chooseFavorites(item, episode: $0)}, quickFavorite:{quickFavorite(item)},
             isFavorite:library.isFavorite(item),remoteEvent:caseRemoteEvent,
             initialSeasons:heldSeasonNumber == nil ? []:seasons,
-            initialSeasonNumber:heldSeasonNumber,initialEpisodeID:heldEpisodeID,
+            initialSeasonNumber:heldSeasonNumber,initialEpisodeID:heldEpisodeID ?? episodeToResume(in: heldSeasonNumber),
             suspended:modalOpen, automaticallyPreview: !returningToCase,
             expanded: usesDesk ? caseExpanded : true, hero: caseHero(item),
             credits: library.knownInfo(for: item)?.credits ?? heldCredits,
@@ -2459,7 +2463,6 @@ struct FluxScreen: View, Equatable {
             programmeGuide = nil
         }, close: { programmeGuide = nil })
         .environmentObject(library)
-        .overlay(alignment: .topTrailing) { cornerZoneHint }
         #if os(tvOS)
         // A full-screen cover has its own controller and starts with tvOS's default overscan.
         .padding(Desk.screenMargins)
@@ -4066,30 +4069,43 @@ struct FluxScreen: View, Equatable {
                 zapHeaderButton("xmark", title: "Fermer la liste des chaînes") { closeZapList() }
                 #endif
             }
-            ScrollViewReader { reader in
-                let _ = (scrolls.channels = reader)
-                ScrollView {
-                    LazyVStack(spacing: Desk.pt(6)) {
-                        ForEach(window) { item in
-                            zapRow(item, playing: item.id == playingID,
-                                   first: item.id == window.first?.id, last: item.id == window.last?.id)
-                        }
-                    }.padding(.horizontal, Desk.pt(10)).padding(.vertical, Desk.pt(6))
+            // Whole rows only, as the tiles and the sleeves: the list took
+            // all the height, and the row at its foot was cut in its middle,
+            // against the keys that close the panel ("que tout soit rangé
+            // parfaitement bien à sa place", David, 2/12). The row under the
+            // remote grows: the list keeps at its sides what it gains, where
+            // the edge of the panel cut it.
+            GeometryReader { geometry in
+                let gap = Desk.pt(6), edge = Desk.pt(6)
+                let pitch = LiveTVChannelRow.height + gap
+                let rows = max(1, floor((geometry.size.height - 2 * edge + gap) / pitch))
+                ScrollViewReader { reader in
+                    let _ = (scrolls.channels = reader)
+                    ScrollView {
+                        LazyVStack(spacing: gap) {
+                            ForEach(window) { item in
+                                zapRow(item, playing: item.id == playingID,
+                                       first: item.id == window.first?.id, last: item.id == window.last?.id)
+                            }
+                        }.padding(.horizontal, Desk.pt(18)).padding(.vertical, edge)
+                    }
+                    // Another category or another sixty channels is another list,
+                    // from its top: one that kept the place of the last would
+                    // show nothing where the new one is shorter.
+                    .id("\(group ?? "")|\(pageIndex)")
+                    // A lazy list knows a row it has not built yet by the identity
+                    // of its channel, not by the name given to the row.
+                    .onAppear { if let anchor { reader.scrollTo(anchor, anchor: .center); reader.scrollTo("zap-\(anchor)", anchor: .center) } }
+                    #if !os(tvOS)
+                    .onChange(of: zapFocusID) { _, id in
+                        // A pointer never moves the list under itself.
+                        guard zapKeyboard, let id else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { reader.scrollTo("zap-\(id)", anchor: .center) }
+                    }
+                    #endif
                 }
-                // Another category or another sixty channels is another list,
-                // from its top: one that kept the place of the last would
-                // show nothing where the new one is shorter.
-                .id("\(group ?? "")|\(pageIndex)")
-                // A lazy list knows a row it has not built yet by the identity
-                // of its channel, not by the name given to the row.
-                .onAppear { if let anchor { reader.scrollTo(anchor, anchor: .center); reader.scrollTo("zap-\(anchor)", anchor: .center) } }
-                #if !os(tvOS)
-                .onChange(of: zapFocusID) { _, id in
-                    // A pointer never moves the list under itself.
-                    guard zapKeyboard, let id else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { reader.scrollTo("zap-\(id)", anchor: .center) }
-                }
-                #endif
+                .frame(width: geometry.size.width, height: min(geometry.size.height, rows * pitch - gap + 2 * edge), alignment: .top)
+                .clipped()
             }
             Text(zapHint)
                 .font(Desk.font(.caption2)).foregroundStyle(.white.opacity(0.6))
@@ -4252,8 +4268,7 @@ struct FluxScreen: View, Equatable {
     /// Back and what is on screen: nothing else stands on the picture. No
     /// clock ("pourquoi mettre l'heure ? on s'en branle en fait de l'heure",
     /// David, 2/12), and its last key stands in the corner of the screen: the
-    /// room of the plan of the screen is kept only while that plan shows,
-    /// over the settings of the player.
+    /// plan of the screen never shows over the player, which is one part.
     private var playerHeading: some View {
         HStack(alignment: .center, spacing: Desk.pt(14)) {
             playerPill("player-back", symbol: "chevron.backward", title: narrowPlayer ? nil : "Retour")
@@ -4268,9 +4283,6 @@ struct FluxScreen: View, Equatable {
             playerPill("player-full", symbol: playerButtonLabel("player-full").icon, title: nil)
             #endif
         }
-        #if os(macOS) || os(tvOS)
-        .padding(.trailing, playerSettings != nil ? DeskMiniMap.clearance : 0)
-        #endif
         #if os(tvOS)
         .focusSection()
         #else
@@ -6191,34 +6203,46 @@ extension FluxScreen {
             .padding(.bottom, FluxDockMetrics.edgeMargin)
     }
 
-    private var cornerZoneHint: some View {
-        let catalogue = page == .catalogue && !library.sources.isEmpty && !deskCovered && programmeGuide == nil
-        let hasRail = dockVisible && dockPosition == .trailing && heldItem == nil && programmeGuide == nil
-        let parts: [DeskZone]
-        let active: DeskZone?
-        if catalogue {
-            // Every catalogue has a search and a navigation column. Drawing their outline
-            // does not require resolving the focus target or enumerating its categories.
-            var available: [DeskZone] = [.top, .column]
-            if !visibleSlice.items.isEmpty { available.append(.content) }
-            if deskReservesDock { available.append(.dock) }
-            parts = available
-            active = zoneMode ? zoneFocus : focusShown ? litPart : nil
-        } else if showsHome && !deskCovered && programmeGuide == nil {
-            parts = [.dock]
-            active = .dock
-        } else if page == .settings && !deskCovered && programmeGuide == nil {
-            parts = deskReservesDock ? [.column, .content, .dock] : [.column, .content]
-            active = deskZone(of: focusID) ?? .content
-        } else {
-            parts = [.content]
-            active = .content
+    /// The plan of the screen, where the screen has several parts. "si on a
+    /// qu'une zone tu peux le virer l'indicateur c inutile" (David, 2/12): a
+    /// fiche, the home screen, the guide and the panels of the player are one
+    /// part each, with nothing to tell apart and no part to go to.
+    ///
+    /// "collision avec l'indicateur de zone" (the same day): floating in the
+    /// corner of the screen, the plan stood above the row of the search,
+    /// beyond the edge of the panel under it, and astride the window of the
+    /// settings. It now closes the row it belongs to: that of the search in
+    /// a catalogue (`deskTopBand`), the heading of the page in the settings
+    /// (`deskSettings`). Only beside a dock at the top of the screen does it
+    /// keep the corner, in the row of that dock.
+    @ViewBuilder private var cornerZoneHint: some View {
+        if catalogueShowsItsParts, zoneMapStandsByDock {
+            catalogueZoneMap
+                .padding(.top, DeskMiniMap.cornerInset)
+                .padding(.trailing, DeskMiniMap.cornerInset)
         }
-        let model = DeskMapModel(parts: parts, active: active, dock: showsHome ? .bottom : navigationDockPosition)
-        return DeskMiniMap(model: model, canChangeZone: catalogue && parts.count > 1)
-            .equatable().allowsHitTesting(false)
-            .padding(.top, DeskMiniMap.cornerInset)
-            .padding(.trailing, DeskMiniMap.cornerInset + (hasRail ? deskDockInset : 0))
+    }
+
+    /// A catalogue that nothing covers: the search, the column, the titles and the bar.
+    private var catalogueShowsItsParts: Bool {
+        page == .catalogue && !library.sources.isEmpty && !deskCovered && programmeGuide == nil
+    }
+    /// A dock at the top of the screen leaves its corner to the plan of the parts.
+    private var zoneMapStandsByDock: Bool { deskReservesDock && dockPosition == .top }
+
+    /// Every catalogue has a search and a navigation column. Drawing their outline
+    /// does not require resolving the focus target or enumerating its categories.
+    private var catalogueZoneMap: some View {
+        let parts: [DeskZone] = [.top, .column] + (visibleSlice.items.isEmpty ? [] : [.content]) + (deskReservesDock ? [.dock] : [])
+        let model = DeskMapModel(parts: parts, active: zoneMode ? zoneFocus : focusShown ? litPart : nil, dock: navigationDockPosition)
+        return DeskMiniMap(model: model, canChangeZone: true).equatable().allowsHitTesting(false)
+    }
+
+    /// The parts of the settings: their column, their page, and the bar.
+    private var settingsZoneMap: some View {
+        let model = DeskMapModel(parts: deskReservesDock ? [.column, .content, .dock] : [.column, .content],
+                                 active: deskZone(of: focusID) ?? .content, dock: navigationDockPosition)
+        return DeskMiniMap(model: model, canChangeZone: false).equatable().allowsHitTesting(false)
     }
 
     /// Back held down: the home screen at once, from wherever one is. The
@@ -6264,7 +6288,7 @@ extension FluxScreen {
                              goBack: { back() }, goHome: { showHome() },
                              navigationFocus: focusShown ? shownFocusID : nil,
                              close: { leaveSettings(atOnce: true) }, sourceSaved: { home() }, openStudio: { openStudio($0) },
-                             pagesRequest: settingsPagesValue)
+                             pagesRequest: settingsPagesValue, headingAccessory: AnyView(settingsZoneMap))
             .environmentObject(library)
             #if os(macOS)
             .environment(settingsKeys)
@@ -8760,9 +8784,10 @@ extension FluxScreen {
                     .fixedSize()
             }
             FluxStable(key) { deskTopBandBody }.equatable()
+            // The plan of the parts closes this row, at the height of its keys
+            // and on the edge of the panel under it. The grid keeps the full width.
+            if !zoneMapStandsByDock { catalogueZoneMap.padding(.leading, Desk.pt(8)) }
         }
-        // The global indicator occupies only this header row. The grid retains the full width.
-        .padding(.trailing, deskReservesDock && dockPosition == .top ? 0 : DeskMiniMap.clearance)
         .padding(.leading, alignsDockToCatalogue && columnFolded
                  ? max(0, FluxDockMetrics(.aboveColumn).length(count: FluxDockItem.allCases.count, vertical: false) - deskColumnWidth) : 0)
         .deskLayoutProbe("catalog-top-band")
@@ -8891,14 +8916,15 @@ extension FluxScreen {
         GeometryReader { proxy in
             let cell = proxy[entry.bounds]
             let item = entry.item
-            let size = CGSize(width: cell.width * Desk.catalogSelectionScale, height: cell.height * Desk.catalogSelectionScale)
+            let scale = item.kind == .live ? Desk.liveSelectionScale : Desk.catalogSelectionScale
+            let size = CGSize(width: cell.width * scale, height: cell.height * scale)
             ZStack(alignment: .topTrailing) {
                 if item.kind == .live {
                     LiveTVChannelTile(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1,
                                       favorite: library.isFavorite(item), highlighted: true, accent: themeAccent,
                                       width: cell.width, preview: livePreview)
                         .frame(width: cell.width, height: cell.height)
-                        .scaleEffect(Desk.catalogSelectionScale)
+                        .scaleEffect(scale)
                         .frame(width: size.width, height: size.height)
                 } else {
                     CatalogSleeveArtwork(item: item, titled: true, fillsCell: true)
@@ -9082,8 +9108,12 @@ extension FluxScreen {
     /// at the foot of the frame once the rows filled its height over the
     /// dock (captures of the 0.9.18).
     static var tileRowGap: CGFloat { tileEdge }
-    /// Insets for regular tiles. The selected tile is drawn above the viewport.
-    static var tileInset: CGFloat { Desk.tv(12) }
+    /// Insets for regular tiles. The selected tile is drawn above the
+    /// viewport, larger by `Desk.liveSelectionScale`: the side inset keeps
+    /// the first and the last one of a row inside the frame of the table
+    /// when they grow. At 12 points and a ninth larger, their plate crossed
+    /// its edge (captures of the 2/12).
+    static var tileInset: CGFloat { Desk.tv(18) }
     static var tileEdge: CGFloat { Desk.tv(12) }
 
     /// What a channel of the list is drawn from.

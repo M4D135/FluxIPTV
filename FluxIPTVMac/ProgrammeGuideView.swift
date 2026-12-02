@@ -89,7 +89,6 @@ struct ProgrammeGuideView: View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: Desk.tv(16)) {
                 toolbar
-                    .padding(.trailing, max(0, DeskMiniMap.clearance - Desk.tv(36)))
                 if request.channels.items.isEmpty {
                     Text("Aucune chaîne dans cette sélection.").font(.headline)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

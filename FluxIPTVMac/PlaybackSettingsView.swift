@@ -111,6 +111,11 @@ struct PlaybackSettingsView: View {
     /// Each new value hands the remote to the row of the page shown: a
     /// television enters the settings so from the bar, away from the screen.
     var pagesRequest = 0
+    /// What closes the heading of the page, at its edge: the plan of the
+    /// parts of the screen. "collision avec l'indicateur de zone" (David,
+    /// 2/12): floating in the corner of the screen, it stood astride the
+    /// edge of this window.
+    var headingAccessory: AnyView? = nil
 
     @EnvironmentObject private var library: IPTVLibrary
     @State private var draft = PlaybackSettings()
@@ -481,6 +486,10 @@ struct PlaybackSettingsView: View {
                     .accessibilityAddTraits(.isHeader)
                 Text(LocalizedStringKey(page.subtitle)).font(Desk.font(.callout))
                     .foregroundStyle(.white.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
+            }
+            if let headingAccessory {
+                Spacer(minLength: Desk.pt(14))
+                headingAccessory
             }
         }
         .padding(.horizontal, Desk.pt(26)).padding(.top, Desk.pt(20)).padding(.bottom, Desk.pt(10))

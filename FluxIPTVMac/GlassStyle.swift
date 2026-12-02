@@ -662,6 +662,11 @@ extension View {
 
 enum Desk {
     static let catalogSelectionScale: CGFloat = 1.12
+    /// The tile of a channel under the remote grows less than a sleeve does:
+    /// a tile carries its name beneath its picture, and its neighbours keep
+    /// at the sides of theirs what it gains (`LiveTVChannelTile.captionInset`).
+    /// At a ninth, that room cut the long names of a playlist short.
+    static let liveSelectionScale: CGFloat = 1.08
 
     /// Share of the screen of a television that the desk is drawn at: one
     /// on a television, the size of the window on a Mac.

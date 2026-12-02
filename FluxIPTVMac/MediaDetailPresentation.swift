@@ -166,7 +166,9 @@ struct MediaDetailPresentation: View {
         guard let episode = selectedEpisode else { return "Choisir un épisode" }
         let season = episode.seasonNumber ?? selectedSeason?.number ?? 1
         let number = episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
-        return "Voir S\(season) · E\(number)"
+        // An episode left on the way says so on the key that goes on with it.
+        let resumable = playback.history.entries[episode.id]?.resumable == true
+        return InterfaceLanguage.format(resumable ? "Reprendre S%lld · E%lld" : "Voir S%lld · E%lld", season, number)
     }
     private var selectionKey: String {
         "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")|\(seasonReload)"
@@ -730,7 +732,9 @@ struct MediaDetailPresentation: View {
             else { result = initialSeasons }
             guard !Task.isCancelled else { return }
             seasons = result; seasonLoading = false
-            selectedEpisodeID = episodes.first(where: { $0.id == initialEpisodeID })?.id ?? episodes.first?.id
+            // The episode asked for; else the one to go on with in this season.
+            selectedEpisodeID = episodes.first(where: { $0.id == initialEpisodeID })?.id
+                ?? playback.history.episodeToResume(among: episodes.map(\.id)) ?? episodes.first?.id
         } catch {
             guard !Task.isCancelled else { return }
             seasonLoading = false; seasonFailed = true
@@ -835,7 +839,7 @@ struct MediaDetailPresentation: View {
         #if os(macOS)
         if item.isSeriesCollection, [.up, .down, .left, .right].contains(action) { deskSeriesMove(action); return }
         if action == .select, focusedID.hasPrefix("season:"), let number = Int(focusedID.dropFirst("season:".count)) {
-            chooseSeason(number); return
+            enterSeason(number); return
         }
         #endif
         #if os(iOS)
@@ -1778,38 +1782,65 @@ extension MediaDetailPresentation {
         }
     }
 
-    // MARK: Series: seasons, episodes from top to bottom, then the episode
+    // MARK: Series: the sheet of a film, the seasons in tabs, the episodes in a rail
+    //
+    // "la colonne de droite avec aperçu on se sert que du haut en fait, on
+    // peut pas revoir cette interface series ?", "go A alors on va voir",
+    // then, on a first drawing: "pochette petite sur ta capture améliore
+    // cette interface c pas terrible là, faut que ça soit pratique aussi a
+    // gerer a la telecommande" (David, 2/12). The sheet of a series is the
+    // sheet of a film: its title, its facts and its actions on the left, its
+    // sleeve on the right, as tall as the room allows. Under them the seasons
+    // stand in a line of tabs, and the episodes of the season in a rail: each
+    // with its picture, its name, its length and what was watched of it.
+    //
+    // With a remote: the sheet opens on the episode to go on with, and OK
+    // plays it; Play/Pause plays it from anywhere. Down goes to the seasons,
+    // on the one in use, then to the episodes, on the one selected; Left and
+    // Right move along a line, and moving along the seasons shows the
+    // episodes of each at once. OK on a season enters its episodes.
+
+    /// Width of an episode of the rail: five stand across a television, and
+    /// the next one shows that the rail goes on.
+    private static var episodeCardWidth: CGFloat { Desk.tv(336) }
+    /// Room that a line of tabs or of episodes keeps above and below what it
+    /// holds, for the ring and the lift of the one under the remote.
+    private static var lineInset: CGFloat { Desk.tv(12) }
+    /// From the first title of a line to the edge of the screen. A line goes
+    /// on to that edge, as the shelves of a television do: what was passed
+    /// leaves by the side, and what follows shows that the line goes on.
+    private static var lineBleed: CGFloat { Desk.screenMargins.leading + Desk.tv(6) }
 
     private func seriesSheet(_ sheet: CGSize) -> some View {
-        let padding = Desk.pt(26), gap = Desk.pt(12)
-        let inner = CGSize(width: sheet.width - padding * 2, height: sheet.height - padding * 2)
-        #if os(tvOS)
-        // Five seasons stay in view under a case that remains readable.
-        let left: CGFloat = 310, backHeight: CGFloat = 66, boxHeight: CGFloat = 300
-        let right = min(600, max(440, inner.width * 0.35))
-        #else
-        let left: CGFloat = 232, backHeight: CGFloat = 48
-        let right = min(470, max(320, inner.width * 0.35))
-        let boxHeight = min(320, max(282, inner.height * 0.46))
-        #endif
-        return ZStack(alignment: .topLeading) {
-            HStack(alignment: .top, spacing: Desk.pt(22)) {
-                    VStack(alignment: .leading, spacing: gap) {
-                        control("back", title: "Retour", icon: "chevron.left", action: dismiss)
-                            .frame(height: backHeight, alignment: .leading)
-                        Color.clear.frame(height: boxHeight)
-                        seasonList
-                    }.frame(width: left).deskFocusSection()
-                    episodeColumn.deskFocusSection()
-                    episodePanel.padding(Desk.pt(14))
-                        .background(.black.opacity(0.64), in: RoundedRectangle(cornerRadius: Desk.pt(20), style: .continuous))
-                        .frame(width: right).deskFocusSection()
+        let padding = Desk.tv(6)
+        let rail = Self.episodeCardWidth * 9 / 16 + Desk.tv(70) + 2 * Self.lineInset
+        let tabs = Desk.tv(46) + 2 * Self.lineInset
+        return VStack(alignment: .leading, spacing: Desk.tv(18)) {
+            HStack(spacing: Desk.tv(20)) {
+                control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
+                kindBadge
+                Spacer(minLength: Desk.tv(12))
             }
-            .padding(padding)
-            MediaDetailCaseArtwork(item: item, year: caseYear, expanded: expanded, hero: hero, showsFormat: false, sideMargin: 14)
-                .frame(width: left, height: boxHeight)
-                .padding(.leading, padding).padding(.top, padding + backHeight + gap)
+            .deskFocusSection()
+            HStack(alignment: .top, spacing: Desk.tv(26)) {
+                seriesInformation
+                    .frame(maxWidth: Desk.tv(900), maxHeight: .infinity, alignment: .topLeading)
+                MediaDetailCaseArtwork(item: item, year: caseYear, expanded: expanded, hero: hero, showsFormat: false, sideMargin: 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxHeight: .infinity)
+            // One part for the remote, whichever tab it comes up from.
+            .deskFocusSection()
+            VStack(alignment: .leading, spacing: 0) {
+                seasonTabs.frame(height: tabs).deskFocusSection()
+                episodeRail.frame(height: rail).deskFocusSection()
+            }
+            // The lines go to the edges of the screen, and keep their own room below.
+            .padding(.horizontal, -Self.lineBleed).padding(.bottom, -Self.lineInset)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, padding)
+        .padding(.vertical, Desk.tv(20))
         .frame(width: sheet.width, height: sheet.height, alignment: .topLeading)
         .background(readingScrim.ignoresSafeArea())
         #if FLUX_CATALOG_UI_TESTING && os(macOS)
@@ -1817,48 +1848,135 @@ extension MediaDetailPresentation {
         #endif
     }
 
-    private var seasonList: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Desk.pt(5)) {
-                    ForEach(seasons) { season in seasonRow(season) }
-                }.padding(.vertical, 2)
+    /// The series, what can be done with the selected episode, then that
+    /// episode: where it stands, its name and its story.
+    private var seriesInformation: some View {
+        VStack(alignment: .leading, spacing: Desk.tv(10)) {
+            Text(item.name)
+                .font(.system(size: Desk.tv(53), weight: .bold)).tracking(-0.7)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            seriesChips
+            HStack(spacing: Desk.tv(12)) {
+                playbackControl
+                control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
+                control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
+                    descriptionPage = 0; expandedDescription = true; setFocus("description-back")
+                }
             }
-            .onAppear { if let number = selectedSeason?.number { reader.scrollTo("season:\(number)", anchor: .center) } }
-            .onChange(of: selectedSeason?.number) { _, number in
-                if let number { reader.scrollTo("season:\(number)", anchor: .center) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let episode = selectedEpisode {
+                progressNote(for: episode.id)
+                Divider().overlay(.white.opacity(0.18))
+                Text(seriesEpisodeLabel(episode))
+                    .font(Desk.font(.caption, .bold)).tracking(1.3).textCase(.uppercase)
+                    .foregroundStyle(.white.opacity(0.82)).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                if episodeIsNamed(episode) {
+                    Text(episode.name)
+                        .font(.system(size: Desk.tv(30), weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                }
+                // As many lines as the room leaves, and no more than six: the
+                // text is cut where the sheet ends, without anything being
+                // measured, and the whole of it is one key away.
+                Text(clean(episode.details.synopsis) ?? synopsis)
+                    .font(.system(size: Desk.tv(24))).lineSpacing(Desk.tv(5))
+                    .foregroundStyle(.white.opacity(0.94))
+                    .lineLimit(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(seasonLoading ? "Chargement…" : "Choisissez un épisode.").font(Desk.font(.title3)).foregroundStyle(.secondary)
             }
         }
     }
 
-    private func seasonRow(_ season: IPTVSeason) -> some View {
+    /// What is known of the series, and how long the selected episode is.
+    private var seriesChips: some View {
+        DeskFlow(spacing: Desk.pt(8)) {
+            if let year = yearText(details.year) { chip(year, symbol: "calendar") }
+            if let duration = durationText(selectedEpisode?.details.duration ?? details.duration) { chip(duration, symbol: "clock") }
+            if let rating = ratingText(selectedEpisode?.details.rating ?? details.rating) { chip(rating, symbol: "star.fill", tint: .yellow) }
+            ForEach(genres.prefix(3), id: \.self) { genre in chip(genre) }
+        }
+    }
+
+    /// An episode whose name only repeats its number has no name to show.
+    private func episodeIsNamed(_ episode: IPTVItem) -> Bool {
+        let number = episodeNumber(episode)
+        let name = episode.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty && !["Épisode \(number)", "Episode \(number)", InterfaceLanguage.format("Épisode %lld", number), "\(number)"]
+            .contains { name.compare($0, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+    }
+
+    /// "Saison 2 · Épisode 4", written in capitals above the name of the episode.
+    private func seriesEpisodeLabel(_ episode: IPTVItem) -> String {
+        seasonTitle(selectedSeason) + " · " + InterfaceLanguage.format("Épisode %lld", episodeNumber(episode))
+    }
+
+    /// The seasons, in a line: the one in use is tinted, and moving along
+    /// the line shows the episodes of each at once.
+    private var seasonTabs: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: Desk.tv(10)) {
+                    ForEach(seasons) { season in seasonTab(season) }
+                }
+                .padding(.horizontal, Self.lineBleed).padding(.vertical, Self.lineInset)
+            }
+            #if os(macOS)
+            .scrollIndicators(.never)
+            #endif
+            .onAppear { if let number = selectedSeason?.number { reader.scrollTo("season:\(number)", anchor: .center) } }
+            .onChange(of: selectedSeason?.number) { _, number in
+                guard let number else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { reader.scrollTo("season:\(number)", anchor: .center) }
+            }
+        }
+    }
+
+    private func seasonTab(_ season: IPTVSeason) -> some View {
         let id = "season:\(season.number)"
         let selected = season.number == selectedSeason?.number
         let focused = focusedID == id
-        let shape = RoundedRectangle(cornerRadius: Desk.pt(12), style: .continuous)
-        return Button { setFocus(id); chooseSeason(season.number) } label: {
-            HStack(spacing: Desk.pt(8)) {
-                Text(seasonTitle(season)).font(Desk.font(.callout, selected ? .semibold : .regular)).lineLimit(1)
-                Spacer(minLength: 4)
-                Text("\(season.episodes.count)").font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.white.opacity(0.78))
-                if selected { Image(systemName: "checkmark").font(Desk.font(.caption, .bold)).foregroundStyle(sectionTint) }
+        let shape = Capsule()
+        // How much of the season was watched: a tick when all of it was.
+        let seen = season.episodes.filter { playback.history.entries[$0.id]?.completed == true }.count
+        let whole = !season.episodes.isEmpty && seen == season.episodes.count
+        return Button { enterSeason(season.number) } label: {
+            HStack(spacing: Desk.tv(10)) {
+                Text(seasonTitle(season)).font(.system(size: Desk.tv(24), weight: selected || focused ? .semibold : .medium)).lineLimit(1)
+                if whole {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: Desk.tv(20), weight: .bold))
+                        .foregroundStyle(focused ? Color.black.opacity(0.7) : sectionTint)
+                } else if !season.episodes.isEmpty {
+                    // The number of its episodes, as a count and not as a part of its name.
+                    Text(seen > 0 ? "\(seen)/\(season.episodes.count)" : "\(season.episodes.count)")
+                        .font(.system(size: Desk.tv(18), weight: .semibold).monospacedDigit())
+                        .padding(.horizontal, Desk.tv(9)).frame(height: Desk.tv(26))
+                        .background(focused ? Color.black.opacity(0.14) : Color.white.opacity(0.12), in: Capsule())
+                        .foregroundStyle(focused ? Color.black.opacity(0.72) : Color.white.opacity(0.78))
+                }
             }
-            .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(10))
-            .background(selected ? sectionTint.opacity(0.28) : .white.opacity(focused ? 0.13 : 0.04), in: shape)
-            .overlay(shape.strokeBorder(focused ? Color.white.opacity(0.8) : .clear, lineWidth: Desk.pt(2)).allowsHitTesting(false))
+            .padding(.leading, Desk.tv(20)).padding(.trailing, Desk.tv(season.episodes.isEmpty ? 20 : 12))
+            .frame(height: Desk.tv(46))
+            .foregroundStyle(focused ? Color.black : Color.white.opacity(selected ? 1 : 0.86))
+            .background(focused ? AnyShapeStyle(Color.white.opacity(0.94))
+                        : selected ? AnyShapeStyle(sectionTint.opacity(0.30)) : AnyShapeStyle(Color.white.opacity(0.08)), in: shape)
+            .overlay(shape.strokeBorder(selected && !focused ? sectionTint.opacity(0.75) : .clear, lineWidth: Desk.tv(2)).allowsHitTesting(false))
             #if os(tvOS)
             .background(focusReport(id))
             #endif
             .contentShape(shape)
         }
+        // The highlight of tvOS grows a control over its neighbours: a tab
+        // lights itself, and stays where it stands.
         .buttonStyle(FluxBareButtonStyle())
         #if os(macOS)
         .focusable()
         #endif
         .focused($nativeFocus, equals: id)
-        #if !os(tvOS)
         .focusEffectDisabled()
-        #endif
         #if os(tvOS)
         .fluxPointerTarget(id, $nativeFocus)
         #endif
@@ -1876,55 +1994,67 @@ extension MediaDetailPresentation {
         seasonChanged(number)
     }
 
-    private var episodeColumn: some View {
-        VStack(alignment: .leading, spacing: Desk.pt(10)) {
-            kindBadge
-            Text(item.name)
-                .font(.system(size: Desk.size(30), weight: .bold)).tracking(-0.45)
-                .lineLimit(1).fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            HStack(alignment: .firstTextBaseline, spacing: Desk.pt(10)) {
-                Text(seasonTitle(selectedSeason)).font(Desk.font(.title3, .semibold)).accessibilityAddTraits(.isHeader)
-                if !episodes.isEmpty {
-                    Text(InterfaceLanguage.text("Épisodes") + " · " + String(episodes.count))
-                        .font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.78))
-                }
-            }
+    /// OK on a season: its episodes, on the one that is selected there.
+    private func enterSeason(_ number: Int) {
+        chooseSeason(number)
+        guard let season = seasons.first(where: { $0.number == number }), !season.episodes.isEmpty else { setFocus("season:\(number)"); return }
+        let episode = season.episodes.first(where: { $0.id == selectedEpisodeID })
+            ?? season.episodes.first(where: { $0.id == playback.history.episodeToResume(among: season.episodes.map(\.id)) })
+            ?? season.episodes[0]
+        selectedEpisodeID = episode.id
+        keyboardSelection = true
+        setFocus("episode:\(episode.id)")
+        #if os(tvOS)
+        claimFocus()
+        #endif
+    }
+
+    /// The episodes of the season in use, from left to right.
+    private var episodeRail: some View {
+        Group {
             if seasonLoading {
                 HStack(spacing: 12) { ProgressView(); Text("Chargement des épisodes…") }.font(Desk.font(.headline))
+                    .padding(.horizontal, Self.lineBleed).padding(.vertical, Self.lineInset)
             } else if seasonFailed {
                 control("retry-episodes", title: "Réessayer les épisodes", icon: "arrow.clockwise") { seasonReload = UUID() }
+                    .padding(.horizontal, Self.lineBleed).padding(.vertical, Self.lineInset)
             } else if episodes.isEmpty {
                 Text("Aucun épisode fourni pour cette saison.").font(Desk.font(.body)).foregroundStyle(.secondary)
+                    .padding(.horizontal, Self.lineBleed).padding(.vertical, Self.lineInset)
             } else {
                 ScrollViewReader { reader in
-                    ScrollView {
-                        LazyVStack(spacing: Desk.pt(7)) {
-                            ForEach(episodes) { episode in episodeRow(episode) }
-                        }.padding(.horizontal, Desk.pt(8)).padding(.vertical, Desk.pt(6))
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: Desk.tv(18)) {
+                            ForEach(episodes) { episode in episodeCard(episode) }
+                        }
+                        .padding(.horizontal, Self.lineBleed).padding(.vertical, Self.lineInset)
                     }
-                    .onAppear { if let id = selectedEpisodeID { reader.scrollTo("episode:\(id)", anchor: .center) } }
+                    #if os(macOS)
+                    .scrollIndicators(.never)
+                    #endif
+                    // A lazy rail knows a card that is not built yet by the
+                    // identity of its episode, not by the name given to its view.
+                    .onAppear { if let id = selectedEpisode?.id { reader.scrollTo(id, anchor: .center) } }
                     #if os(tvOS)
-                    // The focus engine places the list when the sheet opens:
+                    // The focus engine places the rail when the sheet opens:
                     // bring the selected episode into view once it has settled.
                     .task(id: selectedSeason?.number) {
                         try? await Task.sleep(nanoseconds: 150_000_000)
                         guard !Task.isCancelled, let id = selectedEpisode?.id else { return }
-                        // A lazy list knows a row that is not built yet by the
-                        // identity of its episode, not by the name given to its view.
                         reader.scrollTo(id, anchor: .center)
                     }
                     #endif
                     .onChange(of: selectedSeason?.number) { _, _ in
-                        if let id = selectedEpisodeID ?? episodes.first?.id { reader.scrollTo("episode:\(id)", anchor: .top) }
+                        if let id = selectedEpisode?.id { reader.scrollTo(id, anchor: .center) }
                     }
+                    #if os(macOS)
                     .task(id: selectedEpisodeID) {
                         await Task.yield()
                         guard !Task.isCancelled, keyboardSelection, let id = selectedEpisodeID else { return }
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { reader.scrollTo("episode:\(id)", anchor: .center) }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { reader.scrollTo(id, anchor: .center) }
                     }
+                    #endif
                 }
-                .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: Desk.pt(18), style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1934,66 +2064,99 @@ extension MediaDetailPresentation {
         episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
     }
 
-    private func episodeRow(_ episode: IPTVItem) -> some View {
+    /// The picture of an episode: its own, and not the sleeve of its series
+    /// cut to the shape of a screen when the provider gave nothing else.
+    private func episodePicture(_ episode: IPTVItem) -> URL? {
+        episode.backdropURL ?? (episode.logoURL != item.logoURL ? episode.logoURL : nil) ?? item.backdropURL
+    }
+
+    /// One episode of the rail: its picture with its number and what was
+    /// watched of it, then its name and its length.
+    private func episodeCard(_ episode: IPTVItem) -> some View {
         let id = "episode:\(episode.id)"
-        let selected = episode.id == selectedEpisodeID
+        let selected = episode.id == selectedEpisode?.id
         let focused = focusedID == id
-        let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
+        let width = Self.episodeCardWidth
+        let shape = RoundedRectangle(cornerRadius: Desk.tv(16), style: .continuous)
         let history = playback.history.entries[episode.id]
-        let episodeLabel = InterfaceLanguage.format("Épisode %lld", episodeNumber(episode))
+        let number = episodeNumber(episode)
         return Button {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
         } label: {
-            HStack(spacing: Desk.pt(12)) {
-                Color.black.opacity(0.4)
-                    .frame(width: Desk.pt(116), height: Desk.pt(65))
+            VStack(alignment: .leading, spacing: Desk.tv(8)) {
+                Color.black.opacity(0.42)
+                    .frame(width: width, height: width * 9 / 16)
                     .overlay {
-                        ArtworkView(url: episode.backdropURL ?? episode.logoURL ?? item.logoURL, fit: false) {
-                            Image(systemName: "play.rectangle").font(Desk.font(.title3)).foregroundStyle(.white.opacity(0.5))
+                        ArtworkView(url: episodePicture(episode), fit: false) {
+                            // No picture: the number of the episode, large.
+                            Text("\(number)").font(.system(size: Desk.tv(72), weight: .bold).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.22))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(LinearGradient(colors: [sectionTint.opacity(0.34), sectionTint.opacity(0.10)],
+                                                           startPoint: .topLeading, endPoint: .bottomTrailing))
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: Desk.pt(9), style: .continuous))
-                VStack(alignment: .leading, spacing: Desk.pt(4)) {
-                    if episode.name.compare(episodeLabel, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame {
-                        Text(episodeLabel).font(Desk.system(12, .semibold)).foregroundStyle(sectionTint)
+                    .overlay(alignment: .bottom) {
+                        // What was watched reads on the picture, as on a player.
+                        if let history, history.resumable {
+                            GeometryReader { geometry in
+                                ZStack(alignment: .leading) {
+                                    Rectangle().fill(.black.opacity(0.55))
+                                    Rectangle().fill(sectionTint).frame(width: geometry.size.width * history.fraction)
+                                }
+                            }
+                            .frame(height: Desk.tv(6))
+                        }
                     }
-                    Text(episode.name).font(Desk.system(15, .semibold)).lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let history, history.resumable { ProgressView(value: history.fraction).tint(sectionTint).frame(height: 3) }
+                    .overlay(alignment: .topTrailing) {
+                        if history?.completed == true {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: Desk.tv(26), weight: .bold))
+                                .foregroundStyle(.white, Color(red: 0.16, green: 0.62, blue: 0.36))
+                                .padding(Desk.tv(10))
+                        }
+                    }
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(focused ? Color.white : selected ? sectionTint.opacity(0.9) : Color.white.opacity(0.14),
+                                                lineWidth: focused ? Desk.tv(4) : selected ? Desk.tv(3) : 1).allowsHitTesting(false))
+                    .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: Desk.tv(14), x: 0, y: Desk.tv(8))
+                    // The picture under the remote rises from its foot, by less
+                    // than the room between two cards: it covers neither its
+                    // neighbours nor its own name.
+                    .scaleEffect(focused && !reduceMotion ? 1.06 : 1, anchor: .bottom)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focused)
+                HStack(alignment: .firstTextBaseline, spacing: Desk.tv(8)) {
+                    Text("\(number)").font(.system(size: Desk.tv(22), weight: .bold).monospacedDigit())
+                        .foregroundStyle(selected || focused ? sectionTint : Color.white.opacity(0.6))
+                    Text(episodeIsNamed(episode) ? episode.name : InterfaceLanguage.format("Épisode %lld", number))
+                        .font(.system(size: Desk.tv(22), weight: .semibold)).lineLimit(1)
+                        .foregroundStyle(.white.opacity(selected || focused ? 1 : 0.9))
                 }
-                if history?.completed == true {
-                    Label("Vu", systemImage: "checkmark.circle.fill").font(Desk.font(.caption, .bold))
-                }
-                if let duration = durationText(episode.details.duration) {
-                    Text(duration).font(Desk.font(.caption).monospacedDigit()).foregroundStyle(.white.opacity(0.80))
-                }
-                Image(systemName: "play.fill").font(Desk.font(.caption)).foregroundStyle(.white.opacity(selected ? 0.95 : 0))
+                .frame(width: width, alignment: .leading)
+                Text(episodeFootnote(episode, history: history))
+                    .font(.system(size: Desk.tv(19)).monospacedDigit()).foregroundStyle(.white.opacity(0.66)).lineLimit(1)
+                    .frame(width: width, alignment: .leading)
             }
-            .padding(Desk.pt(9))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? sectionTint.opacity(0.26) : .white.opacity(0.06), in: shape)
-            .overlay(shape.strokeBorder(focused ? Color.white.opacity(0.9) : selected ? sectionTint.opacity(0.7) : Color.white.opacity(0.10),
-                                        lineWidth: focused ? Desk.pt(2) : 1).allowsHitTesting(false))
+            .frame(width: width, alignment: .topLeading)
             #if os(tvOS)
             .background(focusReport(id))
             #endif
-            .contentShape(shape)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(MediaDetailEpisodeStyle(highlighted: focused, lift: Self.television ? 1.02 : 1.035))
+        // The highlight of tvOS cuts the name of a card to the outline of its
+        // picture: a card lights itself.
+        .buttonStyle(FluxBareButtonStyle())
         #if os(macOS)
         .focusable()
         #endif
         .focused($nativeFocus, equals: id)
-        #if !os(tvOS)
         .focusEffectDisabled()
-        #endif
         #if os(tvOS)
         .fluxPointerTarget(id, $nativeFocus)
         #endif
         .id(id)
         .zIndex(focused ? 1 : 0)
         .accessibilityIdentifier("media-detail-episode-\(episode.id)")
-        .accessibilityLabel("Épisode \(episodeNumber(episode)), \(episode.name)")
+        .accessibilityLabel("Épisode \(number), \(episode.name)")
         .accessibilityHint("Lire cet épisode.")
         .accessibilityAddTraits(selected ? .isSelected : [])
         #if os(macOS)
@@ -2001,138 +2164,75 @@ extension MediaDetailPresentation {
         #endif
     }
 
-    /// Picture of the selected episode. Under a pointer it also starts it; a
-    /// remote has the play control for that, and no focus without a highlight.
-    @ViewBuilder private func episodeStill(_ episode: IPTVItem, season: Int) -> some View {
-        let frame = RoundedRectangle(cornerRadius: Desk.pt(18), style: .continuous)
-        let picture = Color.black.opacity(0.45)
-            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-            .overlay {
-                ArtworkView(url: episode.backdropURL ?? episode.logoURL ?? item.backdropURL ?? item.logoURL, fit: false) {
-                    Image(systemName: "play.rectangle").font(.system(size: Desk.pt(44), weight: .light)).foregroundStyle(.white.opacity(0.45))
-                }
-            }
-            .clipShape(frame)
-            .overlay(frame.strokeBorder(.white.opacity(0.28), lineWidth: 1).allowsHitTesting(false))
-            .overlay(alignment: .bottomLeading) {
-                Text("S\(season) · E\(episodeNumber(episode))")
-                    .font(Desk.system(12, .bold)).tracking(0.6)
-                    .padding(.horizontal, Desk.pt(10)).padding(.vertical, Desk.pt(6))
-                    .background(.black.opacity(0.7), in: Capsule()).padding(Desk.pt(12))
-            }
-            .shadow(color: .black.opacity(0.45), radius: 18, x: 0, y: 10)
-            .contentShape(frame)
-        #if os(tvOS)
-        picture.layoutPriority(1).accessibilityHidden(true)
-        #else
-        Button { startPlayback() } label: { picture }
-            .buttonStyle(FluxBareButtonStyle())
-            .accessibilityLabel("Lire l’épisode \(episodeNumber(episode))")
-        #endif
-    }
-
-    private func episodeSynopsis(_ episode: IPTVItem, lines: Int?) -> some View {
-        Text(clean(episode.details.synopsis) ?? synopsis)
-            .font(Desk.system(15)).lineSpacing(Desk.pt(4)).foregroundStyle(.white.opacity(0.9))
-            .lineLimit(lines).fixedSize(horizontal: false, vertical: lines != nil)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var episodePanel: some View {
-        VStack(alignment: .leading, spacing: Desk.pt(12)) {
-            if let episode = selectedEpisode {
-                episodeStill(episode, season: episode.seasonNumber ?? selectedSeason?.number ?? 1)
-                Text(episode.name).font(Desk.system(23, .bold)).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                DeskFlow(spacing: Desk.pt(8)) {
-                    if let duration = durationText(episode.details.duration ?? details.duration) { chip(duration, symbol: "clock") }
-                    if let year = yearText(details.year) { chip(year, symbol: "calendar") }
-                    if let rating = ratingText(episode.details.rating ?? details.rating) { chip(rating, symbol: "star.fill", tint: .yellow) }
-                    ForEach(genres.prefix(2), id: \.self) { genre in chip(genre) }
-                }
-                HStack(spacing: Desk.pt(8)) {
-                    playbackControl
-                    control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
-                    control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
-                        descriptionPage = 0; expandedDescription = true; setFocus("description-back")
-                    }
-                }
-                progressNote(for: episode.id)
-                Divider().overlay(.white.opacity(0.18))
-                #if os(tvOS)
-                ViewThatFits(in: .vertical) {
-                    episodeSynopsis(episode, lines: 6)
-                    episodeSynopsis(episode, lines: 4)
-                    episodeSynopsis(episode, lines: 3)
-                    episodeSynopsis(episode, lines: 2)
-                    episodeSynopsis(episode, lines: 1)
-                }
-                .frame(maxHeight: .infinity, alignment: .top)
-                #else
-                ScrollView { episodeSynopsis(episode, lines: nil).padding(.trailing, 6) }
-                #endif
-            } else {
-                Text(seasonLoading ? "Chargement…" : "Choisissez un épisode.").font(Desk.font(.title3)).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    /// Under the name of an episode: its length, and what was watched of it.
+    private func episodeFootnote(_ episode: IPTVItem, history: ViewingHistory.Entry?) -> String {
+        var parts: [String] = []
+        if let duration = durationText(episode.details.duration) { parts.append(duration) }
+        if let history, history.completed { parts.append(InterfaceLanguage.text("Vu")) }
+        else if let history, history.resumable { parts.append("\(Int((history.fraction * 100).rounded())) %") }
+        return parts.isEmpty ? " " : parts.joined(separator: "  ·  ")
     }
 
     #if os(tvOS)
-    /// Row to focus instead of `value` when the remote comes into the seasons
-    /// or the episodes from another column: the one selected there. Entering
-    /// the seasons on the nearest row would change the season by itself.
+    /// Control to focus instead of `value` when the remote comes into the
+    /// seasons or the episodes from another line: the one selected there.
+    /// Entering the seasons on the nearest tab would change the season by
+    /// itself. Up from the seasons goes to the main action, whichever key
+    /// stands above the tab that was left.
     func columnSelection(entering value: String, from old: String?) -> String? {
         let selected: String?
         if value.hasPrefix("episode:"), old?.hasPrefix("episode:") != true {
             selected = selectedEpisode.map { "episode:\($0.id)" }
         } else if value.hasPrefix("season:"), old?.hasPrefix("season:") != true {
             selected = selectedSeason.map { "season:\($0.number)" }
+        } else if ["favorite", "description"].contains(value), old?.hasPrefix("season:") == true,
+                  selectedEpisode != nil, !startingPlayback {
+            selected = "play"
         } else { return nil }
         return selected == value ? nil : selected
     }
     #else
-    /// Seasons, episodes and actions are three columns: left and right change
-    /// column, up and down move inside it.
+    /// Back, the actions, the seasons and the episodes are four lines: up and
+    /// down change line, left and right move along it.
     func deskSeriesMove(_ action: RemoteAction) {
         let seasonIDs = seasons.map { "season:\($0.number)" }
         let episodeIDs = episodes.map { "episode:\($0.id)" }
         let actions = (startingPlayback || selectedEpisode == nil ? [] : ["play"]) + ["favorite", "description"]
-        let season = selectedSeason.map { "season:\($0.number)" }
+        let season = selectedSeason.map { "season:\($0.number)" } ?? seasonIDs.first
         let episode = selectedEpisodeID.map { "episode:\($0)" }.flatMap { episodeIDs.contains($0) ? $0 : nil } ?? episodeIDs.first
         var target = focusedID
         if focusedID == "back" {
-            if action == .down { target = season ?? seasonIDs.first ?? "back" }
-            else if action == .right { target = episode ?? actions.first ?? "back" }
+            if action == .down || action == .right { target = actions.first ?? season ?? "back" }
+        } else if let index = actions.firstIndex(of: focusedID) {
+            switch action {
+            case .up: target = "back"
+            case .down: target = season ?? episode ?? focusedID
+            case .left: target = index > 0 ? actions[index - 1] : focusedID
+            case .right: target = actions[min(actions.count - 1, index + 1)]
+            default: break
+            }
         } else if let index = seasonIDs.firstIndex(of: focusedID) {
             switch action {
-            case .up: target = index > 0 ? seasonIDs[index - 1] : "back"
-            case .down: target = seasonIDs[min(seasonIDs.count - 1, index + 1)]
-            case .right: target = episode ?? actions.first ?? focusedID
+            case .up: target = actions.first ?? "back"
+            case .down: target = episode ?? focusedID
+            case .left: target = seasonIDs[max(0, index - 1)]
+            case .right: target = seasonIDs[min(seasonIDs.count - 1, index + 1)]
             default: break
             }
         } else if let index = episodeIDs.firstIndex(of: focusedID) {
             switch action {
-            case .up: target = episodeIDs[max(0, index - 1)]
-            case .down: target = episodeIDs[min(episodeIDs.count - 1, index + 1)]
-            case .left: target = season ?? "back"
-            case .right: target = actions.first ?? focusedID
-            default: break
-            }
-        } else if let index = actions.firstIndex(of: focusedID) {
-            switch action {
-            case .left: target = index > 0 ? actions[index - 1] : episode ?? season ?? "back"
-            case .right: target = actions[min(actions.count - 1, index + 1)]
+            case .up: target = season ?? actions.first ?? "back"
+            case .left: target = episodeIDs[max(0, index - 1)]
+            case .right: target = episodeIDs[min(episodeIDs.count - 1, index + 1)]
             default: break
             }
         } else {
-            target = episode ?? actions.first ?? "back"
+            target = actions.first ?? episode ?? "back"
         }
         keyboardSelection = true
         setFocus(target)
         if target.hasPrefix("episode:") { selectedEpisodeID = String(target.dropFirst("episode:".count)) }
-        // Moving through the seasons shows each one's episodes at once.
+        // Moving along the seasons shows each one's episodes at once.
         if target.hasPrefix("season:"), let number = Int(target.dropFirst("season:".count)) { chooseSeason(number) }
     }
     #endif

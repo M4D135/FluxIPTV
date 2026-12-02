@@ -335,10 +335,17 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                   isSeriesCollection: true, backdropURL: seriesWide,
                                   details: IPTVDetails(synopsis: "Une description IPTV locale accompagne cette série de douze saisons. Chaque saison ouvre une fiche plein écran avec son boîtier et ses épisodes.", year: "2014", genre: "Drame"))
         items.append(collection)
+        // An episode has a picture of its own, as a provider gives one: the
+        // rail of a series is judged with pictures that differ.
+        let stills = try (0..<3).map { index in
+            let still = artworkRoot.appendingPathComponent("episode-\(index).png")
+            cache(try fixtureScenery(width: 480, height: 270, palette: index), at: still)
+            return still
+        }
         let seasons = (1...12).map { (number: Int) in
             IPTVSeason(number: number, episodes: (1...16).map { (episode: Int) in
                 IPTVItem(id: "fixture-series-s\(number)-e\(episode)", sourceID: source.id,
-                         name: "Épisode \(episode)", group: collection.group, logoURL: nil,
+                         name: "Épisode \(episode)", group: collection.group, logoURL: stills[(number + episode) % stills.count],
                          kind: .series, directURL: nil, xtreamStreamID: nil, fileExtension: nil,
                          details: IPTVDetails(synopsis: "Épisode de démonstration locale.", year: "2014", duration: "42 min"),
                          seasonNumber: number, episodeNumber: episode)
@@ -646,7 +653,6 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         var captureFailures: [String] = []
         var columnDockPanels: [IPTVMediaKind: CGRect] = [:]
-        var zoneCorner: CGPoint?
         for scenario in scenarios where CatalogCaptureOptions.only?.contains(scenario.filename) ?? (!scenario.gallery || CatalogCaptureOptions.gallery) {
             beginStage(scenario.filename)
             let start = ProcessInfo.processInfo.systemUptime
@@ -876,11 +882,18 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                         try require(playback.playingItem?.id == playerItem?.id && !playback.isPlaying, "Expected the paused episode.")
                     }
                 }
-                if scenario.measuredDockEdge != nil || ["catalog-navigation-top.png", "home.png", "settings-sources.png",
-                                                       "movie-detail.png", "dock-hidden.png"].contains(filename) {
-                    let besideRail = scenario.measuredDockEdge == .trailing
-                    let zones = try verifyZoneCorner(in: host, reference: zoneCorner, besideRightDock: besideRail)
-                    if !besideRail { zoneCorner = CGPoint(x: zones.group.maxX, y: zones.group.minY) }
+                // A screen that is one part has no plan of its parts: the home
+                // screen, the sheet of a series ("si on a qu'une zone tu peux
+                // le virer l'indicateur c inutile", David, 2/12). The sheet of
+                // a film keeps its catalogue behind it, whole and out of sight.
+                if ["home.png", "series-episode-detail.png"].contains(filename) {
+                    try require(mountedZoneControls(in: host).isEmpty, "The plan of the parts shows on a screen that is one part: " + filename)
+                }
+                if scenario.measuredDockEdge != nil || ["catalog-navigation-top.png", "settings-sources.png",
+                                                       "dock-hidden.png"].contains(filename) {
+                    let zones = try verifyZonePlace(in: host, place: filename == "catalog-navigation-top.png" ? .corner
+                                                    : filename == "settings-sources.png" ? .heading : .searchRow,
+                                                    besideRightDock: scenario.measuredDockEdge == .trailing)
                     let encoder = JSONEncoder()
                     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                     let path = output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-zones.json"))
@@ -1150,7 +1163,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let dock = FluxDockItem.live.focusID
         let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
         try await expectFocus(dock, after: "home appearance")
-        let homeZones = try verifyZoneCorner(in: host, reference: nil, besideRightDock: false)
+        try require(mountedZoneControls(in: host).isEmpty, "The home screen is one part: no plan of the parts stands in its corner.")
         try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrow)
         try await expectFocus("home-guide", after: "Up from dock")
         print("Home focus confirmed on dock, then home-guide after Up.")
@@ -1175,8 +1188,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         try require(guideProbe(host)?.controlIdentifier == "guide-view-" + current.title,
                     "Home guide Right expected \(current.title), found \(guideProbe(host)?.controlIdentifier ?? "closed"), AppKit=\(nativeTarget()).")
-        let corner = CGPoint(x: homeZones.group.maxX, y: homeZones.group.minY)
-        _ = try verifyZoneCorner(in: host, reference: corner, besideRightDock: false)
+        try require(mountedZoneControls(in: host).isEmpty, "The guide is one part: no plan of the parts stands in its corner.")
         try nativeKey("\u{1B}", code: 53, in: window)
         try await expectFocus("home-guide", after: "Escape from guide")
         try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrow)
@@ -1418,7 +1430,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         return view.subviews.flatMap { mountedZoneControls(in: $0) }
     }
 
-    @MainActor private static func verifyZoneCorner(in host: NSView, reference: CGPoint?, besideRightDock: Bool) throws -> ZoneCornerSample {
+    /// Where the plan of the parts stands: it closes the row of the search
+    /// in a catalogue, the heading of the page in the settings, and keeps
+    /// the corner of the window beside a dock at its top.
+    private enum ZonePlace { case searchRow, heading, corner }
+
+    @MainActor private static func verifyZonePlace(in host: NSView, place: ZonePlace, besideRightDock: Bool) throws -> ZoneCornerSample {
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         let probes = views(host).compactMap { $0 as? CatalogDetailControlProbeView }
             .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
@@ -1433,13 +1450,25 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let gap = max(zones.map.minX, zones.key.minX) - min(zones.map.maxX, zones.key.maxX)
         try require(group.contains(zones.map) && group.contains(zones.key) && abs(zones.key.midY-zones.map.midY) <= 1
                     && (-1...max(12, zones.key.width / 2)).contains(gap), "The zone key and map must stay side by side: \(zones)")
-        let boundary = besideRightDock ? try frame("catalog-dock").minX : host.bounds.maxX
-        let right = boundary - zones.group.maxX
-        try require((-1...35).contains(right) && (-1...35).contains(zones.group.minY),
-                    "Zone controls left the top-right corner of their available area: \(zones), right boundary=\(boundary)")
-        if let reference {
-            try require((besideRightDock || abs(zones.group.maxX-reference.x) <= 1) && abs(zones.group.minY-reference.y) <= 1,
-                        "The zone corner moved from \(reference) to \(zones.group).")
+        try require(host.bounds.insetBy(dx: -1, dy: -1).contains(zones.group), "The plan of the parts leaves the window: \(zones)")
+        switch place {
+        case .searchRow:
+            let panel = try frame("catalog-main-panel"), search = try frame("catalog-search-field")
+            try require(abs(zones.group.maxX - panel.maxX) <= 1.5 && abs(zones.group.midY - search.midY) <= 1.5
+                        && zones.group.minX >= search.maxX + 6,
+                        "The plan of the parts must close the row of the search, at its height and on the edge of the panel: \(zones), panel=\(panel), search=\(search)")
+            if besideRightDock {
+                try require(zones.group.maxX < (try frame("catalog-dock")).minX, "The plan of the parts stands on the dock: \(zones)")
+            }
+        case .heading:
+            // Inside the window of the page, not astride its edge.
+            let right = host.bounds.maxX - zones.group.maxX
+            try require(right >= 20 && zones.group.minY >= 12,
+                        "The plan of the parts stands astride the window of the settings: \(zones)")
+        case .corner:
+            let right = host.bounds.maxX - zones.group.maxX
+            try require((-1...35).contains(right) && (-1...35).contains(zones.group.minY),
+                        "Zone controls left the top-right corner beside the dock: \(zones)")
         }
         return zones
     }
@@ -1609,22 +1638,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     && abs(a.width-b.width) <= tolerance && abs(a.height-b.height) <= tolerance
             }
             guard let initialZones = before.zones else { throw CatalogUIFailure.assertion("Missing zone controls before opening the film.") }
-            guard let opened = samples["detail"]?.zones, let restored = samples["detailAfterPlayback"]?.zones else {
-                throw CatalogUIFailure.assertion("Missing zone controls on the film details.")
-            }
-            try require(stable(opened.group, restored.group) && stable(opened.map, restored.map) && stable(opened.key, restored.key),
-                        "The zone controls did not return to the same position on film details.")
+            // The plan of the parts closes the row of the search: it keeps
+            // its place with the catalogue, behind the sheet of a film too.
             for (stage, sample) in samples where stage != "player" {
                 guard let zones = sample.zones else { throw CatalogUIFailure.assertion("Zone controls missing during " + stage) }
-                let hiddenRail = edge == .trailing && stage != "catalogue" && stage != "return"
-                if hiddenRail {
-                    try require((-1...35).contains(sample.window.maxX - zones.group.maxX)
-                                && abs(zones.group.minY-initialZones.group.minY) <= 1,
-                                "The zone group must reach the window corner when the right dock is hidden.")
-                } else {
-                    try require(stable(initialZones.group, zones.group) && stable(initialZones.map, zones.map)
-                                && stable(initialZones.key, zones.key), "Zone controls shifted during " + stage)
-                }
+                try require(stable(initialZones.group, zones.group) && stable(initialZones.map, zones.map)
+                            && stable(initialZones.key, zones.key), "Zone controls shifted during " + stage)
             }
             try require(stable(before.cell, after.cell) && stable(before.dock, after.dock)
                         && stable(before.panel, after.panel)

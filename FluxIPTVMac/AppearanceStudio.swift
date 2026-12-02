@@ -645,6 +645,17 @@ struct AppearanceStudio: View {
                 LinearGradient(colors: [.black.opacity(0), .black.opacity(0.94)], startPoint: .top, endPoint: .bottom)
                     .frame(height: Desk.pt(12)).allowsHitTesting(false)
             }
+            // So does the row that has gone above: the last line of its
+            // descriptions stayed under the preview of the look, as if the
+            // two ran into each other (captures of the 2/12, "aucune
+            // collision de quoique ce soit", David). The studio stands on
+            // the picture of the screen: only a mask fades into it.
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Desk.pt(26))
+                    Rectangle()
+                }
+            }
             .onChange(of: row) { _, line in
                 guard !pointerDriven, shelfRows.contains(line) else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { proxy.scrollTo(line, anchor: .top) }

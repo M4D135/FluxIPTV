@@ -29,6 +29,21 @@ public struct ViewingHistory: Codable, Sendable {
     public func resumeSeconds(for id: String) -> Double? {
         guard let entry = entries[id], entry.resumable else { return nil }; return entry.seconds
     }
+    /// The episode to offer first among those of a season, given in their
+    /// order: the one watched last while it can still be gone on with or was
+    /// only just started; the one after it when it was watched whole; the
+    /// first when none was watched. A season watched to its last episode
+    /// offers the first episode it still has to show, and its first one when
+    /// it has none.
+    public func episodeToResume(among ids: [String]) -> String? {
+        guard let first = ids.first else { return nil }
+        guard let last = ids.compactMap({ entries[$0] }).max(by: { $0.updated < $1.updated }),
+              let index = ids.firstIndex(of: last.id) else { return first }
+        // An episode being watched again goes on, even once seen to its end.
+        guard last.completed, !last.resumable else { return last.id }
+        if index + 1 < ids.count { return ids[index + 1] }
+        return ids.first { entries[$0]?.completed != true } ?? first
+    }
     public mutating func remove(id: String) { entries.removeValue(forKey: id) }
     public mutating func clear() { entries.removeAll() }
 }

@@ -199,8 +199,12 @@ final class TVRemoteNavigationTests: XCTestCase {
             let cell = selected.frame
             XCTAssertEqual(actual.midX, cell.midX, accuracy: 2)
             XCTAssertEqual(actual.midY, cell.midY, accuracy: 2)
-            XCTAssertEqual(actual.height / cell.height, 1.12, accuracy: 0.03)
-            XCTAssertEqual(actual.width / neighbour.frame.width, 1.12, accuracy: 0.03)
+            // A sleeve grows by a ninth; the tile of a channel by less, so
+            // that the names of its neighbours stay whole beside it
+            // ("aucune collision de quoique ce soit", David, 2/12).
+            let growth = scenario == "movies" ? 1.12 : 1.08
+            XCTAssertEqual(actual.height / cell.height, growth, accuracy: 0.03)
+            XCTAssertEqual(actual.width / neighbour.frame.width, growth, accuracy: 0.03)
             // The enlarged sleeve covers its neighbour by half of what it gains
             // less the gap between two sleeves: 5.5 points at the 161-point
             // sleeves the margins of a television leave, read here as 5.
@@ -1763,19 +1767,26 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: season1, in: app)
         retainScreenshot("series-first-01-s1-e1", in: app)
 
-        XCUIRemote.shared.press(.left)
-        assertFocus(firstOfOne, in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocus(season1, in: app)
+        // The sheet reads from top to bottom ("go A alors on va voir", David,
+        // 2/12): the actions of the episode, the seasons in a line of tabs,
+        // the episodes in a rail.
+        XCTAssertTrue(firstOfOne.exists, "The rail shows the first episode of the first season.")
+        XCTAssertLessThan(play.frame.maxY, season1.frame.minY, "The seasons stand under the actions.")
+        XCTAssertLessThan(season1.frame.maxY, firstOfOne.frame.minY, "The episodes stand under the seasons.")
+        XCTAssertEqual(season1.frame.midY, season2.frame.midY, accuracy: 1, "The seasons stand in a line.")
         XCUIRemote.shared.press(.down)
+        assertFocus(season1, in: app)
+        XCUIRemote.shared.press(.right)
         assertFocus(season2, in: app)
         assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: season2, in: app)
         assertCondition("exists == false", on: firstOfOne, in: app)
         assertCondition(NSPredicate(format: "label == %@", "Voir S2 · E1"), on: play, in: app)
 
-        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.down)
         assertFocus(firstOfTwo, in: app)
-        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.up)
+        assertFocus(season2, in: app)
+        XCUIRemote.shared.press(.up)
         assertFocus(play, in: app)
         assertCondition(NSPredicate(format: "label == %@", "Voir S2 · E1"), on: play, in: app)
         retainScreenshot("series-first-02-s2-e1", in: app)
@@ -1803,28 +1814,38 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(play, in: app)
         retainScreenshot("series-01-fiche", in: app)
 
-        // Left: the episodes, on the selected one rather than on the nearest row.
-        XCUIRemote.shared.press(.left)
+        // Down: the seasons, on the one in use rather than on the nearest
+        // tab. Entering changes nothing.
+        XCUIRemote.shared.press(.down)
+        assertFocus(season12, in: app)
+        XCTAssertTrue(episode15.waitForExistence(timeout: 10), "The rail shows the episode that was restored.")
+        // Down again: the episodes, on the selected one rather than on the
+        // nearest card; Left moves along the rail.
+        XCUIRemote.shared.press(.down)
         assertFocus(episode15, in: app)
-        XCUIRemote.shared.press(.up)
+        XCUIRemote.shared.press(.left)
         assertFocus(episode14, in: app)
         assertCondition(NSPredicate(format: "label CONTAINS %@", "E14"), on: play, in: app)
+        retainScreenshot("series-02-episode-14", in: app)
 
-        // Left again: the seasons, on the one in use. Entering changes nothing.
-        XCUIRemote.shared.press(.left)
+        // Up: the seasons again, on the one in use.
+        XCUIRemote.shared.press(.up)
         assertFocus(season12, in: app)
         XCTAssertTrue(episode14.exists)
-        // Up: the season before, whose episodes replace the list at once.
-        XCUIRemote.shared.press(.up)
+        // Left: the season before, whose episodes replace the rail at once.
+        XCUIRemote.shared.press(.left)
         assertFocus(season11, in: app)
         let firstOfEleven = element("media-detail-episode-fixture-series-s11-e1", in: app)
         XCTAssertTrue(firstOfEleven.waitForExistence(timeout: 10))
-        retainScreenshot("series-02-season-11", in: app)
+        retainScreenshot("series-03-season-11", in: app)
 
-        // Right: its first episode; right again: the actions of that episode.
-        XCUIRemote.shared.press(.right)
+        // Down: its first episode; Up twice: the seasons, then the main
+        // action of that episode, whichever key stands above the tab.
+        XCUIRemote.shared.press(.down)
         assertFocus(firstOfEleven, in: app)
-        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.up)
+        assertFocus(season11, in: app)
+        XCUIRemote.shared.press(.up)
         assertFocus(play, in: app)
         assertCondition(NSPredicate(format: "label CONTAINS %@", "S11"), on: play, in: app)
 
@@ -1833,7 +1854,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("exists == false", on: play, in: app)
         assertFocus(element("catalog-card-fixture-series", in: app), logical: "fixture-series", in: app)
         XCTAssertTrue(appears(element("desk-sidebar", in: app)))
-        print("PASS: TV_REMOTE series fiche entered its episodes and its seasons on the selected row, followed the season under the remote, returned directly to the series in its catalogue")
+        print("PASS: TV_REMOTE series fiche entered its seasons and its episodes on what is selected there, followed the season under the remote, returned directly to the series in its catalogue")
     }
 
     @MainActor
@@ -1995,31 +2016,39 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
     }
 
+    /// Where the plan of the parts stands in a catalogue: it closes the row
+    /// of the search, at its height, and ends where the panel under it ends
+    /// ("collision avec l'indicateur de zone", David, 2/12: in the corner of
+    /// the screen it stood above that row and beyond that edge).
     @MainActor
     private func checkZoneHint(_ frames: [String: CGRect], against baseline: [String: CGRect]? = nil, besideRightDock: Bool = false,
                                file: StaticString = #filePath, line: UInt = #line) throws {
         let safe = try XCTUnwrap(frames["safe"], file: file, line: line)
         let hint = try XCTUnwrap(frames["desk-zone-hint"], file: file, line: line)
-        let edge = besideRightDock ? try XCTUnwrap(frames["catalog-main-panel"], file: file, line: line).maxX : safe.maxX
+        let panel = try XCTUnwrap(frames["catalog-main-panel"], file: file, line: line)
+        let search = try XCTUnwrap(frames["catalog-search-field"], file: file, line: line)
         if besideRightDock {
             let dock = try XCTUnwrap(frames["catalog-dock"], file: file, line: line)
             XCTAssertLessThan(hint.maxX, dock.minX, file: file, line: line)
         }
         XCTAssertTrue(safe.insetBy(dx: -1, dy: -1).contains(hint), "The indicator leaves the safe screen.", file: file, line: line)
-        XCTAssertEqual(edge - hint.maxX, 4, accuracy: 2, file: file, line: line)
-        XCTAssertEqual(hint.minY - safe.minY, 4, accuracy: 2, file: file, line: line)
+        XCTAssertEqual(hint.maxX, panel.maxX, accuracy: 1.5, "The indicator does not end where the panel under it ends.", file: file, line: line)
+        XCTAssertEqual(hint.midY, search.midY, accuracy: 1.5, "The indicator does not stand at the height of the search.", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(hint.minX, search.maxX + 8, "The indicator stands on the search.", file: file, line: line)
         for id in ["desk-zone-hint", "desk-zone-map", "desk-zone-key"] {
             let frame = try XCTUnwrap(frames[id], file: file, line: line)
             XCTAssertTrue(hint.insetBy(dx: -1, dy: -1).contains(frame), id, file: file, line: line)
             if let baseline {
                 let expected = try XCTUnwrap(baseline[id], file: file, line: line)
-                XCTAssertEqual(frame.minX, expected.minX + edge - safe.maxX, accuracy: 1, id, file: file, line: line)
-                XCTAssertEqual(frame.minY, expected.minY, accuracy: 1, id, file: file, line: line)
+                let basePanel = try XCTUnwrap(baseline["catalog-main-panel"], file: file, line: line)
+                let baseSearch = try XCTUnwrap(baseline["catalog-search-field"], file: file, line: line)
+                XCTAssertEqual(frame.maxX - panel.maxX, expected.maxX - basePanel.maxX, accuracy: 1, id, file: file, line: line)
+                XCTAssertEqual(frame.midY - search.midY, expected.midY - baseSearch.midY, accuracy: 1, id, file: file, line: line)
                 XCTAssertEqual(frame.width, expected.width, accuracy: 1, id, file: file, line: line)
                 XCTAssertEqual(frame.height, expected.height, accuracy: 1, id, file: file, line: line)
             }
         }
-        print("TV_DOCK indicator=\(hint) map=\(String(describing: frames["desk-zone-map"])) key=\(String(describing: frames["desk-zone-key"]))")
+        print("TV_DOCK indicator=\(hint) map=\(String(describing: frames["desk-zone-map"])) key=\(String(describing: frames["desk-zone-key"])) panel=\(panel) search=\(search)")
     }
 
     @MainActor
@@ -2244,7 +2273,16 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertGreaterThan(grid.offset[1], 0, "The fixture must exercise a scrolled catalogue.")
         func checkGeometry(_ label: String) throws {
             let current = try dockFrames(app)
+            // The plan of the parts belongs to the row of the search: it stays
+            // in its place under the fiche, with the rest of the catalogue.
             try checkZoneHint(current, against: before)
+            if label != "catalogue-returned" {
+                // A fiche is one part of the screen: no plan of the parts is
+                // shown over it ("si on a qu'une zone tu peux le virer
+                // l'indicateur c inutile", David, 2/12). The one of the
+                // catalogue is behind the fiche, out of reach as all of it is.
+                XCTAssertFalse(element("desk-zone-hint", in: app).exists, "\(label): the plan of the parts shows over a fiche.")
+            }
             print("TV_DOCK transition \(label) frames=\(current)")
             for id in ["catalog-main-panel", "catalog-sidebar", "catalog-grid-viewport", "catalog-dock"] {
                 if id == "catalog-dock", current[id] == nil, label != "catalogue-returned" { continue }
@@ -2285,7 +2323,25 @@ final class TVRemoteNavigationTests: XCTestCase {
             let screen = launch(scenario, environment: ["FLUX_UI_DOCK_POSITION": "corner"])
             defer { screen.terminate() }
             assertCondition("exists == true", on: element(opening, in: screen), in: screen)
-            try checkZoneHint(dockFrames(screen), against: before)
+            let frames = try dockFrames(screen)
+            if scenario == "home" {
+                // The home screen is one part: nothing to tell apart.
+                for id in ["desk-zone-hint", "desk-zone-map", "desk-zone-key"] {
+                    XCTAssertNil(frames[id], "The plan of the parts shows on the home screen: " + id)
+                }
+            } else {
+                // The settings are a column and a page: the plan closes the
+                // heading of the page, inside its window and inside the picture.
+                let safe = try XCTUnwrap(frames["safe"])
+                let hint = try XCTUnwrap(frames["desk-zone-hint"])
+                let expected = try XCTUnwrap(before["desk-zone-hint"])
+                XCTAssertTrue(safe.insetBy(dx: -1, dy: -1).contains(hint), "The indicator leaves the safe screen in the settings.")
+                XCTAssertEqual(hint.width, expected.width, accuracy: 1)
+                XCTAssertEqual(hint.height, expected.height, accuracy: 1)
+                XCTAssertGreaterThanOrEqual(safe.maxX - hint.maxX, 20, "The indicator stands astride the edge of the window of the settings.")
+                XCTAssertGreaterThanOrEqual(hint.minY - safe.minY, 12, "The indicator stands astride the top of the window of the settings.")
+                print("TV_DOCK settings indicator=\(hint) safe=\(safe)")
+            }
         }
         let hidden = launch("movies", environment: ["FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_DOCK_POSITION": "trailing",
                                                      "FLUX_UI_DOCK_HIDDEN": "1"])
@@ -2305,9 +2361,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         let guide = element("home-guide", in: app)
         let close = element("guide-close", in: app)
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+        // The home screen is one part, its bar: no plan of the parts stands
+        // in its corner ("si on a qu'une zone tu peux le virer l'indicateur
+        // c inutile", David, 2/12).
         let indicator = element("desk-zone-hint", in: app)
-        assertCondition("exists == true", on: indicator, in: app)
-        let homeCorner = indicator.frame
+        XCTAssertFalse(indicator.exists, "The home screen has one part: the plan of the parts has nothing to show.")
         remote.press(.right)
         assertFocus(films, logical: "tab-movie", in: app)
         remote.press(.up)
@@ -2316,13 +2374,16 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.select)
         assertCondition("exists == true", on: close, in: app)
         assertCondition("exists == true", on: element("guide-channel-fixture-live-0", in: app), in: app)
-        let guideCorner = indicator.frame
+        // The guide is one part too: its last command stands in the corner
+        // that the plan of the parts no longer takes, inside the picture.
+        XCTAssertFalse(indicator.exists, "The guide has one part: the plan of the parts has nothing to show.")
         let later = element("guide-later", in: app).frame
-        XCTAssertEqual(guideCorner.minX, homeCorner.minX, accuracy: 1)
-        XCTAssertEqual(guideCorner.minY, homeCorner.minY, accuracy: 1)
-        XCTAssertEqual(guideCorner.size, homeCorner.size)
-        XCTAssertFalse(later.intersects(guideCorner), "The Later command overlaps the zone indicator.")
-        print("TV_DOCK home=\(homeCorner) guide=\(guideCorner) later=\(later)")
+        let screen = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(later.width, 0)
+        XCTAssertLessThanOrEqual(later.maxX, screen.maxX - 30, "The Later command leaves the picture.")
+        XCTAssertGreaterThanOrEqual(later.maxX, screen.maxX - 80, "The Later command stands away from its corner.")
+        XCTAssertGreaterThanOrEqual(later.minY, screen.minY + 40, "The Later command leaves the picture.")
+        print("TV_DOCK guide later=\(later) screen=\(screen)")
         remote.press(.menu)
         assertCondition("exists == false", on: close, in: app)
         assertFocus(guide, logical: "home-guide", in: app)
@@ -3475,10 +3536,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(play.waitForExistence(timeout: 10))
         assertCondition("hasFocus == true", on: play, in: app)
-        XCUIRemote.shared.press(.left)
-        assertFocus(element("media-detail-episode-fixture-series-s3-e1", in: app), in: app)
-        XCUIRemote.shared.press(.left)
+        XCUIRemote.shared.press(.down)
         assertFocus(element("media-detail-season-3", in: app), in: app)
+        XCUIRemote.shared.press(.down)
+        assertFocus(element("media-detail-episode-fixture-series-s3-e1", in: app), in: app)
         retainScreenshot("dock-series-01-season", in: app)
         // Menu: the shelf of the seasons, on that one; then the series.
         XCUIRemote.shared.press(.menu)
@@ -3497,7 +3558,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertTrue(play.waitForExistence(timeout: 10))
         assertCondition("hasFocus == true", on: play, in: app)
         assertCondition(NSPredicate(format: "label CONTAINS %@", "E15"), on: play, in: app)
-        XCUIRemote.shared.press(.left)
+        XCUIRemote.shared.press(.down)
+        assertFocus(element("media-detail-season-12", in: app), in: app)
+        XCUIRemote.shared.press(.down)
         assertFocus(element("media-detail-episode-fixture-series-s12-e15", in: app), in: app)
         retainScreenshot("dock-series-02-episode", in: app)
         XCUIRemote.shared.press(.menu)
@@ -4151,7 +4214,9 @@ final class TVRemoteNavigationTests: XCTestCase {
             XCTAssertLessThanOrEqual(gap, min(22, frames[index].width * 0.12),
                                      "Neighbouring titles leave too much of the row unused.", file: file, line: line)
         }
-        XCTAssertEqual(nativeFrame("catalog-magnified", in: app).width / frames[0].width, 1.12, accuracy: 0.03, file: file, line: line)
+        // A sleeve grows by a ninth, the tile of a channel by less (`Desk.liveSelectionScale`).
+        XCTAssertEqual(nativeFrame("catalog-magnified", in: app).width / frames[0].width,
+                       prefix.hasPrefix("live-channel-") ? 1.08 : 1.12, accuracy: 0.03, file: file, line: line)
         XCTAssertGreaterThan(frames[count].midY, frames[1].maxY,
                              "The second row does not stand below the first one.", file: file, line: line)
         return firstRow

@@ -1067,12 +1067,19 @@ enum MainStackWatermark {
                                     year: "2014", duration: "42 min", genre: "Drame · Famille",
                                     cast: "Sarah Valette, Julien Roche, Anaïs Mercier", director: "Émilie Bernard"))
         items.append(collection)
+        // An episode has a picture of its own, as a provider gives one: the
+        // rail of a series is judged with pictures that differ.
+        let stills = try (0..<3).map { index in
+            let still = artworkRoot.appendingPathComponent("episode-\(index).png")
+            cache(try scenery(width: 480, height: 270, palette: index), at: still)
+            return still
+        }
         // Explicit Int types prevent Optional interpolation in fixture IDs.
         let seasons = (1...12).map { (number: Int) in
             IPTVSeason(number: number, episodes: (1...16).map { (episode: Int) in
                 IPTVItem(id: "fixture-series-s\(number)-e\(episode)", sourceID: source.id,
                          name: episode == 15 ? "Le chemin du retour" : "Les retrouvailles — chapitre \(episode)",
-                         group: collection.group, logoURL: seriesURL, kind: .series,
+                         group: collection.group, logoURL: stills[(number + episode) % stills.count], kind: .series,
                          directURL: nil, xtreamStreamID: nil, fileExtension: nil,
                          details: IPTVDetails(synopsis: "Un épisode local de démonstration, sans adresse de flux.", year: "2025", duration: "42 min"),
                          seasonNumber: number, episodeNumber: episode)

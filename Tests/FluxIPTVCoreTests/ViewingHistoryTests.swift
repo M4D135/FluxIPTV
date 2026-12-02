@@ -23,4 +23,39 @@ final class ViewingHistoryTests: XCTestCase {
         XCTAssertEqual(copy.resumeSeconds(for: "a"), 50)
         h.clear(); XCTAssertTrue(h.entries.isEmpty)
     }
+    /// "faut que ça soit pratique aussi a gerer a la telecommande" (David,
+    /// 2/12): a season opens on the episode to go on with, and OK plays it.
+    func testASeasonOpensOnTheEpisodeToGoOnWith() {
+        let season = ["e1", "e2", "e3", "e4"]
+        var h = ViewingHistory()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertNil(h.episodeToResume(among: []))
+        // Nothing watched: the first one.
+        XCTAssertEqual(h.episodeToResume(among: season), "e1")
+        // Left on the way: that one.
+        h.record(id: "e1", seconds: 900, duration: 2520, now: start)
+        XCTAssertEqual(h.episodeToResume(among: season), "e1")
+        // Watched whole: the one after it.
+        h.record(id: "e1", seconds: 2510, duration: 2520, now: start.addingTimeInterval(10))
+        XCTAssertEqual(h.episodeToResume(among: season), "e2")
+        // The last one touched decides, not the furthest one.
+        h.record(id: "e3", seconds: 2510, duration: 2520, now: start.addingTimeInterval(20))
+        h.record(id: "e2", seconds: 600, duration: 2520, now: start.addingTimeInterval(30))
+        XCTAssertEqual(h.episodeToResume(among: season), "e2")
+        // Only just started: it is the one that was chosen.
+        h.record(id: "e4", seconds: 5, duration: 2520, now: start.addingTimeInterval(40))
+        XCTAssertEqual(h.episodeToResume(among: season), "e4")
+        // Watched again from its middle: it goes on, though it was seen whole.
+        h.record(id: "e1", seconds: 700, duration: 2520, now: start.addingTimeInterval(50))
+        XCTAssertEqual(h.episodeToResume(among: season), "e1")
+        // The last of the season watched whole: what the season still has to show…
+        h.record(id: "e4", seconds: 2515, duration: 2520, now: start.addingTimeInterval(60))
+        XCTAssertEqual(h.episodeToResume(among: season), "e2")
+        // …and its first episode once all of it was seen.
+        h.record(id: "e2", seconds: 2515, duration: 2520, now: start.addingTimeInterval(70))
+        h.record(id: "e4", seconds: 2516, duration: 2520, now: start.addingTimeInterval(80))
+        XCTAssertEqual(h.episodeToResume(among: season), "e1")
+        // The episodes of another season say nothing here.
+        XCTAssertEqual(h.episodeToResume(among: ["x1", "x2"]), "x1")
+    }
 }

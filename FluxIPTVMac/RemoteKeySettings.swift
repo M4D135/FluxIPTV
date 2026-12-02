@@ -38,14 +38,19 @@ struct RemoteKeySettings: View {
                 .accessibilityValue(keys.key(for: action).map { InterfaceLanguage.text($0.title) } ?? InterfaceLanguage.text("Non affectée"))
                 .deskTarget("remote-binding-" + action.rawValue) { keys.learn(action) }
             }
+            // Two keys, drawn as keys: under a style that only rings the one
+            // the remote is on, their names ran into each other like one
+            // line of text ("que tout soit rangé parfaitement bien à sa
+            // place", David, 2/12).
             HStack(spacing: Desk.pt(12)) {
                 Button("Détecter une touche") { keys.learn(nil) }
-                    .buttonStyle(DeskFocusStyle(radius: Desk.pt(12)))
+                    .deskKey()
                     .deskTarget("remote-detect") { keys.learn(nil) }
                 Button("Réinitialiser ce profil") { resetting = true }
-                    .buttonStyle(DeskFocusStyle(radius: Desk.pt(12)))
+                    .deskKey()
                     .deskTarget("remote-reset") { resetting = true }
             }
+            .padding(.top, Desk.pt(4))
             Text("Dans ce menu, les flèches, OK et Retour d’origine restent disponibles. Échap ou Retour/Menu annule la détection. Les raccourcis système et la saisie de texte sont conservés.")
                 .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !keys.notice.isEmpty {

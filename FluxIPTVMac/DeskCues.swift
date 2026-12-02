@@ -2,8 +2,10 @@ import SwiftUI
 
 // MARK: - Where the remote is
 //
-// A glint follows focus into the active zone. The miniature and its key share a
-// fixed place at the top-right of the usable screen, beside a visible right dock.
+// A glint follows focus into the active zone. The miniature and its key close
+// the row they belong to: that of the search in a catalogue, the heading of
+// the page in the settings; beside a dock at the top of the screen they keep
+// the corner. A screen that is one part shows neither.
 
 /// What the small plan of the screen shows.
 struct DeskMapModel: Equatable {
@@ -22,7 +24,6 @@ struct DeskMiniMap: View, Equatable {
     static var cornerInset: CGFloat { Desk.tv(4) }
     static var width: CGFloat { Desk.tv(114) }
     static var height: CGFloat { Desk.tv(40) }
-    static var clearance: CGFloat { width + 2 * cornerInset + Desk.tv(6) }
 
     var body: some View {
         HStack(spacing: Desk.tv(8)) {
