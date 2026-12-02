@@ -7249,11 +7249,13 @@ extension FluxScreen {
         if sidebarCountries && facetAvailable {
             return ["countries-back", "countries-find", "country-all"] + facetEntries.map { "country-\($0.code)" }
         }
-        return (facetAvailable ? ["countries"] : []) + ["group-all"]
-            + (library.contentKind == .live ? ["live-guide"] : [])
-            + library.currentPresets.map { "live-preset-\($0.id)" }
-            + (library.contentKind == .movie ? ["continue-only"] : [])
-            + ["live-manage-lists"] + liveGroups.map { "live-category-\($0)" }
+        var ids = facetAvailable ? ["countries", "group-all"] : ["group-all"]
+        if library.contentKind == .live { ids.append("live-guide") }
+        ids.append(contentsOf: library.currentPresets.map { "live-preset-\($0.id)" })
+        if library.contentKind == .movie { ids.append("continue-only") }
+        ids.append("live-manage-lists")
+        ids.append(contentsOf: liveGroups.map { "live-category-\($0)" })
+        return ids
     }
     /// Whether `id` is a row of the navigation column, as `deskSidebarIDs`
     /// would say, without naming every row: a press of the remote asked it
