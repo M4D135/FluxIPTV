@@ -16,7 +16,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     private var written: Int64 = 0
     private var oldestOffset: Int64 = 0
     private let retention: Double
-    private var points: [AccessPoint] = []
+    private var points: ArraySlice<AccessPoint> = []
     private var tail = Data()
     private var pmtPID = -1, videoPID = -1, pcrPID = -1
     private var tables = Data(), pat = Data()
@@ -108,7 +108,16 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
             storage.append(part, at: written)
             written += Int64(part.count)
             let floor = max(storage.oldestReadable, written - Int64(capacity))
-            points.removeAll { $0.offset < floor || $0.seconds < seconds - retention }
+            // Offsets and times increase together. Expiration can remove only
+            // a prefix. A packet arriving mid-window needs one comparison.
+            let earliest = seconds - retention
+            while let first = points.first, first.offset < floor || first.seconds < earliest {
+                points.removeFirst()
+            }
+            // Occasionally release the discarded keys and their PAT/PMT data.
+            if points.startIndex >= 256 {
+                points = Array(points)[...]
+            }
             oldestOffset = floor
             if seconds > retention, let first = points.first { oldestOffset = max(oldestOffset, first.offset) }
             storage.discard(before: oldestOffset)

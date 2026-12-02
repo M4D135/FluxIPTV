@@ -5,17 +5,25 @@ import Foundation
 public enum FluxDockPosition: String, CaseIterable, Identifiable, Sendable {
     /// `corner` is a compact bar under the navigation column: the rest of the
     /// window, to its bottom edge, belongs to the content.
-    case bottom, corner, top, leading, trailing
+    case bottom, corner, aboveColumn, top, leading, trailing
+    #if os(iOS)
+    public static let allCases: [Self] = [.bottom, .corner, .top, .leading, .trailing]
+    #endif
     public static let storageKey = "fluxiptv.dock.position.v1"
+    #if os(macOS) || os(tvOS)
+    public static let defaultValue: Self = .corner
+    #else
     public static let defaultValue: Self = .bottom
+    #endif
     public var id: String { rawValue }
     public var isVertical: Bool { self == .leading || self == .trailing }
     /// Icons without labels, sized to the navigation column.
-    public var isCompact: Bool { self == .corner }
+    public var isCompact: Bool { self == .corner || self == .aboveColumn }
     public var title: String {
         switch self {
         case .bottom: "En bas"
         case .corner: "Sous la colonne"
+        case .aboveColumn: "Au-dessus de la colonne"
         case .top: "En haut"
         case .leading: "À gauche"
         case .trailing: "À droite"
@@ -25,7 +33,7 @@ public enum FluxDockPosition: String, CaseIterable, Identifiable, Sendable {
     public var inward: RemoteAction {
         switch self {
         case .bottom, .corner: .up
-        case .top: .down
+        case .top, .aboveColumn: .down
         case .leading: .right
         case .trailing: .left
         }
@@ -34,26 +42,21 @@ public enum FluxDockPosition: String, CaseIterable, Identifiable, Sendable {
     public var outward: RemoteAction {
         switch self {
         case .bottom, .corner: .down
-        case .top: .up
+        case .top, .aboveColumn: .up
         case .leading: .left
         case .trailing: .right
         }
     }
 }
 
-/// Whether the bar stands under the screens: "faut donner le choix
-/// d'afficher ou non la barre dans les options" (David, 27/11). Without it a
-/// screen takes the whole window, with Back and Home at the top of its
-/// column; the home screen keeps its bar, which is all that it shows.
-/// Hidden by default since the 0.9.17: "par defaut pas de dock partout, on
-/// l'active dans option comme c actuellement mais par defaut on desactive"
-/// (David, 28/11, asked again at 23 h). The key changed with the default:
-/// a device that an earlier version had set, the reset of its settings or a
-/// trial of the switch, hides the dock after the update as a new one does
-/// (`FluxRetiredPreferences`).
+/// Keep the same preference key so an explicit visibility choice survives an update.
 public enum FluxDockVisibility {
     public static let storageKey = "fluxiptv.dock.shown.v2"
+    #if os(macOS) || os(tvOS)
+    public static let defaultValue = true
+    #else
     public static let defaultValue = false
+    #endif
 }
 
 /// The look of the plate and of its icons. Those of other systems and other

@@ -25,7 +25,8 @@ def replace_once(pattern: str, replacement, text: str) -> str:
     return result
 
 
-def configure(smoke_repo: Path, bundle_id: str) -> None:
+def configure(smoke_repo: Path, bundle_id: str,
+              test_bundle_id: str = "com.m4d135.FluxIPTV.TVRemoteNavigationTests") -> None:
     smoke_repo = smoke_repo.resolve()
     fixture = smoke_repo / "FluxIPTVMac/FluxIPTVApp.swift"
     source = smoke_repo / "Tests/Native/TVRemoteNavigationTests.swift"
@@ -37,7 +38,7 @@ def configure(smoke_repo: Path, bundle_id: str) -> None:
         raise ValueError("The temporary app entry point must already be the TV catalogue fixture.")
     if not source.is_file() or not project_file.is_file() or project_file.is_symlink():
         raise ValueError("The smoke copy is missing its regular project file or remote test source.")
-    if not re.fullmatch(r"[A-Za-z0-9.-]+", bundle_id):
+    if not all(re.fullmatch(r"[A-Za-z0-9.-]+", item) for item in (bundle_id, test_bundle_id)):
         raise ValueError("Invalid fixture bundle identifier.")
 
     text = project_file.read_text()
@@ -100,7 +101,7 @@ def configure(smoke_repo: Path, bundle_id: str) -> None:
             'CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; '
             'GENERATE_INFOPLIST_FILE = YES; SDKROOT = appletvos; TVOS_DEPLOYMENT_TARGET = 17.0; '
             'TARGETED_DEVICE_FAMILY = 3; SUPPORTED_PLATFORMS = "appletvos appletvsimulator"; '
-            'PRODUCT_BUNDLE_IDENTIFIER = com.m4d135.FluxIPTV.TVRemoteNavigationTests; PRODUCT_NAME = "$(TARGET_NAME)"; '
+            f'PRODUCT_BUNDLE_IDENTIFIER = {test_bundle_id}; PRODUCT_NAME = "$(TARGET_NAME)"; '
             'TEST_TARGET_NAME = FluxIPTVTV; ENABLE_TESTING_SEARCH_PATHS = YES; SKIP_INSTALL = YES; '
             'SWIFT_VERSION = 5.0; SWIFT_STRICT_CONCURRENCY = minimal; '
             'LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";'

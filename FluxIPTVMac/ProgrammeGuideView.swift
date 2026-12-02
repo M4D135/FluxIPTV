@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ProgrammeGuideRequest: Identifiable {
     let id = UUID()
-    let channels: CatalogItems
+    let channels: CatalogSlice
     let initial: IPTVItem?
     var startsOnChannel = false
 }
@@ -89,7 +89,8 @@ struct ProgrammeGuideView: View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: Desk.tv(16)) {
                 toolbar
-                if request.channels.isEmpty {
+                    .padding(.trailing, max(0, DeskMiniMap.clearance - Desk.tv(36)))
+                if request.channels.items.isEmpty {
                     Text("Aucune chaîne dans cette sélection.").font(.headline)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -119,7 +120,7 @@ struct ProgrammeGuideView: View {
         #endif
         .accessibilityElement(children: .contain).accessibilityIdentifier("live-programme-guide")
         .onExitCommand { if detail != nil { leaveDetail() } else { close() } }
-        .onAppear { if request.channels.isEmpty { focus = .close } }
+        .onAppear { if request.channels.items.isEmpty { focus = .close } }
         .onChange(of: focus) { _, target in
             if detail == nil, returnToListing == nil, case let .listing(value) = target { highlighted = value }
         }
@@ -185,7 +186,7 @@ struct ProgrammeGuideView: View {
         let now = Date()
         cursorTime = now
         windowStart = Self.halfHour(containing: now, calendar: calendar)
-        guard let channel = highlighted?.channel ?? request.initial ?? request.channels.first else { return }
+        guard let channel = highlighted?.channel ?? request.initial ?? request.channels.items.first else { return }
         let current = library.currentProgramme(for: channel, at: now)
         let listing = Listing(channel: channel, programme: current)
         highlighted = listing
@@ -238,13 +239,13 @@ struct ProgrammeGuideView: View {
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: Desk.tv(5)) {
-                        ForEach(request.channels) { channel in
+                        ForEach(request.channels.items) { channel in
                             channelRow(channel, now: now).id(channel.id)
                         }
                     }
                 }
                 .onAppear {
-                    guard let channel = highlighted?.channel ?? request.initial ?? request.channels.first else { return }
+                    guard let channel = highlighted?.channel ?? request.initial ?? request.channels.items.first else { return }
                     reader.scrollTo(channel.id, anchor: .center)
                     if let highlighted { focus = .listing(highlighted) }
                     else { preferCurrent(on: channel, now: now) }
@@ -269,7 +270,6 @@ struct ProgrammeGuideView: View {
     }
 
     private func moveInGrid(from listing: Listing, key: KeyEquivalent) {
-        let programmes = visibleProgrammes(listing.channel)
         var destination: Listing
         if key == .leftArrow || key == .rightArrow {
             if listing.programme == nil {
@@ -280,6 +280,7 @@ struct ProgrammeGuideView: View {
                 }
                 return
             }
+            let programmes = visibleProgrammes(listing.channel)
             let index = programmes.firstIndex { $0.id == listing.programme?.id } ?? -1
             let nextIndex = index + (key == .leftArrow ? -1 : 1)
             if programmes.indices.contains(nextIndex) {
@@ -293,13 +294,13 @@ struct ProgrammeGuideView: View {
                 return
             }
         } else {
-            guard let index = request.channels.firstIndex(where: { $0.id == listing.channel.id }) else { return }
+            guard let index = request.channels.index(of: listing.channel.id) else { return }
             let nextIndex = index + (key == .upArrow ? -1 : 1)
-            guard request.channels.indices.contains(nextIndex) else {
+            guard request.channels.items.indices.contains(nextIndex) else {
                 if nextIndex < 0 { focus = .now }
                 return
             }
-            let channel = request.channels[nextIndex]
+            let channel = request.channels.items[nextIndex]
             destination = Listing(channel: channel, programme: listing.programme == nil ? nil : programme(on: channel, at: cursorTime))
         }
         highlighted = destination
@@ -319,7 +320,7 @@ struct ProgrammeGuideView: View {
     }
 
     private func visibleProgrammes(_ item: IPTVItem) -> [EPGProgramme] {
-        Array(library.programmes(for: item, from: windowStart, limit: 256).prefix { $0.start < windowEnd })
+        library.programmes(for: item, from: windowStart, before: windowEnd, limit: 256)
     }
 
     private func channelRow(_ channel: IPTVItem, now: Date) -> some View {

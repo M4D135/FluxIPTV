@@ -72,10 +72,12 @@ public struct EPGIndex: Codable, Sendable {
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    public func programmes(for item: IPTVItem, from date: Date, limit: Int = 24) -> [EPGProgramme] {
-        guard limit > 0, let schedule = schedule(for: item) else { return [] }
+    public func programmes(for item: IPTVItem, from date: Date, before end: Date? = nil, limit: Int = 24) -> [EPGProgramme] {
+        guard limit > 0, end.map({ date < $0 }) ?? true, let schedule = schedule(for: item) else { return [] }
         var result: [EPGProgramme] = []
-        for entry in schedule.entries.dropFirst(schedule.firstUnfinished(at: date)) where entry.end > date {
+        for entry in schedule.entries.dropFirst(schedule.firstUnfinished(at: date)) {
+            if let end, entry.start >= end { break }
+            guard entry.end > date else { continue }
             result.append(entry)
             if result.count == limit { break }
         }

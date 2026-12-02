@@ -18,7 +18,9 @@ import Foundation
     @Published private(set) var webCommand: TrailerWebCommand?
     @Published private(set) var errorMessage: String?
     private(set) var generation = UUID()
-    static let countdownDuration: TimeInterval = 3
+    /// How long a fiche waits before it plays its trailer or its excerpt by
+    /// itself: "mets pas 3s extrait film serie, plutot 5s" (David, 2/12).
+    static let countdownDuration: TimeInterval = 5
 
     private var alternateExcerpt: URL?
     private var countdownTask: Task<Void, Never>?
@@ -33,6 +35,15 @@ import Foundation
     private var failureObserver: NSObjectProtocol?
     private var playerCleanup: (@MainActor @Sendable () -> Void)?
 
+    /// Whether a video of YouTube plays inside the application: a television has no web view.
+    static var playsYouTube: Bool {
+        #if os(tvOS)
+        false
+        #else
+        true
+        #endif
+    }
+
     static func supports(_ route: TrailerPreviewRoute) -> Bool {
         switch route {
         case .native, .excerpt: return true
@@ -44,16 +55,24 @@ import Foundation
     }
 
     func schedule(_ route: TrailerPreviewRoute, fallback: URL? = nil) {
+        guard Self.supports(route) else { stop(); return }
+        schedule { (route, fallback) }
+    }
+
+    /// The countdown, then what `current` names when it ends: a trailer
+    /// found on line during the countdown is the one that plays.
+    func schedule(_ current: @escaping @MainActor () -> (route: TrailerPreviewRoute, fallback: URL?)) {
         stop()
-        guard Self.supports(route) else { return }
         let token = generation
         countdownStartedAt = Date()
         phase = .countdown
         countdownTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(nanoseconds: 3_000_000_000) }
+            do { try await Task.sleep(nanoseconds: UInt64(Self.countdownDuration * 1_000_000_000)) }
             catch { return }
             guard let self, !Task.isCancelled, self.generation == token else { return }
-            self.start(route, fallback: fallback)
+            let now = current()
+            guard Self.supports(now.route) else { self.stop(); return }
+            self.start(now.route, fallback: now.fallback)
         }
     }
 
@@ -68,7 +87,12 @@ import Foundation
         stop()
         guard Self.supports(route) else { return }
         let token = generation
-        if case .youtube = route { alternateExcerpt = fallback }
+        // A video that does not answer and a trailer that does not play
+        // both give way to the excerpt of the film; the excerpt has no other.
+        switch route {
+        case .youtube, .native: alternateExcerpt = fallback
+        default: break
+        }
         isPresented = true
         phase = .loading
         switch route {

@@ -16,7 +16,7 @@ NAME = 'FluxPlaybackQualification'
 BUNDLE_ID = 'com.m4d135.FluxIPTV.PlaybackQualification'
 
 
-def prepare(directory: Path, store_decoder: bool = False) -> Path:
+def prepare(directory: Path, store_decoder: bool = False, quality_media: Path = None) -> Path:
     source_project = ROOT / ('FluxIPTV-AppStore.xcodeproj' if store_decoder else 'FluxIPTV-AppleTV.xcodeproj')
     project = directory / f'{NAME}.xcodeproj'
     project.mkdir()
@@ -48,6 +48,10 @@ def prepare(directory: Path, store_decoder: bool = False) -> Path:
     transport = directory / 'sample.ts'
     transport.write_bytes(b''.join((ROOT / f'web/assets/direct-{i}.ts').read_bytes() for i in range(3)))
     resources = [ROOT / 'Tests/Native/Fixtures/trailer.mp4', transport]
+    if quality_media is not None:
+        local_video = directory / 'qualification-1080p50.mp4'
+        shutil.copyfile(quality_media, local_video)
+        resources.append(local_video)
 
     for phase in (objects[key] for key in target['buildPhases']):
         if phase['isa'] == 'PBXSourcesBuildPhase':
@@ -102,6 +106,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--parent', type=Path, help='Place the new temporary directory under this existing directory.')
     parser.add_argument('--store-decoder', action='store_true', help='Exercise the rebuilt device framework from the generated Store project.')
+    parser.add_argument('--quality-media', type=Path, help='Also bundle a local 1080p50 H.264/AAC test file for --quality-video.')
     args = parser.parse_args()
     directory = Path(tempfile.mkdtemp(prefix='flux-playback-tv-', dir=args.parent)).resolve()
-    print(prepare(directory, args.store_decoder))
+    print(prepare(directory, args.store_decoder, args.quality_media))

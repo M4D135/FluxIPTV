@@ -84,7 +84,7 @@ printf 'Runtime %s, device %s, limit %s KB\n' "$runtime_id" "$device_type" "$lim
 repository="$work/repository"
 mkdir -p "$repository"
 rsync -a --exclude='.git' --exclude='build/' --exclude='.build/' --exclude='DerivedData/' "$repo_root/" "$repository/"
-cp "$repo_root/Tests/Native/TVCatalogUISmoke.swift" "$repository/FluxIPTVMac/FluxIPTVApp.swift"
+cat "$repo_root/Tests/Native/TVCatalogUISmoke.swift" "$repo_root/Tests/Native/TVDisplayPerformance.swift" > "$repository/FluxIPTVMac/FluxIPTVApp.swift"
 simulator_id="$(xcrun simctl create "Flux TV Stack $$" "$device_type" "$runtime_id")"
 
 # Release, as on the television; DEBUG only lets the fixture build.

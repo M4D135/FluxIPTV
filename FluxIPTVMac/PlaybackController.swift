@@ -208,10 +208,60 @@ final class PlaybackController: ObservableObject {
     /// False when the media gives no way of showing no subtitle at all.
     @Published private(set) var subtitlesCanBeOff = true
 
-    func selectAudioTrack(_ id: String) {
+    /// The sound and the subtitles chosen before, given again to each title
+    /// that has them (`TrackMemory`): "faut les garder une fois setté", David, 2/12.
+    private var trackMemory: TrackMemory = {
+        guard let data = UserDefaults.standard.data(forKey: TrackMemory.storageKey),
+              let memory = try? JSONDecoder().decode(TrackMemory.self, from: data) else { return TrackMemory() }
+        return memory
+    }()
+    /// The series of the episode that plays: its sound is kept apart.
+    private var trackCollection: String?
+    private var audioMemoryApplied = false
+    private var subtitleMemoryApplied = false
+
+    private func keepTrackMemory() {
+        guard let data = try? JSONEncoder().encode(trackMemory) else { return }
+        UserDefaults.standard.set(data, forKey: TrackMemory.storageKey)
+    }
+
+    /// Gives a title that has just published its tracks those chosen before,
+    /// once for its sound and once for its subtitles: what the viewer then
+    /// changes by hand is never undone.
+    private func applyTrackMemory() {
+        guard playingItem != nil, playingItem?.kind != .live else { return }
+        if !audioMemoryApplied, !audioTracks.isEmpty {
+            audioMemoryApplied = true
+            if let choice = trackMemory.audioChoice(collection: trackCollection),
+               let index = choice.bestIndex(among: audioTracks.map(\.title)), !audioTracks[index].selected {
+                selectAudioTrack(audioTracks[index].id, remembered: true)
+            }
+        }
+        // The subtitles follow the sound that plays: after it is settled.
+        if audioMemoryApplied, !subtitleMemoryApplied, !subtitleTracks.isEmpty {
+            subtitleMemoryApplied = true
+            let sound = audioTracks.first(where: \.selected)?.title
+            switch trackMemory.subtitleChoice(underAudio: sound) {
+            case .off:
+                if subtitlesCanBeOff, subtitleTracks.contains(where: \.selected) { selectSubtitleTrack(nil, remembered: true) }
+            case .track(let choice):
+                if let index = choice.bestIndex(among: subtitleTracks.map(\.title)), !subtitleTracks[index].selected {
+                    selectSubtitleTrack(subtitleTracks[index].id, remembered: true)
+                }
+            case nil: break
+            }
+        }
+    }
+
+    /// `remembered`: the choice comes from the memory, and is not written back to it.
+    func selectAudioTrack(_ id: String, remembered: Bool = false) {
         #if FLUX_CATALOG_UI_TESTING
         if fixtureTracks { fixtureSelect(audio: id); return }
         #endif
+        if !remembered, playingItem?.kind != .live, let title = audioTracks.first(where: { $0.id == id })?.title {
+            trackMemory.rememberAudio(title: title, collection: trackCollection)
+            keepTrackMemory()
+        }
         if engine == .native {
             guard let group = nativeGroup(.audible), let index = Self.nativeIndex(id), group.options.indices.contains(index) else { return }
             selectTrack(group.options[index], characteristic: .audible)
@@ -227,10 +277,17 @@ final class PlaybackController: ObservableObject {
     }
 
     /// `nil` turns the subtitles off.
-    func selectSubtitleTrack(_ id: String?) {
+    func selectSubtitleTrack(_ id: String?, remembered: Bool = false) {
         #if FLUX_CATALOG_UI_TESTING
         if fixtureTracks { fixtureSelect(subtitle: id); return }
         #endif
+        if !remembered, playingItem?.kind != .live {
+            let title = id.flatMap { wanted in subtitleTracks.first(where: { $0.id == wanted })?.title }
+            if id == nil || title != nil {
+                trackMemory.rememberSubtitles(title: title, underAudio: audioTracks.first(where: \.selected)?.title)
+                keepTrackMemory()
+            }
+        }
         if engine == .native {
             if let id {
                 guard let group = nativeGroup(.legible), let index = Self.nativeIndex(id), group.options.indices.contains(index) else { return }
@@ -283,6 +340,7 @@ final class PlaybackController: ObservableObject {
         if audioTracks != audio { audioTracks = audio }
         if subtitleTracks != subtitles { subtitleTracks = subtitles }
         if subtitlesCanBeOff != canBeOff { subtitlesCanBeOff = canBeOff }
+        applyTrackMemory()
     }
 
     #if FLUX_MAC_VLC
@@ -446,7 +504,8 @@ final class PlaybackController: ObservableObject {
     var accountDiagnostic: (() async -> String?)?
     #endif
 
-    func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil, fromBeginning: Bool = false) {
+    /// `collection`: the series of an episode, whose choice of sound is kept apart from the films'.
+    func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil, fromBeginning: Bool = false, collection: String? = nil) {
         #if FLUX_CATALOG_UI_TESTING
         // The fixture changes channel as an engine would, without a connection:
         // the stream opens for a moment, then plays.
@@ -472,6 +531,7 @@ final class PlaybackController: ObservableObject {
         #endif
         stop()
         playingItem = item
+        trackCollection = collection
         self.urls = PlaybackPlan.candidateURLs(urls)
         if fromBeginning, history.entries[item.id] != nil {
             rewindHistory(item.id)
@@ -1224,6 +1284,9 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelEngine() {
+        // Another engine, or the same one again, publishes its tracks anew:
+        // it is given what was chosen before, the choice of a moment ago included.
+        audioMemoryApplied = false; subtitleMemoryApplied = false
         #if os(macOS)
         diagnosticTask?.cancel()
         diagnosticTask = nil
@@ -1297,5 +1360,6 @@ final class PlaybackController: ObservableObject {
         liveWindow = LivePlaybackWindow()
         playingItem = nil; playbackError = nil; attemptLabel = ""
         urls = []; attempts = []; index = 0; userPaused = false; preferredEngine = nil; reconnectCount = 0
+        trackCollection = nil; audioMemoryApplied = false; subtitleMemoryApplied = false
     }
 }

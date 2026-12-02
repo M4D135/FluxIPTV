@@ -1,5 +1,17 @@
 import SwiftUI
 
+extension View {
+    @ViewBuilder func deskLayoutProbe(_ id: String) -> some View {
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        self.background(CatalogDetailControlFrameProbe(identifier: id).allowsHitTesting(false))
+        #elseif os(tvOS) && FLUX_CATALOG_UI_TESTING
+        self.background(TVCatalogControlFrameProbe(identifier: id, reportsGeometry: true).allowsHitTesting(false))
+        #else
+        self
+        #endif
+    }
+}
+
 extension FluxDockItem {
     var symbol: String {
         switch self {
@@ -30,6 +42,7 @@ extension FluxDockItem {
 struct FluxDockMetrics: Equatable {
     enum Form: Equatable { case compact, regular, hero(CGFloat) }
     let form: Form
+    let alignsWithSearch: Bool
     /// The icons of a long bar shrink a little to hold in the window, never
     /// below `floor`: a television is read from the sofa.
     let shrink: CGFloat
@@ -39,10 +52,12 @@ struct FluxDockMetrics: Equatable {
     static let floor: CGFloat = 0.82
     init(_ position: FluxDockPosition, shrink: CGFloat = 1) {
         form = position.isCompact ? .compact : .regular
+        alignsWithSearch = position == .aboveColumn
         self.shrink = max(Self.floor, min(1, shrink))
         crowded = false
     }
     init(hero scale: CGFloat, crowded: Bool = false) {
+        alignsWithSearch = false
         form = .hero(max(Self.heroFloor, min(Self.heroLimit, scale))); shrink = 1
         self.crowded = crowded
     }
@@ -66,13 +81,13 @@ struct FluxDockMetrics: Equatable {
     var cell: CGSize {
         if let unit { return CGSize(width: 138 * unit, height: 150 * unit) }
         // The larger names of a television need their own height.
-        return compact ? CGSize(width: 38 * k, height: 38 * k)
+        return compact ? CGSize(width: 38 * k, height: alignsWithSearch ? Desk.tv(52) - 2 * platePadding : 38 * k)
             : CGSize(width: 74 * k, height: 72 * k + Desk.tv(8))
     }
     var spacing: CGFloat { unit.map { 10 * $0 } ?? (compact ? 2 : 4) * k }
     var platePadding: CGFloat { unit.map { 20 * $0 } ?? (compact ? 8 : 9) * k }
-    var tile: CGFloat { unit.map { 96 * $0 } ?? (compact ? 34 : 50) * k }
-    var glyph: CGFloat { unit.map { 44 * $0 } ?? (compact ? 18 : 25) * k }
+    var tile: CGFloat { unit.map { 96 * $0 } ?? (alignsWithSearch ? 23 : compact ? 34 : 50) * k }
+    var glyph: CGFloat { unit.map { 44 * $0 } ?? (alignsWithSearch ? 14 : compact ? 18 : 25) * k }
     var tileRadius: CGFloat { unit.map { 27 * $0 } ?? (compact ? 11 : 15) * k }
     /// Names stay readable from a sofa, whatever the size of the icons.
     var label: CGFloat { max(unit.map { 15.5 * $0 } ?? 11 * k, Desk.tv(18)) }
@@ -277,6 +292,9 @@ struct FluxDock: View {
     var hero: CGFloat?
     /// One of several rows of the home screen.
     var crowded = false
+    var verticalCorner = false
+    var interactive = true
+    var measurePlate: ((CGSize) -> Void)?
     /// Icon under the pointer, for a screen that describes it.
     var hover: ((DockTile?) -> Void)?
     /// Frame of the bar while the zones of the screen are shown: nil outside
@@ -363,7 +381,7 @@ struct FluxDock: View {
 
     /// The home screen lays its bar out as a bar at the bottom, whatever edge
     /// the user chose for the other screens.
-    private var placement: FluxDockPosition { hero == nil ? position : .bottom }
+    private var placement: FluxDockPosition { hero == nil ? (verticalCorner ? .leading : position) : .bottom }
     private var vertical: Bool { placement.isVertical }
     private var metrics: FluxDockMetrics { hero.map { FluxDockMetrics(hero: $0, crowded: crowded) } ?? FluxDockMetrics(position, shrink: shrink) }
     private var magnifier: FluxDockMagnifier {
@@ -377,16 +395,21 @@ struct FluxDock: View {
     private var anchor: UnitPoint {
         switch placement {
         case .bottom, .corner: .bottom
-        case .top: .top
+        case .top, .aboveColumn: .top
         case .leading: .leading
         case .trailing: .trailing
         }
     }
     private var growthInsets: EdgeInsets {
         let room = metrics.growth
+        if verticalCorner {
+            return EdgeInsets(top: position == .corner ? room : 0, leading: 0,
+                              bottom: position == .aboveColumn ? room : 0, trailing: room)
+        }
         switch placement {
         // Under the navigation column the plate keeps the column's own edges.
         case .corner: return EdgeInsets(top: room, leading: 0, bottom: 0, trailing: room)
+        case .aboveColumn: return EdgeInsets(top: 0, leading: 0, bottom: room, trailing: room)
         case .bottom: return EdgeInsets(top: room, leading: room, bottom: 0, trailing: room)
         case .top: return EdgeInsets(top: 0, leading: room, bottom: room, trailing: room)
         case .leading: return EdgeInsets(top: room, leading: 0, bottom: room, trailing: room)
@@ -474,6 +497,8 @@ struct FluxDock: View {
                       },
                       cell: { tile, scale in cell(tile, scale: scale) },
                       above: { centers, scales in above(centers: centers, scales: scales, named: named) })
+            .deskLayoutProbe("catalog-dock")
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { measurePlate?($0) }
             .animation(still ? nil : .spring(response: 0.24, dampingFraction: 0.8), value: magnification)
             .animation(still ? nil : .spring(response: 0.3, dampingFraction: 0.82), value: fan?.anchorID)
             #if os(tvOS)
@@ -547,7 +572,17 @@ struct FluxDock: View {
 
     /// `scale`: what the magnifier gives the icon, drawn here on a
     /// television (`FluxDockStrip.cellsDrawTheirScale`).
-    private func cell(_ tile: DockTile, scale: Double) -> some View {
+    @ViewBuilder private func cell(_ tile: DockTile, scale: Double) -> some View {
+        if interactive {
+            interactiveCell(tile, scale: scale)
+        } else {
+            FluxDockCell(tile: tile, selected: tile.destination.map(selection.contains) ?? false, focused: false,
+                         theme: theme, position: placement, metrics: metrics, look: look)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func interactiveCell(_ tile: DockTile, scale: Double) -> some View {
         let id = tile.id
         let focused = showsFocus && shownID == id
         let open = fan?.anchorID == id
@@ -766,7 +801,7 @@ private struct FluxDockAnchored: ViewModifier {
         case .bottom, .corner:
             alignment = centred ? .bottom : .bottomTrailing
             point = CGPoint(x: along + (centred ? 0 : size.width / 2), y: pad - rise)
-        case .top:
+        case .top, .aboveColumn:
             alignment = centred ? .top : .topTrailing
             point = CGPoint(x: along + (centred ? 0 : size.width / 2), y: pad + size.height + rise)
         case .leading:
@@ -843,7 +878,7 @@ private struct FluxDockFanView: View {
     /// except beside a bar on the leading edge.
     private var namesFirst: Bool { placement != .leading }
     /// Rows rise from a bar at the bottom or on a side, and hang from one at the top.
-    private var rises: Bool { placement != .top }
+    private var rises: Bool { placement.outward != .up }
     private var curved: Bool { !placement.isVertical }
 
     var body: some View {
@@ -888,7 +923,7 @@ private struct FluxDockFanView: View {
         let pitch = side + metrics.fanGap
         let back = CGFloat(index) * pitch + side * 0.75
         switch placement {
-        case .top: return CGSize(width: 0, height: -back)
+        case .top, .aboveColumn: return CGSize(width: 0, height: -back)
         case .leading: return CGSize(width: -side, height: CGFloat(index) * pitch)
         case .trailing: return CGSize(width: side, height: CGFloat(index) * pitch)
         case .bottom, .corner: return CGSize(width: 0, height: back)
@@ -987,7 +1022,7 @@ private struct FluxDockFanView: View {
         .onMoveCommand { direction in
             guard FluxPointerState.shared.movesSelection, let index = fan.ids.firstIndex(of: id),
                   direction == .up || direction == .down else { return }
-            let away = placement == .top ? direction == .down : direction == .up
+            let away = rises ? direction == .up : direction == .down
             let next = index + (away ? 1 : -1)
             if fan.ids.indices.contains(next) { focusRow(fan.ids[next]) }
             else if next < 0 { close() }
@@ -1271,7 +1306,7 @@ struct FluxDockCell: View {
     private var indicatorAlignment: Alignment {
         switch position {
         case .bottom, .corner: .bottom
-        case .top: .top
+        case .top, .aboveColumn: .top
         case .leading: .leading
         case .trailing: .trailing
         }
@@ -1279,6 +1314,7 @@ struct FluxDockCell: View {
     private var indicatorOffset: CGSize {
         switch position {
         case .corner: CGSize(width: 0, height: 5.5)
+        case .aboveColumn: CGSize(width: 0, height: -5.5)
         case .bottom: CGSize(width: 0, height: 6.5)
         case .top: CGSize(width: 0, height: -6.5)
         case .leading: CGSize(width: -6.5, height: 0)
@@ -1456,7 +1492,7 @@ private struct DockFocusLook: ViewModifier {
     private var lift: CGSize {
         switch position {
         case .bottom, .corner: CGSize(width: 0, height: -1)
-        case .top: CGSize(width: 0, height: 1)
+        case .top, .aboveColumn: CGSize(width: 0, height: 1)
         case .leading: CGSize(width: 1, height: 0)
         case .trailing: CGSize(width: -1, height: 0)
         }

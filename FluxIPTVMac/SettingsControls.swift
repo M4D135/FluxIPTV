@@ -8,7 +8,11 @@ import SwiftUI
 // ring under the remote. A Mac shows the same desk, so the same keys, which
 // a pointer lights. A phone wraps the same controls to its available width.
 
-/// One setting among a few values.
+/// One setting among a few values. Its name and the names of its values are
+/// keys of the catalogue of translations, as the names of the other keys of
+/// the desk: written in French here, shown in the language of the interface
+/// ("faut penser international pour les menus", David, 2/12). A name that is
+/// not a key, as that of a source or of a language, is shown as it is.
 struct DeskChoice<Value: Hashable>: View {
     let title: String
     let options: [(value: Value, title: String)]
@@ -17,7 +21,7 @@ struct DeskChoice<Value: Hashable>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Desk.pt(7)) {
-            Text(title).font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.78))
+            Text(LocalizedStringKey(title)).font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.78))
             DeskFlow(spacing: Desk.pt(7)) {
                 ForEach(options.indices, id: \.self) { index in key(index) }
             }
@@ -33,7 +37,7 @@ private extension DeskChoice {
         let choose = { selection = option.value }
         return Button(action: choose) { DeskChoiceKey(title: option.title, selected: selected) }
             .buttonStyle(DeskFocusStyle(radius: Desk.pt(22), stationary: true))
-            .accessibilityLabel(title + " : " + option.title)
+            .accessibilityLabel(Text(LocalizedStringKey(title)) + Text(verbatim: " : ") + Text(LocalizedStringKey(option.title)))
             .accessibilityValue(selected ? "Sélectionné" : "")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .deskTarget("choice-\(title)-\(index)", perform: choose)
@@ -47,7 +51,7 @@ private struct DeskChoiceKey: View {
     var body: some View {
         let fill: Color = selected ? Color.cyan.opacity(0.34) : Color.white.opacity(0.08)
         let edge: Color = selected ? Color.cyan.opacity(0.85) : Color.white.opacity(0.14)
-        Text(title)
+        Text(LocalizedStringKey(title))
             .font(Desk.font(.callout, selected ? .semibold : .regular)).lineLimit(1).fixedSize()
             .foregroundStyle(.white)
             .padding(.horizontal, Desk.pt(13)).padding(.vertical, Desk.pt(8))
@@ -67,7 +71,7 @@ struct DeskToggle: View {
         let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
         Button { isOn.toggle() } label: {
             HStack(spacing: Desk.pt(12)) {
-                Text(title).font(Desk.font(.body)).lineLimit(2)
+                Text(LocalizedStringKey(title)).font(Desk.font(.body)).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(isOn ? "Oui" : "Non").font(Desk.font(.callout, .semibold))
                     .frame(minWidth: Desk.pt(44))
@@ -82,7 +86,7 @@ struct DeskToggle: View {
         }
         .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
         .opacity(isEnabled ? 1 : 0.4)
-        .accessibilityLabel(title).accessibilityValue(isOn ? "Activé" : "Désactivé")
+        .accessibilityLabel(Text(LocalizedStringKey(title))).accessibilityValue(isOn ? "Activé" : "Désactivé")
         .deskTarget("toggle-\(title)") { isOn.toggle() }
     }
 }

@@ -116,19 +116,36 @@ Toutes les vérifications natives restent des étapes séparées après compilat
 
 Le workflow dispose uniquement de la permission GitHub `contents: read`. Il ne publie pas de release, ne modifie pas le dépôt et n’emploie aucun certificat de signature Apple. Une nouvelle exécution sur la même branche annule celle qui serait encore en cours.
 
+### Mesurer le rythme d’affichage sur une Apple TV
+
+Pour comparer deux révisions à effets maximums sur une Apple TV appairée, lancer le banc de développement depuis un Mac avec Xcode. L’option `--sources` permet d’utiliser le même instrument et le même catalogue sur deux copies de code produit. Choisir un répertoire de résultats neuf pour chaque révision.
+
+```bash
+python3 scripts/test-tvos-display-performance.py --device "$APPLE_TV_UDID" --team "$DEVELOPMENT_TEAM" --output "$RUN_OUTPUT"
+```
+
+Chaque phase garde aussi la liste de ses pauses (`hitches` : place dans la phase, durée, temps processeur du fil principal) et les compteurs du banc (`probes`). Une pause sans temps processeur est une attente ; sur l’Apple TV HD, celles qui ont été mesurées le 2 décembre étaient du calcul. Pour savoir lequel, un passage de diagnostic échantillonne la pile du fil principal pendant les pauses, puis un second script nomme les adresses avec le dSYM du banc et les symboles de l’appareil que garde Xcode. `xctrace` ne suit pas l’Apple TV HD : ce passage le remplace. Ses chiffres ne sont pas ceux d’un passage simple, et XCTest active l’accessibilité, dont le script indique la part.
+
+```bash
+python3 scripts/test-tvos-display-performance.py --stacks --samples 1 --device "$APPLE_TV_UDID" --team "$DEVELOPMENT_TEAM" --output "$DIAGNOSTIC_OUTPUT"
+python3 scripts/name-tvos-display-stacks.py "$DIAGNOSTIC_OUTPUT/sample-1" --symbols "$HOME/Library/Developer/Xcode/tvOS DeviceSupport/AppleTV5,3 26.6.1 (23L781)/Symbols"
+```
+
+Le banc enregistre les intervalles entre rappels du `CADisplayLink` sur l’appareil, la fréquence mesurée, les intervalles au-delà de deux cycles et l’empreinte mémoire échantillonnée. Les parcours portent sur la grille, la fiche, le passage au lecteur et le retour. Les compteurs de décodage vidéo apparaissent lorsque le moteur les fournit. La cadence des rappels du fil principal et les images perdues par le décodeur sont des mesures distinctes.
+
 ## Vérification ciblée de la navigation tvOS
 
 Le workflow `Native tvOS navigation check` réutilise
 `scripts/test-tvos-catalog-ui.sh` sur `macos-26-intel`, avec Xcode
 26.3 et la même patience de 3 que la CI complète. Il démarre sur les branches
-`work/tvos-navigation-check-*` ou manuellement. La sélection de vingt-deux parcours
+`work/tvos-navigation-check-*` ou manuellement. La sélection de vingt-quatre parcours
 vérifie les trois colonnes coulissantes, l'entrée depuis Pays/Langue et le
 retour direct à la chaîne mémorisée, le titre et l'image de la sélection,
-la fiche et ses films voisins, les crédits, la grande jaquette, le synopsis
+la fiche et le retour au film sélectionné, les crédits, la grande jaquette, le synopsis
 complet, les favoris du dock, la position du pointeur, le retour au bouton de
-reconnexion et le focus de la fiche plein écran. Elle vérifie aussi la lecture continue sous le bandeau de programmes, sa taille constante le retour sur l’émission sélectionnée dans la grille et l’accès au guide depuis l’accueil. Une garde refuse tout nom
+reconnexion et le focus de la fiche plein écran. Elle vérifie aussi la lecture continue sous le bandeau de programmes, sa taille constante le retour sur l’émission sélectionnée dans la grille et l’accès au guide depuis l’accueil. Les tests de disposition mesurent la place laissée au catalogue par le dock et retrouvent la sélection après la lecture d’un film. Une garde refuse tout nom
 absent ou dupliqué. Trois jobs reçoivent les indices 0, 1 et 2 de cette même
-liste, puis prennent un test sur trois : leur union contient les vingt-deux
+liste, puis prennent un test sur trois : leur union contient les vingt-quatre
 méthodes, sans omission ni duplication. Un groupe en échec n'annule pas les autres.
 
 Ce passage ne produit pas les captures initiales de catalogue ni les autres

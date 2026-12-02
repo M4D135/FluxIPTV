@@ -334,6 +334,66 @@ enum PlaybackResumeSmoke {
         print("VLC \((decoder.time.value?.doubleValue ?? 0) / 1000) s, pictures \(initial.displayedPictures)→\(stats.displayedPictures), audio \(initial.decodedAudio)→\(stats.decodedAudio)")
     }
 
+    #if os(tvOS)
+    @MainActor static func checkFullHDVideo(_ url: URL, window: SmokeWindow) async throws {
+        let asset = AVURLAsset(url: url)
+        guard let video = try await asset.loadTracks(withMediaType: .video).first,
+              let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first else {
+            throw SmokeFailure("The Full HD qualification needs both video and audio tracks.")
+        }
+        let size = try await video.load(.naturalSize)
+        let fps = try await video.load(.nominalFrameRate)
+        let descriptions = try await sourceAudio.load(.formatDescriptions)
+        guard size == CGSize(width: 1920, height: 1080), abs(fps - 50) < 0.1,
+              let description = descriptions.first, let format = CMAudioFormatDescriptionGetStreamBasicDescription(description),
+              format.pointee.mFormatID == kAudioFormatMPEG4AAC, format.pointee.mChannelsPerFrame == 2,
+              format.pointee.mSampleRate == 48_000 else { throw SmokeFailure("Unexpected qualification media format.") }
+        print("FULLHD source 1920x1080 50 fps, AAC stereo 48000 Hz")
+        for engine in [PlaybackSettings.Engine.native, .vlc] {
+            let item = IPTVItem(id: "quality-" + engine.rawValue, sourceID: UUID(), name: "Full HD",
+                                group: "Fixture", logoURL: nil, kind: .movie, directURL: url, xtreamStreamID: nil, fileExtension: "mp4")
+            let playback = PlaybackController()
+            var settings = playback.settings
+            settings.engine = engine
+            playback.saveSettings(settings, restart: false)
+            window.mountPlayback(playback)
+            defer { playback.stop(); window.unmountPlayback() }
+            playback.play(item, urls: [url], fromBeginning: true)
+            try await wait("Full HD did not start on the requested decoder", playback: playback) {
+                playback.engine == engine.preferred && playback.isPlaying && !playback.opening
+            }
+            if engine == .native {
+                try await checkAV(playback, expected: 0)
+                guard let item = playback.player.currentItem else { throw SmokeFailure("Missing AVPlayerItem") }
+                try await wait("Full HD native video stopped advancing", seconds: 28, playback: playback) {
+                    item.currentTime().seconds >= 16
+                }
+                try await checkAV(playback, expected: 16)
+                guard item.presentationSize == size else { throw SmokeFailure("Unexpected AVPlayer presentation size") }
+                let events = item.accessLog()?.events ?? []
+                let lost = events.map(\.numberOfDroppedVideoFrames).filter { $0 >= 0 }
+                let stalls = events.map(\.numberOfStalls).filter { $0 >= 0 }
+                print("FULLHD AVPlayer size=\(item.presentationSize) seconds=\(item.currentTime().seconds) "
+                      + "dropped=\(lost.isEmpty ? "unavailable" : String(lost.reduce(0, +))) "
+                      + "stalls=\(stalls.isEmpty ? "unavailable" : String(stalls.reduce(0, +)))")
+            } else {
+                try await checkVLC(playback, expected: 0)
+                guard let decoder = vlcDecoder(playback), let media = decoder.media else { throw SmokeFailure("Missing VLC media") }
+                try await wait("Full HD VLC video stopped advancing", seconds: 28, playback: playback) {
+                    (decoder.time.value?.doubleValue ?? 0) >= 16_000
+                }
+                try await checkVLC(playback, expected: 16)
+                let stats = media.statistics
+                guard decoder.videoSize == size else { throw SmokeFailure("Unexpected VLC presentation size: " + String(describing: decoder.videoSize)) }
+                print("FULLHD VLC size=\(decoder.videoSize) seconds=\((decoder.time.value?.doubleValue ?? 0) / 1000) "
+                      + "decoded=\(stats.decodedVideo) displayed=\(stats.displayedPictures) lost=\(stats.lostPictures) "
+                      + "decodedAudio=\(stats.decodedAudio) playedAudio=\(stats.playedAudioBuffers) lostAudio=\(stats.lostAudioBuffers)")
+            }
+        }
+        print("PASS: Full HD 1080p50 with sound (AVPlayer + VLC)")
+    }
+    #endif
+
     @MainActor private static func checkSessionRecovery(_ engine: PlaybackSettings.Engine, mediaURL: URL, window: SmokeWindow) async throws {
         let id = "recovery-\(engine.rawValue)"
         let resumed = IPTVItem(id: id, sourceID: UUID(), name: id, group: "Integration", logoURL: nil,

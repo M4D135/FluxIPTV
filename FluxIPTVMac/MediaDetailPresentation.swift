@@ -63,6 +63,8 @@ struct MediaDetailPresentation: View {
     @StateObject private var trailer = TrailerPreviewController()
     @State private var automaticTrailerCancelled = false
     @State private var excerptURL: URL?
+    /// What was learnt on line about the trailer of this title (`TrailerFinder`).
+    @State private var trailerPlan: TrailerPlan?
     @State private var seasons: [IPTVSeason] = []
     @State private var selectedEpisodeID: String?
     @State private var seasonLoading = false
@@ -74,7 +76,9 @@ struct MediaDetailPresentation: View {
     @State private var filmSynopsisPageCount = 1
     @State private var castPage = 0
     @State private var castPageCount = 1
+    #if os(iOS)
     @State private var filmEdgeReturnID = "play"
+    #endif
     @State private var focusedID = "play"
     @FocusState private var nativeFocus: String?
     @State private var startingPlayback = false
@@ -95,10 +99,11 @@ struct MediaDetailPresentation: View {
          play: @escaping () -> Void, playEpisode: @escaping (IPTVItem, [IPTVSeason]) -> Void,
          favorite: @escaping (IPTVItem?) -> Void, quickFavorite: @escaping () -> Void, isFavorite: Bool, remoteEvent: MediaDetailRemoteEvent?,
          initialSeasons: [IPTVSeason] = [], initialSeasonNumber: Int? = nil,
-         initialEpisodeID: String? = nil, suspended: Bool = false,
+         initialEpisodeID: String? = nil, suspended: Bool = false, automaticallyPreview: Bool = true,
          expanded: Bool = true, hero: MediaDetailHero? = nil,
          credits: IPTVTitleCredits = .init(), onPrevious: (() -> Void)? = nil, onNext: (() -> Void)? = nil,
          seasonChanged: @escaping (Int) -> Void = { _ in }) {
+        _automaticTrailerCancelled = State(initialValue: !automaticallyPreview)
         self.expanded = expanded
         self.hero = hero
         self.seasonChanged = seasonChanged
@@ -241,6 +246,7 @@ struct MediaDetailPresentation: View {
             excerptURL = try? library.playbackURLs(for: item).first
         }
         .task(id: trailerScheduleKey) { scheduleTrailer() }
+        .task(id: trailerLookupKey) { await lookUpTrailer() }
         .onChange(of: initialSeasons) { _, value in
             guard !value.isEmpty else { return }
             seasons = value
@@ -272,20 +278,11 @@ struct MediaDetailPresentation: View {
             #if os(tvOS)
             if old != nil, focusedID != value, FluxPointerState.shared.isPointing(at: value) { cancelAutomaticTrailer() }
             #endif
-            if let old, value == "detail-previous" || value == "detail-next" {
-                #if os(tvOS)
-                // Both arrows span the full height as focus sections. Moving
-                // inward can land on the opposite arrow across the film.
-                if old == (value == "detail-next" ? "detail-previous" : "detail-next"),
-                   FluxPointerState.shared.lastFocusHeading.contains(value == "detail-next" ? .right : .left),
-                   !UIAccessibility.isVoiceOverRunning,
-                   !FluxPointerState.shared.isPointing(at: value) {
-                    setFocus(focusRows.joined().contains(filmEdgeReturnID) ? filmEdgeReturnID : openingFocus)
-                    return
-                }
-                #endif
-                if focusRows.joined().contains(old) { filmEdgeReturnID = old }
+            #if os(iOS)
+            if let old, (value == "detail-previous" || value == "detail-next"), focusRows.joined().contains(old) {
+                filmEdgeReturnID = old
             }
+            #endif
             focusedID = value
             if value.hasPrefix("episode:") { selectedEpisodeID = String(value.dropFirst("episode:".count)) }
             #if os(tvOS)
@@ -481,11 +478,13 @@ struct MediaDetailPresentation: View {
                     }
                     .accessibilityIdentifier("media-detail-cast")
                 }
+                #if os(iOS)
                 HStack {
                     filmNeighbourControl(previous: true)
                     Spacer()
                     filmNeighbourControl(previous: false)
                 }
+                #endif
             }
         }
     }
@@ -839,15 +838,17 @@ struct MediaDetailPresentation: View {
             chooseSeason(number); return
         }
         #endif
+        #if os(iOS)
         if !item.isSeriesCollection, [.up, .down, .left, .right].contains(action) {
             moveWithinFilm(action)
             return
         }
+        #endif
         switch action {
         case .back, .home: dismiss()
         case .playPause: if trailer.isPresented { trailer.togglePlayback() } else { startPlayback() }
         case .up, .down, .left, .right:
-                if let target = RemoteNavigation.move(from: focusedID, action: action, rows: focusRows) {
+            if let target = RemoteNavigation.move(from: focusedID, action: action, rows: focusRows) {
                 setFocus(target)
                 if target.hasPrefix("episode:") { selectedEpisodeID = String(target.dropFirst("episode:".count)) }
             }
@@ -858,8 +859,10 @@ struct MediaDetailPresentation: View {
             case "trailer": operateTrailer()
             case "trailer-back": returnFromTrailer()
             case "trailer-cancel": cancelAutomaticTrailer(); setFocus("trailer")
+            #if os(iOS)
             case "detail-previous": moveToNeighbour(previous: true)
             case "detail-next": moveToNeighbour(previous: false)
+            #endif
             case "synopsis-previous": moveFilmSynopsis(-1)
             case "synopsis-next": moveFilmSynopsis(1)
             case "cast-previous": moveCast(-1)
@@ -868,12 +871,15 @@ struct MediaDetailPresentation: View {
             case "retry-episodes": seasonReload = UUID()
             default: startPlayback()
             }
+        #if os(iOS)
         case .previous: if !item.isSeriesCollection { moveToNeighbour(previous: true) }
         case .next: if !item.isSeriesCollection { moveToNeighbour(previous: false) }
+        #endif
         default: break
         }
     }
 
+    #if os(iOS)
     /// Horizontal arrows first visit the controls of the current row, then
     /// the visible edge arrow. Only a second outward press changes the film.
     private func moveWithinFilm(_ action: RemoteAction) {
@@ -906,6 +912,8 @@ struct MediaDetailPresentation: View {
         change()
     }
 
+    #endif
+
     private func moveFilmSynopsis(_ delta: Int) {
         guard filmSynopsisPageCount > 1 else { setFocus(openingFocus); return }
         filmSynopsisPage = max(0, min(filmSynopsisPageCount - 1, filmSynopsisPage + delta))
@@ -926,26 +934,62 @@ struct MediaDetailPresentation: View {
         #endif
     }
 
-    private var trailerRoute: TrailerPreviewRoute {
+    /// What the provider names as the trailer of this title.
+    private var providerTrailer: TrailerPreviewRoute {
         let url = details.trailerURL ?? item.details.trailerURL
         #if FLUX_CATALOG_UI_TESTING
         // The UI bench supplies only its own local movie, never a remote URL.
         if let url, url.isFileURL { return .native(url) }
         #endif
-        let route = TrailerPreviewRoute.resolve(url)
+        return TrailerPreviewRoute.resolve(url)
+    }
+
+    /// The best trailer known at this moment: a stream of the provider, a
+    /// video that is still on line, a trailer found elsewhere, and at last an
+    /// excerpt of the film itself (`TrailerPlan`).
+    private var trailerRoute: TrailerPreviewRoute {
+        let provider = providerTrailer
+        var plan = trailerPlan ?? TrailerPlan(provider: provider)
+        plan.provider = provider
+        plan.excerpt = excerptURL
+        let route = plan.route(playsYouTube: TrailerPreviewController.playsYouTube)
         if TrailerPreviewController.supports(route) { return route }
         return excerptURL.map(TrailerPreviewRoute.excerpt) ?? .unavailable
     }
 
+    /// The countdown starts again when the title, its trailer as the provider
+    /// names it or the state of the fiche changes, and when a trailer becomes
+    /// playable at all. What is learnt on line meanwhile does not start it
+    /// again: the countdown plays the best route known when it ends.
     private var trailerScheduleKey: String {
-        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(excerptURL != nil)|\(expanded)|\(suspended)|\(scenePhase == .active)|\(automaticTrailerCancelled)"
+        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(excerptURL != nil)|\(expanded)|\(suspended)|\(scenePhase == .active)|\(automaticTrailerCancelled)|\(TrailerPreviewController.supports(trailerRoute))"
     }
 
     private func scheduleTrailer() {
         guard item.kind == .movie, !item.isSeriesCollection, expanded, !suspended, scenePhase == .active,
               !automaticTrailerCancelled, !expandedDescription,
               TrailerPreviewController.supports(trailerRoute) else { trailer.cancelCountdown(); return }
-        trailer.schedule(trailerRoute, fallback: excerptURL)
+        trailer.schedule { (trailerRoute, excerptURL) }
+    }
+
+    /// One question per film, asked once the fiche has settled. Series are
+    /// not asked for: the collection of the archive holds trailers of films.
+    private var trailerLookupKey: String {
+        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(expanded)"
+    }
+
+    private func lookUpTrailer() async {
+        if trailerPlan != nil { trailerPlan = nil }
+        guard item.kind == .movie, !item.isSeriesCollection, expanded, TrailerFinder.enabled else { return }
+        let provider = providerTrailer
+        if case .native = provider { return }
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        guard !Task.isCancelled else { return }
+        let year = TrailerTitleMatch.year(in: details.year ?? item.details.year ?? "")
+        let language = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+        let plan = await TrailerFinder.shared.plan(provider: provider, title: item.name, year: year, excerpt: nil, interfaceLanguage: language)
+        guard !Task.isCancelled else { return }
+        if plan.found != nil || plan.providerGone { trailerPlan = plan }
     }
 
     private func cancelAutomaticTrailer() {
@@ -999,6 +1043,7 @@ struct MediaDetailPresentation: View {
         }
     }
 
+    #if os(iOS)
     @ViewBuilder private func filmNeighbourControl(previous: Bool) -> some View {
         if item.kind == .movie {
             let id = previous ? "detail-previous" : "detail-next"
@@ -1009,22 +1054,10 @@ struct MediaDetailPresentation: View {
             }
             .disabled(!available)
             .accessibilityHint(available ? "Afficher la fiche de ce film sans revenir au catalogue." : "Fin de cette sélection de films.")
-            #if os(tvOS)
-            .onMoveCommand { direction in
-                guard focusedID == id, FluxPointerState.shared.movesSelection else { return }
-                if direction == (previous ? .left : .right) { moveToNeighbour(previous: previous); return }
-                switch direction {
-                case .left: moveWithinFilm(.left)
-                case .right: moveWithinFilm(.right)
-                case .up: moveWithinFilm(.up)
-                case .down: moveWithinFilm(.down)
-                @unknown default: break
-                }
-                claimFocus()
-            }
-            #endif
         }
     }
+
+    #endif
 
     private func crewText(_ people: [IPTVPersonCredit]) -> String {
         people.map { person in
@@ -1551,36 +1584,27 @@ extension MediaDetailPresentation {
 
     private func filmSheet(_ sheet: CGSize) -> some View {
         let padding = Desk.tv(6)
-        let edgeWidth = Desk.tv(36)
         let gap = Desk.tv(8)
-        let columnWidth = max(1, sheet.width - 2 * (padding + edgeWidth + gap) - gap)
+        let columnWidth = max(1, sheet.width - 2 * padding - gap)
         let mediaWidth = min(columnWidth * 0.63, max(columnWidth * 0.50, columnWidth - Desk.tv(570)))
-        return HStack(spacing: gap) {
-            filmNeighbourControl(previous: true)
-                .frame(width: edgeWidth).frame(maxHeight: .infinity)
-                .deskFocusSection()
-            VStack(alignment: .leading, spacing: Desk.tv(18)) {
-                HStack(spacing: Desk.tv(20)) {
-                    control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
-                    kindBadge
-                    Spacer(minLength: Desk.tv(12))
-                }
-                .deskFocusSection()
-                HStack(alignment: .top, spacing: gap) {
-                    filmInformation
-                    filmMedia.frame(width: mediaWidth)
-                }
-                .frame(maxHeight: .infinity)
-                if !titleCredits.cast.isEmpty {
-                    filmCastStrip.frame(height: min(Desk.tv(240), max(Desk.tv(154), sheet.height * 0.21)))
-                }
-                controlsHint
+        return VStack(alignment: .leading, spacing: Desk.tv(18)) {
+            HStack(spacing: Desk.tv(20)) {
+                control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
+                kindBadge
+                Spacer(minLength: Desk.tv(12))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            filmNeighbourControl(previous: false)
-                .frame(width: edgeWidth).frame(maxHeight: .infinity)
-                .deskFocusSection()
+            .deskFocusSection()
+            HStack(alignment: .top, spacing: gap) {
+                filmInformation
+                filmMedia.frame(width: mediaWidth)
+            }
+            .frame(maxHeight: .infinity)
+            if !titleCredits.cast.isEmpty {
+                filmCastStrip.frame(height: min(Desk.tv(240), max(Desk.tv(154), sheet.height * 0.21)))
+            }
+            controlsHint
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, padding)
         .padding(.vertical, Desk.tv(20))
         .frame(width: sheet.width, height: sheet.height)

@@ -45,40 +45,74 @@ extension FluxDockItem {
     }
 }
 
-/// The pictures of the packs, decoded once at each size they are shown.
-@MainActor enum DockPackArt {
-    private static var cache: [String: CGImage] = [:]
+struct DockPackArtwork: Hashable, Sendable {
+    enum Form: Hashable, Sendable { case icon(Int), plate(standing: Bool) }
+    let name: String
+    let form: Form
 
-    private static func url(_ name: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: "heic", subdirectory: "DockPacks")
-    }
-
-    /// An icon of `pack`, at least `pixels` a side (in steps, so that the
-    /// loupe does not decode a picture at every size it passes).
-    static func icon(_ pack: String, _ picture: String, pixels: CGFloat) -> CGImage? {
+    static func icon(_ pack: String, _ picture: String, pixels: CGFloat) -> Self {
         let step = min(640, max(128, (pixels / 128).rounded(.up) * 128))
-        let key = "\(pack)/\(picture)@\(Int(step))"
-        if let image = cache[key] { return image }
-        guard let url = url("\(pack)-\(picture)"), let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                        kCGImageSourceThumbnailMaxPixelSize: step,
-                                        kCGImageSourceCreateThumbnailWithTransform: true,
-                                        kCGImageSourceShouldCacheImmediately: true]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        cache[key] = image
-        return image
+        return Self(name: "\(pack)-\(picture)", form: .icon(Int(step)))
     }
 
-    /// The plate of `pack`, lying or standing.
-    static func plate(_ pack: String, standing: Bool) -> CGImage? {
-        let key = "plate/\(pack)/\(standing)"
-        if let image = cache[key] { return image }
-        guard let url = url("plate-\(pack)"), let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let lying = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
-        else { return nil }
-        let image = standing ? turned(lying) ?? lying : lying
-        cache[key] = image
-        return image
+    static func plate(_ pack: String, standing: Bool) -> Self {
+        Self(name: "plate-\(pack)", form: .plate(standing: standing))
+    }
+
+    fileprivate var key: NSString {
+        switch form {
+        case .icon(let pixels): "\(name)@\(pixels)" as NSString
+        case .plate(let standing): "\(name)/\(standing)" as NSString
+        }
+    }
+
+    func canDisplay(whileLoading other: Self) -> Bool {
+        if self == other { return true }
+        if name == other.name, case .icon = form, case .icon = other.form { return true }
+        return false
+    }
+}
+
+/// The background actor serializes ImageIO work and shares a decoded image between simultaneous views.
+actor DockPackArt {
+    static let shared = DockPackArt()
+    private static let cache: NSCache<NSString, FluxBitmap> = {
+        let result = NSCache<NSString, FluxBitmap>()
+        result.totalCostLimit = 16 * 1024 * 1024
+        return result
+    }()
+
+    nonisolated static func cached(_ artwork: DockPackArtwork) -> FluxBitmap? {
+        cache.object(forKey: artwork.key)
+    }
+
+    func load(_ artwork: DockPackArtwork) -> FluxBitmap? {
+        if let hit = Self.cached(artwork) { return hit }
+        guard !Task.isCancelled, let image = decode(artwork) else { return nil }
+        let result = FluxBitmap(image)
+        Self.cache.setObject(result, forKey: artwork.key, cost: image.bytesPerRow * image.height)
+        return result
+    }
+
+    private func decode(_ artwork: DockPackArtwork) -> CGImage? {
+        if case .plate(standing: true) = artwork.form,
+           let lying = Self.cached(DockPackArtwork(name: artwork.name, form: .plate(standing: false)))?.image {
+            return Self.turned(lying) ?? lying
+        }
+        guard let url = Bundle.main.url(forResource: artwork.name, withExtension: "heic", subdirectory: "DockPacks"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        switch artwork.form {
+        case .icon(let pixels):
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                            kCGImageSourceThumbnailMaxPixelSize: pixels,
+                                            kCGImageSourceCreateThumbnailWithTransform: true,
+                                            kCGImageSourceShouldCacheImmediately: true]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        case .plate(let standing):
+            guard let lying = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+            else { return nil }
+            return standing ? Self.turned(lying) ?? lying : lying
+        }
     }
 
     /// A quarter turn: the left end of the plate goes to the top.
@@ -94,6 +128,23 @@ extension FluxDockItem {
     }
 }
 
+/// Keep the current picture across a focus move, a cache eviction or a change of thumbnail size.
+private struct DockPackImage<Content: View>: View {
+    let artwork: DockPackArtwork
+    @ViewBuilder let content: (CGImage?) -> Content
+    @State private var displayed: (artwork: DockPackArtwork, bitmap: FluxBitmap)?
+
+    var body: some View {
+        let previous = displayed.flatMap { $0.artwork.canDisplay(whileLoading: artwork) ? $0.bitmap : nil }
+        content((DockPackArt.cached(artwork) ?? previous)?.image)
+            .task(id: artwork) {
+                let result = await DockPackArt.shared.load(artwork)
+                guard !Task.isCancelled, let result else { return }
+                displayed = (artwork, result)
+            }
+    }
+}
+
 /// The plate of a drawn pack. Its ends, half as long as the plate is thick,
 /// keep their curve and their ornaments; what lies between them stretches.
 struct DockPackPlate: View {
@@ -104,15 +155,17 @@ struct DockPackPlate: View {
         GeometryReader { geometry in
             let size = geometry.size
             let standing = size.height > size.width
-            if let art = DockPackArt.plate(pack, standing: standing) {
-                // The picture is a capsule: its ends are half its thickness.
-                let thickness = CGFloat(standing ? art.width : art.height)
-                let scale = max(0.1, thickness / 2 / max(1, radius))
-                let cap = max(1, (thickness / 2 - 2) / scale)
-                Image(decorative: art, scale: scale)
-                    .resizable(capInsets: EdgeInsets(top: cap, leading: cap, bottom: cap, trailing: cap), resizingMode: .stretch)
-                    .frame(width: size.width, height: size.height)
-                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+            DockPackImage(artwork: .plate(pack, standing: standing)) { art in
+                if let art {
+                    // The picture is a capsule: its ends are half its thickness.
+                    let thickness = CGFloat(standing ? art.width : art.height)
+                    let scale = max(0.1, thickness / 2 / max(1, radius))
+                    let cap = max(1, (thickness / 2 - 2) / scale)
+                    Image(decorative: art, scale: scale)
+                        .resizable(capInsets: EdgeInsets(top: cap, leading: cap, bottom: cap, trailing: cap), resizingMode: .stretch)
+                        .frame(width: size.width, height: size.height)
+                        .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                }
             }
         }
         .allowsHitTesting(false)
@@ -134,8 +187,8 @@ struct DockPackDestination: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: side * theme.packTileRadius, style: .continuous)
-        Group {
-            if let art = DockPackArt.icon(pack, item.packPicture, pixels: side * displayScale * 2) {
+        DockPackImage(artwork: .icon(pack, item.packPicture, pixels: side * displayScale * 2)) { art in
+            if let art {
                 Image(decorative: art, scale: 1).resizable().interpolation(.high)
             } else {
                 Image(systemName: item.symbol).font(.system(size: side * 0.46, weight: .medium))

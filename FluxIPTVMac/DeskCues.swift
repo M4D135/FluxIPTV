@@ -2,17 +2,8 @@ import SwiftUI
 
 // MARK: - Where the remote is
 //
-// "on devrait faire un léger effet mouvement widget Apple TV sur le panel
-// pour montrer dans quelle zone on est ; marque pas zones, trouve un terme
-// ou autre ou limite p'tit logo … mais discret" ; "le tips zone suivante
-// fous-le ailleurs et fais-le plus discret, genre bas milieu et plus petit"
-// (David, 26/11). The part of the screen that holds the remote shows a thin
-// edge, crossed once by a glint as it is entered; at the foot of the screen
-// a plan lights the same part, beside the key that goes to the next.
-// "vire l'heure on s'en fout" ; "l'indicateur de zone fais le plus gros et
-// bien dans le coin bas droite du coup qui remplacera l'heure" (David, 27/11):
-// beside a dock at the bottom, the plan stands in the corner where the clock
-// was, as large as the clock was.
+// A glint follows focus into the active zone. The miniature and its key share a
+// fixed place at the top-right of the usable screen, beside a visible right dock.
 
 /// What the small plan of the screen shows.
 struct DeskMapModel: Equatable {
@@ -27,28 +18,30 @@ struct DeskMapModel: Equatable {
 /// that holds the remote lit, and beside it the key that goes to the next.
 struct DeskMiniMap: View, Equatable {
     let model: DeskMapModel
-
-    private static let width: CGFloat = 54
-    private static let height: CGFloat = 30
+    let canChangeZone: Bool
+    static var cornerInset: CGFloat { Desk.tv(4) }
+    static var width: CGFloat { Desk.tv(114) }
+    static var height: CGFloat { Desk.tv(40) }
+    static var clearance: CGFloat { width + 2 * cornerInset + Desk.tv(6) }
 
     var body: some View {
-        HStack(spacing: Desk.pt(10)) {
-            plan
-            key
+        HStack(spacing: Desk.tv(8)) {
+            plan.deskLayoutProbe("desk-zone-map")
+            key.opacity(canChangeZone ? 1 : 0.6).deskLayoutProbe("desk-zone-key")
         }
-        .padding(.horizontal, Desk.pt(14)).frame(height: Desk.pt(44))
-        .fluxWindow(radius: Desk.pt(22))
+        .frame(width: Self.width, height: Self.height)
+        .fluxWindow(radius: Self.height / 2)
         .accessibilityElement(children: .ignore)
         #if os(tvOS)
-        .accessibilityLabel("Lecture/Pause : partie suivante de l’écran")
+        .accessibilityLabel(canChangeZone ? Text("Lecture/Pause : partie suivante de l’écran") : Text("Navigation"))
         #else
-        .accessibilityLabel("Tabulation : partie suivante de l’écran")
-        .help("Tab passe d’une partie de l’écran à la suivante, dans le sens des aiguilles d’une montre : contenu, aperçu, barre, colonne, recherche. ⌘ + flèche va droit à la partie de ce côté.")
+        .accessibilityLabel(canChangeZone ? Text("Tabulation : partie suivante de l’écran") : Text("Navigation"))
+        .help(canChangeZone
+              ? Text("Tab passe d’une partie de l’écran à la suivante, dans le sens des aiguilles d’une montre : contenu, aperçu, barre, colonne, recherche. ⌘ + flèche va droit à la partie de ce côté.")
+              : Text("Navigation"))
         #endif
         .accessibilityIdentifier("desk-zone-hint")
-        #if os(macOS) && FLUX_CATALOG_UI_TESTING
-        .background(CatalogDetailControlFrameProbe(identifier: "desk-zone-hint").allowsHitTesting(false))
-        #endif
+        .deskLayoutProbe("desk-zone-hint")
     }
 
     /// The key, drawn small as a key.
@@ -60,15 +53,15 @@ struct DeskMiniMap: View, Equatable {
             Text("⇥").fontWeight(.heavy)
             #endif
         }
-        .font(.system(size: Desk.pt(17), weight: .bold))
+        .font(.system(size: Desk.tv(15), weight: .bold))
         .foregroundStyle(.white.opacity(0.85))
-        .padding(.horizontal, Desk.pt(7)).frame(minHeight: Desk.pt(27))
+        .frame(width: Desk.tv(30), height: Desk.tv(25))
         .overlay(RoundedRectangle(cornerRadius: Desk.pt(7), style: .continuous)
             .strokeBorder(.white.opacity(0.5), lineWidth: 1.5))
     }
 
     private var plan: some View {
-        let w = Desk.pt(Self.width), h = Desk.pt(Self.height)
+        let w = Desk.tv(50), h = Desk.tv(28)
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: Desk.pt(5), style: .continuous)
                 .strokeBorder(.white.opacity(0.45), lineWidth: 1.5)
@@ -90,27 +83,39 @@ struct DeskMiniMap: View, Equatable {
         let scale = max(1, size.width / 30)
         let inset = 2.5 * scale, gap = 1.5 * scale, bar = 3 * scale
         var area = CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
-        var barRect: CGRect
+        let barRect: CGRect
         switch dock {
-        case .bottom, .corner:
+        case .bottom:
             barRect = CGRect(x: area.minX + area.width * 0.25, y: area.maxY - bar, width: area.width * 0.5, height: bar)
             area.size.height -= bar + gap
         case .top:
             barRect = CGRect(x: area.minX + area.width * 0.25, y: area.minY, width: area.width * 0.5, height: bar)
-            area.origin.y += bar + gap; area.size.height -= bar + gap
+            area.origin.y += bar + gap
+            area.size.height -= bar + gap
+        case .corner, .aboveColumn:
+            let y = dock == .corner ? area.maxY - bar : area.minY
+            barRect = CGRect(x: area.minX, y: y, width: area.width * 0.22, height: bar)
         case .leading:
             barRect = CGRect(x: area.minX, y: area.minY + area.height * 0.2, width: bar, height: area.height * 0.6)
-            area.origin.x += bar + gap; area.size.width -= bar + gap
+            area.origin.x += bar + gap
+            area.size.width -= bar + gap
         case .trailing:
             barRect = CGRect(x: area.maxX - bar, y: area.minY + area.height * 0.2, width: bar, height: area.height * 0.6)
             area.size.width -= bar + gap
         }
-        // Under the column, the bar is as wide as the column.
-        if dock == .corner { barRect = CGRect(x: area.minX, y: barRect.minY, width: area.width * 0.22, height: bar) }
-        let top = CGRect(x: area.minX, y: area.minY, width: area.width, height: 2.5 * scale)
-        let below = CGRect(x: area.minX, y: top.maxY + gap, width: area.width, height: area.maxY - top.maxY - gap)
-        let column = CGRect(x: below.minX, y: below.minY, width: below.width * 0.22, height: below.height)
-        let rest = CGRect(x: column.maxX + gap, y: below.minY, width: below.maxX - column.maxX - gap, height: below.height)
+
+        let columnWidth = area.width * 0.22
+        let headerX = dock.isCompact ? area.minX + columnWidth + gap : area.minX
+        let top = CGRect(x: headerX, y: area.minY, width: area.maxX - headerX, height: 2.5 * scale)
+        let columnTop = switch dock {
+        case .aboveColumn: barRect.maxY + gap
+        case .corner: area.minY
+        default: top.maxY + gap
+        }
+        let columnBottom = dock == .corner ? barRect.minY - gap : area.maxY
+        let column = CGRect(x: area.minX, y: columnTop, width: columnWidth, height: columnBottom - columnTop)
+        let rest = CGRect(x: column.maxX + gap, y: top.maxY + gap, width: area.maxX - column.maxX - gap,
+                          height: area.maxY - top.maxY - gap)
         switch part {
         case .dock: return barRect
         case .top: return top

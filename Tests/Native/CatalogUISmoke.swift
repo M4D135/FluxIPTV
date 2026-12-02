@@ -156,6 +156,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try require(!NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
                                 "The CI process still sees Reduce Transparency; native glass cannot be assessed.")
                 }
+                try await ArtworkLoadingSmoke.verify()
                 try await run(output: output)
                 if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("player-programmes.png") ?? true {
                     try await verifyLiveProgrammeKeyboard(output: output)
@@ -204,8 +205,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // defaults survive removal of the persistent domain: the next
             // scenario must start with the application's actual Back default.
             DeskBackBehavior.storageKey: DeskBackBehavior.defaultValue.rawValue,
-            // Hidden by default since the 0.9.17: the screens of the bench
-            // were drawn with the dock, and keep it unless a scenario hides it.
+            // The original scenarios describe a bottom dock. Position-specific captures override both preferences.
+            FluxDockPosition.storageKey: FluxDockPosition.bottom.rawValue,
             FluxDockVisibility.storageKey: true
         ]
         let values = base.merging(overrides) { _, scenario in scenario }
@@ -267,6 +268,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         var studio: StudioShelf? = nil
         var studioStart: String? = nil
         var gallery = false
+
+        var measuredDockEdge: FluxDockPosition? {
+            guard let raw = defaults[FluxDockPosition.storageKey] as? String, let edge = FluxDockPosition(rawValue: raw),
+                  edge != .top, filename == "catalog-navigation-\(raw).png" || filename == "dock-\(raw).png" else { return nil }
+            return edge
+        }
     }
 
     @MainActor private static func run(output: URL) async throws {
@@ -340,8 +347,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let restoredEpisodeID = "fixture-series-s12-e15"
         try require(seasons.first(where: { $0.number == 12 })?.episodes.contains(where: { $0.id == restoredEpisodeID }) == true,
                     "The requested S12/E15 restoration fixture is missing or has an unexpected identifier.")
-        let playback = PlaybackController()
-        defer { playback.stop(); ArtworkLoader.cache.removeAllObjects() }
+        defer { ArtworkLoader.cache.removeAllObjects() }
         var scenarios = [
             Scenario(kind: .live, filename: "home.png", home: true),
             Scenario(kind: .live, filename: "catalog-tv.png"),
@@ -365,6 +371,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .live, filename: "settings-keyboard.png", settings: .remote),
             Scenario(kind: .live, filename: "player-live.png", player: "live"),
             Scenario(kind: .movie, filename: "player-film.png", player: "film"),
+            Scenario(kind: .series, filename: "player-episode-paused.png", player: "episode-paused"),
             Scenario(kind: .movie, filename: "player-languages.png", player: "tracks"),
             Scenario(kind: .live, filename: "player-settings.png", playerSettings: true, player: "live"),
             Scenario(kind: .live, filename: "player-zapping.png", zapList: true),
@@ -533,7 +540,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let folder = DockEntry.stack(listID: FavoritePresets.defaultID(for: .movie)).id
         scenarios.append(Scenario(kind: .movie, filename: "dock-shortcuts.png", dock: "light",
                                   defaults: ["fluxiptv.fixture.dockPointer": 7]))
-        for position in [FluxDockPosition.corner, .leading, .trailing, .top, .bottom] {
+        for position in [FluxDockPosition.corner, .aboveColumn, .leading, .trailing, .top, .bottom] {
             scenarios.append(Scenario(kind: .live, filename: "catalog-navigation-\(position.rawValue).png",
                                       defaults: [FluxDockPosition.storageKey: position.rawValue]))
         }
@@ -559,7 +566,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         // Without the dock a screen takes the whole window, Back and Home at
         // the top of its column.
         scenarios.append(Scenario(kind: .movie, filename: "dock-hidden.png", dock: "light",
-                                  defaults: [FluxDockVisibility.storageKey: false]))
+                                  defaults: [FluxDockVisibility.storageKey: false, FluxDockPosition.storageKey: FluxDockPosition.trailing.rawValue]))
         scenarios.append(Scenario(kind: .live, filename: "dock-hidden-live.png",
                                   defaults: [FluxDockVisibility.storageKey: false], gallery: true))
         // On another edge the dock keeps the same things, and its folder
@@ -616,9 +623,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 kind: item.kind, directURL: nil, xtreamStreamID: nil, fileExtension: nil,
                 isSeriesCollection: item.isSeriesCollection, details: item.details)
         }
-        for position in FluxDockPosition.allCases where position != FluxDockPosition.defaultValue {
-            scenarios.append(Scenario(kind: .movie, filename: "dock-\(position.rawValue).png",
-                                      defaults: [FluxDockPosition.storageKey: position.rawValue], gallery: true))
+        for position in FluxDockPosition.allCases {
+            scenarios.append(Scenario(kind: .movie, filename: "dock-\(position.rawValue).png", manyFilms: position != .top,
+                                      defaults: [FluxDockPosition.storageKey: position.rawValue], gallery: position != .corner))
         }
         // Titles that carry their language and their year, categories by
         // language, and no jacket: only the first films have one.
@@ -631,14 +638,30 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                             group: group, logoURL: nil, kind: .movie, directURL: nil, xtreamStreamID: nil, fileExtension: nil,
                             details: IPTVDetails(synopsis: "Un film local de démonstration, sans adresse de flux.", year: "\(1990 + index % 37)"))
         }
+        // A compact window can fit more live rows than the original 24-channel artwork set fills.
+        let layoutChannels = (24..<60).map { index in
+            IPTVItem(id: "fixture-layout-live-\(index)", sourceID: source.id, name: "Chaîne \(index + 1)",
+                     group: categories[index % categories.count], logoURL: items[index % 24].logoURL, kind: .live,
+                     directURL: nil, xtreamStreamID: nil, fileExtension: nil)
+        }
         var captureFailures: [String] = []
+        var columnDockPanels: [IPTVMediaKind: CGRect] = [:]
+        var zoneCorner: CGPoint?
         for scenario in scenarios where CatalogCaptureOptions.only?.contains(scenario.filename) ?? (!scenario.gallery || CatalogCaptureOptions.gallery) {
             beginStage(scenario.filename)
             let start = ProcessInfo.processInfo.systemUptime
             let kind = scenario.kind
+            let exerciseFilmRoute = kind == .movie && scenario.measuredDockEdge != nil && !CatalogCaptureOptions.background
+            let playback = PlaybackController()
+            defer { playback.stop() }
+            if exerciseFilmRoute { playback.simulateFixturePlayback() }
             configureDefaults(scenario.defaults, writable: !scenario.expectedDefaults.isEmpty)
-            let library = IPTVLibrary(catalogFixture: source,
-                                      items: scenario.languages ? labelled : scenario.manyFilms ? items + manyFilms : items, kind: kind)
+            let sourceItems: [IPTVItem]
+            if scenario.languages { sourceItems = labelled }
+            else if scenario.manyFilms { sourceItems = items + manyFilms }
+            else if kind == .live && scenario.measuredDockEdge != nil { sourceItems = items + layoutChannels }
+            else { sourceItems = items }
+            let library = IPTVLibrary(catalogFixture: source, items: sourceItems, kind: kind)
             try require(library.catalogResults.all.items.first != nil && !library.isLoading && !library.isFiltering, "Fixture catalogue was not installed synchronously.")
             if scenario.languages {
                 try require(library.mediaLanguages.map(\.code) == ["en", "fr"], "The labelled fixture did not yield its two languages: \(library.mediaLanguages.map(\.code)).")
@@ -726,6 +749,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             }
             defer { playback.clearFixtureProgress() }
             let selected = library.catalogResults.all.items.first
+            // Keep the dock contents identical while comparing a film the viewer has previously visited.
+            if exerciseFilmRoute, let selected { library.visitDock(DockShortcut(item: selected)) }
             if scenario.detail, kind == .movie, let selected {
                 let portrait = artworkRoot.appendingPathComponent("fixture-person-camille.png")
                 cache(try fixtureArtwork(width: 120, height: 180, index: 1,
@@ -739,7 +764,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 library.cacheFixtureInfo(IPTVTitleInfo(details: selected.details, backdropURL: selected.backdropURL,
                                                        credits: credits), for: selected)
             }
-            if let mode = scenario.player, let item = selected {
+            let playerItem = scenario.player == "episode-paused" ? seasons.last?.episodes.first : selected
+            if let mode = scenario.player, let item = playerItem {
                 // The published state of a media that plays, and nothing else:
                 // no engine starts and no connection opens.
                 if mode == "live" || mode == "banner" {
@@ -747,7 +773,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                          audio: [PlaybackTrack(id: "a1", title: "Français", selected: true),
                                                  PlaybackTrack(id: "a2", title: "Audiodescription", selected: false)])
                 } else {
-                    playback.showFixture(item, playing: true, fraction: 0.357, elapsed: "42:10", duration: "1:58:00",
+                    playback.showFixture(item, playing: mode != "episode-paused", fraction: 0.357, elapsed: "42:10", duration: "1:58:00",
                                          audio: [PlaybackTrack(id: "a1", title: "Français", selected: true),
                                                  PlaybackTrack(id: "a2", title: "Anglais (version originale)", selected: false),
                                                  PlaybackTrack(id: "a3", title: "Espagnol", selected: false)],
@@ -756,7 +782,6 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                                      PlaybackTrack(id: "s3", title: "Anglais", selected: false)])
                 }
             }
-            defer { if scenario.player != nil { playback.stop() } }
             var observedFocus: String?
             var keysPlayed = false
             let root = ContentView(fixtureSelection: selected, fixtureSeasons: kind == .series ? seasons : [],
@@ -819,7 +844,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             CATransaction.flush()
             try await Task.sleep(nanoseconds: 300_000_000)
             try require((playback.playingItem == nil || scenario.player != nil) && playback.player.currentItem == nil,
-                        "A visual capture unexpectedly started main playback.")
+                        "\(scenario.filename) unexpectedly started main playback (item=\(playback.playingItem?.id ?? "none"), native=\(playback.player.currentItem != nil)).")
             let filename = scenario.filename
             if !scenario.actions.isEmpty {
                 try require(keysPlayed, "\(filename): the keys \(scenario.actions) had not all been played after twenty seconds; the selection was on \(observedFocus ?? "nothing").")
@@ -845,8 +870,36 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try await verifyCatalogPointer(in: host, window: window, live: kind == .live)
                 }
                 try await capture(host, window: window, to: output.appendingPathComponent(filename))
+                if scenario.player != nil && !scenario.playerSettings {
+                    try require(mountedZoneControls(in: host).isEmpty, "Zone controls appeared over video in " + filename)
+                    if scenario.player == "episode-paused" {
+                        try require(playback.playingItem?.id == playerItem?.id && !playback.isPlaying, "Expected the paused episode.")
+                    }
+                }
+                if scenario.measuredDockEdge != nil || ["catalog-navigation-top.png", "home.png", "settings-sources.png",
+                                                       "movie-detail.png", "dock-hidden.png"].contains(filename) {
+                    let besideRail = scenario.measuredDockEdge == .trailing
+                    let zones = try verifyZoneCorner(in: host, reference: zoneCorner, besideRightDock: besideRail)
+                    if !besideRail { zoneCorner = CGPoint(x: zones.group.maxX, y: zones.group.minY) }
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                    let path = output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-zones.json"))
+                    try encoder.encode(zones).write(to: path, options: .atomic)
+                }
+                if let edge = scenario.measuredDockEdge, let selected {
+                    let panel = try await verifyDockLayout(in: host, window: window, edge: edge, selected: selected,
+                                                           filmPlayback: exerciseFilmRoute ? playback : nil,
+                                                           report: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-layout.json")))
+                    if edge == .corner || edge == .aboveColumn {
+                        if let other = columnDockPanels[kind] {
+                            try require(abs(panel.minY - other.minY) <= 1 && abs(panel.height - other.height) <= 1,
+                                        "The catalogue changed height when the dock moved from below to above the column.")
+                        }
+                        columnDockPanels[kind] = panel
+                    }
+                }
                 if filename.hasPrefix("catalog-navigation-") {
-                    try verifyCatalogNavigation(in: host, bottom: filename == "catalog-navigation-bottom.png")
+                    try verifyCatalogNavigation(in: host, aboveColumn: scenario.measuredDockEdge == .aboveColumn)
                 }
                 if filename == "dock-overflow.png" || filename == "dock-full.png" {
                     try verifyDockClearance(in: host)
@@ -876,6 +929,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             print("Local capture run: skipping the catalogue search submission scenarios.")
             return
         }
+        let playback = PlaybackController()
+        defer { playback.stop() }
         try await verifySearchSubmission(source: source, items: items, playback: playback)
     }
 
@@ -1028,34 +1083,34 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             if let probe = view as? CatalogDetailControlProbeView, probe.controlIdentifier.hasPrefix("guide-view-") { return probe }
             return view.subviews.lazy.compactMap(observation).first
         }
-        func expect(_ title: String, detail: Bool = false) async throws {
+        func expect(_ title: String, detail: Bool = false, after step: String) async throws {
             for _ in 0..<120 {
                 if let probe = observation(host), probe.controlIdentifier == "guide-view-" + title, probe.selectedControl == detail { return }
                 try await Task.sleep(nanoseconds: 25_000_000)
             }
             let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
-            throw CatalogUIFailure.assertion("Guide expected \(title), detail=\(detail); selection=\(observation(host)?.controlIdentifier ?? "none"), keyWindow=\(window.isKeyWindow), firstResponder=\(responder).")
+            throw CatalogUIFailure.assertion("Guide after \(step) expected \(title), detail=\(detail); selection=\(observation(host)?.controlIdentifier ?? "none"), keyWindow=\(window.isKeyWindow), firstResponder=\(responder).")
         }
-        try await expect("Les gardiens du phare")
+        try await expect("Les gardiens du phare", after: "opening")
         try await capture(host, window: window, to: output.appendingPathComponent("guide-tv.png"))
         let arrows: NSEvent.ModifierFlags = [.numericPad, .function]
         try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
-        try await expect("Traversée de nuit")
+        try await expect("Traversée de nuit", after: "Right")
         try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
-        try await expect("Les gardiens du phare")
+        try await expect("Les gardiens du phare", after: "Left")
         try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrows)
-        try await expect("Le grand atelier")
+        try await expect("Le grand atelier", after: "Down")
         try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrows)
-        try await expect("Les gardiens du phare")
+        try await expect("Les gardiens du phare", after: "Up")
         try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
-        try await expect("Traversée de nuit")
+        try await expect("Traversée de nuit", after: "Right before details")
         try nativeKey("\r", code: 36, in: window)
-        try await expect("Traversée de nuit", detail: true)
+        try await expect("Traversée de nuit", detail: true, after: "Return")
         try nativeKey("\u{1B}", code: 53, in: window)
-        try await expect("Traversée de nuit")
+        try await expect("Traversée de nuit", after: "Escape from details")
         try require(!closed, "Escape closed the guide before returning from details.")
         try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
-        try await expect("Les gardiens du phare")
+        try await expect("Les gardiens du phare", after: "Left after details")
         try nativeKey("\u{1B}", code: 53, in: window)
         for _ in 0..<40 where !closed { try await Task.sleep(nanoseconds: 25_000_000) }
         try require(closed, "Escape did not leave the programme guide.")
@@ -1095,6 +1150,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let dock = FluxDockItem.live.focusID
         let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
         try await expectFocus(dock, after: "home appearance")
+        let homeZones = try verifyZoneCorner(in: host, reference: nil, besideRightDock: false)
         try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrow)
         try await expectFocus("home-guide", after: "Up from dock")
         print("Home focus confirmed on dock, then home-guide after Up.")
@@ -1103,7 +1159,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try require(guideProbe(host)?.controlIdentifier == "guide-view-" && guideProbe(host)?.selectedControl == false,
                     "Return on the home shortcut did not open the guide on a channel.")
         // The channel is drawn before the focus engine enters the newly mounted guide.
-        let list = Array(library.guideChannels)
+        let list = Array(library.guideChannels.items)
         guard let index = list.firstIndex(where: { library.currentProgramme(for: $0) != nil }),
               let current = library.currentProgramme(for: list[index]) else {
             throw CatalogUIFailure.assertion("Missing current programme in the home-guide fixture.")
@@ -1119,6 +1175,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         try require(guideProbe(host)?.controlIdentifier == "guide-view-" + current.title,
                     "Home guide Right expected \(current.title), found \(guideProbe(host)?.controlIdentifier ?? "closed"), AppKit=\(nativeTarget()).")
+        let corner = CGPoint(x: homeZones.group.maxX, y: homeZones.group.minY)
+        _ = try verifyZoneCorner(in: host, reference: corner, besideRightDock: false)
         try nativeKey("\u{1B}", code: 53, in: window)
         try await expectFocus("home-guide", after: "Escape from guide")
         try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrow)
@@ -1318,7 +1376,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         print("PASS: two fixed AppKit hit areas selected their \(live ? "TV" : "film") tiles and leaving the grid cleared the zoom.")
     }
 
-    @MainActor private static func verifyCatalogNavigation(in host: NSView, bottom: Bool) throws {
+    @MainActor private static func verifyCatalogNavigation(in host: NSView, aboveColumn: Bool) throws {
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         let probes = views(host).compactMap { $0 as? CatalogDetailControlProbeView }
             .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
@@ -1330,16 +1388,254 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let back = try frame(DeskZone.backID), home = try frame(DeskZone.homeID)
         let map = try frame("desk-zone-hint"), grid = try frame("catalog-grid-viewport")
         func above(_ a: CGRect, _ b: CGRect) -> Bool { host.isFlipped ? a.maxY <= b.minY : a.minY >= b.maxY }
-        try require(above(back, grid) && abs(back.midY - home.midY) < 1
+        let headerContainsBack: Bool
+        if aboveColumn {
+            let column = try frame("catalog-sidebar"), rail = try frame("catalog-dock")
+            headerContainsBack = above(rail, back) && column.insetBy(dx: -1, dy: -1).contains(back)
+        } else { headerContainsBack = above(back, grid) }
+        try require(headerContainsBack && abs(back.midY - home.midY) < 1
                     && home.minX >= back.maxX && home.minX - back.maxX < back.width,
                     "Back and Home must be adjacent in the header.")
-        try require(map.midX > grid.midX && (bottom ? above(grid, map) : above(map, grid)),
-                    "Zone indicator must have a separate space on the right.")
         let icons = probes.filter { $0.controlIdentifier.hasPrefix("navigation-") }
-        try require(!icons.isEmpty && icons.allSatisfy {
-            let icon = $0.convert($0.bounds, to: host)
-            return !icon.intersects(grid) && !icon.intersects(map)
-        }, "A dock item intersects the grid or the zone indicator.")
+        let overlaps = icons.compactMap { probe -> String? in
+            let icon = probe.convert(probe.bounds, to: host)
+            guard [grid, map].contains(where: { box in
+                let area = icon.intersection(box)
+                return !area.isNull && area.width > 1 && area.height > 1
+            }) else { return nil }
+            return "\(probe.controlIdentifier) \(icon)"
+        }
+        try require(!icons.isEmpty && overlaps.isEmpty, "Dock icons overlap grid \(grid) or zone indicator \(map): \(overlaps)")
+    }
+
+    private struct ZoneCornerSample: Codable {
+        let group: CGRect, map: CGRect, key: CGRect
+    }
+
+    @MainActor private static func mountedZoneControls(in view: NSView) -> [String] {
+        let ids = ["desk-zone-hint", "desk-zone-map", "desk-zone-key"]
+        if let probe = view as? CatalogDetailControlProbeView, ids.contains(probe.controlIdentifier) { return [probe.controlIdentifier] }
+        return view.subviews.flatMap { mountedZoneControls(in: $0) }
+    }
+
+    @MainActor private static func verifyZoneCorner(in host: NSView, reference: CGPoint?, besideRightDock: Bool) throws -> ZoneCornerSample {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let probes = views(host).compactMap { $0 as? CatalogDetailControlProbeView }
+            .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
+        func frame(_ id: String) throws -> CGRect {
+            guard let probe = probes.first(where: { $0.controlIdentifier == id }),
+                  probe.visibleRect.intersects(probe.bounds) else { throw CatalogUIFailure.assertion("Missing visible " + id) }
+            let box = probe.convert(probe.bounds, to: host)
+            return host.isFlipped ? box : CGRect(x: box.minX, y: host.bounds.maxY - box.maxY, width: box.width, height: box.height)
+        }
+        let zones = try ZoneCornerSample(group: frame("desk-zone-hint"), map: frame("desk-zone-map"), key: frame("desk-zone-key"))
+        let group = zones.group.insetBy(dx: -1, dy: -1)
+        let gap = max(zones.map.minX, zones.key.minX) - min(zones.map.maxX, zones.key.maxX)
+        try require(group.contains(zones.map) && group.contains(zones.key) && abs(zones.key.midY-zones.map.midY) <= 1
+                    && (-1...max(12, zones.key.width / 2)).contains(gap), "The zone key and map must stay side by side: \(zones)")
+        let boundary = besideRightDock ? try frame("catalog-dock").minX : host.bounds.maxX
+        let right = boundary - zones.group.maxX
+        try require((-1...35).contains(right) && (-1...35).contains(zones.group.minY),
+                    "Zone controls left the top-right corner of their available area: \(zones), right boundary=\(boundary)")
+        if let reference {
+            try require((besideRightDock || abs(zones.group.maxX-reference.x) <= 1) && abs(zones.group.minY-reference.y) <= 1,
+                        "The zone corner moved from \(reference) to \(zones.group).")
+        }
+        return zones
+    }
+
+    private struct DockLayoutSample: Codable {
+        let window: CGRect
+        let panel: CGRect?
+        let sidebar: CGRect?
+        let dock: CGRect?
+        let viewport: CGRect?
+        let search: CGRect?, topBand: CGRect?
+        let zones: ZoneCornerSample?
+        let cell: CGRect?
+        let finalRow: CGRect?
+        let fullRows: Int
+        let partialCards: Int
+        let detail: Bool
+    }
+
+    /// All rectangles are in window points with the origin at the top left.
+    @MainActor private static func dockLayoutSample(in host: NSView, selected: IPTVItem) -> DockLayoutSample {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let probes = views(host).compactMap { $0 as? CatalogDetailControlProbeView }
+            .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
+        func rectangle(_ box: CGRect) -> CGRect {
+            host.isFlipped ? box : CGRect(x: box.minX, y: host.bounds.maxY - box.maxY, width: box.width, height: box.height)
+        }
+        func frame(_ id: String) -> CGRect? {
+            guard let probe = probes.first(where: { $0.controlIdentifier == id }) else { return nil }
+            return rectangle(probe.convert(probe.bounds, to: host))
+        }
+        let viewport = frame("catalog-grid-viewport")
+        let prefix = selected.kind == .live ? "live-channel-" : "catalog-card-"
+        var full: [CGRect] = []
+        var partial = 0
+        if let viewport {
+            for probe in probes where probe.controlIdentifier.hasPrefix(prefix) && !probe.selectedControl {
+                let box = rectangle(probe.convert(probe.bounds, to: host))
+                let inside = box.intersection(viewport)
+                guard !inside.isNull, inside.height > 1, inside.width > 1 else { continue }
+                if box.minY < viewport.minY - 1 || box.maxY > viewport.maxY + 1 { partial += 1 }
+                else { full.append(box) }
+            }
+        }
+        var centers: [CGFloat] = []
+        for box in full where !centers.contains(where: { abs($0 - box.midY) <= 1 }) { centers.append(box.midY) }
+        let finalRow = centers.max().map { y in
+            full.filter { abs($0.midY - y) <= 1 }.reduce(CGRect.null) { $0.union($1) }
+        }
+        var zones: ZoneCornerSample?
+        if let group = frame("desk-zone-hint"), let map = frame("desk-zone-map"), let key = frame("desk-zone-key") {
+            zones = ZoneCornerSample(group: group, map: map, key: key)
+        }
+        return DockLayoutSample(window: host.bounds, panel: frame("catalog-main-panel"), sidebar: frame("catalog-sidebar"),
+                                dock: frame("catalog-dock"), viewport: viewport, search: frame("catalog-search-field"), topBand: frame("catalog-top-band"), zones: zones,
+                                cell: frame(prefix + selected.id),
+                                finalRow: finalRow, fullRows: centers.count, partialCards: partial,
+                                detail: frame("media-detail-fullscreen") != nil)
+    }
+
+    @MainActor private static func verifyDockLayout(in host: NSView, window: NSWindow, edge: FluxDockPosition,
+                                                     selected: IPTVItem, filmPlayback: PlaybackController?, report: URL) async throws -> CGRect {
+        func click(_ id: String) throws {
+            func control(_ view: NSView) -> CatalogDetailControlProbeView? {
+                guard !view.isHidden else { return nil }
+                if let probe = view as? CatalogDetailControlProbeView, probe.controlIdentifier == id { return probe }
+                return view.subviews.lazy.compactMap(control).first
+            }
+            guard let probe = control(host), probe.visibleRect.intersects(probe.bounds) else {
+                throw CatalogUIFailure.assertion("Missing visible movie control " + id)
+            }
+            let point = probe.convert(CGPoint(x: probe.bounds.midX, y: probe.bounds.midY), to: nil)
+            func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                                     timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: window.windowNumber, context: nil,
+                                                     eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) else {
+                    throw CatalogUIFailure.assertion("AppKit could not create a movie click.")
+                }
+                return event
+            }
+            // AppKit controls can enter a tracking loop on mouseDown; have the matching release available.
+            NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+            NSApp.sendEvent(try event(.leftMouseDown))
+        }
+        let before = dockLayoutSample(in: host, selected: selected)
+        var samples = ["catalogue": before]
+        if let filmPlayback {
+            defer { filmPlayback.stop() }
+            try click("catalog-card-" + selected.id)
+            for _ in 0..<100 where !dockLayoutSample(in: host, selected: selected).detail {
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            try await Task.sleep(nanoseconds: 450_000_000)
+            samples["detail"] = dockLayoutSample(in: host, selected: selected)
+            if samples["detail"]?.detail == true {
+                try click("media-detail-play")
+                for _ in 0..<120 where filmPlayback.playingItem?.id != selected.id || !filmPlayback.isPlaying {
+                    try await Task.sleep(nanoseconds: 25_000_000)
+                }
+                if filmPlayback.playingItem?.id != selected.id || !filmPlayback.isPlaying {
+                    print("Movie fixture expected \(selected.id), player=\(filmPlayback.playingItem?.id ?? "none"), opening=\(filmPlayback.opening), playing=\(filmPlayback.isPlaying)")
+                }
+                if filmPlayback.playingItem?.id == selected.id && filmPlayback.isPlaying {
+                    for _ in 0..<80 where !mountedZoneControls(in: host).isEmpty { try await Task.sleep(nanoseconds: 25_000_000) }
+                    try require(mountedZoneControls(in: host).isEmpty, "A zone indicator remained over the playing film.")
+                    samples["player"] = dockLayoutSample(in: host, selected: selected)
+                    try nativeKey("\u{1B}", code: 53, in: window)
+                    for _ in 0..<120 where !dockLayoutSample(in: host, selected: selected).detail {
+                        try await Task.sleep(nanoseconds: 25_000_000)
+                    }
+                    samples["detailAfterPlayback"] = dockLayoutSample(in: host, selected: selected)
+                }
+            }
+            try nativeKey("\u{1B}", code: 53, in: window)
+            for _ in 0..<100 where dockLayoutSample(in: host, selected: selected).detail {
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            try await Task.sleep(nanoseconds: 450_000_000)
+            samples["return"] = dockLayoutSample(in: host, selected: selected)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(samples).write(to: report, options: .atomic)
+        guard let panel = before.panel, let rail = before.dock, let column = before.sidebar,
+              let viewport = before.viewport, let row = before.finalRow, before.cell != nil else {
+            throw CatalogUIFailure.assertion("Missing native dock, panel, column or cards in " + report.lastPathComponent)
+        }
+        let tolerance: CGFloat = 1
+        let fits = host.bounds.insetBy(dx: -tolerance, dy: -tolerance)
+        let overlap = panel.intersection(rail)
+        try require(fits.contains(panel) && fits.contains(rail) && fits.contains(row)
+                    && (overlap.isNull || overlap.width <= tolerance || overlap.height <= tolerance),
+                    "The catalogue, dock and last row must fit separately in the window. See " + report.lastPathComponent)
+        switch edge {
+        case .corner:
+            try require(rail.maxX <= panel.minX + tolerance && rail.minY >= column.maxY - tolerance,
+                        "The corner dock must sit below the column and beside the catalogue.")
+        case .aboveColumn:
+            guard let search = before.search, let band = before.topBand else { throw CatalogUIFailure.assertion("Missing search field or top band.") }
+            try require(abs(rail.midY-search.midY) <= 1 && rail.height <= band.height + 1,
+                        "The upper dock must align with the search field and fit the catalogue header: dock=\(rail), search=\(search), band=\(band)")
+            try require(rail.maxX <= panel.minX + tolerance && rail.maxY <= column.minY + tolerance,
+                        "The upper compact dock must sit above the column and beside the catalogue.")
+        case .leading:
+            try require(rail.maxX <= panel.minX + tolerance && rail.maxX <= column.minX + tolerance,
+                        "The leading dock must sit left of the column and the catalogue.")
+        case .trailing:
+            try require(rail.minX >= panel.maxX - tolerance, "The trailing dock must sit right of the catalogue.")
+        case .bottom:
+            try require(panel.maxY <= rail.minY + tolerance, "The bottom dock needs its own row below the catalogue.")
+        case .top: break
+        }
+        if edge != .bottom {
+            try require(host.bounds.height - panel.maxY < 40, "The catalogue reserves a bottom strip with a side dock.")
+        }
+        try require(before.partialCards == 0 && before.fullRows > 0 && row.maxY <= viewport.maxY + tolerance
+                    && viewport.maxY - row.maxY < row.height + 12,
+                    "The last catalogue row must fit completely and use its viewport. See " + report.lastPathComponent)
+        if let detail = samples["detail"], let after = samples["return"] {
+            try require(!before.detail && detail.detail && !after.detail && samples["player"]?.detail == false
+                        && samples["detailAfterPlayback"]?.detail == true,
+                        "Expected catalogue → film details → playback → same details → catalogue. See " + report.lastPathComponent)
+            func stable(_ a: CGRect?, _ b: CGRect?) -> Bool {
+                guard let a, let b else { return false }
+                return abs(a.minX-b.minX) <= tolerance && abs(a.minY-b.minY) <= tolerance
+                    && abs(a.width-b.width) <= tolerance && abs(a.height-b.height) <= tolerance
+            }
+            guard let initialZones = before.zones else { throw CatalogUIFailure.assertion("Missing zone controls before opening the film.") }
+            guard let opened = samples["detail"]?.zones, let restored = samples["detailAfterPlayback"]?.zones else {
+                throw CatalogUIFailure.assertion("Missing zone controls on the film details.")
+            }
+            try require(stable(opened.group, restored.group) && stable(opened.map, restored.map) && stable(opened.key, restored.key),
+                        "The zone controls did not return to the same position on film details.")
+            for (stage, sample) in samples where stage != "player" {
+                guard let zones = sample.zones else { throw CatalogUIFailure.assertion("Zone controls missing during " + stage) }
+                let hiddenRail = edge == .trailing && stage != "catalogue" && stage != "return"
+                if hiddenRail {
+                    try require((-1...35).contains(sample.window.maxX - zones.group.maxX)
+                                && abs(zones.group.minY-initialZones.group.minY) <= 1,
+                                "The zone group must reach the window corner when the right dock is hidden.")
+                } else {
+                    try require(stable(initialZones.group, zones.group) && stable(initialZones.map, zones.map)
+                                && stable(initialZones.key, zones.key), "Zone controls shifted during " + stage)
+                }
+            }
+            try require(stable(before.cell, after.cell) && stable(before.dock, after.dock)
+                        && stable(before.panel, after.panel)
+                        && samples.values.allSatisfy { sample in
+                            (sample.cell == nil || stable(before.cell, sample.cell))
+                                && (sample.dock == nil || stable(before.dock, sample.dock))
+                        },
+                        "The film cell or dock shifted across the detail presentation. See " + report.lastPathComponent)
+        }
+        print("PASS: \(report.lastPathComponent), \(before.fullRows) complete catalogue rows.")
+        return panel
     }
 
     @MainActor private static func verifyDockClearance(in host: NSView) throws {
@@ -1351,10 +1647,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         let icons = probes.filter { $0.controlIdentifier.hasPrefix("navigation-") }
         try require((1...12).contains(icons.count), "Visible dock icons: \(icons.count)")
-        let boundary = map.convert(map.bounds, to: host).minX
-        let edge = icons.map { $0.convert($0.bounds, to: host).maxX }.max() ?? boundary
-        try require(boundary > edge, "Dock overlaps zone indicator by \(edge - boundary) pt")
-        print("PASS: \(icons.count) dock icons, \(Int(boundary - edge)) pt clearance before zone indicator.")
+        let cluster = map.convert(map.bounds, to: host)
+        let collisions = icons.filter { probe in
+            let overlap = probe.convert(probe.bounds, to: host).intersection(cluster)
+            return !overlap.isNull && overlap.width > 1 && overlap.height > 1
+        }
+        try require(collisions.isEmpty, "Dock icons touch the zone controls: " + collisions.map(\.controlIdentifier).joined(separator: ", "))
+
     }
 
     @MainActor private static func verifyWholeCatalogRows(in host: NSView, kind: IPTVMediaKind,

@@ -5,7 +5,7 @@ import Combine
 final class IPTVLibrary: ObservableObject {
     @Published private(set) var sources: [IPTVSource] = []
     @Published private(set) var guideStatus: EPGGuideStatus = .unavailable
-    var guideChannels: CatalogItems { catalogIndex.unfiltered(.live).all.items }
+    var guideChannels: CatalogSlice { catalogIndex.unfiltered(.live).all }
     private let guideStore = ProgrammeGuideStore()
     private var guideIndex = EPGIndex.empty
     private var guideEndpoints: [UUID: URL] = [:]
@@ -1166,9 +1166,9 @@ final class IPTVLibrary: ObservableObject {
 }
 
 extension IPTVLibrary {
-    func programmes(for item: IPTVItem, from date: Date = Date(), limit: Int = 24) -> [EPGProgramme] {
+    func programmes(for item: IPTVItem, from date: Date = Date(), before end: Date? = nil, limit: Int = 24) -> [EPGProgramme] {
         guard item.sourceID == selectedSourceID else { return [] }
-        return guideIndex.programmes(for: item, from: date, limit: limit)
+        return guideIndex.programmes(for: item, from: date, before: end, limit: limit)
     }
 
     func currentProgramme(for item: IPTVItem, at date: Date = Date()) -> EPGProgramme? {

@@ -14,7 +14,7 @@
   film précédent/suivant dans les mêmes résultats filtrés.
 - Bandes-annonces : préférence pour les vidéos natives réellement fournies,
   conservation des URLs signées, ouverture YouTube dédiée à tvOS. La lecture
-  intégrée après trois secondes reste réservée aux médias natifs sur Apple TV.
+  intégrée après cinq secondes (trois jusqu’au 2 décembre) reste réservée aux médias natifs sur Apple TV.
 - Les favoris/dossiers, le pointeur sans repositionnement et le synopsis paginé
   de la 0.9.19 sont conservés. Correction du blocage de compilation de cette
   candidate ; voir `VALIDATION-0.9.19.md` et `VALIDATION-0.9.20.md` pour les preuves.

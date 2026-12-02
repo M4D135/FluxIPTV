@@ -798,7 +798,7 @@ struct DockSkinIndicator: View {
     private var rotation: Double {
         switch position {
         case .bottom, .corner: 0
-        case .top: 180
+        case .top, .aboveColumn: 180
         case .leading: 90
         case .trailing: -90
         }

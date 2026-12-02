@@ -81,6 +81,10 @@ final class ProgrammeGuideTests: XCTestCase {
         XCTAssertEqual(guide.programmes(for: item, from: try utc("202612020000"), limit: 3).map(\.title),
                        ["Journal", "Deuxième", "Flash"])
         XCTAssertEqual(guide.programmes(for: item, from: try utc("202612021200 +0100")).map(\.title), ["Après-midi"])
+        let from = try utc("202612021139 +0100")
+        let until = try utc("202612021140 +0100")
+        XCTAssertEqual(guide.programmes(for: item, from: from, before: until).map(\.title), ["Deuxième"])
+        XCTAssertTrue(guide.programmes(for: item, from: until, before: from).isEmpty)
         XCTAssertTrue(guide.programmes(for: channel("Monde", nil), from: .distantPast).isEmpty)
         XCTAssertTrue(guide.programmes(for: channel("Le Réseau", "other.id"), from: .distantPast).isEmpty)
         XCTAssertEqual(guide.programmes(for: channel("le   reseau", nil), from: .distantPast, limit: 1).first?.id, current.id)

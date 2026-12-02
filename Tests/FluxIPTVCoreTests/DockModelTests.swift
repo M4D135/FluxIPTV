@@ -294,14 +294,22 @@ final class DockModelTests: XCTestCase {
         for key in FluxRetiredPreferences.keys { defaults.set(false, forKey: key) }
         defaults.set(false, forKey: LiveTVPreviewDelay.automaticKey)
         defaults.set(3, forKey: LiveTVPreviewDelay.storageKey)
+        defaults.set(false, forKey: FluxDockVisibility.storageKey)
+        defaults.set(FluxDockPosition.trailing.rawValue, forKey: FluxDockPosition.storageKey)
         FluxRetiredPreferences.forget(defaults)
+        XCTAssertEqual(defaults.object(forKey: FluxDockVisibility.storageKey) as? Bool, false)
+        XCTAssertEqual(defaults.string(forKey: FluxDockPosition.storageKey), FluxDockPosition.trailing.rawValue)
         for key in FluxRetiredPreferences.keys { XCTAssertNil(defaults.object(forKey: key), key) }
         XCTAssertEqual(defaults.object(forKey: LiveTVPreviewDelay.automaticKey) as? Bool, false, "A choice made since the update stays.")
         XCTAssertEqual(defaults.integer(forKey: LiveTVPreviewDelay.storageKey), 3)
     }
 
     func testPointerBrowsingStartsThePreviewSooner() {
+        #if os(macOS) || os(tvOS)
+        XCTAssertEqual(FluxDockPosition.defaultValue, .corner)
+        #else
         XCTAssertEqual(FluxDockPosition.defaultValue, .bottom)
+        #endif
         XCTAssertEqual(FluxDockTheme.defaultValue, .glass)
         for position in FluxDockPosition.allCases {
             XCTAssertNotEqual(position.inward, position.outward)

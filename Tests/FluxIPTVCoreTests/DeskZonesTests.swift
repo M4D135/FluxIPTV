@@ -60,6 +60,15 @@ final class DeskZonesTests: XCTestCase {
         XCTAssertEqual(all.count, 5)
     }
 
+    func testDockAboveTheColumnFollowsItsVisibleEdges() {
+        let zones = DeskZone.allCases
+        let dock = FluxDockPosition.aboveColumn
+        XCTAssertTrue(dock.isCompact)
+        XCTAssertEqual(DeskZoneMap.move(from: .column, action: .up, available: zones, dock: dock), .dock)
+        XCTAssertEqual(DeskZoneMap.move(from: .dock, action: .down, available: zones, dock: dock), .column)
+        XCTAssertEqual(DeskZoneMap.move(from: .dock, action: .right, available: zones, dock: dock), .content)
+    }
+
     func testTheBarIsReachedFromTheEdgeThatCarriesIt() {
         let all = DeskZone.allCases
         XCTAssertEqual(DeskZoneMap.move(from: .content, action: .down, available: all, dock: .bottom), .dock)

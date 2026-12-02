@@ -51,6 +51,69 @@ private actor ArtworkFlights {
     }
 }
 
+/// Each transfer has its own body and cancellation, while the shared session reuses connections.
+final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    static let maximumBytes = 8 * 1024 * 1024
+    private let lock = NSLock()
+    private var stopped = false
+    private var task: URLSessionDataTask?
+    private var completion: CheckedContinuation<Data?, Never>?
+    // Only the session's serial delegate queue touches the response and its body.
+    private var accepted = false
+    private var body = Data()
+
+    func data(from url: URL, using session: URLSession) async -> Data? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                lock.lock()
+                guard !stopped else { lock.unlock(); continuation.resume(returning: nil); return }
+                let request = session.dataTask(with: url)
+                request.delegate = self
+                completion = continuation
+                task = request
+                lock.unlock()
+                request.resume()
+            }
+        } onCancel: {
+            self.lock.lock()
+            self.stopped = true
+            let request = self.task
+            self.lock.unlock()
+            request?.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        accepted = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } == true
+            && response.expectedContentLength <= Int64(Self.maximumBytes)
+        completionHandler(accepted ? .allow : .cancel)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard accepted else { return }
+        guard data.count <= Self.maximumBytes - body.count else {
+            accepted = false
+            body = Data()
+            dataTask.cancel()
+            return
+        }
+        body.append(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let cancelled = stopped
+        let continuation = completion
+        completion = nil
+        self.task = nil
+        lock.unlock()
+        let result = accepted && !cancelled && error == nil ? body : nil
+        body = Data()
+        continuation?.resume(returning: result)
+    }
+}
+
 enum ArtworkLoader {
     private static let gate = ArtworkGate(limit:4)
     private static let flights = ArtworkFlights()
@@ -94,11 +157,7 @@ enum ArtworkLoader {
     /// artwork shares; nothing for an answer that is not a picture's.
     static func bytes(_ url: URL) async -> Data? {
         guard await gate.acquire() else { return nil }
-        var result: Data?
-        if !Task.isCancelled, let (data, response) = try? await session.data(from: url), !Task.isCancelled,
-           data.count <= 8 * 1024 * 1024, let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-            result = data
-        }
+        let result = await ArtworkTransfer().data(from: url, using: session)
         await gate.release()
         return result
     }
@@ -118,27 +177,23 @@ enum ArtworkLoader {
         guard !Task.isCancelled else {return nil}
         // Re-check after waiting; another view may have filled the cache.
         if let image = cached(url,wallpaper:wallpaper,caseHD:caseHD) {return image}
-        do {
-            let (data, response) = try await session.data(from: url)
-            guard !Task.isCancelled, data.count <= 8 * 1024 * 1024,
-                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
-            let worker = Task.detached(priority: .utility) { () -> FluxBitmap? in
-                guard !Task.isCancelled else { return nil }
-                let sourceOptions = [kCGImageSourceShouldCache as String: false] as CFDictionary
-                guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
-                let options: [String: Any] = [kCGImageSourceCreateThumbnailFromImageAlways as String: true,
-                               kCGImageSourceCreateThumbnailWithTransform as String: true,
-                               kCGImageSourceShouldCacheImmediately as String: true,
-                               kCGImageSourceThumbnailMaxPixelSize as String: caseHD ? 1536 : wallpaper ? 1024 : 512]
-                guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-                guard !Task.isCancelled else { return nil }
-                return FluxBitmap(thumb)
-            }
-            let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
-            guard !Task.isCancelled, let result else { return nil }
-            (caseHD ? caseCache : wallpaper ? wallpaperCache : cache).setObject(result, forKey: url.absoluteString as NSString, cost: result.image.bytesPerRow * result.image.height)
-            return result
-        } catch { return nil }
+        guard let data = await ArtworkTransfer().data(from: url, using: session), !Task.isCancelled else { return nil }
+        let worker = Task.detached(priority: .utility) { () -> FluxBitmap? in
+            guard !Task.isCancelled else { return nil }
+            let sourceOptions = [kCGImageSourceShouldCache as String: false] as CFDictionary
+            guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+            let options: [String: Any] = [kCGImageSourceCreateThumbnailFromImageAlways as String: true,
+                           kCGImageSourceCreateThumbnailWithTransform as String: true,
+                           kCGImageSourceShouldCacheImmediately as String: true,
+                           kCGImageSourceThumbnailMaxPixelSize as String: caseHD ? 1536 : wallpaper ? 1024 : 512]
+            guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            guard !Task.isCancelled else { return nil }
+            return FluxBitmap(thumb)
+        }
+        let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+        guard !Task.isCancelled, let result else { return nil }
+        (caseHD ? caseCache : wallpaper ? wallpaperCache : cache).setObject(result, forKey: url.absoluteString as NSString, cost: result.image.bytesPerRow * result.image.height)
+        return result
     }
 }
 

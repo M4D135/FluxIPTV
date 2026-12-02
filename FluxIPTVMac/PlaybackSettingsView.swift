@@ -95,7 +95,9 @@ struct PlaybackSettingsView: View {
     @FocusState private var folderAction: String?
     /// Shows or hides the on-screen remote of the catalogue.
     var remoteVisible: Binding<Bool>? = nil
-    /// Room kept under the navigation column for a dock placed there.
+    /// Space occupied by a compact dock at either end of the navigation column.
+    var columnDockInsets = EdgeInsets()
+    var expandsBesideDock = false
     /// Back and the home screen, at the top of the navigation column.
     var backTitle = "Retour"
     var goBack: (() -> Void)?
@@ -120,6 +122,7 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxAppearance.glassKey) private var glass = FluxAppearance.richDefault
     @AppStorage(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
     @AppStorage(FluxAppearance.artworkKey) private var artwork = true
+    @AppStorage(TrailerFinder.enabledKey) private var onlineTrailers = true
     @AppStorage(FluxAppearance.densityKey) private var density = "cinema"
     @AppStorage(LiveTVPreviewDelay.storageKey) private var livePreviewDelay: LiveTVPreviewDelay = LiveTVPreviewDelay.platformDefault
     @AppStorage(LiveTVPreviewDelay.automaticKey) private var automaticLivePreview = true
@@ -375,6 +378,8 @@ struct PlaybackSettingsView: View {
                 .focusSection()
                 #endif
 
+                .padding(columnDockInsets)
+
                 VStack(alignment: .leading, spacing: 0) {
                     pageHeading
                     ScrollViewReader { proxy in
@@ -429,7 +434,7 @@ struct PlaybackSettingsView: View {
         .coordinateSpace(name: DeskKeys.space)
         .onPreferenceChange(DeskTargetFrames.self) { frames in keys?.update(frames) }
         #endif
-        .padding(.horizontal, Desk.pt(24))
+        .padding(.horizontal, expandsBesideDock ? 0 : Desk.pt(24))
         #if !os(tvOS)
         .controlSize(.large)
         #endif
@@ -720,6 +725,7 @@ struct PlaybackSettingsView: View {
                     licenceRow("VLCKit", "LGPL 2.1 · lecture des flux", "code.videolan.org/videolan/VLCKit")
                     #endif
                     licenceRow("TVmaze", "Données de l’API · CC BY-SA 4.0", "www.tvmaze.com/api#licensing")
+                    licenceRow("Internet Archive", "Bandes-annonces de sa collection de films", "archive.org/details/movie_trailers")
                     Text("VLCKit est un composant séparé que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application.")
                         .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -894,22 +900,14 @@ struct PlaybackSettingsView: View {
 
     private var dockSettings: some View {
         VStack(alignment: .leading, spacing: Desk.pt(16)) {
-            section("Emplacement", "Sous la colonne de navigation, le dock est compact, n’y montre que ses destinations, et les autres colonnes descendent jusqu’au bord. En bas ou en haut, il garde une bande pour lui. À gauche et à droite, il devient une colonne. Sur l’accueil, il se tient en bas, en grand.") {
+            section("Emplacement", "Au-dessus ou en dessous de la colonne de navigation, le dock affiche ses raccourcis et laisse toute la hauteur au catalogue. Vous pouvez aussi le placer sur un bord de l’écran. Sur l’accueil, il reste en bas.") {
                 DeskToggle(title: "Afficher le dock sur les écrans", isOn: $dockShown)
                 Text(dockShown
                      ? "Masqué, il laisse toute la fenêtre aux écrans : Retour et Accueil passent en haut de leur colonne, et l’accueil garde son dock pour aller partout."
                      : "Les écrans prennent toute la fenêtre ; Retour et Accueil sont en haut de leur colonne. L’accueil garde son dock pour aller partout.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Group {
-                    #if os(iOS)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 116))], spacing: Desk.pt(12)) {
-                        ForEach(FluxDockPosition.allCases) { choice in positionTile(choice) }
-                    }
-                    #else
-                    HStack(spacing: Desk.pt(12)) {
-                        ForEach(FluxDockPosition.allCases) { choice in positionTile(choice) }
-                    }
-                    #endif
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Desk.pt(142)), spacing: Desk.pt(12))], spacing: Desk.pt(12)) {
+                    ForEach(FluxDockPosition.allCases) { choice in positionTile(choice) }
                 }
                 // Where a bar that is not shown would stand does not matter.
                 .disabled(!dockShown).opacity(dockShown ? 1 : 0.4)
@@ -1161,7 +1159,14 @@ struct PlaybackSettingsView: View {
 
     private func positionTile(_ choice: FluxDockPosition) -> some View {
         let selected = dockPosition == choice
-        let alignment: Alignment = choice == .bottom ? .bottom : choice == .corner ? .bottomLeading : choice == .top ? .top : choice == .leading ? .leading : .trailing
+        let alignment: Alignment = switch choice {
+        case .bottom: .bottom
+        case .corner: .bottomLeading
+        case .aboveColumn: .topLeading
+        case .top: .top
+        case .leading: .leading
+        case .trailing: .trailing
+        }
         let screen = RoundedRectangle(cornerRadius: Desk.pt(9), style: .continuous)
         let tile = RoundedRectangle(cornerRadius: Desk.pt(16), style: .continuous)
         return Button { dockPosition = choice } label: {
@@ -1175,6 +1180,7 @@ struct PlaybackSettingsView: View {
                             .padding(Desk.pt(6))
                     }
                 Text(LocalizedStringKey(choice.title)).font(Desk.font(.callout, selected ? .semibold : .regular))
+                    .lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
             }
             .padding(.horizontal, Desk.pt(14)).padding(.vertical, Desk.pt(12)).frame(maxWidth: .infinity)
             .background(.white.opacity(selected ? 0.14 : 0.05), in: tile)
@@ -1182,7 +1188,7 @@ struct PlaybackSettingsView: View {
             .contentShape(tile)
         }
         .buttonStyle(DeskFocusStyle(radius: Desk.pt(16)))
-        .accessibilityLabel("Dock \(choice.title.lowercased())").accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(Text(LocalizedStringKey(choice.title))).accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings-dock-position-\(choice.rawValue)")
         .deskTarget("position-\(choice.rawValue)") { dockPosition = choice }
     }
@@ -1590,11 +1596,14 @@ struct PlaybackSettingsView: View {
                     .deskTarget("profile-\(concept.rawValue)") { clubProfile = concept }
                 }
                 DeskToggle(title: "Afficher les jaquettes", isOn: $artwork)
+                DeskToggle(title: "Chercher les bandes-annonces en ligne", isOn: $onlineTrailers)
+                Text("Quand la source ne donne pas de bande-annonce lisible sur cet appareil, FLUX cherche celle du film sur Internet Archive et vérifie qu’une vidéo YouTube est toujours en ligne. Le nom et l’année du film sont alors envoyés à archive.org.")
+                    .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 DeskChoice(title: "Taille des cartes", options: [("cinema", "Grand écran"), ("compact", "Compacte")], selection: $density)
                 // The quality of the display has its own page: Graphismes.
                 // Everything this page shows goes back to its default.
                 settingsKey("Apparence par défaut") {
-                    artwork = true; density = "cinema"; clubProfile = .neoVideoClub
+                    artwork = true; onlineTrailers = true; density = "cinema"; clubProfile = .neoVideoClub
                     cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
                     selectionShade = SelectionShade.defaultValue
                     if inline && !overPlayback { dockTheme = .defaultValue; spaceThemes = ""; themeScope = .defaultValue }

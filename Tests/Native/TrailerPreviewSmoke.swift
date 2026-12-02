@@ -85,7 +85,7 @@ private enum TrailerSmokeFailure: Error, CustomStringConvertible {
         }
         try require(allocations.count == 1, "Both the cancelled and current titles allocated a decoder.")
         try require(allocatedAt - replacementAt >= TrailerPreviewController.countdownDuration - 0.02,
-                    "The replacement started before its full three-second countdown (\(allocatedAt - replacementAt)s).")
+                    "The replacement started before its full countdown (\(allocatedAt - replacementAt)s).")
         try require((player.currentItem?.asset as? AVURLAsset)?.url == secondURL, "The cancelled title's URL reached playback.")
         try require(preview.isPresented && player.timeControlStatus == .playing, "The visible phase does not match AVPlayer's real transport.")
         let initialTime = player.currentTime().seconds

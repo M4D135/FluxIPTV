@@ -128,7 +128,7 @@ rsync -a --exclude='.git' --exclude='build/' --exclude='.build/' --exclude='Deri
   "$repo_root/" "$smoke_repo/"
 # Only this copy's normal @main file is replaced. All views, styles, project
 # settings and bundled resources are the production ones under review.
-cp "$repo_root/Tests/Native/TVCatalogUISmoke.swift" "$smoke_repo/FluxIPTVMac/FluxIPTVApp.swift"
+cat "$repo_root/Tests/Native/TVCatalogUISmoke.swift" "$repo_root/Tests/Native/TVDisplayPerformance.swift" > "$smoke_repo/FluxIPTVMac/FluxIPTVApp.swift"
 # The trailer is a generated H.264 test pattern. Only the disposable fixture
 # bundle carries it; no delivered app resource or provider stream is changed.
 cp "$repo_root/Tests/Native/Fixtures/trailer.mp4" "$smoke_repo/FluxIPTVMac/BackdropsTV/Backdrops/fixture-trailer.mp4"
@@ -168,6 +168,8 @@ rm -f "$capture_root/live-restored-ready.json" "$capture_root/live-restored.png"
   "$capture_root/live-restored-stdout.log" "$capture_root/live-restored-stderr.log"
 # FLUX_TVOS_FLOWS="testA testB" plays only these remote flows, without the
 # captures: a correction is tried again in minutes. A delivery plays everything.
+# testDockPositionsGiveTheCatalogueItsFullHeight captures each dock placement.
+# testFilmPreservesTheCatalogueUnderItsFicheAndAfterPlayback exercises a local film.
 selected_flows="${FLUX_TVOS_FLOWS:-}"
 # FLUX_TVOS_CAPTURES="settings-graphics-light theme-neon:live folds-column-live:live-many" captures only
 # these screens, without the remote flows: a drawing is looked at again in
@@ -541,7 +543,7 @@ import sys
 for line in sys.stdin:
     if (line.startswith("Test Case ") or "error: -[" in line
             or "TV_REMOTE rendered synopsis" in line or "TV_REMOTE native frame" in line
-            or "TV_REMOTE grid " in line or ("TV_REMOTE " in line and " OCR" in line)):
+            or "TV_REMOTE grid " in line or line.startswith("TV_DOCK ") or ("TV_REMOTE " in line and " OCR" in line)):
         print(line.rstrip()[:1400], flush=True)
 '; then
     if [[ -n "$selected_flows" ]]; then

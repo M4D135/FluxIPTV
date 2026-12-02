@@ -11,10 +11,9 @@ struct CatalogSleeveArtwork: View {
     /// A dense catalogue uses the whole cell, including vintage posters.
     var fillsCell = false
 
-    private var format: CasePackageFormat { .resolve(year: item.details.year) }
-
     var body: some View {
-        GeometryReader { geometry in
+        let format = CasePackageFormat.resolve(year: item.details.year)
+        return GeometryReader { geometry in
             let width = geometry.size.width * (format == .vhs && !fillsCell ? 0.89 : 1)
             let spine = fillsCell ? max(1, width * 0.008) : max(format == .vhs ? 6 : 3, width * (format == .vhs ? 0.055 : 0.026))
             let radius: CGFloat = format == .vhs ? 6 : 4

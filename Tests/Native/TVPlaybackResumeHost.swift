@@ -33,6 +33,16 @@ private final class PlaybackScene: UIResponder, UIWindowSceneDelegate {
     }
 
     private func exercise(_ window: UIWindow) async throws {
+        if ProcessInfo.processInfo.arguments.contains("--quality-video") {
+            guard let video = Bundle.main.url(forResource: "qualification-1080p50", withExtension: "mp4") else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let server = try FixtureHTTP(resources: ["/quality.mp4": video])
+            defer { server.stop() }
+            let url = try await server.start(path: "quality.mp4")
+            try await PlaybackResumeSmoke.checkFullHDVideo(url, window: window)
+            return
+        }
         guard let video = Bundle.main.url(forResource: "trailer", withExtension: "mp4"),
               let transport = Bundle.main.url(forResource: "sample", withExtension: "ts") else {
             throw CocoaError(.fileNoSuchFile)
@@ -41,7 +51,8 @@ private final class PlaybackScene: UIResponder, UIWindowSceneDelegate {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         try await PlaybackResumeSmoke.writeMedia(video: video, to: directory.appendingPathComponent("sample.mov"))
-        let server = try FixtureHTTP(directory: directory)
+        let server = try FixtureHTTP(resources: ["/sample.mov": directory.appendingPathComponent("sample.mov"),
+                                                 "/tone.caf": directory.appendingPathComponent("tone.caf")])
         defer { server.stop() }
         let url = try await server.start()
         try await PlaybackResumeSmoke.run(engines: [.native, .vlc], mediaURL: url, transport: transport, window: window)
@@ -55,18 +66,14 @@ private final class FixtureHTTP {
     private let listener: NWListener
     private let files: [String: Data]
 
-    init(directory: URL) throws {
+    init(resources: [String: URL]) throws {
         let tcp = NWParameters.tcp
         tcp.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: tcp)
-        var files: [String: Data] = [:]
-        for name in ["sample.mov", "tone.caf"] {
-            files["/" + name] = try Data(contentsOf: directory.appendingPathComponent(name), options: .mappedIfSafe)
-        }
-        self.files = files
+        files = try resources.mapValues { try Data(contentsOf: $0, options: .mappedIfSafe) }
     }
 
-    func start() async throws -> URL {
+    func start(path: String = "sample.mov") async throws -> URL {
         listener.newConnectionHandler = { [self] connection in
             connection.start(queue: queue)
             read(connection, header: Data())
@@ -77,7 +84,7 @@ private final class FixtureHTTP {
                 case .ready:
                     listener.stateUpdateHandler = nil
                     guard let port = listener.port,
-                          let url = URL(string: "http://127.0.0.1:\(port.rawValue)/sample.mov") else {
+                          let url = URL(string: "http://127.0.0.1:\(port.rawValue)/\(path)") else {
                         continuation.resume(throwing: URLError(.badURL)); return
                     }
                     continuation.resume(returning: url)
@@ -128,7 +135,7 @@ private final class FixtureHTTP {
         guard request[0] == "GET" || request[0] == "HEAD" else { send("405 Method Not Allowed"); return }
         let path = String(request[1])
         guard let file = files[path] else { send("404 Not Found"); return }
-        let type = path == "/sample.mov" ? "video/quicktime" : "audio/x-caf"
+        let type = path == "/quality.mp4" ? "video/mp4" : path == "/sample.mov" ? "video/quicktime" : "audio/x-caf"
         var fields = "Content-Type: \(type)\r\nAccept-Ranges: bytes\r\n"
         var bytes = file.startIndex..<file.endIndex
         let requested = lines.first { $0.lowercased().hasPrefix("range:") }

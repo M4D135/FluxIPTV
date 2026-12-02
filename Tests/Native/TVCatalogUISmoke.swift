@@ -1,12 +1,72 @@
 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
 import AVFoundation
+#if FLUX_DISPLAY_PERFORMANCE
+import notify
+#endif
 import CoreGraphics
 import CoreText
 import Darwin
 import Foundation
+import ImageIO
 import SceneKit
 import SwiftUI
 import UIKit
+
+#if FLUX_DISPLAY_PERFORMANCE
+/// The runner signals phase boundaries outside the app. No accessibility
+/// snapshots or file I/O occur while the timed remote commands are executing.
+@MainActor private final class TVDisplayPhases: ObservableObject {
+    @Published private(set) var status = "waiting"
+    private var tokens: [Int32] = []
+
+    func observe(_ connection: String, playback: PlaybackController) {
+        guard tokens.isEmpty, UUID(uuidString: connection) != nil else { return }
+        let phases = ["rest", "grid", "detail", "video", "return", "settled"]
+        for phase in phases {
+            for event in ["begin", "end"] {
+                var token: Int32 = 0
+                let name = "com.m4d135.FluxIPTV.pacing." + connection + "." + phase + "." + event
+                let result = notify_register_dispatch(name, &token, .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        if event == "begin" {
+                            TVDisplayPerformance.shared.start(phase)
+                        } else {
+                            let report = TVDisplayPerformance.shared.finish(player: playback.player)
+                            do {
+                                let folder = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
+                                                                         appropriateFor: nil, create: true)
+                                try Data(report.utf8).write(to: folder.appendingPathComponent("pacing-" + phase + ".json"),
+                                                            options: .atomic)
+                                self.status = "done-" + phase
+                            } catch { self.status = error.localizedDescription }
+                        }
+                    }
+                }
+                guard result == NOTIFY_STATUS_OK else {
+                    status = "notify-error-" + String(result)
+                    return
+                }
+                tokens.append(token)
+            }
+        }
+        status = "ready"
+    }
+}
+
+@MainActor private struct TVDisplayPhaseReadout: View {
+    let connection: String
+    let playback: PlaybackController
+    @StateObject private var phases = TVDisplayPhases()
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+            .accessibilityElement().accessibilityLabel("Mesure de fluidité")
+            .accessibilityIdentifier("catalog-fixture-pacing")
+            .accessibilityValue(Text(verbatim: phases.status))
+            .onAppear { phases.observe(connection, playback: playback) }
+    }
+}
+#endif
 
 private enum TVCatalogUIFailure: Error, CustomStringConvertible {
     case assertion(String)
@@ -294,6 +354,10 @@ enum MainStackWatermark {
             self.restoredDefaultsSuite = restoredDefaultsSuite
             _library = StateObject(wrappedValue: library)
             let playback = PlaybackController()
+            if fixture.measuresDock, let film = fixture.items.last, let clip = film.directURL {
+                playback.bundledFixtureMovie = clip
+                library.visitDock(DockShortcut(item: film))
+            }
             if ProcessInfo.processInfo.environment["FLUX_UI_RESUME_CHOICE"] == "1" {
                 playback.recordFixtureProgress(id: "fixture-movie-1", seconds: 64, duration: 3600)
                 playback.simulateFixturePlayback()
@@ -369,15 +433,18 @@ enum MainStackWatermark {
                         fixtureTracksPanel: fixture.scenario == "player-tracks",
                         fixtureBanner: fixture.showsBanner, fixtureUsesRealVideo: fixture.scenario == "live-guide")
                 .overlay(alignment: .topLeading) {
-                    if fixture.scenario == "live-guide" {
+                    if (fixture.scenario == "live-guide" || fixture.measuresDock) && !fixture.measuresPerformance {
                         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                             let nativeItem = playback.player.currentItem
                             let seconds = nativeItem?.currentTime().seconds ?? 0
                             let identity = nativeItem.map { String(describing: ObjectIdentifier($0)) } ?? "none"
+                            let advancing = seconds.isFinite && seconds > 0 && playback.player.rate > 0 &&
+                                nativeItem?.status == .readyToPlay && (nativeItem?.asset as? AVURLAsset)?.url == playback.bundledFixtureMovie
+                            let proof = "channel=\(playback.playingItem?.id ?? "")|playing=\(playback.isPlaying ? 1 : 0)|item=\(identity)|seconds=\(seconds.isFinite ? Int(seconds) : 0)|advancing=\(advancing ? 1 : 0)"
                             Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
                                 .accessibilityElement().accessibilityLabel("Mire de qualification")
-                                .accessibilityIdentifier("guide-fixture-playback")
-                                .accessibilityValue("channel=\(playback.playingItem?.id ?? "")|playing=\(playback.isPlaying ? 1 : 0)|item=\(identity)|seconds=\(seconds.isFinite ? Int(seconds) : 0)")
+                                .accessibilityIdentifier(fixture.measuresDock ? "catalog-fixture-playback" : "guide-fixture-playback")
+                                .accessibilityValue(Text(verbatim: proof))
                         }
                     }
                 }
@@ -413,8 +480,21 @@ enum MainStackWatermark {
                 // What the screen rebuilds, for the flow that counts it.
                 .overlay(alignment: .topLeading) {
                     if ProcessInfo.processInfo.environment["FLUX_UI_PROBE"] == "1" { TVProbeReadout() }
-                    if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
+                    #if FLUX_DISPLAY_PERFORMANCE
+                    if let connection = ProcessInfo.processInfo.environment["FLUX_UI_PERFORMANCE"] {
+                        TVDisplayPhaseReadout(connection: connection, playback: playback)
+                    }
+                    #endif
+                    if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" && !fixture.measuresPerformance {
                         TVCatalogGridGeometryReadout()
+                    }
+                    if fixture.measuresDock && !fixture.measuresPerformance {
+                        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                            Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+                                .accessibilityElement().accessibilityLabel("Géométrie du catalogue")
+                                .accessibilityIdentifier("catalog-fixture-layout")
+                                .accessibilityValue(TVCatalogCapture.dockLayoutJSON())
+                        }
                     }
                 }
                 .task {
@@ -604,6 +684,8 @@ enum MainStackWatermark {
     }
 
     var opensCountryPicker: Bool { scenario == "country-picker" }
+    var measuresPerformance: Bool { ProcessInfo.processInfo.environment["FLUX_UI_PERFORMANCE"] != nil }
+    var measuresDock: Bool { ProcessInfo.processInfo.environment["FLUX_UI_DOCK_POSITION"] != nil }
     var restoresBrowsing: Bool { scenario == "live-restored" }
     var usesPersistedSelection: Bool { restoresBrowsing || scenario == "live-fr" || scenario == "live-es" }
 
@@ -724,22 +806,49 @@ enum MainStackWatermark {
             }
             let wide = artworkRoot.appendingPathComponent("sidebar-\(prefix)-wide.png")
             cache(try scenery(width: 640, height: 360, palette: 1), at: wide)
-            let items: [IPTVItem] = try (0..<120).map { (index: Int) in
+            let dockTest = ProcessInfo.processInfo.environment["FLUX_UI_DOCK_POSITION"] != nil
+            let posters = [
+                ("Les projecteurs", "films-argentique"), ("Dernière séance", "films-nocturne"), ("La traversée", "films-desert"),
+                ("En régie", "direct-regie"), ("Le signal", "reglages-patch"), ("La réserve", "favoris-bibliotheque"),
+                ("À ciel ouvert", "direct-stade"), ("Sur la piste", "series-enquete"), ("Le point de fuite", "recherche-1"),
+                ("Le collectionneur", "favoris-vinyles"), ("Dans l’atelier", "series-atelier"), ("Les coulisses", "direct-studio"),
+                ("Contrechamp", "films-1"), ("La nuit bleue", "films-2"), ("Hors saison", "store-1"),
+                ("L’œil du cadreur", "reglages-optique"), ("En orbite", "series-cosmos"), ("Le dernier rang", "accueil-galerie"),
+                ("Les passagers", "series-2"), ("Un jour de fête", "favoris-festival"), ("L’appel du large", "tv-2"),
+                ("À la recherche", "recherche-3"), ("Après la lumière", "accueil-marquee"), ("Les archives", "films-argentique")
+            ]
+            let count = dockTest ? posters.count : 120
+            let clip = dockTest ? Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") : nil
+            if dockTest, clip == nil { throw TVCatalogUIFailure.assertion("The dock's bundled video is missing.") }
+            let items: [IPTVItem] = try (0..<count).map { (index: Int) in
                 let category = categories[index % categories.count]
-                let name = "\(category) · titre \(index + 1)"
+                let name = dockTest ? posters[index].0 : "\(category) · titre \(index + 1)"
                 var logo: URL?
+                var backdrop = kind == .live ? nil : wide
                 if index < 48 {
                     let url = artworkRoot.appendingPathComponent("sidebar-\(prefix)-\(index).png")
+                    var photo: CGImage?
+                    if dockTest {
+                        guard let resource = Bundle.main.url(forResource: posters[index].1, withExtension: "jpg", subdirectory: "Backdrops"),
+                              let source = CGImageSourceCreateWithURL(resource as CFURL, nil),
+                              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                kCGImageSourceThumbnailMaxPixelSize: 900
+                              ] as CFDictionary) else { throw TVCatalogUIFailure.assertion("Missing local illustration for " + name) }
+                        cache(image, at: resource)
+                        backdrop = resource
+                        photo = image
+                    }
                     cache(try artwork(width: kind == .live ? 240 : 180,
                                       height: kind == .live ? 135 : 270, index: index,
-                                      title: name.uppercased(), subtitle: "CATALOGUE LOCAL"), at: url)
+                                      title: name.uppercased(), subtitle: dockTest ? category.uppercased() : "CATALOGUE LOCAL", photo: photo), at: url)
                     logo = url
                 }
                 return IPTVItem(id: "fixture-\(prefix)-\(index)", sourceID: source.id,
                                 name: name, group: category, logoURL: logo, kind: kind,
-                                directURL: nil, xtreamStreamID: nil, fileExtension: nil,
+                                directURL: dockTest ? clip : nil, xtreamStreamID: nil, fileExtension: nil,
                                 isSeriesCollection: kind == .series,
-                                backdropURL: kind == .live ? nil : wide,
+                                backdropURL: backdrop,
                                 details: IPTVDetails(synopsis: "Un titre local destiné au parcours des catégories.",
                                                      year: "2024", genre: category))
             }
@@ -1036,7 +1145,7 @@ enum MainStackWatermark {
         ArtworkLoader.caseCache.setObject(bitmap, forKey: url.absoluteString as NSString, cost: cost)
     }
 
-    private static func artwork(width: Int = 480, height: Int = 720, index: Int, title: String, subtitle: String) throws -> CGImage {
+    private static func artwork(width: Int = 480, height: Int = 720, index: Int, title: String, subtitle: String, photo: CGImage? = nil) throws -> CGImage {
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
             throw TVCatalogUIFailure.assertion("Cannot create deterministic local artwork.")
@@ -1048,6 +1157,11 @@ enum MainStackWatermark {
         context.fill(CGRect(x: 0, y: 0, width: w, height: h))
         context.setFillColor(CGColor(red: color.0, green: color.1, blue: color.2, alpha: 1))
         context.fillEllipse(in: CGRect(x: -w * 0.25, y: h * 0.26, width: w * 1.5, height: w * 1.5))
+        if let photo {
+            let scale = max(w / CGFloat(photo.width), h / CGFloat(photo.height))
+            let pw = CGFloat(photo.width) * scale, ph = CGFloat(photo.height) * scale
+            context.draw(photo, in: CGRect(x: (w - pw) / 2, y: (h - ph) / 2, width: pw, height: ph))
+        }
         context.setFillColor(CGColor(gray: 0.03, alpha: 0.82))
         context.fill(CGRect(x: 0, y: 0, width: w, height: h * 0.3))
         drawText(title, size: min(34, w * 1.4 / CGFloat(max(1, title.count))), y: h * 0.18, width: w, in: context)
@@ -1213,6 +1327,8 @@ enum MainStackWatermark {
         // FLUX_UI_DOCK_HIDDEN=1: the dock hidden under the screens, as the
         // app shows them by default.
         folder[FluxDockVisibility.storageKey] = ProcessInfo.processInfo.environment["FLUX_UI_DOCK_HIDDEN"] != "1"
+        let dockPosition = ProcessInfo.processInfo.environment["FLUX_UI_DOCK_POSITION"].flatMap(FluxDockPosition.init(rawValue:)) ?? .bottom
+        folder[FluxDockPosition.storageKey] = dockPosition.rawValue
         // Each UI flow starts from its requested axis. This dedicated fixture
         // bundle is separate from production, and the value stays writable so
         // the real axis control can persist a change during the flow.
@@ -1274,6 +1390,11 @@ enum MainStackWatermark {
         if let look = ProcessInfo.processInfo.environment["FLUX_UI_DOCK_LOOK"].flatMap(FluxDockSelectionLook.init(rawValue:)) {
             themed[FluxDockSelectionLook.storageKey] = look.rawValue
         }
+        if ProcessInfo.processInfo.environment["FLUX_UI_PERFORMANCE"] != nil {
+            themed[FluxQualityPreset.automaticKey] = false
+            themed[FluxPanelGlint.storageKey] = FluxQualityPreset.quality.glint.rawValue
+            themed[FluxGraphics.stageKey] = ProceduralCinema.Style.orbit.rawValue
+        }
         UserDefaults.standard.setVolatileDomain(themed.merging([
             // Liquid Glass is what the application shows by default: the
             // captures and the focus checks run on it.
@@ -1289,7 +1410,7 @@ enum MainStackWatermark {
             MediaThemePreferences.cinemaKey: VideoClubTheme.neo90.rawValue,
             MediaThemePreferences.seriesKey: VideoClubTheme.neo90.rawValue,
             ClubInterfaceProfile.storageKey: ClubInterfaceProfile.neoVideoClub.rawValue,
-            LiveTVPreviewDelay.automaticKey: false,
+            LiveTVPreviewDelay.automaticKey: ProcessInfo.processInfo.environment["FLUX_UI_PERFORMANCE"] != nil,
             TrailerPreviewDelay.automaticKey: false
         ]) { _, base in base }, forName: UserDefaults.argumentDomain)
     }
@@ -1771,6 +1892,25 @@ enum MainStackWatermark {
     /// Both probes are laid out by the production view. The content probe
     /// finds its own UIScrollView ancestor rather than guessing from frames.
     /// No property of the scroll view is changed while taking this reading.
+    static func dockLayoutJSON() -> String {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }.flatMap(\.windows)
+        guard let window = windows.first(where: { $0.isKeyWindow && !$0.isHidden }) else { return "{}" }
+        let probes = controlProbes(in: window).filter { $0.window === window }
+        var frames: [String: [CGFloat]] = ["safe": coordinates(appSafeFrame(in: window))]
+        for id in ["catalog-main-panel", "catalog-sidebar", "catalog-dock", "catalog-grid-viewport",
+                   "catalog-search-field", "catalog-top-band", "desk-zone-hint", "desk-zone-map", "desk-zone-key"] {
+            let matching = probes.filter { $0.controlIdentifier == id && !$0.bounds.isEmpty }
+            if matching.count == 1, let probe = matching.first {
+                frames[id] = coordinates(probe.convert(probe.bounds, to: window)).map { ($0 * 10).rounded() / 10 }
+            }
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: frames, options: [.sortedKeys]) {
+            return String(decoding: data, as: UTF8.self)
+        }
+        return "{}"
+    }
+
     static func gridGeometryJSON() -> String {
         func bounds(_ frame: CGRect) -> [CGFloat] {
             [frame.origin.x, frame.origin.y, frame.width, frame.height]

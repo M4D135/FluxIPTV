@@ -692,7 +692,11 @@ enum Desk {
     /// trop de place a coup de marges", David, 28/11). The picture of a
     /// title, the backdrops and the video still reach the edges.
     static var screenMargins: EdgeInsets {
+        #if os(tvOS)
+        EdgeInsets(top: tv(48), leading: tv(36), bottom: tv(28), trailing: tv(36))
+        #else
         EdgeInsets(top: tv(24), leading: tv(28), bottom: tv(20), trailing: tv(28))
+        #endif
     }
 
     static func font(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {

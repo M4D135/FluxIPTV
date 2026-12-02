@@ -71,31 +71,32 @@ public enum DeskZoneMap {
     /// stand side by side under it; the bar is on the edge the user chose.
     private static func candidates(_ zone: DeskZone, _ action: RemoteAction, _ dock: FluxDockPosition) -> [DeskZone] {
         let below = dock == .corner || dock == .bottom
+        let above = dock == .aboveColumn || dock == .top
         switch (zone, action) {
         case (.top, .down): return [.content, .column, .actions] + (below ? [.dock] : [])
-        case (.top, .up): return dock == .top ? [.dock] : []
+        case (.top, .up): return above ? [.dock] : []
         case (.top, .left): return dock == .leading ? [.dock] : []
         case (.top, .right): return dock == .trailing ? [.dock] : []
 
-        case (.column, .up): return [.top] + (dock == .top ? [.dock] : [])
+        case (.column, .up): return dock == .aboveColumn ? [.dock, .top] : [.top] + (above ? [.dock] : [])
         case (.column, .right): return [.content, .actions] + (dock == .trailing ? [.dock] : [])
         case (.column, .down): return below ? [.dock] : []
         case (.column, .left): return dock == .leading ? [.dock] : []
 
-        case (.content, .up): return [.top] + (dock == .top ? [.dock] : [])
+        case (.content, .up): return [.top] + (above ? [.dock] : [])
         case (.content, .left): return [.column] + (dock == .leading ? [.dock] : [])
         case (.content, .right): return [.actions] + (dock == .trailing ? [.dock] : [])
         case (.content, .down): return below ? [.dock] : []
 
-        case (.actions, .up): return [.top] + (dock == .top ? [.dock] : [])
+        case (.actions, .up): return [.top] + (above ? [.dock] : [])
         case (.actions, .left): return [.content, .column] + (dock == .leading ? [.dock] : [])
         case (.actions, .right): return dock == .trailing ? [.dock] : []
         case (.actions, .down): return below ? [.dock] : []
 
         case (.dock, _):
             switch dock {
-            case .corner:
-                if action == .up { return [.column, .content, .actions, .top] }
+            case .corner, .aboveColumn:
+                if action == dock.inward { return [.column, .content, .actions, .top] }
                 return action == .right ? [.content, .actions, .column, .top] : []
             case .bottom: return action == .up ? [.content, .column, .actions, .top] : []
             case .top: return action == .down ? [.top, .content, .column, .actions] : []
