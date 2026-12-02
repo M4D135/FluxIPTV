@@ -24,8 +24,11 @@ public struct XtreamClient: Sendable {
         public var guideURL: URL? = nil
     }
 
+    /// `didLoadPart`: called once the account is verified, then after each of
+    /// the three sections, for whoever shows how far the load is.
     public func fetchCatalogSections(
-        server: URL, username: String, password: String, sourceID: UUID
+        server: URL, username: String, password: String, sourceID: UUID,
+        didLoadPart: (@Sendable () async -> Void)? = nil
     ) async throws -> CatalogResponse {
         let auth = try await request(server: server, username: username, password: password, action: nil)
         guard let user = auth as? [String: Any],
@@ -33,6 +36,7 @@ public struct XtreamClient: Sendable {
             throw IPTVError.invalidResponse
         }
         guard Self.string(info["auth"]) == "1" else { throw IPTVError.authenticationFailed }
+        await didLoadPart?()
 
         @Sendable func load(_ kind: IPTVMediaKind) async -> [IPTVItem]? {
             let actions: (String, String)
@@ -41,8 +45,10 @@ public struct XtreamClient: Sendable {
             case .movie: actions = ("get_vod_streams", "get_vod_categories")
             case .series: actions = ("get_series", "get_series_categories")
             }
-            return await section(server: server, username: username, password: password, streams: actions.0,
-                                 categories: actions.1, sourceID: sourceID, kind: kind)
+            let items = await section(server: server, username: username, password: password, streams: actions.0,
+                                      categories: actions.1, sourceID: sourceID, kind: kind)
+            await didLoadPart?()
+            return items
         }
         #if os(tvOS)
         // Keep only one large JSON response in memory while decoding it on the television.
@@ -330,8 +336,11 @@ public struct XtreamClient: Sendable {
             guard seen.insert(id).inserted else { continue }
             let number = string(entry["episode_num"]).flatMap(Int.init) ?? 0
             let rawTitle = (entry["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = rawTitle.isEmpty ? (number > 0 ? "Épisode \(number)" : "Épisode") : native(rawTitle)
-            let name = number > 0 && !rawTitle.isEmpty ? "E\(number) · \(title)" : title
+            // Its own name, without the name of the series and its place in
+            // it, which many lists repeat in front of every episode.
+            let own = TitleFacts.episodeTitle(rawTitle, series: series.name)
+            let title = own.map(native) ?? (number > 0 ? "Épisode \(number)" : "Épisode")
+            let name = number > 0 && own != nil ? "E\(number) · \(title)" : title
             let info = entry["info"] as? [String: Any]
             let group = seasonNames[season] ?? series.name + " · Saison \(season)"
             seasonNames[season] = group

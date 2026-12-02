@@ -65208,6 +65208,58 @@
      }
     }
    }
+  },
+  "Chargement de la liste…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Chargement de la liste…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Loading the list…"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cargando la lista…"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Carregando a lista…"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Загрузка списка…"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "正在加载列表…"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "リストを読み込み中…"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "جارٍ تحميل القائمة…"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

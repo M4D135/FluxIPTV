@@ -101,4 +101,30 @@ final class TitleFactsTests: XCTestCase {
         let used = Set(["Dune", "Alien", "Heat", "Ran", "Solaris", "Brazil", "Amélie", "Tenet", "Drive", "Fargo"].map { TitleFacts.ink(for: $0, among: 8) })
         XCTAssertGreaterThanOrEqual(used.count, 4)
     }
+
+    /// The list of David, 2/12: "E1 · FR - WandaVision (2021) (US) - S01E01 -
+    /// Filmé devant public" under every picture, cut before its own name.
+    func testAnEpisodeKeepsItsOwnNameOnly() {
+        let series = "FR - WandaVision (2021) (US)"
+        XCTAssertEqual(TitleFacts.episodeTitle("FR - WandaVision (2021) (US) - S01E01 - Filmé devant public", series: series), "Filmé devant public")
+        XCTAssertEqual(TitleFacts.episodeTitle("WandaVision - S01E02 - Ne zappez pas", series: series), "Ne zappez pas")
+        XCTAssertEqual(TitleFacts.episodeTitle("WandaVision S01 E05 Dans cet épisode très spécial…", series: series), "Dans cet épisode très spécial…")
+        XCTAssertEqual(TitleFacts.episodeTitle("S01E03 - WandaVision - Désormais en couleur", series: series), "Désormais en couleur")
+        XCTAssertEqual(TitleFacts.episodeTitle("1x04 : Nous interrompons ce programme", series: series), "Nous interrompons ce programme")
+        XCTAssertEqual(TitleFacts.episodeTitle("Saison 1 Épisode 6 - Spécial Halloween", series: series), "Spécial Halloween")
+        XCTAssertEqual(TitleFacts.episodeTitle("Le Final de la série (S01E09)", series: series), "Le Final de la série")
+        XCTAssertEqual(TitleFacts.episodeTitle("Filmé devant public", series: series), "Filmé devant public")
+        // Nothing of its own: the screen writes "Épisode 2" itself.
+        for bare in ["FR - WandaVision (2021) (US) - S01E02", "WandaVision", "S01E02", "Épisode 2", "Episode 2", "Ep. 2", "2", "  ", "wandavision - 1x02 -"] {
+            XCTAssertNil(TitleFacts.episodeTitle(bare, series: series), bare)
+        }
+    }
+
+    func testAnEpisodeNameThatBeginsLikeItsSeriesIsKept() {
+        XCTAssertEqual(TitleFacts.episodeTitle("Lost and Found", series: "Lost"), "Lost and Found")
+        XCTAssertEqual(TitleFacts.episodeTitle("Lost: Pilot", series: "Lost"), "Pilot")
+        XCTAssertEqual(TitleFacts.episodeTitle("24 heures plus tard", series: "Dark"), "24 heures plus tard")
+        XCTAssertEqual(TitleFacts.episodeTitle("Chapter One: The Vanishing of Will Byers", series: "Stranger Things"), "Chapter One: The Vanishing of Will Byers")
+        XCTAssertEqual(TitleFacts.episodeTitle("Evil Dead", series: "E"), "Evil Dead")
+    }
 }

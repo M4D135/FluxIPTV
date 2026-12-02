@@ -1042,6 +1042,149 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the test card set two corners with the arrows, the screens kept to its frame, Menu changed nothing and the settings gave the standard margins back")
     }
 
+    /// The application its owner installed on this television, with the list
+    /// it holds: walked with the remote and photographed. "teste avec ma
+    /// playlist sur appletv chambre et capture" (David, 2/12). Nothing is
+    /// asserted about what the list holds and no title is played. No fiche
+    /// of a film is left open long enough for its excerpt to start, and the
+    /// table of the channels is left after a few seconds of the preview its
+    /// owner set: the list of a provider allows one stream at a time. The
+    /// bar of the home screen is the one of its owner, so each icon is
+    /// reached only if it is there, and the page of the sources is never
+    /// photographed. On demand only, when FLUX_UI_INSTALLED_APP names the
+    /// application.
+    @MainActor
+    func testWalkTheInstalledApplicationAndCaptureIt() throws {
+        guard let bundle = ProcessInfo.processInfo.environment["FLUX_UI_INSTALLED_APP"], !bundle.isEmpty else {
+            throw XCTSkip("Walks the installed application only when FLUX_UI_INSTALLED_APP names it.")
+        }
+        let remote = XCUIRemote.shared
+        #if !targetEnvironment(simulator)
+        remote.press(.home)
+        #endif
+        let app = XCUIApplication(bundleIdentifier: bundle)
+        app.launch()
+        let launched = Date()
+        func shot(_ name: String, after seconds: TimeInterval = 2.5) {
+            Thread.sleep(forTimeInterval: seconds)
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        // Whatever the dock of its owner holds, the home screen is known by
+        // itself and the catalogue by what it says while it loads.
+        let homeScreen = element("desk-home-screen", in: app)
+        let loading = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Chargement du catalogue")).firstMatch
+        func tab(_ name: String) -> XCUIElement { element("navigation-" + name, in: app) }
+        /// How long a catalogue takes to show its titles, the wait included.
+        func loaded(_ what: String, limit: TimeInterval = 150) {
+            let began = Date()
+            Thread.sleep(forTimeInterval: 1.5)
+            while loading.exists, Date().timeIntervalSince(began) < limit { Thread.sleep(forTimeInterval: 1.5) }
+            print(String(format: "WALK: %@ shown after %.1f s%@", what, Date().timeIntervalSince(began),
+                         loading.exists ? " (still loading)" : ""))
+        }
+        /// Menu, until the home screen is back, never once it is there: Menu
+        /// on the home screen leaves the application, which is then brought
+        /// back where it was.
+        func home() -> Bool {
+            for _ in 0..<6 {
+                if app.state != .runningForeground { app.activate(); Thread.sleep(forTimeInterval: 3) }
+                if homeScreen.exists { return true }
+                remote.press(.menu)
+                Thread.sleep(forTimeInterval: 1.8)
+            }
+            return homeScreen.exists
+        }
+        /// Along the bar of the home screen to one of its icons, when the
+        /// bar of this television holds it.
+        func reach(_ name: String) -> Bool {
+            let target = tab(name)
+            guard target.exists else { print("WALK: the bar of the home screen has no \(name)"); return false }
+            for direction in [XCUIRemote.Button.right, .left] {
+                for _ in 0..<12 {
+                    if holdsFocus(target) { return true }
+                    remote.press(direction)
+                    Thread.sleep(forTimeInterval: 0.45)
+                }
+            }
+            return holdsFocus(target)
+        }
+
+        // The opening, as it comes, with nothing pressed.
+        shot("perso-01-ouverture", after: 4)
+        print(String(format: "WALK: opening photographed %.1f s after the launch, home screen %@", Date().timeIntervalSince(launched),
+                     homeScreen.exists ? "shown" : "not shown"))
+        if !homeScreen.exists { loaded("the opening screen") }
+        guard home() else { shot("perso-00-perdu", after: 1); return XCTFail("The home screen never came back.") }
+        shot("perso-02-accueil", after: 2)
+
+        // Films: the catalogue, a move in it, the fiche of a film, closed
+        // before the five seconds of its excerpt.
+        if reach("tab-movie") {
+            remote.press(.select)
+            loaded("the films")
+            shot("perso-03-films", after: 3)
+            remote.press(.right); Thread.sleep(forTimeInterval: 0.5); remote.press(.down)
+            shot("perso-04-films-selection", after: 2)
+            remote.press(.select)
+            shot("perso-05-fiche-film", after: 3)
+            if element("media-detail-fullscreen", in: app).exists { remote.press(.menu); Thread.sleep(forTimeInterval: 1.5) }
+        }
+
+        // Series: the catalogue, the shelf of the seasons, the sheet of a season.
+        if home(), reach("tab-series") {
+            remote.press(.select)
+            loaded("the series")
+            shot("perso-06-series", after: 3)
+            remote.press(.select)
+            shot("perso-07-fiche-serie", after: 8)
+            // Nothing is validated on the sheet: its first key plays an
+            // episode, and the walk of 2/12 that pressed it left one in the
+            // history of its owner.
+            if element("media-detail-play", in: app).exists {
+                remote.press(.down)
+                shot("perso-08-fiche-serie-saisons", after: 1.5)
+                remote.press(.down); Thread.sleep(forTimeInterval: 0.5); remote.press(.right)
+                shot("perso-09-fiche-serie-episodes", after: 1.5)
+            }
+        }
+
+        // Television: the table of the channels and its preview.
+        if home(), reach("tab-live") {
+            remote.press(.select)
+            loaded("the channels")
+            shot("perso-11-television", after: 5)
+            remote.press(.down)
+            shot("perso-12-television-selection", after: 3)
+        }
+
+        // Settings: Graphismes only, then the test card of the margins, left
+        // by Menu. The page of the sources is never photographed.
+        if home(), reach("settings") {
+            remote.press(.select)
+            Thread.sleep(forTimeInterval: 2)
+            let graphics = element("settings-page-graphics", in: app)
+            for _ in 0..<8 where !holdsFocus(graphics) { remote.press(.down); Thread.sleep(forTimeInterval: 0.45) }
+            let key = app.buttons["Régler avec la mire"].firstMatch
+            if holdsFocus(graphics), key.waitForExistence(timeout: 4) {
+                shot("perso-13-reglages-graphismes", after: 1)
+                remote.press(.right)
+                for _ in 0..<16 where !holdsFocus(key) { remote.press(.down); Thread.sleep(forTimeInterval: 0.45) }
+                if holdsFocus(key) {
+                    shot("perso-14-reglages-marges", after: 0.8)
+                    remote.press(.select)
+                    shot("perso-15-mire", after: 2.5)
+                    remote.press(.menu)
+                    Thread.sleep(forTimeInterval: 1.5)
+                }
+            }
+        }
+        if home() { shot("perso-16-accueil-fin", after: 1.5) }
+    }
+
     @MainActor
     func testRemappedSelectActivatesSettingsBackAndHome() {
         for destination in ["desk-back", "desk-home"] {

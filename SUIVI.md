@@ -116,6 +116,37 @@ Beaucoup de téléviseurs montrent un peu moins que l’image qu’ils reçoiven
 
 `testAFilmRecognizesAndRemovesItsDockSectionFavorite` échoue quand il est le premier parcours du banc complet (deux fois sur deux, sur `21ce2f6` puis `4cc30d5`) et réussit rejoué seul (deux fois sur deux). Les chronologies disent pourquoi : dans le banc complet, simulateur déjà chaud, Menu part 1,4 s après l’appui qui décoche « Raccourcis » dans « Favoris, listes et dock », et le panneau reste ouvert, la sélection toujours sur la ligne ; seul, simulateur froid, Menu part 2,5 s après et ferme le panneau. Un spectateur rapide peut donc voir Menu sans effet à cet instant et devoir appuyer une seconde fois. La cause n’est pas trouvée : sans touche réaffectée, le routeur des touches (`FluxRemoteKeys.began`) laisse Menu au système, et `onExitCommand` ferme le panneau quand il le reçoit ; reste à savoir ce qui retient l’appui pendant la seconde qui suit le changement du dock. Le parcours n’a pas été rejoué sur l’arbre du relais dans les conditions du banc complet : je ne sais pas si le défaut précède cette reprise.
 
+### Chambre avec la liste de David : parcours, captures, et ce qu’elles ont montré (2 décembre au soir)
+
+« teste avec ma playlist sur appletv chambre et capture » (David), puis, à la question posée, « Oui, installe par-dessus ». Le lot en cours a remplacé l’application personnelle de Chambre, sous le même identifiant : sa liste et ses réglages sont gardés. Elle affichait 0.9.40 (82), un paquet d’essai du 1ᵉʳ décembre (voir « Deux lignes de travail ») ; elle affiche 0.9.39 (81).
+
+`testWalkTheInstalledApplicationAndCaptureIt` pilote l’application installée et la photographie : ouverture, accueil, Films, fiche d’un film, Séries, fiche d’une série, ses saisons, ses épisodes, Télévision, Réglages › Graphismes, mire. Il ne se joue que sur demande (`FLUX_UI_INSTALLED_APP` nomme l’application), ne suppose rien du dock de son propriétaire, ne lit rien de la liste et ne photographie jamais la page des sources. L’outil qui construit, installe, joue et sort les captures est hors dépôt (`work/claude-qa/chambre-perso.py`, journaux masqués).
+
+Trois passages :
+
+1. Échec. Le parcours cherchait Réglages sous `navigation-tab-settings` (c’est `navigation-settings`), a cru ne pas être sur l’accueil et a pressé Menu, qui en sort.
+2. Quatorze captures, et **une erreur du pilote** : sa garde cherchait `media-detail-fullscreen`, que la fiche des séries ne porte pas, et il a validé une fois de trop. Le premier épisode d’une série a été lu environ huit secondes sur la ligne de David, et l’épisode est entré dans les récents de son dock. La garde lit maintenant `media-detail-play`, et le parcours ne valide plus rien sur une fiche de série. L’entrée se retire par un appui long sur sa vignette (« Retirer des récents du dock ») : à David de dire s’il veut que ce soit fait.
+3. Après les correctifs ci-dessous : quinze captures, parcours réussi en 168 s.
+
+Ce que la liste (58 224 films, 6 522 séries, 24 757 chaînes) a montré, et ce qui est corrigé :
+
+- **L’ouverture.** L’application s’ouvrait sur le catalogue des films, « 0 films », « Chargement du catalogue… », pendant quelque vingt-cinq secondes, et Menu menait à l’accueil. La liste gardée est choisie pendant que l’application s’ouvre ; `onChange(of: library.selectedSourceID)` appelait alors `home()`, qui, malgré son nom, ouvre le catalogue. Sur Mac et Apple TV, le choix de la liste à l’ouverture ne quitte plus l’accueil, et la reprise du dernier endroit visité attend que sa section s’ouvre. L’accueil écrit « Chargement de la liste… » et une barre à la place du décompte, sous le nom de la section : rien n’est dessiné par-dessus. La barre avance en six étapes pour un compte Xtream (liste choisie, compte vérifié, trois sections, index) et quatre pour une liste M3U (`IPTVLibrary.completedLoadSteps`, `XtreamClient.fetchCatalogSections(didLoadPart:)`). Mesuré sur Chambre : accueil à l’écran à la première capture, 4,6 s après le lancement ; les films, demandés aussitôt, se montrent 13 s plus tard.
+- **Les noms d’épisodes.** Le fournisseur écrit « FR - WandaVision (2021) (US) - S01E01 - Filmé devant public » : sous chaque vignette le nom commençait pareil et sa fin, qui seule distingue les épisodes, était coupée. `TitleFacts.episodeTitle(_:series:)` retire le nom de la série (tel quel, sans son préfixe de langue, sans ce qui le suit entre parenthèses) et la place de l’épisode (« S01E01 », « 1x04 », « Saison 1 Épisode 6 », en tête ou en fin), et rend `nil` quand il ne reste rien : la fiche écrit alors « Épisode 2 ». Un nom qui commence comme sa série (« Lost and Found ») est gardé. La fiche n’écrit plus « E1 · » devant un nom dont le numéro est déjà à côté.
+- **La fiche d’un film.** « Extrait du film » s’écrivait « Extrai… » : le décompte et ses secondes, à côté de la touche, prenaient sa place. Le décompte est une ligne au pied de la touche, qui se remplit jusqu’au départ de l’extrait.
+
+Vu et laissé : la rangée du haut et celle du bas d’une grille sont coupées quand le titre retenu n’est pas dans la première rangée (Séries, Télévision) ; l’Apple TV de David est réglée sur « Fluide » alors que « Qualité » y est conseillé (son réglage, non touché).
+
+Non couvert : cette branche n’a pas de banc de l’ouverture à froid. La preuve du correctif est le passage sur Chambre ; l’autre ligne de travail en a un (`Tests/Native/TVHomeStartupTests.swift`, `scripts/test-tvos-home-startup.py`).
+
+### Deux lignes de travail après `5c71371`
+
+Trouvé en cherchant pourquoi l’application de Chambre s’ouvrait autrement avant :
+
+- `~/Projects/FluxIPTV` est sur cette même branche, à `5c71371`, avec **51 fichiers jamais commités** (47 modifiés, 4 nouveaux ; 2 166 lignes ajoutées, 1 266 retirées), écrits le 1ᵉʳ décembre entre 20 h 14 et 20 h 17. `web/version.json` y dit 0.9.41 (83). On y trouve l’ouverture sur l’accueil et sa progression, des grilles continues (`web/catalog-grid.mjs`), le retrait des pages du catalogue. Les paquets d’essai 0.9.40 (82), celui que Chambre portait, et 0.9.41 (83) viennent de cette ligne (`~/Documents/Codex/2026-11-29/con/work/mobile67/`). Ni l’un ni l’autre n’a été publié : le site sert 0.9.39 (81).
+- Cette branche part du même `5c71371` et porte les commits du 1ᵉʳ décembre au soir (`74a5861` et suivants : grilles continues dans `web/continuous-grid.mjs`, profils de télécommande), puis ceux du 2 décembre. C’est une autre réalisation des mêmes demandes.
+
+Rien n’a été modifié dans l’autre clone. Seul le correctif d’ouverture en a été repris ici, réécrit. À décider par David : comparer les deux lignes et reprendre ce qui manque ici, ou abandonner l’autre.
+
 ## 2 décembre · Dock, marges du téléviseur et retour de lecture
 
 Sur Mac et Apple TV, le premier démarrage affiche le dock sous la colonne gauche. Les préférences déjà enregistrées gardent leur priorité. Un second emplacement compact, « Au-dessus de la colonne », s’aligne sur la recherche. Le panneau des films, séries ou chaînes peut occuper toute la hauteur à côté d’un dock compact ou latéral. Dans les écrans de navigation, le témoin de zone et la touche associée se placent dans le coin supérieur droit. Un dock visible sur le bord droit les décale vers la gauche. David a précisé que le témoin devait disparaître sur la vidéo. La lecture d’un film, d’un épisode ou du direct, y compris en pause, libère donc le coin. Ouvrir le Guide TV ou revenir à la fiche rétablit le repère.

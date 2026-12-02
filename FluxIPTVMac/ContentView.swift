@@ -1873,7 +1873,17 @@ struct FluxScreen: View, Equatable {
 
     private var sourceObservedCatalogue: some View {
         catalogueDialogs
-        .onChange(of: library.selectedSourceID) { _, _ in resumeChoice = nil; home(); clearPreview(); restoreBrowsingContext() }
+        .onChange(of: library.selectedSourceID) { previous, _ in
+            resumeChoice = nil
+            clearPreview()
+            // The list kept from the last time is chosen as the application
+            // opens: that does not open its catalogue. On the Apple TV of
+            // David the application opened on the films, loading for some
+            // twenty-five seconds, and Menu led to the home screen (2/12).
+            if usesDesk && previous == nil && page == .home { return }
+            home()
+            restoreBrowsingContext()
+        }
         .onChange(of: library.browsingRevision) { _, _ in restoreBrowsingContext() }
         .onChange(of: library.isLoading) { _, loading in
             if !loading && pendingBrowseRestore { restoreBrowsingContext() }
@@ -4775,6 +4785,12 @@ struct FluxScreen: View, Equatable {
     /// Wait for the matching source and filters before restoring a channel or
     /// poster. A remembered selection never opens a player on app launch.
     private func restoreBrowsingContext() {
+        // Nothing of a section is given back on the home screen: the section
+        // gives it back when it opens.
+        if usesDesk && page == .home {
+            cancelBrowsingRestore()
+            return
+        }
         browseRestoreTask?.cancel()
         #if os(tvOS)
         pendingBrowseFocus = nil
@@ -8029,8 +8045,14 @@ extension FluxScreen {
                                     .font(.system(size: 72 * scale, weight: .bold)).tracking(-1.6 * scale)
                                     .minimumScaleFactor(0.45)
                                     .accessibilityAddTraits(.isHeader)
-                                Text(headline.line)
-                                    .font(.system(size: 23 * scale, weight: .medium)).foregroundStyle(.white.opacity(0.88))
+                                if library.isLoading {
+                                    // In the place of the count, which the load
+                                    // is about to give: nothing is drawn over.
+                                    homeListProgress(scale: scale)
+                                } else {
+                                    Text(headline.line)
+                                        .font(.system(size: 23 * scale, weight: .medium)).foregroundStyle(.white.opacity(0.88))
+                                }
                             }
                             // A long title of series shrinks before it leaves the window.
                             .lineLimit(1).frame(width: max(200, geometry.size.width - 96))
@@ -8069,6 +8091,28 @@ extension FluxScreen {
         }
         .accessibilityElement(children: .contain).accessibilityLabel("Accueil")
         .accessibilityIdentifier("desk-home-screen")
+    }
+
+    /// How far the load of the list is, under the name of the section, while
+    /// the home screen waits for it: the application opens on the home screen
+    /// at once, and its list arrives behind.
+    private func homeListProgress(scale: CGFloat) -> some View {
+        let fraction = CGFloat(library.completedLoadSteps) / CGFloat(max(1, library.loadStepCount))
+        let track = Capsule(style: .continuous)
+        return VStack(spacing: 10 * scale) {
+            Text("Chargement de la liste…")
+                .font(.system(size: 23 * scale, weight: .medium)).foregroundStyle(.white.opacity(0.88))
+            ZStack(alignment: .leading) {
+                track.fill(.white.opacity(0.22))
+                track.fill(themeAccent).frame(width: 320 * scale * min(1, max(0.04, fraction)))
+            }
+            .frame(width: 320 * scale, height: 6 * scale)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: fraction)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Chargement de la liste…")
+        .accessibilityValue(Text(Double(fraction).formatted(.percent.precision(.fractionLength(0)))))
+        .accessibilityIdentifier("home-playlist-progress")
     }
 
     /// Name of the application and of its source, then the date and the time.

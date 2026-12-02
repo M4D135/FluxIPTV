@@ -93,6 +93,61 @@ public enum TitleFacts {
         return nil
     }
 
+    /// The name of an episode as its provider writes it, without what the
+    /// screen says already: the name of its series and its place in it.
+    /// "FR - WandaVision (2021) (US) - S01E01 - Filmé devant public" is
+    /// "Filmé devant public". On the list of David every name under the
+    /// pictures of the episodes began the same way, and the end, which alone
+    /// tells them apart, was cut (2/12). Nil when nothing is left that is the
+    /// episode's own: "WandaVision - S01E02", "Épisode 3".
+    public static func episodeTitle(_ raw: String, series: String) -> String? {
+        let separators = CharacterSet(charactersIn: "-–—:|·.,;/_").union(.whitespacesAndNewlines)
+        var text = raw.trimmingCharacters(in: separators)
+        guard !text.isEmpty else { return nil }
+        // The series as it is named, then without its language tag ("FR - ")
+        // and without what follows its name in brackets ("(2021) (US)").
+        var names = [series.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let tag = names[0].range(of: #"^[A-Za-z]{2,4}\s*[-|:]\s*"#, options: .regularExpression) {
+            names.append(String(names[0][tag.upperBound...]))
+        }
+        for name in names {
+            if let bracket = name.range(of: #"\s*[(\[].*$"#, options: .regularExpression) { names.append(String(name[..<bracket.lowerBound])) }
+        }
+        names = names.filter { $0.count >= 2 }.sorted { $0.count > $1.count }
+        let place = #"(s\s*\d{1,3}\s*[ex]\s*\d{1,4}|\d{1,2}\s*x\s*\d{1,3}|(saison|season|temporada|staffel)\s*\d{1,3}\W*(épisode|episode|episodio|folge|ep|e)\s*\.?\s*\d{1,4}|(épisode|episode|episodio|folge|ep|e)\s*\.?\s*\d{1,4})"#
+        let leading = "(?i)^" + place + #"(?=$|[^\p{L}\p{N}])"#
+        let trailing = #"(?i)(?<=^|[^\p{L}\p{N}])"# + place + #"[)\]]?$"#
+        func dropSeries() -> Bool {
+            for name in names {
+                guard let found = text.range(of: name, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) else { continue }
+                let rest = text[found.upperBound...].trimmingCharacters(in: .whitespaces)
+                // "Lost and Found" is not the series "Lost" and a name: what
+                // follows the series must be a separator or a place.
+                guard rest.isEmpty || rest.unicodeScalars.first.map({ CharacterSet(charactersIn: "-–—:|·.,;/_").contains($0) }) == true
+                    || rest.range(of: leading, options: .regularExpression) != nil else { continue }
+                text = rest.trimmingCharacters(in: separators)
+                return true
+            }
+            return false
+        }
+        func dropPlace() -> Bool {
+            if let found = text.range(of: leading, options: .regularExpression) {
+                text = text[found.upperBound...].trimmingCharacters(in: separators)
+                return true
+            }
+            if let found = text.range(of: trailing, options: .regularExpression) {
+                text = text[..<found.lowerBound].trimmingCharacters(in: separators.union(CharacterSet(charactersIn: "([")))
+                return true
+            }
+            return false
+        }
+        // In any order, and the series may come back after the place:
+        // "S01E01 - WandaVision - Filmé devant public".
+        for _ in 0..<3 where !text.isEmpty { if !dropSeries() && !dropPlace() { break } }
+        if text.isEmpty || text.range(of: #"^\d{1,4}$"#, options: .regularExpression) != nil { return nil }
+        return text
+    }
+
     /// A number below `count` that a name always gives again, at every
     /// launch and on every device, whatever its capitals: the ink of the
     /// sleeve printed for a title without a picture.

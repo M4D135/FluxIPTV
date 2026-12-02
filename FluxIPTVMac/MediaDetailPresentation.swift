@@ -1030,20 +1030,24 @@ struct MediaDetailPresentation: View {
         return control("trailer", title: title, icon: trailer.isPresented && trailer.phase == .playing ? "pause.fill" : "play.rectangle", action: operateTrailer)
     }
 
-    @ViewBuilder private var trailerStatus: some View {
-        if let started = trailer.countdownStartedAt {
-            MediaTrailerCountdown(startedAt: started)
-                .frame(width: Desk.tv(76))
-        } else if trailer.phase == .loading {
-            ProgressView().controlSize(.small)
-                .accessibilityLabel("Chargement de l’aperçu")
-        }
-    }
-
+    /// The key of the trailer and what it waits for. The countdown runs
+    /// along the foot of the key itself: next to it, with its seconds, it
+    /// took the room of the name of the key, which the Apple TV of David
+    /// wrote "Extrai…" (2/12).
     private var trailerControlWithStatus: some View {
         HStack(spacing: Desk.tv(10)) {
             trailerControl
-            trailerStatus
+                .overlay(alignment: .bottom) {
+                    if let started = trailer.countdownStartedAt {
+                        MediaTrailerCountdown(startedAt: started, onLight: focusedID == "trailer")
+                            .padding(.horizontal, Desk.tv(14)).padding(.bottom, Desk.tv(5))
+                            .allowsHitTesting(false)
+                    }
+                }
+            if trailer.countdownStartedAt == nil, trailer.phase == .loading {
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel("Chargement de l’aperçu")
+            }
         }
     }
 
@@ -1220,18 +1224,23 @@ struct MediaDetailPresentation: View {
 }
 
 /// Only this small view redraws the progress bar, not the entire film screen.
+/// A line at the foot of the key of the trailer, which fills until it starts.
 private struct MediaTrailerCountdown: View {
     let startedAt: Date
+    /// The key under it is white while the remote is on it.
+    var onLight = false
     var body: some View {
         TimelineView(.animation(minimumInterval: 0.05)) { timeline in
             let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
             let remaining = max(0, Int(ceil(TrailerPreviewController.countdownDuration - elapsed)))
-            VStack(alignment: .leading, spacing: Desk.tv(6)) {
-                Text("\(remaining) s")
-                    .font(Desk.font(.caption, .semibold)).monospacedDigit()
-                ProgressView(value: min(1, elapsed / TrailerPreviewController.countdownDuration))
-                    .tint(.cyan)
+            let fraction = min(1, elapsed / TrailerPreviewController.countdownDuration)
+            GeometryReader { area in
+                ZStack(alignment: .leading) {
+                    Capsule().fill((onLight ? Color.black : .white).opacity(0.22))
+                    Capsule().fill(onLight ? Color.black.opacity(0.7) : .cyan).frame(width: area.size.width * fraction)
+                }
             }
+            .frame(height: Desk.tv(4))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Décompte de la bande-annonce")
             .accessibilityValue("\(remaining)")
@@ -1873,7 +1882,7 @@ extension MediaDetailPresentation {
                     .foregroundStyle(.white.opacity(0.82)).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 if episodeIsNamed(episode) {
-                    Text(episode.name)
+                    Text(episodeOwnName(episode))
                         .font(.system(size: Desk.tv(30), weight: .semibold))
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }
@@ -1901,10 +1910,17 @@ extension MediaDetailPresentation {
         }
     }
 
+    /// The name of an episode without the "E4 · " that the list puts in
+    /// front of it: the sheet writes its number next to it already.
+    private func episodeOwnName(_ episode: IPTVItem) -> String {
+        let prefix = "E\(episodeNumber(episode)) · "
+        return episode.name.hasPrefix(prefix) ? String(episode.name.dropFirst(prefix.count)) : episode.name
+    }
+
     /// An episode whose name only repeats its number has no name to show.
     private func episodeIsNamed(_ episode: IPTVItem) -> Bool {
         let number = episodeNumber(episode)
-        let name = episode.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = episodeOwnName(episode).trimmingCharacters(in: .whitespacesAndNewlines)
         return !name.isEmpty && !["Épisode \(number)", "Episode \(number)", InterfaceLanguage.format("Épisode %lld", number), "\(number)"]
             .contains { name.compare($0, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
     }
@@ -2131,7 +2147,7 @@ extension MediaDetailPresentation {
                         Text("\(number)").font(.system(size: Desk.tv(22), weight: .bold).monospacedDigit())
                             .foregroundStyle(selected || focused ? sectionTint : Color.white.opacity(0.6))
                     }
-                    Text(episodeIsNamed(episode) ? episode.name : InterfaceLanguage.format("Épisode %lld", number))
+                    Text(episodeIsNamed(episode) ? episodeOwnName(episode) : InterfaceLanguage.format("Épisode %lld", number))
                         .font(.system(size: Desk.tv(22), weight: .semibold)).lineLimit(1)
                         .foregroundStyle(.white.opacity(selected || focused ? 1 : 0.9))
                 }

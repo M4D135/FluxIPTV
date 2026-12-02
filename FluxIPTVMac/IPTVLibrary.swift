@@ -141,6 +141,17 @@ final class IPTVLibrary: ObservableObject {
         didSet { if oldValue != favoriteDockSectionID && !restoringBrowsing { updateResults() } }
     }
     @Published private(set) var isLoading = false
+    /// How far the load of the list is, for the bar that the home screen
+    /// shows meanwhile: the list of David takes some twenty-five seconds on
+    /// an Apple TV HD (58 000 films, 6 500 series, 24 000 channels, 2/12).
+    /// Choosing the source and indexing its titles bracket the reads: an
+    /// Xtream account is verified, then read in three sections; an M3U list
+    /// is read, then parsed.
+    @Published private(set) var completedLoadSteps = 0
+    var loadStepCount: Int { selectedSource?.kind == .xtream ? 6 : 4 }
+    private func didLoadPart(for token: UUID) {
+        if token == loadID { completedLoadSteps = min(loadStepCount - 1, completedLoadSteps + 1) }
+    }
     @Published var alertMessage: String?
     @Published private(set) var credentialIssue: String?
 
@@ -751,6 +762,7 @@ final class IPTVLibrary: ObservableObject {
             selectedItemID = nil
             forgetSeasons()
         } else { flushBrowsingPreferences() }
+        completedLoadSteps = 1
         isLoading = true
         credentialIssue = nil
 
@@ -758,11 +770,14 @@ final class IPTVLibrary: ObservableObject {
             // At most one successful credential read per source per process session.
             let secret = source.kind == .m3uFile && source.hasManualGuide != true ? nil : try unlockSource(id)
             let previous = loadedCatalogSourceID == id ? catalogIndex.items : []
-            let loaded = try await Self.indexedLoad(source: source, secret: secret, previous: previous)
+            let loaded = try await Self.indexedLoad(source: source, secret: secret, previous: previous) { [weak self] in
+                await self?.didLoadPart(for: token)
+            }
             guard loadID == token else { return }
             forgetSeasons()
             configureGuide(loaded.guideURL, for: id)
             installCatalog(loaded.index, unavailable: loaded.unavailable)
+            completedLoadSteps = loadStepCount
             if let warning = loaded.warning { alertMessage = warning }
         } catch {
             guard loadID == token else { return }
@@ -784,9 +799,10 @@ final class IPTVLibrary: ObservableObject {
 
     private typealias IndexedLoad = (index: CatalogIndex, unavailable: Set<IPTVMediaKind>, warning: String?, guideURL: URL?)
 
-    nonisolated private static func indexedLoad(source: IPTVSource, secret: IPTVSecret?, previous: [IPTVItem] = []) async throws -> IndexedLoad {
+    nonisolated private static func indexedLoad(source: IPTVSource, secret: IPTVSecret?, previous: [IPTVItem] = [],
+                                               didLoadPart: (@Sendable () async -> Void)? = nil) async throws -> IndexedLoad {
         let worker = Task.detached(priority: .userInitiated) { () throws -> IndexedLoad in
-            var result = try await Self.loadSections(source: source, secret: secret)
+            var result = try await Self.loadSections(source: source, secret: secret, didLoadPart: didLoadPart)
             try Task.checkCancellation()
             let unavailable = Set(result.unavailable)
             if !unavailable.isEmpty {
@@ -799,17 +815,19 @@ final class IPTVLibrary: ObservableObject {
         return try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
     }
 
-    nonisolated private static func loadSections(source: IPTVSource, secret: IPTVSecret?) async throws -> XtreamClient.CatalogResponse {
+    nonisolated private static func loadSections(source: IPTVSource, secret: IPTVSecret?,
+                                                didLoadPart: (@Sendable () async -> Void)? = nil) async throws -> XtreamClient.CatalogResponse {
         if source.kind == .xtream {
             guard let secret else { throw IPTVError.missingCredentials }
             let endpoint = try IPTVURL.validated(secret.endpoint)
             var result = try await XtreamClient().fetchCatalogSections(server: endpoint, username: secret.username,
-                                                                       password: secret.password, sourceID: source.id)
+                                                                       password: secret.password, sourceID: source.id,
+                                                                       didLoadPart: didLoadPart)
             result.guideURL = try secret.guideAddress.map(IPTVURL.validated) ?? XMLTVGuide.xtreamURL(
                 server: endpoint, username: secret.username, password: secret.password)
             return result
         }
-        return try await load(source: source, secret: secret)
+        return try await load(source: source, secret: secret, didLoadPart: didLoadPart)
     }
 
     /// The inactive source needs three numbers, not an entire searchable index.
@@ -826,7 +844,8 @@ final class IPTVLibrary: ObservableObject {
         return counts
     }
 
-    nonisolated private static func load(source: IPTVSource, secret: IPTVSecret?) async throws -> XtreamClient.CatalogResponse {
+    nonisolated private static func load(source: IPTVSource, secret: IPTVSecret?,
+                                        didLoadPart: (@Sendable () async -> Void)? = nil) async throws -> XtreamClient.CatalogResponse {
         switch source.kind {
         case .xtream: throw IPTVError.missingCredentials
         case .m3uURL:
@@ -853,14 +872,18 @@ final class IPTVLibrary: ObservableObject {
                 base = response.url ?? url
                 text = playlistText(bytes)
             }
+            await didLoadPart?()
             let items = M3UParser().parse(text, sourceID: source.id)
             guard !items.isEmpty else { throw IPTVError.invalidPlaylist }
+            await didLoadPart?()
             let guide = try secret.guideAddress.map(IPTVURL.validated) ?? M3UParser.guideURL(in: text, relativeTo: base)
             return XtreamClient.CatalogResponse(items: items, unavailable: [], guideURL: guide)
         case .m3uFile:
             let text = playlistText(try Data(contentsOf: LocalPlaylistFiles.destination(for: source.id)))
+            await didLoadPart?()
             let items = M3UParser().parse(text, sourceID: source.id)
             guard !items.isEmpty else { throw IPTVError.invalidPlaylist }
+            await didLoadPart?()
             let guide = try secret?.guideAddress.map(IPTVURL.validated) ?? M3UParser.guideURL(in: text)
             return XtreamClient.CatalogResponse(items: items, unavailable: [], guideURL: guide)
         }
