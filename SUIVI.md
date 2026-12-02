@@ -1,5 +1,19 @@
 # Suivi du travail — FLUX IPTV
 
+## 2 décembre, 23 h 15 · 0.9.48 (90) — un bouton coupé sur la fiche d’un film
+
+**Ses mots**, avec une photo de la fiche d’un film sur son boîtier : « bouyon couoé ». La rangée montre « Voir le film », « Favoris », « Bande-annonce », puis « Rester sur la f… », coupé au bord de la colonne, pendant le décompte de l’extrait (« 3 s » sous la jaquette).
+
+**La cause.** La rangée des touches de la fiche (`#details .film-actions`) tenait sur une ligne sans retour et défilait de côté : la quatrième touche, écrite en toutes lettres, dépassait de la colonne du texte (42 % de la fiche). « Revoir la jaquette », pendant la bande-annonce, l’aurait été de même.
+
+**Ce qui est fait** (`62c7bfa`) :
+
+- « Rester sur la fiche » et « Revoir la jaquette » sont des touches à pictogramme seul (✕ et une image, pictogramme ajouté à `web/desktop.mjs`), comme dans les applications Apple (`trailer-cancel`, `trailer-back`) ; leur nom reste leur étiquette pour un lecteur d’écran et leur infobulle ;
+- la rangée ne coupe plus rien : ce qui ne tient pas sur la ligne passe dessous (`flex-wrap`, plus de défilement de côté) ;
+- le décompte de l’extrait automatique passe de trois à cinq secondes, comme sur l’Apple TV depuis sa demande du matin (« mets pas 3s extrait film serie, plutot 5s »), que la fiche web n’avait pas suivie.
+
+**Vérifié** dans un navigateur à la taille d’un téléviseur (960 × 540, `?platform=androidtv#demo`, catalogue de démonstration) : pendant le décompte, « Voir le film », « Favoris », « Extrait du film » et ✕ tiennent sur la ligne ; pendant l’extrait, « Pause », le son et l’image de la jaquette aussi (dernière touche à 337 px d’une colonne qui finit à 405) ; à 1 440 × 900 hors mode télévision, la rangée tient de même. Suite web : 50 essais. Pas de nouvel essai : la fiche n’a pas de banc web.
+
 ## 2 décembre, 22 h 45 · 0.9.47 (89) — le filtre au-dessus des pays dans les applications Apple aussi
 
 **Ses mots**, à la question laissée par la 0.9.46 (les applications Apple gardaient l’ordre pays, puis filtre) : « fais pareilnpartout », « toutes versions ».
