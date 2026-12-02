@@ -180,6 +180,11 @@ struct FluxScreen: View, Equatable {
     @State private var settingsKeys = DeskKeys()
     #endif
     @State private var showingGroups = false
+    #if os(macOS) || os(tvOS)
+    @State private var programmeGuide: ProgrammeGuideRequest?
+    @State private var homeGuideReturnID: String?
+    @State private var guideWatchItem: IPTVItem?
+    #endif
     @State private var showingCountries = false
     @State private var showingNavigationMenu = false
     private var groupSearch: String {
@@ -320,6 +325,13 @@ struct FluxScreen: View, Equatable {
     }
     @State private var zapBanner = false
     @State private var zapToken = UUID()
+    @State private var programmePanel = false
+    #if os(macOS) || os(tvOS)
+    @State private var programmeSelection: String?
+    @State private var programmeDetails: EPGProgramme?
+    @State private var programmeSummaryPage = 0
+    @State private var programmeFromControls = false
+    #endif
     /// The channel was changed from the bare picture: the picture stays bare.
     /// Only the banner tells what the stream does, until the commands are
     /// asked for: Up and Down go on changing channel.
@@ -473,13 +485,13 @@ struct FluxScreen: View, Equatable {
     /// same production views used by the application.
     init(nativeFocus: FocusState<String?>.Binding, focusRelay: FluxFocusRelay, fixtureSelection: IPTVItem? = nil, fixtureSeasons: [IPTVSeason] = [], fixtureOpenSeason: Int? = nil, fixtureEpisodeID: String? = nil, fixtureOpenItem: Bool = false, fixtureSearchSubmission: String? = nil, fixtureSearchObservation: ((CatalogSearchFocusSnapshot) -> Void)? = nil, fixtureOpenCountries: Bool = false, fixtureRestoreBrowsing: Bool = false, fixtureSettingsPage: PlaybackSettingsView.Page? = nil, fixtureFavorites: Bool = false, fixtureHome: Bool = false, fixturePlayerSettings: Bool = false, fixtureZone: DeskZone? = nil, fixtureActions: [RemoteAction] = [], fixtureZapList: Bool = false, fixtureAddSource: Bool = false, fixtureLists: Bool = false,
          fixturePlayer: Bool = false, fixtureHoldsControls: Bool = false, fixtureTracksPanel: Bool = false,
-         fixtureBanner: Bool = false, fixtureStudio: StudioShelf? = nil, fixtureStudioStart: String? = nil) {
+         fixtureBanner: Bool = false, fixtureUsesRealVideo: Bool = false, fixtureStudio: StudioShelf? = nil, fixtureStudioStart: String? = nil) {
         self.nativeFocus = nativeFocus
         self.focusRelay = focusRelay
         self.fixtureActions = fixtureActions
         self.fixtureHoldsControls = fixtureHoldsControls
         if fixturePlayer {
-            fixturePictureStandIn = true
+            fixturePictureStandIn = !fixtureUsesRealVideo
             _page = State(initialValue: .player)
             _playerTracks = State(initialValue: fixtureTracksPanel)
         }
@@ -528,7 +540,7 @@ struct FluxScreen: View, Equatable {
         #endif
         if fixtureBanner {
             // The bare picture just after a change of channel: its banner alone.
-            fixturePictureStandIn = true
+            fixturePictureStandIn = !fixtureUsesRealVideo
             _page = State(initialValue: .player)
             _cinemaControls = State(initialValue: false)
             #if os(macOS)
@@ -706,7 +718,10 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     private var modalOpen: Bool {
-        resumeChoice != nil || addingSource || editingSource != nil || presetEditor != nil || deletingPreset != nil || itemOptions != nil || showingSources || showingLists || showingEngines || showingGroups || showingCountries || showingNavigationMenu || library.alertMessage != nil || playerSettings != nil || studioOpen
+        #if os(macOS) || os(tvOS)
+        if programmeGuide != nil { return true }
+        #endif
+        return resumeChoice != nil || addingSource || editingSource != nil || presetEditor != nil || deletingPreset != nil || itemOptions != nil || showingSources || showingLists || showingEngines || showingGroups || showingCountries || showingNavigationMenu || library.alertMessage != nil || playerSettings != nil || studioOpen
     }
     private var studioOpen: Bool {
         #if os(macOS)
@@ -1528,6 +1543,21 @@ struct FluxScreen: View, Equatable {
     private func mappedRemoteKey(_ action: RemoteKeyAction, phase: RemoteKeyPhase) -> Bool {
         guard !modalOpen, !searchFocus, !liveGroupSearchFocus else { return false }
         if action.isDirection, let direction = RemoteAction(rawValue: action.rawValue) {
+            #if os(tvOS)
+            // Inside the programme strip, left and right turn a listing or a
+            // synopsis page before UIKit searches for a diagonal button below.
+            if programmePanel, phase == .nativePress {
+                moveInProgrammes(direction)
+                return true
+            }
+            if showsHome, phase == .nativePress, !voiceOverEnabled, !deskCovered, dockFan == nil,
+               direction == .up || (direction == .down && focusID == "home-guide"),
+               let target = deskMove(direction, fresh: true), target != focusID,
+               target == "home-guide" || focusID == "home-guide" {
+                handEdge(to: target)
+                return true
+            }
+            #endif
             if phase == .nativePress || phase == .press {
                 if returnFromHeldDock(direction) { return true }
                 catalogDirectionOriginID = visibleSlice.item(id: focusID)?.id
@@ -1663,6 +1693,18 @@ struct FluxScreen: View, Equatable {
             LiveCountryPicker(entries: facetEntries, live: library.contentKind == .live, selection: library.countryCodes,
                               select: selectLiveCountry, close: { showingCountries = false })
         }
+        #if os(tvOS)
+        .fullScreenCover(item: $programmeGuide, onDismiss: finishProgrammeGuide) { programmeGuideScreen($0) }
+        #elseif os(macOS)
+        .disabled(programmeGuide != nil)
+        .accessibilityHidden(programmeGuide != nil)
+        .overlay {
+            if let programmeGuide { programmeGuideScreen(programmeGuide) }
+        }
+        .onChange(of: programmeGuide?.id) { previous, current in
+            if previous != nil && current == nil { finishProgrammeGuide() }
+        }
+        #endif
         .sheet(isPresented: $showingEngines, onDismiss: { diagnosticSettings = false }) { enginesPanel }
         #if os(iOS)
         .popover(item: $itemOptions, attachmentAnchor: .point(.center)) { item in
@@ -2277,6 +2319,46 @@ struct FluxScreen: View, Equatable {
         showingLists = true
         #endif
     }
+    #if os(macOS) || os(tvOS)
+    private func programmeGuideScreen(_ request: ProgrammeGuideRequest) -> some View {
+        ProgrammeGuideView(request: request, watch: { item in
+            guideWatchItem = item
+            programmeGuide = nil
+        }, close: { programmeGuide = nil })
+        .environmentObject(library)
+    }
+
+    private func presentProgrammeGuide(for item: IPTVItem?) {
+        let slice = visibleSlice
+        let useFiltered = page != .home && library.contentKind == .live && (item == nil || slice.index(of: item?.id) != nil)
+        let channels = useFiltered ? slice.items : library.guideChannels
+        guideWatchItem = nil
+        programmeGuide = ProgrammeGuideRequest(channels: channels, initial: item ?? channels.first, startsOnChannel: page != .player)
+    }
+
+    private func finishProgrammeGuide() {
+        if let item = guideWatchItem {
+            guideWatchItem = nil
+            if page != .player || playback.playingItem?.id != item.id { playItem(item) }
+            else { closeProgrammes(toPicture: true) }
+        } else if page == .player {
+            restoreProgrammeGuideFocus()
+        } else if page == .home {
+            focusID = "home-guide"
+            systemFocus = "home-guide"
+            #if os(tvOS)
+            holdRemote(on: "home-guide") { showsHome && !modalOpen && focusID == "home-guide" }
+            #endif
+        } else if page == .catalogue {
+            focusID = "live-guide"
+            systemFocus = "live-guide"
+            #if os(tvOS)
+            holdRemote(on: "live-guide") { page == .catalogue && !deskCovered && focusID == "live-guide" }
+            #endif
+        }
+    }
+    #endif
+
     private func presentCountries() {
         #if os(macOS) || os(tvOS)
         sidebarCountries = true
@@ -3541,7 +3623,9 @@ struct FluxScreen: View, Equatable {
                     // controls without keeping a permanent badge over the film.
                     // It never stands under a panel: it would take the remote
                     // from the settings as soon as the commands hide.
-                    Button { revealPlayerControls(focus: true) } label: {
+                    Button {
+                        if !openCurrentProgrammeDetails() { revealPlayerControls(focus: true) }
+                    } label: {
                         FluxFocused(id: "cinema-controls", logical: false) { _ in Color.clear.contentShape(Rectangle()) }
                     }
                     .buttonStyle(FluxBareButtonStyle())
@@ -3584,6 +3668,20 @@ struct FluxScreen: View, Equatable {
                     VStack { Spacer(); liveBanner }
                         .allowsHitTesting(false).transition(.opacity)
                 }
+                #if os(macOS) || os(tvOS)
+                if programmePanel {
+                    PlayerScrim(top: false)
+                    #if os(macOS)
+                    if geometry.size.height < Desk.pt(330) {
+                        ScrollView { programmeBrowser.padding(8) }
+                    } else {
+                        VStack { Spacer(minLength: 0); programmeBrowser.padding(playerChromeInset) }
+                    }
+                    #else
+                    VStack { Spacer(minLength: 0); programmeBrowser.padding(playerChromeInset) }
+                    #endif
+                }
+                #endif
                 if zapListVisible, zapListAvailable {
                     zapList
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -3599,7 +3697,7 @@ struct FluxScreen: View, Equatable {
                     #if os(macOS)
                     // SwiftUI reports a hover when a new player window opens
                     // under a stationary pointer. Keep channel keys on the picture.
-                    if zapSurfing && keyboardPointer == NSEvent.mouseLocation { return }
+                    if programmePanel || (zapSurfing && keyboardPointer == NSEvent.mouseLocation) { return }
                     #endif
                     // The pointer asks for the commands.
                     zapSurfing = false
@@ -3612,6 +3710,11 @@ struct FluxScreen: View, Equatable {
             .onAppear { playerWidth = geometry.size.width; revealPlayerControls() }
             .onChange(of: geometry.size.width) { _, width in playerWidth = width }
         }
+        #if os(macOS) || os(tvOS)
+        .task(id: playback.playingItem?.kind == .live ? library.selectedSourceID : nil) {
+            if playback.playingItem?.kind == .live { await library.monitorGuide() }
+        }
+        #endif
         .onChange(of: playback.isPlaying) { _, _ in revealPlayerControls() }
         .onChange(of: playback.opening) { _, opening in
             // The picture has come: its banner stays a moment more.
@@ -3620,6 +3723,9 @@ struct FluxScreen: View, Equatable {
         }
         .onChange(of: playback.playbackError) { _, _ in revealPlayerControls() }
         .onChange(of: playback.playingItem?.id) { _, _ in
+            #if os(macOS) || os(tvOS)
+            programmePanel = false; programmeDetails = nil; programmeSelection = nil
+            #endif
             scrubbing = false; revealPlayerControls()
         }
         .onChange(of: modalOpen) { _, _ in if page == .player { revealPlayerControls() } }
@@ -3628,7 +3734,7 @@ struct FluxScreen: View, Equatable {
             playerControlsTask?.cancel(); playerControlsTask = nil; hoveredPlayerControls.removeAll()
             zapListTask?.cancel(); zapListTask = nil; zapListVisible = false
             playerSettings = nil; playerTracks = false; hoveredPlayerButton = nil
-            zapSurfing = false; zapBanner = false
+            zapSurfing = false; zapBanner = false; programmePanel = false
         }
         .deskBoxed()
     }
@@ -3638,10 +3744,10 @@ struct FluxScreen: View, Equatable {
     /// The commands leave the picture to the settings drawn above it, and to
     /// the list of channels: side by side they would overlap, and the remote
     /// would wander from one to the other.
-    private var playerChromeShown: Bool { playerControlsVisible && playerSettings == nil && !zapListVisible }
+    private var playerChromeShown: Bool { playerControlsVisible && playerSettings == nil && !zapListVisible && !programmePanel }
     /// A panel above the picture: the settings or the languages. Nothing
     /// hides the commands under it, and nothing takes the remote from it.
-    private var playerPanelOpen: Bool { playerSettings != nil || playerTracks }
+    private var playerPanelOpen: Bool { playerSettings != nil || playerTracks || programmePanel }
     /// A panel or the list of channels: the picture is not alone, the
     /// commands neither hide nor take the remote.
     private var playerCovered: Bool { playerPanelOpen || zapListVisible }
@@ -4007,6 +4113,11 @@ struct FluxScreen: View, Equatable {
             playerPill("player-back", symbol: "chevron.backward", title: narrowPlayer ? nil : "Retour")
             playerTitle
             Spacer(minLength: Desk.pt(8))
+            #if os(macOS) || os(tvOS)
+            if playback.playingItem?.kind == .live {
+                playerPill("player-programmes", symbol: "rectangle.stack", title: narrowPlayer ? nil : InterfaceLanguage.text("Programmes"))
+            }
+            #endif
             #if !os(tvOS)
             playerPill("player-full", symbol: playerButtonLabel("player-full").icon, title: nil)
             #endif
@@ -4245,6 +4356,7 @@ struct FluxScreen: View, Equatable {
     private func playerButtonLabel(_ id: String) -> (title: String, icon: String, short: String) {
         let live = playback.playingItem?.kind == .live
         switch id {
+        case "player-programmes": return (InterfaceLanguage.text("Programmes de la chaîne"), "rectangle.stack", InterfaceLanguage.text("Programmes"))
         case "player-back": return ("Retour", "chevron.backward", "Retour")
         case "player-full": return cinema ? ("Quitter le plein écran", "arrow.down.right.and.arrow.up.left", "Fenêtre") : ("Plein écran", "arrow.up.left.and.arrow.down.right", "Plein écran")
         case "previous": return live ? ("Chaîne précédente", "backward.end.fill", "Précédente") : ("Épisode précédent", "backward.end.fill", "Précédent")
@@ -4316,7 +4428,7 @@ struct FluxScreen: View, Equatable {
     }
     /// `on`: the key that receives the remote; `focus` alone means play/pause.
     private func revealPlayerControls(focus: Bool = false, on target: String? = nil) {
-        guard page == .player else { return }
+        guard page == .player, !programmePanel else { return }
         // While the channels are walked nothing brings the commands back by
         // itself; a request made for a key of theirs ends the walk.
         if zapSurfing {
@@ -4933,13 +5045,135 @@ struct FluxScreen: View, Equatable {
             guard zapToken==token else{return};withAnimation(.easeOut(duration:0.22)){zapBanner=false}
         }
     }
+    #if os(macOS) || os(tvOS)
+    private func programmeSchedule(for item: IPTVItem, at now: Date) -> PlayerProgrammeSchedule {
+        PlayerProgrammeSchedule(library.programmes(for: item, from: now), current: library.currentProgramme(for: item, at: now),
+                                now: now, selectedID: programmeSelection)
+    }
+
+    private func openProgrammes(details: Bool = false, fromControls: Bool = false) {
+        guard let item = playback.playingItem, item.kind == .live, page == .player else { return }
+        playerControlsTask?.cancel()
+        programmeFromControls = fromControls
+        programmeSelection = nil
+        programmeDetails = details ? library.currentProgramme(for: item) : nil
+        programmeSummaryPage = 0
+        programmePanel = true
+        focusProgrammeControl(PlayerProgrammeBrowser.card)
+    }
+
+    private func focusProgrammeControl(_ id: String) {
+        focusID = id
+        #if os(tvOS)
+        holdRemote(on: id) { page == .player && programmePanel && !modalOpen }
+        #else
+        Task { @MainActor in
+            await Task.yield()
+            guard page == .player, programmePanel, !modalOpen else { return }
+            systemFocus = id
+        }
+        #endif
+    }
+
+    private func restoreProgrammeGuideFocus() {
+        guard programmePanel, page == .player else { return }
+        focusProgrammeControl(PlayerProgrammeBrowser.guide)
+    }
+
+    private func closeProgrammes(toPicture: Bool = false) {
+        if programmeDetails != nil && !toPicture {
+            programmeDetails = nil
+            programmeSummaryPage = 0
+            focusProgrammeControl(PlayerProgrammeBrowser.card)
+            return
+        }
+        programmePanel = false
+        programmeDetails = nil
+        programmeSelection = nil
+        if voiceOverEnabled || (programmeFromControls && !toPicture) { revealPlayerControls(on: "player-programmes"); return }
+        zapSurfing = true
+        cinemaControls = false
+        zapBanner = false
+        focusID = "cinema-controls"
+        focusPicture()
+    }
+
+    private func activateProgrammeControl(_ id: String) {
+        guard let item = playback.playingItem, programmePanel else { return }
+        switch id {
+        case PlayerProgrammeBrowser.guide: presentProgrammeGuide(for: item)
+        case PlayerProgrammeBrowser.live: closeProgrammes(toPicture: true)
+        case PlayerProgrammeBrowser.card:
+            if programmeDetails != nil { closeProgrammes() }
+            else {
+                programmeDetails = programmeSchedule(for: item, at: Date()).selected
+                programmeSummaryPage = 0
+            }
+        default: break
+        }
+    }
+
+    private var programmeAvailableWidth: CGFloat { max(1, playerWidth - 2 * playerChromeInset) }
+
+    private func moveInProgrammes(_ action: RemoteAction) {
+        guard let item = playback.playingItem, programmePanel else { return }
+        let id = focusID ?? PlayerProgrammeBrowser.card
+        switch action {
+        case .back: closeProgrammes()
+        case .select: activateProgrammeControl(id)
+        case .up: focusProgrammeControl(PlayerProgrammeBrowser.card)
+        case .down: if id == PlayerProgrammeBrowser.card { focusProgrammeControl(PlayerProgrammeBrowser.guide) }
+        case .left, .right:
+            if id != PlayerProgrammeBrowser.card {
+                focusProgrammeControl(action == .right ? PlayerProgrammeBrowser.live : PlayerProgrammeBrowser.guide)
+            } else if let details = programmeDetails {
+                let pages = PlayerProgrammeBrowser.pages(for: details, compact: narrowPlayer, availableWidth: programmeAvailableWidth)
+                programmeSummaryPage = min(max(0, programmeSummaryPage + (action == .right ? 1 : -1)), pages.count - 1)
+            } else {
+                let schedule = programmeSchedule(for: item, at: Date())
+                if action == .right, let next = schedule.next { programmeSelection = next.id }
+                if action == .left { programmeSelection = schedule.previousID }
+            }
+        default: break
+        }
+    }
+
+    private func openCurrentProgrammeDetails() -> Bool {
+        guard liveBannerShown, let item = playback.playingItem, library.currentProgramme(for: item) != nil else { return false }
+        openProgrammes(details: true)
+        return true
+    }
+
+    @ViewBuilder private var programmeBrowser: some View {
+        if let item = playback.playingItem {
+            TimelineView(.periodic(from: .now, by: 30)) { tick in
+                PlayerProgrammeBrowser(channel: item.name, logoURL: item.logoURL, schedule: programmeSchedule(for: item, at: tick.date),
+                                       status: library.guideStatus, details: programmeDetails, summaryPage: programmeSummaryPage,
+                                       availableWidth: programmeAvailableWidth, compact: narrowPlayer, accent: themeAccent, focus: nativeFocus, focusedID: playerFocusedID,
+                                       activate: activateProgrammeControl, move: moveInProgrammes)
+            }
+        }
+    }
+    #endif
+
     /// Shown alone when a channel changes while the commands are hidden.
     @ViewBuilder private var liveBanner: some View {
         if let item = playback.playingItem {
-            PlayerChannelBanner(number: visibleSlice.index(of: item.id).map { $0 + 1 },
-                                name: item.name, group: item.group, logoURL: item.logoURL,
-                                favorite: library.isFavorite(item), status: liveBannerStatus,
-                                accent: themeAccent, hints: liveBannerHints, compact: narrowPlayer)
+            Group {
+                #if os(macOS) || os(tvOS)
+                TimelineView(.periodic(from: .now, by: 30)) { tick in
+                    PlayerChannelBanner(number: visibleSlice.index(of: item.id).map { $0 + 1 },
+                                        name: item.name, group: item.group, logoURL: item.logoURL,
+                                        favorite: library.isFavorite(item), status: liveBannerStatus,
+                                        accent: themeAccent, hints: liveBannerHints, compact: narrowPlayer,
+                                        schedule: programmeSchedule(for: item, at: tick.date), guideStatus: library.guideStatus)
+                }
+                #else
+                PlayerChannelBanner(number: visibleSlice.index(of: item.id).map { $0 + 1 },
+                                    name: item.name, group: item.group, logoURL: item.logoURL,
+                                    favorite: library.isFavorite(item), status: liveBannerStatus, accent: themeAccent, compact: narrowPlayer)
+                #endif
+            }
                 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
                 .background(TVCatalogControlFrameProbe(identifier: "player-banner").allowsHitTesting(false))
                 #endif
@@ -4955,9 +5189,10 @@ struct FluxScreen: View, Equatable {
     private var liveBannerHints: [PlayerChannelBanner.Hint] {
         #if os(tvOS)
         [.init(symbol: "chevron.up.chevron.down", action: "Chaîne"), .init(symbol: "chevron.left", action: "Liste"),
-         .init(text: "OK", action: "Commandes")]
+         .init(symbol: "chevron.right", action: "Programmes"),
+         .init(text: "OK", action: playback.playingItem.flatMap { library.currentProgramme(for: $0) } == nil ? "Commandes" : "Détails")]
         #elseif os(macOS)
-        [.init(text: "↑ ↓", action: "Chaîne"), .init(text: "←", action: "Liste")]
+        [.init(text: "↑ ↓", action: "Chaîne"), .init(text: "←", action: "Liste"), .init(text: "→", action: "Programmes")]
         #else
         []
         #endif
@@ -4983,6 +5218,9 @@ struct FluxScreen: View, Equatable {
         // An open folder of the dock closes first.
         // In a folder opened inside another, Back first returns to that one.
         if dockFan != nil { if !stepFanBack() { closeDockFan() }; return }
+        #endif
+        #if os(macOS) || os(tvOS)
+        if page == .player, programmePanel { closeProgrammes(); return }
         #endif
         if page == .player, playerTracks { closePlayerTracks(); return }
         if page == .player, playerSettings != nil { closePlayerSettings(); return }
@@ -5127,7 +5365,9 @@ struct FluxScreen: View, Equatable {
             if playerTracks { rows += playerTrackRows }
             else if playerControlsVisible {
                 #if os(tvOS)
-                rows.append(["player-back"])
+                rows.append(["player-back"] + (playback.playingItem?.kind == .live ? ["player-programmes"] : []))
+                #elseif os(macOS)
+                rows.append(["player-back"] + (playback.playingItem?.kind == .live ? ["player-programmes"] : []) + ["player-full"])
                 #else
                 rows.append(["player-back", "player-full"])
                 #endif
@@ -5168,6 +5408,13 @@ struct FluxScreen: View, Equatable {
             else if action == .playPause { playback.togglePause() }
             return
         }
+        #if os(macOS) || os(tvOS)
+        if page == .player, programmePanel { moveInProgrammes(action); return }
+        if page == .player, !playerControlsVisible, !playerCovered, zapListAvailable {
+            if action == .right { openProgrammes(); return }
+            if action == .select && openCurrentProgrammeDetails() { return }
+        }
+        #endif
         if page == .player, zapListVisible { handleZapList(action); return }
         // In live television a jump back has no meaning: Left and OK bring the
         // channel list, Up and Down keep changing channel directly.
@@ -5290,6 +5537,9 @@ struct FluxScreen: View, Equatable {
             playback.selectSubtitleTrack(track == "off" ? nil : track); return
         }
         switch id {
+        #if os(macOS) || os(tvOS)
+        case "player-programmes": openProgrammes(fromControls: true)
+        #endif
         case PlayerTracks.buttonID: openPlayerTracks()
         case PlayerTracks.closeID: closePlayerTracks()
         case "favorite-toggle": if let item = playback.playingItem { chooseFavorites(item) }
@@ -5355,7 +5605,7 @@ struct ContentView: View {
          fixtureOpenCountries: Bool = false, fixtureRestoreBrowsing: Bool = false, fixtureSettingsPage: PlaybackSettingsView.Page? = nil,
          fixtureFavorites: Bool = false, fixtureHome: Bool = false, fixturePlayerSettings: Bool = false, fixtureZone: DeskZone? = nil,
          fixtureActions: [RemoteAction] = [], fixtureZapList: Bool = false, fixtureAddSource: Bool = false, fixtureLists: Bool = false,
-         fixturePlayer: Bool = false, fixtureHoldsControls: Bool = false, fixtureTracksPanel: Bool = false, fixtureBanner: Bool = false,
+         fixturePlayer: Bool = false, fixtureHoldsControls: Bool = false, fixtureTracksPanel: Bool = false, fixtureBanner: Bool = false, fixtureUsesRealVideo: Bool = false,
          fixtureStudio: StudioShelf? = nil, fixtureStudioStart: String? = nil) {
         screen = { focus, relay in
             FluxScreen(nativeFocus: focus, focusRelay: relay, fixtureSelection: fixtureSelection, fixtureSeasons: fixtureSeasons, fixtureOpenSeason: fixtureOpenSeason,
@@ -5364,7 +5614,7 @@ struct ContentView: View {
                        fixtureRestoreBrowsing: fixtureRestoreBrowsing, fixtureSettingsPage: fixtureSettingsPage, fixtureFavorites: fixtureFavorites,
                        fixtureHome: fixtureHome, fixturePlayerSettings: fixturePlayerSettings, fixtureZone: fixtureZone, fixtureActions: fixtureActions,
                        fixtureZapList: fixtureZapList, fixtureAddSource: fixtureAddSource, fixtureLists: fixtureLists, fixturePlayer: fixturePlayer,
-                       fixtureHoldsControls: fixtureHoldsControls, fixtureTracksPanel: fixtureTracksPanel, fixtureBanner: fixtureBanner,
+                       fixtureHoldsControls: fixtureHoldsControls, fixtureTracksPanel: fixtureTracksPanel, fixtureBanner: fixtureBanner, fixtureUsesRealVideo: fixtureUsesRealVideo,
                        fixtureStudio: fixtureStudio, fixtureStudioStart: fixtureStudioStart)
         }
     }
@@ -6971,6 +7221,8 @@ extension FluxScreen {
             return true
         }
         if id == Self.searchClearID { clearSearch(); return true }
+        if id == "home-guide" { presentProgrammeGuide(for: nil); return true }
+        if id == "live-guide" { presentProgrammeGuide(for: previewItem); return true }
         if id == "countries-back" { closeCountries(); return true }
         if id == "countries-find" { showingCountries = true; return true }
         if id.hasPrefix("favorite-new-"), let kind = IPTVMediaKind(rawValue: String(id.dropFirst("favorite-new-".count))) {
@@ -6998,6 +7250,7 @@ extension FluxScreen {
             return ["countries-back", "countries-find", "country-all"] + facetEntries.map { "country-\($0.code)" }
         }
         return (facetAvailable ? ["countries"] : []) + ["group-all"]
+            + (library.contentKind == .live ? ["live-guide"] : [])
             + library.currentPresets.map { "live-preset-\($0.id)" }
             + (library.contentKind == .movie ? ["continue-only"] : [])
             + ["live-manage-lists"] + liveGroups.map { "live-category-\($0)" }
@@ -7017,6 +7270,7 @@ extension FluxScreen {
         }
         switch id {
         case "countries": return facetAvailable
+        case "live-guide": return library.contentKind == .live
         case "group-all", "live-manage-lists": return true
         case "continue-only": return library.contentKind == .movie
         default: break
@@ -7135,8 +7389,16 @@ extension FluxScreen {
             // and Down its rows when it has several.
             let plan = DockPlan(arrangement: dockLayout(hero: true).arrangement)
             let ids = plan.ids
+            if focusID == "home-guide" {
+                guard action == .down else { return focusID }
+                return homeGuideReturnID.flatMap { ids.contains($0) ? $0 : nil } ?? currentDockID
+            }
             guard let focusID, ids.contains(focusID) else { return currentDockID }
             let rows = heroRows(plan).map { $0.entries.map(\.id) }
+            if action == .up, rows.first?.contains(focusID) == true {
+                homeGuideReturnID = focusID
+                return "home-guide"
+            }
             if rows.count > 1 {
                 let target = DockArrangement.move(from: focusID, action: action, rows: rows)
                 // Along a row of several, past one end comes the other too.
@@ -7571,6 +7833,17 @@ extension FluxScreen {
                     .foregroundStyle(.white.opacity(0.83))
             }
             Spacer(minLength: Desk.tv(14))
+            Button { presentProgrammeGuide(for: nil) } label: {
+                FluxFocused(id: "home-guide", logical: focusID == "home-guide") { focused in
+                    Label("Guide TV", systemImage: "calendar.day.timeline.left")
+                        .font(Desk.font(.callout, .semibold)).lineLimit(1).fixedSize()
+                        .padding(.horizontal, Desk.tv(13)).padding(.vertical, Desk.tv(5))
+                        .foregroundStyle(focused ? Color.black : Color.white)
+                        .background(focused ? Color.white : Color.white.opacity(0.16), in: Capsule())
+                }
+            }
+            .buttonStyle(.plain).fluxFocus(nativeFocus, id: "home-guide")
+            .accessibilityIdentifier("home-guide")
             TimelineView(.everyMinute) { context in
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Desk.tv(13)) {
@@ -7586,6 +7859,9 @@ extension FluxScreen {
         .foregroundStyle(.white)
         .padding(.horizontal, Desk.tv(42)).padding(.top, Desk.tv(22))
         .frame(height: Self.homeBarHeight, alignment: .top)
+        #if os(tvOS)
+        .focusSection()
+        #endif
         .background(LinearGradient(colors: [.black.opacity(0.54), .clear], startPoint: .top, endPoint: .bottom))
 
     }
@@ -7716,6 +7992,11 @@ extension FluxScreen {
                     liveScopeButton(kind == .live ? "Toutes les chaînes" : kind == .movie ? "Tous les films" : "Toutes les séries",
                                     symbol: "square.grid.2x2", id: "group-all",
                                     count: library.scopeCount()) { showAllCatalog() }
+                    if kind == .live {
+                        liveScopeButton("Guide TV", symbol: "calendar.day.timeline.left", id: "live-guide", identified: true) {
+                            presentProgrammeGuide(for: previewItem)
+                        }
+                    }
                     ForEach(library.currentPresets) { preset in
                         liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star",
                                         id: "live-preset-\(preset.id)", count: library.favoriteCount(preset)) {

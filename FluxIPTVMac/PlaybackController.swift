@@ -306,6 +306,8 @@ final class PlaybackController: ObservableObject {
 
     #if FLUX_CATALOG_UI_TESTING
     private var fixtureTracks = false
+    /// Only the generated movie in the guide test bundle may replace a network stream.
+    var bundledFixtureMovie: URL?
     /// A capture or a remote flow shows the commands of a media that plays,
     /// without opening any connection: only the published state is set.
     func showFixture(_ item: IPTVItem, playing: Bool, opening: Bool = false, fraction: Double = 0, elapsed: String = "0:00",
@@ -507,6 +509,11 @@ final class PlaybackController: ObservableObject {
         attempts = PlaybackPlan.attempts(urls: urls, preferred: .native)
         #else
         attempts = PlaybackPlan.attempts(urls: urls, preferred: recovery.preferredEngine(preferredEngine ?? activeSettings.engine.preferred))
+        #endif
+        #if FLUX_CATALOG_UI_TESTING
+        if let movie = bundledFixtureMovie, movie.isFileURL, movie == playingItem?.directURL {
+            attempts = [PlaybackAttempt(url: movie, engine: .native)]
+        }
         #endif
         index = 0
         softwareVideoRetry = false

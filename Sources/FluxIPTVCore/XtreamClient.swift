@@ -21,6 +21,7 @@ public struct XtreamClient: Sendable {
     public struct CatalogResponse: Sendable {
         public var items: [IPTVItem]
         public var unavailable: [IPTVMediaKind]
+        public var guideURL: URL? = nil
     }
 
     public func fetchCatalogSections(
@@ -290,7 +291,8 @@ public struct XtreamClient: Sendable {
                 directURL: kind == .series ? nil : mediaURL(stream["direct_source"]),
                 xtreamStreamID: streamID,
                 fileExtension: fileExtension, isSeriesCollection: kind == .series,
-                backdropURL: Self.backdrop(stream["backdrop_path"]) ?? Self.backdrop(stream["backdrop"]), details: Self.details(stream)
+                backdropURL: Self.backdrop(stream["backdrop_path"]) ?? Self.backdrop(stream["backdrop"]), details: Self.details(stream),
+                epgChannelID: Self.string(stream["epg_channel_id"])
             )
         }
     }

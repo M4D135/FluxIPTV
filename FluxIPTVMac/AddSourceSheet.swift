@@ -39,6 +39,8 @@ struct AddSourceSheet: View {
     @State private var username = ""
     @State private var password = ""
     @State private var remoteURL = ""
+    @State private var guideAddress = ""
+    @State private var editingGuide = false
     @State private var streamType = "m3u8"
     @State private var chosenFile: URL?
     @State private var importingFile = false
@@ -50,14 +52,18 @@ struct AddSourceSheet: View {
     @State private var errorText: String?
     @State private var attempt: Task<Void, Never>?
     @FocusState private var focused: Field?
-    private enum Field: Hashable { case name, server, username, password, remote }
+    private enum Field: Hashable { case name, server, username, password, remote, guide }
 
+    private var guideURLValid: Bool {
+        guideAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (try? IPTVURL.validated(guideAddress)) != nil
+    }
     private var valid: Bool {
+        guard guideURLValid else { return false }
         switch mode {
         case .xtream: return (try? XtreamLogin(server: server, username: username, password: password)) != nil
         case .remote: return (try? IPTVURL.validated(remoteURL)) != nil
         #if !os(tvOS)
-        case .file: return chosenFile != nil
+        case .file: return chosenFile != nil || existing?.kind == .m3uFile
         #endif
         }
     }
@@ -174,8 +180,9 @@ struct AddSourceSheet: View {
                 case .file:
                     field("Playlist locale") {
                         HStack(spacing: 12) {
-                            Text(chosenFile?.lastPathComponent ?? "Aucun fichier sélectionné").lineLimit(1)
-                            Spacer(); Button("Parcourir…") { importingFile = true }
+                            Text(chosenFile?.lastPathComponent ?? existing?.name ?? "Aucun fichier sélectionné").lineLimit(1)
+                            Spacer()
+                            if existing == nil { Button("Parcourir…") { importingFile = true } }
                         }
                     }
                 #endif
@@ -183,6 +190,11 @@ struct AddSourceSheet: View {
             }
             .fluxFieldStyle()
             .disabled(saving)
+            #if os(macOS)
+            DisclosureGroup("Guide des programmes", isExpanded: $editingGuide) {
+                guideField.padding(.vertical, 6)
+            }.disabled(saving)
+            #endif
             if let errorText {
                 Label(errorText, systemImage: "exclamationmark.circle.fill")
                     .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -260,6 +272,13 @@ struct AddSourceSheet: View {
                     }
                     Toggle("Autoriser le Trousseau à l’enregistrement", isOn: $allowKeychainPrompt)
                 }
+                Button {
+                    editingGuide.toggle()
+                    if editingGuide { focused = .guide }
+                } label: {
+                    Label("Guide des programmes", systemImage: "calendar")
+                }.font(.system(size: 24, weight: .semibold)).disabled(saving)
+                if editingGuide { guideField.disabled(saving) }
                 Spacer(minLength: 0)
                 Label("En HTTP, les identifiants ne sont pas chiffrés sur le réseau.", systemImage: "lock.shield")
                     .font(.system(size: 22)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -372,6 +391,21 @@ struct AddSourceSheet: View {
     }
     #endif
 
+    private var guideField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Adresse XMLTV (facultative)").font(.callout.weight(.medium))
+            TextField("https://…/guide.xml", text: $guideAddress)
+                .focused($focused, equals: .guide)
+                .accessibilityLabel("Adresse XMLTV")
+                .accessibilityIdentifier("source-guide-address")
+            if guideURLValid {
+                Text("Laissez vide pour utiliser le guide fourni par la source.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Saisissez une adresse HTTP ou HTTPS complète.").font(.caption).foregroundStyle(.orange)
+            }
+        }
+    }
+
     private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.callout.weight(.medium))
@@ -400,6 +434,17 @@ struct AddSourceSheet: View {
             #if os(macOS)
             storage = existing.credentialStorage ?? .keychain
             #endif
+            #if os(macOS)
+            if existing.kind == .m3uFile {
+                mode = .file
+                if existing.hasManualGuide == true {
+                    do { fill(try library.xtreamSecret(for: existing)) }
+                    catch { needsUnlock = true; errorText = IPTVLibrary.safeSourceError(error) }
+                }
+                focused = .name
+                return
+            }
+            #endif
             mode = existing.kind == .m3uURL ? .remote : .xtream
             do { fill(try library.xtreamSecret(for: existing)); needsUnlock = false }
             catch { needsUnlock = true; errorText = IPTVLibrary.safeSourceError(error) }
@@ -408,6 +453,8 @@ struct AddSourceSheet: View {
     }
 
     private func fill(_ saved: IPTVSecret) {
+        guideAddress = saved.guideAddress ?? ""
+        editingGuide = !guideAddress.isEmpty
         if mode == .remote { remoteURL = saved.endpoint }
         else { server = saved.endpoint; username = saved.username; password = saved.password; streamType = saved.liveExtension }
     }
@@ -446,12 +493,15 @@ struct AddSourceSheet: View {
                 switch mode {
                 case .xtream:
                     try await library.addXtream(name: name, server: server, username: username, password: password,
-                                                liveExtension: streamType, replacing: existing, allowKeychainPrompt: allowKeychainPrompt, storage: storage)
-                case .remote: try await library.addM3UURL(name: name, address: remoteURL, replacing: existing, allowKeychainPrompt: allowKeychainPrompt, storage: storage)
+                                                liveExtension: streamType, replacing: existing, allowKeychainPrompt: allowKeychainPrompt, storage: storage, guideAddress: guideAddress)
+                case .remote: try await library.addM3UURL(name: name, address: remoteURL, replacing: existing, allowKeychainPrompt: allowKeychainPrompt, storage: storage, guideAddress: guideAddress)
                 #if !os(tvOS)
                 case .file:
-                    guard let chosenFile else { throw IPTVError.invalidPlaylist }
-                    try await library.addM3UFile(name: name, fileURL: chosenFile)
+                    if let existing {
+                        try await library.updateFileGuide(existing, name: name, guideAddress: guideAddress)
+                    } else if let chosenFile {
+                        try await library.addM3UFile(name: name, fileURL: chosenFile, guideAddress: guideAddress)
+                    } else { throw IPTVError.invalidPlaylist }
                 #endif
                 }
                 onSaved()

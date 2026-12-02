@@ -120,9 +120,11 @@ Chaque espace a la même colonne à gauche : tout le catalogue, les listes de fa
 
 ### Télévision
 
-Trois colonnes : les catégories, les chaînes, puis l’aperçu avec les informations de la chaîne dessous. Les chaînes forment un tableau : deux par rangée à côté de l’aperçu sur l’écran d’une Apple TV, trois quand l’aperçu est replié, quatre quand la colonne l’est aussi ; sur le Mac, autant que la fenêtre en tient. Une page en tient une quarantaine. La touche au bout des boutons de l’aperçu le replie en une bande étroite, qui le rouvre ; replié, il ne démarre plus. Ce qui est replié le reste d’un lancement à l’autre, la colonne écran par écran. La chaîne sous le pointeur grossit et devient la sélection ; l’aperçu démarre après une seconde, sans le son ; un clic sur la ligne ou sur l’image ouvre la chaîne en plein écran. Au toucher, un premier appui sélectionne et un second ouvre.
+Sur Mac et Apple TV, choisissez une chaîne dans les vignettes de **Télévision**. Son aperçu démarre après une seconde. Un clic ou la touche OK ouvre le direct en plein écran.
 
-Les informations sont celles de la liste : catégorie, pays reconnu, source et position. Aucun programme ni horaire n’est inventé ; l’EPG reste à venir.
+**Guide TV** ouvre la grille des horaires depuis l’accueil, Télévision ou le bandeau du direct. La colonne de gauche affiche les logos de la source, ou les initiales de la chaîne en l’absence d’image. Choisissez un jour ou parcourez la grille avec **Plus tôt** et **Plus tard**. **Maintenant** revient au créneau en cours. Sélectionnez une émission pour lire les détails fournis par la chaîne et, depuis sa fiche, choisissez **Regarder la chaîne** pour ouvrir le direct. Les horaires s’affichent à l’heure locale de l’appareil.
+
+Le bandeau du lecteur présente l’émission en cours et les suivantes quand le fournisseur les communique. FLUX lit le guide XMLTV de la playlist M3U (`url-tvg` ou `x-tvg-url`) ou celui du serveur Xtream. Pour utiliser un autre guide, ajoutez ou modifiez la source dans **Réglages › Sources**, ouvrez **Guide des programmes** et saisissez son adresse XMLTV ou XMLTV compressée avec gzip. Sur Mac, vous pouvez également modifier le guide d’une playlist importée depuis un fichier.
 
 ### Films et séries par langue
 
@@ -311,6 +313,7 @@ Actions exécute les tests du cœur, vérifie les deux projets générés, puis 
 swift test
 bash scripts/check-state-declarations.sh
 bash scripts/test-live-preview.sh
+bash scripts/test-programme-guide-store.sh
 bash scripts/test-tvos-catalog-ui.sh
 bash scripts/test-keychain-interaction.sh
 bash scripts/check-keychain-platform.sh tvOS

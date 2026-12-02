@@ -247,6 +247,7 @@ for capture_case in $capture_cases; do
     player-tracks) filename='player-languages.png' ;;
     player-settings) filename='player-settings.png' ;;
     player-banner) filename='player-banner.png' ;;
+    live-guide) filename='live-guide-banner.png' ;;
     player-banner-opening) filename='player-banner-opening.png' ;;
     zapping) filename='player-zapping.png' ;;
     settings) filename='settings-sources.png' ;;
@@ -327,13 +328,16 @@ if (report.get("status") != "ready" or report.get("scenario") != sys.argv[2]
         or report.get("sceneKitViewMounted") is not False):
     print("Native focus/detail readiness failed; screenshot retained for inspection.", file=sys.stderr)
     sys.exit(1)
-if sys.argv[2] in ("player-banner", "player-banner-opening"):
+if sys.argv[2] in ("player-banner", "player-banner-opening", "live-guide"):
     if (any(report.get(key) is not True for key in ("channelBannerTested", "channelBannerInsideSafeArea", "channelBannerPlaced",
                                                     "channelBannerPlaybackStateMatches"))
             or report.get("channelBannerProbeCount") != 1
             or report.get("channelBannerCommandsOnScreen") != []):
         print("The banner of the channel is not alone at the foot of the picture, inside the safe area.", file=sys.stderr)
         sys.exit(1)
+if sys.argv[2] == "live-guide" and report.get("bundledMoviePlaying") is not True:
+    print("The guide did not capture the bundled moving video.", file=sys.stderr)
+    sys.exit(1)
 if sys.argv[2] == "series" and report.get("requestedEpisodeID") != "fixture-series-s12-e15":
     print("The episode 15 restoration fixture was not selected.", file=sys.stderr)
     sys.exit(1)

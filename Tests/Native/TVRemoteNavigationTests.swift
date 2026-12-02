@@ -1967,6 +1967,192 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testHomeGuideReturnsToTheDockWithTheRemote() {
+        let app = launch("home")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let films = element("navigation-tab-movie", in: app)
+        let guide = element("home-guide", in: app)
+        let close = element("guide-close", in: app)
+        assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+        remote.press(.right)
+        assertFocus(films, logical: "tab-movie", in: app)
+        remote.press(.up)
+        assertFocus(guide, logical: "home-guide", in: app)
+        retainScreenshot("epg-accueil-guide-tv", in: app)
+        remote.press(.select)
+        assertCondition("exists == true", on: close, in: app)
+        assertCondition("exists == true", on: element("guide-channel-fixture-live-0", in: app), in: app)
+        remote.press(.menu)
+        assertCondition("exists == false", on: close, in: app)
+        assertFocus(guide, logical: "home-guide", in: app)
+        remote.press(.down)
+        assertFocus(films, logical: "tab-movie", in: app)
+    }
+
+    @MainActor
+    func testGuideGridKeepsTheTimeSlotAcrossChannels() {
+        let app = launch("live-guide")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let guideButton = element("live-guide", in: app)
+        let groups = app.buttons["Toutes les chaînes"].firstMatch
+        func listing(_ title: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide-programme-' AND label ENDSWITH %@", title)).firstMatch
+        }
+        let current = listing("Fenêtre sur le littoral")
+        let next = listing("Traversée nocturne")
+        let empty = element("guide-channel-fixture-guide-0", in: app)
+        let horizon = element("guide-channel-fixture-guide-1", in: app)
+        remote.press(.menu)
+        assertFocus(element("live-channel-fixture-guide-1", in: app), logical: "fixture-guide-1", in: app)
+        move(.left, to: groups, maximumPresses: 4, in: app)
+        remote.press(.down)
+        assertFocus(guideButton, in: app)
+        remote.press(.select)
+        assertCondition("exists == true", on: current, in: app)
+        // The channel column can be entered from the empty first channel.
+        if !holdsFocus(current) {
+            if holdsFocus(empty) { remote.press(.down) }
+            if holdsFocus(horizon) { remote.press(.right) }
+        }
+        assertFocus(current, in: app)
+        remote.press(.right)
+        assertFocus(next, in: app)
+        let original = next.frame
+        remote.press(.down)
+        let atlas = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide-programme-fixture-guide-2-' AND hasFocus == true")).firstMatch
+        assertFocus(atlas, in: app)
+        XCTAssertLessThan(max(original.minX, atlas.frame.minX), min(original.maxX, atlas.frame.maxX),
+                          "The neighbouring channel must overlap the selected time slot.")
+        remote.press(.up)
+        assertFocus(next, in: app)
+        retainScreenshot("epg-grille-planning", in: app)
+        remote.press(.select)
+        let title = element("guide-detail-title", in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Traversée nocturne"), on: title, in: app)
+        remote.press(.menu)
+        assertCondition("exists == false", on: title, in: app)
+        assertFocus(next, in: app)
+        remote.press(.menu)
+        assertCondition("exists == false", on: current, in: app)
+        assertFocus(guideButton, in: app)
+    }
+
+    @MainActor
+    func testLiveProgrammeBannerKeepsChannelPlayingWhileBrowsing() throws {
+        let app = launch("live-guide")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let card = element("programme-card", in: app)
+        let panel = element("programme-panel", in: app)
+        let guide = element("programme-guide", in: app)
+        let backToPicture = element("programme-live", in: app)
+        let banner = element("player-banner", in: app)
+        let catcher = element("player-catcher", in: app)
+        let media = element("guide-fixture-playback", in: app)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "playing=1"), on: media, in: app)
+        func state() -> [String: String] {
+            let fields = (media.value as? String ?? "").split(separator: "|").compactMap { field -> (String, String)? in
+                let pair = field.split(separator: "=", maxSplits: 1)
+                return pair.count == 2 ? (String(pair[0]), String(pair[1])) : nil
+            }
+            return Dictionary(uniqueKeysWithValues: fields)
+        }
+        let original = state()
+        let playingItem = try XCTUnwrap(original["item"])
+        XCTAssertNotEqual(playingItem, "none")
+        let start = try XCTUnwrap(Int(original["seconds"] ?? ""))
+        XCTAssertEqual(original["channel"], "fixture-guide-1")
+        assertCondition(NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@ AND value CONTAINS %@",
+                                    "Fenêtre sur le littoral", "Traversée nocturne", "%"), on: banner, in: app)
+        let passiveSize = banner.frame.size
+        retainScreenshot("epg-00-bandeau-direct", in: app)
+        remote.press(.select)
+        assertFocus(card, in: app)
+        assertCondition(NSPredicate(format: "label == %@ AND value CONTAINS %@", "Fenêtre sur le littoral", "Les gardiens du phare observent la marée."), on: card, in: app)
+        let cardSize = card.frame.size
+        let panelSize = panel.frame.size
+        XCTAssertGreaterThan(cardSize.height, 40)
+        XCTAssertGreaterThan(panelSize.width, cardSize.width)
+        XCTAssertLessThan(panelSize.height, app.frame.height * 0.4)
+        func assertDimensions(_ control: XCUIElement, _ expected: CGSize, _ state: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+            let size = control.frame.size
+            print("EPG dimensions \(state): \(size.width) × \(size.height)")
+            XCTAssertEqual(size.width, expected.width, accuracy: 1, state, file: file, line: line)
+            XCTAssertEqual(size.height, expected.height, accuracy: 1, state, file: file, line: line)
+        }
+        retainScreenshot("epg-01-programme-en-cours", in: app)
+        remote.press(.menu)
+        assertFocus(card, in: app)
+        assertCondition(NSPredicate(format: "label == %@ AND value CONTAINS %@", "Fenêtre sur le littoral", "Traversée nocturne"), on: card, in: app)
+        assertDimensions(card, cardSize, "current card")
+        assertDimensions(panel, panelSize, "current panel")
+        remote.press(.right)
+        assertCondition(NSPredicate(format: "label == %@", "Traversée nocturne"), on: card, in: app)
+        remote.press(.select)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "Une traversée sous les étoiles."), on: card, in: app)
+        remote.press(.menu)
+        remote.press(.right)
+        assertCondition(NSPredicate(format: "label == %@", "Carnet des îles"), on: card, in: app)
+        assertDimensions(card, cardSize, "upcoming card")
+        remote.press(.select)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "Du premier départ"), on: card, in: app)
+        let lastSentence = "Le dernier bateau rentre au port."
+        XCTAssertFalse((card.value as? String ?? "").contains(lastSentence), "The long fixture synopsis must span multiple pages.")
+        var pages = 0
+        while !(card.value as? String ?? "").contains(lastSentence), pages < 12 {
+            let previous = try XCTUnwrap(card.value as? String)
+            remote.press(.right)
+            assertCondition(NSPredicate(format: "value != %@", previous), on: card, in: app)
+            pages += 1
+        }
+        XCTAssertTrue((card.value as? String ?? "").contains(lastSentence))
+        assertDimensions(card, cardSize, "last page of long synopsis")
+        assertDimensions(panel, panelSize, "long synopsis panel")
+        retainScreenshot("epg-03-derniere-page", in: app)
+        remote.press(.menu)
+        remote.press(.left)
+        assertCondition(NSPredicate(format: "label == %@", "Traversée nocturne"), on: card, in: app)
+        remote.press(.down)
+        assertFocus(guide, in: app)
+        remote.press(.select)
+        assertCondition("exists == true", on: element("guide-close", in: app), in: app)
+        retainScreenshot("epg-02-guide-des-chaines", in: app)
+        remote.press(.menu)
+        assertFocus(guide, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Traversée nocturne"), on: card, in: app)
+        remote.press(.right)
+        assertFocus(backToPicture, in: app)
+        remote.press(.select)
+        assertFocus(catcher, in: app)
+        assertCondition("exists == false", on: card, in: app)
+
+        // The same native AVPlayerItem kept advancing under both overlays.
+        let restored = state()
+        XCTAssertEqual(restored["channel"], original["channel"])
+        XCTAssertEqual(restored["playing"], "1")
+        XCTAssertEqual(restored["item"], playingItem)
+        XCTAssertGreaterThan(try XCTUnwrap(Int(restored["seconds"] ?? "")), start)
+
+        // The adjacent channel has neither a current nor an upcoming listing.
+        remote.press(.down)
+        assertCondition(NSPredicate(format: "label CONTAINS %@", "Canal sans guide"), on: banner, in: app)
+        assertDimensions(banner, passiveSize, "zapping banner on the channel without listings")
+        remote.press(.right)
+        assertFocus(card, in: app)
+        assertCondition(NSPredicate(format: "label == %@", "Programme en cours non communiqué"), on: card, in: app)
+        assertDimensions(card, cardSize, "unlisted channel card")
+        assertDimensions(panel, panelSize, "unlisted channel panel")
+        remote.press(.right)
+        assertFocus(card, in: app)
+        remote.press(.menu)
+        assertFocus(catcher, in: app)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "channel=fixture-guide-0|playing=1"), on: media, in: app)
+    }
+
+    @MainActor
     func testZappingKeepsTheRemoteOnTheWatchedChannel() {
         let app = launch("player-deep")
         defer { app.terminate() }

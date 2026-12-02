@@ -20,7 +20,7 @@ public enum IPTVMediaKind: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public struct IPTVItem: Identifiable, Hashable, Sendable {
+public struct IPTVItem: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public let sourceID: UUID
     public let name: String
@@ -32,6 +32,7 @@ public struct IPTVItem: Identifiable, Hashable, Sendable {
     private let logo: String?
     private let backdrop: String?
     private let direct: String?
+    public let epgChannelID: String?
     public let xtreamStreamID: String?
     public let fileExtension: String?
     public let details: IPTVDetails
@@ -49,7 +50,7 @@ public struct IPTVItem: Identifiable, Hashable, Sendable {
     public init(
         id: String, sourceID: UUID, name: String, group: String,
         logoURL: URL?, kind: IPTVMediaKind, directURL: URL?,
-        xtreamStreamID: String?, fileExtension: String?, isSeriesCollection: Bool = false, backdropURL: URL? = nil, details: IPTVDetails = IPTVDetails(), seasonNumber: Int? = nil, episodeNumber: Int? = nil
+        xtreamStreamID: String?, fileExtension: String?, isSeriesCollection: Bool = false, backdropURL: URL? = nil, details: IPTVDetails = IPTVDetails(), seasonNumber: Int? = nil, episodeNumber: Int? = nil, epgChannelID: String? = nil
     ) {
         self.id = id
         self.sourceID = sourceID
@@ -59,6 +60,8 @@ public struct IPTVItem: Identifiable, Hashable, Sendable {
         self.backdrop = backdropURL?.absoluteString
         self.kind = kind
         self.direct = directURL?.absoluteString
+        let guideID = epgChannelID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.epgChannelID = kind == .live && guideID?.isEmpty == false ? guideID : nil
         self.xtreamStreamID = xtreamStreamID
         self.fileExtension = fileExtension
         self.isSeriesCollection = isSeriesCollection
@@ -73,7 +76,7 @@ public struct IPTVItem: Identifiable, Hashable, Sendable {
     }
 }
 
-public struct IPTVDetails: Hashable, Sendable {
+public struct IPTVDetails: Hashable, Codable, Sendable {
     public var synopsis: String?
     public var year: String?
     public var duration: String?

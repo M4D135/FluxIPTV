@@ -6,7 +6,7 @@ import XCTest
 private struct ReferenceM3UParser {
     func parse(_ input: String, sourceID: UUID) -> [IPTVItem] {
         var items: [IPTVItem] = []
-        var pending: (name: String, group: String, logo: URL?, type: String?)?
+        var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?)?
         var extensionGroup: String?
         var seen = Set<String>()
 
@@ -25,7 +25,7 @@ private struct ReferenceM3UParser {
                     name: name,
                     group: attrs["group-title"] ?? extensionGroup ?? "Sans catégorie",
                     logo: IPTVURL.remoteImage(attrs["tvg-logo"]),
-                    type: attrs["type"] ?? attrs["tvg-type"]
+                    type: attrs["type"] ?? attrs["tvg-type"], guideID: attrs["tvg-id"]
                 )
                 extensionGroup = nil
                 continue
@@ -51,7 +51,7 @@ private struct ReferenceM3UParser {
                 kind: Self.mediaKind(for: stream, group: group, explicitType: pending?.type),
                 directURL: stream,
                 xtreamStreamID: nil,
-                fileExtension: nil
+                fileExtension: nil, epgChannelID: pending?.guideID
             ))
         }
         return items

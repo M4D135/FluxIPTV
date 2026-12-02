@@ -14,6 +14,12 @@ Les noms des sources, les choix de langue, les filtres, les recherches récentes
 
 Votre fournisseur reçoit les requêtes de catalogue, d’identification et de lecture nécessaires au service choisi. Les serveurs auxquels renvoient la playlist et le catalogue peuvent aussi fournir les flux, jaquettes, images et aperçus. Comme lors de toute connexion Internet, chacun des serveurs contactés reçoit votre adresse IP et les renseignements techniques nécessaires à la réponse. Leur conservation dépend du responsable du serveur.
 
+## Guide des programmes sur Mac et Apple TV
+
+Lorsque vous ouvrez le Guide TV ou regardez une chaîne en direct, l’application peut télécharger les horaires depuis le serveur du guide XMLTV. Elle utilise l’adresse du guide saisie dans Réglages › Sources, celle annoncée par la playlist M3U ou celle de votre fournisseur Xtream. Le serveur du guide reçoit votre adresse IP et les paramètres de l’adresse demandée. Pour le guide automatique Xtream, ces paramètres comprennent votre identifiant et votre mot de passe. Une adresse de guide saisie manuellement peut aussi contenir un jeton d’accès. L’application la conserve avec les informations privées de la source.
+
+L’appareil garde en cache les identifiants et noms de chaînes, les horaires, les titres et les descriptions disponibles. Une empreinte de l’adresse du guide permet de reconnaître le cache correspondant. Tant que vous consultez le guide ou regardez le direct, l’application tente de renouveler ces données après six heures. Un guide téléchargé reste utilisable pendant sept jours au maximum. Le cache des guides de toutes les sources est limité à 128 Mio.
+
 ## Portraits et vidéos externes
 
 Lorsque les illustrations sont activées, un portrait de distribution manquant peut être recherché auprès de TVmaze avec le nom de la personne créditée. Une correspondance exacte peut entraîner le téléchargement de son portrait. Le compte du fournisseur et le nom du film ne font pas partie de cette recherche. Vous pouvez désactiver cette recherche en désactivant « Afficher les jaquettes » dans Réglages › Apparence. Lorsque le lecteur intégré d’une bande-annonce YouTube s’affiche sur Mac, iPhone ou iPad, il communique avec Google et YouTube. L’identifiant de la vidéo et l’origine de l’application sont utilisés pour l’intégration. Les données reçues par ces services relèvent de leurs propres politiques. [Confidentialité de TVmaze](https://www.tvmaze.com/site/privacy) · [Confidentialité de Google](https://policies.google.com/privacy)
@@ -24,7 +30,7 @@ L’édition App Store reçoit ses mises à jour par Apple. Les éditions distri
 
 ## Conservation et effacement
 
-Les sources et les réglages restent sur l’appareil jusqu’à leur modification ou leur suppression. Dans Réglages › Sources, supprimer une source retire sa configuration, demande l’effacement de ses identifiants et supprime la copie de sa playlist importée. Les favoris et les épingles du dock liés à cette source sont retirés. Dans Réglages › Bibliothèque, « Effacer l’historique » efface les positions de lecture de toutes les sources. Vous pouvez également retirer un titre d’une liste depuis le menu Favoris. Toute demande concernant les journaux d’un fournisseur doit être adressée directement à ce fournisseur.
+Les sources et les réglages restent sur l’appareil jusqu’à leur modification ou leur suppression. Dans Réglages › Sources, supprimer une source retire sa configuration, demande l’effacement de ses identifiants et supprime la copie de sa playlist importée ainsi que le cache de son guide. Les favoris et les épingles du dock liés à cette source sont retirés. Dans Réglages › Bibliothèque, « Effacer l’historique » efface les positions de lecture de toutes les sources. Vous pouvez également retirer un titre d’une liste depuis le menu Favoris. Toute demande concernant les journaux d’un fournisseur doit être adressée directement à ce fournisseur.
 
 ## Contacter le projet
 

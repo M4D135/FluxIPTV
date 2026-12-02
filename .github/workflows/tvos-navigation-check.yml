@@ -67,6 +67,9 @@ jobs:
         testThePointerKeepsItsPositionWhenAListOpensAndCloses
         testFailedSourceReconnectHighlightFollowsRemoteFocus
         testFilmFicheHoldsTheRemoteAndGivesItBack
+        testLiveProgrammeBannerKeepsChannelPlayingWhileBrowsing
+        testGuideGridKeepsTheTimeSlotAcrossChannels
+        testHomeGuideReturnsToTheDockWithTheRemote
     steps:
       - uses: actions/checkout@v4
       - name: Record the Intel Apple toolchain
@@ -89,8 +92,8 @@ jobs:
           source = Path('Tests/Native/TVRemoteNavigationTests.swift').read_text()
           methods = re.findall(r'^\s*func\s+(test\w+)\s*\(', source, re.MULTILINE)
           targeted = os.environ['FLUX_TVOS_ALL_FLOWS'].split()
-          if len(targeted) != 19 or len(set(targeted)) != 19 or not set(targeted) <= set(methods):
-              raise SystemExit('Expected nineteen distinct targeted tests present in the suite.')
+          if len(targeted) != 22 or len(set(targeted)) != 22 or not set(targeted) <= set(methods):
+              raise SystemExit('Expected twenty-two distinct targeted tests present in the suite.')
           text = os.environ.get('FLUX_TVOS_REQUESTED', '')
           requested = text.split()
           if text and not requested:

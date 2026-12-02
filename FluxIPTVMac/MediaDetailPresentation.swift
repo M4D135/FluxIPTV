@@ -1141,7 +1141,7 @@ struct MediaDetailPresentation: View {
 
 /// Uses the renderer's font metrics, including line spacing, so a page
 /// ends before the controls rather than trusting a character-count guess.
-@MainActor private enum MediaDetailReading {
+@MainActor enum MediaDetailReading {
     private struct Key: Equatable {
         let text: String
         let width: CGFloat

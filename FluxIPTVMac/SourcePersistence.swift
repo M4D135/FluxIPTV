@@ -12,6 +12,7 @@ struct IPTVSource: Codable, Identifiable, Hashable, Sendable {
     var credentialStorage: CredentialStorageMode? = nil
     // An absent kind has never been counted successfully. Zero is a known empty section.
     var catalogTotals: [String: Int]? = nil
+    var hasManualGuide: Bool? = nil
 
     mutating func recordCounts(_ counts: [String: Int]) {
         guard !counts.isEmpty else { return }
@@ -32,6 +33,7 @@ struct IPTVSecret: Codable, Sendable {
     let username: String
     let password: String
     let liveExtension: String
+    var guideAddress: String? = nil
 }
 
 /// Authenticated endpoints and passwords never go to UserDefaults or Git.

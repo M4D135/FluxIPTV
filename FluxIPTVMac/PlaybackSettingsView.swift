@@ -855,7 +855,11 @@ struct PlaybackSettingsView: View {
                 } else {
                     actionButton("Utiliser", icon: "checkmark.circle", tint: .cyan, key: "use-\(key)") { Task { await library.selectSource(source.id) } }
                 }
+                #if os(macOS)
+                actionButton("Modifier", icon: "pencil", key: "edit-\(key)") { sourceEditor = .existing(source) }
+                #else
                 if source.kind != .m3uFile { actionButton("Modifier", icon: "pencil", key: "edit-\(key)") { sourceEditor = .existing(source) } }
+                #endif
                 actionButton("Supprimer", icon: "trash", iconOnly: true, key: "ask-\(key)") { removingSource = source }
             }
         }

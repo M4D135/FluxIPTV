@@ -194,6 +194,10 @@ struct PlayerChannelBanner: View {
     var hints: [Hint] = []
     /// A narrow window keeps the channel and leaves the clock and the hints out.
     var compact = false
+    #if os(macOS) || os(tvOS)
+    var schedule: PlayerProgrammeSchedule?
+    var guideStatus: EPGGuideStatus = .unavailable
+    #endif
 
     var body: some View {
         HStack(alignment: .center, spacing: Desk.pt(compact ? 10 : 18)) {
@@ -203,17 +207,21 @@ struct PlayerChannelBanner: View {
                     .font(.system(size: Desk.pt(compact ? 26 : 40), weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(accent).lineLimit(1).fixedSize()
             }
+            #if os(macOS) || os(tvOS)
+            GuideChannelLogo(name: name, url: logoURL, width: Desk.pt(compact ? 46 : 74), height: Desk.pt(compact ? 32 : 48))
+            #else
             ArtworkView(url: logoURL, fit: true) {
                 Image(systemName: "tv").font(Desk.font(.title2)).foregroundStyle(.white.opacity(0.7))
             }
             .frame(width: Desk.pt(compact ? 46 : 74), height: Desk.pt(compact ? 32 : 48))
             .padding(Desk.pt(6))
             .background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: Desk.pt(12), style: .continuous))
-            VStack(alignment: .leading, spacing: Desk.pt(6)) {
+            #endif
+            VStack(alignment: .leading, spacing: Desk.tv(3)) {
                 // The name is what the banner is for: it has the whole line,
                 // up to the time, and shrinks before it is cut.
                 HStack(alignment: .firstTextBaseline, spacing: Desk.pt(14)) {
-                    Text(name).font(Desk.font(compact ? .headline : .title, .bold))
+                    Text(name).font(Desk.font(compact ? .headline : .title2, .bold))
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !compact {
@@ -237,12 +245,44 @@ struct PlayerChannelBanner: View {
                         HStack(spacing: Desk.pt(12)) { ForEach(hints) { hint($0) } }.fixedSize()
                     }
                 }
+                #if os(macOS) || os(tvOS)
+                if let schedule {
+                    VStack(alignment: .leading, spacing: Desk.tv(3)) {
+                        HStack(spacing: Desk.tv(9)) {
+                            if let current = schedule.current {
+                                Text(PlayerProgrammeSchedule.hours(current, relativeTo: schedule.now))
+                                    .font(Desk.font(.caption, .semibold).monospacedDigit()).foregroundStyle(accent)
+                                Text(current.title).font(Desk.font(.headline, .bold)).lineLimit(1)
+                            } else {
+                                Text(PlayerProgrammeSchedule.emptyText(guideStatus)).font(Desk.font(.callout))
+                            }
+                        }
+                        HStack(spacing: Desk.tv(9)) {
+                            if let fraction = schedule.progress {
+                                ProgressView(value: fraction)
+                                    .progressViewStyle(.linear).tint(accent).frame(width: Desk.tv(compact ? 44 : 104))
+                            }
+                            if let next = schedule.next {
+                                Text("À suivre").fontWeight(.semibold)
+                                Text(next.start, format: .dateTime.hour().minute()).monospacedDigit()
+                                Text(next.title).lineLimit(1)
+                            }
+                        }
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    }
+                    .frame(height: Desk.tv(56), alignment: .topLeading)
+                }
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, Desk.pt(compact ? 14 : 24)).padding(.vertical, Desk.pt(compact ? 10 : 15))
+        .padding(.horizontal, Desk.pt(compact ? 14 : 24)).padding(.vertical, Desk.tv(8))
         .frame(maxWidth: Desk.pt(900))
+        #if os(macOS) || os(tvOS)
+        .frame(height: Desk.tv(166))
+        .background(.black.opacity(0.48), in: RoundedRectangle(cornerRadius: Desk.pt(compact ? 20 : 30)))
+        #endif
         .fluxThemedMedia(radius: Desk.pt(compact ? 20 : 30))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(number.map { "Chaîne \($0), \(name)" } ?? name)
@@ -257,7 +297,15 @@ struct PlayerChannelBanner: View {
         case .opening: state = "Ouverture"
         case .failed: state = "Indisponible"
         }
-        return group.isEmpty ? state : state + ", " + group
+        var parts = [state, group]
+        #if os(macOS) || os(tvOS)
+        if let schedule, let current = schedule.current {
+            parts += [current.title, PlayerProgrammeSchedule.hours(current, relativeTo: schedule.now)]
+            if let progress = schedule.progress { parts.append(progress.formatted(.percent.precision(.fractionLength(0)))) }
+        }
+        if let next = schedule?.next { parts.append(InterfaceLanguage.text("À suivre") + " " + next.title) }
+        #endif
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     @ViewBuilder private var statusBadge: some View {
@@ -288,10 +336,271 @@ struct PlayerChannelBanner: View {
             }
             .padding(.horizontal, Desk.pt(6)).frame(minWidth: Desk.pt(22), minHeight: Desk.pt(20))
             .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: Desk.pt(6), style: .continuous))
-            Text(hint.action).font(Desk.font(.caption2)).foregroundStyle(.white.opacity(0.72))
+            Text(InterfaceLanguage.text(hint.action)).font(Desk.font(.caption2)).foregroundStyle(.white.opacity(0.72))
         }
     }
 }
+
+#if os(macOS) || os(tvOS)
+/// The first position represents this instant, including a gap between listings.
+struct PlayerProgrammeSchedule {
+    let now: Date
+    let current: EPGProgramme?
+    let upcoming: [EPGProgramme]
+    let selectedID: String?
+
+    init(_ programmes: [EPGProgramme], current: EPGProgramme?, now: Date, selectedID: String? = nil) {
+        self.now = now
+        self.current = current
+        upcoming = programmes.filter { $0.start > now }
+        self.selectedID = selectedID
+    }
+
+    var index: Int? { upcoming.firstIndex { $0.id == selectedID } }
+    var selected: EPGProgramme? { index.map { upcoming[$0] } ?? current }
+    var progress: Double? {
+        guard index == nil, let current else { return nil }
+        return min(1, max(0, now.timeIntervalSince(current.start) / max(current.end.timeIntervalSince(current.start), 1)))
+    }
+    var next: EPGProgramme? { upcoming.dropFirst(index.map { $0 + 1 } ?? 0).first }
+    var previousID: String? {
+        guard let index, index > 0 else { return nil }
+        return upcoming[index - 1].id
+    }
+    static func emptyText(_ status: EPGGuideStatus) -> String {
+        switch status {
+        case .loading: return InterfaceLanguage.text("Chargement des programmes…")
+        case .failed: return InterfaceLanguage.text("Le guide est momentanément indisponible")
+        default: return InterfaceLanguage.text("Programme en cours non communiqué")
+        }
+    }
+
+    static func hours(_ programme: EPGProgramme, relativeTo now: Date) -> String {
+        let clock = Date.FormatStyle.dateTime.hour().minute()
+        func time(_ date: Date) -> String {
+            Calendar.current.isDate(date, inSameDayAs: now) ? date.formatted(clock)
+                : date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        }
+        return time(programme.start) + " – " + time(programme.end)
+    }
+}
+
+/// The same title, running time and progress appear on the zapping banner and
+/// on the programme selected with the remote. Progress follows the EPG clock.
+private struct PlayerProgrammeSummary: View {
+    let schedule: PlayerProgrammeSchedule
+    let status: EPGGuideStatus
+    let accent: Color
+    var compact = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Desk.pt(5)) {
+            if let programme = schedule.selected {
+                HStack(alignment: .firstTextBaseline, spacing: Desk.pt(12)) {
+                    Text(schedule.index == nil ? "En ce moment" : "À venir")
+                        .foregroundStyle(accent).font(Desk.font(.caption, .bold))
+                    Text(PlayerProgrammeSchedule.hours(programme, relativeTo: schedule.now))
+                        .font(Desk.font(.caption, .semibold).monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Text(programme.title).font(Desk.font(compact ? .headline : .title2, .bold))
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("programme-title")
+                if let progress = schedule.progress {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear).tint(accent)
+                        .accessibilityLabel("Progression du programme")
+                }
+            } else {
+                Text(PlayerProgrammeSchedule.emptyText(status))
+            }
+            if let next = schedule.next {
+                HStack(spacing: Desk.pt(8)) {
+                    Text("À suivre").fontWeight(.semibold)
+                    Text(next.start, format: .dateTime.hour().minute()).monospacedDigit()
+                    Text(next.title).lineLimit(1)
+                }
+                .font(Desk.font(.callout)).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Consults the watched channel's listings without owning or controlling its player.
+struct PlayerProgrammeBrowser: View {
+    let channel: String
+    let logoURL: URL?
+    let schedule: PlayerProgrammeSchedule
+    let status: EPGGuideStatus
+    let details: EPGProgramme?
+    let summaryPage: Int
+    let availableWidth: CGFloat
+    let compact: Bool
+    let accent: Color
+    let focus: FocusState<String?>.Binding
+    let focusedID: String?
+    let activate: (String) -> Void
+    let move: (RemoteAction) -> Void
+
+    static let card = "programme-card", guide = "programme-guide", live = "programme-live"
+
+    static func pages(for programme: EPGProgramme, compact: Bool, availableWidth: CGFloat) -> [String] {
+        let outerPadding = Desk.tv(compact ? 10 : 16)
+        let width = min(availableWidth, Desk.pt(850)) - 2 * (outerPadding + Desk.pt(30 + 8 + 14))
+        let summary = programme.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        #if os(macOS)
+        let titleFont = NSFont.systemFont(ofSize: Desk.tv(30), weight: .bold)
+        #else
+        let titleFont = UIFont.systemFont(ofSize: Desk.tv(30), weight: .bold)
+        #endif
+        let extras = [programme.subtitle, programme.category].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        // Long metadata is available in full in the reading area below its single-line heading.
+        let overflow = [programme.title, extras].filter {
+            !$0.isEmpty && ($0 as NSString).size(withAttributes: [.font: titleFont]).width > width
+        }
+        let text = (overflow + [summary.isEmpty ? InterfaceLanguage.text("Résumé non communiqué") : summary]).joined(separator: " — ")
+        return MediaDetailReading.pages(text, width: width, height: Desk.tv(86), navigationHeight: 0,
+                                        fontSize: Desk.tv(23), lineSpacing: 0)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Desk.tv(8)) {
+            HStack(spacing: Desk.pt(8)) {
+                GuideChannelLogo(name: channel, url: logoURL, width: Desk.pt(compact ? 38 : 54), height: Desk.pt(compact ? 26 : 34))
+                Text(channel).lineLimit(1)
+                Spacer(minLength: 0)
+                Text(schedule.now, format: .dateTime.hour().minute()).monospacedDigit()
+            }
+            .font(Desk.font(.callout, .semibold)).foregroundStyle(.secondary)
+            HStack(spacing: Desk.pt(8)) {
+                arrow(.left)
+                action(Self.card) {
+                    VStack(alignment: .leading, spacing: Desk.tv(3)) {
+                        if let details {
+                            Text(PlayerProgrammeSchedule.hours(details, relativeTo: schedule.now)).font(Desk.font(.caption, .semibold))
+                            Text(details.title).font(Desk.font(.title2, .bold)).lineLimit(1)
+                            let extras = [details.subtitle, details.category].compactMap { $0 }.filter { !$0.isEmpty }
+                            if !extras.isEmpty { Text(extras.joined(separator: "  ·  ")).font(Desk.font(.callout, .semibold)).lineLimit(1) }
+                            let pages = Self.pages(for: details, compact: compact, availableWidth: availableWidth)
+                            Text(pages[min(summaryPage, pages.count - 1)])
+                                .font(Desk.font(.body)).frame(height: Desk.tv(86), alignment: .topLeading)
+                            Text(pages.count > 1 ? "\(summaryPage + 1) / \(pages.count)" : " ")
+                                .font(Desk.font(.caption)).monospacedDigit()
+                        } else {
+                            PlayerProgrammeSummary(schedule: schedule, status: status, accent: accent, compact: compact)
+                            if schedule.selected != nil {
+                                Label("Détails du programme", systemImage: "info.circle").font(Desk.font(.caption))
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: Desk.tv(204), alignment: .topLeading)
+                }
+                arrow(.right)
+            }
+            HStack(spacing: Desk.pt(12)) {
+                action(Self.guide) { Label("Guide TV", systemImage: "calendar") }
+                action(Self.live) { Label("Retour au direct", systemImage: "tv") }
+                Spacer(minLength: 0)
+            }
+            .font(Desk.font(.callout, .semibold))
+        }
+        .padding(Desk.tv(compact ? 10 : 16)).frame(maxWidth: Desk.pt(850))
+        .frame(height: Desk.tv(350))
+        .foregroundStyle(.white)
+        .background(.black.opacity(0.52), in: RoundedRectangle(cornerRadius: Desk.pt(24)))
+        .fluxThemedMedia(radius: Desk.pt(24))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("programme-panel")
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        .background(CatalogDetailControlFrameProbe(identifier: "programme-panel").allowsHitTesting(false))
+        #endif
+    }
+
+    private func arrow(_ direction: RemoteAction) -> some View {
+        let left = direction == .left
+        let available: Bool
+        if let details {
+            let count = Self.pages(for: details, compact: compact, availableWidth: availableWidth).count
+            available = left ? summaryPage > 0 : summaryPage + 1 < count
+        } else {
+            available = left ? schedule.index != nil : schedule.next != nil
+        }
+        let icon = Image(systemName: left ? "chevron.left" : "chevron.right")
+            .font(Desk.font(.headline)).frame(width: Desk.pt(30), height: Desk.pt(44))
+        #if os(macOS)
+        return Button { move(direction) } label: { icon }.buttonStyle(.plain)
+            .focusable(false).disabled(!available)
+            .accessibilityLabel(left ? "Précédent" : "Suivant")
+        #else
+        return icon.opacity(available ? 1 : 0.18).accessibilityHidden(true)
+        #endif
+    }
+
+    private func action<Content: View>(_ id: String, @ViewBuilder label: @escaping () -> Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Desk.pt(12))
+        return Button { activate(id) } label: {
+            FluxFocused(id: id, logical: focusedID == id) { lit in
+                label().padding(.horizontal, Desk.pt(14)).padding(.vertical, Desk.pt(9))
+                    .playerGlassKey(shape, highlighted: lit, restingOpacity: 0.09)
+                    .contentShape(shape)
+            }
+        }
+        .buttonStyle(FluxBareButtonStyle())
+        .playerFocus(focus, id: id).id(id)
+        .accessibilityIdentifier(id)
+        .accessibilityLabel(accessibleLabel(id))
+        .accessibilityValue(id == Self.card ? accessibleProgramme : "")
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        .background(CatalogDetailControlFrameProbe(identifier: id, spokenText: accessibleLabel(id) + "\n" + accessibleProgramme)
+            .allowsHitTesting(false))
+        #endif
+        #if os(tvOS)
+        .onMoveCommand { direction in
+            if FluxRemoteKeys.shared.receiveMove(direction) { return }
+            switch direction {
+            case .left: move(.left)
+            case .right: move(.right)
+            case .up: move(.up)
+            case .down: move(.down)
+            @unknown default: break
+            }
+        }
+        #if FLUX_CATALOG_UI_TESTING
+        .background(TVCatalogControlFrameProbe(identifier: id).allowsHitTesting(false))
+        #endif
+        #endif
+    }
+
+    private func accessibleLabel(_ id: String) -> String {
+        switch id {
+        case Self.guide: return InterfaceLanguage.text("Guide TV")
+        case Self.live: return InterfaceLanguage.text("Retour au direct")
+        default:
+            if let programme = details ?? schedule.selected { return programme.title }
+            return PlayerProgrammeSchedule.emptyText(status)
+        }
+    }
+
+    private var accessibleProgramme: String {
+        var parts = [channel]
+        if let programme = details ?? schedule.selected {
+            parts.append(PlayerProgrammeSchedule.hours(programme, relativeTo: schedule.now))
+        }
+        if details == nil, let progress = schedule.progress {
+            parts.append(progress.formatted(.percent.precision(.fractionLength(0))))
+        }
+        if let details {
+            parts += [details.subtitle, details.category].compactMap { $0 }
+            let pages = Self.pages(for: details, compact: compact, availableWidth: availableWidth)
+            parts.append(pages[min(summaryPage, pages.count - 1)])
+        } else if let next = schedule.next {
+            parts.append(InterfaceLanguage.text("À suivre") + " " + next.title)
+        }
+        return parts.joined(separator: ", ")
+    }
+}
+#endif
 
 /// A small turning arc: the wheel of the system is too large on a television
 /// to stand in a line of text. Core Animation turns it by itself: drawn

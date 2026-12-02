@@ -25,6 +25,22 @@ public struct M3UParser: Sendable {
         return reader.items
     }
 
+    /// The playlist header may declare several alternative feeds. Resolve the first
+    /// valid HTTP(S) address relative to the final playlist URL after redirects.
+    public static func guideURL(in input: String, relativeTo base: URL? = nil) -> URL? {
+        let header = input.drop(while: { $0.isWhitespace || $0 == "\u{FEFF}" }).prefix(while: { !$0.isNewline })
+        let prefix = "#EXTM3U"
+        guard header.prefix(prefix.count).uppercased() == prefix,
+              header.dropFirst(prefix.count).first?.isWhitespace == true else { return nil }
+        var attributes = String(header.dropFirst(prefix.count))
+        let declaration = attributes.withUTF8 { M3UAttributes($0, 0, $0.count).guide }
+        for candidate in (declaration ?? "").split(whereSeparator: { $0 == "," || $0.isWhitespace }) {
+            if let url = URL(string: String(candidate), relativeTo: base)?.absoluteURL,
+               let valid = try? IPTVURL.validated(url.absoluteString) { return valid }
+        }
+        return nil
+    }
+
     /// Whether the list holds `marker` as `contains` finds it. The bytes rule it
     /// out first: no other text compares equal to these markers of ASCII.
     private static func mentions(_ text: inout String, _ marker: String) -> Bool {
@@ -44,7 +60,7 @@ private struct M3UReader {
     private let idPrefix: String
     private(set) var items: [IPTVItem] = []
     private var seen = Set<String>()
-    private var pending: (name: String, group: String, logo: URL?, type: String?)?
+    private var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?)?
     private var extensionGroup: String?
     private var kinds = M3UKinds()
     /// One copy of each category name, which all its titles share.
@@ -130,7 +146,7 @@ private struct M3UReader {
             name: attributes.name.flatMap { $0.isEmpty ? nil : $0 } ?? M3UAttributes.title(text, lower, upper),
             group: attributes.group ?? extensionGroup ?? "Sans catégorie",
             logo: IPTVURL.remoteImage(attributes.logo),
-            type: attributes.type ?? attributes.tvgType
+            type: attributes.type ?? attributes.tvgType, guideID: attributes.guideID
         )
         extensionGroup = nil
     }
@@ -151,7 +167,7 @@ private struct M3UReader {
             kind: kinds.kind(for: stream, address: line, group: group, explicitType: pending?.type),
             directURL: stream,
             xtreamStreamID: nil,
-            fileExtension: nil
+            fileExtension: nil, epgChannelID: pending?.guideID
         ))
     }
 }
@@ -301,6 +317,8 @@ private struct M3UAttributes {
     private(set) var logo: String?
     private(set) var type: String?
     private(set) var tvgType: String?
+    private(set) var guideID: String?
+    private(set) var guide: String?
 
     init(_ text: UnsafeBufferPointer<UInt8>, _ lower: Int, _ upper: Int) {
         var index = lower
@@ -344,7 +362,11 @@ private struct M3UAttributes {
     private mutating func record(_ text: UnsafeBufferPointer<UInt8>, _ nameStart: Int, _ nameEnd: Int,
                                  _ valueStart: Int, _ valueEnd: Int) {
         func named(_ key: StaticString) -> Bool { UTF8Line.equalsIgnoringCase(text, nameStart, nameEnd, key) }
-        if named("tvg-name") {
+        if named("tvg-id") {
+            guideID = UTF8Line.string(text, valueStart, valueEnd)
+        } else if named("url-tvg") || named("x-tvg-url") {
+            guide = UTF8Line.string(text, valueStart, valueEnd)
+        } else if named("tvg-name") {
             name = UTF8Line.string(text, valueStart, valueEnd)
         } else if named("group-title") {
             group = UTF8Line.string(text, valueStart, valueEnd)

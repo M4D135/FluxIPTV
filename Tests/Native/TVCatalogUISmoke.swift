@@ -307,7 +307,10 @@ enum MainStackWatermark {
             if fixture.showsPlayer, let item = fixture.selection {
                 // A media that plays, without any connection: the commands
                 // hide and the remote behaves as during a stream.
-                if fixture.playsFilm {
+                if fixture.scenario == "live-guide", let url = item.directURL {
+                    playback.bundledFixtureMovie = url
+                    playback.play(item, urls: [url])
+                } else if fixture.playsFilm {
                     playback.showFixture(item, playing: true, fraction: 0.357, elapsed: "42:10", duration: "1:58:00",
                                          audio: [PlaybackTrack(id: "a1", title: "Français", selected: true),
                                                  PlaybackTrack(id: "a2", title: "Anglais (version originale)", selected: false),
@@ -362,7 +365,20 @@ enum MainStackWatermark {
                         fixturePlayer: fixture.showsPlayer,
                         fixtureHoldsControls: fixture.holdsPlayerControls,
                         fixtureTracksPanel: fixture.scenario == "player-tracks",
-                        fixtureBanner: fixture.showsBanner)
+                        fixtureBanner: fixture.showsBanner, fixtureUsesRealVideo: fixture.scenario == "live-guide")
+                .overlay(alignment: .topLeading) {
+                    if fixture.scenario == "live-guide" {
+                        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                            let nativeItem = playback.player.currentItem
+                            let seconds = nativeItem?.currentTime().seconds ?? 0
+                            let identity = nativeItem.map { String(describing: ObjectIdentifier($0)) } ?? "none"
+                            Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+                                .accessibilityElement().accessibilityLabel("Mire de qualification")
+                                .accessibilityIdentifier("guide-fixture-playback")
+                                .accessibilityValue("channel=\(playback.playingItem?.id ?? "")|playing=\(playback.isPlaying ? 1 : 0)|item=\(identity)|seconds=\(seconds.isFinite ? Int(seconds) : 0)")
+                        }
+                    }
+                }
                 .fullScreenCover(isPresented: $showsStudio) {
                     FluxRemoteHost {
                         AppearanceStudio(shelf: .dock, kind: fixture.kind, start: ProcessInfo.processInfo.environment["FLUX_UI_STUDIO_START"]) {
@@ -375,6 +391,10 @@ enum MainStackWatermark {
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)
                 .task {
+                    if fixture.scenario == "live-guide" {
+                        do { try await library.installGuideFixture(fixture.guideXML(), sourceID: fixture.source.id) }
+                        catch { TVCatalogCapture.fail(error) }
+                    }
                     // Synthetic preview pose for screenshots only: "x,y"
                     // selects its tilt. Physical tvOS focus projection uses
                     // the native hover highlight, not this fixture injection.
@@ -452,7 +472,7 @@ enum MainStackWatermark {
         // on the audio in use.
         case "player", "player-film", "player-flow", "player-film-flow", "player-deep": return "player-playpause"
         // Under the banner of a channel the picture itself holds the remote.
-        case "player-banner", "player-banner-opening": return "player-catcher"
+        case "player-banner", "player-banner-opening", "live-guide": return "player-catcher"
         case "player-tracks": return "track-audio-a1"
         // The desk: the bar of the home screen, the destination of the
         // settings, the channel on screen in the list of the player.
@@ -562,10 +582,10 @@ enum MainStackWatermark {
     static let deskScenarios = ["home", "settings", "settings-appearance", "settings-dock", "settings-graphics", "settings-graphics-light", "settings-remote", "zapping", "player-settings",
                                 "player", "player-flow", "player-deep", "player-banner", "player-banner-opening", "pointer", "pointer-list"]
     /// The bare picture just after a change of channel, under its banner.
-    var showsBanner: Bool { scenario.hasPrefix("player-banner") }
+    var showsBanner: Bool { scenario.hasPrefix("player-banner") || scenario == "live-guide" }
     /// The commands of a film: its timeline, its languages.
     static let filmPlayerScenarios = ["player-film", "player-film-flow", "player-tracks"]
-    var showsPlayer: Bool { scenario.hasPrefix("player") }
+    var showsPlayer: Bool { scenario.hasPrefix("player") || scenario == "live-guide" }
     var playsFilm: Bool { Self.filmPlayerScenarios.contains(scenario) }
     /// A capture keeps the commands on a media that plays; a remote flow lets
     /// them hide, as they do during a stream.
@@ -594,20 +614,98 @@ enum MainStackWatermark {
         }
     }
 
+    private static let extraGuideChannels: [(name: String, key: String, symbol: String, color: UIColor, titles: [String])] = [
+        ("Studio Jazz", "jazz", "music.note", .systemPurple, ["Le club du matin", "Sur un air de cuivre", "Quartet en scène"]),
+        ("Courtside", "sport", "sportscourt.fill", .systemPink, ["Le rebond", "Au bord du terrain", "Le match du jour"]),
+        ("Jardin public", "jardin", "leaf.fill", .systemGreen, ["À fleur de terre", "Graines de saison", "Les serres ouvertes"]),
+        ("Table ronde", "cuisine", "fork.knife", .systemRed, ["Le marché", "À table", "Recettes de villages"]),
+        ("Objectif", "cinema", "film.fill", .systemBlue, ["Avant la séance", "Un cadre sur la ville", "Regards de cinéastes"]),
+        ("Grand Nord", "nord", "snowflake", .systemCyan, ["La banquise", "Les sentiers blancs", "Les lumières du nord"]),
+        ("Observatoire", "ciel", "moon.stars.fill", .systemIndigo, ["Cartes du ciel", "Autour de Saturne", "La nuit des étoiles"]),
+        ("Le Sillon", "sillon", "tram.fill", .systemBrown, ["Voies anciennes", "Le train des lacs", "Dernier wagon"]),
+        ("Galerie", "galerie", "paintpalette.fill", .systemPurple, ["L’atelier", "Lignes et couleurs", "La salle des portraits"]),
+        ("Rivages", "rivages", "sailboat.fill", .systemTeal, ["Les petites criques", "Pêche du jour", "Au large"])
+    ]
+
+    func guideXML(now: Date = Date()) -> Data {
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = TimeZone(secondsFromGMT: 0)
+        clock.dateFormat = "yyyyMMddHHmmss Z"
+        let islandStory = [
+            "Du premier départ des pêcheurs au retour du courrier, trois habitants racontent les gestes qui règlent la journée de leur île.",
+            "Sur la côte est, un charpentier remet à flot un canot centenaire avec les enfants du village.",
+            "Plus loin, une botaniste suit le sentier des dunes pour relever les plantes qui résistent au vent du large.",
+            "Au milieu de la baie, la passe découvre d’anciens murets lorsque la mer se retire.",
+            "À la tombée du jour, la photographe du journal rassemble les portraits pris sur les pontons et les confie au gardien du phare.",
+            "Les habitants se retrouvent alors près de la jetée pour partager une soupe de poissons et écouter les nouvelles du continent.",
+            "Le dernier bateau rentre au port."
+        ].joined(separator: " ")
+        var shows = [
+            ("guide.horizon", -10, 20, "Fenêtre sur le littoral", "Les gardiens du phare observent la marée."),
+            ("guide.horizon", 20, 50, "Traversée nocturne", "Une traversée sous les étoiles."),
+            ("guide.horizon", 50, 80, "Carnet des îles", islandStory),
+            ("guide.atlas", -15, 25, "Voyages en altitude", "Randonnée sur les crêtes."),
+            ("guide.atlas", 25, 70, "La route des cols", "Les vallées se dévoilent au fil de la route.")
+        ]
+        for (index, station) in Self.extraGuideChannels.enumerated() {
+            var start = -8 - index % 12
+            for (position, title) in station.titles.enumerated() {
+                let end = start + 30 + (index + position) % 4 * 5
+                shows.append(("guide." + station.key, start, end, title, "Un rendez-vous de la rédaction de " + station.name + "."))
+                start = end
+            }
+        }
+        let programmes = shows.map { channel, start, end, title, summary in
+            let from = clock.string(from: now.addingTimeInterval(Double(start * 60)))
+            let until = clock.string(from: now.addingTimeInterval(Double(end * 60)))
+            return """
+            <programme channel="\(channel)" start="\(from)" stop="\(until)">
+              <title>\(title)</title><desc>\(summary)</desc><category>Documentaire</category>
+            </programme>
+            """
+        }.joined()
+        let channels = items.compactMap { channel in
+            channel.epgChannelID.map { "<channel id=\"\($0)\"><display-name>\(channel.name)</display-name></channel>" }
+        }.joined()
+        return Data("<tv>\(channels)\(programmes)</tv>".utf8)
+    }
+
     static func make() throws -> TVCatalogFixture {
         let scenario = ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] ?? ""
         // A screen of the desk reuses the catalogue of the live scenario.
         let content = deskScenarios.contains(scenario) || scenario.hasPrefix("live-many") ? "live" : scenario
         try TVCatalogCapture.require((["movie", "movies", "movies-many", "movies-many-lean", "series-many", "lists", "series", "seasons", "live", "live-many", "live-many-light", "welcome", "add-source", "search-empty", "search-result",
-                                       "live-fr", "live-es", "country-picker", "live-restored", "live-error"] + deskScenarios + filmPlayerScenarios + dockScenarios).contains(scenario),
+                                       "live-fr", "live-es", "country-picker", "live-restored", "live-error", "live-guide"] + deskScenarios + filmPlayerScenarios + dockScenarios).contains(scenario),
                                      "FLUX_UI_SCENARIO must name a supported catalogue, detail, welcome or search scenario.")
         let source = IPTVSource(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
                                 name: "Catalogue local de démonstration", kind: scenario == "live-error" ? .xtream : .m3uFile)
+        let artworkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("FluxTVUIArtwork", isDirectory: true)
+        if scenario == "live-guide" {
+            guard let pattern = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
+                throw TVCatalogUIFailure.assertion("The generated local video pattern is missing.")
+            }
+            try FileManager.default.createDirectory(at: artworkRoot, withIntermediateDirectories: true)
+            var brands: [(name: String, key: String, symbol: String, color: UIColor)] = [
+                ("Canal sans guide", "guide.sans", "antenna.radiowaves.left.and.right", .systemOrange),
+                ("Canal Horizon", "guide.horizon", "sun.horizon.fill", .systemTeal),
+                ("Canal Atlas", "guide.atlas", "mountain.2.fill", .systemIndigo)
+            ]
+            brands += extraGuideChannels.map { ($0.name, "guide." + $0.key, $0.symbol, $0.color) }
+            let channels: [IPTVItem] = try brands.enumerated().map { index, channel in
+                let logo = artworkRoot.appendingPathComponent(channel.key + ".png")
+                try saveGuideLogo(symbol: channel.symbol, color: channel.color, at: logo)
+                return IPTVItem(id: "fixture-guide-\(index)", sourceID: source.id, name: channel.name, group: "Chaînes de démonstration",
+                                logoURL: logo, kind: .live, directURL: pattern, xtreamStreamID: nil, fileExtension: nil,
+                                epgChannelID: channel.key)
+            }
+            return TVCatalogFixture(scenario: scenario, source: source, items: channels, kind: .live,
+                                    selection: channels[1], seasons: [], openSeason: nil, episodeID: nil)
+        }
         if scenario == "welcome" || scenario == "live-error" || scenario == "add-source" {
             return TVCatalogFixture(scenario: scenario, source: source, items: [], kind: .live,
                                     selection: nil, seasons: [], openSeason: nil, episodeID: nil)
         }
-        let artworkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("FluxTVUIArtwork", isDirectory: true)
         if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
             // Enough whole rows to measure a grid with its column shown and
             // hidden, without making three more large-subscription fixtures.
@@ -903,6 +1001,29 @@ enum MainStackWatermark {
                              credits: IPTVTitleCredits(cast: cast,
                                                       directors: [IPTVPersonCredit(name: "Alexandre Laurent")],
                                                       producers: [IPTVPersonCredit(name: "Marion Dumas")]))
+    }
+
+    private static func saveGuideLogo(symbol: String, color: UIColor, at url: URL) throws {
+        guard let mark = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 64, weight: .bold)) else {
+            throw TVCatalogUIFailure.assertion("The channel brand symbol is missing.")
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let canvas = CGSize(width: 144, height: 100)
+        let logo = UIGraphicsImageRenderer(size: canvas, format: format).image { _ in
+            color.setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: canvas), cornerRadius: 22).fill()
+            let scale = min(106 / mark.size.width, 72 / mark.size.height)
+            let size = CGSize(width: mark.size.width * scale, height: mark.size.height * scale)
+            mark.withTintColor(.white, renderingMode: .alwaysOriginal).draw(in: CGRect(
+                x: (canvas.width - size.width) / 2, y: (canvas.height - size.height) / 2,
+                width: size.width, height: size.height))
+        }
+        guard let png = logo.pngData(), let bitmap = logo.cgImage else {
+            throw TVCatalogUIFailure.assertion("Cannot encode the channel logo.")
+        }
+        try png.write(to: url, options: .atomic)
+        cache(bitmap, at: url)
     }
 
     private static func cache(_ image: CGImage, at url: URL) {
@@ -1241,11 +1362,14 @@ enum MainStackWatermark {
                 try Task.checkCancellation()
                 let precedingFocus = previousFocus
                 previousFocus = ""
-                // The screens of the player show the state of a media that
-                // plays; no engine holds anything for them either.
-                try require((playback.playingItem == nil || (fixture.showsPlayer && playback.showsFixture))
-                            && playback.player.currentItem == nil,
-                            "The visual fixture unexpectedly started main playback.")
+                if fixture.scenario == "live-guide" {
+                    try require(playback.playingItem?.id == fixture.selection?.id,
+                                "The guide did not open on its fixture channel.")
+                } else {
+                    try require((playback.playingItem == nil || (fixture.showsPlayer && playback.showsFixture))
+                                && playback.player.currentItem == nil,
+                                "The visual fixture unexpectedly started main playback.")
+                }
                 let search = searchEvidence(fixture: fixture, library: library, observations: searches.snapshots)
                 lastObservation = search.report
                 let country = countryEvidence(fixture: fixture, library: library)
@@ -1586,20 +1710,26 @@ enum MainStackWatermark {
             .map { $0.convert($0.bounds, to: window) }.filter { $0.width > 1 && $0.height > 1 }
         let safe = appSafeFrame(in: window).insetBy(dx: -1, dy: -1)
         let frame = frames.first ?? .null
+        let guide = fixture.scenario == "live-guide"
+        let maximumHeight = window.bounds.height * (guide ? 0.25 : 0.16)
         let placed = frames.count == 1 && safe.contains(frame)
-            && frame.width >= window.bounds.width * 0.5 && frame.height <= window.bounds.height * 0.16
+            && frame.width >= window.bounds.width * 0.5 && frame.height <= maximumHeight
             && frame.minY >= window.bounds.height * 0.7
         // The commands of the player have probes of their own.
         let commands = probes.map(\.controlIdentifier).filter { $0.hasPrefix("player-") && $0 != "player-banner" && $0 != "player-catcher" }
         let state = fixture.scenario == "player-banner-opening" ? playback.opening && !playback.isPlaying : playback.isPlaying && !playback.opening
-        return (placed && commands.isEmpty && state, [
+        let media = playback.player.currentItem
+        let mediaReady = !guide || (media?.status == .readyToPlay && playback.player.rate > 0
+                                     && (media?.asset as? AVURLAsset)?.url == playback.bundledFixtureMovie)
+        return (placed && commands.isEmpty && state && mediaReady, [
             "channelBannerTested": true,
             "channelBannerProbeCount": frames.count,
             "channelBannerFrame": frames.first.map(coordinates) ?? [],
             "channelBannerInsideSafeArea": frames.count == 1 && safe.contains(frame),
             "channelBannerPlaced": placed,
             "channelBannerCommandsOnScreen": commands,
-            "channelBannerPlaybackStateMatches": state
+            "channelBannerPlaybackStateMatches": state,
+            "bundledMoviePlaying": guide && mediaReady
         ])
     }
 

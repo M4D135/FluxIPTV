@@ -1,5 +1,16 @@
 # Suivi du travail — FLUX IPTV
 
+## 2 décembre · Guide TV et bandeau du direct sur Apple TV et Mac
+
+Le Guide TV occupe l’écran et présente deux heures de programmes. Il est accessible depuis l’accueil, la colonne Télévision et le bandeau du direct. La télécommande parcourt les chaînes verticalement et les émissions horizontalement. Un appui ouvre les détails. Menu retrouve la cellule exacte, puis le contrôle qui avait ouvert le guide. En direct, Droite ouvre les programmes, OK affiche le synopsis paginé. Le son et l’image continuent pendant la consultation.
+
+La grille et le bandeau affichent les logos déclarés dans M3U ou Xtream et les initiales en l’absence de visuel. Le fournisseur peut déclarer une adresse XMLTV dans la playlist. Pour Xtream, FLUX sait construire l’adresse du guide. Une adresse explicite peut aussi être indiquée pour chaque source. Le téléchargement prend en charge XMLTV et gzip, l’heure locale, les traductions et les chaînes sans programme. Le cache est lié à la source, à son adresse et à la langue.
+
+- **Apple TV Chambre.** Le guide d’iPlayTV a servi de référence de navigation sur l’appareil. Le banc FLUX utilise 13 chaînes fictives, des logos locaux, 35 émissions et une mire animée. Les tests à la télécommande ont parcouru deux chaînes au même horaire, puis ouvert et refermé une fiche en retrouvant l’émission et l’entrée du catalogue. Le même objet AVPlayerItem a continué de lire la vidéo sous les panneaux. Les deux parcours ont réussi ensemble en 74,663 s. Depuis l’accueil, le test physique complémentaire part de Films, monte sur Guide TV, ouvre la grille, revient au bouton puis redescend sur Films en 21,022 s.
+- **Dimensions à 1920 × 1080.** Sur Chambre, le bandeau de changement de chaîne fait 1215 × 166 points, le panneau de consultation 1148 × 350 et sa carte environ 1012 × 228. La géométrie a été comparée sur des programmes courts et longs, sur les pages du synopsis et sur une chaîne sans horaire. Dans la fenêtre du banc Mac, le panneau mesure 861 × 262,5 points et sa carte 759,5 × 171,5.
+- **Mac et données.** Les quatre flèches du clavier, Entrée puis deux appuis sur Échap ont été vérifiés dans une fenêtre AppKit. Les 309 tests Swift passent, dont la lecture du XMLTV compressé en gzip. Le banc réseau natif vérifie la réception par morceaux, l’annulation, les erreurs, les limites de taille, l’isolation et l’expiration du cache. Les déclarations de 158 fichiers Swift passent le contrôle du dépôt.
+- **Décodeur de l’édition tvOS payante.** La [reconstruction VideoLAN](https://github.com/M4D135/FluxIPTV/actions/runs/46869072710) fournit le SDK tar.gz de SHA-256 `a36d2c8e07ca3d421a1441fda5bcd021ffb6939d252f2509345096ec2e218ed9`. Le banc a vérifié l’UUID du framework embarqué, effectué 7 mesures AVPlayer et 8 VLC sur chacun des deux appareils, puis reconnu « FLUX SUBTITLE 742 » dans une capture de chaque écran. Les deux parcours incluent un 404 et la reprise avec le même contrôleur. Journaux SHA-256 de Chambre `1e9b2a72d45cbbd45823e5624bcdd46cf71d4205eef7a21f995a1d44f76693c8` et de Séjour `b5e985db910203656c32095f618dd4ec7217b30038c590e9c25247c0d4591069`. Les applications personnelles ont été conservées.
+
 ## 2 décembre · qualification de la reprise sur Mac et diagnostic des campagnes Apple
 
 Point de départ vérifié sur GitHub et dans un clone propre de `work/fluxiptv-web` :

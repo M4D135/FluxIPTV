@@ -19,16 +19,19 @@ struct CatalogDetailBoxFrameProbe: View {
 struct CatalogDetailControlFrameProbe: NSViewRepresentable {
     let identifier: String
     var selected = false
+    var spokenText = ""
     func makeNSView(context: Context) -> CatalogDetailControlProbeView {
         let view = CatalogDetailControlProbeView(frame: .zero)
         view.controlIdentifier = identifier
         view.selectedControl = selected
+        view.spokenText = spokenText
         view.setAccessibilityElement(false)
         return view
     }
     func updateNSView(_ view: CatalogDetailControlProbeView, context: Context) {
         view.controlIdentifier = identifier
         view.selectedControl = selected
+        view.spokenText = spokenText
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: CatalogDetailControlProbeView, context: Context) -> CGSize? {
         guard let width = proposal.width, let height = proposal.height else { return nil }
@@ -39,6 +42,7 @@ struct CatalogDetailControlFrameProbe: NSViewRepresentable {
 final class CatalogDetailControlProbeView: NSView {
     var controlIdentifier = ""
     var selectedControl = false
+    var spokenText = ""
     override var acceptsFirstResponder: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
@@ -153,6 +157,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                 "The CI process still sees Reduce Transparency; native glass cannot be assessed.")
                 }
                 try await run(output: output)
+                if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("player-programmes.png") ?? true {
+                    try await verifyLiveProgrammeKeyboard(output: output)
+                }
+                if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("guide-tv.png") ?? true {
+                    try await verifyProgrammeGuide(output: output)
+                }
                 if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("country-search.png") ?? true {
                     try await verifyCountrySearch(output: output)
                 }
@@ -869,6 +879,276 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try await verifySearchSubmission(source: source, items: items, playback: playback)
     }
 
+    @MainActor private static func nativeKey(_ character: String, code: UInt16, in window: NSWindow, modifiers: NSEvent.ModifierFlags = []) throws {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                                               timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil,
+                                               characters: character, charactersIgnoringModifiers: character,
+                                               isARepeat: false, keyCode: code) else {
+                throw CatalogUIFailure.assertion("AppKit could not create the fixture keystroke.")
+            }
+            NSApp.sendEvent(event)
+        }
+    }
+
+    @MainActor private static func verifyLiveProgrammeKeyboard(output: URL) async throws {
+        beginStage("player-programmes.png")
+        let source = IPTVSource(id: UUID(), name: "Guide local", kind: .m3uFile)
+        let item = IPTVItem(id: "guide-keyboard-channel", sourceID: source.id, name: "Canal Horizon", group: "Culture",
+                            logoURL: nil, kind: .live, directURL: nil, xtreamStreamID: nil, fileExtension: nil, epgChannelID: "horizon")
+        let library = IPTVLibrary(catalogFixture: source, items: [item], kind: .live)
+        let now = Date()
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.timeZone = TimeZone(secondsFromGMT: 0)
+        stamp.dateFormat = "yyyyMMddHHmmss Z"
+        func time(_ seconds: TimeInterval) -> String { stamp.string(from: now.addingTimeInterval(seconds)) }
+        let xml = """
+        <tv><channel id="horizon"><display-name>Canal Horizon</display-name></channel>
+        <programme channel="horizon" start="\(time(-600))" stop="\(time(1200))"><title>Les phares</title><desc>Visite du phare.</desc></programme>
+        <programme channel="horizon" start="\(time(1200))" stop="\(time(4800))"><title>La traversée</title><desc>Le carnet de bord.</desc></programme>
+        </tv>
+        """
+        try await library.installGuideFixture(Data(xml.utf8), sourceID: source.id)
+        let playback = PlaybackController()
+        playback.showFixture(item, playing: true)
+        defer { playback.stop() }
+        let root = ContentView(fixtureSelection: item, fixturePlayer: true, fixtureBanner: true)
+            .environmentObject(library).environmentObject(playback).environment(\.scenePhase, .active)
+            .preferredColorScheme(.dark)
+        let host = NSHostingView(rootView: root)
+        let window = CatalogCaptureOptions.window(title: "FLUX — Programmes")
+        window.contentView = host
+        CatalogCaptureOptions.show(window)
+        defer { window.close() }
+
+        func control(_ view: NSView, _ identifier: String = "programme-card") -> CatalogDetailControlProbeView? {
+            guard !view.isHidden else { return nil }
+            if let probe = view as? CatalogDetailControlProbeView,
+               probe.controlIdentifier == identifier, probe.visibleRect.intersects(probe.bounds) { return probe }
+            for child in view.subviews { if let found = control(child, identifier) { return found } }
+            return nil
+        }
+        func expect(_ title: String, contains text: String) async throws {
+            for _ in 0..<120 {
+                if let value = control(host)?.spokenText, value.hasPrefix(title + "\n"), value.contains(text) { return }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            throw CatalogUIFailure.assertion("Expected native programme \(title) containing \(text), got \(control(host)?.spokenText ?? "no card").")
+        }
+        for _ in 0..<100 where window.firstResponder == nil || !window.isKeyWindow {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        // The player's first focus arrives after its SwiftUI view is mounted.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let right = "\u{f703}"
+        try nativeKey(right, code: 124, in: window, modifiers: [.function, .numericPad])
+        try await expect("Les phares", contains: "La traversée")
+        guard let initialCard = control(host)?.bounds.size, let initialPanel = control(host, "programme-panel")?.bounds.size else {
+            throw CatalogUIFailure.assertion("Missing mounted programme card or panel for geometry comparison.")
+        }
+        func verifyDimensions(_ state: String) throws {
+            try require(control(host)?.bounds.size == initialCard && control(host, "programme-panel")?.bounds.size == initialPanel,
+                        "The native Mac programme card or panel changed size for \(state).")
+        }
+        try nativeKey(right, code: 124, in: window, modifiers: [.function, .numericPad])
+        try await expect("La traversée", contains: "Canal Horizon")
+        try verifyDimensions("upcoming programme")
+        try nativeKey("\r", code: 36, in: window)
+        try await expect("La traversée", contains: "Le carnet de bord.")
+        try verifyDimensions("detail")
+        print("Mac EPG dimensions: panel \(initialPanel), card \(initialCard).")
+        try await capture(host, window: window, to: output.appendingPathComponent("player-programmes.png"))
+        try nativeKey("\u{1b}", code: 53, in: window)
+        try nativeKey("\u{f702}", code: 123, in: window, modifiers: [.function, .numericPad])
+        try await expect("Les phares", contains: "La traversée")
+        try nativeKey("\u{1b}", code: 53, in: window)
+        for _ in 0..<100 where control(host) != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        try require(control(host) == nil && playback.isPlaying && playback.playingItem?.id == item.id,
+                    "Closing the programme browser must keep its live channel playing.")
+        print("PASS: AppKit arrow, Return and Escape keys browsed listings and details and restored the live picture.")
+    }
+
+    /// Navigate the programme grid in a real window. Only the XML listings and channels are fixtures.
+    @MainActor private static func verifyProgrammeGuide(output: URL) async throws {
+        beginStage("guide-tv.png")
+        let source = IPTVSource(id: UUID(), name: "Guide local", kind: .m3uFile)
+        let names = ["Horizon", "Studio Cinéma", "Panorama", "Grand Sport", "Ondes", "Canal sans guide"]
+        let titles = [["Le large", "Les gardiens du phare", "Traversée de nuit", "Carnet des îles"],
+                      ["Travelling", "Le grand atelier", "Première séance", "La relève"],
+                      ["Panorama matin", "Le journal", "Regards croisés", "Le grand reportage"],
+                      ["Avant-match", "En piste", "Chrono", "Retour au stade"],
+                      ["À l’affiche", "Sessions acoustiques", "Jazz en scène", "Ondes de nuit"]]
+        let fixtures: [(symbol: String, background: NSColor)] = [
+            ("sun.horizon.fill", .systemTeal), ("film.fill", .systemPink), ("mountain.2.fill", .systemIndigo),
+            ("figure.run", .systemOrange), ("waveform", .systemPurple)
+        ]
+        let pictures = FileManager.default.temporaryDirectory.appendingPathComponent("FluxGuideLogos-" + UUID().uuidString)
+        let channels = try names.enumerated().map { index, name in
+            var url: URL?
+            if fixtures.indices.contains(index) {
+                let fixture = fixtures[index]
+                let local = pictures.appendingPathComponent("channel-\(index).png")
+                cache(try guideLogo(symbol: fixture.symbol, background: fixture.background), at: local)
+                url = local
+            }
+            return IPTVItem(id: "guide-\(index)", sourceID: source.id, name: name, group: "Démo", logoURL: url,
+                            kind: .live, directURL: nil, xtreamStreamID: nil, fileExtension: nil, epgChannelID: "tv.\(index)")
+        }
+        let library = IPTVLibrary(catalogFixture: source, items: channels, kind: .live)
+        let now = Date()
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = TimeZone(secondsFromGMT: 0)
+        clock.dateFormat = "yyyyMMddHHmmss Z"
+        var xml = "<tv>"
+        for (index, row) in titles.enumerated() {
+            xml += "<channel id=\"tv.\(index)\"><display-name>\(names[index])</display-name></channel>"
+            let offsets = [-66, -8, 24 + index * 3, 73 + index, 143]
+            for (slot, title) in row.enumerated() {
+                let start = clock.string(from: now.addingTimeInterval(Double(offsets[slot]) * 60))
+                let stop = clock.string(from: now.addingTimeInterval(Double(offsets[slot+1]) * 60))
+                let summary = index == 0 ? "Sur le littoral, une équipe veille sur le phare et accompagne les navires au passage de la marée." : "Une émission de démonstration du guide FLUX."
+                xml += "<programme channel=\"tv.\(index)\" start=\"\(start)\" stop=\"\(stop)\"><title>\(title)</title><desc>\(summary)</desc></programme>"
+            }
+        }
+        try await library.installGuideFixture(Data((xml + "</tv>").utf8), sourceID: source.id)
+        var closed = false
+        let guide = ProgrammeGuideView(request: ProgrammeGuideRequest(channels: library.guideChannels, initial: channels[0]),
+                                       watch: { _ in }, close: { closed = true })
+            .environmentObject(library).environment(\.locale, Locale(identifier: "fr_FR"))
+        let host = NSHostingView(rootView: guide)
+        let window = CatalogCaptureOptions.window(title: "FLUX — Guide TV")
+        window.contentView = host
+        CatalogCaptureOptions.show(window)
+        defer { window.close() }
+
+        func observation(_ view: NSView) -> CatalogDetailControlProbeView? {
+            if let probe = view as? CatalogDetailControlProbeView, probe.controlIdentifier.hasPrefix("guide-view-") { return probe }
+            return view.subviews.lazy.compactMap(observation).first
+        }
+        func expect(_ title: String, detail: Bool = false) async throws {
+            for _ in 0..<120 {
+                if let probe = observation(host), probe.controlIdentifier == "guide-view-" + title, probe.selectedControl == detail { return }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+            throw CatalogUIFailure.assertion("Guide expected \(title), detail=\(detail); selection=\(observation(host)?.controlIdentifier ?? "none"), keyWindow=\(window.isKeyWindow), firstResponder=\(responder).")
+        }
+        try await expect("Les gardiens du phare")
+        try await capture(host, window: window, to: output.appendingPathComponent("guide-tv.png"))
+        let arrows: NSEvent.ModifierFlags = [.numericPad, .function]
+        try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
+        try await expect("Traversée de nuit")
+        try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
+        try await expect("Les gardiens du phare")
+        try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrows)
+        try await expect("Le grand atelier")
+        try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrows)
+        try await expect("Les gardiens du phare")
+        try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
+        try await expect("Traversée de nuit")
+        try nativeKey("\r", code: 36, in: window)
+        try await expect("Traversée de nuit", detail: true)
+        try nativeKey("\u{1B}", code: 53, in: window)
+        try await expect("Traversée de nuit")
+        try require(!closed, "Escape closed the guide before returning from details.")
+        try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
+        try await expect("Les gardiens du phare")
+        try nativeKey("\u{1B}", code: 53, in: window)
+        for _ in 0..<40 where !closed { try await Task.sleep(nanoseconds: 25_000_000) }
+        try require(closed, "Escape did not leave the programme guide.")
+        print("PASS: AppKit programme grid, four directions across programmes and channels, full details and restored grid navigation.")
+        window.orderOut(nil)
+        try await verifyHomeGuide(library: library)
+    }
+
+    /// Drive the same window and map of keyboard actions as the home dock in the app.
+    @MainActor private static func verifyHomeGuide(library: IPTVLibrary) async throws {
+        beginStage("home-guide keyboard")
+        var observed: CatalogSearchFocusSnapshot?
+        let root = ContentView(fixtureSearchObservation: { observed = $0 }, fixtureHome: true)
+            .environmentObject(library).environmentObject(PlaybackController())
+            .environment(\.scenePhase, .active).preferredColorScheme(.dark)
+        let host = NSHostingView(rootView: root)
+        let window = CatalogCaptureOptions.window(title: "FLUX — Accueil et guide")
+        window.contentView = host
+        CatalogCaptureOptions.show(window)
+        defer { window.close() }
+
+        func guideProbe(_ view: NSView) -> CatalogDetailControlProbeView? {
+            if let probe = view as? CatalogDetailControlProbeView, probe.controlIdentifier.hasPrefix("guide-view-") { return probe }
+            return view.subviews.lazy.compactMap(guideProbe).first
+        }
+        func nativeTarget() -> String {
+            window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        }
+        func expectFocus(_ expected: String, after action: String) async throws {
+            for _ in 0..<120 {
+                if window.isKeyWindow, window.firstResponder != nil, observed?.focusID == expected,
+                   observed?.nativeFocusID == expected, guideProbe(host) == nil { return }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            throw CatalogUIFailure.assertion("After \(action), expected \(expected), logical=\(observed?.focusID ?? "nil"), native=\(observed?.nativeFocusID ?? "nil"), AppKit=\(nativeTarget()), guide=\(guideProbe(host)?.controlIdentifier ?? "closed").")
+        }
+        let dock = FluxDockItem.live.focusID
+        let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
+        try await expectFocus(dock, after: "home appearance")
+        try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrow)
+        try await expectFocus("home-guide", after: "Up from dock")
+        print("Home focus confirmed on dock, then home-guide after Up.")
+        try nativeKey("\r", code: 36, in: window)
+        for _ in 0..<120 where guideProbe(host) == nil { try await Task.sleep(nanoseconds: 25_000_000) }
+        try require(guideProbe(host)?.controlIdentifier == "guide-view-" && guideProbe(host)?.selectedControl == false,
+                    "Return on the home shortcut did not open the guide on a channel.")
+        // The channel is drawn before the focus engine enters the newly mounted guide.
+        let list = Array(library.guideChannels)
+        guard let index = list.firstIndex(where: { library.currentProgramme(for: $0) != nil }),
+              let current = library.currentProgramme(for: list[index]) else {
+            throw CatalogUIFailure.assertion("Missing current programme in the home-guide fixture.")
+        }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        for _ in 0..<index {
+            try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrow)
+            try await Task.sleep(nanoseconds: 80_000_000)
+        }
+        try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrow)
+        for _ in 0..<120 where guideProbe(host)?.controlIdentifier != "guide-view-" + current.title {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        try require(guideProbe(host)?.controlIdentifier == "guide-view-" + current.title,
+                    "Home guide Right expected \(current.title), found \(guideProbe(host)?.controlIdentifier ?? "closed"), AppKit=\(nativeTarget()).")
+        try nativeKey("\u{1B}", code: 53, in: window)
+        try await expectFocus("home-guide", after: "Escape from guide")
+        try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrow)
+        try await expectFocus(dock, after: "Down from home-guide")
+        print("PASS: AppKit home dock Up → Guide TV, Return → guide, Escape → home-guide, Down → original dock item.")
+    }
+
+    /// Small channel identities carry a simple silhouette that remains legible at guide-row size.
+    @MainActor private static func guideLogo(symbol: String, background: NSColor) throws -> CGImage {
+        let w = 144, h = 88
+        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 64, weight: .bold)),
+              let glyph = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            throw CatalogUIFailure.assertion("Unable to draw guide logo " + symbol)
+        }
+        let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        let scale = min(112 / CGFloat(glyph.width), 66 / CGFloat(glyph.height))
+        let size = CGSize(width: CGFloat(glyph.width) * scale, height: CGFloat(glyph.height) * scale)
+        context.setFillColor(background.cgColor)
+        context.fill(bounds)
+        context.clip(to: CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
+                                width: size.width, height: size.height), mask: glyph)
+        context.setFillColor(NSColor.white.cgColor)
+        context.fill(bounds)
+        guard let logo = context.makeImage() else { throw CatalogUIFailure.assertion("Unable to finish guide logo.") }
+        return logo
+    }
+
     /// Send keys to the native search field and inspect the picker as displayed.
     @MainActor private static func verifyCountrySearch(output: URL) async throws {
         beginStage("country-search.png")
@@ -893,18 +1173,6 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         func visibleIDs() -> Set<String> {
             Set(visibleControls(host).map(\.controlIdentifier))
         }
-        func press(_ character: String, keyCode: UInt16) throws {
-            for type in [NSEvent.EventType.keyDown, .keyUp] {
-                guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
-                                                   timestamp: ProcessInfo.processInfo.systemUptime,
-                                                   windowNumber: window.windowNumber, context: nil,
-                                                   characters: character, charactersIgnoringModifiers: character,
-                                                   isARepeat: false, keyCode: keyCode) else {
-                    throw CatalogUIFailure.assertion("AppKit could not create the country search keystroke.")
-                }
-                NSApp.sendEvent(event)
-            }
-        }
         for _ in 0..<100 where !(window.firstResponder is NSTextView) {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -914,10 +1182,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let keyCodes: [Character: UInt16] = ["a": 0, "s": 1, "d": 2, "g": 5, "z": 6, "e": 14, "t": 17, "p": 35, "n": 45]
         for (query, expected) in [("de", ["DE"]), ("pagne", ["ES"]), ("etats", ["US"]), ("zz", []), ("", ["all", "DE", "ES", "FR", "US"])] {
             editor.selectAll(nil)
-            if query.isEmpty { try press("\u{7f}", keyCode: 51) }
+            if query.isEmpty { try nativeKey("\u{7f}", code: 51, in: window) }
             for character in query {
                 guard let keyCode = keyCodes[character] else { throw CatalogUIFailure.assertion("Missing fixture key for \(character).") }
-                try press(String(character), keyCode: keyCode)
+                try nativeKey(String(character), code: keyCode, in: window)
             }
             let expectedIDs: Set<String> = expected.isEmpty ? ["country-search-empty"] : Set(expected.map { "country-search-result-\($0)" })
             for _ in 0..<100 where visibleIDs() != expectedIDs { try await Task.sleep(nanoseconds: 20_000_000) }
