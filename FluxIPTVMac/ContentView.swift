@@ -876,6 +876,9 @@ struct FluxScreen: View, Equatable {
             Task { @MainActor in
                 await Task.yield()
                 guard caseToken == token, heldItem == nil, page != .player, !searchFocus else{return}
+                #if os(tvOS)
+                guard (deskReturnTarget ?? focusID) == target else { return }
+                #endif
                 sendRemote(to: target, reader: reader) { caseToken == token && heldItem == nil && page != .player && !searchFocus }
             }
         }
@@ -951,8 +954,12 @@ struct FluxScreen: View, Equatable {
     /// is not rebuilt for the move itself, only for what it changes here.
     private func nativeFocusMoved(to id: String?) {
         #if os(tvOS)
-        if let id, id == deskReturnTarget, heldItem == nil,
-           FluxFocusLedger.shared.real == id { deskReturnTarget = nil }
+        if let destination = deskReturnTarget, heldItem == nil, !pendingBrowseRestore {
+            // Removing the fiche remounts its dock as well as its catalogue.
+            // Keep the intended poster while UIKit settles on a dock icon.
+            guard id == destination else { return }
+            if FluxFocusLedger.shared.real == destination { deskReturnTarget = nil }
+        }
         // The remote found a strip at an edge: nothing else lay that way.
         if let id, let side = DeskEdges.Side(id: id) { crossEdge(side); return }
         deskEdges.moved(to: id)
@@ -1085,6 +1092,7 @@ struct FluxScreen: View, Equatable {
     /// whole screen at every row: two fifths of the work of a press, measured.
     private func moveQuietly(to item: IPTVItem) {
         let id = item.id
+        let previous = focusID
         if !library.isLoading && !library.isFiltering, library.browseItemID != id { library.browseItemID = id }
         if browse.previewID != id {
             if item.kind == .live { livePreview.stop() }
@@ -1095,11 +1103,15 @@ struct FluxScreen: View, Equatable {
         browse.handledFocusID = id
         browse.movedQuietly()
         browse.changed()
-        // UIKit already scrolls a focused cover or a horizontal channel tile
-        // into view. A second scroll can unmount that native focus target.
-        // The vertical channel list keeps its centred selection.
-        if library.contentKind == .live, catalogScrollAxis == .vertical {
-            scrollCatalog(to: id, reader: scrolls.pane, anchor: .center)
+        if catalogScrollAxis == .vertical {
+            if library.contentKind == .live {
+                scrollCatalog(to: id, reader: scrolls.pane, anchor: .center)
+            } else if let from = visibleSlice.index(of: previous), from < columns,
+                      let to = visibleSlice.index(of: id), (columns..<(2 * columns)).contains(to) {
+                // Both opening rows already fit. A minimal reveal keeps them
+                // still on tvOS versions that otherwise centre the second row.
+                scrollCatalog(to: id, reader: scrolls.pane)
+            }
         }
         if systemFocus != id { systemFocus = id }
         let part = deskZone(of: id)

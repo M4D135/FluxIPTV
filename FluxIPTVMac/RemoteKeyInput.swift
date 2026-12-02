@@ -30,11 +30,16 @@ import UIKit.UIGestureRecognizerSubclass
     var heldConsumed: ((RemoteKeyStroke) -> Void)?
     private var timeout: Task<Void, Never>?
     private let defaults: UserDefaults
+    private static let directionHoldDelay = 0.6
+    private static let repeatDelay = 0.3
     private struct Press {
         let action: RemoteKeyAction
         let native: Bool
+        let timestamp: TimeInterval?
         var consumed: Bool
         var held = false
+        var repeatDelivered = false
+        var holdChecked = false
         var timer: Task<Void, Never>?
         var repeating: Task<Void, Never>?
     }
@@ -96,7 +101,8 @@ import UIKit.UIGestureRecognizerSubclass
     }
     /// True means this single physical event belongs to the mapper. Original
     /// arrows are observed, and passed through until an explicit long hold wins.
-    @discardableResult func began(_ stroke: RemoteKeyStroke, repeating: Bool = false, editingText: Bool = false) -> Bool {
+    @discardableResult func began(_ stroke: RemoteKeyStroke, repeating: Bool = false, editingText: Bool = false,
+                                  timestamp: TimeInterval? = nil) -> Bool {
         if capture.waiting {
             if stroke.isReserved { notice = "Cette combinaison reste réservée au système."; return false }
             captureDown.insert(stroke)
@@ -105,7 +111,10 @@ import UIKit.UIGestureRecognizerSubclass
         }
         if captureDown.contains(stroke) { return true }
         if let press = down[stroke] {
-            if !press.native && press.action.isDirection && !press.held { _ = action?(press.action, .repeatPress) }
+            if !press.native && press.action.isDirection && !press.held {
+                down[stroke]?.repeatDelivered = true
+                _ = action?(press.action, .repeatPress)
+            }
             return press.consumed
         }
         guard !repeating, !configuring, !suspended, !editingText else { return false }
@@ -114,24 +123,27 @@ import UIKit.UIGestureRecognizerSubclass
         case .native:
             guard let intent = stroke.nativeAction, intent.isDirection else { return false }
             let consumed = action?(intent, .nativePress) ?? false
-            install(stroke, intent: intent, native: true, consumed: consumed)
+            install(stroke, intent: intent, native: true, consumed: consumed, timestamp: timestamp)
             return consumed
         case .action(let intent):
             // Start the hold and repeat clocks at key-down. Moving a large
             // catalogue can synchronously lay out its destination.
-            install(stroke, intent: intent, native: false, consumed: true)
+            install(stroke, intent: intent, native: false, consumed: true, timestamp: timestamp)
             if intent != .select { _ = action?(intent, .press) }
             return true
         }
     }
-    private func install(_ stroke: RemoteKeyStroke, intent: RemoteKeyAction, native: Bool, consumed: Bool) {
+    private func install(_ stroke: RemoteKeyStroke, intent: RemoteKeyAction, native: Bool, consumed: Bool,
+                         timestamp: TimeInterval?) {
         let began = ContinuousClock.now
-        var press = Press(action: intent, native: native, consumed: consumed)
+        var press = Press(action: intent, native: native, timestamp: timestamp, consumed: consumed)
         if intent.isDirection || intent == .select {
-            let holdDeadline = began + .milliseconds(intent == .select ? 650 : 600)
+            let holdDeadline = began + .seconds(intent == .select ? 0.65 : Self.directionHoldDelay)
             press.timer = Task { @MainActor [weak self] in
                 try? await Task.sleep(until: holdDeadline, clock: .continuous)
                 guard !Task.isCancelled, let self, var current = down[stroke] else { return }
+                current.holdChecked = true
+                down[stroke] = current
                 let handled = action?(intent, .hold) ?? false
                 if handled || intent == .select {
                     current.held = true; current.consumed = true; down[stroke] = current
@@ -141,9 +153,10 @@ import UIKit.UIGestureRecognizerSubclass
         }
         if !native && intent.isDirection && stroke.code.hasPrefix("remote.") {
             press.repeating = Task { @MainActor [weak self] in
-                try? await Task.sleep(until: began + .milliseconds(300), clock: .continuous)
+                try? await Task.sleep(until: began + .seconds(Self.repeatDelay), clock: .continuous)
                 while !Task.isCancelled {
                     guard let self, let current = down[stroke], !current.held else { return }
+                    down[stroke]?.repeatDelivered = true
                     _ = action?(intent, .repeatPress)
                     try? await Task.sleep(nanoseconds: 150_000_000)
                 }
@@ -151,12 +164,23 @@ import UIKit.UIGestureRecognizerSubclass
         }
         down[stroke] = press
     }
-    @discardableResult func ended(_ stroke: RemoteKeyStroke, cancelled: Bool = false) -> Bool {
+    @discardableResult func ended(_ stroke: RemoteKeyStroke, cancelled: Bool = false, timestamp: TimeInterval? = nil) -> Bool {
         if captureDown.remove(stroke) != nil {
             recentConsumed = (stroke, ProcessInfo.processInfo.systemUptime); return true
         }
         guard let press = down.removeValue(forKey: stroke) else { return false }
         press.timer?.cancel(); press.repeating?.cancel()
+        // A slow layout can leave both timers queued behind the release event.
+        // UIKit timestamps preserve the real duration even for a short tap
+        // received while the main thread is busy. Deliver one missed repeat.
+        if !cancelled, !press.native, press.action.isDirection, !press.held,
+           let start = press.timestamp, let end = timestamp {
+            let elapsed = end - start
+            let handledHold = !press.holdChecked && elapsed >= Self.directionHoldDelay && action?(press.action, .hold) == true
+            if !handledHold, !press.repeatDelivered, elapsed >= Self.repeatDelay {
+                _ = action?(press.action, .repeatPress)
+            }
+        }
         if !cancelled && !press.native && press.action == .select && !press.held { _ = action?(.select, .press) }
         if press.consumed { recentConsumed = (stroke, ProcessInfo.processInfo.systemUptime) }
         return press.consumed
@@ -324,7 +348,7 @@ private struct FluxRemoteKeyAdapter: UIViewRepresentable {
             for press in presses {
                 guard press.key == nil, let stroke = Self.stroke(press.type) else { continue }
                 let typing = view?.window?.flatFirstResponder is any UIKeyInput
-                let consumed = router.began(stroke, editingText: typing)
+                let consumed = router.began(stroke, editingText: typing, timestamp: event.timestamp)
                 if consumed || router.observes(stroke) { strokes.insert(stroke); observed = true }
                 owning = owning || consumed
             }
@@ -335,10 +359,12 @@ private struct FluxRemoteKeyAdapter: UIViewRepresentable {
             for stroke in strokes where FluxRemoteKeys.shared.consumes(stroke) { owning = true }
             if owning && state == .possible { state = .began }
         }
-        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(cancelled: false) }
-        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(cancelled: true) }
-        private func finish(cancelled: Bool) {
-            for stroke in strokes { owning = FluxRemoteKeys.shared.ended(stroke, cancelled: cancelled) || owning }
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(cancelled: false, timestamp: event.timestamp) }
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(cancelled: true, timestamp: event.timestamp) }
+        private func finish(cancelled: Bool, timestamp: TimeInterval) {
+            for stroke in strokes {
+                owning = FluxRemoteKeys.shared.ended(stroke, cancelled: cancelled, timestamp: timestamp) || owning
+            }
             strokes.removeAll()
             state = owning ? (cancelled ? .cancelled : .ended) : .failed
         }
