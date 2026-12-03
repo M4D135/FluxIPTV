@@ -2,6 +2,8 @@ package fr.estrasse.flux;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -38,6 +40,8 @@ import org.videolan.libvlc.interfaces.IVLCVout;
  * LGPL, rebuilt for FLUX without its GPL parts: scripts/build-android-decoder.sh.
  * Everything here runs on the main thread, except the end of a stream, which waits for its
  * provider on a thread of its own: the next stream opens once the one before has let go.
+ * A library that ends the application cannot say so: what it was doing is written down before,
+ * and VLC is left alone once it has ended the application twice in a row, as on the Mac.
  */
 final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.EventListener {
     private static final String TAG = "FluxVlc";
@@ -45,9 +49,10 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     private final FrameLayout stage;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final View.OnLayoutChangeListener resized = (v, l, t, r, b, ol, ot, or, ob) -> fit();
+    private final SharedPreferences guard;
     private Handler worker;
     private LibVLC library;
-    private boolean broken;
+    private boolean broken, distrusted;
     private MediaPlayer player;
     private SurfaceView picture, captions;
     private AudioFocusRequest focus;
@@ -59,7 +64,28 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
 
     VlcPlayer(Activity activity, FrameLayout stage) {
         this.activity = activity; this.stage = stage;
+        guard = activity.getSharedPreferences("flux-vlc", Context.MODE_PRIVATE);
+        int build = 0;
+        try { build = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode; }
+        catch (PackageManager.NameNotFoundException impossible) { /* The application is installed. */ }
+        // Another build of the application has another library: what the one before did is forgotten.
+        if (guard.getInt("build", -1) != build) guard.edit().clear().putInt("build", build).commit();
+        distrusted = guard.getInt("starting", 0) >= 2 || guard.getInt("playing", 0) >= 2;
     }
+
+    /** Whether VLC ended the application twice in a row, as it started or as it played. */
+    boolean distrusted() { return distrusted; }
+
+    /** Its user asks for VLC again. */
+    void trust() {
+        guard.edit().putInt("starting", 0).putInt("playing", 0).commit();
+        distrusted = false;
+    }
+
+    /** Written at once, before what may end the application; taken back when it has not. */
+    private void risk(String doing) { guard.edit().putInt(doing, guard.getInt(doing, 0) + 1).commit(); }
+
+    private void safe(String doing) { if (guard.getInt(doing, 0) != 0) guard.edit().putInt(doing, 0).commit(); }
 
     /** Whether this package carries the library for the processor of this device. */
     static boolean present(Context context) {
@@ -73,7 +99,8 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
      * asks for this as it starts, so that the first stream does not wait for it.
      */
     void warm() {
-        if (worker != null || broken) return;
+        if (worker != null || broken || distrusted) return;
+        risk("starting");
         HandlerThread thread = new HandlerThread("flux-vlc");
         thread.start();
         worker = new Handler(thread.getLooper());
@@ -100,7 +127,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
                 Log.w(TAG, "libVLC cannot start", missing);
             }
             final LibVLC result = made;
-            main.post(() -> { library = result; broken = result == null; });
+            main.post(() -> { library = result; broken = result == null; safe("starting"); });
         });
     }
 
@@ -110,7 +137,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         wanted = autoplay; muted = silent;
         state = "preparing";
         warm();
-        if (broken) { state = "failed"; return; }
+        if (broken || distrusted) { state = "failed"; return; }
         // A stream its user has not asked to play yet is not asked of its provider either.
         if (!autoplay) { suspended = true; resumeAt = position = startAt; state = "paused"; return; }
         begin(startAt);
@@ -125,6 +152,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     private void start(int from) {
         // What warm() made is known by now: its answer was sent to this thread before this call.
         if (library == null) { state = "failed"; return; }
+        risk("playing");
         try {
             FrameLayout.LayoutParams whole = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER);
@@ -326,6 +354,8 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
             // The end of a stream waits for its network: not on the thread that draws.
             worker.post(() -> {
                 try { old.stop(); old.release(); } catch (RuntimeException ignored) {}
+                // The stream ended without ending the application.
+                main.post(() -> { if (player == null) safe("playing"); });
             });
         }
         stage.removeOnLayoutChangeListener(resized);

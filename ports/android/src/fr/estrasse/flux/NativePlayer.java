@@ -88,6 +88,8 @@ final class NativePlayer {
                 case "close": close(); break;
                 // The page will ask VLC for its streams: the library gets ready before the first one.
                 case "warm": if (hasVlc) vlc.warm(); break;
+                // Its user asks again for a VLC that had ended the application.
+                case "trust": vlc.trust(); break;
                 case "state": break;
                 default: result.confirm("{\"ok\":false}"); return;
             }
@@ -103,7 +105,7 @@ final class NativePlayer {
 
     private void open(String address, double position, boolean autoplay, boolean silent, boolean withVlc) {
         close();
-        usingVlc = withVlc && hasVlc;
+        usingVlc = withVlc && hasVlc && !vlc.distrusted();
         final URI url = providers.mediaURL(URI.create(address));
         String scheme = url.getScheme() == null ? "" : url.getScheme().toLowerCase(Locale.ROOT);
         if (!(scheme.equals("http") || scheme.equals("https")) || url.getHost() == null || url.getRawUserInfo() != null)
@@ -256,14 +258,15 @@ final class NativePlayer {
     private JSONObject report(boolean tracks) throws JSONException {
         // The players this package has for this device, in the order the page tries them.
         JSONArray engines = new JSONArray();
-        if (hasVlc) engines.put("vlc");
+        if (hasVlc && !vlc.distrusted()) engines.put("vlc");
         engines.put("device");
         if (vlcOpened) {
             JSONObject report = new JSONObject().put("ok", true).put("serial", serial).put("engines", engines);
             vlc.report(report, tracks);
             return report;
         }
-        JSONObject report = new JSONObject().put("ok", true).put("serial", serial).put("engines", engines).put("state", state)
+        JSONObject report = new JSONObject().put("ok", true).put("serial", serial).put("engines", engines)
+            .put("guarded", hasVlc && vlc.distrusted()).put("state", state)
             .put("buffering", buffering).put("rendered", rendered).put("seekable", seekable).put("seeking", seeking)
             .put("width", width).put("height", height).put("muted", muted);
         if (state.equals("failed")) report.put("what", what).put("extra", extra).put("refused", refused);

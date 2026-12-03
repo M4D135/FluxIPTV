@@ -425,7 +425,12 @@ export function settings(ctx, section, change) {
           ? uiText("native")
           : uiText("hls.js si disponible")),
     );
-    if (ctx.devicePlayers?.includes("vlc")) {
+    if (ctx.vlcGuarded) {
+      card("État du lecteur", "Aucune adresse de flux ni aucun mot de passe ne sont affichés ici.");
+      info(uiText("Session VLC précédente non terminée : lecteur de l’appareil uniquement"));
+      group.append(button(uiText("Effacer le marqueur de récupération"), ctx.trustVlc, "refresh"));
+    }
+    if (ctx.devicePlayers?.includes("vlc") || ctx.vlcGuarded) {
       card("Licences", "Les composants libres que contient l’application, et l’adresse de leur code.");
       info("libVLC · " + uiText("LGPL 2.1 · lecture des flux") + " · code.videolan.org/videolan/libvlcjni");
       info(uiText("libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour FLUX sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet."));

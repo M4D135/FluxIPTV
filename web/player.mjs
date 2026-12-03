@@ -57,6 +57,17 @@ export function hasDevicePlayer() {
   return devicePlayers().length > 0;
 }
 
+// A VLC that ended the application twice in a row is left alone, as on the Mac, until its user
+// asks for it again: Réglages → Diagnostic says so.
+export function devicePlayerGuarded() {
+  return globalThis.location?.origin === "https://appassets.androidplatform.net" &&
+    deviceCommand({ action: "state" }).guarded === true;
+}
+
+export function trustDevicePlayer() {
+  deviceCommand({ action: "trust" });
+}
+
 // The first time it starts, VLC reads every font of the device, which takes seconds: where its
 // user wants it, it is asked to get ready before the first stream.
 export function warmDevicePlayers(wanted) {

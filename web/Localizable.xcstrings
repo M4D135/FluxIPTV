@@ -66456,6 +66456,58 @@
      }
     }
    }
+  },
+  "Session VLC précédente non terminée : lecteur de l’appareil uniquement": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Session VLC précédente non terminée : lecteur de l’appareil uniquement"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Previous VLC session not ended: device player only"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sesión anterior de VLC no terminada: solo el reproductor del dispositivo"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sessão anterior do VLC não terminada: apenas o leitor do dispositivo"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Предыдущая сессия VLC не завершена: только плеер устройства"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "之前的 VLC 会话未结束：仅限设备播放器"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "前の VLC セッションが未終了：デバイスのプレーヤーのみ"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "جلسة VLC السابقة لم تنته: مشغّل الجهاز فقط"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

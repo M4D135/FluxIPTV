@@ -35,7 +35,7 @@ import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
 import { dockOrder, screenNavigation, onHold } from "./desktop.mjs";
-import { createPlayer, devicePlayers, warmDevicePlayers } from "./player.mjs";
+import { createPlayer, devicePlayers, devicePlayerGuarded, trustDevicePlayer, warmDevicePlayers } from "./player.mjs";
 import { settings } from "./settings.mjs";
 import { mountControls, playbackTime } from "./controls.mjs";
 import { installRemoteControls } from "./remote-controls.mjs";
@@ -1819,6 +1819,8 @@ function render(returnToDock = false) {
           prefs,
           remoteControls,
           devicePlayers: devicePlayers(),
+          vlcGuarded: devicePlayerGuarded(),
+          trustVlc() { trustDevicePlayer(); render(); },
           listDate: canSaveSource && listDate ? listDay(listDate) : "",
           guide: typeof source?.programmes === "function",
           goBack,

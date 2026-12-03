@@ -59,6 +59,7 @@ Rien de `NativePlayer` ne se teste hors d’Android. `Tests/Web/device-player.te
 - **Les polices.** Au premier lancement après une installation, libVLC lit toutes les polices de l’appareil, ce qui prend des secondes : la page le demande au démarrage (`warm`), hors du fil qui dessine.
 - **Quitter l’application** rend le flux à son fournisseur ; un film est redemandé où il en était, une chaîne où elle en est. Un titre ouvert sans lecture automatique n’est pas demandé au fournisseur avant « Lecture ».
 - **La même identité qu’ailleurs** : l’agent HTTP qu’Android donne à l’application, comme pour la liste.
+- **Un VLC qui fait tomber l’application est mis de côté**, comme sur le Mac. Une bibliothèque native qui s’arrête ne peut pas le dire : `VlcPlayer` écrit avant (`starting`, `playing`, dans ses préférences) ce qu’il s’apprête à faire, et l’efface quand l’application y a survécu. Deux fois de suite sans effacement, VLC n’est plus proposé (`engines` ne le nomme plus, `guarded` le dit) et le lecteur de l’appareil lit à sa place ; Réglages → Diagnostic l’annonce, avec « Effacer le marqueur de récupération » (`trust`). Une autre version de l’application repart de zéro.
 
 ### La bibliothèque, sans code GPL
 
