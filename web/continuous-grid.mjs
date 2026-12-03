@@ -27,6 +27,48 @@ export function visibleCatalogIndices({count, lanes, stride, viewport, offset, o
   return [...indices].sort((a,b) => a-b);
 }
 
+/** The tiles of a frame that holds whole rows only, as the native applications lay
+    theirs out (DeskChannelTiles): the rows and the gaps between them fill its height,
+    the same gap above the first, between two of them and under the last. Of the counts
+    of columns and of rows that keep a tile near the width asked for, the one that shows
+    the most picture wins. */
+export function wholeRows({width, height, gap, rowGap = gap, columns, ratio, labels = 0}) {
+  const asked = Math.max(36, (width - (columns - 1) * gap) / columns);
+  const laid = (count, rows, tile) => {
+    const tall = tile * ratio + labels, shared = (height - rows * tall) / (rows + 1);
+    return {columns: count, rows, width: tile, height: tall, rowGap: Math.max(rowGap, shared),
+      gap: count > 1 ? Math.max(gap, (width - count * tile) / (count - 1)) : gap};
+  };
+  const shown = layout => layout.columns * layout.rows * layout.width * layout.width;
+  let best = null;
+  for (let count = Math.max(1, columns - 2); count <= Math.min(20, columns + 3); count++) for (let rows = 1; rows <= 24; rows++) {
+    const across = (width - (count - 1) * gap) / count;
+    const down = ((height - (rows + 1) * rowGap) / rows - labels) / ratio;
+    const tile = Math.min(across, down, asked * 1.24);
+    if (!(tile >= asked * 0.78)) continue;
+    const layout = laid(count, rows, tile);
+    if ((count > 1 ? layout.gap - gap : width - tile) > asked * 0.14) continue;
+    if (!best || shown(layout) > shown(best) + 1e-9) best = layout;
+  }
+  if (best) return best;
+  // No whole rows near that width: the width asked for, and the rows that stand.
+  const tall = asked * ratio + labels;
+  return laid(columns, Math.max(1, Math.floor((height - rowGap) / (tall + rowGap) + 1e-9)), asked);
+}
+
+/** Which row to bring into the frame for the keys to rest on `row`: one further in the
+    direction they go where three rows or more are seen (CatalogRowRest). */
+export function revealedRow(row, previous, rows, count) {
+  if (rows <= 2 || previous === undefined || previous === row) return row;
+  return row > previous ? Math.min(Math.max(0, count - 1), row + 1) : Math.max(0, row - 1);
+}
+
+/** The first row to show for `row` to be seen, in a frame of `rows` that shows `first` on. */
+export function firstShowing(row, first, rows) {
+  if (row < first) return Math.max(0, row);
+  return row > first + Math.max(1, rows) - 1 ? row - Math.max(1, rows) + 1 : first;
+}
+
 export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, removeItem = () => {}, onExit = () => {}, onViewport = () => {}}) {
   const doc = grid.ownerDocument, win = doc.defaultView;
   const extent = doc.createElement("div");
@@ -36,7 +78,7 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
   grid.setAttribute("role", "listbox");
   grid.append(extent);
   const mounted = new Map();
-  let rows = [], indices = new Map(), selectedID, lanes = 1, tileWidth = 1, tileHeight = 1, gap = 0;
+  let rows = [], indices = new Map(), selectedID, lanes = 1, tileWidth = 1, tileHeight = 1, gap = 0, rowGap = 0, shownRows = 1;
   let width = 1, height = 1, totalWidth = 1, totalHeight = 1, disposed = false, pending;
   const rtl = doc.documentElement.dir === "rtl";
   const horizontal = () => axis === "horizontal";
@@ -54,14 +96,14 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     const column = horizontal() ? strip : lane;
     return {
       x: rtl ? totalWidth - tileWidth - column * (tileWidth + gap) : column * (tileWidth + gap),
-      y: (horizontal() ? lane : strip) * (tileHeight + gap),
+      y: (horizontal() ? 0 : rowGap) + (horizontal() ? lane : strip) * (tileHeight + rowGap),
     };
   }
   function renderWindow() {
     if (disposed) return;
     const focused = doc.activeElement?.closest("[data-catalog-index]");
     const focusedIndex = grid.contains(focused) ? Number(focused.dataset.catalogIndex) : -1;
-    const visible = visibleCatalogIndices({count:rows.length, lanes, stride:horizontal() ? tileWidth + gap : tileHeight + gap,
+    const visible = visibleCatalogIndices({count:rows.length, lanes, stride:horizontal() ? tileWidth + gap : tileHeight + rowGap,
       viewport:horizontal() ? width : height, offset:offset(), retained:[selectedIndex(), focusedIndex]});
     const keep = new Set(visible.map(i => rows[i].id));
     for (const [id, tile] of mounted) if (!keep.has(id)) { removeItem(id, tile); tile.remove(); mounted.delete(id); }
@@ -84,13 +126,21 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     grid.dataset.catalogLanes = String(lanes);
     onViewport();
   }
-  function ensureVisible(index, center = false) {
-    const stride = horizontal() ? tileWidth + gap : tileHeight + gap;
-    const start = Math.floor(index / lanes) * stride;
+  function ensureVisible(index, center = false, from) {
+    const stride = horizontal() ? tileWidth + gap : tileHeight + rowGap;
+    const strip = Math.floor(index / lanes), start = strip * stride;
     const size = horizontal() ? tileWidth : tileHeight;
     const viewport = horizontal() ? width : height;
     const current = offset();
-    if (center) setOffset(Math.max(0, start - (viewport - size) / 2));
+    if (!horizontal()) {
+      // Whole rows: a list that opens on a title shows it on its second one.
+      const last = Math.max(0, Math.ceil(rows.length / lanes) - shownRows);
+      const first = center ? Math.max(0, strip - (shownRows > 1 ? 1 : 0))
+        : firstShowing(revealedRow(strip, from, shownRows, last + shownRows), Math.round(current / stride), shownRows);
+      const wanted = Math.min(first, last) * stride;
+      if (Math.abs(wanted - current) > 0.5) setOffset(wanted);
+    }
+    else if (center) setOffset(Math.max(0, start - (viewport - size) / 2));
     else if (start < current) setOffset(start);
     else if (start + size > current + viewport) setOffset(start + size - viewport);
     renderWindow();
@@ -102,7 +152,7 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     grid.style.overflowY = horizontal() ? "hidden" : "auto";
     const style = win.getComputedStyle(grid);
     width = Math.max(1, grid.clientWidth); height = Math.max(1, grid.clientHeight);
-    gap = parseFloat(style.gap) || 0;
+    gap = rowGap = parseFloat(style.gap) || 0;
     const columns = Math.max(1, Math.min(20, parseInt(style.getPropertyValue("--catalog-columns")) || 7));
     const naturalWidth = Math.max(36, (width - (columns - 1) * gap) / columns);
     const font = parseFloat(win.getComputedStyle(mounted.values().next().value || grid).fontSize) || 16;
@@ -116,18 +166,21 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
       totalWidth = Math.max(width, Math.ceil(rows.length / lanes) * (tileWidth + gap) - gap);
       totalHeight = height;
     } else {
-      lanes = columns; tileWidth = naturalWidth; tileHeight = naturalHeight;
+      // The tile under the keys grows over its neighbours: half of that, at the least, between two rows.
+      const least = Math.max(gap, Math.min(naturalHeight * 0.055, height * 0.03));
+      const whole = wholeRows({width, height, gap, rowGap: least, columns, ratio, labels});
+      ({columns: lanes, width: tileWidth, height: tileHeight, gap, rowGap, rows: shownRows} = whole);
       totalWidth = width;
-      totalHeight = Math.max(height, Math.ceil(rows.length / lanes) * (tileHeight + gap) - gap);
+      totalHeight = Math.max(height, rowGap + Math.ceil(rows.length / lanes) * (tileHeight + rowGap));
     }
     extent.style.width = totalWidth + "px"; extent.style.height = totalHeight + "px";
     renderWindow();
     if (center) ensureVisible(selectedIndex(), true);
   }
-  function focusIndex(index) {
+  function focusIndex(index, from) {
     if (!rows[index]) return false;
     selectedID = rows[index].id;
-    ensureVisible(index);
+    ensureVisible(index, false, from === undefined ? undefined : Math.floor(from / lanes));
     mounted.get(selectedID)?.focus({preventScroll:true});
     return true;
   }
@@ -139,7 +192,7 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     event.preventDefault(); event.stopPropagation();
     const index = Number(tile.dataset.catalogIndex);
     const next = catalogNeighbour(index, rows.length, lanes, axis, event.key, rtl);
-    if (next !== null) focusIndex(next);
+    if (next !== null) focusIndex(next, index);
     else {
       const atTop = horizontal() ? index % lanes === 0 : index < lanes;
       const atStart = horizontal() ? index < lanes : index % lanes === 0;

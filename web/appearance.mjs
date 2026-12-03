@@ -17,7 +17,7 @@ const spaces = {
   ...Object.fromEntries(Object.entries(rooms).map(([k, r]) => [k, r.label])),
 };
 const pictures = [
-  ["accueil-flux", "FLUX", 1920],
+  ["accueil-flux", "Dock IPTV", 1920],
   ["direct", "Salon néon 90"],
   ["tv-2", "Loft panoramique"],
   ["tv-3", "Régie de diffusion"],

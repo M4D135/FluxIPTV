@@ -346,7 +346,7 @@ export function sample() {
 }
 
 export function downloadsLink() {
-  const link = el("a", uiText("Télécharger FLUX"), "downloads-link");
+  const link = el("a", uiText("Télécharger Dock IPTV"), "downloads-link");
   link.href = "./applications.html";
   link.target = "_blank";
   link.rel = "noopener";

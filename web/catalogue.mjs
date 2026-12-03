@@ -222,7 +222,7 @@ export async function loadXtream(
       if (activeSignal?.aborted) throw activeSignal.reason || new DOMException("Aborted", "AbortError");
       const protocol = base.protocol === "https:" ? "HTTPS" : "HTTP";
       throw new Error(
-        `Impossible de joindre le fournisseur en ${protocol}. Vérifiez l’adresse et l’autorisation d’accès depuis Flux.`,
+        `Impossible de joindre le fournisseur en ${protocol}. Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV.`,
       );
     }
     if (!response.ok) {

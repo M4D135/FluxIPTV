@@ -19,7 +19,7 @@
   .welcome-load { background: #254954; border: 2px solid #87d6e5; }
 }
 button:focus, a:focus, input:focus, select:focus {
-  outline: 2px solid white;
+  outline: 2px solid var(--selection);
   outline-offset: 1px;
 }
 @supports not (inset: 0) {

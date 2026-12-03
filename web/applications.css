@@ -12,12 +12,12 @@ li {padding: 1.2rem; justify-content: space-between;} li + li {border-top: 1px s
 li p {font-size: .94rem; max-width: 36rem;}
 .actions {display: grid; justify-items: center; gap: .4rem;}
 .action {display: inline-block; white-space: nowrap; font-weight: 650; background: #203d4e; border: 1px solid #87deff77; border-radius: .7rem; padding: .55rem .9rem; text-decoration: none;}
-a:focus-visible {outline: 2px solid white; outline-offset: 3px;}
+a:focus-visible {outline: 2px solid #ff3338; outline-offset: 3px;}
 .lg-access {width: 100%; max-width: 46rem; padding: 8vh 5vw;}
 .lg-access header img {margin-right: 1rem;}
 .lg-access header {gap: 0;}
 .lg-access .action {font-size: 1.25rem;}
-.lg-access .action:focus {outline: 3px solid white; outline-offset: 4px;}
+.lg-access .action:focus {outline: 3px solid #ff3338; outline-offset: 4px;}
 .lg-access h2 {margin: 2rem 0 .5rem;}
 .lg-access p + p {margin-top: .75rem;}
 .actions details {max-width: 18rem; font-size: .9rem;}

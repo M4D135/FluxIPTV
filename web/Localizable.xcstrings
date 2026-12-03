@@ -53,58 +53,6 @@
     }
    }
   },
-  "Quand la source ne donne pas de bande-annonce lisible sur cet appareil, FLUX cherche celle du film sur Internet Archive et vérifie qu’une vidéo YouTube est toujours en ligne. Le nom et l’année du film sont alors envoyés à archive.org.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Quand la source ne donne pas de bande-annonce lisible sur cet appareil, FLUX cherche celle du film sur Internet Archive et vérifie qu’une vidéo YouTube est toujours en ligne. Le nom et l’année du film sont alors envoyés à archive.org."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "When the source gives no trailer this device can play, FLUX looks for the film’s trailer on the Internet Archive and checks that a YouTube video is still online. The film’s name and year are then sent to archive.org."
-     }
-    },
-    "es": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Cuando la fuente no ofrece un tráiler que este dispositivo pueda reproducir, FLUX busca el de la película en Internet Archive y comprueba que el vídeo de YouTube siga en línea. El nombre y el año de la película se envían entonces a archive.org."
-     }
-    },
-    "pt": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Quando a fonte não fornece um trailer que este dispositivo possa reproduzir, o FLUX procura o do filme no Internet Archive e verifica se o vídeo do YouTube continua online. O nome e o ano do filme são então enviados para archive.org."
-     }
-    },
-    "ru": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Если источник не даёт трейлер, который воспроизводится на этом устройстве, FLUX ищет трейлер фильма в Internet Archive и проверяет, что видео на YouTube ещё доступно. При этом название и год фильма отправляются на archive.org."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "当来源未提供本设备可播放的预告片时，FLUX 会在 Internet Archive 查找该影片的预告片，并检查 YouTube 视频是否仍然在线。此时影片的名称和年份会发送至 archive.org。"
-     }
-    },
-    "ja": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "ソースがこのデバイスで再生できる予告編を提供していない場合、FLUXはInternet Archiveでその映画の予告編を探し、YouTubeの動画がまだ公開されているかを確認します。その際、映画のタイトルと公開年がarchive.orgに送信されます。"
-     }
-    },
-    "ar": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "عندما لا يوفّر المصدر إعلانًا تشويقيًا يمكن تشغيله على هذا الجهاز، يبحث FLUX عن إعلان الفيلم في Internet Archive ويتحقق من أن فيديو YouTube ما زال متاحًا. عندها يُرسَل اسم الفيلم وسنته إلى archive.org."
-     }
-    }
-   }
-  },
   "Bandes-annonces de sa collection de films": {
    "localizations": {
     "fr": {
@@ -5045,54 +4993,54 @@
     }
    }
   },
-  "Accueil FLUX": {
+  "Accueil Dock IPTV": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Accueil FLUX"
+      "value": "Accueil Dock IPTV"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX Home"
+      "value": "Dock IPTV Home"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Inicio FLUX"
+      "value": "Inicio Dock IPTV"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Início FLUX"
+      "value": "Início Dock IPTV"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Главная FLUX"
+      "value": "Главная Dock IPTV"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX 首页"
+      "value": "Dock IPTV 首页"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX ホーム"
+      "value": "Dock IPTV ホーム"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "الصفحة الرئيسية لـ FLUX"
+      "value": "الصفحة الرئيسية لـ Dock IPTV"
      }
     }
    }
@@ -5409,54 +5357,54 @@
     }
    }
   },
-  "Activez JavaScript pour utiliser FLUX IPTV.": {
+  "Activez JavaScript pour utiliser Dock IPTV.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Activez JavaScript pour utiliser FLUX IPTV."
+      "value": "Activez JavaScript pour utiliser Dock IPTV."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Enable JavaScript to use FLUX IPTV."
+      "value": "Enable JavaScript to use Dock IPTV."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Habilite JavaScript para usar FLUX IPTV."
+      "value": "Habilite JavaScript para usar Dock IPTV."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Ative o JavaScript para usar o FLUX IPTV."
+      "value": "Ative o JavaScript para usar o Dock IPTV."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Включите JavaScript для использования FLUX IPTV."
+      "value": "Включите JavaScript для использования Dock IPTV."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "启用 JavaScript 以使用 FLUX IPTV。"
+      "value": "启用 JavaScript 以使用 Dock IPTV。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV を使用するには JavaScript を有効にしてください。"
+      "value": "Dock IPTV を使用するには JavaScript を有効にしてください。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "قم بتفعيل JavaScript لاستخدام FLUX IPTV."
+      "value": "قم بتفعيل JavaScript لاستخدام Dock IPTV."
      }
     }
    }
@@ -8529,54 +8477,54 @@
     }
    }
   },
-  "Application native pour tvOS 17 ou ultérieur. Depuis un Mac, ouvrez le projet avec Xcode, choisissez votre équipe Apple et votre Apple TV jumelée, puis lancez FLUX. L’IPA nécessite une signature adaptée à votre appareil.": {
+  "Application native pour tvOS 17 ou ultérieur. Depuis un Mac, ouvrez le projet avec Xcode, choisissez votre équipe Apple et votre Apple TV jumelée, puis lancez Dock IPTV. L’IPA nécessite une signature adaptée à votre appareil.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Application native pour tvOS 17 ou ultérieur. Depuis un Mac, ouvrez le projet avec Xcode, choisissez votre équipe Apple et votre Apple TV jumelée, puis lancez FLUX. L’IPA nécessite une signature adaptée à votre appareil."
+      "value": "Application native pour tvOS 17 ou ultérieur. Depuis un Mac, ouvrez le projet avec Xcode, choisissez votre équipe Apple et votre Apple TV jumelée, puis lancez Dock IPTV. L’IPA nécessite une signature adaptée à votre appareil."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Native app for tvOS 17 or later. From a Mac, open the project in Xcode, select your Apple team and paired Apple TV, then launch FLUX. The IPA requires a signature suitable for your device."
+      "value": "Native app for tvOS 17 or later. From a Mac, open the project in Xcode, select your Apple team and paired Apple TV, then launch Dock IPTV. The IPA requires a signature suitable for your device."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Aplicación nativa para tvOS 17 o posterior. Desde un Mac, abra el proyecto en Xcode, seleccione su equipo de Apple y su Apple TV emparejada, y luego inicie FLUX. El IPA requiere una firma adecuada para su dispositivo."
+      "value": "Aplicación nativa para tvOS 17 o posterior. Desde un Mac, abra el proyecto en Xcode, seleccione su equipo de Apple y su Apple TV emparejada, y luego inicie Dock IPTV. El IPA requiere una firma adecuada para su dispositivo."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Aplicativo nativo para tvOS 17 ou posterior. No Mac, abra o projeto no Xcode, selecione sua equipe da Apple e sua Apple TV pareada, e inicie o FLUX. O IPA requer uma assinatura adequada para seu dispositivo."
+      "value": "Aplicativo nativo para tvOS 17 ou posterior. No Mac, abra o projeto no Xcode, selecione sua equipe da Apple e sua Apple TV pareada, e inicie o Dock IPTV. O IPA requer uma assinatura adequada para seu dispositivo."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Нативное приложение для tvOS 17 и выше. На Mac откройте проект в Xcode, выберите свою команду Apple и сопряженную Apple TV, затем запустите FLUX. Для IPA требуется подпись, подходящая для вашего устройства."
+      "value": "Нативное приложение для tvOS 17 и выше. На Mac откройте проект в Xcode, выберите свою команду Apple и сопряженную Apple TV, затем запустите Dock IPTV. Для IPA требуется подпись, подходящая для вашего устройства."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "适用于 tvOS 17 或更高版本的原生应用。在 Mac 上，使用 Xcode 打开项目，选择您的 Apple 团队和配对的 Apple TV，然后启动 FLUX。IPA 需要适合您设备的签名。"
+      "value": "适用于 tvOS 17 或更高版本的原生应用。在 Mac 上，使用 Xcode 打开项目，选择您的 Apple 团队和配对的 Apple TV，然后启动 Dock IPTV。IPA 需要适合您设备的签名。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "tvOS 17 以降に対応したネイティブアプリ。Mac から Xcode でプロジェクトを開き、Apple チームとペアリング済みの Apple TV を選択して FLUX を起動します。IPA にはデバイスに適した署名が必要です。"
+      "value": "tvOS 17 以降に対応したネイティブアプリ。Mac から Xcode でプロジェクトを開き、Apple チームとペアリング済みの Apple TV を選択して Dock IPTV を起動します。IPA にはデバイスに適した署名が必要です。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "تطبيق أصلي لـ tvOS 17 أو أحدث. من جهاز Mac، افتح المشروع في Xcode، اختر فريق Apple الخاص بك و Apple TV المقترنة، ثم أطلق FLUX. يتطلب ملف IPA توقيعًا مناسبًا لجهازك."
+      "value": "تطبيق أصلي لـ tvOS 17 أو أحدث. من جهاز Mac، افتح المشروع في Xcode، اختر فريق Apple الخاص بك و Apple TV المقترنة، ثم أطلق Dock IPTV. يتطلب ملف IPA توقيعًا مناسبًا لجهازك."
      }
     }
    }
@@ -11025,54 +10973,54 @@
     }
    }
   },
-  "Bienvenue dans FLUX": {
+  "Bienvenue dans Dock IPTV": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Bienvenue dans FLUX"
+      "value": "Bienvenue dans Dock IPTV"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Welcome to FLUX"
+      "value": "Welcome to Dock IPTV"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Bienvenido a FLUX"
+      "value": "Bienvenido a Dock IPTV"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Bem-vindo ao FLUX"
+      "value": "Bem-vindo ao Dock IPTV"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Добро пожаловать в FLUX"
+      "value": "Добро пожаловать в Dock IPTV"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "欢迎使用 FLUX"
+      "value": "欢迎使用 Dock IPTV"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX へようこそ"
+      "value": "Dock IPTV へようこそ"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "مرحبًا بك في FLUX"
+      "value": "مرحبًا بك في Dock IPTV"
      }
     }
    }
@@ -11285,54 +11233,54 @@
     }
    }
   },
-  "Bouton Siri : recherche dans FLUX": {
+  "Bouton Siri : recherche dans Dock IPTV": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Bouton Siri : recherche dans FLUX"
+      "value": "Bouton Siri : recherche dans Dock IPTV"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Siri button: search in FLUX"
+      "value": "Siri button: search in Dock IPTV"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Botón Siri: buscar en FLUX"
+      "value": "Botón Siri: buscar en Dock IPTV"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Botão Siri: pesquisar no FLUX"
+      "value": "Botão Siri: pesquisar no Dock IPTV"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Кнопка Siri: поиск в FLUX"
+      "value": "Кнопка Siri: поиск в Dock IPTV"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "Siri 按钮：在 FLUX 中搜索"
+      "value": "Siri 按钮：在 Dock IPTV 中搜索"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "Siri ボタン：FLUX 内で検索"
+      "value": "Siri ボタン：Dock IPTV 内で検索"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "زر Siri: البحث في FLUX"
+      "value": "زر Siri: البحث في Dock IPTV"
      }
     }
    }
@@ -16745,54 +16693,54 @@
     }
    }
   },
-  "Continuer dans FLUX": {
+  "Continuer dans Dock IPTV": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Continuer dans FLUX"
+      "value": "Continuer dans Dock IPTV"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Continue in FLUX"
+      "value": "Continue in Dock IPTV"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Continuar en FLUX"
+      "value": "Continuar en Dock IPTV"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Continuar no FLUX"
+      "value": "Continuar no Dock IPTV"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Продолжить в FLUX"
+      "value": "Продолжить в Dock IPTV"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "继续在 FLUX 中"
+      "value": "继续在 Dock IPTV 中"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX で続行"
+      "value": "Dock IPTV で続行"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "متابعة في FLUX"
+      "value": "متابعة في Dock IPTV"
      }
     }
    }
@@ -21113,54 +21061,54 @@
     }
    }
   },
-  "FLUX est à jour.": {
+  "Dock IPTV est à jour.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX est à jour."
+      "value": "Dock IPTV est à jour."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX is up to date."
+      "value": "Dock IPTV is up to date."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX está al día."
+      "value": "Dock IPTV está al día."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "O FLUX está atualizado."
+      "value": "O Dock IPTV está atualizado."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Установлена последняя версия FLUX."
+      "value": "Установлена последняя версия Dock IPTV."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX 已是最新版本。"
+      "value": "Dock IPTV 已是最新版本。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX は最新です。"
+      "value": "Dock IPTV は最新です。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "لديك أحدث إصدار من FLUX."
+      "value": "لديك أحدث إصدار من Dock IPTV."
      }
     }
    }
@@ -21373,110 +21321,6 @@
     }
    }
   },
-  "Extrait du film": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Extrait du film"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Film clip"
-     }
-    },
-    "es": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Fragmento de la película"
-     }
-    },
-    "pt": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Trecho do filme"
-     }
-    },
-    "ru": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Фрагмент фильма"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "电影片段"
-     }
-    },
-    "ja": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "映画の抜粋"
-     }
-    },
-    "ar": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "مقطع من الفيلم"
-     }
-    }
-   }
-  },
-  "Extrait indisponible.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Extrait indisponible."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Clip unavailable."
-     }
-    },
-    "es": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Fragmento no disponible."
-     }
-    },
-    "pt": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Trecho indisponível."
-     }
-    },
-    "ru": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Фрагмент недоступен."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "片段不可用。"
-     }
-    },
-    "ja": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "抜粋は利用できません。"
-     }
-    },
-    "ar": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "المقطع غير متوفر."
-     }
-    }
-   }
-  },
   "F L U X": {
    "localizations": {
     "fr": {
@@ -21529,106 +21373,106 @@
     }
    }
   },
-  "FLUX IPTV": {
+  "Dock IPTV": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV"
+      "value": "Dock IPTV"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV"
+      "value": "Dock IPTV"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV"
+      "value": "Dock IPTV"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV"
+      "value": "Dock IPTV"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV"
+      "value": "Dock IPTV"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV"
+      "value": "Dock IPTV"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV"
+      "value": "Dock IPTV"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV"
+      "value": "Dock IPTV"
      }
     }
    }
   },
-  "FLUX IPTV Web · interface macOS 0.9.31": {
+  "Dock IPTV Web · interface macOS 0.9.31": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · interface macOS 0.9.31"
+      "value": "Dock IPTV Web · interface macOS 0.9.31"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · macOS interface 0.9.31"
+      "value": "Dock IPTV Web · macOS interface 0.9.31"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · interfaz macOS 0.9.31"
+      "value": "Dock IPTV Web · interfaz macOS 0.9.31"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · interface macOS 0.9.31"
+      "value": "Dock IPTV Web · interface macOS 0.9.31"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · интерфейс macOS 0.9.31"
+      "value": "Dock IPTV Web · интерфейс macOS 0.9.31"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · macOS 界面 0.9.31"
+      "value": "Dock IPTV Web · macOS 界面 0.9.31"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · macOS インターフェース 0.9.31"
+      "value": "Dock IPTV Web · macOS インターフェース 0.9.31"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX IPTV Web · واجهة macOS 0.9.31"
+      "value": "Dock IPTV Web · واجهة macOS 0.9.31"
      }
     }
    }
@@ -22673,58 +22517,6 @@
     }
    }
   },
-  "Flux IPTV": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Flux IPTV"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Flux IPTV"
-     }
-    },
-    "es": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Flux IPTV"
-     }
-    },
-    "pt": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Flux IPTV"
-     }
-    },
-    "ru": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Flux IPTV"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Flux IPTV"
-     }
-    },
-    "ja": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Flux IPTV"
-     }
-    },
-    "ar": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Flux IPTV"
-     }
-    }
-   }
-  },
   "Flux direct interrompu.": {
    "localizations": {
     "fr": {
@@ -22777,12 +22569,12 @@
     }
    }
   },
-  "Flux n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez": {
+  "Dock IPTV n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Flux n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez"
+      "value": "Dock IPTV n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez"
      }
     },
     "en": {
@@ -22829,12 +22621,12 @@
     }
    }
   },
-  "Flux sur le VPN": {
+  "Dock IPTV sur le VPN": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Flux sur le VPN"
+      "value": "Dock IPTV sur le VPN"
      }
     },
     "en": {
@@ -26781,54 +26573,54 @@
     }
    }
   },
-  "Installer FLUX sur iPhone ou iPad": {
+  "Installer Dock IPTV sur iPhone ou iPad": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Installer FLUX sur iPhone ou iPad"
+      "value": "Installer Dock IPTV sur iPhone ou iPad"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Install FLUX on iPhone or iPad"
+      "value": "Install Dock IPTV on iPhone or iPad"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Instalar FLUX en iPhone o iPad"
+      "value": "Instalar Dock IPTV en iPhone o iPad"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Instalar FLUX no iPhone ou iPad"
+      "value": "Instalar Dock IPTV no iPhone ou iPad"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Установить FLUX на iPhone или iPad"
+      "value": "Установить Dock IPTV на iPhone или iPad"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "在 iPhone 或 iPad 上安装 FLUX"
+      "value": "在 iPhone 或 iPad 上安装 Dock IPTV"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "iPhone または iPad に FLUX をインストール"
+      "value": "iPhone または iPad に Dock IPTV をインストール"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "تثبيت FLUX على iPhone أو iPad"
+      "value": "تثبيت Dock IPTV على iPhone أو iPad"
      }
     }
    }
@@ -32657,54 +32449,54 @@
     }
    }
   },
-  "Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Flux.": {
+  "Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock IPTV.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Flux."
+      "value": "Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock IPTV."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "IPTV connections go directly from the browser to the provider. HTTP and HTTPS addresses are accepted. The provider must allow requests from Flux."
+      "value": "IPTV connections go directly from the browser to the provider. HTTP and HTTPS addresses are accepted. The provider must allow requests from Dock IPTV."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Las conexiones IPTV van directamente del navegador al proveedor. Se aceptan direcciones HTTP y HTTPS. El proveedor debe permitir las solicitudes desde Flux."
+      "value": "Las conexiones IPTV van directamente del navegador al proveedor. Se aceptan direcciones HTTP y HTTPS. El proveedor debe permitir las solicitudes desde Dock IPTV."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "As conexões IPTV vão diretamente do navegador para o provedor. Endereços HTTP e HTTPS são aceitos. O provedor deve permitir solicitações do Flux."
+      "value": "As conexões IPTV vão diretamente do navegador para o provedor. Endereços HTTP e HTTPS são aceitos. O provedor deve permitir solicitações do Dock IPTV."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Соединения IPTV идут напрямую из браузера к провайдеру. Принимаются адреса HTTP и HTTPS. Провайдер должен разрешать запросы от Flux."
+      "value": "Соединения IPTV идут напрямую из браузера к провайдеру. Принимаются адреса HTTP и HTTPS. Провайдер должен разрешать запросы от Dock IPTV."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "IPTV 连接直接从浏览器发送到提供商。接受 HTTP 和 HTTPS 地址。提供商必须允许来自 Flux 的请求。"
+      "value": "IPTV 连接直接从浏览器发送到提供商。接受 HTTP 和 HTTPS 地址。提供商必须允许来自 Dock IPTV 的请求。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "IPTV 接続はブラウザからプロバイダーへ直接行われます。HTTP および HTTPS アドレスが許可されています。プロバイダーは Flux からのリクエストを許可する必要があります。"
+      "value": "IPTV 接続はブラウザからプロバイダーへ直接行われます。HTTP および HTTPS アドレスが許可されています。プロバイダーは Dock IPTV からのリクエストを許可する必要があります。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "تنتقل اتصالات IPTV مباشرة من المتصفح إلى المزود. يتم قبول عناوين HTTP و HTTPS. يجب على المزود السماح بالطلبات من Flux."
+      "value": "تنتقل اتصالات IPTV مباشرة من المتصفح إلى المزود. يتم قبول عناوين HTTP و HTTPS. يجب على المزود السماح بالطلبات من Dock IPTV."
      }
     }
    }
@@ -35777,54 +35569,54 @@
     }
    }
   },
-  "Mac Apple Silicon ou Intel, macOS 14 et ultérieur. Archive de développement non notariée. Ouvrez l’archive puis placez FLUX dans Applications.": {
+  "Mac Apple Silicon ou Intel, macOS 14 et ultérieur. Archive de développement non notariée. Ouvrez l’archive puis placez Dock IPTV dans Applications.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mac Apple Silicon ou Intel, macOS 14 et ultérieur. Archive de développement non notariée. Ouvrez l’archive puis placez FLUX dans Applications."
+      "value": "Mac Apple Silicon ou Intel, macOS 14 et ultérieur. Archive de développement non notariée. Ouvrez l’archive puis placez Dock IPTV dans Applications."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mac Apple Silicon or Intel, macOS 14 and later. Unnotarized development archive. Open the archive then place FLUX in Applications."
+      "value": "Mac Apple Silicon or Intel, macOS 14 and later. Unnotarized development archive. Open the archive then place Dock IPTV in Applications."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mac Apple Silicon o Intel, macOS 14 y posterior. Archivo de desarrollo sin notarizar. Abra el archivo y coloque FLUX en Aplicaciones."
+      "value": "Mac Apple Silicon o Intel, macOS 14 y posterior. Archivo de desarrollo sin notarizar. Abra el archivo y coloque Dock IPTV en Aplicaciones."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mac Apple Silicon ou Intel, macOS 14 e posterior. Arquivo de desenvolvimento não notarizado. Abra o arquivo e coloque FLUX em Aplicativos."
+      "value": "Mac Apple Silicon ou Intel, macOS 14 e posterior. Arquivo de desenvolvimento não notarizado. Abra o arquivo e coloque Dock IPTV em Aplicativos."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mac Apple Silicon или Intel, macOS 14 и выше. Нотариально незаверенный архив для разработки. Откройте архив и поместите FLUX в Программы."
+      "value": "Mac Apple Silicon или Intel, macOS 14 и выше. Нотариально незаверенный архив для разработки. Откройте архив и поместите Dock IPTV в Программы."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mac Apple Silicon 或 Intel，macOS 14 及更高版本。未公证的开发归档文件。打开归档文件并将 FLUX 放入应用程序。"
+      "value": "Mac Apple Silicon 或 Intel，macOS 14 及更高版本。未公证的开发归档文件。打开归档文件并将 Dock IPTV 放入应用程序。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mac Apple Silicon または Intel、macOS 14 以降。公認されていない開発用アーカイブ。アーカイブを開き、FLUX をアプリケーションに配置。"
+      "value": "Mac Apple Silicon または Intel、macOS 14 以降。公認されていない開発用アーカイブ。アーカイブを開き、Dock IPTV をアプリケーションに配置。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "Mac Apple Silicon أو Intel، macOS 14 وأحدث. أرشيف تطوير غير موثق. افتح الأرشيف ثم ضع FLUX في التطبيقات."
+      "value": "Mac Apple Silicon أو Intel، macOS 14 وأحدث. أرشيف تطوير غير موثق. افتح الأرشيف ثم ضع Dock IPTV في التطبيقات."
      }
     }
    }
@@ -39313,54 +39105,54 @@
     }
    }
   },
-  "Ouvrez FLUX dans Safari, touchez Partager puis Sur l’écran d’accueil pour installer la version web. L’IPA native pour iOS 17 et ultérieur nécessite une signature Apple et un profil adapté.": {
+  "Ouvrez Dock IPTV dans Safari, touchez Partager puis Sur l’écran d’accueil pour installer la version web. L’IPA native pour iOS 17 et ultérieur nécessite une signature Apple et un profil adapté.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Ouvrez FLUX dans Safari, touchez Partager puis Sur l’écran d’accueil pour installer la version web. L’IPA native pour iOS 17 et ultérieur nécessite une signature Apple et un profil adapté."
+      "value": "Ouvrez Dock IPTV dans Safari, touchez Partager puis Sur l’écran d’accueil pour installer la version web. L’IPA native pour iOS 17 et ultérieur nécessite une signature Apple et un profil adapté."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Open FLUX in Safari, tap Share then Add to Home Screen to install the web version. The native IPA for iOS 17+ requires Apple signature and a suitable profile."
+      "value": "Open Dock IPTV in Safari, tap Share then Add to Home Screen to install the web version. The native IPA for iOS 17+ requires Apple signature and a suitable profile."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Abre FLUX en Safari, toca Compartir y luego Añadir a la pantalla de inicio para instalar la versión web. El IPA nativo para iOS 17+ requiere firma de Apple y un perfil adecuado."
+      "value": "Abre Dock IPTV en Safari, toca Compartir y luego Añadir a la pantalla de inicio para instalar la versión web. El IPA nativo para iOS 17+ requiere firma de Apple y un perfil adecuado."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Abra FLUX no Safari, toque Compartilhar e depois Adicionar à Tela de Início para instalar a versão web. O IPA nativo para iOS 17+ requer assinatura Apple e um perfil adequado."
+      "value": "Abra Dock IPTV no Safari, toque Compartilhar e depois Adicionar à Tela de Início para instalar a versão web. O IPA nativo para iOS 17+ requer assinatura Apple e um perfil adequado."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Откройте FLUX в Safari, нажмите «Поделиться», затем «На экран «Домой»», чтобы установить веб-версию. Нативный IPA для iOS 17+ требует подписи Apple и подходящего профиля."
+      "value": "Откройте Dock IPTV в Safari, нажмите «Поделиться», затем «На экран «Домой»», чтобы установить веб-версию. Нативный IPA для iOS 17+ требует подписи Apple и подходящего профиля."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "在 Safari 中打开 FLUX，点击“共享”然后“添加到主屏幕”以安装网页版。iOS 17 及更高版本的原生 IPA 需要 Apple 签名和合适的配置文件。"
+      "value": "在 Safari 中打开 Dock IPTV，点击“共享”然后“添加到主屏幕”以安装网页版。iOS 17 及更高版本的原生 IPA 需要 Apple 签名和合适的配置文件。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "Safari で FLUX を開き、共有をタップしてホーム画面に追加を選択してウェブ版をインストールします。iOS 17 以降のネイティブ IPA には Apple の署名と適切なプロファイルが必要です。"
+      "value": "Safari で Dock IPTV を開き、共有をタップしてホーム画面に追加を選択してウェブ版をインストールします。iOS 17 以降のネイティブ IPA には Apple の署名と適切なプロファイルが必要です。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "افتح FLUX في Safari، ثم اضغط على مشاركة ثم إضافة إلى الشاشة الرئيسية لتثبيت إصدار الويب. يتطلب ملف IPA الأصلي لنظام iOS 17 وما بعده توقيع Apple وملف تعريف مناسب."
+      "value": "افتح Dock IPTV في Safari، ثم اضغط على مشاركة ثم إضافة إلى الشاشة الرئيسية لتثبيت إصدار الويب. يتطلب ملف IPA الأصلي لنظام iOS 17 وما بعده توقيع Apple وملف تعريف مناسب."
      }
     }
    }
@@ -41653,106 +41445,106 @@
     }
    }
   },
-  "Pour mettre à jour FLUX sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur.": {
+  "Pour mettre à jour Dock IPTV sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Pour mettre à jour FLUX sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur."
+      "value": "Pour mettre à jour Dock IPTV sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "To update FLUX on your Apple TV, open flux.estrasse.fr/applications.html on your computer."
+      "value": "To update Dock IPTV on your Apple TV, open flux.estrasse.fr/applications.html on your computer."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Para actualizar FLUX en su Apple TV, abra flux.estrasse.fr/applications.html en su ordenador."
+      "value": "Para actualizar Dock IPTV en su Apple TV, abra flux.estrasse.fr/applications.html en su ordenador."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Para atualizar o FLUX na Apple TV, abra flux.estrasse.fr/applications.html no seu computador."
+      "value": "Para atualizar o Dock IPTV na Apple TV, abra flux.estrasse.fr/applications.html no seu computador."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Чтобы обновить FLUX на Apple TV, откройте на компьютере flux.estrasse.fr/applications.html."
+      "value": "Чтобы обновить Dock IPTV на Apple TV, откройте на компьютере flux.estrasse.fr/applications.html."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "要在 Apple TV 上更新 FLUX，请在电脑上打开 flux.estrasse.fr/applications.html。"
+      "value": "要在 Apple TV 上更新 Dock IPTV，请在电脑上打开 flux.estrasse.fr/applications.html。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "Apple TV の FLUX をアップデートするには、コンピュータで flux.estrasse.fr/applications.html を開いてください。"
+      "value": "Apple TV の Dock IPTV をアップデートするには、コンピュータで flux.estrasse.fr/applications.html を開いてください。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "لتحديث FLUX على Apple TV، افتح flux.estrasse.fr/applications.html على جهاز الكمبيوتر."
+      "value": "لتحديث Dock IPTV على Apple TV، افتح flux.estrasse.fr/applications.html على جهاز الكمبيوتر."
      }
     }
    }
   },
-  "Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U.": {
+  "Pour une source HTTP, ouvrez Dock IPTV via WireGuard ou importez le fichier M3U.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
+      "value": "Pour une source HTTP, ouvrez Dock IPTV via WireGuard ou importez le fichier M3U."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "For an HTTP source, open Flux via WireGuard or import the M3U file."
+      "value": "For an HTTP source, open Dock IPTV via WireGuard or import the M3U file."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Si la fuente usa HTTP, abra FLUX con WireGuard o importe el archivo M3U."
+      "value": "Si la fuente usa HTTP, abra Dock IPTV con WireGuard o importe el archivo M3U."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Para una fuente HTTP, abra Flux a través de WireGuard o importe el archivo M3U."
+      "value": "Para una fuente HTTP, abra Dock IPTV a través de WireGuard o importe el archivo M3U."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Для HTTP-источника откройте Flux через WireGuard или импортируйте файл M3U."
+      "value": "Для HTTP-источника откройте Dock IPTV через WireGuard или импортируйте файл M3U."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "对于 HTTP 源，请通过 WireGuard 打开 Flux 或导入 M3U 文件。"
+      "value": "对于 HTTP 源，请通过 WireGuard 打开 Dock IPTV 或导入 M3U 文件。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "HTTP ソースの場合は、WireGuard 経由で Flux を開くか、M3U ファイルをインポートしてください。"
+      "value": "HTTP ソースの場合は、WireGuard 経由で Dock IPTV を開くか、M3U ファイルをインポートしてください。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "لمصدر HTTP، افتح Flux عبر WireGuard أو استورد ملف M3U."
+      "value": "لمصدر HTTP، افتح Dock IPTV عبر WireGuard أو استورد ملف M3U."
      }
     }
    }
@@ -42849,54 +42641,54 @@
     }
    }
   },
-  "Recherche FLUX": {
+  "Recherche Dock IPTV": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Recherche FLUX"
+      "value": "Recherche Dock IPTV"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX Search"
+      "value": "Dock IPTV Search"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Búsqueda FLUX"
+      "value": "Búsqueda Dock IPTV"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Pesquisa FLUX"
+      "value": "Pesquisa Dock IPTV"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Поиск FLUX"
+      "value": "Поиск Dock IPTV"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX 搜索"
+      "value": "Dock IPTV 搜索"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX 検索"
+      "value": "Dock IPTV 検索"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "بحث FLUX"
+      "value": "بحث Dock IPTV"
      }
     }
    }
@@ -47009,54 +46801,54 @@
     }
    }
   },
-  "Saisissez le mot de passe de téléchargement de FLUX.": {
+  "Saisissez le mot de passe de téléchargement de Dock IPTV.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Saisissez le mot de passe de téléchargement de FLUX."
+      "value": "Saisissez le mot de passe de téléchargement de Dock IPTV."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Enter the FLUX download password."
+      "value": "Enter the Dock IPTV download password."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Introduzca la contraseña de descarga de FLUX."
+      "value": "Introduzca la contraseña de descarga de Dock IPTV."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Introduza a palavra-passe de transferência do FLUX."
+      "value": "Introduza a palavra-passe de transferência do Dock IPTV."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Введите пароль для скачивания FLUX."
+      "value": "Введите пароль для скачивания Dock IPTV."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "请输入 FLUX 的下载密码。"
+      "value": "请输入 Dock IPTV 的下载密码。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX のダウンロード用パスワードを入力してください。"
+      "value": "Dock IPTV のダウンロード用パスワードを入力してください。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "أدخل كلمة مرور تنزيل FLUX."
+      "value": "أدخل كلمة مرور تنزيل Dock IPTV."
      }
     }
    }
@@ -52521,42 +52313,42 @@
     }
    }
   },
-  "Télécharger FLUX": {
+  "Télécharger Dock IPTV": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Télécharger FLUX"
+      "value": "Télécharger Dock IPTV"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Download FLUX"
+      "value": "Download Dock IPTV"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Descargar FLUX"
+      "value": "Descargar Dock IPTV"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Baixar FLUX"
+      "value": "Baixar Dock IPTV"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Скачать FLUX"
+      "value": "Скачать Dock IPTV"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "下载 FLUX"
+      "value": "下载 Dock IPTV"
      }
     },
     "ja": {
@@ -52568,59 +52360,7 @@
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "تحميل FLUX"
-     }
-    }
-   }
-  },
-  "Télécharger FLUX IPTV": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Télécharger FLUX IPTV"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Download IPTV FLUX"
-     }
-    },
-    "es": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Descargar FLUX IPTV"
-     }
-    },
-    "pt": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Baixar FLUX IPTV"
-     }
-    },
-    "ru": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Скачать IPTV FLUX"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "下载 IPTV FLUX"
-     }
-    },
-    "ja": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "IPTV FLUXをダウンロード"
-     }
-    },
-    "ar": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "تحميل IPTV FLUX"
+      "value": "تحميل Dock IPTV"
      }
     }
    }
@@ -54861,54 +54601,54 @@
     }
    }
   },
-  "Version portable x64. Extrayez le dossier complet puis ouvrez FLUX IPTV.exe.": {
+  "Version portable x64. Extrayez le dossier complet puis ouvrez Dock IPTV.exe.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Version portable x64. Extrayez le dossier complet puis ouvrez FLUX IPTV.exe."
+      "value": "Version portable x64. Extrayez le dossier complet puis ouvrez Dock IPTV.exe."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Portable x64 version. Extract the full folder then open FLUX IPTV.exe."
+      "value": "Portable x64 version. Extract the full folder then open Dock IPTV.exe."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Versión portátil x64. Extraiga la carpeta completa y abra FLUX IPTV.exe."
+      "value": "Versión portátil x64. Extraiga la carpeta completa y abra Dock IPTV.exe."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Versão portátil x64. Extraia a pasta completa e abra FLUX IPTV.exe."
+      "value": "Versão portátil x64. Extraia a pasta completa e abra Dock IPTV.exe."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Портативная версия x64. Распакуйте папку целиком и откройте FLUX IPTV.exe."
+      "value": "Портативная версия x64. Распакуйте папку целиком и откройте Dock IPTV.exe."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "x64 便携版。请解压整个文件夹，然后打开 FLUX IPTV.exe。"
+      "value": "x64 便携版。请解压整个文件夹，然后打开 Dock IPTV.exe。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "x64 ポータブル版です。フォルダ全体を展開し、FLUX IPTV.exe を開いてください。"
+      "value": "x64 ポータブル版です。フォルダ全体を展開し、Dock IPTV.exe を開いてください。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "نسخة محمولة بمعمارية x64. فك ضغط المجلد بالكامل ثم افتح FLUX IPTV.exe."
+      "value": "نسخة محمولة بمعمارية x64. فك ضغط المجلد بالكامل ثم افتح Dock IPTV.exe."
      }
     }
    }
@@ -56265,42 +56005,42 @@
     }
    }
   },
-  "Vérifiez l’adresse et l’autorisation d’accès depuis Flux, ou importez le fichier M3U.": {
+  "Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV, ou importez le fichier M3U.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Vérifiez l’adresse et l’autorisation d’accès depuis Flux, ou importez le fichier M3U."
+      "value": "Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV, ou importez le fichier M3U."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Check the address and access permission in Flux, or import the M3U file."
+      "value": "Check the address and access permission in Dock IPTV, or import the M3U file."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Comprueba la dirección y el permiso de acceso en Flux, o importa el archivo M3U."
+      "value": "Comprueba la dirección y el permiso de acceso en Dock IPTV, o importa el archivo M3U."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Verifique o endereço e a permissão de acesso no Flux, ou importe o arquivo M3U."
+      "value": "Verifique o endereço e a permissão de acesso no Dock IPTV, ou importe o arquivo M3U."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Проверьте адрес и разрешение на доступ в Flux или импортируйте файл M3U."
+      "value": "Проверьте адрес и разрешение на доступ в Dock IPTV или импортируйте файл M3U."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "检查 Flux 中的地址和访问权限，或导入 M3U 文件。"
+      "value": "检查 Dock IPTV 中的地址和访问权限，或导入 M3U 文件。"
      }
     },
     "ja": {
@@ -56312,7 +56052,7 @@
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "تحقق من العنوان وإذن الوصول في Flux، أو استورد ملف M3U."
+      "value": "تحقق من العنوان وإذن الوصول في Dock IPTV، أو استورد ملف M3U."
      }
     }
    }
@@ -56837,42 +56577,42 @@
     }
    }
   },
-  "dans Downloader ou dans le navigateur. Ouvrez l’APK, autorisez cette application à installer FLUX si la box le demande, puis choisissez Installer. Retrouvez FLUX dans Applications. Compatible dès Android 8.": {
+  "dans Downloader ou dans le navigateur. Ouvrez l’APK, autorisez cette application à installer Dock IPTV si la box le demande, puis choisissez Installer. Retrouvez Dock IPTV dans Applications. Compatible dès Android 8.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "dans Downloader ou dans le navigateur. Ouvrez l’APK, autorisez cette application à installer FLUX si la box le demande, puis choisissez Installer. Retrouvez FLUX dans Applications. Compatible dès Android 8."
+      "value": "dans Downloader ou dans le navigateur. Ouvrez l’APK, autorisez cette application à installer Dock IPTV si la box le demande, puis choisissez Installer. Retrouvez Dock IPTV dans Applications. Compatible dès Android 8."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "in Downloader or in the browser. Open the APK, allow this app to install FLUX if the box asks, then choose Install. Find FLUX in Apps. Compatible with Android 8+."
+      "value": "in Downloader or in the browser. Open the APK, allow this app to install Dock IPTV if the box asks, then choose Install. Find Dock IPTV in Apps. Compatible with Android 8+."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "en Downloader o en el navegador. Abre el APK, permite que esta aplicación instale FLUX si la caja lo solicita, luego elige Instalar. Encuentra FLUX en Aplicaciones. Compatible con Android 8+."
+      "value": "en Downloader o en el navegador. Abre el APK, permite que esta aplicación instale Dock IPTV si la caja lo solicita, luego elige Instalar. Encuentra Dock IPTV en Aplicaciones. Compatible con Android 8+."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "no Downloader ou no navegador. Abra o APK, permita que este aplicativo instale o FLUX se a caixa solicitar, depois escolha Instalar. Encontre o FLUX em Aplicativos. Compatível com Android 8+."
+      "value": "no Downloader ou no navegador. Abra o APK, permita que este aplicativo instale o Dock IPTV se a caixa solicitar, depois escolha Instalar. Encontre o Dock IPTV em Aplicativos. Compatível com Android 8+."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "в Downloader или в браузере. Откройте APK, разрешите этому приложению установить FLUX, если система запросит, затем выберите Установить. Найдите FLUX в Приложениях. Совместимо с Android 8+."
+      "value": "в Downloader или в браузере. Откройте APK, разрешите этому приложению установить Dock IPTV, если система запросит, затем выберите Установить. Найдите Dock IPTV в Приложениях. Совместимо с Android 8+."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "在 Downloader 或浏览器中。打开 APK，如果盒子请求，允许此应用安装 FLUX，然后选择安装。在应用中找到 FLUX。兼容 Android 8 及以上版本。"
+      "value": "在 Downloader 或浏览器中。打开 APK，如果盒子请求，允许此应用安装 Dock IPTV，然后选择安装。在应用中找到 Dock IPTV。兼容 Android 8 及以上版本。"
      }
     },
     "ja": {
@@ -56884,7 +56624,7 @@
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "في Downloader أو في المتصفح. افتح ملف APK، واسمح لهذا التطبيق بتثبيت FLUX إذا طلبت البوكس ذلك، ثم اختر تثبيت. ابحث عن FLUX في التطبيقات. متوافق مع Android 8 والإصدارات الأحدث."
+      "value": "في Downloader أو في المتصفح. افتح ملف APK، واسمح لهذا التطبيق بتثبيت Dock IPTV إذا طلبت البوكس ذلك، ثم اختر تثبيت. ابحث عن Dock IPTV في التطبيقات. متوافق مع Android 8 والإصدارات الأحدث."
      }
     }
    }
@@ -61777,54 +61517,54 @@
     }
    }
   },
-  "Le mode pointeur est géré par l’appareil ; FLUX ne peut pas le réaffecter ici.": {
+  "Le mode pointeur est géré par l’appareil ; Dock IPTV ne peut pas le réaffecter ici.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Le mode pointeur est géré par l’appareil ; FLUX ne peut pas le réaffecter ici."
+      "value": "Le mode pointeur est géré par l’appareil ; Dock IPTV ne peut pas le réaffecter ici."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Pointer mode is managed by the device; FLUX cannot reassign it here."
+      "value": "Pointer mode is managed by the device; Dock IPTV cannot reassign it here."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "El dispositivo gestiona el modo puntero; FLUX no puede reasignarlo aquí."
+      "value": "El dispositivo gestiona el modo puntero; Dock IPTV no puede reasignarlo aquí."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "O modo de ponteiro é gerenciado pelo dispositivo; o FLUX não pode reatribuí-lo aqui."
+      "value": "O modo de ponteiro é gerenciado pelo dispositivo; o Dock IPTV não pode reatribuí-lo aqui."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Режим указателя управляется устройством; FLUX не может переназначить его здесь."
+      "value": "Режим указателя управляется устройством; Dock IPTV не может переназначить его здесь."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "指针模式由设备管理，FLUX 无法在此重新分配。"
+      "value": "指针模式由设备管理，Dock IPTV 无法在此重新分配。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "ポインターモードはデバイスが管理するため、FLUX ではここで割り当てを変更できません。"
+      "value": "ポインターモードはデバイスが管理するため、Dock IPTV ではここで割り当てを変更できません。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "يتحكم الجهاز في وضع المؤشر؛ لا يمكن لـ FLUX إعادة تعيينه هنا."
+      "value": "يتحكم الجهاز في وضع المؤشر؛ لا يمكن لـ Dock IPTV إعادة تعيينه هنا."
      }
     }
    }
@@ -63493,54 +63233,54 @@
     }
    }
   },
-  "Seules les touches reçues par FLUX peuvent être affectées. Les touches du système restent réservées.": {
+  "Seules les touches reçues par Dock IPTV peuvent être affectées. Les touches du système restent réservées.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Seules les touches reçues par FLUX peuvent être affectées. Les touches du système restent réservées."
+      "value": "Seules les touches reçues par Dock IPTV peuvent être affectées. Les touches du système restent réservées."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Only buttons received by FLUX can be assigned. System buttons remain reserved."
+      "value": "Only buttons received by Dock IPTV can be assigned. System buttons remain reserved."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Solo se pueden asignar los botones que recibe FLUX. Los del sistema siguen reservados."
+      "value": "Solo se pueden asignar los botones que recibe Dock IPTV. Los del sistema siguen reservados."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Apenas os botões recebidos pelo FLUX podem ser atribuídos. Os botões do sistema continuam reservados."
+      "value": "Apenas os botões recebidos pelo Dock IPTV podem ser atribuídos. Os botões do sistema continuam reservados."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Назначать можно только кнопки, получаемые FLUX. Системные кнопки остаются зарезервированными."
+      "value": "Назначать можно только кнопки, получаемые Dock IPTV. Системные кнопки остаются зарезервированными."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "只能分配 FLUX 实际收到的按键。系统按键仍由系统保留。"
+      "value": "只能分配 Dock IPTV 实际收到的按键。系统按键仍由系统保留。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX が受信できるキーのみ割り当てられます。システム専用キーは変更できません。"
+      "value": "Dock IPTV が受信できるキーのみ割り当てられます。システム専用キーは変更できません。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "يمكن تعيين الأزرار التي يتلقاها FLUX فقط. تظل أزرار النظام محجوزة."
+      "value": "يمكن تعيين الأزرار التي يتلقاها Dock IPTV فقط. تظل أزرار النظام محجوزة."
      }
     }
    }
@@ -65469,106 +65209,106 @@
     }
    }
   },
-  "FLUX se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le.": {
+  "Dock IPTV se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le."
+      "value": "Dock IPTV se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX closes to update itself, then opens again. If it does not come back, open it again."
+      "value": "Dock IPTV closes to update itself, then opens again. If it does not come back, open it again."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX se cierra para actualizarse y vuelve a abrirse. Si no vuelve, ábrelo de nuevo."
+      "value": "Dock IPTV se cierra para actualizarse y vuelve a abrirse. Si no vuelve, ábrelo de nuevo."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "O FLUX fecha para se atualizar e abre novamente. Se não voltar, abra-o de novo."
+      "value": "O Dock IPTV fecha para se atualizar e abre novamente. Se não voltar, abra-o de novo."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX закроется для обновления и откроется снова. Если он не вернётся, откройте его ещё раз."
+      "value": "Dock IPTV закроется для обновления и откроется снова. Если он не вернётся, откройте его ещё раз."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX 将关闭以进行更新，然后重新打开。如果没有自动返回，请重新打开。"
+      "value": "Dock IPTV 将关闭以进行更新，然后重新打开。如果没有自动返回，请重新打开。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX はアップデートのために終了し、その後もう一度開きます。戻らない場合は、もう一度開いてください。"
+      "value": "Dock IPTV はアップデートのために終了し、その後もう一度開きます。戻らない場合は、もう一度開いてください。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "يُغلق FLUX ليتحدّث ثم يُفتح من جديد. إذا لم يعد، افتحه مرة أخرى."
+      "value": "يُغلق Dock IPTV ليتحدّث ثم يُفتح من جديد. إذا لم يعد، افتحه مرة أخرى."
      }
     }
    }
   },
-  "La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser FLUX à installer des applications, pressez de nouveau « Mettre à jour ».": {
+  "La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser Dock IPTV à installer des applications, pressez de nouveau « Mettre à jour ».": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser FLUX à installer des applications, pressez de nouveau « Mettre à jour »."
+      "value": "La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser Dock IPTV à installer des applications, pressez de nouveau « Mettre à jour »."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "The update is not installed. If Android has just asked you to allow FLUX to install apps, press “Update” again."
+      "value": "The update is not installed. If Android has just asked you to allow Dock IPTV to install apps, press “Update” again."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "La actualización no está instalada. Si Android acaba de pedirle que permita a FLUX instalar aplicaciones, pulse «Actualizar» de nuevo."
+      "value": "La actualización no está instalada. Si Android acaba de pedirle que permita a Dock IPTV instalar aplicaciones, pulse «Actualizar» de nuevo."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "A atualização não está instalada. Se o Android acabou de pedir para permitir que o FLUX instale aplicações, prima «Atualizar» novamente."
+      "value": "A atualização não está instalada. Se o Android acabou de pedir para permitir que o Dock IPTV instale aplicações, prima «Atualizar» novamente."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Обновление не установлено. Если Android только что попросил разрешить FLUX устанавливать приложения, нажмите «Обновить» ещё раз."
+      "value": "Обновление не установлено. Если Android только что попросил разрешить Dock IPTV устанавливать приложения, нажмите «Обновить» ещё раз."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "更新尚未安装。如果 Android 刚刚请您允许 FLUX 安装应用，请再次按“更新”。"
+      "value": "更新尚未安装。如果 Android 刚刚请您允许 Dock IPTV 安装应用，请再次按“更新”。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "アップデートはインストールされていません。Android から FLUX にアプリのインストールを許可するよう求められた場合は、もう一度「アップデート」を押してください。"
+      "value": "アップデートはインストールされていません。Android から Dock IPTV にアプリのインストールを許可するよう求められた場合は、もう一度「アップデート」を押してください。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "لم يُثبَّت التحديث. إذا طلب منك Android للتو السماح لـ FLUX بتثبيت التطبيقات، فاضغط على «تحديث» مرة أخرى."
+      "value": "لم يُثبَّت التحديث. إذا طلب منك Android للتو السماح لـ Dock IPTV بتثبيت التطبيقات، فاضغط على «تحديث» مرة أخرى."
      }
     }
    }
@@ -65677,42 +65417,42 @@
     }
    }
   },
-  "Lecteur de FLUX": {
+  "Lecteur de Dock IPTV": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Lecteur de FLUX"
+      "value": "Lecteur de Dock IPTV"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX player"
+      "value": "Dock IPTV player"
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Reproductor de FLUX"
+      "value": "Reproductor de Dock IPTV"
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Leitor do FLUX"
+      "value": "Leitor do Dock IPTV"
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Плеер FLUX"
+      "value": "Плеер Dock IPTV"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "FLUX 播放器"
+      "value": "Dock IPTV 播放器"
      }
     },
     "ja": {
@@ -65724,47 +65464,47 @@
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "مشغّل FLUX"
+      "value": "مشغّل Dock IPTV"
      }
     }
    }
   },
-  "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de FLUX seulement si l’image n’apparaît pas.": {
+  "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de Dock IPTV seulement si l’image n’apparaît pas.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de FLUX seulement si l’image n’apparaît pas."
+      "value": "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de Dock IPTV seulement si l’image n’apparaît pas."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "The device player also plays what the browser cannot decode. Go back to the FLUX player only if no picture appears."
+      "value": "The device player also plays what the browser cannot decode. Go back to the Dock IPTV player only if no picture appears."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "El reproductor del dispositivo también reproduce lo que el navegador no decodifica. Vuelva al reproductor de FLUX solo si no aparece la imagen."
+      "value": "El reproductor del dispositivo también reproduce lo que el navegador no decodifica. Vuelva al reproductor de Dock IPTV solo si no aparece la imagen."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "O leitor do dispositivo também reproduz o que o navegador não descodifica. Volte ao leitor do FLUX apenas se a imagem não aparecer."
+      "value": "O leitor do dispositivo também reproduz o que o navegador não descodifica. Volte ao leitor do Dock IPTV apenas se a imagem não aparecer."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Плеер устройства воспроизводит и то, что не декодирует браузер. Возвращайтесь к плееру FLUX, только если изображение не появляется."
+      "value": "Плеер устройства воспроизводит и то, что не декодирует браузер. Возвращайтесь к плееру Dock IPTV, только если изображение не появляется."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "设备播放器还能播放浏览器无法解码的内容。仅在没有画面时才改回 FLUX 播放器。"
+      "value": "设备播放器还能播放浏览器无法解码的内容。仅在没有画面时才改回 Dock IPTV 播放器。"
      }
     },
     "ja": {
@@ -65776,7 +65516,7 @@
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "مشغّل الجهاز يشغّل أيضًا ما لا يستطيع المتصفح فك ترميزه. عُد إلى مشغّل FLUX فقط إذا لم تظهر الصورة."
+      "value": "مشغّل الجهاز يشغّل أيضًا ما لا يستطيع المتصفح فك ترميزه. عُد إلى مشغّل Dock IPTV فقط إذا لم تظهر الصورة."
      }
     }
    }
@@ -65833,42 +65573,42 @@
     }
    }
   },
-  "La liste reste sur l’appareil et s’ouvre sans attendre. FLUX la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.": {
+  "La liste reste sur l’appareil et s’ouvre sans attendre. Dock IPTV la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "La liste reste sur l’appareil et s’ouvre sans attendre. FLUX la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser."
+      "value": "La liste reste sur l’appareil et s’ouvre sans attendre. Dock IPTV la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "The list stays on the device and opens without waiting. FLUX reads it again from the provider when it opens, once this delay has passed, or with Refresh."
+      "value": "The list stays on the device and opens without waiting. Dock IPTV reads it again from the provider when it opens, once this delay has passed, or with Refresh."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "La lista se queda en el dispositivo y se abre sin esperar. FLUX vuelve a leerla en el proveedor al abrirse, cuando ha pasado este plazo, o con Actualizar."
+      "value": "La lista se queda en el dispositivo y se abre sin esperar. Dock IPTV vuelve a leerla en el proveedor al abrirse, cuando ha pasado este plazo, o con Actualizar."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "A lista fica no dispositivo e abre sem esperar. O FLUX volta a lê-la no fornecedor ao abrir, quando este prazo tiver passado, ou com Atualizar."
+      "value": "A lista fica no dispositivo e abre sem esperar. O Dock IPTV volta a lê-la no fornecedor ao abrir, quando este prazo tiver passado, ou com Atualizar."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Список хранится на устройстве и открывается без ожидания. FLUX заново загружает его у провайдера при запуске, когда этот срок истёк, или по кнопке «Обновить»."
+      "value": "Список хранится на устройстве и открывается без ожидания. Dock IPTV заново загружает его у провайдера при запуске, когда этот срок истёк, или по кнопке «Обновить»."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "列表保存在设备上，打开时无需等待。超过此期限后，FLUX 会在启动时向提供商重新读取列表，也可以使用“刷新”。"
+      "value": "列表保存在设备上，打开时无需等待。超过此期限后，Dock IPTV 会在启动时向提供商重新读取列表，也可以使用“刷新”。"
      }
     },
     "ja": {
@@ -65880,7 +65620,7 @@
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "تبقى القائمة على الجهاز وتُفتح دون انتظار. يعيد FLUX قراءتها من المزوّد عند فتحه بعد انقضاء هذه المدة، أو عبر «تحديث»."
+      "value": "تبقى القائمة على الجهاز وتُفتح دون انتظار. يعيد Dock IPTV قراءتها من المزوّد عند فتحه بعد انقضاء هذه المدة، أو عبر «تحديث»."
      }
     }
    }
@@ -66145,42 +65885,42 @@
     }
    }
   },
-  "La liste n’a pas pu être mise à jour : %@ FLUX montre celle du %@.": {
+  "La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "La liste n’a pas pu être mise à jour : %@ FLUX montre celle du %@."
+      "value": "La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "The list could not be updated: %1$@ FLUX shows the one from %2$@."
+      "value": "The list could not be updated: %1$@ Dock IPTV shows the one from %2$@."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "No se pudo actualizar la lista: %1$@ FLUX muestra la del %2$@."
+      "value": "No se pudo actualizar la lista: %1$@ Dock IPTV muestra la del %2$@."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Não foi possível atualizar a lista: %1$@ O FLUX mostra a de %2$@."
+      "value": "Não foi possível atualizar a lista: %1$@ O Dock IPTV mostra a de %2$@."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "Не удалось обновить список: %1$@ FLUX показывает список от %2$@."
+      "value": "Не удалось обновить список: %1$@ Dock IPTV показывает список от %2$@."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "无法更新列表：%1$@ FLUX 显示的是 %2$@ 的列表。"
+      "value": "无法更新列表：%1$@ Dock IPTV 显示的是 %2$@ 的列表。"
      }
     },
     "ja": {
@@ -66192,7 +65932,7 @@
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "تعذّر تحديث القائمة: %1$@ يعرض FLUX قائمة %2$@."
+      "value": "تعذّر تحديث القائمة: %1$@ يعرض Dock IPTV قائمة %2$@."
      }
     }
    }
@@ -66353,42 +66093,42 @@
     }
    }
   },
-  "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de FLUX. Choisissez-en un seul si un flux se lit mieux avec lui.": {
+  "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de Dock IPTV. Choisissez-en un seul si un flux se lit mieux avec lui.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de FLUX. Choisissez-en un seul si un flux se lit mieux avec lui."
+      "value": "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de Dock IPTV. Choisissez-en un seul si un flux se lit mieux avec lui."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Automatic tries VLC, then the device player, then the FLUX player. Choose a single one if a stream plays better with it."
+      "value": "Automatic tries VLC, then the device player, then the Dock IPTV player. Choose a single one if a stream plays better with it."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "Automático prueba VLC, luego el reproductor del dispositivo y después el de FLUX. Elija uno solo si un flujo se reproduce mejor con él."
+      "value": "Automático prueba VLC, luego el reproductor del dispositivo y después el de Dock IPTV. Elija uno solo si un flujo se reproduce mejor con él."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "Automático tenta o VLC, depois o leitor do dispositivo e, por fim, o do FLUX. Escolha apenas um se um fluxo for reproduzido melhor com ele."
+      "value": "Automático tenta o VLC, depois o leitor do dispositivo e, por fim, o do Dock IPTV. Escolha apenas um se um fluxo for reproduzido melhor com ele."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "«Авто» пробует VLC, затем плеер устройства, затем плеер FLUX. Выберите один, если поток лучше воспроизводится с ним."
+      "value": "«Авто» пробует VLC, затем плеер устройства, затем плеер Dock IPTV. Выберите один, если поток лучше воспроизводится с ним."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "“自动”会依次尝试 VLC、设备播放器和 FLUX 播放器。如果某个流用其中一个播放得更好,请只选择它。"
+      "value": "“自动”会依次尝试 VLC、设备播放器和 Dock IPTV 播放器。如果某个流用其中一个播放得更好,请只选择它。"
      }
     },
     "ja": {
@@ -66400,59 +66140,59 @@
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "يجرّب الوضع التلقائي VLC، ثم مشغّل الجهاز، ثم مشغّل FLUX. اختر واحدًا فقط إذا كان البث يعمل معه بشكل أفضل."
+      "value": "يجرّب الوضع التلقائي VLC، ثم مشغّل الجهاز، ثم مشغّل Dock IPTV. اختر واحدًا فقط إذا كان البث يعمل معه بشكل أفضل."
      }
     }
    }
   },
-  "libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour FLUX sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet.": {
+  "libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour Dock IPTV sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour FLUX sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet."
+      "value": "libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour Dock IPTV sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "libVLC is a separate component that its license allows to be replaced. It is built for FLUX without its GPL parts: the recipe is published with the application's code, and the notices of its components are in the package."
+      "value": "libVLC is a separate component that its license allows to be replaced. It is built for Dock IPTV without its GPL parts: the recipe is published with the application's code, and the notices of its components are in the package."
      }
     },
     "es": {
      "stringUnit": {
       "state": "translated",
-      "value": "libVLC es un componente independiente que su licencia permite sustituir. Se compila para FLUX sin sus partes bajo GPL: la receta se publica con el código de la aplicación y los avisos de sus componentes están en el paquete."
+      "value": "libVLC es un componente independiente que su licencia permite sustituir. Se compila para Dock IPTV sin sus partes bajo GPL: la receta se publica con el código de la aplicación y los avisos de sus componentes están en el paquete."
      }
     },
     "pt": {
      "stringUnit": {
       "state": "translated",
-      "value": "O libVLC é um componente separado que a sua licença permite substituir. É compilado para o FLUX sem as suas partes sob GPL: a receita é publicada com o código da aplicação e os avisos dos seus componentes estão no pacote."
+      "value": "O libVLC é um componente separado que a sua licença permite substituir. É compilado para o Dock IPTV sem as suas partes sob GPL: a receita é publicada com o código da aplicação e os avisos dos seus componentes estão no pacote."
      }
     },
     "ru": {
      "stringUnit": {
       "state": "translated",
-      "value": "libVLC — отдельный компонент, который по лицензии можно заменить. Он собран для FLUX без частей под GPL: рецепт сборки опубликован вместе с кодом приложения, а уведомления его компонентов находятся в пакете."
+      "value": "libVLC — отдельный компонент, который по лицензии можно заменить. Он собран для Dock IPTV без частей под GPL: рецепт сборки опубликован вместе с кодом приложения, а уведомления его компонентов находятся в пакете."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "libVLC 是一个独立组件,其许可证允许替换。它为 FLUX 构建时不含 GPL 部分:构建方法随应用程序代码一同发布,其组件的声明包含在安装包中。"
+      "value": "libVLC 是一个独立组件,其许可证允许替换。它为 Dock IPTV 构建时不含 GPL 部分:构建方法随应用程序代码一同发布,其组件的声明包含在安装包中。"
      }
     },
     "ja": {
      "stringUnit": {
       "state": "translated",
-      "value": "libVLC は独立したコンポーネントで、ライセンスにより差し替えが認められています。GPL の部分を除いて FLUX 向けにビルドされています。ビルド手順はアプリのコードとともに公開され、各コンポーネントの通知はパッケージに含まれています。"
+      "value": "libVLC は独立したコンポーネントで、ライセンスにより差し替えが認められています。GPL の部分を除いて Dock IPTV 向けにビルドされています。ビルド手順はアプリのコードとともに公開され、各コンポーネントの通知はパッケージに含まれています。"
      }
     },
     "ar": {
      "stringUnit": {
       "state": "translated",
-      "value": "‏libVLC مكوّن مستقل تسمح رخصته باستبداله. وهو مبني لـ FLUX من دون أجزائه الخاضعة لرخصة GPL: تُنشر طريقة البناء مع شيفرة التطبيق، وإشعارات مكوّناته موجودة في الحزمة."
+      "value": "‏libVLC مكوّن مستقل تسمح رخصته باستبداله. وهو مبني لـ Dock IPTV من دون أجزائه الخاضعة لرخصة GPL: تُنشر طريقة البناء مع شيفرة التطبيق، وإشعارات مكوّناته موجودة في الحزمة."
      }
     }
    }
@@ -66505,6 +66245,1566 @@
      "stringUnit": {
       "state": "translated",
       "value": "جلسة VLC السابقة لم تنته: مشغّل الجهاز فقط"
+     }
+    }
+   }
+  },
+  "La chaîne met du temps à répondre…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La chaîne met du temps à répondre…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The channel is slow to answer…"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "El canal tarda en responder…"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O canal está a demorar a responder…"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Канал долго не отвечает…"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "频道响应较慢…"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "チャンネルの応答に時間がかかっています…"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "القناة تتأخر في الاستجابة…"
+     }
+    }
+   }
+  },
+  "Toujours rien : dernier essai…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Toujours rien : dernier essai…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Still nothing: last try…"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Todavía nada: último intento…"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ainda nada: última tentativa…"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Пока ничего: последняя попытка…"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "仍无响应：最后一次尝试…"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "まだ応答がありません。最後の試行中…"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "لا شيء بعد: المحاولة الأخيرة…"
+     }
+    }
+   }
+  },
+  "Cette chaîne n’envoie que du son pour le moment.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cette chaîne n’envoie que du son pour le moment."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This channel is only sending sound right now."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Este canal solo envía sonido por ahora."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Este canal só envia som neste momento."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Сейчас этот канал передаёт только звук."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "该频道目前只有声音。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "このチャンネルは現在音声のみです。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "هذه القناة ترسل الصوت فقط حاليًا."
+     }
+    }
+   }
+  },
+  "Cette chaîne n’envoie rien pour le moment.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cette chaîne n’envoie rien pour le moment."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This channel is not sending anything right now."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Este canal no envía nada por ahora."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Este canal não envia nada neste momento."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Сейчас этот канал ничего не передаёт."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "该频道目前没有任何信号。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "このチャンネルは現在何も送信していません。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "هذه القناة لا ترسل شيئًا حاليًا."
+     }
+    }
+   }
+  },
+  "Cette chaîne n’existe plus chez le fournisseur.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cette chaîne n’existe plus chez le fournisseur."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The provider no longer has this channel."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "El proveedor ya no tiene este canal."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O fornecedor já não tem este canal."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "У провайдера больше нет этого канала."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "提供商已不再提供该频道。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "このチャンネルは提供元にもうありません。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "لم تعد هذه القناة متوفرة لدى المزوّد."
+     }
+    }
+   }
+  },
+  "Le serveur refuse cette chaîne. L’abonnement est peut-être déjà utilisé ailleurs.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le serveur refuse cette chaîne. L’abonnement est peut-être déjà utilisé ailleurs."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The server refuses this channel. The subscription may already be in use elsewhere."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "El servidor rechaza este canal. Es posible que la suscripción ya se esté usando en otro lugar."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O servidor recusa este canal. A subscrição pode já estar a ser usada noutro lugar."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Сервер отказывает в этом канале. Возможно, подписка уже используется в другом месте."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "服务器拒绝了该频道。订阅可能已在其他地方使用。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "サーバーがこのチャンネルを拒否しました。契約が別の場所で使用中の可能性があります。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يرفض الخادم هذه القناة. قد يكون الاشتراك مستخدمًا في مكان آخر."
+     }
+    }
+   }
+  },
+  "Le serveur de cette chaîne est en panne.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le serveur de cette chaîne est en panne."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This channel’s server is down."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "El servidor de este canal no funciona."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O servidor deste canal está em baixo."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Сервер этого канала не работает."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "该频道的服务器出现故障。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "このチャンネルのサーバーに障害が発生しています。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "خادم هذه القناة معطّل."
+     }
+    }
+   }
+  },
+  "Cette chaîne n’envoie pas d’image pour le moment.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cette chaîne n’envoie pas d’image pour le moment."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This channel is not sending a picture right now."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Este canal no envía imagen por ahora."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Este canal não envia imagem neste momento."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Сейчас этот канал не передаёт изображение."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "该频道目前没有画面。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "このチャンネルは現在映像を送信していません。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "هذه القناة لا ترسل صورة حاليًا."
+     }
+    }
+   }
+  },
+  "Cette chaîne n’a pas pu être lue.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cette chaîne n’a pas pu être lue."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This channel could not be played."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No se ha podido reproducir este canal."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Não foi possível reproduzir este canal."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Не удалось воспроизвести этот канал."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "无法播放该频道。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "このチャンネルを再生できませんでした。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تعذّر تشغيل هذه القناة."
+     }
+    }
+   }
+  },
+  "FILMS": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FILMS"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "MOVIES"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "PELÍCULAS"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FILMES"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ФИЛЬМЫ"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "电影"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "映画"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "الأفلام"
+     }
+    }
+   }
+  },
+  "FAVORIS": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FAVORIS"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FAVORITES"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FAVORITOS"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FAVORITOS"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ИЗБРАННОЕ"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "收藏"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "お気に入り"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "المفضلة"
+     }
+    }
+   }
+  },
+  "RECHERCHE": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "RECHERCHE"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "SEARCH"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "BÚSQUEDA"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "PESQUISA"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ПОИСК"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "搜索"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "検索"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "البحث"
+     }
+    }
+   }
+  },
+  "CHAÎNES TV": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "CHAÎNES TV"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "TV CHANNELS"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "CANALES DE TV"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "CANAIS DE TV"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ТЕЛЕКАНАЛЫ"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "电视频道"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "テレビチャンネル"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "قنوات التلفاز"
+     }
+    }
+   }
+  },
+  "Rouge": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Rouge"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Red"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Rojo"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vermelho"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Красный"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "红色"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "赤"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "أحمر"
+     }
+    }
+   }
+  },
+  "Orange": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Orange"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Orange"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Naranja"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Laranja"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Оранжевый"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "橙色"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "オレンジ"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "برتقالي"
+     }
+    }
+   }
+  },
+  "Bleu": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bleu"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Blue"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Azul"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Azul"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Синий"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "蓝色"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "青"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "أزرق"
+     }
+    }
+   }
+  },
+  "Violet": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Violet"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Purple"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Violeta"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Violeta"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Фиолетовый"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "紫色"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "紫"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "بنفسجي"
+     }
+    }
+   }
+  },
+  "Couleur de la sélection": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Couleur de la sélection"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Selection color"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Color de la selección"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cor da seleção"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Цвет выделения"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "选中颜色"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "選択の色"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "لون التحديد"
+     }
+    }
+   }
+  },
+  "Le cadre de la chaîne, de la jaquette ou du bouton sélectionnés, sur tous les écrans.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le cadre de la chaîne, de la jaquette ou du bouton sélectionnés, sur tous les écrans."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The frame of the selected channel, cover or button, on every screen."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "El marco del canal, la carátula o el botón seleccionados, en todas las pantallas."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A moldura do canal, da capa ou do botão selecionados, em todos os ecrãs."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Рамка выбранного канала, обложки или кнопки на всех экранах."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "所有界面中所选频道、封面或按钮的边框。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "すべての画面で、選択中のチャンネル、カバー、ボタンの枠。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "إطار القناة أو الغلاف أو الزر المحدد، في كل الشاشات."
+     }
+    }
+   }
+  },
+  "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube. Le film lui-même n’est jamais lu à leur place.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube. Le film lui-même n’est jamais lu à leur place."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Trailers are looked for in the language of the application, otherwise in the film’s own. The film’s name and year are sent to Wikidata and the Internet Archive, and a video’s identifier to YouTube. The film itself is never played in their place."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Los tráileres se buscan en el idioma de la aplicación y, si no, en el de la película. El nombre y el año de la película se envían a Wikidata y a Internet Archive, y el identificador de un vídeo a YouTube. Nunca se reproduce la propia película en su lugar."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Os trailers são procurados na língua da aplicação ou, caso não existam, na do filme. O nome e o ano do filme são enviados para a Wikidata e o Internet Archive, e o identificador de um vídeo para o YouTube. O próprio filme nunca é reproduzido em seu lugar."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Трейлеры ищутся на языке приложения, а если их нет — на языке фильма. Название и год фильма отправляются в Wikidata и Internet Archive, идентификатор видео — в YouTube. Сам фильм вместо них никогда не воспроизводится."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "预告片优先以应用语言查找，否则以影片原语言查找。影片名称和年份会发送给 Wikidata 和 Internet Archive，视频标识会发送给 YouTube。绝不会用影片本身代替预告片播放。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "予告編はアプリの言語で、なければ映画の言語で検索されます。映画の題名と年は Wikidata と Internet Archive に、動画の識別子は YouTube に送信されます。予告編の代わりに映画本編が再生されることはありません。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يُبحث عن الإعلانات بلغة التطبيق، وإلا فبلغة الفيلم. يُرسل اسم الفيلم وسنته إلى Wikidata وInternet Archive، ومعرّف الفيديو إلى YouTube. لا يُشغَّل الفيلم نفسه أبدًا بدلًا منها."
+     }
+    }
+   }
+  },
+  "Titre original et langue des films, CC0": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Titre original et langue des films, CC0"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Original title and language of films, CC0"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Título original e idioma de las películas, CC0"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Título original e língua dos filmes, CC0"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Оригинальное название и язык фильмов, CC0"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "影片原名与语言，CC0"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "映画の原題と言語、CC0"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "العنوان الأصلي ولغة الأفلام، CC0"
+     }
+    }
+   }
+  },
+  "Derniers ajouts": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Derniers ajouts"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Latest additions"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Últimas novedades"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Últimas novidades"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Недавно добавленные"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "最近添加"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "最近の追加"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "أحدث الإضافات"
+     }
+    }
+   }
+  },
+  "À découvrir": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "À découvrir"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "To discover"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Para descubrir"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A descobrir"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Рекомендуем"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "发现"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "おすすめ"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "للاكتشاف"
+     }
+    }
+   }
+  },
+  "Vos chaînes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vos chaînes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Your channels"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tus canales"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Os seus canais"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ваши каналы"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "您的频道"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "あなたのチャンネル"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "قنواتك"
+     }
+    }
+   }
+  },
+  "Recherches récentes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Recherches récentes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Recent searches"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Búsquedas recientes"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pesquisas recentes"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Недавние запросы"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "最近搜索"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "最近の検索"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "عمليات البحث الأخيرة"
+     }
+    }
+   }
+  },
+  "Toutes les pages": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Toutes les pages"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "All pages"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Todas las páginas"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Todas as páginas"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Все страницы"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "所有页面"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "すべてのページ"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "كل الصفحات"
+     }
+    }
+   }
+  },
+  "Refaire cette recherche": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Refaire cette recherche"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Search again"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Repetir esta búsqueda"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Repetir esta pesquisa"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Повторить этот поиск"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "重新搜索"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "もう一度検索"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "إعادة هذا البحث"
+     }
+    }
+   }
+  },
+  "Reprendre · %lld %% vus": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reprendre · %lld %% vus"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Resume · %lld%% watched"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reanudar · %lld %% visto"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Retomar · %lld %% visto"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Продолжить · просмотрено %lld %%"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "继续观看 · 已看 %lld%%"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "続きから・%lld%% 視聴済み"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "متابعة · شوهد %lld%%"
+     }
+    }
+   }
+  },
+  "Fiches": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Fiches"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Title pages"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Fichas"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Fichas"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Карточки"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "详情页"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "詳細ページ"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "صفحات العناوين"
+     }
+    }
+   }
+  },
+  "Maintenir pour choisir les favoris et les listes.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Maintenir pour choisir les favoris et les listes."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hold to choose favorites and lists."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mantén pulsado para elegir favoritos y listas."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mantenha premido para escolher favoritos e listas."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Удерживайте, чтобы выбрать избранное и списки."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "按住可选择收藏和列表。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "長押しでお気に入りとリストを選択します。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "اضغط مطولًا لاختيار المفضلة والقوائم."
      }
     }
    }

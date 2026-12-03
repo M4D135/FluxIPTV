@@ -12,7 +12,7 @@
   };
   window.fluxBootFailed = function () {
     if (!status.parentNode) return;
-    status.querySelector("p").textContent = "FLUX n’a pas pu démarrer dans ce navigateur.";
+    status.querySelector("p").textContent = "Dock IPTV n’a pas pu démarrer dans ce navigateur.";
     downloads.hidden = false;
     retry.hidden = false;
     retry.focus();

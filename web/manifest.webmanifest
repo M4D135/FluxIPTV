@@ -1,6 +1,6 @@
 {
-  "name": "FLUX IPTV",
-  "short_name": "FLUX",
+  "name": "Dock IPTV",
+  "short_name": "Dock IPTV",
   "id": "./",
   "start_url": "./",
   "scope": "./",

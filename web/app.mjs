@@ -35,8 +35,10 @@ import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
 import { dockOrder, screenNavigation, onHold } from "./desktop.mjs";
+import { liveMemory } from "./live-opening.mjs";
 import { createPlayer, devicePlayers, devicePlayerGuarded, trustDevicePlayer, warmDevicePlayers } from "./player.mjs";
-import { settings } from "./settings.mjs";
+import { pages as settingsPages, settings } from "./settings.mjs";
+import * as homeShelves from "./home-shelf.mjs";
 import { mountControls, playbackTime } from "./controls.mjs";
 import { installRemoteControls } from "./remote-controls.mjs";
 import { mountContinuousGrid } from "./continuous-grid.mjs";
@@ -79,6 +81,8 @@ const prefs = Object.assign(
     muted: "off",
     subs: "off",
     focusLook: "halo",
+    selectionColor: "red",
+    trailers: "on",
     catalogScrollAxis: "vertical",
   },
   storeGet("preferences", {}),
@@ -147,7 +151,7 @@ if (prefs.dockResume == null) {
 const translateTemplate = staticTranslations(document.body);
 translateTemplate();
 void checkPlatformUpdate().catch(() => {});
-// A television leaves its applications open: coming back to FLUX looks for a release again.
+// A television leaves its applications open: coming back to Dock IPTV looks for a release again.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") void checkPlatformUpdate().catch(() => {});
 });
@@ -192,9 +196,12 @@ let indexed = null;
 // The player that fills the screen is one of the device where the application has some.
 // "on", the choice of a new installation, is « Automatique »: VLC, then Android's own player.
 const wantedPlayers = () => ({ off: [], device: ["device"], vlc: ["vlc"] })[prefs.devicePlayer] || ["vlc", "device"];
-const player = createPlayer($("#player"), (m) => {
-  $("#play-status").textContent = uiText(m);
-}, () => Number(prefs.timeout), () => prefs.liveBufferMinutes, wantedPlayers);
+const player = createPlayer($("#player"), (m, details) => {
+  $("#play-status").textContent = uiText(m) + (details ? "\n" + details : "");
+}, () => Number(prefs.timeout), () => prefs.liveBufferMinutes, wantedPlayers,
+  liveMemory(() => storeGet("live-choices", null), kept => storePut("live-choices", kept)));
+/** What a channel is remembered by, and its category: their names are kept nowhere. */
+const channelOf = item => item?.kind === "live" ? { source: sourceKey, id: item.id, group: item.group || "" } : null;
 setTimeout(() => warmDevicePlayers(wantedPlayers()), 1500);
 for (const i of document.querySelectorAll("[data-icon]"))
   i.replaceWith(icon(i.dataset.icon));
@@ -230,6 +237,7 @@ function savePref(k, v) {
 function applyPrefs() {
   for (const k of ["motion", "glass", "dock", "dockPosition", "magnify", "focusLook"])
     document.body.dataset[k] = prefs[k];
+  document.body.dataset.selection = prefs.selectionColor;
 }
 function sectionName(p) {
   return rooms[p]?.title || uiText("Accueil");
@@ -374,7 +382,7 @@ async function restoreSource() {
     listDate = opened.kept ? kept.savedAt : Date.now();
     setSource(opened.source, opened.key, route());
     if (!opened.kept) void keepList(opened.source);
-    else if (missed) notice(uiText("Mise à jour de la liste"), uiText("La liste n’a pas pu être mise à jour : %@ FLUX montre celle du %@.", missed.message, listDay(kept.savedAt)));
+    else if (missed) notice(uiText("Mise à jour de la liste"), uiText("La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.", missed.message, listDay(kept.savedAt)));
   } catch (error) {
     if (!dialog.open) return;
     status.textContent = error.message;
@@ -482,6 +490,7 @@ async function openCollection(item) {
     if (source !== origin || route() !== path || dialog.open) return;
     if (changed) {
       drawDock();
+      if (homeShelf) void readHome();
       if (rooms[path]?.kind || path === "favoris" || path === "recherche") await browse(path);
     }
     const originalTile = launcher?.closest(".media-item");
@@ -643,10 +652,9 @@ function clock() {
 function describeHome(room) {
   const r = rooms[room];
   if (r.kind)
-    return (
-      textCount(count(r.kind), r.one, r.many) +
-      (room === "direct" ? " en direct" : "")
-    );
+    return room === "direct"
+      ? textCount(count(r.kind), "chaîne en direct", "chaînes en direct")
+      : textCount(count(r.kind), r.one, r.many);
   if (room === "recherche")
     return (
       uiText({ live: "Rechercher une chaîne", series: "Rechercher une série", movie: "Rechercher un film" }[activeKind()])
@@ -662,10 +670,10 @@ function describeHome(room) {
 function pickHome(room, initial = false) {
   if (!rooms[room]) return;
   homeRoom = room;
-  if (!source || route() !== "accueil") return;
+  if (!source || route() !== "accueil" || !$("#room-title")) return;
   showAppearance(prefs, initial ? "accueil" : room);
-  $("#room-title").textContent = rooms[room].title;
-  $("#room-line").textContent = describeHome(room);
+  sayHome(rooms[room].title, describeHome(room));
+  if (homeShelf) showHomeShelf();
 }
 function highlightDock(target) {
   const items = [...dock.querySelectorAll(".dock-item")];
@@ -783,7 +791,7 @@ function welcome() {
   const box = el("section", null, "welcome");
   box.append(
     icon("flux"),
-    el("h1", uiText("Bienvenue dans FLUX")),
+    el("h1", uiText("Bienvenue dans Dock IPTV")),
     el("p", uiText("Chargez votre liste pour retrouver vos chaînes, films et séries.")),
   );
   const types = el("div", null, "welcome-types");
@@ -807,10 +815,252 @@ function home() {
   h.id = "room-title";
   const p = el("p");
   p.id = "room-line";
-  box.append(h, p);
-  main.replaceChildren(box);
+  const story = el("p");
+  story.id = "room-story";
+  box.append(h, p, story);
+  const stage = el("section", null, "home-shelf");
+  stage.setAttribute("aria-label", uiText("Accueil"));
+  main.replaceChildren(box, stage);
   $("#home-source").textContent = source.label;
+  homeShelf = homeShelves.mountHomeShelf(stage, {
+    button: homeTile, heading: homeHeading, rest: restOnTile, leave: leaveTile,
+    bar: () => preferredDockItem()?.focus(),
+  });
   pickHome(homeRoom, true);
+  void readHome();
+}
+
+// ---- The shelf of the home screen: see home-shelf.mjs.
+let homeShelf = null, homeContent = null, homePicks = null, homeRest, homeRestJob;
+const homeDetails = new Map(), homeProgrammes = new Map();
+function sayHome(title, line, story = "", tile = false) {
+  $("#room-title").textContent = title;
+  $("#room-line").textContent = line;
+  $("#room-story").textContent = story;
+  $("#room-title").parentNode.classList.toggle("of-tile", tile);
+}
+function homePlace() {
+  const probe = el("i");
+  probe.style.cssText = "position:absolute;visibility:hidden;width:calc(500 * var(--s))";
+  document.body.append(probe);
+  const u = Math.max(0.5, probe.getBoundingClientRect().width / 1000);
+  probe.remove();
+  const bar = $("#home-bar").getBoundingClientRect(), foot = dock.getBoundingClientRect();
+  if (!foot.height) return null;
+  // The icons grow out of the bar, up to the half of their size.
+  const tile = dock.querySelector(".dock-tile")?.offsetHeight || 0;
+  const zoom = { off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7 }[prefs.magnify] ?? 1.55;
+  const top = dock.querySelector(".dock-tile")?.offsetParent ? foot.top + 10 * u * 2 - tile * 0.36 * zoom : foot.top;
+  return homeShelves.place({ top: bar.bottom, foot: Math.min(foot.top, top), unit: u, width: document.documentElement.clientWidth });
+}
+function showHomeShelf() {
+  const stage = main.querySelector(".home-shelf"), spot = homeContent && homePlace();
+  const shelf = homeContent?.[homeRoom];
+  const name = main.querySelector(".home-name");
+  stage.hidden = !spot || !shelf?.length;
+  name.classList.toggle("over-shelf", !stage.hidden);
+  if (stage.hidden) {
+    name.style.removeProperty("top"); name.style.removeProperty("height");
+    homeShelf.clear();
+    return;
+  }
+  name.style.top = spot.headlineTop + "px";
+  name.style.height = spot.headlineHeight + "px";
+  stage.style.top = spot.shelfTop + "px";
+  homeShelf.show(homeRoom, shelf, spot.metrics);
+}
+addEventListener("resize", () => { if (homeShelf && route() === "accueil" && source) showHomeShelf(); });
+/** The titles a list offers are chosen once for each list, apart from the first picture of the screen. */
+function pickHomeTitles() {
+  const day = Math.floor(Date.now() / 86400000);
+  const codes = kind => {
+    const room = Object.keys(rooms).find(name => rooms[name].kind === kind);
+    const own = regionPreferences[room] || [];
+    return own.length ? own : kind === "live" ? [] : [interfaceLocale.slice(0, 2), "mul"];
+  };
+  const stamp = JSON.stringify([day, codes("movie"), codes("series"), codes("live")]);
+  if (homePicks?.items === source.items && homePicks.stamp === stamp) return homePicks;
+  const of = kind => {
+    const wanted = new Set(codes(kind)), items = source.items.filter(item => item.kind === kind);
+    return homeShelves.pickTitles(items, day, wanted.size ? { accepts: item => wanted.has(localeFor(item)) } : {});
+  };
+  const own = new Set(codes("live"));
+  homePicks = { items: source.items, stamp, movie: of("movie"), series: of("series"),
+    live: homeShelves.categoryChannels(source.items.filter(item => item.kind === "live"),
+      { seen: byRoom.get("direct")?.subgroup, accepts: item => !own.size || own.has(localeFor(item)) }) };
+  return homePicks;
+}
+async function readHome() {
+  const origin = source, generation = viewGeneration;
+  const current = () => source === origin && generation === viewGeneration && route() === "accueil" && homeShelf;
+  const show = (map) => {
+    if (!current()) return;
+    homeContent = buildHome(map);
+    showHomeShelf();
+  };
+  await new Promise(resolve => setTimeout(resolve, 0));
+  if (!current()) return;
+  const known = recent.length || Object.keys(viewed).length || pinnedKeys().length || Object.values(favorites).some(keys => keys.length);
+  // The shelf first: what the keys of a whole list name is read behind it.
+  if (!known || !indexed) show(new Map());
+  if (known) show(await indexItems());
+}
+function buildHome(map) {
+  const picks = pickHomeTitles();
+  const resume = { movie: [], series: [] }, seen = new Set();
+  const unfinished = Object.entries(viewed).filter(([, entry]) => entry?.resumable).sort((a, b) => (b[1].time || 0) - (a[1].time || 0));
+  for (const [key, entry] of unfinished.slice(0, 40)) {
+    const item = map.get(entry.seriesKey || key);
+    if (!item || item.kind === "live" || homeShelves.isAdult(item.group) || seen.has(item.id)) continue;
+    seen.add(item.id);
+    resume[item.kind]?.push({ id: item.id, item, resume: key, progress: entry.fraction, badge: entry.code || "" });
+  }
+  const items = (keys, kind) => keys.map(key => map.get(key)).filter(item => item && (!kind || item.kind === kind));
+  const byName = list => [...list].sort((a, b) => a.title.localeCompare(b.title, interfaceLocale, { numeric: true }));
+  const lists = [];
+  for (const name of Object.keys(favorites)) {
+    for (const [room, kind] of [["direct", "live"], ["films", "movie"], ["series", "series"]]) {
+      const label = room === "direct" ? uiText("Chaînes") : rooms[room].title;
+      lists.push({ id: name + "-" + kind, kind, items: byName(items(savedKeys(name), kind)),
+        name: name === "Favoris" ? label : name + " · " + label });
+    }
+  }
+  return {
+    direct: homeShelves.channelShelf({ recent: items(recent, "live").filter(item => !homeShelves.isAdult(item.group)),
+      favorites: byName(items(savedKeys("Favoris"), "live")), category: picks.live.items, name: picks.live.name }),
+    films: homeShelves.titleShelf(resume.movie, picks.movie),
+    series: homeShelves.titleShelf(resume.series, picks.series),
+    favoris: homeShelves.listShelf(lists),
+    recherche: homeShelves.searchShelf(storeGet("searches", []), picks.movie.items.length ? picks.movie : picks.series),
+    reglages: homeShelves.pageShelf(settingsPages),
+  };
+}
+function homeHeading(group) {
+  return { resume: uiText("À reprendre"), channels: uiText("Vos chaînes"), live: group.name || uiText("En direct"),
+    newest: uiText("Derniers ajouts"), discover: uiText("À découvrir"), list: group.name,
+    queries: uiText("Recherches récentes"), pages: uiText("Toutes les pages") }[group.part];
+}
+function homeTile(tile, shape) {
+  const b = button("", () => openTile(tile, b));
+  if (tile.item) {
+    const item = tile.item;
+    b.setAttribute("aria-label", item.title);
+    const cover = sleeve(item, shape === "screen" ? "screen-face" : "cover-face");
+    if (tile.progress != null) {
+      const bar = el("span", null, "home-progress");
+      if (tile.badge) bar.append(el("small", tile.badge));
+      const line = el("i");
+      line.style.setProperty("--done", Math.max(3, Math.min(100, tile.progress * 100)) + "%");
+      bar.append(line);
+      cover.append(bar);
+    }
+    cover.append(el("span", "★", "saved-star"));
+    b.append(cover);
+    if (shape === "screen") b.append(el("strong", item.title), el("small", homeProgrammes.get(item.id)?.now?.title || item.group || ""));
+    void keyFor(item).then(key => {
+      b.dataset.favoriteKey = key;
+      b.classList.toggle("is-favorite", Object.values(favorites).some(keys => keys.includes(key)) || pinnedKeys().includes(key));
+    });
+    b.oncontextmenu = event => { event.preventDefault(); openCollection(item); };
+    onHold(b, () => openCollection(item));
+  } else {
+    b.append(...homeShelves.plateFace(tile.page ? tile.sign : "search", tile.page ? uiText(tile.page) : tile.query));
+    b.setAttribute("aria-label", tile.page ? uiText(tile.page) : tile.query);
+  }
+  return b;
+}
+function openTile(tile, node) {
+  if (tile.page) { section = tile.page; location.hash = "reglages"; return; }
+  if (tile.query) {
+    const kept = byRoom.get("recherche") || {};
+    byRoom.set("recherche", { ...kept, query: tile.query, selectedID: "", page: 0 });
+    location.hash = "recherche";
+    return;
+  }
+  if (document.activeElement !== node) node.focus({ preventScroll: true });
+  if (!tile.resume) openItem(tile.item);
+  else if (tile.item.kind === "movie") openPlayer(tile.item);
+  else void resumeEpisode(tile);
+}
+/** The episode left unfinished, found in its series. */
+async function resumeEpisode(tile) {
+  const origin = source, series = tile.item;
+  if (!origin?.episodes) { openItem(series); return; }
+  const job = new AbortController(), timeout = setTimeout(() => job.abort(), 8000);
+  try {
+    const seriesKey = await keyFor(series);
+    for (const episode of await origin.episodes(series.id, job.signal)) {
+      if (source !== origin || route() !== "accueil" || document.querySelector("dialog[open]")) return;
+      if (await keyFor(episode) === tile.resume) { openPlayer({ ...episode, kind: "episode", seriesKey }); return; }
+    }
+  } catch {} finally { clearTimeout(timeout); }
+  if (source === origin && route() === "accueil" && !document.querySelector("dialog[open]")) openItem(series);
+}
+function tileFacts(item, info) {
+  return [info.year, info.duration, String(info.genre || "").split(/[,·]/).map(word => word.trim()).filter(Boolean).slice(0, 3).join(", ")]
+    .filter(Boolean).join("  ·  ") || item.group || "";
+}
+/** What the home screen says of the tile the selection is on; its details are read once it rests there. */
+function restOnTile(tile, node) {
+  clearTimeout(homeRest);
+  homeRestJob?.abort();
+  stopPreview();
+  if (tile.page || tile.query) {
+    sayHome(tile.page ? uiText(tile.page) : tile.query, uiText(tile.page ? "Réglages" : "Refaire cette recherche"), "", true);
+    return;
+  }
+  const item = tile.item, info = { ...item, ...homeDetails.get(item.id) };
+  const line = tile.progress == null ? tileFacts(item, info)
+    : [tile.badge, uiText("Reprendre · %lld %% vus").replace("%lld", Math.round(tile.progress * 100)).replace("%%", "%")].filter(Boolean).join("  ·  ");
+  const programme = homeProgrammes.get(item.id);
+  const said = () => item.kind === "live" ? sayProgramme(item, homeProgrammes.get(item.id)) : sayHome(item.title, line, info.synopsis || "", true);
+  if (item.kind === "live") previewItem(item, node.querySelector(".sleeve"));
+  said();
+  if (item.kind !== "live" && item.backdrop) showAppearance(prefs, homeRoom, item.backdrop);
+  const job = homeRestJob = new AbortController();
+  homeRest = setTimeout(async () => {
+    const origin = source;
+    const stays = () => !job.signal.aborted && source === origin && route() === "accueil" && node.isConnected;
+    if (item.kind === "live") {
+      if (prefs.guide === "off" || typeof origin?.programmes !== "function") return;
+      if (!programme || programme.until < Date.now()) {
+        const list = await origin.programmes(item.id, job.signal).catch(() => null);
+        if (!list) return;
+        const time = Date.now(), now = list.find(show => show.start <= time && time < show.end);
+        homeProgrammes.set(item.id, { now, until: now ? now.end : time + 15 * 60000 });
+      }
+      if (!stays()) return;
+      const now = homeProgrammes.get(item.id)?.now;
+      if (now) node.querySelector("small").textContent = now.title;
+      said();
+    } else {
+      let found = homeDetails.get(item.id);
+      if (!found && item.kind === "movie" && origin?.details) {
+        const data = await origin.details(item.id, job.signal).catch(() => null);
+        if (data) {
+          found = { year: data.year, duration: data.duration, genre: data.genre, synopsis: data.synopsis, backdrop: data.backdrop };
+          if (homeDetails.size > 80) homeDetails.delete(homeDetails.keys().next().value);
+          homeDetails.set(item.id, found);
+        }
+      }
+      if (!stays() || !found) return;
+      const all = { ...item, ...Object.fromEntries(Object.entries(found).filter(([, value]) => value)) };
+      sayHome(item.title, tile.progress == null ? tileFacts(item, all) : line, all.synopsis || "", true);
+      if (all.backdrop) showAppearance(prefs, homeRoom, all.backdrop);
+    }
+  }, 450);
+}
+function sayProgramme(item, known) {
+  const now = known?.now, hour = new Intl.DateTimeFormat(interfaceLocale, { hour: "2-digit", minute: "2-digit" });
+  sayHome(item.title, now ? now.title + "  ·  " + hour.format(now.start) + " – " + hour.format(now.end) : item.group || "", now?.description || "", true);
+}
+function leaveTile() {
+  clearTimeout(homeRest);
+  homeRestJob?.abort();
+  stopPreview();
+  if (!source || route() !== "accueil" || !homeShelf) return;
+  showAppearance(prefs, homeRoom);
+  sayHome(rooms[homeRoom].title, describeHome(homeRoom));
 }
 let catalogFront;
 function clearCatalogFront() {
@@ -868,7 +1118,8 @@ function recordPosition() {
   const resumable = !complete && media.currentTime >= 30 && media.duration - media.currentTime >= 30;
   if (complete) delete saved[resumeKey];
   else saved[resumeKey] = Math.floor(media.currentTime);
-  viewed[resumeKey] = { seriesKey: nowPlaying?.seriesKey, completed: viewed[resumeKey]?.completed || complete, resumable, fraction: media.currentTime / media.duration, time: Date.now() };
+  const code = nowPlaying?.kind === "episode" && nowPlaying.season != null ? "S" + nowPlaying.season + " · E" + nowPlaying.episode : viewed[resumeKey]?.code;
+  viewed[resumeKey] = { seriesKey: nowPlaying?.seriesKey, code, completed: viewed[resumeKey]?.completed || complete, resumable, fraction: media.currentTime / media.duration, time: Date.now() };
   storePut("progress", saved);
   storePut("viewed", viewed);
   for (const marker of document.querySelectorAll("[data-watch-key]")) {
@@ -947,13 +1198,21 @@ function startPlayer(i, key, seconds) {
   const v = $("#player");
   v.muted = prefs.muted === "on";
   v.dataset.kind = i.kind;
-  player.play(i.url, prefs.autoplay === "on", i.alternatives, seconds);
+  player.play(i.url, prefs.autoplay === "on", i.alternatives, seconds, true, channelOf(i));
   recent = [key, ...recent.filter(x => x !== key)].slice(0, 70);
   storePut("recents", recent);
+}
+/** The searches that led somewhere, the last one first; six of them, as on the Mac. */
+function rememberSearch() {
+  const text = query.trim();
+  if (route() !== "recherche" || text.length < 2) return;
+  const kept = storeGet("searches", []).filter(known => typeof known === "string" && normalized(known) !== normalized(text));
+  storePut("searches", [text, ...kept].slice(0, 6));
 }
 function openItem(i) {
   clearCatalogFront();
   if (!i) return;
+  rememberSearch();
   stopPreview();
   if (i.kind === "live" || i.kind === "episode") {
     openPlayer(i);
@@ -992,7 +1251,9 @@ function filmSheet(i) {
   const job = (detailJob = new AbortController());
   const box = $("#details");
   showDialog(detail);
-  const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal) : null;
+  const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal, {
+    online: () => prefs.trailers !== "off" && sourceKey !== "demo", language: () => interfaceLocale.slice(0, 2),
+  }) : null;
   const top = el("div", null, "detail-top");
   const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
   top.append(back, badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
@@ -1236,8 +1497,9 @@ async function seriesScreen(i) {
   };
   display(String(first?.season ?? numbers[0] ?? 1), first?.id);
 }
-function sideRow(label, fn, sym, selected = false, n = null) {
-  const b = button(label, fn, sym, selected ? "side-row selected" : "side-row");
+/** `family`: "function" for what filters or does something, "starred" for the favourites. */
+function sideRow(label, fn, sym, selected = false, n = null, family = "") {
+  const b = button(label, fn, sym, "side-row" + (selected ? " selected" : "") + (family ? " " + family : ""));
   if (n !== null) b.append(el("small", String(n)));
   if (selected) b.append(icon("check"));
   return b;
@@ -1401,6 +1663,8 @@ async function browse(path) {
               }),
             which.icon,
             k === scope,
+            null,
+            "function",
           ),
         );
       } else {
@@ -1420,6 +1684,7 @@ async function browse(path) {
               "star",
               k === scope && (sublist || "Favoris") === name,
               listCount(ids, which.kind, regionPreferences[k]),
+              name === "Favoris" ? "starred" : "",
             ),
           );
         listRows.append(
@@ -1464,6 +1729,9 @@ async function browse(path) {
               showDialog(dialog);
             },
             "plus",
+            false,
+            null,
+            "function",
           ),
         );
       }
@@ -1479,6 +1747,9 @@ async function browse(path) {
             search.focus();
           },
           "refresh",
+          false,
+          null,
+          "function",
         ),
       );
   } else {
@@ -1548,6 +1819,7 @@ async function browse(path) {
         "grid",
         !subgroup && !sublist,
         subset.length,
+        "function",
       ),
       sideRow(
         uiText("Favoris"),
@@ -1559,6 +1831,7 @@ async function browse(path) {
         "star",
         sublist === "Favoris",
         listCount(favoriteKeys.get("Favoris"), kind, selectedRegions),
+        "function starred",
       ),
     );
     if (kind === "movie")
@@ -1572,6 +1845,8 @@ async function browse(path) {
             }),
           "clock",
           sublist === ":recents",
+          null,
+          "function",
         ),
       );
     listRows.append(
@@ -1582,6 +1857,9 @@ async function browse(path) {
           location.hash = "favoris";
         },
         "list",
+        false,
+        null,
+        "function",
       ),
       el("h3", uiText("Catégories"), "eyebrow"),
     );
@@ -1790,11 +2068,13 @@ function preferredDockItem() {
   return dock.querySelector("[aria-current]") || dock.querySelector('[data-room="' + homeRoom + '"]') || dock.querySelector(".dock-item");
 }
 function roomEntry() {
-  return main.querySelector(".welcome-load") || main.querySelector('.media-item[aria-selected="true"]') ||
+  return (route() === "accueil" && homeShelf?.entry()) || main.querySelector(".welcome-load") || main.querySelector('.media-item[aria-selected="true"]') ||
     main.querySelector(".media-item") || main.querySelector(".sidebar button.selected") || main.querySelector("button");
 }
 function render(returnToDock = false) {
   catalogGrid?.destroy(); catalogGrid = null;
+  clearTimeout(homeRest); homeRestJob?.abort();
+  homeShelf = null;
   document.body.classList.remove("remote-dock-open"); remoteDockOrigin = null;
   clearCatalogFront();
   gridObserver?.disconnect();
@@ -1802,7 +2082,7 @@ function render(returnToDock = false) {
   viewGeneration++;
   const p = route();
   document.title =
-    (p === "accueil" ? uiText("Accueil") : rooms[p].title) + " · FLUX IPTV";
+    (p === "accueil" ? uiText("Accueil") : rooms[p].title) + " · Dock IPTV";
   const deskHome = p === "accueil" && Boolean(source);
   const initial = !source && p !== "reglages";
   document.body.classList.toggle("room-home", deskHome || initial);
@@ -1889,6 +2169,7 @@ playDialog.addEventListener("close", () => {
   nowPlaying = null;
   showProgramme(null);
   drawDock();
+  if (homeShelf) void readHome();
 });
 const video = $("#player");
 video.addEventListener("ended", recordPosition);
@@ -1905,7 +2186,7 @@ mountControls(
   video,
   {
     liveRange: player.liveRange,
-    retry: () => nowPlaying && player.play(nowPlaying.url, true, nowPlaying.alternatives, requestedStart),
+    retry: () => nowPlaying && player.play(nowPlaying.url, true, nowPlaying.alternatives, requestedStart, true, channelOf(nowPlaying)),
     tracks: () => player.tracks(),
     selectTrack: (k, n) => player.selectTrack(k, n),
   },
@@ -1970,6 +2251,7 @@ document.addEventListener("flux-remote-back", e => {
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.isComposing) return;
   if (e.target.closest(".continuous-grid")?.fluxCatalog?.handleKey(e)) return;
+  if (homeShelf?.handleKey(e)) return;
   if (tvRemote && (e.keyCode === 461 || e.key === "BrowserBack" || e.key === "GoBack")) {
     e.preventDefault();
     if (e.repeat) return;
@@ -2163,9 +2445,9 @@ if (installURL.searchParams.get("installer") === "ios") {
   if (!matchMedia("(display-mode: standalone)").matches && !navigator.standalone) {
     const dialog = $("#message-dialog");
     $("#message-body").replaceChildren(
-      el("h2", uiText("Installer FLUX sur iPhone ou iPad")),
+      el("h2", uiText("Installer Dock IPTV sur iPhone ou iPad")),
       el("p", uiText("Dans Safari, ouvrez le menu Partager, choisissez « Sur l’écran d’accueil », puis « Ajouter ».")),
-      button(uiText("Continuer dans FLUX"), () => dialog.close(), "check"),
+      button(uiText("Continuer dans Dock IPTV"), () => dialog.close(), "check"),
     );
     showDialog(dialog);
   }

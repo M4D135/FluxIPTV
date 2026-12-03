@@ -20,7 +20,7 @@ export function remoteSettings(remote) {
     profiles.append(choice);
   }
   profileCard.append(profiles,
-    el("p", t("Seules les touches reçues par FLUX peuvent être affectées. Les touches du système restent réservées.")),
+    el("p", t("Seules les touches reçues par Dock IPTV peuvent être affectées. Les touches du système restent réservées.")),
     el("p", t("Dans ce menu, les flèches, OK et Retour restent disponibles pour corriger une affectation.")));
   panel.append(profileCard, status, actionRows);
 
@@ -124,7 +124,7 @@ export function remoteSettings(remote) {
     showDialog(dialog);
   });
   tools.append(detect, reset,
-    el("p", t("Le mode pointeur est géré par l’appareil ; FLUX ne peut pas le réaffecter ici.")));
+    el("p", t("Le mode pointeur est géré par l’appareil ; Dock IPTV ne peut pas le réaffecter ici.")));
   panel.append(tools);
   refresh();
   return panel;

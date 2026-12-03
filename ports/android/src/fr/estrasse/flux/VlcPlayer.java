@@ -57,9 +57,9 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     private SurfaceView picture, captions;
     private AudioFocusRequest focus;
     private String address, state = "idle";
-    private boolean wanted, muted, buffering, rendered, seekable, seeking, suspended, hasOutput, hasPicture;
+    private boolean wanted, muted, buffering, rendered, seekable, seeking, suspended, hasOutput, hasPicture, received, steady;
     private int videoWidth, videoHeight, visibleWidth, visibleHeight, sarNum, sarDen;
-    private long duration, position, seekTarget, seekAt, resumeAt, serial;
+    private long duration, position, seekTarget, seekAt, resumeAt, serial, shownAt;
     private float rate = 1;
 
     VlcPlayer(Activity activity, FrameLayout stage) {
@@ -94,9 +94,11 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     }
 
     /**
-     * Loads the library and readies its fonts, away from the thread that draws: the first time
-     * after an installation libVLC reads every font of the device, which takes seconds. The page
-     * asks for this as it starts, so that the first stream does not wait for it.
+     * Loads the library, away from the thread that draws: the page asks for this as it starts, so
+     * that the first stream does not wait for it. Its fonts are read apart: the first time after
+     * an installation libVLC reads every font of the device, which takes seconds that no stream
+     * waits for, and during which its user may well leave the application. Fonts that ended the
+     * application twice are left to the first subtitle.
      */
     void warm() {
         if (worker != null || broken || distrusted) return;
@@ -121,14 +123,29 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
                 made = new LibVLC(context, options);
                 // The provider is told the same identity as for its list, the one Android gives an application.
                 String agent = System.getProperty("http.agent");
-                if (agent != null && !agent.isEmpty()) made.setUserAgent("FLUX IPTV", agent);
-                made.buildFontCache();
+                if (agent != null && !agent.isEmpty()) made.setUserAgent("Dock IPTV", agent);
             } catch (Throwable missing) {
                 Log.w(TAG, "libVLC cannot start", missing);
             }
             final LibVLC result = made;
-            main.post(() -> { library = result; broken = result == null; safe("starting"); });
+            main.post(() -> {
+                library = result; broken = result == null;
+                safe("starting");
+                if (result != null) fonts(result);
+            });
         });
+    }
+
+    private void fonts(final LibVLC made) {
+        if (guard.getInt("fonts", 0) >= 2) return;
+        risk("fonts");
+        Thread reading = new Thread(() -> {
+            try { made.buildFontCache(); }
+            catch (RuntimeException unread) { Log.w(TAG, "fonts", unread); }
+            main.post(() -> safe("fonts"));
+        }, "flux-vlc-fonts");
+        reading.setPriority(Thread.MIN_PRIORITY);
+        reading.start();
     }
 
     void open(URI url, int startAt, boolean autoplay, boolean silent) {
@@ -370,25 +387,31 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         }
         address = null;
         state = "idle";
-        wanted = muted = buffering = rendered = seekable = seeking = suspended = hasOutput = hasPicture = false;
+        wanted = muted = buffering = rendered = seekable = seeking = suspended = hasOutput = hasPicture = received = steady = false;
         videoWidth = videoHeight = visibleWidth = visibleHeight = sarNum = sarDen = 0;
-        duration = position = seekTarget = seekAt = resumeAt = 0;
+        duration = position = seekTarget = seekAt = resumeAt = shownAt = 0;
         rate = 1;
     }
 
     /**
      * Whether the stream has a picture, and whether one was shown: "son mais pas image" (David,
      * 2/12) is a stream that has one and shows none, which the page gives to the next player.
+     * Whether its server sent anything, too: one that sends nothing is not waited for as long.
      */
     private void look() {
-        if (player == null || rendered) return;
+        if (player == null) return;
+        if (rendered) {
+            // A picture that has held for a while: what ends the application later is something else.
+            if (!steady && state.equals("playing") && SystemClock.elapsedRealtime() - shownAt > 15000) { steady = true; safe("playing"); }
+            return;
+        }
         try {
             if (!hasPicture) hasPicture = player.getVideoTracksCount() > 0;
-            if (!hasOutput) return;
             IMedia media = player.getMedia();
             if (media == null) return;
             IMedia.Stats shown = media.getStats();
-            if (shown == null || shown.displayedPictures > 0) rendered = true;
+            if (shown != null && (shown.readBytes > 0 || shown.demuxReadBytes > 0)) received = true;
+            if (hasOutput && (shown == null || shown.displayedPictures > 0)) { rendered = true; shownAt = SystemClock.elapsedRealtime(); }
             media.release();
         } catch (RuntimeException unknown) { /* The player may be between two states: the next report says. */ }
     }
@@ -398,7 +421,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         int shownWidth = sarNum > 0 && sarDen > 0 ? (int) Math.round((double) visibleWidth * sarNum / sarDen) : visibleWidth;
         report.put("state", state).put("buffering", buffering).put("rendered", rendered).put("seekable", seekable)
             .put("seeking", seeking).put("width", shownWidth).put("height", visibleHeight).put("muted", muted)
-            .put("picture", hasPicture);
+            .put("picture", hasPicture).put("received", received);
         if (state.equals("failed")) { report.put("what", 0).put("extra", 0).put("refused", false); return; }
         if (address == null) return;
         long at = position;

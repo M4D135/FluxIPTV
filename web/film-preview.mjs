@@ -1,16 +1,22 @@
 import { t as uiText } from "./interface-language.mjs";
 import { button, el, namedButton } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
-import { trailerRoute } from "./metadata.mjs";
+import { followTrailers } from "./trailers.mjs";
 
-export function filmPreview(item, dialog, signal) {
+/** The trailer of a film inside its sheet, never the film itself: "extrait du film tu démarres le
+    film c nase, on avait dit bande annonce youtube, fallback autre site" (David, 3/12). */
+export function filmPreview(item, dialog, signal, { online = () => true, language = () => "fr" } = {}) {
   // Five seconds, as on the Apple TV: "mets pas 3s extrait film serie, plutot 5s" (David, 2/12).
   const delay = 5000;
-  let movie = item, timer, frame, cancelled = false, overlay, player, mediaSlot;
+  let timer, frame, cancelled = false, overlay, player, mediaSlot, host, routes = [], followed = false;
   let releaseEmbed;
+  // A trailer that does not answer is not tried again in this sheet.
+  const failed = new Set(), keyOf = route => route.youtube || route.url;
+  const left = () => routes.filter(route => !failed.has(keyOf(route)));
   const nav = el("div", null, "preview-toolbar");
   const controls = el("div", null, "preview-actions");
-  const trigger = button(uiText("Extrait du film"), () => start(false), "play");
+  const trigger = button(uiText("Bande-annonce"), () => start(false), "play");
+  trigger.title = uiText("Regarder la bande-annonce");
   const indicator = el("span", null, "preview-progress");
   const label = el("span"), bar = el("progress");
   bar.max = delay;
@@ -52,13 +58,21 @@ export function filmPreview(item, dialog, signal) {
     trigger.hidden = false;
     if (restore && dialog.open && trigger.isConnected) trigger.focus();
   }
-  function start(automatic, forceExcerpt = false) {
+  function start(automatic, retry = false) {
     cancel();
     if (signal.aborted || !dialog.open || overlay || document.querySelector("dialog[open]:not(#detail-dialog)")) return;
-    const trailer = !forceExcerpt && trailerRoute(movie.trailer);
-    if (!trailer && !movie.url) return;
+    // Asked for by hand, what did not answer is tried once more.
+    if (!automatic && !retry && !left().length) failed.clear();
+    const trailer = left()[0];
+    if (!trailer) return;
     const current = overlay = el("section", null, "film-preview");
-    current.setAttribute("aria-label", trailer ? uiText("Bande-annonce") : uiText("Extrait du film"));
+    current.setAttribute("aria-label", uiText("Bande-annonce"));
+    const next = () => {
+      if (overlay !== current) return;
+      failed.add(keyOf(trailer));
+      if (left().length) { close(false); start(automatic, true); return true; }
+      return false;
+    };
     const back = namedButton(uiText("Revoir la jaquette"), () => close(true), "image");
     const screen = el("div", null, "preview-screen");
     current.append(screen);
@@ -83,14 +97,10 @@ export function filmPreview(item, dialog, signal) {
         sound.setAttribute("aria-label", sound.title);
       }, "audio");
       const fallback = () => {
-        if (overlay !== current) return;
-        if (movie.url) {
-          close(false);
-          start(automatic, true);
-        } else {
-          releaseEmbed?.();
-          progress(uiText("Bande-annonce indisponible."));
-        }
+        if (overlay !== current || next()) return;
+        releaseEmbed?.();
+        if (automatic) close(false);
+        progress(uiText("Bande-annonce indisponible."));
       };
       function send(message) { embed.contentWindow?.postMessage(JSON.stringify(message), origin); }
       function receive(event) {
@@ -119,7 +129,6 @@ export function filmPreview(item, dialog, signal) {
       embed.src = "https://www.youtube-nocookie.com/embed/" + trailer.youtube +
         "?enablejsapi=1&origin=" + encodeURIComponent(location.origin) + "&autoplay=1&playsinline=1&mute=" + (automatic ? "1" : "0");
       nav.append(play, sound, back);
-      if (movie.url) nav.append(namedButton(uiText("Extrait du film"), () => { close(false); start(false, true); }, "movie"));
       screen.append(embed);
       if (!automatic) play.focus({preventScroll:true});
       return;
@@ -129,11 +138,10 @@ export function filmPreview(item, dialog, signal) {
     video.muted = automatic;
     const status = el("p", null, "preview-message");
     status.setAttribute("role", "status");
-    let excerpt = !trailer;
     function load(interactive = !automatic) {
       progress(uiText("Chargement…"));
       play.textContent = uiText("Lecture");
-      player.play(excerpt ? movie.url : trailer.url, true, excerpt ? movie.alternatives : [], 0, interactive);
+      player.play(trailer.url, true, [], 0, interactive);
     }
     const play = button(uiText("Lecture"), () => {
       if (video.dataset.failed) load(true);
@@ -146,7 +154,6 @@ export function filmPreview(item, dialog, signal) {
       sound.setAttribute("aria-label", sound.title);
     }, "audio");
     function finish() { close(nav.contains(document.activeElement)); }
-    video.ontimeupdate = () => { if (excerpt && video.currentTime >= 30) finish(); };
     video.onplaying = () => { play.textContent = uiText("Pause"); progress(""); status.textContent = ""; };
     video.onpause = () => { if (!video.dataset.failed) play.textContent = uiText("Lecture"); };
     video.onended = finish;
@@ -157,12 +164,8 @@ export function filmPreview(item, dialog, signal) {
     player = createPlayer(video, message => {
       if (overlay !== current) return;
       if (video.dataset.failed) {
-        if (!excerpt && movie.url && movie.url !== trailer.url) {
-          excerpt = true;
-          current.setAttribute("aria-label", uiText("Extrait du film"));
-          load();
-          return;
-        }
+        if (next()) return;
+        if (automatic) { close(false); return; }
         play.textContent = uiText("Réessayer");
       }
       if (message) progress("");
@@ -170,16 +173,24 @@ export function filmPreview(item, dialog, signal) {
     });
     load();
   }
-  function update(info, host, slot, ready) {
+  function update(info, controlHost, slot, ready) {
     mediaSlot = slot;
-    movie = info;
-    const trailer = trailerRoute(info.trailer);
-    trigger.lastChild.textContent = trailer ? uiText("Bande-annonce") : uiText("Extrait du film");
-    trigger.title = trailer ? uiText("Regarder la bande-annonce") : uiText("Extrait du film");
+    host = controlHost;
     if (indicator.parentNode !== slot) slot.append(indicator);
-    controls.hidden = !movie.url && !trailer;
     if (controls.parentNode !== host) host.append(controls);
-    if (!ready || cancelled || controls.hidden || timer) return;
+    controls.hidden = !left().length && !overlay;
+    // What the provider names is known once its details are: nothing is asked elsewhere before.
+    if (!ready || followed) return;
+    followed = true;
+    void followTrailers(info, language(), signal, found => {
+      if (signal.aborted) return;
+      routes = found;
+      controls.hidden = !left().length && !overlay;
+      countDown();
+    }, online() ? undefined : async () => null);
+  }
+  function countDown() {
+    if (cancelled || controls.hidden || timer || overlay) return;
     const startTime = performance.now();
     function tick() {
       const elapsed = Math.min(delay, performance.now() - startTime);

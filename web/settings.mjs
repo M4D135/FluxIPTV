@@ -16,7 +16,9 @@ import {
   textCount,
   notice,
 } from "./desktop.mjs";
-const pages = [
+/** The frame of each colour, as in SelectionColor.swift and style.css. */
+const selectionColors = {red: "#ff3338", orange: "#ff8f1f", yellow: "#ffd633", green: "#40e06b", blue: "#5ca8ff", violet: "#b885ff", pink: "#ff75b8", white: "#fff"};
+export const pages = [
   ["Sources", "server"],
   ["Apparence", "eye"],
   ["Graphismes", "grid"],
@@ -47,7 +49,7 @@ export function settings(ctx, section, change) {
     }
     nav.append(item);
   }
-  const version = el("small", "FLUX", "version");
+  const version = el("small", "Dock IPTV", "version");
   nav.append(downloadsLink(), version);
   const panel = el("section", null, "settings-panel glass");
   panel.append(el("h1", uiText(section)));
@@ -146,7 +148,7 @@ export function settings(ctx, section, change) {
       // what it has.
       const guide = "Le guide est lu chez le fournisseur quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé.";
       if (ctx.listDate) {
-        card("Mise à jour de la liste", "La liste reste sur l’appareil et s’ouvre sans attendre. FLUX la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.");
+        card("Mise à jour de la liste", "La liste reste sur l’appareil et s’ouvre sans attendre. Dock IPTV la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.");
         choice("Fréquence", "listRefresh", [["1", "1 jour"], ["3", "3 jours"], ["manual", "Manuelle"]]);
         info(uiText("Liste lue chez le fournisseur le %@.", ctx.listDate));
       } else if (ctx.guide) card("Guide des programmes", guide);
@@ -192,6 +194,29 @@ export function settings(ctx, section, change) {
         "source-row",
       ),
     );
+    card("Couleur de la sélection", "Le cadre de la chaîne, de la jaquette ou du bouton sélectionnés, sur tous les écrans.");
+    const colors = el("fieldset", null, "prefs-choice selection-colors");
+    colors.setAttribute("aria-label", uiText("Couleur de la sélection"));
+    for (const [value, title] of [["red", "Rouge"], ["orange", "Orange"], ["yellow", "Jaune"], ["green", "Vert"],
+      ["blue", "Bleu"], ["violet", "Violet"], ["pink", "Rose"], ["white", "Blanc"]]) {
+      const key = button("", () => {
+        save("selectionColor", value);
+        for (const other of colors.children) other.setAttribute("aria-pressed", String(other === key));
+      });
+      const swatch = el("span", null, "selection-swatch");
+      swatch.style.setProperty("--selection", selectionColors[value]);
+      const name = el("span", uiText(title));
+      const check = icon("check");
+      check.classList.add("check");
+      name.append(" ", check);
+      key.append(swatch, name);
+      key.setAttribute("aria-label", uiText("Couleur de la sélection") + " · " + uiText(title));
+      key.setAttribute("aria-pressed", String((prefs.selectionColor || "red") === value));
+      colors.append(key);
+    }
+    group.append(colors);
+    card("Fiches", "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube. Le film lui-même n’est jamais lu à leur place.");
+    toggle("Chercher les bandes-annonces en ligne", "trailers");
   } else if (section === "Graphismes") {
     card("Réglages détaillés", "Ajustez les effets du bureau.");
     toggle("Liquid Glass", "glass");
@@ -368,16 +393,16 @@ export function settings(ctx, section, change) {
       choice("Moteur de lecture", "devicePlayer", [
         ["on", vlc ? "Automatique" : "Lecteur de l’appareil"],
         ...(vlc ? [["vlc", "VLC"], ["device", "Lecteur de l’appareil"]] : []),
-        ["off", "Lecteur de FLUX"],
+        ["off", "Lecteur de Dock IPTV"],
       ]);
-      info(uiText(vlc ? "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de FLUX. Choisissez-en un seul si un flux se lit mieux avec lui."
-        : "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de FLUX seulement si l’image n’apparaît pas."));
+      info(uiText(vlc ? "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de Dock IPTV. Choisissez-en un seul si un flux se lit mieux avec lui."
+        : "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de Dock IPTV seulement si l’image n’apparaît pas."));
     }
   } else if (section === "Réseau") {
     card("Profils réseau", "Durée accordée à chaque tentative de lecture.");
     numericChoice("Délai d’ouverture", "timeout", [5,10,12,15,20,30,40,60,90], "s");
     info(
-      uiText("Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Flux."),
+      uiText("Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock IPTV."),
     );
     if (source)
       panel.append(button(uiText("Actualiser la source"), ctx.refresh, "refresh"));
@@ -433,11 +458,11 @@ export function settings(ctx, section, change) {
     if (ctx.devicePlayers?.includes("vlc") || ctx.vlcGuarded) {
       card("Licences", "Les composants libres que contient l’application, et l’adresse de leur code.");
       info("libVLC · " + uiText("LGPL 2.1 · lecture des flux") + " · code.videolan.org/videolan/libvlcjni");
-      info(uiText("libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour FLUX sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet."));
+      info(uiText("libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour Dock IPTV sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet."));
     }
   }
   installedRelease().then(release => {
-    version.textContent = "FLUX " + release.version + " (" + release.build + ")";
+    version.textContent = "Dock IPTV " + release.version + " (" + release.build + ")";
   }).catch(() => {});
   layout.append(nav, panel);
   return layout;

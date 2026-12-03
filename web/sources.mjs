@@ -202,8 +202,8 @@ export async function openPlaylist(config, signal, transportOrigin, progress, ke
         } catch (error) {
           if (signal?.aborted) throw error;
           const hint = url.protocol === "http:" && location.protocol === "https:"
-            ? " Pour une source HTTP, ouvrez Flux via WireGuard ou importez le fichier M3U."
-            : " Vérifiez l’adresse et l’autorisation d’accès depuis Flux, ou importez le fichier M3U.";
+            ? " Pour une source HTTP, ouvrez Dock IPTV via WireGuard ou importez le fichier M3U."
+            : " Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV, ou importez le fichier M3U.";
           throw new Error(uiText("Playlist inaccessible.") + hint);
         }
         if (!response.ok)
@@ -370,10 +370,10 @@ export function bindSourceForm(setSource) {
   // The site and the desktop cannot reach an HTTP provider from their HTTPS page.
   function showHttpOptions(result, address) {
     result.textContent =
-      "Flux n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez ";
+      "Dock IPTV n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez ";
     const link = document.createElement("a");
     link.href = "http://10.66.66.1/flux/";
-    link.textContent = uiText("Flux sur le VPN");
+    link.textContent = uiText("Dock IPTV sur le VPN");
     link.referrerPolicy = "no-referrer";
     result.append(link, ". En HTTP, la liaison avec le fournisseur est en clair.");
     const direct = document.createElement("button");

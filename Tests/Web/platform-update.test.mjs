@@ -47,7 +47,7 @@ test("says where the update of the Android application stands", () => {
   assert.equal(updateStatusText({ok: true, state: "downloading"}), downloading);
   assert.match(updateStatusText({ok: true, state: "downloading", received: 21, size: 50}), /^Téléchargement de la mise à jour… 42\s?%$/);
   assert.match(updateStatusText({ok: true, state: "downloading", received: 80, size: 50}), /100\s?%$/);
-  assert.match(updateStatusText({ok: true, state: "installing"}), /^Installation de la mise à jour… FLUX se ferme/);
+  assert.match(updateStatusText({ok: true, state: "installing"}), /^Installation de la mise à jour… Dock IPTV se ferme/);
   assert.equal(updateStatusText({ok: true, state: "confirming"}), "Confirmez l’installation à l’écran.");
   assert.equal(updateStatusText({ok: true, state: "idle"}), "");
   for (const failed of [null, {}, {ok: false, state: "downloading"}, {ok: true, state: "failed"}, {ok: true, state: "else"}])
@@ -55,7 +55,7 @@ test("says where the update of the Android application stands", () => {
 });
 
 test("after a question of Android, says to press the key again", () => {
-  // The first time, Android asks whether FLUX may install applications: answering ends that
+  // The first time, Android asks whether the application may install applications: answering ends that
   // installation, and the page said it "could not be installed" to someone who had just allowed it.
   for (const failed of [null, {ok: true, state: "failed"}, {ok: false}])
     assert.match(updateStatusText(failed, true), /^La mise à jour n’est pas installée\. Si Android vient de vous demander .* pressez de nouveau « Mettre à jour »\.$/);

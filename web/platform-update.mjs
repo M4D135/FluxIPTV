@@ -4,10 +4,10 @@ import { interfaceLocale, t } from "./interface-language.mjs";
 const releaseURL = "https://flux.estrasse.fr/version.json";
 const downloadPage = "https://flux.estrasse.fr/applications.html";
 const lastOffer = "lastOfferedRelease", lastOfferTime = "lastOfferedReleaseAt";
-// A television leaves its applications open, and « Plus tard » is not never: FLUX asks the site
+// A television leaves its applications open, and « Plus tard » is not never: Dock IPTV asks the site
 // again when it comes back to the front, a quarter of an hour apart at most, and a release put
 // off is offered again half a day later. David's box, 2/12: it stayed two releases behind, on a
-// question its update had removed, because the release was only looked for when FLUX started.
+// question its update had removed, because the release was only looked for when Dock IPTV started.
 const checkEvery = 15 * 60 * 1000, offerEvery = 12 * 60 * 60 * 1000;
 let checkedAt = -Infinity;
 const androidUpdate = "flux-android-update-v1";
@@ -59,12 +59,12 @@ export function androidUpdater(ask = (name, value) => window.prompt(name, value)
 }
 
 // What the page says while the application updates itself. `asked` tells that Android put a
-// question in between: the first time, whether FLUX may install applications, and answering it
+// question in between: the first time, whether Dock IPTV may install applications, and answering it
 // ends that installation whatever the answer. The same key starts it again.
 export function updateStatusText(status, asked = false) {
   const state = status?.ok === true ? status.state : "failed";
   if (asked && !["downloading", "installing", "confirming", "idle"].includes(state))
-    return t("La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser FLUX à installer des applications, pressez de nouveau « Mettre à jour ».");
+    return t("La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser Dock IPTV à installer des applications, pressez de nouveau « Mettre à jour ».");
   switch (state) {
     case "downloading": {
       const text = t("Téléchargement de la mise à jour…");
@@ -74,7 +74,7 @@ export function updateStatusText(status, asked = false) {
     }
     case "installing":
       return t("Installation de la mise à jour…") + " " +
-        t("FLUX se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le.");
+        t("Dock IPTV se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le.");
     case "confirming": return t("Confirmez l’installation à l’écran.");
     case "idle": return "";
     default: return t("La mise à jour n’a pas pu être installée.");
@@ -111,14 +111,14 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
   try {
     [current, latest] = await Promise.all([installedRelease(), readRelease(releaseURL)]);
   } catch (error) {
-    // A box that starts before its network asks again as soon as FLUX is looked at.
+    // A box that starts before its network asks again as soon as Dock IPTV is looked at.
     checkedAt = -Infinity;
     throw error;
   }
   // The site has answered: what follows in this opening of the application is a return to it.
   if (!manual) opening = false;
   if (!versionParts(current) || !versionParts(latest)) throw new Error("release");
-  if (!shouldOfferRelease(current, latest)) return t("FLUX est à jour.");
+  if (!shouldOfferRelease(current, latest)) return t("Dock IPTV est à jour.");
   const versionID = versionParts(latest).join(".");
   const offered = () => offeredLately(versionID, storeGet(lastOffer, ""), Number(storeGet(lastOfferTime, NaN)));
   if (!insist && offered()) return;
@@ -133,7 +133,7 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
   dialog.setAttribute("aria-labelledby", "platform-update-title");
   const title = el("h2", t("Mise à jour disponible"));
   title.id = "platform-update-title";
-  dialog.append(title, el("p", "FLUX " + latest.version + " (" + latest.build + ")"));
+  dialog.append(title, el("p", "Dock IPTV " + latest.version + " (" + latest.build + ")"));
   const later = button(t("Plus tard"), () => dialog.close());
   const direct = android ? androidUpdater() : null;
   if (hosted) {

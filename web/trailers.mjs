@@ -1,0 +1,330 @@
+// The trailers of a film, looked for where they are kept: the video a provider names, those
+// Wikidata files under the film, the files of the Internet Archive. The same questions and the
+// same order as TrailerLookup.swift: "bande annonce youtube, fallback autre site de bande
+// annonce, dans la langue du logiciel si possible ou l’originale sinon" (David, 3/12). Never the
+// film itself. Only the name, the year and the public number of the film leave the device.
+import { bracketedYear, comparable, isMark, nameWords, readableName, split, words, yearIn } from "./film-names.mjs";
+import { trailerRoute } from "./metadata.mjs";
+
+// ---- What a trailer speaks, as far as the name of its video tells: TrailerSpeech.swift.
+const spoken = code => ({ spoken: code }), subtitled = code => ({ subtitled: code }), original = {};
+export function readSpeech(title) {
+  const raw = String(title || "").toLowerCase(), all = words(title), set = new Set(all);
+  const has = (...any) => any.some(word => set.has(word));
+  const says = (...any) => any.some(text => raw.includes(text));
+  const pair = (first, ...second) => all.some((word, at) => word === first && second.includes(all[at + 1]));
+  if (has("vostfr", "vostf", "vost") || (pair("vo", "st") && !has("vosta")) || (has("sous") && all.some(word => word.startsWith("titre")))) return subtitled("fr");
+  if (has("vf", "vff", "vfq", "vfi", "truefrench") || pair("version", "francaise", "french") || pair("en", "francais") ||
+      pair("trailer", "francais", "french") || pair("french", "trailer", "dub", "dubbed", "version")) return spoken("fr");
+  if (pair("bande", "annonce", "annonces")) return has("vo") ? original : spoken("fr");
+  if (has("subtitulado", "subtitulada", "subtitulos", "vose")) return subtitled("es");
+  if (has("doblado", "doblada", "castellano") || pair("espanol", "latino") || pair("trailer", "espanol") || pair("en", "espanol")) return spoken("es");
+  if (has("legendado", "legendada")) return subtitled("pt");
+  if (has("dublado", "dublada") || pair("trailer", "portugues") || pair("em", "portugues")) return spoken("pt");
+  if (says("tráiler") || pair("avance", "oficial", "espanol")) return spoken("es");
+  if (has("omu")) return subtitled("de");
+  if (pair("german", "deutsch", "trailer") || pair("deutsch", "german", "trailer") || pair("trailer", "german", "deutsch")) return spoken("de");
+  if (pair("sub", "ita")) return subtitled("it");
+  if (pair("trailer", "italiano", "ita") || pair("ufficiale", "italiano")) return spoken("it");
+  if (says("субтитр")) return subtitled("ru");
+  if (says("трейлер", "тизер")) return spoken("ru");
+  if (says("吹替", "吹き替え")) return spoken("ja");
+  if (says("予告", "特報")) return subtitled("ja");
+  if (says("国语", "國語", "配音")) return spoken("zh");
+  if (says("预告", "預告", "中文字幕", "中字")) return subtitled("zh");
+  if (says("예고")) return subtitled("ko");
+  if (says("مدبلج")) return spoken("ar");
+  if (says("مترجم", "إعلان", "اعلان", "تريلر", "برومو")) return subtitled("ar");
+  if (says("fragman")) return says("dublaj") ? spoken("tr") : subtitled("tr");
+  if (has("zwiastun")) return has("dubbing") ? spoken("pl") : subtitled("pl");
+  for (const [name, code] of [["hindi", "hi"], ["tamil", "ta"], ["telugu", "te"], ["malayalam", "ml"], ["kannada", "kn"], ["bengali", "bn"], ["punjabi", "pa"]])
+    if (has(name)) return spoken(code);
+  if (pair("eng", "sub", "subs", "subtitles") || pair("english", "sub", "subs", "subtitles", "subtitled") || has("vosta")) return subtitled("en");
+  if (pair("english", "dub", "dubbed", "version", "trailer")) return spoken("en");
+  return original;
+}
+export function namesATrailer(title) {
+  const raw = String(title || "").toLowerCase(), all = words(title);
+  return all.some((word, at) => word.startsWith("trailer") || word.startsWith("teaser") || ["zwiastun", "anuncio", "avance"].includes(word) ||
+    (word === "bande" && all[at + 1]?.startsWith("annonce"))) ||
+    ["трейлер", "тизер", "予告", "特報", "预告", "預告", "예고", "إعلان", "اعلان", "تريلر", "fragman"].some(text => raw.includes(text));
+}
+/** How far it is from what a sheet asks for: 0 is the best; beyond `farthest` it is not looked up. */
+export const farthest = 4;
+export function rankSpeech(speech, language, film) {
+  if (speech.spoken) return speech.spoken === language ? 0 : speech.spoken === film ? 2 : speech.spoken === "en" ? (film ? 4 : 2) : 6;
+  if (speech.subtitled) return speech.subtitled === language ? 1 : 3;
+  return film === language ? 0 : 2;
+}
+
+// ---- What Wikidata knows of a film: FilmIdentity.swift.
+const service = "https://www.wikidata.org/w/api.php";
+const languages = { Q1860: "en", Q150: "fr", Q1321: "es", Q5146: "pt", Q7737: "ru", Q5287: "ja", Q7850: "zh", Q9192: "zh", Q9186: "zh",
+  Q727694: "zh", Q13955: "ar", Q29919: "ar", Q188: "de", Q652: "it", Q9176: "ko", Q1568: "hi", Q256: "tr", Q9027: "sv", Q9035: "da", Q9043: "no",
+  Q1412: "fi", Q7411: "nl", Q809: "pl", Q9168: "fa", Q9288: "he", Q9217: "th", Q5885: "ta", Q8097: "te", Q36236: "ml", Q33673: "kn", Q9610: "bn",
+  Q58635: "pa", Q9129: "el", Q7913: "ro", Q9067: "hu", Q9056: "cs", Q8798: "uk", Q7918: "bg", Q9299: "sr", Q6654: "hr", Q7026: "ca", Q9240: "id",
+  Q9199: "vi", Q294: "is", Q1617: "ur" };
+/** Sagas, games, series, albums and programmes bear the names of films. */
+const otherKinds = new Set(("Q24856 Q7889 Q5398426 Q1259759 Q482994 Q15416 Q196600 Q7725634 Q8261 Q105543609 Q134556 Q4167410 Q21191270 " +
+  "Q1983062 Q3464665").split(" "));
+const ask = params => service + "?" + new URLSearchParams({ ...params, format: "json", origin: "*" });
+const searches = {
+  number: id => /^\d{1,9}$/.test(id || "") ? ask({ action: "query", list: "search", srsearch: "haswbstatement:P4947=" + id, srlimit: "2" }) : null,
+  name: (name, language) => name && name.length <= 200
+    ? ask({ action: "wbsearchentities", search: name, language, uselang: language, type: "item", limit: "15" }) : null,
+  text: name => name && name.length <= 200 ? ask({ action: "query", list: "search", srsearch: name + " haswbstatement:P57", srlimit: "15" }) : null,
+};
+export function identifiers(answer) {
+  const found = Array.isArray(answer?.search) ? answer.search.map(item => item.id) : (answer?.query?.search || []).map(item => item.title);
+  return found.filter(id => /^Q\d{1,11}$/.test(id || ""));
+}
+const value = snak => snak?.datavalue?.value;
+const values = statements => (Array.isArray(statements) ? statements : []).filter(one => one.rank !== "deprecated").map(one => value(one.mainsnak));
+const itemIDs = statements => values(statements).map(one => one?.id).filter(Boolean);
+const texts = statements => values(statements).filter(one => one?.text && one.language);
+const releaseYears = statements => new Set(values(statements).map(one => Number(String(one?.time || "").slice(1, 5))).filter(Boolean));
+const shortCode = language => { const code = String(language || "").split("-")[0].toLowerCase(); return /^[a-z]{2,3}$/.test(code) ? code : undefined; };
+function identity(entity) {
+  const claims = entity.claims || {}, label = code => entity.labels?.[code]?.value;
+  const language = itemIDs(claims.P364).map(id => languages[id]).find(Boolean);
+  const written = texts(claims.P1476);
+  const own = written.find(title => language && shortCode(title.language) === language) || written[0];
+  const videos = (claims.P1651 || []).filter(one => one.rank !== "deprecated").map(one => {
+    const route = trailerRoute(value(one.mainsnak));
+    const said = (one.qualifiers?.P407 || []).map(snak => languages[value(snak)?.id]).find(Boolean);
+    return route?.youtube && { id: route.youtube, language: said };
+  }).filter(Boolean);
+  return { titles: [...new Set([own?.text, label("en"), label("mul")].filter(Boolean))], language: language || shortCode(own?.language), videos: videos.slice(0, 12) };
+}
+/** Which of these items is the film. A trusted one was found by the number of the film; the others
+    must bear one of its names and come out in its year. */
+export function choose(answer, ids, names, year, trusted = false) {
+  const wanted = new Set(names.map(comparable).filter(Boolean));
+  let best, rivals = 0;
+  for (const [position, id] of ids.entries()) {
+    const entity = answer?.entities?.[id], claims = entity?.claims;
+    if (!claims) continue;
+    if (trusted) { best = { entity, rank: 0 }; break; }
+    if (!claims.P57 || itemIDs(claims.P31).some(kind => otherKinds.has(kind))) continue;
+    const labels = Object.values(entity.labels || {}).map(one => one.value).concat(texts(claims.P1476).map(one => one.text));
+    const aliases = Object.values(entity.aliases || {}).flat().map(one => one.value);
+    let rank;
+    if (labels.some(text => wanted.has(comparable(text)))) rank = 0;
+    else if (aliases.some(text => wanted.has(comparable(text)))) rank = 1000;
+    else continue;
+    const years = releaseYears(claims.P577);
+    if (year) {
+      if (years.has(year)) rank += 0;
+      else if (!years.size) rank += 4000;
+      else if ([...years].some(one => Math.abs(one - year) <= 1)) rank += 2000;
+      else continue;
+    }
+    rivals++;
+    rank += position;
+    if (!best || rank < best.rank) best = { entity, rank };
+  }
+  if (!best || (!trusted && !year && rivals > 1)) return null;
+  return { film: identity(best.entity), sure: trusted || best.rank < 1000 };
+}
+
+// ---- The Internet Archive: ArchiveTrailers in TrailerSearch.swift.
+const tail = new Set(("trailer trailers teaser official theatrical international intl final imax original bande annonce officielle anuncio " +
+  "avance oficial ufficiale offizieller prores open matte red band movie film version us uk domestic francaise francais sous titree titre titres " +
+  "st deutsch german italiano espanol").split(" "));
+const archiveCodes = { eng: "en", english: "en", en: "en", fre: "fr", fra: "fr", french: "fr", francais: "fr", fr: "fr", spa: "es", spanish: "es",
+  espanol: "es", es: "es", por: "pt", portuguese: "pt", pt: "pt", rus: "ru", russian: "ru", ru: "ru", jpn: "ja", japanese: "ja", ja: "ja", chi: "zh",
+  zho: "zh", chinese: "zh", zh: "zh", ara: "ar", arabic: "ar", ar: "ar", ger: "de", deu: "de", german: "de", de: "de", ita: "it", italian: "it", it: "it" };
+const one = value => Array.isArray(value) ? one(value[0]) : typeof value === "number" ? String(value) : typeof value === "string" ? value : undefined;
+export function archiveSearch(titles, everywhere = false) {
+  const asked = [...new Set(titles.map(title => nameWords(title).join(" ")).filter(name => name.replaceAll(" ", "").length >= 2))];
+  if (!asked.length) return null;
+  const names = asked.map(name => "title:(" + name + ")").join(" OR ");
+  const named = asked.length > 1 ? "(" + names + ")" : names;
+  const query = new URLSearchParams({ q: everywhere
+    ? "mediatype:(movies) AND " + named + ' AND title:(trailer OR teaser OR "bande annonce")' : "collection:(movie_trailers) AND " + named });
+  for (const field of ["identifier", "title", "year", "language"]) query.append("fl[]", field);
+  query.append("rows", "50"); query.append("sort[]", "downloads desc"); query.append("output", "json");
+  return "https://archive.org/advancedsearch.php?" + query;
+}
+export function archiveCandidates(answer) {
+  return (answer?.response?.docs || []).map(doc => ({ identifier: doc.identifier, title: one(doc.title), year: Number(one(doc.year)) || null,
+    language: archiveCodes[words(one(doc.language)).join(" ")] }))
+    .filter(candidate => /^[\p{L}\p{N}._-]+$/u.test(candidate.identifier || "") && candidate.title);
+}
+const isYear = word => /^(19|20)\d\d$/.test(word);
+export const archiveSpeech = candidate => {
+  const said = readSpeech(candidate.title);
+  return said === original && candidate.language ? spoken(candidate.language) : said;
+};
+/** The trailers of this film among the answers, the best first: "Dune" is not "Dune: Part Two". */
+export function rankArchive(candidates, titles, year, language, film, anyVideo = false) {
+  const names = titles.map(nameWords).filter(name => name.length), kept = [];
+  for (const [position, candidate] of candidates.entries()) {
+    const parts = split(candidate.title), all = nameArticle(words(parts.outside));
+    let rest;
+    for (const wanted of names) {
+      if (all.length < wanted.length || wanted.some((word, at) => all[at] !== word)) continue;
+      const after = all.slice(wanted.length);
+      if (after.every(word => tail.has(word) || isMark(word) || /^\d{1,2}$/.test(word) || (year && isYear(word)))) { rest = after; break; }
+    }
+    if (!rest) continue;
+    if (year) {
+      const written = parts.parts.map(yearIn).find(Boolean) ?? Number(rest.find(isYear) || 0);
+      if (written && Math.abs(written - year) > 1) continue;
+      if (!written && candidate.year && (candidate.year < year - 3 || candidate.year > year + 1)) continue;
+      if (!written && !candidate.year) continue;
+    } else if (anyVideo) continue;
+    if (anyVideo && !namesATrailer(candidate.title)) continue;
+    const distance = rankSpeech(archiveSpeech(candidate), language, film);
+    if (distance > farthest) continue;
+    kept.push({ candidate, rank: distance * 10000 + (rest.includes("teaser") ? 1000 : 0) + position });
+  }
+  return kept.sort((a, b) => a.rank - b.rank).map(entry => entry.candidate);
+}
+const leading = new Set("the a an le la les l un une el los las il lo i gli der die das o os as".split(" "));
+const nameArticle = all => all.length > 1 && leading.has(all[0]) ? all.slice(1) : all;
+/** The file every device plays: H.264 in an MP4, not a master of several gigabytes. */
+export function archiveStream(answer, identifier) {
+  const formats = ["h.264 ia", "h.264", "h.264 hd", "mpeg4", "512kb mpeg4"];
+  let best;
+  for (const file of answer?.result || answer?.files || []) {
+    const order = formats.indexOf(String(file.format || "").toLowerCase()), name = String(file.name || ""), lower = name.toLowerCase();
+    if (order < 0 || !/\.(mp4|m4v)$/.test(lower) || /x265|h\.?265|hevc|av1|vp9|10-?bit/.test(lower)) continue;
+    const size = Number(one(file.size)) || 0, height = Number(one(file.height)) || 0;
+    if (size <= 200000 || size >= 400000000 || height > 1080) continue;
+    const rank = order * 10000 - height;
+    if (!best || rank < best.rank) best = { name, rank };
+  }
+  return best ? "https://archive.org/download/" + encodeURIComponent(identifier) + "/" + best.name.split("/").map(encodeURIComponent).join("/") : null;
+}
+
+// ---- The whole search for one film.
+const day = 86400000;
+function kept() {
+  try { return JSON.parse(localStorage.getItem("flux.web.trailers")) || {}; } catch { return {}; }
+}
+function keep(key, entry) {
+  const all = Object.entries({ ...kept(), [key]: entry }).sort((a, b) => b[1].asked - a[1].asked).slice(0, 300);
+  try { localStorage.setItem("flux.web.trailers", JSON.stringify(Object.fromEntries(all))); } catch {}
+}
+/** `fetched(address)` answers {status, data}, or nothing when the network does not. */
+export function trailerSearch(fetched) {
+  const body = async address => {
+    const answer = address && await fetched(address);
+    return answer?.status === 200 ? answer.data : undefined;
+  };
+  async function video(id) {
+    const answer = await fetched("https://www.youtube.com/oembed?url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id) + "&format=json");
+    if (!answer) return null;
+    if ([400, 401, 403, 404].includes(answer.status)) return { gone: true };
+    if (answer.status !== 200) return null;
+    const title = answer.data?.title, sold = comparable(answer.data?.author_name || "") === "youtube movies";
+    return { gone: sold, title, speech: readSpeech(title), trailer: !sold && namesATrailer(title) };
+  }
+  async function pick(search, film, name, language, trusted) {
+    const found = await body(search);
+    if (found === undefined) return { whole: false };
+    const ids = identifiers(found);
+    if (!ids.length) return { whole: true };
+    const items = await body(ask({ action: "wbgetentities", ids: ids.slice(0, 20).join("|"), props: "labels|aliases|claims",
+      languages: [...new Set([language, "en", "mul"])].join("|") }));
+    if (items === undefined) return { whole: false };
+    return { value: choose(items, ids, [name, film.originalTitle].filter(Boolean), film.year, trusted), whole: true };
+  }
+  async function identify(film, name, language) {
+    if (film.tmdb) {
+      const exact = await pick(searches.number(film.tmdb), film, name, language, true);
+      if (exact.value) return { film: exact.value.film, whole: true };
+    }
+    const named = await pick(searches.name(name, language), film, name, language);
+    if (named.value?.sure) return { film: named.value.film, whole: true };
+    const worded = await pick(searches.text(name), film, name, language);
+    if (worded.value && (worded.value.sure || !named.value)) return { film: worded.value.film, whole: true };
+    return { film: named.value?.film, whole: named.whole && worded.whole };
+  }
+  async function filed(videos, language, film) {
+    const asked = videos.filter(one => !one.language || rankSpeech(spoken(one.language), language, film) <= farthest).slice(0, 4);
+    const answers = await Promise.all(asked.map(async one => {
+      const told = await video(one.id);
+      if (!told?.trailer) return null;
+      return { youtube: one.id, speech: told.speech === original && one.language ? spoken(one.language) : told.speech };
+    }));
+    return answers.filter(Boolean);
+  }
+  async function archived(titles, year, language, film) {
+    const answer = await body(archiveSearch(titles));
+    if (answer === undefined) return { found: [], whole: false };
+    let whole = true, chosen = rankArchive(archiveCandidates(answer), titles, year, language, film);
+    if (!chosen.length && year) {
+      const wider = await body(archiveSearch(titles, true));
+      if (wider === undefined) whole = false;
+      else chosen = rankArchive(archiveCandidates(wider), titles, year, language, film, true);
+    }
+    const found = [];
+    for (const candidate of chosen.slice(0, 4)) {
+      const list = await body("https://archive.org/metadata/" + encodeURIComponent(candidate.identifier) + "/files");
+      if (list === undefined) { whole = false; continue; }
+      const url = archiveStream(list, candidate.identifier);
+      if (url && found.push({ url, speech: archiveSpeech(candidate) }) === 2) break;
+    }
+    return { found, whole };
+  }
+  /** Nothing when the network did not answer: such a film is asked for again. */
+  async function search(film, language) {
+    const name = readableName(film.name);
+    if (!name) return null;
+    const known = await identify(film, name, language), own = known.film?.language;
+    const titles = [...new Set([name, film.originalTitle, ...(known.film?.titles || [])].filter(Boolean))];
+    const [videos, archive] = await Promise.all([filed(known.film?.videos || [], language, own), archived(titles, film.year, language, own)]);
+    const found = [...videos, ...archive.found];
+    return found.length || (known.whole && archive.whole) ? { language: own, found } : null;
+  }
+  return { search, video };
+}
+/** Everything that can be played, the best first. Never the film itself. */
+export function orderTrailers(provider, video, result, language) {
+  const ranked = [];
+  if (provider?.url) ranked.push([{ url: provider.url }, -1]);
+  else if (provider?.youtube && !video?.gone)
+    ranked.push([{ youtube: provider.youtube }, rankSpeech(video?.speech || original, language, result?.language) * 1000]);
+  for (const [position, one] of (result?.found || []).entries()) {
+    const distance = rankSpeech(one.speech, language, result.language);
+    if (distance <= farthest) ranked.push([one.youtube ? { youtube: one.youtube } : { url: one.url }, distance * 1000 + (one.youtube ? 100 : 500) + Math.min(position, 99)]);
+  }
+  const seen = new Set();
+  return ranked.sort((a, b) => a[1] - b[1]).map(([route]) => route)
+    .filter(route => { const key = route.youtube || route.url; return !seen.has(key) && seen.add(key); });
+}
+export function filmOf(item) {
+  const year = Number(String(item.year || "").slice(0, 4));
+  return { name: item.title, originalTitle: item.originalTitle, year: year >= 1900 && year < 2100 ? year : bracketedYear(item.title), tmdb: item.tmdb };
+}
+const running = new Map();
+/** Follows what becomes known of the trailers of a film: `update(routes)` with each better answer. */
+export async function followTrailers(item, language, signal, update, find = fetchJSON) {
+  const provider = trailerRoute(item.trailer);
+  update(orderTrailers(provider, null, null, language));
+  // A stream of the provider is never replaced.
+  if (provider?.url) return;
+  const lookup = trailerSearch(find), film = filmOf(item);
+  const key = [comparable(readableName(film.name)), film.year || "", film.tmdb || "", language].join("|");
+  let video, result;
+  const say = () => { if (!signal.aborted) update(orderTrailers(provider, video, result, language)); };
+  const asked = provider?.youtube ? lookup.video(provider.youtube).then(told => { video = told; say(); }) : null;
+  const known = kept()[key];
+  if (known && Date.now() - known.asked < (known.result.found.length ? 30 : 3) * day) result = known.result;
+  else {
+    if (!running.has(key)) running.set(key, lookup.search(film, language).finally(() => running.delete(key)));
+    const answer = await running.get(key).catch(() => null);
+    if (answer) { result = answer; keep(key, { asked: Date.now(), result }); }
+  }
+  say();
+  await asked;
+}
+async function fetchJSON(address) {
+  const job = new AbortController(), timer = setTimeout(() => job.abort(), 8000);
+  try {
+    const response = await fetch(address, { credentials: "omit", referrerPolicy: "no-referrer", signal: job.signal });
+    return { status: response.status, data: response.ok ? await response.json() : null };
+  } catch { return null; } finally { clearTimeout(timer); }
+}

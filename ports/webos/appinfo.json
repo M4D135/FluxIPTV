@@ -1,10 +1,10 @@
 {
   "id": "fr.estrasse.fluxiptv",
-  "version": "0.9.54",
+  "version": "0.9.55",
   "type": "web",
   "main": "index.html",
-  "title": "FLUX IPTV",
-  "vendor": "FLUX IPTV",
+  "title": "Dock IPTV",
+  "vendor": "Dock IPTV",
   "requiredACG": [],
   "icon": "icon.png",
   "disableBackHistoryAPI": true

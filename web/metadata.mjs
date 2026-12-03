@@ -50,8 +50,11 @@ export function filmMetadata(info) {
           .join(", ")
       : text(v);
   const cast = info.credits?.cast || info.cast || info.actors;
+  const number = text(String(info.tmdb_id ?? ""), String(info.tmdb ?? ""));
   const fields = {
     trailer: preferredTrailer(info),
+    originalTitle: text(info.o_name, info.original_name, info.original_title),
+    tmdb: /^[1-9]\d{0,8}$/.test(number || "") ? number : undefined,
     synopsis: text(info.plot, info.description, info.overview),
     year: text(String(info.year || ""), info.release_date?.slice?.(0, 4)),
     duration: text(info.duration),

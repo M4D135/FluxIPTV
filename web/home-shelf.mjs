@@ -1,0 +1,334 @@
+// What the home screen shows above its bar for the icon that is selected there: what was left
+// unfinished and what has just come, the channels of the user, their lists, their searches, the
+// pages of the settings. The same parts, in the same order, as HomeShelf.swift:
+// "page d’accueil fais mieux que ça" (David, 3/12).
+import { el, icon, normalized } from "./desktop.mjs";
+import { comparable, readableName } from "./film-names.mjs";
+
+export const limits = { resume: 5, newest: 16, channels: 12, lists: 8, listTitles: 8, queries: 8 };
+const enough = 6, spare = 6;
+
+// ---- The categories a home screen does not show of itself.
+const adultWords = new Set(("xxx adult adults adulte adultes adulto adultos adulti porn porno hentai erotic erotica erotico " +
+  "erotik erotique erotiques onlyfans 18plus xrated").split(" "));
+const adultGroups = new Map();
+export function isAdult(category) {
+  const group = category || "";
+  if (!adultGroups.has(group)) {
+    const folded = normalized(group);
+    adultGroups.set(group, /18\+|\+ ?18|x-rated/.test(folded) || (folded.match(/[\p{L}\p{N}]+/gu) || []).some(word => adultWords.has(word)));
+  }
+  return adultGroups.get(group);
+}
+/** The lines a provider writes between two groups of channels: "##### SPORT #####". */
+export function isSeparator(name) {
+  const marks = [...String(name || "").trim()].slice(0, 2);
+  return marks.length === 2 && marks[0] === marks[1] && !/[\p{L}\p{N}]/u.test(marks[0]);
+}
+
+// ---- Choosing among a whole catalogue.
+function distinct(items, limit) {
+  const seen = new Set(), result = [];
+  for (const item of items) {
+    const name = comparable(readableName(item.title)) || item.id;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    result.push(item);
+    if (result.length === limit) break;
+  }
+  return result;
+}
+const numberOf = item => Number(/-(\d{1,12})$/.exec(item.id)?.[1] ?? NaN);
+/** The titles that came last: a panel numbers them as they come. Each film once. */
+export function newest(items, { limit = limits.newest, pictures = true, accepts = () => true } = {}) {
+  const kept = [], room = limit * spare;
+  for (const item of items) {
+    if (pictures && !item.art) continue;
+    const number = numberOf(item);
+    if (!(number >= 0) || (kept.length === room && number <= kept[room - 1].number)) continue;
+    if (isAdult(item.group) || !accepts(item)) continue;
+    let low = 0, high = kept.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (number > kept[middle].number) high = middle; else low = middle + 1;
+    }
+    kept.splice(low, 0, { number, item });
+    if (kept.length > room) kept.pop();
+  }
+  return distinct(kept.map(entry => entry.item), limit);
+}
+/** Titles of the day, spread over a list that does not say when they came: the same until tomorrow. */
+export function ofTheDay(items, day, { limit = limits.newest, pictures = true, accepts = () => true } = {}) {
+  const count = items.length;
+  if (!count || limit < 1) return [];
+  const step = Math.max(1, Math.floor(count / (limit * spare)));
+  const offset = (((day % count) + count) % count) * 7 % count;
+  const picked = [];
+  for (let turn = 0; turn < Math.min(count, limit * spare); turn++) {
+    const item = items[(offset + turn * step) % count];
+    if ((item.art || !pictures) && !isAdult(item.group) && accepts(item)) picked.push(item);
+  }
+  return distinct(picked, limit);
+}
+/** What a list has to offer: with a picture unless it gives none, of the languages of the user
+    unless there are hardly any. */
+export function pickTitles(items, day, { limit = limits.newest, accepts } = {}) {
+  let best = { items: [], newest: false };
+  const floor = Math.min(enough, limit);
+  for (const wanted of accepts ? [accepts, () => true] : [() => true]) {
+    for (const pictures of [true, false]) {
+      const latest = newest(items, { limit, pictures, accepts: wanted });
+      if (latest.length >= floor) return { items: latest, newest: true };
+      if (latest.length > best.items.length) best = { items: latest, newest: true };
+      const today = ofTheDay(items, day, { limit, pictures, accepts: wanted });
+      if (today.length >= floor) return { items: today, newest: false };
+      if (today.length > best.items.length) best = { items: today, newest: false };
+    }
+  }
+  return best;
+}
+
+// ---- What each destination shows.
+/** Every title once, in the first group that has it. */
+export function makeShelf(groups) {
+  const seen = new Set();
+  return groups.map(group => ({ ...group, tiles: group.tiles.filter(tile => !seen.has(tile.id) && seen.add(tile.id)) }))
+    .filter(group => group.tiles.length);
+}
+const title = item => ({ id: item.id, item });
+export function titleShelf(resume, pick) {
+  return makeShelf([
+    { part: "resume", shape: "cover", tiles: resume.slice(0, limits.resume) },
+    { part: pick.newest ? "newest" : "discover", shape: "cover", tiles: pick.items.map(title) },
+  ]);
+}
+/** Those watched last, the favourites, then those of a category. A column of two is never left half empty. */
+export function channelShelf({ recent = [], favorites = [], category = [], name = "" }) {
+  const seen = new Set(), chosen = [];
+  const add = (items, limit) => {
+    for (const item of items) if (chosen.length < limit && !seen.has(item.id)) { seen.add(item.id); chosen.push(item); }
+  };
+  add(recent, limits.channels / 2);
+  add(favorites, limits.channels);
+  const known = chosen.length > 0;
+  add(recent, limits.channels);
+  add(category, limits.channels);
+  const whole = chosen.length > 1 && chosen.length % 2 ? chosen.slice(0, -1) : chosen;
+  return makeShelf([{ part: known ? "channels" : "live", shape: "screen", name: known ? "" : name, tiles: whole.map(title) }]);
+}
+export function categoryChannels(items, { seen = "", accepts = () => true, limit = limits.channels } = {}) {
+  const groups = new Map();
+  for (const item of items) {
+    if (isSeparator(item.title) || isAdult(item.group)) continue;
+    const list = groups.get(item.group || "");
+    if (!list) groups.set(item.group || "", [item]);
+    else if (list.length < limit) list.push(item);
+  }
+  const names = [], found = [];
+  const add = name => {
+    const list = groups.get(name);
+    if (!list || names.includes(name)) return;
+    names.push(name);
+    found.push(...list.slice(0, limit - found.length));
+  };
+  if (seen && groups.has(seen)) add(seen);
+  for (const name of [...groups.keys()].sort((a, b) => a.localeCompare(b, "fr")).slice(0, 200)) {
+    if (found.length >= 8) break;
+    if (name !== seen && accepts(groups.get(name)[0])) add(name);
+  }
+  return { name: names.length === 1 ? names[0] : "", items: found };
+}
+export function listShelf(lists) {
+  return makeShelf(lists.filter(list => list.items.length).slice(0, limits.lists).map(list => ({
+    part: "list", shape: list.kind === "live" ? "screen" : "cover", name: list.name, key: list.id,
+    tiles: list.items.slice(0, limits.listTitles).map(title),
+  })));
+}
+export function searchShelf(queries, pick) {
+  return makeShelf([
+    { part: "queries", shape: "plate", tiles: queries.slice(0, limits.queries).map(text => ({ id: "query-" + text, query: text })) },
+    { part: pick.newest ? "newest" : "discover", shape: "cover", tiles: pick.items.map(title) },
+  ]);
+}
+export function pageShelf(pages) {
+  return makeShelf([{ part: "pages", shape: "plate", tiles: pages.map(([name, sign]) => ({ id: "page-" + name, page: name, sign })) }]);
+}
+
+// ---- The remote and the keys.
+/** How many stand one above the other in the height of a cover. */
+export const rowsOf = (shape, screens) => shape === "cover" ? 1 : shape === "plate" ? 2 : Math.max(1, screens);
+/** Its tiles from left to right, each column from top to bottom; the first row holds the first tiles. */
+export function columnsOf(group, screens) {
+  const rows = rowsOf(group.shape, screens);
+  const width = Math.ceil(group.tiles.length / rows);
+  return Array.from({ length: width }, (_, column) => {
+    const tiles = [];
+    for (let at = column; at < group.tiles.length; at += width) tiles.push(group.tiles[at]);
+    return tiles;
+  });
+}
+/** Where an arrow leads: the id of a tile, or "above", "below", "stay". At an end of the shelf a
+    fresh press comes to its other end, as it does along the bar. */
+export function step(shelf, id, direction, screens, fresh = false) {
+  const columns = shelf.flatMap(group => columnsOf(group, screens));
+  for (let x = 0; x < columns.length; x++) {
+    const y = columns[x].findIndex(tile => tile.id === id);
+    if (y < 0) continue;
+    const reach = index => ({ tile: columns[index][Math.min(y, columns[index].length - 1)].id });
+    if (direction === "up") return y > 0 ? { tile: columns[x][y - 1].id } : { to: "above" };
+    if (direction === "down") return y + 1 < columns[x].length ? { tile: columns[x][y + 1].id } : { to: "below" };
+    if (direction === "back") return x > 0 ? reach(x - 1) : fresh && columns.length > 1 ? reach(columns.length - 1) : { to: "stay" };
+    if (direction === "forward") return x + 1 < columns.length ? reach(x + 1) : fresh && columns.length > 1 ? reach(0) : { to: "stay" };
+  }
+  return { to: "stay" };
+}
+
+// ---- Where they stand: the lengths of HomeShelfMetrics and HomeShelfPlace.
+export function metrics(height, unit) {
+  const cover = Math.round(height), row = Math.floor((cover - 26 * unit) / 2);
+  const caption = text => 7 * unit + (18 + 15) * unit * text * 1.25 + unit;
+  const screen = (tall, text) => ({ height: tall, width: Math.round(Math.max(1, tall - caption(text)) * 16 / 9), text });
+  const small = screen(row, 1);
+  const rows = small.width >= 250 * unit ? 2 : 1;
+  return {
+    unit, cover: { width: Math.round(cover * 2 / 3), height: cover }, rows,
+    screen: rows === 2 ? small : screen(Math.floor(Math.min(cover, 284 * unit)), 1.28),
+    plate: { width: Math.round(Math.max(250 * unit, small.width)), height: row },
+  };
+}
+/** Between the line at the top of the screen and the icons of the bar at their largest; null where
+    that leaves no room for a shelf. */
+export function place({ top, foot, unit, width }) {
+  const headline = 158 * unit, between = 26 * unit, heading = 52 * unit;
+  const room = foot - 22 * unit - top - 8 * unit - headline - between - heading;
+  const height = Math.min(430 * unit, room);
+  if (height < 190 * unit || width < 300) return null;
+  const free = Math.max(0, room - height);
+  const headlineTop = top + 8 * unit + free * 0.4;
+  return { metrics: metrics(height, unit), headlineTop, headlineHeight: headline, shelfTop: headlineTop + headline + between };
+}
+
+// ---- The screen.
+/**
+ * `act`: {open(tile, node), hold(tile), rest(tile, node), leave(), bar(), heading(group), face(tile, shape), star(tile)}.
+ * Every tile is a button; the one the remote left stays the way in.
+ */
+export function mountHomeShelf(host, act) {
+  const doc = host.ownerDocument, win = doc.defaultView;
+  const strip = el("div", null, "home-strip");
+  host.append(strip);
+  let shelf = [], size, selected, nodes = new Map(), left = new Map(), room = "";
+  const rtl = () => doc.documentElement.dir === "rtl";
+
+  function reveal(node, smooth) {
+    const frame = strip.getBoundingClientRect(), box = node.getBoundingClientRect();
+    const margin = parseFloat(win.getComputedStyle(strip).paddingLeft) || 0;
+    const before = box.left - frame.left - margin, after = box.right - frame.right + margin;
+    const by = before < 0 ? before : after > 0 ? after : 0;
+    if (by) strip.scrollBy({ left: by, behavior: smooth ? "smooth" : "auto" });
+  }
+  function choose(id) {
+    if (selected === id) return;
+    nodes.get(selected)?.classList.remove("selected");
+    selected = id;
+    const node = nodes.get(id);
+    if (!node) return;
+    node.classList.add("selected");
+    left.set(room, id);
+    act.rest(find(id), node);
+  }
+  function leave() {
+    if (selected == null) return;
+    nodes.get(selected)?.classList.remove("selected");
+    selected = undefined;
+    act.leave();
+  }
+  const find = id => {
+    for (const group of shelf) for (const tile of group.tiles) if (tile.id === id) return tile;
+  };
+  function draw() {
+    nodes = new Map();
+    const keep = selected;
+    selected = undefined;
+    const boxes = shelf.map(group => {
+      const box = el("section", null, "home-group " + group.shape);
+      const row = el("div", null, "home-columns");
+      for (const column of columnsOf(group, size.rows)) {
+        const stack = el("div", null, "home-column");
+        for (const tile of column) {
+          const node = act.button(tile, group.shape);
+          node.classList.add("home-tile", group.shape);
+          node.dataset.tile = tile.id;
+          node.addEventListener("focus", () => choose(tile.id));
+          node.addEventListener("pointermove", event => {
+            if (event.pointerType !== "touch" && (event.movementX || event.movementY)) choose(tile.id);
+          });
+          nodes.set(tile.id, node);
+          stack.append(node);
+        }
+        row.append(stack);
+      }
+      box.append(el("h2", act.heading(group)), row);
+      return box;
+    });
+    strip.replaceChildren(...boxes);
+    return keep;
+  }
+  const controller = {
+    /** Shows the shelf of a destination. The same tiles keep their place and the focus. */
+    show(nextRoom, next, nextSize) {
+      const changed = nextRoom !== room;
+      const holder = strip.contains(doc.activeElement) ? selected : undefined;
+      const offset = strip.scrollLeft;
+      room = nextRoom; shelf = next; size = nextSize;
+      const { cover, screen, plate, unit } = size;
+      for (const [name, value] of Object.entries({ "cover-w": cover.width, "cover-h": cover.height, "screen-w": screen.width,
+        "screen-h": screen.height, "plate-w": plate.width, "plate-h": plate.height, u: unit }))
+        host.style.setProperty("--" + name, value + "px");
+      host.style.setProperty("--screen-text", screen.text);
+      draw();
+      strip.scrollLeft = changed ? 0 : offset;
+      if (holder != null && nodes.has(holder)) nodes.get(holder).focus({ preventScroll: true });
+      const kept = nodes.get(left.get(room));
+      if (changed && kept) reveal(kept, false);
+    },
+    get room() { return room; },
+    get shown() { return nodes.size > 0; },
+    node: id => nodes.get(id),
+    /** The tile the remote left on this shelf, or the first one. */
+    entry() { return nodes.get(left.get(room)) || nodes.values().next().value; },
+    focus(id) {
+      const node = nodes.get(id) || controller.entry();
+      node?.focus({ preventScroll: true });
+      if (node) reveal(node, false);
+      return Boolean(node);
+    },
+    leave,
+    handleKey(event) {
+      const node = event.target.closest?.(".home-tile");
+      if (!node || !strip.contains(node) || event.altKey || event.ctrlKey || event.metaKey) return false;
+      const forward = rtl() ? "ArrowLeft" : "ArrowRight", backward = rtl() ? "ArrowRight" : "ArrowLeft";
+      const direction = { ArrowUp: "up", ArrowDown: "down", [forward]: "forward", [backward]: "back" }[event.key];
+      if (!direction) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      const next = step(shelf, node.dataset.tile, direction, size.rows, !event.repeat);
+      if (next.tile) {
+        const target = nodes.get(next.tile);
+        target.focus({ preventScroll: true });
+        reveal(target, !event.repeat);
+      } else if (next.to === "below") act.bar();
+      return true;
+    },
+    clear() { leave(); shelf = []; room = ""; nodes = new Map(); strip.replaceChildren(); },
+  };
+  host.addEventListener("focusout", event => { if (!strip.contains(event.relatedTarget)) leave(); });
+  host.addEventListener("pointerleave", () => { if (!strip.contains(doc.activeElement)) leave(); });
+  return controller;
+}
+
+/** A name on a plate: a search sent before, a page of the settings. */
+export function plateFace(sign, text) {
+  const face = [icon(sign), el("strong", text)];
+  return face;
+}
