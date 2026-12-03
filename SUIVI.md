@@ -1,5 +1,30 @@
 # Suivi du travail — FLUX IPTV
 
+## 3 décembre, 2 h 20 · 0.9.52 (94) — guide de la chaîne regardée et jaquettes sur Android et le web ; son retour sur la lecture Android TV
+
+**Ses mots** (vers 2 h, depuis son téléphone) : « c pas stable lantv sur android , ça saccade et ecran blanc avec logo lecture des fois etc / ca rame en fait le flux ca fait tout saccader et coupe avec ecran boanc logo lecture / apres chargement playlist aussi le temps que ca affiche les jaquette c vide , film hs aussi logo blanc demarre mm pas / avant ca marchait putain c le coup su lecteur incorporé qu'on a fait receme t ? c pareil sur appletv ? / windows linux lg oublie pour le moment focus maxosx appletv androidtv / oui / oui / les precedent suivant quand on est sur une jaquette garde les sur tout versions, toujours toutes les versions les memes identique a la version reference macosx ». Les deux « oui » répondent à mes questions de la 0.9.51 : construire le guide pour Android et le web, installer la 0.9.51 sur l’Apple TV Chambre.
+
+**La lecture Android TV : quelle version montre-t-il ?** L’« écran blanc avec le logo de lecture » est l’affiche qu’Android dessine sur la vidéo *de la page* quand elle n’a pas d’image (`getDefaultVideoPoster` : une icône noire sur fond gris). Depuis la 0.9.49 l’application rend une affiche transparente et lit par le lecteur de l’appareil : cet écran ne devrait plus pouvoir apparaître. S’il le voit encore, son boîtier est très probablement resté sur une version antérieure. Le site ne garde pas de journal d’accès : je n’ai aucun moyen de le vérifier d’ici, la question lui est posée (numéro en bas de la colonne des réglages).
+
+**« C’est le coup du lecteur incorporé ? »** L’historique le confirme : jusqu’au 30 novembre la page confiait le flux à Android (`<video src>`) ; `c8dc313` (30/11, 21 h 53, « Rétablir la lecture Android TV ») a fait passer d’abord les flux par les lecteurs embarqués dans la page (hls.js, mpegts.js), pour joindre les fournisseurs en HTTP. C’est ce chemin qui saccade et retombe sur l’affiche blanche sur son boîtier ; la 0.9.49 rend le flux au lecteur d’Android. L’Apple TV et le Mac ne sont pas concernés (lecteurs natifs).
+
+**Ce qui est fait dans cette version** (`5aa2852`, `653d4ec`) :
+
+- **guide, Android et web** : sous le nom de la chaîne, le lecteur dit ce qu’elle montre (titre, heures) et ce qui suit. Demandé au fournisseur (`get_short_epg`, comptes Xtream et liens `get.php`) quand la chaîne est regardée, jamais avec la liste ; rien n’est demandé quand le guide est désactivé (Réglages → Sources → « Guide des programmes », même carte que sur Apple). Une liste M3U sans compte n’a pas de guide ;
+- **jaquettes** : le nom d’un titre tient la place de sa jaquette tant qu’elle n’est pas arrivée, et reste si elle n’arrive pas (la tuile était vide) ; sur Android, une jaquette du fournisseur déjà vue reste dans la mémoire de la page — elle était redemandée à chaque retour à l’écran (`Cache-Control: no-store` sur toutes les réponses du passage ; les images sont maintenant gardées en mémoire, jamais sur disque) ;
+- **mise à jour** : une version écartée est proposée de nouveau à chaque ouverture de l’application (un Retour égaré fermait la proposition pour douze heures) ;
+- l’en-tête du lecteur garde la forme de ses touches quand le nom d’un programme est long ; aucun flou n’est calculé sur les commandes posées sur l’image du lecteur de l’appareil.
+
+**Apple TV Chambre** : la 0.9.51 (93) y est installée par-dessus l’application en place (`chambre-perso.py app` puis `install`, sortie 0). Je ne l’ai pas lancée.
+
+**Windows, Linux, LG** : laissés de côté à sa demande (ni essais ni réglages) ; leurs paquets restent fabriqués mécaniquement à chaque version, pour que le site et les mises à jour restent cohérents.
+
+**Flèches « film précédent / suivant » de la fiche** : il les avait fait retirer le 1ᵉʳ et le 2 décembre (« pas de film suivant precedent… ça fait des boutons supplementaire a gerer c pas pratique telecommande ») ; `21ce2f6` les a retirées du Mac et de l’Apple TV, elles sont restées sur le web, Android et l’iPhone. Sa phrase de cette nuit se lit dans les deux sens : question posée, rien de changé.
+
+**Vérifié** : 64 tests web (2 nouveaux, `Tests/Web/guide.test.mjs`), les trois tests Java du passage Android (le cas des images ajouté). Dans un navigateur, avec le faux fournisseur : le programme en cours et le suivant sous le nom de la chaîne ; guide désactivé → ligne absente et aucune demande. Sur l’émulateur, application d’essai en mode téléviseur : le guide dans le lecteur de l’appareil ; les noms des films à la place des jaquettes pendant leur chargement (1,5 s chacune), puis les images ; retour sur l’écran des films : images là en 0,6 s, aucune nouvelle demande au fournisseur. Processeur de la page ralenti huit fois, liste de sa taille : liste gardée ouverte en 3,4 s, écran des films en 0,75 s, des chaînes en 0,35 s — le vide venait des images, pas du traitement.
+
+**Pas vérifié** : rien sur son boîtier ; la version qu’il y fait tourner n’est pas connue.
+
 ## 3 décembre, 1 h 30 · 0.9.51 (93) — la liste gardée et le guide activable dans les applications Apple
 
 **Ses mots** (2/12) : « mise a jour playlist on doit pouvoir choisir frequence, 1j 3j manuel. guide des programme aussi on active ou pas car ça fait charger longtemps la playlist si on active donc si pas actif et maj sans lui, a l'activation maj playlist pour recup guide sinon sindesactive on charge pas le guidz ». La 0.9.50 a fait la fréquence pour le web et Android ; celle-ci la fait pour l’Apple TV, le Mac, l’iPhone et l’iPad, avec le guide.
