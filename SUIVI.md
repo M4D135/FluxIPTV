@@ -1,5 +1,27 @@
 # Suivi du travail — FLUX IPTV
 
+## 3 décembre, 19 h 30 · 0.9.54 (96) — VLC sur Android, comme sur l’Apple TV, reconstruit sans code GPL
+
+**Ses mots** : « y'a des souci de licence pour vlc ? », puis, après ma réponse : « Je veux comme tvos , il marche bien go ».
+
+**La licence, et une erreur de ma part.** libVLC est sous LGPL : on peut l’embarquer dans une application qui n’est pas libre. Mais plusieurs modules de VLC sont sous GPL, et VideoLAN écrit qu’une application qui les lie doit être distribuée sous GPL. La bibliothèque que VideoLAN publie pour Android est construite dans ce mode (navigation des disques, Lua). J’avais d’abord répondu que les décodeurs Apple de FLUX ne contenaient « aucun module GPL » : je n’avais cherché que les modules connus (DVD, a52, x264). En relisant la licence que chaque module déclare, j’en trouve une dizaine dans les binaires officiels de VLCKit (Mac 3.7.3, paquet mobile) comme dans la reconstruction tvOS : `dolby_surround_decoder`, `mono`, `rotate`, `sap`, `stream_out_cycle`, `stream_out_rtp`, `syslog`, `file_logger`, l’interface `dummy`, `vod_rtsp` sur Mac, et `deinterlace` par son algorithme yadif. Ce sont les paquets que VideoLAN distribue lui-même sous LGPL ; **rien n’est changé côté Apple dans cette version**, c’est une décision à prendre.
+
+**Ce qui est fait pour Android** (`d3ae7a8`) :
+
+- **le moteur** : `VlcPlayer`, sous la page, à côté du lecteur d’Android. Réglages → Vidéo → **Moteur de lecture** : « Automatique » (VLC, puis le lecteur de l’appareil, puis celui de FLUX), « VLC », « Lecteur de l’appareil », « Lecteur de FLUX ». VLC donne les langues et les sous-titres du flux. Il dit s’il a montré une image : un flux dont le son court sans image — sa panne d’origine — passe au lecteur suivant. Un flux ne s’ouvre qu’une fois le précédent rendu à son fournisseur. Quitter l’application rend le flux ; un film reprend où il en était ;
+- **la bibliothèque, sans code GPL** : `scripts/build-android-decoder.sh` dans l’image de construction de VideoLAN, sur les runners hébergés (`.github/workflows/android-decoder.yml`, 17 minutes par processeur) : libvlcjni `0c32e70` et VLC 3.0 `84177b22` avec les correctifs Android de VideoLAN, sa configuration LGPL (`--license l`, celle de la recette Apple), sans Lua, sans les 56 modules de VLC sous GPL (`scripts/android-decoder-licences.py`). Le contrôle final relit par les fichiers de dépendances de make chaque source et chaque en-tête compilés : 252 modules et 1 771 fichiers pour arm64, 255 et 1 794 pour armeabi-v7a, aucun sous GPL ; FFmpeg « LGPL version 2.1 or later » ; 206 notices de composants dans le paquet ;
+- la classe Java `RendererDiscoverer` de VideoLAN porte un en-tête GPL : elle quitte l’archive, `ports/android/libvlc/` fournit les deux méthodes que la bibliothèque demande ;
+- `ports/android/decoder.lock` nomme les trois fichiers du décodeur et leurs empreintes ; ils sont déposés sur le site (`telechargements/decodeur-android-0c32e70-84177b2/`) et `scripts/prepare-android-decoder.sh` les installe, en refusant une bibliothèque que le contrôle n’a pas acceptée ;
+- Réglages → Diagnostic dit la licence de libVLC et où est son code.
+
+**Ce que cette bibliothèque n’a pas** : les menus de DVD, Lua, le désentrelacement logiciel (yadif), les mixages mono, Dolby Surround et casque, la rotation libre, les sorties RTP.
+
+**Le paquet Android passe de 32 à 75 Mo** (deux processeurs : armeabi-v7a, celui des boîtiers Android TV, et arm64-v8a).
+
+**Vérifié** : 68 tests web (4 nouveaux : ordre des lecteurs, moteur choisi, son sans image, langues et sous-titres), les trois tests JVM. Sur l’émulateur arm64 (Android 15) avec le faux fournisseur de la boucle locale, d’abord avec la bibliothèque reconstruite puis avec **l’APK publié lui-même** : direct HLS et MPEG-TS (image en deux secondes, décodage matériel, « libvlc revision ec811b0 »), commandes de la page par-dessus l’image, pause, chaîne suivante, film depuis sa fiche (durée, déplacement, vitesse, fin, relance, reprise), ouverture sans lecture automatique, chaîne absente (dite en deux secondes, vingt avec le lecteur d’Android), fournisseur qui raccroche, image figée, sortie et retour. Contrôle statique des bibliothèques 32 bits : format ARM, dépendances du système seulement, points d’entrée présents.
+
+**Pas vérifié** : la bibliothèque 32 bits **ne s’exécute sur aucun émulateur de ce Mac** (les puces Apple n’ont pas d’ARM 32 bits) : celle de son boîtier n’est éprouvée que par sa construction et son contrôle ; s’il ne charge pas, « Automatique » passe au lecteur de l’appareil. Le son (les flux d’essai n’en ont pas), le choix d’une langue ou d’un sous-titre sur un vrai flux. Rien sur son boîtier ni sur une Apple TV.
+
 ## 3 décembre, 6 h 59 · 0.9.53 (95) — plus de flèches « film précédent / suivant » sur la fiche, sur aucune version
 
 **Ses mots**, en réponse à mes trois questions de la 0.9.52 : « 1. j'ai pas maj, pas grav on verra. 2 vire . 3 c'etait la 39 avec lecteur integré qui plantait faudra voir... ».
