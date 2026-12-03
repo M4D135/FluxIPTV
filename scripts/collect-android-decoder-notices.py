@@ -51,6 +51,13 @@ def collect(wrapper, triple):
                 if "copyright" in header.lower() or "public domain" in header.lower():
                     notices.append((f"{name} (preamble)", header + "*/"))
         if not any(text for _, text in notices):
+            # Some libraries state their terms in their README only (the Independent JPEG Group's).
+            for name in ("README", "README.md", "README.txt"):
+                text = upstream_text(source / name) if (source / name).is_file() else ""
+                if re.search(r"copyright|licen[cs]e|legal issues", text, re.I):
+                    notices.append((name, text))
+                    break
+        if not any(text for _, text in notices):
             missing.append(f"{package}(aucune notice dans {source.name})")
         for name in ("AUTHORS", "CREDITS"):
             if (source / name).is_file():
