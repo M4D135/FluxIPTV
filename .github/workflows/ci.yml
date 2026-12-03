@@ -132,6 +132,10 @@ jobs:
         if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
         timeout-minutes: 5
         run: bash scripts/test-programme-guide-store.sh 2>&1 | tee build/logs/programme-guide-store-native.log
+      - name: Exercise the list kept on the device
+        if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash scripts/test-catalog-store.sh 2>&1 | tee build/logs/catalog-store-native.log
       - name: Exercise the film trailer countdown and native decoder
         if: ${{ !cancelled() && matrix.platform == 'macOS' && steps.apple_build.outcome == 'success' }}
         timeout-minutes: 5

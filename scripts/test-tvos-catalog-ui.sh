@@ -175,7 +175,7 @@ selected_flows="${FLUX_TVOS_FLOWS:-}"
 # these screens, without the remote flows: a drawing is looked at again in
 # minutes. A delivery captures everything.
 selected_captures="${FLUX_TVOS_CAPTURES:-}"
-capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-column-live:live-many folds-column-movie:movies-many nodock:movies-many horizontal:movies-many series-many nodock:series-many'
+capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-list settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-column-live:live-many folds-column-movie:movies-many nodock:movies-many horizontal:movies-many series-many nodock:series-many'
 if [[ -n "$selected_flows" ]]; then
   capture_cases=''
   printf 'Selected remote flows only, no captures: %s\n' "$selected_flows"
@@ -253,6 +253,7 @@ for capture_case in $capture_cases; do
     player-banner-opening) filename='player-banner-opening.png' ;;
     zapping) filename='player-zapping.png' ;;
     settings) filename='settings-sources.png' ;;
+    settings-list) filename='settings-sources-list.png' ;;
     settings-appearance) filename='settings-appearance.png' ;;
     settings-graphics) filename='settings-graphics.png' ;;
     settings-graphics-light) filename='settings-graphics-light.png' ;;

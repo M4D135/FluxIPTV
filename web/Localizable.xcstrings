@@ -66196,6 +66196,162 @@
      }
     }
    }
+  },
+  "Guide des programmes désactivé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guide des programmes désactivé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Programme guide turned off"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guía de programación desactivada"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guia de programação desativado"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Программа передач отключена"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "节目指南已关闭"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "番組ガイドはオフです"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "دليل البرامج متوقف"
+     }
+    }
+   }
+  },
+  "Le guide des programmes est désactivé dans les réglages.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le guide des programmes est désactivé dans les réglages."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The programme guide is turned off in Settings."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La guía de programación está desactivada en los ajustes."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O guia de programação está desativado nos ajustes."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Программа передач отключена в настройках."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "节目指南已在设置中关闭。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "番組ガイドは設定でオフになっています。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "دليل البرامج متوقف في الإعدادات."
+     }
+    }
+   }
+  },
+  "Le guide est lu chez le fournisseur quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le guide est lu chez le fournisseur quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The guide is read from the provider when you watch a channel or open the guide. Turned off, it is never loaded."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La guía se lee en el proveedor cuando ve un canal o abre la guía. Desactivada, nunca se carga."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O guia é lido no fornecedor quando você assiste a um canal ou abre o guia. Desativado, nunca é carregado."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Программа загружается у провайдера, когда вы смотрите канал или открываете программу передач. Если она отключена, она не загружается никогда."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "观看频道或打开节目指南时，会从提供商读取指南。关闭后，永不加载。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "チャンネルを視聴するか番組ガイドを開くと、プロバイダーからガイドを読み込みます。オフにすると、読み込まれません。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يُقرأ الدليل من المزوّد عند مشاهدة قناة أو فتح الدليل. عند إيقافه لا يُحمَّل أبدًا."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

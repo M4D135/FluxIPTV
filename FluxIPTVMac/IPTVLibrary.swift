@@ -7,6 +7,13 @@ final class IPTVLibrary: ObservableObject {
     @Published private(set) var guideStatus: EPGGuideStatus = .unavailable
     var guideChannels: CatalogSlice { catalogIndex.unfiltered(.live).all }
     private let guideStore = ProgrammeGuideStore()
+    /// The list of each source, kept on the device between two updates.
+    private let catalogStore = CatalogStore()
+    /// When the list on screen was read at its provider; nil for a file, which has no provider.
+    @Published private(set) var listFetched: Date?
+    /// "guide des programme aussi on active ou pas" (David, 2/12).
+    static let guideEnabledKey = "fluxiptv.guide.enabled"
+    static var guideEnabled: Bool { UserDefaults.standard.object(forKey: guideEnabledKey) as? Bool ?? true }
     private var guideIndex = EPGIndex.empty
     private var guideEndpoints: [UUID: URL] = [:]
     private var guideRequestedFor: UUID?
@@ -752,7 +759,8 @@ final class IPTVLibrary: ObservableObject {
         }
     }
 
-    func selectSource(_ id: UUID) async {
+    /// `refresh`: its user asks for the list of the provider, whatever is kept of it on the device.
+    func selectSource(_ id: UUID, refresh: Bool = false) async {
         guard let source = sources.first(where: { $0.id == id }) else { return }
         loadID = UUID()
         let token = loadID
@@ -761,6 +769,7 @@ final class IPTVLibrary: ObservableObject {
             prepareBrowsingSource(id)
             selectedItemID = nil
             forgetSeasons()
+            listFetched = nil
         } else { flushBrowsingPreferences() }
         completedLoadSteps = 1
         isLoading = true
@@ -770,15 +779,47 @@ final class IPTVLibrary: ObservableObject {
             // At most one successful credential read per source per process session.
             let secret = source.kind == .m3uFile && source.hasManualGuide != true ? nil : try unlockSource(id)
             let previous = loadedCatalogSourceID == id ? catalogIndex.items : []
-            let loaded = try await Self.indexedLoad(source: source, secret: secret, previous: previous) { [weak self] in
-                await self?.didLoadPart(for: token)
+            // "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12):
+            // the list kept on the device opens at once, and its provider is asked again when it
+            // is older than its user chose. A provider that does not answer leaves it in place.
+            // Whatever changes in what opens the source (its address, its identifiers, the format
+            // of its channels, the address of its guide) closes the list kept with the old one.
+            let seal = secret.map { [$0.endpoint, $0.username, $0.password, $0.liveExtension, $0.guideAddress ?? ""].joined(separator: "\n") }
+            var kept: CatalogStore.Kept?
+            if !refresh, let seal { kept = await catalogStore.read(id, secret: seal) }
+            guard loadID == token else { return }
+            let due = kept.map { CatalogStore.isDue($0.fetched, choice: UserDefaults.standard.string(forKey: CatalogStore.refreshKey)) } ?? true
+            var read: IndexedLoad?
+            var missed: Error?
+            if due {
+                do {
+                    read = try await Self.indexedLoad(source: source, secret: secret, previous: previous) { [weak self] in
+                        await self?.didLoadPart(for: token)
+                    }
+                } catch {
+                    guard kept != nil, loadID == token, !(error is CancellationError) else { throw error }
+                    missed = error
+                }
             }
             guard loadID == token else { return }
+            let fromProvider = read != nil
+            if read == nil, let kept { read = await Self.indexedKept(kept) }
+            guard loadID == token, let loaded = read else { return }
             forgetSeasons()
             configureGuide(loaded.guideURL, for: id)
             installCatalog(loaded.index, unavailable: loaded.unavailable)
             completedLoadSteps = loadStepCount
+            listFetched = seal == nil ? nil : fromProvider ? Date() : kept?.fetched
             if let warning = loaded.warning { alertMessage = warning }
+            else if let missed, let kept {
+                alertMessage = InterfaceLanguage.format("La liste n’a pas pu être mise à jour : %@ FLUX montre celle du %@.",
+                                                        Self.safeSourceError(missed), Self.listDay(kept.fetched))
+            }
+            // A list of which a part failed is asked for again the next time.
+            if fromProvider, loaded.unavailable.isEmpty, let seal {
+                let items = loaded.index.items, guide = loaded.guideURL, store = catalogStore
+                Task.detached(priority: .utility) { await store.write(items, guideURL: guide, id: id, secret: seal) }
+            }
         } catch {
             guard loadID == token else { return }
             // Authentication/storage failures are recoverable inline, not blocking launch.
@@ -798,6 +839,16 @@ final class IPTVLibrary: ObservableObject {
     }
 
     private typealias IndexedLoad = (index: CatalogIndex, unavailable: Set<IPTVMediaKind>, warning: String?, guideURL: URL?)
+
+    /// The date of a kept list, as its user reads it.
+    static func listDay(_ date: Date) -> String {
+        let code = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: code)))
+    }
+
+    nonisolated private static func indexedKept(_ kept: CatalogStore.Kept) async -> IndexedLoad {
+        await Task.detached(priority: .userInitiated) { (CatalogIndex(kept.items), [], nil, kept.guideURL) }.value
+    }
 
     nonisolated private static func indexedLoad(source: IPTVSource, secret: IPTVSecret?, previous: [IPTVItem] = [],
                                                didLoadPart: (@Sendable () async -> Void)? = nil) async throws -> IndexedLoad {
@@ -1125,6 +1176,7 @@ final class IPTVLibrary: ObservableObject {
         if guideRequestedFor == source.id { guideRequestedFor = nil }
         if selectedSourceID == source.id { resetGuide() }
         Task { await guideStore.remove(source.id) }
+        Task { await catalogStore.remove(source.id) }
         storeActiveBrowsingState()
         browsingPreferences.removeSource(source.id)
         browsingDirty = true
@@ -1147,6 +1199,7 @@ final class IPTVLibrary: ObservableObject {
             credentialIssue = nil
             selectedItemID = nil
             clearCatalog()
+            listFetched = nil
             restoringBrowsing = false
             browsingRevision = UUID()
             isLoading = false
@@ -1156,7 +1209,7 @@ final class IPTVLibrary: ObservableObject {
     }
 
     func reloadSelected() {
-        if let id = selectedSourceID { Task { await selectSource(id) } }
+        if let id = selectedSourceID { Task { await selectSource(id, refresh: true) } }
     }
 
     static func safeSourceError(_ error: Error) -> String {
@@ -1268,6 +1321,12 @@ extension IPTVLibrary {
         #if FLUX_CATALOG_UI_TESTING
         if fixtureGuideSource == id { return }
         #endif
+        // Turned off, the guide is not asked of the provider, and what was read of it is let go.
+        guard Self.guideEnabled else {
+            if guideTask != nil || guideFetched != nil { resetGuide() }
+            guideStatus = .disabled
+            return
+        }
         guard let url = guideEndpoints[id] else {
             guideStatus = isLoading ? .loading : .unavailable
             return
@@ -1311,6 +1370,19 @@ extension IPTVLibrary {
         }
         guideTask = task
         await waitForGuide(task, token: token)
+    }
+
+    /// The setting of the guide has changed: turned on, the guide is read for whoever was waiting
+    /// for it ("à l'activation … pour récup guide", David, 2/12); turned off, it is let go.
+    func guideSettingChanged() {
+        guard let id = selectedSourceID else { return }
+        if Self.guideEnabled {
+            if guideStatus == .disabled { guideStatus = .unavailable }
+            if guideRequestedFor == id { Task { await self.loadGuide(force: true) } }
+        } else {
+            resetGuide()
+            guideStatus = .disabled
+        }
     }
 
     /// The player and guide may be visible together. Stop the transfer only once its last caller leaves.

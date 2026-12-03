@@ -128,6 +128,8 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
     @AppStorage(FluxAppearance.artworkKey) private var artwork = true
     @AppStorage(TrailerFinder.enabledKey) private var onlineTrailers = true
+    @AppStorage(CatalogStore.refreshKey) private var listRefresh = "1"
+    @AppStorage(IPTVLibrary.guideEnabledKey) private var guideEnabled = true
     @AppStorage(FluxAppearance.densityKey) private var density = "cinema"
     @AppStorage(LiveTVPreviewDelay.storageKey) private var livePreviewDelay: LiveTVPreviewDelay = LiveTVPreviewDelay.platformDefault
     @AppStorage(LiveTVPreviewDelay.automaticKey) private var automaticLivePreview = true
@@ -813,6 +815,7 @@ struct PlaybackSettingsView: View {
                         .font(Desk.font(.title3)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(library.sources) { source in sourceCard(source) }
+                if library.selectedSource != nil { listUpdate }
                 Button { sourceEditor = .new; removingSource = nil } label: {
                     let shape = RoundedRectangle(cornerRadius: Desk.pt(20), style: .continuous)
                     HStack(spacing: Desk.pt(16)) {
@@ -837,6 +840,36 @@ struct PlaybackSettingsView: View {
             }
         }
         .task(id: library.selectedSourceID) { await library.backfillSourceCounts() }
+    }
+
+    /// "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel. guide des programme
+    /// aussi on active ou pas" (David, 2/12). A file has no provider to read again: it keeps the guide alone.
+    @ViewBuilder private var listUpdate: some View {
+        let guide = "Le guide est lu chez le fournisseur quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé."
+        let toggle = DeskToggle(title: "Guide des programmes",
+                                isOn: Binding(get: { guideEnabled }, set: { guideEnabled = $0; library.guideSettingChanged() }))
+        if !sourceHasProvider {
+            section("Guide des programmes", guide) { toggle }
+        } else {
+            section("Mise à jour de la liste", "La liste reste sur l’appareil et s’ouvre sans attendre. FLUX la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.") {
+                DeskChoice(title: "Fréquence", options: [("1", "1 jour"), ("3", "3 jours"), ("manual", "Manuelle")],
+                           selection: Binding(get: { CatalogStore.choice(listRefresh) }, set: { listRefresh = $0 }))
+                if let fetched = library.listFetched {
+                    Text(verbatim: InterfaceLanguage.format("Liste lue chez le fournisseur le %@.", IPTVLibrary.listDay(fetched)))
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary)
+                }
+                toggle
+                Text(LocalizedStringKey(guide)).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var sourceHasProvider: Bool {
+        #if FLUX_CATALOG_UI_TESTING
+        // The catalogue of the bench is a file, by rule; this scenario shows the card of a provider.
+        if ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "settings-list" { return true }
+        #endif
+        return library.selectedSource?.kind != .m3uFile
     }
 
     private func sourceCard(_ source: IPTVSource) -> some View {

@@ -7,7 +7,8 @@ import zlib
 #endif
 
 public enum EPGGuideStatus: Equatable, Sendable {
-    case unavailable, loading, ready, failed
+    /// `disabled`: its user turned the guide off, and nothing of it is asked of the provider.
+    case unavailable, loading, ready, failed, disabled
 }
 
 public struct EPGProgramme: Identifiable, Hashable, Codable, Sendable {

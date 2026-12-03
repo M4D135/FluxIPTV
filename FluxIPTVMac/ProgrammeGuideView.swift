@@ -93,7 +93,7 @@ struct ProgrammeGuideView: View {
                     Text("Aucune chaîne dans cette sélection.").font(.headline)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    if library.guideStatus == .loading || library.guideStatus == .failed || library.guideStatus == .unavailable {
+                    if library.guideStatus != .ready {
                         sourceStatus
                     }
                     TimelineView(.everyMinute) { clock in
@@ -215,7 +215,9 @@ struct ProgrammeGuideView: View {
                 Text("Chargement du guide…")
             } else {
                 Image(systemName: "calendar")
-                Text(library.guideStatus == .failed ? "Le guide est momentanément indisponible." : "Aucun guide fourni pour cette source.")
+                Text(library.guideStatus == .failed ? "Le guide est momentanément indisponible."
+                     : library.guideStatus == .disabled ? "Le guide des programmes est désactivé dans les réglages."
+                     : "Aucun guide fourni pour cette source.")
                 if library.guideStatus == .failed {
                     Button("Réessayer") { Task { await library.loadGuide(force: true) } }
                         .buttonStyle(GuideButtonStyle()).guideFocus($focus, equals: .retry)

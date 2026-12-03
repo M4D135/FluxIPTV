@@ -562,7 +562,7 @@ enum MainStackWatermark {
         // Without a catalogue the remote starts on the first control of the column.
         case "live-error": return "navigation-countries"
         // Réglages opens with the remote on the page it shows.
-        case "settings": return "settings-page-sources"
+        case "settings", "settings-list": return "settings-page-sources"
         case "settings-appearance": return "settings-page-appearance"
         case "settings-graphics", "settings-graphics-light": return "settings-page-graphics"
         case "settings-remote": return "settings-page-remote"
@@ -585,7 +585,7 @@ enum MainStackWatermark {
         case "dock-home": return CGSize(width: 100, height: 100)
         // A title of the open folder: the size of an icon of the dock.
         case "dock-folder": return CGSize(width: 76, height: 48)
-        case "settings", "settings-appearance", "settings-graphics", "settings-graphics-light", "settings-remote", "player-settings": return CGSize(width: 240, height: 48)
+        case "settings", "settings-list", "settings-appearance", "settings-graphics", "settings-graphics-light", "settings-remote", "player-settings": return CGSize(width: 240, height: 48)
         case "live-error": return CGSize(width: 150, height: 50)
         // A row of the column, 50 points high since the 0.9.18 ("barre gauche
         // … moins epais", David, 28/11), 56 before.
@@ -661,7 +661,10 @@ enum MainStackWatermark {
     /// "pointer-list": the same, the pointer riding the list of the channels.
     /// "settings-graphics-light": the settings as an Apple TV HD shows them,
     /// in Fluide, their page cut at the edge of its window (0.9.11).
-    static let deskScenarios = ["home", "settings", "settings-appearance", "settings-dock", "settings-graphics", "settings-graphics-light", "settings-remote", "zapping", "player-settings",
+    /// "settings-list": the sources of the settings as a source that has a provider shows them,
+    /// with the card of the list kept on the device (0.9.51). The catalogue of the bench stays
+    /// a file: the settings draw that card for this scenario alone.
+    static let deskScenarios = ["home", "settings", "settings-list", "settings-appearance", "settings-dock", "settings-graphics", "settings-graphics-light", "settings-remote", "zapping", "player-settings",
                                 "player", "player-flow", "player-deep", "player-banner", "player-banner-opening", "pointer", "pointer-list"]
     /// The bare picture just after a change of channel, under its banner.
     var showsBanner: Bool { scenario.hasPrefix("player-banner") || scenario == "live-guide" }
@@ -674,7 +677,7 @@ enum MainStackWatermark {
     var holdsPlayerControls: Bool { ["player", "player-film", "player-tracks"].contains(scenario) }
     var settingsPage: PlaybackSettingsView.Page? {
         switch scenario {
-        case "settings": return .sources
+        case "settings", "settings-list": return .sources
         case "settings-appearance": return .appearance
         case "settings-dock": return .dock
         case "settings-graphics", "settings-graphics-light": return .graphics
