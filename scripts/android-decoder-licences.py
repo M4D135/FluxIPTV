@@ -7,12 +7,14 @@ application that links one of them has to be distributed under the GPL too.
   modules VLC_SOURCE
       prints the names of the modules that cannot be linked: those that declare
       the GPL and those that compile a file with a GPL header
-  verify VLC_SOURCE VLC_BUILD
+  verify VLC_SOURCE VLC_BUILD [EVIDENCE.json]
       after the build: no linked module is one of those, and no file compiled
-      into a linked object carries a GPL header
+      into a linked object carries a GPL header; the files read for each
+      module can be written down, to be read again without the build
   java SOURCE_DIRECTORY
       prints the Java sources with a GPL header, relative to that directory
 """
+import json
 import re
 import sys
 from pathlib import Path
@@ -75,9 +77,8 @@ def with_includes(vlc, modules, files):
     return seen
 
 
-def flagged_modules(vlc):
-    """Module name -> why it cannot be linked."""
-    modules = vlc / "modules"
+def module_sources(modules):
+    """Module name -> the files its Makefile.am gives it, those of the helper libraries it links included."""
     sources, libraries = makefiles(modules)
 
     def every_source(target, visited):
@@ -89,15 +90,20 @@ def flagged_modules(vlc):
             files |= every_source(library, visited)
         return files
 
+    return {target[3:-len("_plugin")]: every_source(target, set()) for target in sorted(sources)
+            if target.endswith("_plugin")}
+
+
+def flagged_modules(vlc):
+    """Module name -> why it cannot be linked."""
+    modules = vlc / "modules"
     flagged = {}
-    for target in sorted(sources):
-        if not target.endswith("_plugin"):
-            continue
+    for name, files in module_sources(modules).items():
         why = []
-        for path, text in sorted(with_includes(vlc, modules, every_source(target, set())).items()):
+        for path, text in sorted(with_includes(vlc, modules, files).items()):
             why += [f"{path.relative_to(vlc)} : {reason}" for reason in reasons(path, text)]
         if why:
-            flagged[target[3:-len("_plugin")]] = why
+            flagged[name] = why
     return flagged
 
 
@@ -128,7 +134,10 @@ def archive_members(archive):
 
 
 def compiled_files(directory):
-    """Object name (without suffix) -> the files the compiler read for it, from make's dependency files."""
+    """Object name (without suffix) -> for each object of that name, the files the compiler read, its source first.
+
+    Several modules have an object of the same name (dummy.o, file.o): make's dependency files tell them apart
+    by the source they start with."""
     compiled = {}
     for record in list(directory.rglob("*.Plo")) + list(directory.rglob("*.Po")):
         if record.parent.name != ".deps":
@@ -141,13 +150,15 @@ def compiled_files(directory):
             if not colon or not files.strip():
                 continue
             key = re.sub(r"\.l?o$", "", Path(target.strip()).name)
-            compiled.setdefault(key, set()).update((run / name).resolve() for name in files.split())
+            compiled.setdefault(key, []).append([(run / name).resolve() for name in files.split()])
     return compiled
 
 
-def verify(vlc, build):
-    problems, notes = [], []
+def verify(vlc, build, evidence=None):
+    problems, notes, read_for = [], [], {}
     flagged = flagged_modules(vlc)
+    own = {name: {(vlc / "modules" / file).resolve() for file in files}
+           for name, files in module_sources(vlc / "modules").items()}
     linked = sorted(set(ENTRY.findall(read(build / "ndk/libvlcjni-modules.c"))))
     if not linked:
         raise ValueError("Aucun module dans la liste liée")
@@ -164,10 +175,11 @@ def verify(vlc, build):
     contrib, checked = vlc / "contrib", set()
 
     def check(owner, paths):
-        for path in sorted(paths):
+        for path in sorted(set(paths)):
             if vlc not in path.parents or build in path.parents or not path.is_file():
                 continue
             checked.add(path)
+            read_for.setdefault(owner, set()).add(path.relative_to(vlc).as_posix())
             if gpl_header(read(path)):
                 kind = "contrib" if contrib in path.parents else "VLC"
                 problems.append(f"fichier à en-tête GPL compilé ({kind}) dans {owner} : {path.relative_to(vlc)}")
@@ -176,21 +188,34 @@ def verify(vlc, build):
         if name not in archives:
             problems.append(f"archive du module introuvable : {name}")
             continue
-        for member in archive_members(archives[name]):
+        members = archive_members(archives[name])
+        if not members:
+            problems.append(f"archive du module sans objet : {name}")
+        for member in members:
             # libtool renames the objects of a helper library that share a name: lt1-name.o
             key = re.sub(r"^lt\d+-", "", re.sub(r"\.l?o$", "", member))
             if key not in compiled:
                 # The sources of such an object were already read from the Makefile.am of its module.
                 notes.append(f"objet sans fichier de dépendances, contrôlé par ses sources seulement : {name}/{member}")
                 continue
-            check(name, compiled[key])
+            # Among the objects of that name, the one made from a source of this module.
+            mine = [files for files in compiled[key] if files[0] in own.get(name, ())]
+            if not mine:
+                mine = compiled[key]
+                if len(mine) > 1:
+                    notes.append(f"objet de même nom dans plusieurs modules, tous contrôlés : {name}/{member}")
+            for files in mine:
+                check(name, files)
     for part in ("src", "lib", "compat"):
         core = compiled_files(build / part)
         if not core:
             problems.append(f"aucun fichier de dépendances pour {part}")
-        for key, paths in core.items():
-            check(f"{part}/{key}", paths)
+        for key, objects in core.items():
+            for files in objects:
+                check(f"{part}/{key}", files)
     notes.append(f"{len(checked)} fichiers sources et en-têtes contrôlés")
+    if evidence:
+        evidence.write_text(json.dumps({owner: sorted(files) for owner, files in sorted(read_for.items())}, indent=0))
     return linked, notes, sorted(set(problems))
 
 
@@ -202,8 +227,9 @@ def main(arguments):
         for name, why in flagged.items():
             print(name, "#", " ; ".join(why)[:200])
         return 0
-    if len(arguments) == 3 and arguments[0] == "verify":
-        linked, notes, problems = verify(Path(arguments[1]).resolve(), Path(arguments[2]).resolve())
+    if len(arguments) in (3, 4) and arguments[0] == "verify":
+        linked, notes, problems = verify(Path(arguments[1]).resolve(), Path(arguments[2]).resolve(),
+                                         Path(arguments[3]) if len(arguments) == 4 else None)
         print("\n".join(notes))
         print("Modules liés : " + " ".join(linked))
         if problems:

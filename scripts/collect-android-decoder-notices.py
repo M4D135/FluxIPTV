@@ -36,9 +36,13 @@ def collect(wrapper, triple):
         packages.append(package)
         rules = (contrib / "src" / package / "rules.mak").read_text(errors="replace")
         source_rule = re.search(rf"^\.{re.escape(package)}:[ \t]+([\w+-]+)(?=[ \t]|$)", rules, re.M)
-        source = build / source_rule[1] if source_rule else None
-        if not source or not source.is_dir():
-            missing.append(package)
+        # The directory its rule names, or one that carries the name of the package.
+        places = ([build / source_rule[1]] if source_rule else []) + sorted(build.glob(f"{package}*")) + \
+            sorted(build.glob(f"lib{package}*"))
+        places = [place for place in places if place.is_dir()]
+        source = next((place for place in places if notice_files(place)), places[0] if places else None)
+        if not source:
+            missing.append(f"{package}(sources absentes)")
             continue
         notices = [(p.relative_to(source).as_posix(), upstream_text(p)) for p in notice_files(source)]
         for name in {"sqlite": ["sqlite3.h"], "jpeg": ["src/turbojpeg.c", "turbojpeg.c"]}.get(package, []):
@@ -47,7 +51,7 @@ def collect(wrapper, triple):
                 if "copyright" in header.lower() or "public domain" in header.lower():
                     notices.append((f"{name} (preamble)", header + "*/"))
         if not any(text for _, text in notices):
-            missing.append(package)
+            missing.append(f"{package}(aucune notice dans {source.name})")
         for name in ("AUTHORS", "CREDITS"):
             if (source / name).is_file():
                 notices.append((name, upstream_text(source / name)))

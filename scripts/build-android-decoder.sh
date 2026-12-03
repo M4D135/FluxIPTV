@@ -187,8 +187,9 @@ build_native() {
         echo "Licence de FFmpeg inattendue" | tee -a "$receipt"
         audit=failed
     fi
-    python3 "$licences" verify "$vlc" "$build_dir" > "$artifacts/gpl-audit.txt" || audit=failed
+    python3 "$licences" verify "$vlc" "$build_dir" "$artifacts/gpl-audit-files.json" > "$artifacts/gpl-audit.txt" || audit=failed
     cat "$artifacts/gpl-audit.txt"
+    ls "$contrib" > "$artifacts/contrib-tree.txt"
     python3 "$notices" "$wrapper" "$triple" "$artifacts/ThirdPartyNotices.txt" >> "$receipt" || audit=failed
     # FLUX only takes a library whose receipt says this.
     printf 'audit=%s\n' "$audit" >> "$receipt"

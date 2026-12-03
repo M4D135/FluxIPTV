@@ -71,15 +71,20 @@ jobs:
           docker run --rm -e FLUX_BUILD_IMAGE="${{ matrix.image }}" \
             -v "$GITHUB_WORKSPACE:/flux:ro" -v "$RUNNER_TEMP/decoder:/out" "${{ matrix.image }}" \
             bash /flux/scripts/build-android-decoder.sh /out/work "${{ matrix.arch }}"
+      # A library the control refused is kept too, with its receipt that says so: FLUX does not take it.
       - name: Package the decoder
+        if: always()
         run: |
           cd "$RUNNER_TEMP/decoder/work/artifacts"
+          ls jni/*/libvlc.so
           tar -czf "$RUNNER_TEMP/android-decoder-${{ matrix.abi }}.tar.gz" .
           sha256sum "$RUNNER_TEMP/android-decoder-${{ matrix.abi }}.tar.gz"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: android-decoder-${{ matrix.abi }}-${{ github.sha }}
           path: ${{ runner.temp }}/android-decoder-${{ matrix.abi }}.tar.gz
+          if-no-files-found: warn
           retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
