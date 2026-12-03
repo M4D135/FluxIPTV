@@ -2,16 +2,16 @@
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
 --><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
-    <title>FLUX IPTV</title>
+    <title>Dock IPTV</title>
     <item>
-      <title>FLUX IPTV 0.9.54</title>
-      <sparkle:version>96</sparkle:version>
-      <sparkle:shortVersionString>0.9.54</sparkle:shortVersionString>
+      <title>Dock IPTV 0.9.55</title>
+      <sparkle:version>97</sparkle:version>
+      <sparkle:shortVersionString>0.9.55</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://flux.estrasse.fr/mises-a-jour/0.9.54/FLUX-macOS.zip" type="application/octet-stream" length="68522990" sparkle:edSignature="hF2xuzzsFe92rq8zIfohAXtnYjvawBq5Npqw0x36AU4X8x1w/y4DovOb9yV2TkToXhqPbUFoOSCNeBm4f73eAw=="></enclosure>
+      <enclosure url="https://flux.estrasse.fr/mises-a-jour/0.9.55/FLUX-macOS.zip" type="application/octet-stream" length="69119014" sparkle:edSignature="5q10qpUVuMCBg5yqxRTfRg+I9ddt/espdAcOyEaIkek0zsykSTr5NlQibvDhLPQkUMi/UF2KvqNFofRZy3NvBw=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: ijwtqil604E8az6CLmXeYccDjgSoRPBAaqHc7dproXZMjqL3pJSz0+t820nEDVY7gdQAjXjjFce4um/2HAIICA==
+edSignature: 4t+9aVWiWNhUbLseuoS2Lc904vcGcdm/QpdW59gMsCccV4wX+FivrrxBqDZm/H7PRipskRk2I3GznAFAY4J2BQ==
 length: 943
 -->
