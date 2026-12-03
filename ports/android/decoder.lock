@@ -1,0 +1,6 @@
+# libVLC for Android, rebuilt without GPL code by the "Rebuild Android decoder" workflow
+# (run 47169325076, recipe at 806d7ce): libvlcjni 0c32e70a, VLC 3.0.x 84177b22 with VideoLAN's Android patches.
+# source: https://flux.estrasse.fr/telechargements/decodeur-android-0c32e70-84177b2
+d83b536a5af47e62bda38f180fee08b5c62f98c884732fd5ac772ef5c5ec8dde  libvlc-classes.jar
+987b66c19e10dde2e642f25b37510a8787827f7e367e6efb1957c144c2eb9127  android-decoder-arm64-v8a.tar.gz
+918c7ffb1d672d820abcd51f7655e47f8cfc4093ebd711e755fb8c1f8e89d2f0  android-decoder-armeabi-v7a.tar.gz

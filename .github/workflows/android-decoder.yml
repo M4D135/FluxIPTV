@@ -1,0 +1,99 @@
+name: Rebuild Android decoder
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['work/android-decoder-*']
+
+permissions:
+  contents: read
+
+jobs:
+  # A few minutes: the pinned sources, VideoLAN's patches, the GPL list and the
+  # Java side, before the long native build starts.
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm
+            image: registry.videolan.org/vlc-debian-android-3.0:20260701183656
+          - arch: arm64
+            image: registry.videolan.org/vlc-debian-android:20260611225331
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the build image
+        run: |
+          docker pull --quiet "${{ matrix.image }}"
+          docker run --rm "${{ matrix.image }}" sh -c 'id; env | grep -i "android\|java\|gradle" | sort; \
+            python3 --version; (gradle --version || true); df -h / | tail -1'
+      - name: Prepare the pinned sources and build the Java side
+        run: |
+          mkdir -p "$RUNNER_TEMP/decoder" && chmod 777 "$RUNNER_TEMP/decoder"
+          docker run --rm -e FLUX_BUILD_IMAGE="${{ matrix.image }}" \
+            -v "$GITHUB_WORKSPACE:/flux:ro" -v "$RUNNER_TEMP/decoder:/out" "${{ matrix.image }}" \
+            bash /flux/scripts/build-android-decoder.sh --prepare-only /out/work "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-decoder-prepare-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/decoder/work/build.log
+            ${{ runner.temp }}/decoder/work/artifacts
+          if-no-files-found: warn
+          retention-days: 14
+
+  rebuild:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm
+            abi: armeabi-v7a
+            image: registry.videolan.org/vlc-debian-android-3.0:20260701183656
+          - arch: arm64
+            abi: arm64-v8a
+            image: registry.videolan.org/vlc-debian-android:20260611225331
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space for the contribs
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - name: Build libVLC from the pinned sources, without GPL code
+        run: |
+          mkdir -p "$RUNNER_TEMP/decoder" && chmod 777 "$RUNNER_TEMP/decoder"
+          docker run --rm -e FLUX_BUILD_IMAGE="${{ matrix.image }}" \
+            -v "$GITHUB_WORKSPACE:/flux:ro" -v "$RUNNER_TEMP/decoder:/out" "${{ matrix.image }}" \
+            bash /flux/scripts/build-android-decoder.sh /out/work "${{ matrix.arch }}"
+      # A library the control refused is kept too, with its receipt that says so: FLUX does not take it.
+      - name: Package the decoder
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/decoder/work/artifacts"
+          ls jni/*/libvlc.so
+          tar -czf "$RUNNER_TEMP/android-decoder-${{ matrix.abi }}.tar.gz" .
+          sha256sum "$RUNNER_TEMP/android-decoder-${{ matrix.abi }}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-decoder-${{ matrix.abi }}-${{ github.sha }}
+          path: ${{ runner.temp }}/android-decoder-${{ matrix.abi }}.tar.gz
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-decoder-log-${{ matrix.abi }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/decoder/work/build.log
+            ${{ runner.temp }}/decoder/work/artifacts/source-receipt.txt
+            ${{ runner.temp }}/decoder/work/artifacts/gpl-audit.txt
+            ${{ runner.temp }}/decoder/work/artifacts/gpl-modules.txt
+          if-no-files-found: warn
+          retention-days: 30

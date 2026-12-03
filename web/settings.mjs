@@ -361,14 +361,17 @@ export function settings(ctx, section, change) {
       ["on", "Activée"],
       ["off", "Attendre Lecture"],
     ]);
-    // Where the application has the player of its device (Android): the way back to the one
-    // of the page, for a device whose own player would show nothing.
-    if (ctx.devicePlayer) {
-      choice("Lecteur vidéo", "devicePlayer", [
-        ["on", "Lecteur de l’appareil"],
+    // Where the application has players of its own under the page (Android): which one reads
+    // the streams, as the Apple applications let their user choose between theirs.
+    if (ctx.devicePlayers?.length) {
+      const vlc = ctx.devicePlayers.includes("vlc");
+      choice("Moteur de lecture", "devicePlayer", [
+        ["on", vlc ? "Automatique" : "Lecteur de l’appareil"],
+        ...(vlc ? [["vlc", "VLC"], ["device", "Lecteur de l’appareil"]] : []),
         ["off", "Lecteur de FLUX"],
       ]);
-      info(uiText("Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de FLUX seulement si l’image n’apparaît pas."));
+      info(uiText(vlc ? "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de FLUX. Choisissez-en un seul si un flux se lit mieux avec lui."
+        : "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de FLUX seulement si l’image n’apparaît pas."));
     }
   } else if (section === "Réseau") {
     card("Profils réseau", "Durée accordée à chaque tentative de lecture.");
@@ -422,6 +425,11 @@ export function settings(ctx, section, change) {
           ? uiText("native")
           : uiText("hls.js si disponible")),
     );
+    if (ctx.devicePlayers?.includes("vlc")) {
+      card("Licences", "Les composants libres que contient l’application, et l’adresse de leur code.");
+      info("libVLC · " + uiText("LGPL 2.1 · lecture des flux") + " · code.videolan.org/videolan/libvlcjni");
+      info(uiText("libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour FLUX sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet."));
+    }
   }
   installedRelease().then(release => {
     version.textContent = "FLUX " + release.version + " (" + release.build + ")";

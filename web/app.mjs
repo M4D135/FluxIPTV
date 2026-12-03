@@ -35,7 +35,7 @@ import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
 import { dockOrder, screenNavigation, onHold } from "./desktop.mjs";
-import { createPlayer, hasDevicePlayer } from "./player.mjs";
+import { createPlayer, devicePlayers, warmDevicePlayers } from "./player.mjs";
 import { settings } from "./settings.mjs";
 import { mountControls, playbackTime } from "./controls.mjs";
 import { installRemoteControls } from "./remote-controls.mjs";
@@ -189,10 +189,13 @@ if (!favorites || typeof favorites !== "object" || Array.isArray(favorites))
 if (!Array.isArray(favorites.Favoris)) favorites.Favoris = [];
 const itemKeys = new Map();
 let indexed = null;
-// The player that fills the screen is the one of the device where the application has one.
+// The player that fills the screen is one of the device where the application has some.
+// "on", the choice of a new installation, is « Automatique »: VLC, then Android's own player.
+const wantedPlayers = () => ({ off: [], device: ["device"], vlc: ["vlc"] })[prefs.devicePlayer] || ["vlc", "device"];
 const player = createPlayer($("#player"), (m) => {
   $("#play-status").textContent = uiText(m);
-}, () => Number(prefs.timeout), () => prefs.liveBufferMinutes, () => prefs.devicePlayer !== "off");
+}, () => Number(prefs.timeout), () => prefs.liveBufferMinutes, wantedPlayers);
+setTimeout(() => warmDevicePlayers(wantedPlayers()), 1500);
 for (const i of document.querySelectorAll("[data-icon]"))
   i.replaceWith(icon(i.dataset.icon));
 function route() {
@@ -1815,7 +1818,7 @@ function render(returnToDock = false) {
           source,
           prefs,
           remoteControls,
-          devicePlayer: hasDevicePlayer(),
+          devicePlayers: devicePlayers(),
           listDate: canSaveSource && listDate ? listDay(listDate) : "",
           guide: typeof source?.programmes === "function",
           goBack,

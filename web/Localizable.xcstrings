@@ -66352,6 +66352,110 @@
      }
     }
    }
+  },
+  "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de FLUX. Choisissez-en un seul si un flux se lit mieux avec lui.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de FLUX. Choisissez-en un seul si un flux se lit mieux avec lui."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Automatic tries VLC, then the device player, then the FLUX player. Choose a single one if a stream plays better with it."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Automático prueba VLC, luego el reproductor del dispositivo y después el de FLUX. Elija uno solo si un flujo se reproduce mejor con él."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Automático tenta o VLC, depois o leitor do dispositivo e, por fim, o do FLUX. Escolha apenas um se um fluxo for reproduzido melhor com ele."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "«Авто» пробует VLC, затем плеер устройства, затем плеер FLUX. Выберите один, если поток лучше воспроизводится с ним."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“自动”会依次尝试 VLC、设备播放器和 FLUX 播放器。如果某个流用其中一个播放得更好,请只选择它。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "「自動」は VLC、デバイスのプレーヤー、FLUXのプレーヤーの順に試します。特定のプレーヤーの方がうまく再生できる場合は、それだけを選択してください。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يجرّب الوضع التلقائي VLC، ثم مشغّل الجهاز، ثم مشغّل FLUX. اختر واحدًا فقط إذا كان البث يعمل معه بشكل أفضل."
+     }
+    }
+   }
+  },
+  "libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour FLUX sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour FLUX sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "libVLC is a separate component that its license allows to be replaced. It is built for FLUX without its GPL parts: the recipe is published with the application's code, and the notices of its components are in the package."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "libVLC es un componente independiente que su licencia permite sustituir. Se compila para FLUX sin sus partes bajo GPL: la receta se publica con el código de la aplicación y los avisos de sus componentes están en el paquete."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O libVLC é um componente separado que a sua licença permite substituir. É compilado para o FLUX sem as suas partes sob GPL: a receita é publicada com o código da aplicação e os avisos dos seus componentes estão no pacote."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "libVLC — отдельный компонент, который по лицензии можно заменить. Он собран для FLUX без частей под GPL: рецепт сборки опубликован вместе с кодом приложения, а уведомления его компонентов находятся в пакете."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "libVLC 是一个独立组件,其许可证允许替换。它为 FLUX 构建时不含 GPL 部分:构建方法随应用程序代码一同发布,其组件的声明包含在安装包中。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "libVLC は独立したコンポーネントで、ライセンスにより差し替えが認められています。GPL の部分を除いて FLUX 向けにビルドされています。ビルド手順はアプリのコードとともに公開され、各コンポーネントの通知はパッケージに含まれています。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "‏libVLC مكوّن مستقل تسمح رخصته باستبداله. وهو مبني لـ FLUX من دون أجزائه الخاضعة لرخصة GPL: تُنشر طريقة البناء مع شيفرة التطبيق، وإشعارات مكوّناته موجودة في الحزمة."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

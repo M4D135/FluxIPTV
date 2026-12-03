@@ -37,15 +37,30 @@ function androidMedia(command) {
 // picture ("son mais pas image, image pop et repart, bref canage sur android", David, 2/12),
 // where every other IPTV application, which hands its streams to Android, was fine. Android
 // draws the picture under the page, which keeps its commands and is clear where the picture is.
+// The application has two such players: VLC, the one Apple TV has ("Je veux comme tvos, il marche
+// bien", David, 3/12), and the one Android is delivered with.
 function deviceCommand(command) {
   try {
     return JSON.parse(window.prompt("flux-android-player-v1", JSON.stringify(command)) || "{}");
   } catch { return {}; }
 }
 
+// The players the application has for this device, in the order it would try them.
+export function devicePlayers() {
+  if (globalThis.location?.origin !== "https://appassets.androidplatform.net") return [];
+  const answer = deviceCommand({ action: "state" });
+  if (answer.ok !== true) return [];
+  return Array.isArray(answer.engines) ? answer.engines.filter(name => typeof name === "string") : ["device"];
+}
+
 export function hasDevicePlayer() {
-  return globalThis.location?.origin === "https://appassets.androidplatform.net" &&
-    deviceCommand({ action: "state" }).ok === true;
+  return devicePlayers().length > 0;
+}
+
+// The first time it starts, VLC reads every font of the device, which takes seconds: where its
+// user wants it, it is asked to get ready before the first stream.
+export function warmDevicePlayers(wanted) {
+  if (wanted.includes("vlc") && devicePlayers().includes("vlc")) deviceCommand({ action: "warm" });
 }
 
 function languageName(code) {
@@ -57,7 +72,7 @@ function languageName(code) {
 
 // What the commands of the page ask of a video, and read on it, is answered by the player of
 // the device: the element stays where it was, with no picture of its own.
-function deviceSession(video, url, { autoplay, startAt, live, timeout, ready, failed, loading }) {
+function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, ready, failed, loading }) {
   const page = globalThis.document?.documentElement;
   const under = Array.from(globalThis.document?.querySelectorAll?.("dialog[open]") || []).filter(dialog => !dialog.contains(video));
   let report = {}, wanted = autoplay, prepared = false, shown = false, settled = false, closed = false;
@@ -103,6 +118,8 @@ function deviceSession(video, url, { autoplay, startAt, live, timeout, ready, fa
   }
   function take(next) {
     if (closed || again || next?.ok !== true) return;
+    // A channel has no length: VLC gives one to the few seconds its provider lists of it.
+    if (live && next.duration !== undefined) next = { ...next, duration: undefined };
     if (next.state === "failed" || next.state === "idle" || (live && next.state === "ended")) { lost(next); return; }
     const wasPaused = paused(), wasEnded = report.state === "ended", duration = report.duration;
     report = next;
@@ -126,8 +143,9 @@ function deviceSession(video, url, { autoplay, startAt, live, timeout, ready, fa
       emit("timeupdate");
     }
     if (next.state === "playing" && origin === null) origin = position;
-    // The first picture, said by Android; where it does not say, a second of a stream that runs.
-    if (!shown && (next.rendered || (origin !== null && position - origin >= 1))) {
+    // The first picture, said by the player; where it does not say, a second of a stream that
+    // runs. VLC says whether the stream has a picture: one that has and shows none is not shown.
+    if (!shown && (next.rendered || (!next.picture && origin !== null && position - origin >= 1))) {
       shown = seen = true;
       emit("loadeddata");
       emit("playing");
@@ -155,7 +173,7 @@ function deviceSession(video, url, { autoplay, startAt, live, timeout, ready, fa
     movedAt = performance.now();
     emit("loadstart");
     deadline = setTimeout(() => { if (!settled) lost({ state: "silent" }); }, timeout);
-    const first = deviceCommand({ action: "open", url: url.href, position: at, autoplay: wanted, muted: !!video.muted });
+    const first = deviceCommand({ action: "open", engine, url: url.href, position: at, autoplay: wanted, muted: !!video.muted });
     if (first.ok !== true) { failed("Android n’a pas pu ouvrir cette source vidéo.", live ? 0 : position); return; }
     if (Number(video.playbackRate) > 0 && Number(video.playbackRate) !== 1) speed();
     take(first);
@@ -189,20 +207,26 @@ function deviceSession(video, url, { autoplay, startAt, live, timeout, ready, fa
       for (const dialog of under) dialog.classList.remove("under-video");
     },
     tracks() {
-      const audio = deviceCommand({ action: "state", tracks: true }).audio || [];
-      return {
-        audio: audio.map((track, index) => ({
-          id: track.id, label: languageName(track.language) || "Piste " + (index + 1), selected: track.selected === true,
-        })),
-        subtitles: [],
+      const answer = deviceCommand({ action: "state", tracks: true });
+      // A language the device cannot name comes back as its code: the name the stream gives says more.
+      const named = (track, index) => {
+        const language = languageName(track.language);
+        return (language && language !== track.language ? language : track.name || language) || "Piste " + (index + 1);
       };
+      const list = tracks => (tracks || []).map((track, index) => ({
+        id: track.id, label: named(track, index), selected: track.selected === true,
+      }));
+      const subtitles = list(answer.subtitles);
+      if (subtitles.length)
+        subtitles.unshift({ id: -1, label: "Désactivés", selected: !subtitles.some(track => track.selected) });
+      return { audio: list(answer.audio), subtitles };
     },
-    select(track) { deviceCommand({ action: "select", track }); },
+    select(kind, track) { deviceCommand({ action: "select", kind, track }); },
   };
 }
 
-function attempts(video, addresses, device = false) {
-  const list = [], first = [];
+function attempts(video, addresses, devices = []) {
+  const list = [], first = devices.map(() => []);
   for (const value of new Set(addresses)) {
     let url;
     try {
@@ -222,8 +246,8 @@ function attempts(video, addresses, device = false) {
     const ts =
       /\.(?:ts|m2ts)$/i.test(url.pathname) || /^ts$/i.test(output || "");
     if (androidMediaURL(url)) {
-      // The player of the device first, for every address: the page plays what it could not.
-      if (device) first.push({ url, method: "device" });
+      // The players of the device first, each for every address: the page plays what they could not.
+      devices.forEach((player, rank) => first[rank].push({ url, method: "device", player }));
       // The bundled JS demuxers read segments through Android, including provider CDN redirects.
       if (hls || ts) list.push({ url, method: hls ? "hls" : "ts" });
       list.push({ url, method: "native" });
@@ -245,12 +269,12 @@ function attempts(video, addresses, device = false) {
       list.push({ url, method: "native" });
     if (hls || ts) list.push({ url, method: hls ? "hls" : "ts" });
   }
-  return [...first, ...list];
+  return [...first.flat(), ...list];
 }
 
 // `devicePlayer` is for the player that fills the screen: the picture of the device is under
 // the whole page, where a preview in a sheet has no place of its own. It says, at each title,
-// whether its user still wants it.
+// whether its user still wants it, and which: true for Android's own, or a list of names.
 export function createPlayer(video, message, timeoutSeconds = () => 20, liveBufferMinutes = () => 15, devicePlayer = () => false) {
   let generation = 0,
     engine,
@@ -322,7 +346,9 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     stop();
     video.hidden = false;
     retention = liveBufferMinutes() === 0 ? Infinity : 900;
-    const queue = attempts(video, [address, ...alternatives], devicePlayer() && hasDevicePlayer());
+    const asked = devicePlayer(), named = asked === true ? ["device"] : Array.isArray(asked) ? asked : [];
+    const there = named.length ? devicePlayers() : [];
+    const queue = attempts(video, [address, ...alternatives], named.filter(name => there.includes(name)));
     const failures = new Map();
     function next() {
       reset();
@@ -341,7 +367,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
       message("");
       if (video.dataset.kind === "live") joinedAt = performance.now();
       if (startAt > 0) video.dataset.positioning = "true";
-      const { url, method } = attempt;
+      const { url, method, player } = attempt;
       bufferedLive = method === "hls" || method === "ts";
       function failed(reason, status) {
         if (current !== generation) return;
@@ -356,7 +382,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
       const timeout = 1000 * Math.min(90, Math.max(5, Number(timeoutSeconds()) || 20));
       if (method === "device") {
         session = deviceSession(video, url, {
-          autoplay, startAt, timeout, live: video.dataset.kind === "live",
+          engine: player, autoplay, startAt, timeout, live: video.dataset.kind === "live",
           ready() {
             if (current !== generation) return;
             delete video.dataset.positioning;
@@ -542,7 +568,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
   }
   function selectTrack(kind, id) {
     if (session) {
-      if (kind === "audio") session.select(id);
+      session.select(kind, id);
       return;
     }
     if (kind === "audio") {

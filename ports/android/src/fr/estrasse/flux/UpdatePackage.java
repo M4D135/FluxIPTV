@@ -25,7 +25,7 @@ final class UpdatePackage {
     /** The one host a package may come from. Change it here to host the packages elsewhere. */
     static final String HOST = "flux.estrasse.fr";
     static final String NAME = "FLUX-Android.apk";
-    /** Five times the size of the application: a package that is larger is refused. */
+    /** Twice the size of the application with its decoder: a package that is larger is refused. */
     static final long LARGEST = 160L * 1024 * 1024;
     /** A proof is one line: a SHA-256, two spaces and the name of the package. */
     static final int LONGEST_PROOF = 512;

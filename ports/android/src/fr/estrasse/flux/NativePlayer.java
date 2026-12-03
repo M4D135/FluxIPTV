@@ -26,6 +26,7 @@ import org.json.JSONObject;
  * image, image pop et repart, bref canage sur android", David, 2/12), where every other IPTV
  * application, which hands the stream to Android, was fine. The stream is handed to Android here
  * too: its picture is drawn under the WebView, which the page leaves clear where the picture is.
+ * The page says which player it asks: Android's own, or VLC, which Apple TV has (VlcPlayer).
  * Only the local main document can dispatch these commands; the caller checks both document URLs.
  */
 final class NativePlayer {
@@ -34,6 +35,9 @@ final class NativePlayer {
     private final FrameLayout stage;
     private final View page;
     private final HttpSourceAccess providers;
+    private final VlcPlayer vlc;
+    private final boolean hasVlc;
+    private boolean usingVlc, vlcOpened;
     private VideoView view;
     private MediaPlayer player;
     private String state = "idle";
@@ -44,6 +48,8 @@ final class NativePlayer {
 
     NativePlayer(Activity activity, FrameLayout stage, View page, HttpSourceAccess providers) {
         this.activity = activity; this.stage = stage; this.page = page; this.providers = providers;
+        vlc = new VlcPlayer(activity, stage);
+        hasVlc = VlcPlayer.present(activity);
         // The bars around a picture that is not the shape of the screen.
         stage.setBackgroundColor(Color.BLACK);
         // The remote is the page's: nothing under it takes the focus.
@@ -57,16 +63,31 @@ final class NativePlayer {
             String action = request.getString("action");
             switch (action) {
                 case "open":
-                    open(request.getString("url"), request.optDouble("position", 0),
-                         request.optBoolean("autoplay", true), request.optBoolean("muted"));
+                    open(request.getString("url"), request.optDouble("position", 0), request.optBoolean("autoplay", true),
+                         request.optBoolean("muted"), "vlc".equals(request.optString("engine")));
                     break;
-                case "play": play(); break;
-                case "pause": pause(); break;
-                case "seek": seek(request.getDouble("position")); break;
-                case "mute": muted = request.getBoolean("muted"); volume(); break;
-                case "rate": rate = (float) Math.max(0.25, Math.min(4, request.getDouble("rate"))); speed(); break;
-                case "select": select(request.getInt("track")); break;
+                case "play": if (vlcOpened) vlc.play(); else if (!usingVlc) play(); else wanted = true; break;
+                case "pause": if (vlcOpened) vlc.pause(); else if (!usingVlc) pause(); else wanted = false; break;
+                case "seek":
+                    if (vlcOpened) vlc.seek(milliseconds(request.getDouble("position")));
+                    else if (!usingVlc) seek(request.getDouble("position"));
+                    else startAt = milliseconds(request.getDouble("position"));
+                    break;
+                case "mute":
+                    muted = request.getBoolean("muted");
+                    if (vlcOpened) vlc.mute(muted); else if (!usingVlc) volume();
+                    break;
+                case "rate":
+                    rate = (float) Math.max(0.25, Math.min(4, request.getDouble("rate")));
+                    if (vlcOpened) vlc.rate(rate); else if (!usingVlc) speed();
+                    break;
+                case "select":
+                    if (vlcOpened) vlc.select(request.optString("kind", "audio"), request.getInt("track"));
+                    else if (!usingVlc && !"subtitles".equals(request.optString("kind"))) select(request.getInt("track"));
+                    break;
                 case "close": close(); break;
+                // The page will ask VLC for its streams: the library gets ready before the first one.
+                case "warm": if (hasVlc) vlc.warm(); break;
                 case "state": break;
                 default: result.confirm("{\"ok\":false}"); return;
             }
@@ -80,8 +101,9 @@ final class NativePlayer {
         return (int) Math.max(0, Math.min(Integer.MAX_VALUE, Math.round(seconds * 1000)));
     }
 
-    private void open(String address, double position, boolean autoplay, boolean silent) {
+    private void open(String address, double position, boolean autoplay, boolean silent, boolean withVlc) {
         close();
+        usingVlc = withVlc && hasVlc;
         final URI url = providers.mediaURL(URI.create(address));
         String scheme = url.getScheme() == null ? "" : url.getScheme().toLowerCase(Locale.ROOT);
         if (!(scheme.equals("http") || scheme.equals("https")) || url.getHost() == null || url.getRawUserInfo() != null)
@@ -103,8 +125,13 @@ final class NativePlayer {
             final boolean allowed = !local;
             activity.runOnUiThread(() -> {
                 if (opened != serial) return;
-                if (allowed) show(url, opened);
-                else { refused = true; state = "failed"; }
+                if (!allowed) { refused = true; state = "failed"; }
+                else if (usingVlc) {
+                    vlcOpened = true;
+                    vlc.open(url, startAt, wanted, muted);
+                    if (rate != 1) vlc.rate(rate);
+                }
+                else show(url, opened);
             });
         }, "flux-player-host").start();
     }
@@ -197,6 +224,8 @@ final class NativePlayer {
 
     void close() {
         serial++;
+        vlc.close();
+        usingVlc = vlcOpened = false;
         if (view != null) {
             try { view.stopPlayback(); } catch (IllegalStateException ignored) {}
             stage.removeView(view);
@@ -214,6 +243,7 @@ final class NativePlayer {
      * where it was, a channel is asked for again by whoever comes back to it.
      */
     void leave() {
+        if (vlcOpened) { vlc.leave(); return; }
         if (view == null || player == null || state.equals("failed")) return;
         try {
             if (duration > 0) startAt = view.getCurrentPosition();
@@ -224,7 +254,16 @@ final class NativePlayer {
     }
 
     private JSONObject report(boolean tracks) throws JSONException {
-        JSONObject report = new JSONObject().put("ok", true).put("serial", serial).put("state", state)
+        // The players this package has for this device, in the order the page tries them.
+        JSONArray engines = new JSONArray();
+        if (hasVlc) engines.put("vlc");
+        engines.put("device");
+        if (vlcOpened) {
+            JSONObject report = new JSONObject().put("ok", true).put("serial", serial).put("engines", engines);
+            vlc.report(report, tracks);
+            return report;
+        }
+        JSONObject report = new JSONObject().put("ok", true).put("serial", serial).put("engines", engines).put("state", state)
             .put("buffering", buffering).put("rendered", rendered).put("seekable", seekable).put("seeking", seeking)
             .put("width", width).put("height", height).put("muted", muted);
         if (state.equals("failed")) report.put("what", what).put("extra", extra).put("refused", refused);

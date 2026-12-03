@@ -49,6 +49,30 @@ Limites connues : pas de retour en arrière dans le direct ni de sous-titres ave
 
 Rien de `NativePlayer` ne se teste hors d’Android. `Tests/Web/device-player.test.mjs` couvre le pilote de la page avec un faux lecteur. Sur un émulateur, un faux fournisseur en HTTP sur la boucle locale (hors dépôt) a servi un direct MPEG-TS continu à 2 Mbit/s, un direct HLS glissant, un fournisseur qui raccroche, une chaîne qui se fige, des adresses absentes, et un MP4 de dix minutes servi par plages : image sous les commandes, pause et reprise, chaîne suivante, déplacements et curseur, « Reprendre à », vitesse × 2, son coupé, fin d’un film, touche Accueil puis retour, et tout le parcours à la télécommande (OK, flèches, Retour) avec l’application forcée en mode téléviseur.
 
+## VLC, sous la page
+
+« Je veux comme tvos, il marche bien » (David, 3/12). L’Apple TV lit ses flux avec VLC ; l’application Android a maintenant le même moteur, à côté du lecteur d’Android.
+
+- **`VlcPlayer`** tient un `MediaPlayer` de libVLC et deux surfaces (l’image, et les sous-titres par-dessus) dans le même cadre que le lecteur d’Android, **sous** le WebView. `NativePlayer` garde la commande de la page et la règle du réseau local, et confie le flux à l’un ou à l’autre selon le champ `engine` de `open` (`"vlc"` ou `"device"`). Ses réponses ont la même forme ; `engines` y dit les lecteurs que ce paquet a pour le processeur de l’appareil, et `subtitles` les sous-titres du flux (`select` prend `kind: "subtitles"`, `track: -1` pour les retirer).
+- **Réglages → Vidéo → Moteur de lecture** : « Automatique » (VLC, puis le lecteur de l’appareil, puis celui de FLUX, chacun pour toutes les adresses du titre), « VLC », « Lecteur de l’appareil », « Lecteur de FLUX ». Le choix se lit à chaque titre.
+- **Un seul flux à la fois chez le fournisseur.** La fin d’un flux attend son réseau sur un fil à part ; le suivant ne s’ouvre qu’une fois le précédent lâché, pour un fournisseur qui compte ses connexions.
+- **Les polices.** Au premier lancement après une installation, libVLC lit toutes les polices de l’appareil, ce qui prend des secondes : la page le demande au démarrage (`warm`), hors du fil qui dessine.
+- **Quitter l’application** rend le flux à son fournisseur ; un film est redemandé où il en était, une chaîne où elle en est. Un titre ouvert sans lecture automatique n’est pas demandé au fournisseur avant « Lecture ».
+- **La même identité qu’ailleurs** : l’agent HTTP qu’Android donne à l’application, comme pour la liste.
+
+### La bibliothèque, sans code GPL
+
+libVLC est sous LGPL, mais la bibliothèque que VideoLAN publie pour Android est construite avec des parties GPL (navigation des disques, Lua), et plusieurs modules de VLC sont eux-mêmes sous GPL : une application qui les lie devrait être distribuée sous GPL. FLUX reconstruit donc la bibliothèque :
+
+- `scripts/build-android-decoder.sh`, dans l’image de construction de VideoLAN (`.github/workflows/android-decoder.yml`, runners hébergés) : libvlcjni et VLC 3.0 aux commits épinglés, les correctifs Android de VideoLAN, la configuration « LGPL » de sa propre recette (`--license l` : contribs sans code GPL, comme pour l’Apple TV), Lua désactivé, et la liste noire des modules complétée par `scripts/android-decoder-licences.py modules` (ceux qui déclarent la GPL ou compilent un fichier à en-tête GPL).
+- Après la construction, `android-decoder-licences.py verify` relit la liste des modules liés et, par les fichiers de dépendances de make, chaque source et chaque en-tête compilés dans la bibliothèque : un seul fichier GPL la refuse. Le reçu (`source-receipt.txt`) porte les commits, les empreintes, la licence de FFmpeg, les contribs installées et `audit=passed`.
+- Côté Java, la classe `RendererDiscoverer` de VideoLAN porte un en-tête GPL : elle quitte l’archive, et `ports/android/libvlc/` fournit les deux méthodes que la bibliothèque native lui demande.
+- `scripts/prepare-android-decoder.sh` installe dans `build/AndroidDecoder` les trois fichiers nommés par `ports/android/decoder.lock` (empreintes SHA-256), et refuse une bibliothèque sans `audit=passed`. `ports/android/build.sh` la met dans le paquet avec ses notices (`assets/licences/`), et Réglages → Diagnostic le dit.
+
+Ce qui manque à cette bibliothèque par rapport à celle de VideoLAN : les menus de DVD, les scripts Lua, et une cinquantaine de modules sous GPL, dont le désentrelacement logiciel (son algorithme yadif porte un en-tête GPL), les mixages mono, Dolby Surround et casque, la rotation libre et les sorties RTP.
+
+Rien de `VlcPlayer` ne se teste hors d’Android. `Tests/Web/device-player.test.mjs` couvre l’ordre des lecteurs, les pistes et les sous-titres avec un faux lecteur. Sur un émulateur arm64 (Android 15), avec le faux fournisseur de la boucle locale : direct HLS et MPEG-TS (image en deux secondes, décodage matériel), changement de chaîne, film (durée, déplacement, pause, vitesse, fin, relance, reprise), chaîne absente (dite en deux secondes), fournisseur qui raccroche, image figée, sortie et retour dans l’application. **La bibliothèque 32 bits (armeabi-v7a), celle des boîtiers Android TV courants, ne s’exécute sur aucun émulateur d’un Mac Apple Silicon** : elle n’est éprouvée que par sa construction et son contrôle.
+
 ## Mise à jour directe
 
 « quand on fait update, ça peut pas update direct sans m’envoyer sur le site pour dl ? direct update et restart autonome » (David, 2/12). `UpdatePackageTest` couvre ce que l’application accepte : une version nommée comme dans `version.json`, d’où découlent la seule adresse du paquet (`https://flux.estrasse.fr/telechargements/<version>/FLUX-Android.apk`) et celle de sa preuve (`.sha256`, écrite par `deploy/web/preparer-mise-a-jour.py`), puis une copie qui n’accepte que les octets que la preuve désigne.

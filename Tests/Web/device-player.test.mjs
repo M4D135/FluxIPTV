@@ -38,7 +38,7 @@ function android(t, { media = { ok: false } } = {}) {
     if (command.action === "play" && native.state === "paused") native.state = "playing";
     if (command.action === "seek") Object.assign(native, { seeking: true, position: command.position });
     const { refuse, ...report } = native;
-    return JSON.stringify({ ok: true, ...report, ...(command.tracks ? { audio: native.audio } : {}) });
+    return JSON.stringify({ ok: true, ...report, ...(command.tracks ? { audio: native.audio, subtitles: native.subtitles } : {}) });
   } };
   t.after(() => { delete globalThis.location; delete globalThis.window; });
   return { commands, native, pass(milliseconds = 250) { clock += milliseconds; t.mock.timers.tick(milliseconds); } };
@@ -57,7 +57,7 @@ test("a film is played by the player of the device, and the page reads it on its
   const player = createPlayer(video, text => said.push(text), () => 20, () => 15, () => true);
   const film = "http://provider.invalid:8080/movie/u/p/7.mkv";
   player.play(film, true, [], 120);
-  assert.deepEqual(commands, [{ action: "open", url: film, position: 120, autoplay: true, muted: false }]);
+  assert.deepEqual(commands, [{ action: "open", engine: "device", url: film, position: 120, autoplay: true, muted: false }]);
   // Nothing of the page's own players was asked for.
   assert.equal(video.src, undefined);
   assert.equal(video.paused, false);
@@ -99,7 +99,7 @@ test("a film is played by the player of the device, and the page reads it on its
   assert.deepEqual(subtitles, []);
   player.selectTrack("audio", 2);
   assert.deepEqual(commands.slice(1), [{ action: "pause" }, { action: "play" }, { action: "seek", position: 600 },
-    { action: "mute", muted: true }, { action: "rate", rate: 1.5 }, { action: "select", track: 2 }]);
+    { action: "mute", muted: true }, { action: "rate", rate: 1.5 }, { action: "select", kind: "audio", track: 2 }]);
   // Its end is the end of the film for the page too.
   // Android may say it is back at the start: the page is told the film is at its end.
   native.state = "ended"; native.position = 0.1;
@@ -146,7 +146,7 @@ test("a channel whose provider hangs up is asked for again, then given up", t =>
       pass(250);
     }
     assert.equal(opened(), before + 1);
-    assert.deepEqual(commands.at(-1), { action: "open", url: channel, position: 0, autoplay: true, muted: false });
+    assert.deepEqual(commands.at(-1), { action: "open", engine: "device", url: channel, position: 0, autoplay: true, muted: false });
     Object.assign(native, { state: "playing", position: 0, rendered: true });
     pass();
     assert.equal(said.at(-1), "");
@@ -221,8 +221,8 @@ test("a film that Android loses is taken up by the page where it stopped", t => 
     pass();
     if (again === 3) break;
     pass(1500 * again);
-    assert.deepEqual(commands.at(-1), { action: "open", url: "https://provider.invalid/movie/u/p/9.mp4", position: 900 + again,
-      autoplay: true, muted: false });
+    assert.deepEqual(commands.at(-1), { action: "open", engine: "device", url: "https://provider.invalid/movie/u/p/9.mp4",
+      position: 900 + again, autoplay: true, muted: false });
     Object.assign(native, { state: "playing", position: 900 + again, duration: 6000, rendered: true });
     pass();
   }
@@ -255,6 +255,108 @@ test("the player of the page stays one setting away", t => {
   // The setting is read at each title: no restart of the application between the two players.
   wanted = true;
   player.play(film, false);
-  assert.deepEqual(commands.at(-1), { action: "open", url: film, position: 0, autoplay: false, muted: false });
+  assert.deepEqual(commands.at(-1), { action: "open", engine: "device", url: film, position: 0, autoplay: false, muted: false });
+  player.stop();
+});
+
+// "Je veux comme tvos, il marche bien" (David, 3/12): the application of Android has VLC too,
+// the player Apple TV has, and tries it before the player Android is delivered with.
+test("VLC is tried first for every address, then the player of Android, then the page", t => {
+  const { commands, native, pass } = android(t, { media: { ok: true, url: "https://test.flux-media.invalid/video", session: "fixture" } });
+  native.engines = ["vlc", "device"];
+  native.refuse = "broken";
+  const video = new Video();
+  const player = createPlayer(video, () => {}, () => 20, () => 15, () => ["vlc", "device"]);
+  const first = "http://provider.invalid/live/u/p/1.ts", second = "http://backup.invalid/live/u/p/1.ts";
+  player.play(first, true, [second]);
+  for (let turn = 0; turn < 4; turn++) pass();
+  assert.deepEqual(commands.filter(command => command.action === "open").map(command => [command.engine, command.url]),
+    [["vlc", first], ["vlc", second], ["device", first], ["device", second]]);
+  assert.deepEqual(commands.at(-1), ["media", "open", first]);
+  player.stop();
+});
+
+test("one player alone is tried when its user chose it, and a device without VLC keeps the player of Android", t => {
+  const { commands, native } = android(t);
+  native.engines = ["vlc", "device"];
+  const film = "http://provider.invalid/movie/u/p/7.mkv";
+  const opened = () => commands.filter(command => command.action === "open").map(command => command.engine);
+  let chosen = ["vlc"];
+  const player = createPlayer(new Video(), () => {}, () => 20, () => 15, () => chosen);
+  player.play(film, true);
+  assert.deepEqual(opened(), ["vlc"]);
+  chosen = ["device"];
+  player.play(film, true);
+  assert.deepEqual(opened(), ["vlc", "device"]);
+  // The processor of this device has no VLC in the package: what is asked first is not there.
+  native.engines = ["device"];
+  chosen = ["vlc", "device"];
+  player.play(film, true);
+  assert.deepEqual(opened(), ["vlc", "device", "device"]);
+  // An application whose player says nothing of the others has the one of Android.
+  delete native.engines;
+  player.play(film, true);
+  assert.deepEqual(opened(), ["vlc", "device", "device", "device"]);
+  player.stop();
+});
+
+// "son mais pas image" (David, 2/12): VLC says a stream has a picture, and when one was shown.
+test("a stream whose sound runs without its picture is given to the next player", t => {
+  const { commands, native, pass } = android(t);
+  native.engines = ["vlc", "device"];
+  const video = new Video(), said = [];
+  video.dataset.kind = "live";
+  const player = createPlayer(video, text => said.push(text), () => 5, () => 15, () => ["vlc", "device"]);
+  player.play("http://provider.invalid/live/u/p/1.ts", true);
+  const opened = () => commands.filter(command => command.action === "open").map(command => command.engine);
+  // The sound runs for seconds: the stream has a picture, and none is shown.
+  Object.assign(native, { state: "playing", position: 0, picture: true, rendered: false });
+  pass();
+  for (let second = 1; second <= 4; second++) { native.position = second; pass(1000); }
+  assert.equal(video.readyState, 1, "a stream without its picture is not a stream that plays");
+  assert.equal(said.at(-1), "Chargement…");
+  assert.deepEqual(opened(), ["vlc"]);
+  // After the patience set in the settings, the player Android is delivered with takes it.
+  pass(1000);
+  assert.deepEqual(opened(), ["vlc", "device"]);
+  // The few seconds a provider lists of a channel are not the length of a film.
+  player.play("http://provider.invalid/live/u/p/1.m3u8", true);
+  Object.assign(native, { state: "playing", position: 4, duration: 10, picture: true, rendered: true });
+  pass();
+  assert.deepEqual([video.readyState, video.duration], [4, Infinity]);
+  // A radio has no picture to wait for: a second of its sound is a stream that plays.
+  player.play("http://provider.invalid/live/u/p/radio.ts", true);
+  Object.assign(native, { state: "playing", position: 0, picture: false, rendered: false });
+  pass();
+  native.position = 1.5;
+  pass();
+  assert.equal(video.readyState, 4);
+  player.stop();
+});
+
+test("VLC gives the languages and the subtitles of a stream, and the page chooses among them", t => {
+  const { commands, native, pass } = android(t);
+  native.engines = ["vlc", "device"];
+  const video = new Video();
+  const player = createPlayer(video, () => {}, () => 20, () => 15, () => ["vlc", "device"]);
+  player.play("http://provider.invalid/movie/u/p/7.mkv", true);
+  Object.assign(native, { state: "playing", position: 1, duration: 5400, rendered: true });
+  pass();
+  native.audio = [{ id: 1, language: "fra", name: "Piste 1 - [Français]", selected: true },
+    { id: 2, language: "qaa", name: "Version originale", selected: false }];
+  native.subtitles = [{ id: 3, language: "fra", name: "", selected: false }, { id: 4, language: "", name: "", selected: true }];
+  const { audio, subtitles } = player.tracks();
+  assert.match(audio[0].label, /fran/i);
+  // A language the device cannot name: the name the stream gives its track.
+  assert.equal(audio[1].label, "Version originale");
+  assert.deepEqual(subtitles.map(track => [track.id, track.selected]), [[-1, false], [3, false], [4, true]]);
+  assert.equal(subtitles[0].label, "Désactivés");
+  assert.match(subtitles[1].label, /fran/i);
+  assert.equal(subtitles[2].label, "Piste 2");
+  player.selectTrack("subtitles", 3);
+  player.selectTrack("subtitles", -1);
+  player.selectTrack("audio", 2);
+  assert.deepEqual(commands.slice(-3), [{ action: "select", kind: "subtitles", track: 3 },
+    { action: "select", kind: "subtitles", track: -1 }, { action: "select", kind: "audio", track: 2 }]);
   player.stop();
 });
