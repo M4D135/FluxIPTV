@@ -74,7 +74,7 @@ struct RemotePad: View {
                 .strokeBorder(.white.opacity(silver ? 0.7 : 0.32), lineWidth: 1.2)
             VStack(spacing: silver ? 10 : 9) {
                 if silver {
-                    HStack { Spacer(); roundKey(.home, symbol: "power", size: 22, title: "Accueil FLUX (arrêt matériel non simulé)") }
+                    HStack { Spacer(); roundKey(.home, symbol: "power", size: 22, title: "Accueil Dock IPTV (arrêt matériel non simulé)") }
                         .padding(.horizontal, 9)
                     touchSurface.frame(width: 92, height: 92)
                 } else {
@@ -83,7 +83,7 @@ struct RemotePad: View {
                 HStack(spacing: 10) {
                     if silver { roundKey(.back, symbol: "chevron.left", title: "Retour") }
                     else { roundKey(.back, text: "MENU", title: "Menu / retour") }
-                    roundKey(.home, symbol: "tv", title: "Accueil FLUX")
+                    roundKey(.home, symbol: "tv", title: "Accueil Dock IPTV")
                 }
                 HStack(alignment: .top, spacing: 10) {
                     VStack(spacing: 12) {
@@ -91,7 +91,7 @@ struct RemotePad: View {
                             roundKey(.playPause, symbol: "playpause.fill", title: "Lecture / pause")
                             roundKey(.mute, symbol: muted ? "speaker.slash.fill" : "speaker.slash", title: "Sourdine")
                         } else {
-                            roundKey(.search, symbol: "mic.fill", title: "Recherche FLUX")
+                            roundKey(.search, symbol: "mic.fill", title: "Recherche Dock IPTV")
                             roundKey(.playPause, symbol: "playpause.fill", title: "Lecture / pause")
                         }
                     }
@@ -109,7 +109,7 @@ struct RemotePad: View {
             if silver {
                 // Side button on the second/third-generation remote.
                 Button { trigger(.search) } label: { Capsule().fill(Color(white: 0.38)).frame(width: 5, height: 26) }
-                    .buttonStyle(.plain).accessibilityLabel("Recherche FLUX").help("Bouton Siri : recherche dans FLUX")
+                    .buttonStyle(.plain).accessibilityLabel("Recherche Dock IPTV").help("Bouton Siri : recherche dans Dock IPTV")
                     .offset(x: width / 2 + 2, y: -54)
             }
         }.foregroundStyle(.white)

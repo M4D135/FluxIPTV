@@ -512,7 +512,7 @@ struct DockSkinDestination: View {
                 .foregroundStyle(rgb.darker(selected ? 0.66 : 0.55).color)
                 .frame(width: width, height: side)
                 .background(Capsule().fill(rgb.lighter(selected ? 0.42 : 0.64).color))
-                .overlay(Capsule().strokeBorder(.white.opacity(focused ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+                .overlay(Capsule().strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
                 .frame(width: side, height: side)
         case .frost:
             let shape = RoundedRectangle(cornerRadius: side * 0.2, style: .continuous)
@@ -521,7 +521,7 @@ struct DockSkinDestination: View {
                 .foregroundStyle(LinearGradient(colors: [rgb.lighter(0.5).color, rgb.color], startPoint: .top, endPoint: .bottom))
                 .frame(width: side, height: side)
                 .background(shape.fill(.white.opacity(focused ? 0.17 : selected ? 0.10 : 0)))
-                .overlay(shape.strokeBorder(.white.opacity(focused ? 0.55 : selected ? 0.09 : 0), lineWidth: 1).allowsHitTesting(false))
+                .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: Color.white.opacity(selected ? 0.09 : 0)), lineWidth: focused ? FluxSelection.line : 1).allowsHitTesting(false))
         case .gel:
             let shape = RoundedRectangle(cornerRadius: side * 0.30, style: .continuous)
             ZStack {
@@ -537,7 +537,7 @@ struct DockSkinDestination: View {
             .frame(width: side, height: side)
             .clipShape(shape)
             .overlay(shape.strokeBorder(rgb.darker(0.45).color.opacity(0.85), lineWidth: 1).allowsHitTesting(false))
-            .overlay(shape.strokeBorder(.white.opacity(focused ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
             .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
         case .hills:
             let shape = RoundedRectangle(cornerRadius: side * 0.22, style: .continuous)
@@ -552,7 +552,7 @@ struct DockSkinDestination: View {
                 }
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(rgb.darker(0.5).color, lineWidth: 1).allowsHitTesting(false))
-                .overlay(shape.strokeBorder(.white.opacity(focused ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+                .overlay(shape.strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
                 .background {
                     if selected {
                         RoundedRectangle(cornerRadius: side * 0.28, style: .continuous).fill(.white.opacity(0.22))
@@ -569,7 +569,7 @@ struct DockSkinDestination: View {
                 .frame(width: side, height: side)
                 .background(LinearGradient(colors: [rgb.lighter(0.3).color, rgb.darker(0.14).color], startPoint: .top, endPoint: .bottom), in: shape)
                 .overlay(shape.strokeBorder(.white.opacity(0.24), lineWidth: 0.8).allowsHitTesting(false))
-                .overlay(shape.strokeBorder(.white.opacity(focused ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+                .overlay(shape.strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
                 .shadow(color: .black.opacity(selected ? 0.36 : 0.26), radius: 4, y: 2)
         }
     }
@@ -607,8 +607,7 @@ struct DockSkinPixelTile: View {
         .frame(width: side, height: side)
         .overlay {
             if focused {
-                Rectangle().strokeBorder(ring, style: StrokeStyle(lineWidth: max(1.5, dot * 0.7), dash: [max(2, dot), max(2, dot)]))
-                    .padding(-dot * 0.6).allowsHitTesting(false)
+                Rectangle().strokeBorder(.selectionFrame, lineWidth: max(FluxSelection.line, dot)).padding(-dot * 0.6).allowsHitTesting(false)
             }
         }
     }
@@ -618,13 +617,6 @@ struct DockSkinPixelTile: View {
         case .phosphor: selected ? .black : DockSkin.phosphorInk.color
         case .greenDesk: selected ? .white : .black
         case .fourColor: selected ? DockSkin.fourOrange.color : .white
-        default: .black
-        }
-    }
-    private var ring: Color {
-        switch theme {
-        case .phosphor: DockSkin.phosphorInk.color
-        case .fourColor: .white
         default: .black
         }
     }
@@ -692,7 +684,7 @@ struct DockSkinFolder<Covers: View>: View {
                 }
             }
             .frame(width: side, height: side)
-            .overlay(shape.strokeBorder(.white.opacity(focused ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
         }
     }
 }

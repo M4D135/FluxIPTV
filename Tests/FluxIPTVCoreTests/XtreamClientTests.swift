@@ -167,4 +167,14 @@ final class XtreamClientTests: XCTestCase {
             XCTAssertNil(XtreamClient.details(["youtube_trailer": value]).trailerURL, value)
         }
     }
+    func testWhatTheTrailerOfAFilmIsLookedUpWith() {
+        let details = XtreamClient.details(["name": "FR - Dune : Deuxième partie", "o_name": "Dune: Part Two", "tmdb_id": 693134])
+        XCTAssertEqual(details.originalTitle, "Dune: Part Two")
+        XCTAssertEqual(details.tmdbID, "693134")
+        // Some providers write that they know nothing.
+        for value in ["0", "", "null", "12a", "tt15239678", "1234567890"] { XCTAssertNil(XtreamClient.details(["tmdb_id": value]).tmdbID, value) }
+        let filled = IPTVDetails(year: "2024").fillingMissing(from: details)
+        XCTAssertEqual(filled.originalTitle, "Dune: Part Two")
+        XCTAssertEqual(filled.tmdbID, "693134")
+    }
 }

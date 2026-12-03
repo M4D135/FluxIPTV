@@ -489,8 +489,7 @@ struct FluxDock: View {
                               .overlay {
                                   if let zoneRing {
                                       RoundedRectangle(cornerRadius: metrics.radius, style: .continuous)
-                                          .strokeBorder(zoneRing ? accent : Color.white.opacity(0.28), lineWidth: zoneRing ? 3 : 1)
-                                          .shadow(color: zoneRing ? accent.opacity(0.7) : .clear, radius: zoneRing ? 10 : 0)
+                                          .strokeBorder(FluxSelection.frame(zoneRing, otherwise: Color.white.opacity(0.28)), lineWidth: zoneRing ? FluxSelection.line : 1)
                                           .allowsHitTesting(false)
                                   }
                               }
@@ -999,7 +998,7 @@ private struct FluxDockFanView: View {
                 picture.frame(width: metrics.cell.width, height: side)
                     .overlay {
                         RoundedRectangle(cornerRadius: metrics.tileRadius, style: .continuous)
-                            .strokeBorder(.white.opacity(focused ? 0.95 : 0), lineWidth: 2)
+                            .strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line)
                             .padding(.horizontal, (metrics.cell.width - side) / 2 - 4).padding(.vertical, -4)
                             .allowsHitTesting(false)
                     }
@@ -1040,9 +1039,9 @@ private struct FluxDockFanView: View {
 
     private func label(_ name: String, focused: Bool) -> some View {
         Text(name).font(.system(size: metrics.label, weight: .semibold)).lineLimit(1)
-            .foregroundStyle(focused ? .black : .white)
+            .foregroundStyle(FluxSelection.ink(focused, otherwise: Color.white))
             .padding(.horizontal, metrics.label * 0.8).padding(.vertical, metrics.label * 0.42)
-            .background(focused ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color(red: 0.06, green: 0.065, blue: 0.08).opacity(0.90)), in: Capsule())
+            .background(FluxSelection.fill(focused, otherwise: Color(red: 0.06, green: 0.065, blue: 0.08).opacity(0.90)), in: Capsule())
             .overlay(Capsule().strokeBorder(.white.opacity(focused ? 0 : 0.22), lineWidth: 1))
             .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
             .frame(idealWidth: nil, maxWidth: metrics.label * 21, alignment: namesFirst ? .trailing : .leading)
@@ -1191,7 +1190,7 @@ struct FluxDockArt: View {
                 .background(Color(red: 0.05, green: 0.055, blue: 0.07).opacity(0.88), in: shape)
                 .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.42), tint.opacity(0.26)],
                                                            startPoint: .top, endPoint: .bottom), lineWidth: 1).allowsHitTesting(false))
-                .overlay(shape.strokeBorder(.white.opacity(focused ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+                .overlay(shape.strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
             } else if let item {
                 // The middle of its sleeve, as large as the other icons: a
                 // whole sleeve would be half their size from a sofa.
@@ -1209,7 +1208,7 @@ struct FluxDockArt: View {
                     .clipShape(shape)
                     .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.42), tint.opacity(0.26)],
                                                                startPoint: .top, endPoint: .bottom), lineWidth: 1).allowsHitTesting(false))
-                    .overlay(shape.strokeBorder(.white.opacity(focused ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+                    .overlay(shape.strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
             }
         }
         .overlay(alignment: .bottom) {
@@ -1390,7 +1389,7 @@ struct FluxDockCell: View {
             }
         }
         .frame(width: side, height: side)
-        .overlay(tileShape.strokeBorder(.white.opacity(ringed ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+        .overlay(tileShape.strokeBorder(.selectionFrame.opacity(ringed ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
         .overlay(alignment: .topTrailing) {
             if count > 0 {
                 Text("\(count)").font(.system(size: max(9, side * 0.20), weight: .heavy)).monospacedDigit().lineLimit(1).fixedSize()
@@ -1416,23 +1415,23 @@ struct FluxDockCell: View {
                 .background(Color.black.opacity(0.55), in: tileShape)
                 .overlay(tileShape.strokeBorder(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.05)],
                                                                startPoint: .top, endPoint: .bottom), lineWidth: 1).allowsHitTesting(false))
-                .overlay(tileShape.strokeBorder(.white.opacity(ringed ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+                .overlay(tileShape.strokeBorder(.selectionFrame.opacity(ringed ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
                 .saturation(selected ? 1 : 0.82).brightness(selected ? 0.04 : -0.05)
                 .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
         case .neon:
             glyph.foregroundStyle(tint)
                 .shadow(color: tint.opacity(selected ? 0.95 : 0.55), radius: selected ? 9 : 5)
                 .background(tint.opacity(selected ? 0.18 : 0), in: tileShape)
-                .overlay(tileShape.strokeBorder(ringed ? Color.white : tint.opacity(selected ? 0.9 : 0.28),
-                                                lineWidth: ringed ? 2 : 1.2).allowsHitTesting(false))
+                .overlay(tileShape.strokeBorder(FluxSelection.frame(ringed, otherwise: tint.opacity(selected ? 0.9 : 0.28)),
+                                                lineWidth: ringed ? FluxSelection.line : 1.2).allowsHitTesting(false))
         case .floating:
             glyph.foregroundStyle(selected ? tint : .white.opacity(0.94))
                 .fluxNavigationGlass(selected: selected, tint: tint, radius: metrics.tileRadius)
-                .overlay(tileShape.strokeBorder(.white.opacity(ringed ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+                .overlay(tileShape.strokeBorder(.selectionFrame.opacity(ringed ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
         case .glass, .smoked:
             glyph.foregroundStyle(.white.opacity(selected || metrics.hero ? 1 : 0.94))
                 .background { tintedTile }
-                .overlay(tileShape.strokeBorder(.white.opacity(ringed ? 0.95 : 0), lineWidth: 2).allowsHitTesting(false))
+                .overlay(tileShape.strokeBorder(.selectionFrame.opacity(ringed ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
                 .shadow(color: tint.opacity(metrics.hero ? 0.30 : selected ? 0.38 : 0.16),
                         radius: metrics.hero ? 16 : 6, y: metrics.hero ? 8 : 3)
         default:
@@ -1550,7 +1549,7 @@ struct DeskHeaderButton: View {
                 .foregroundStyle(.white.opacity(on ? 1 : 0.82))
                 .frame(width: side, height: side)
                 .background(.white.opacity(on ? 0.22 : 0.09), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(ring ? 0.9 : 0), lineWidth: 2).allowsHitTesting(false))
+                .overlay(Circle().strokeBorder(.selectionFrame.opacity(ring ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
                 .contentShape(Circle())
                 #if os(tvOS)
                 .fluxFocusLift(ring, in: Circle(), grow: 1.12, angle: 6)
@@ -1578,7 +1577,7 @@ struct DeskRailCaption: View {
         Turned {
             // As the name at the top of the column, finer since the 0.9.18.
             Text(title).font(.system(size: Desk.tv(21), weight: .semibold))
-                .tracking(1.5).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                .tracking(1.5).foregroundStyle(DeskColumnInk.title).lineLimit(1).fixedSize()
                 .rotationEffect(.degrees(leading ? -90 : 90))
         }
         .accessibilityHidden(true)
@@ -1632,8 +1631,8 @@ struct DeskColumnHeader: View {
             // ("barre gauche … moins epais et moins large", David, 28/11),
             // 25 before, the caption of a television.
             if !title.isEmpty {
-                Text(title).font(.system(size: Desk.tv(21), weight: .semibold))
-                    .tracking(1.5).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(title)).font(.system(size: Desk.tv(21), weight: .semibold))
+                    .tracking(1.5).foregroundStyle(DeskColumnInk.title)
                     .lineLimit(1).minimumScaleFactor(0.75)
                     .padding(.leading, back == nil ? 8 : 0)
                 Spacer(minLength: 0)

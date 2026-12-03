@@ -1,6 +1,9 @@
 import SwiftUI
 import ImageIO
 import Foundation
+#if os(iOS) || os(tvOS)
+import UIKit
+#endif
 
 /// RAM-only, bounded thumbnail cache shared by the three Apple targets.
 /// Artwork is optional; loading/decoding is never a prerequisite for playback.
@@ -115,12 +118,22 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
 }
 
 enum ArtworkLoader {
-    private static let gate = ArtworkGate(limit:4)
+    private static let connections = 6
+    private static let gate = ArtworkGate(limit: connections)
     private static let flights = ArtworkFlights()
+    /// Several screens of sleeves. At 32 MB it held 46 of them, two screens
+    /// of a television: going back up a list asked the network for pictures
+    /// shown a moment before, and showed their placeholders meanwhile (3/12).
+    /// The system empties it when memory runs short.
     static let cache: NSCache<NSString, FluxBitmap> = {
         let cache = NSCache<NSString, FluxBitmap>()
-        cache.countLimit = 120
-        cache.totalCostLimit = 32 * 1024 * 1024
+        #if os(iOS)
+        cache.countLimit = 400
+        cache.totalCostLimit = 72 * 1024 * 1024
+        #else
+        cache.countLimit = 800
+        cache.totalCostLimit = 144 * 1024 * 1024
+        #endif
         return cache
     }()
     static let wallpaperCache: NSCache<NSString, FluxBitmap> = {
@@ -138,7 +151,7 @@ enum ArtworkLoader {
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
-        configuration.httpMaximumConnectionsPerHost = 4
+        configuration.httpMaximumConnectionsPerHost = connections
         configuration.timeoutIntervalForRequest = 12
         configuration.timeoutIntervalForResource = 20
         return URLSession(configuration: configuration)
@@ -160,6 +173,26 @@ enum ArtworkLoader {
         let result = await ArtworkTransfer().data(from: url, using: session)
         await gate.release()
         return result
+    }
+
+    /// Loads these pictures in memory, in this order, on half of the
+    /// connections: those of what shows keep the other half.
+    static func prepare(_ urls: [URL]) async {
+        await withTaskGroup(of: Void.self) { group in
+            var remaining = urls.makeIterator()
+            func next() -> URL? {
+                while let url = remaining.next() { if cached(url) == nil { return url } }
+                return nil
+            }
+            for _ in 0..<(connections / 2) {
+                guard let url = next() else { break }
+                group.addTask { _ = await load(url) }
+            }
+            while await group.next() != nil {
+                guard !Task.isCancelled, let url = next() else { continue }
+                group.addTask { _ = await load(url) }
+            }
+        }
     }
 
     static func load(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) async -> FluxBitmap? {
@@ -188,7 +221,13 @@ enum ArtworkLoader {
                            kCGImageSourceThumbnailMaxPixelSize as String: caseHD ? 1536 : wallpaper ? 1024 : 512]
             guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
             guard !Task.isCancelled else { return nil }
+            #if os(iOS) || os(tvOS)
+            // In the form the screen draws, made here: it was otherwise made
+            // on the thread that moves the selection, as the row arrived.
+            return FluxBitmap(UIImage(cgImage: thumb).preparingForDisplay()?.cgImage ?? thumb)
+            #else
             return FluxBitmap(thumb)
+            #endif
         }
         let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
         guard !Task.isCancelled, let result else { return nil }
@@ -197,32 +236,77 @@ enum ArtworkLoader {
     }
 }
 
+/// The pictures of the rows that a move may bring next, loaded while the
+/// selection rests: a row that arrives shows its pictures with it. The last
+/// row to come on the screen says where the list is going, and what an
+/// earlier one had asked for is let go.
+@MainActor enum ArtworkAhead {
+    private static var work: Task<Void, Never>?
+
+    static func prepare(_ urls: [URL]) {
+        work?.cancel()
+        work = Task {
+            // The pictures of the rows that show go first, and nothing is
+            // asked for while a list is running past.
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            await ArtworkLoader.prepare(urls)
+        }
+    }
+}
+
 struct ArtworkView<Placeholder: View>: View {
     let url: URL?
     let fit: Bool
     let placeholder: Placeholder
     @Environment(\.fluxArtwork) private var artworkEnabled
-    @State private var bitmap: FluxBitmap?
+    @State private var held = Held()
+    /// One more for each picture that came in.
+    @State private var arrivals = 0
+
+    /// The picture shown, and its address: kept while the view lives,
+    /// whatever the cache lets go.
+    private final class Held {
+        var url: URL?
+        var bitmap: FluxBitmap?
+    }
+
     init(url: URL?, fit: Bool, @ViewBuilder placeholder: () -> Placeholder) {
         self.url = url
         self.fit = fit
         self.placeholder = placeholder()
     }
+
+    /// A picture already in memory shows with the row it is on, not after its
+    /// placeholder.
+    private var bitmap: FluxBitmap? {
+        _ = arrivals
+        guard artworkEnabled, let url else { return nil }
+        if held.url == url, let bitmap = held.bitmap { return bitmap }
+        guard let cached = ArtworkLoader.cached(url) else { return nil }
+        held.url = url
+        held.bitmap = cached
+        return cached
+    }
+
     var body: some View {
         Group {
-            if artworkEnabled, let bitmap {
+            if let bitmap {
                 Image(decorative: bitmap.image, scale: 1, orientation: .up)
                     .resizable().aspectRatio(contentMode: fit ? .fit : .fill)
             } else { placeholder }
         }
         .task(id: artworkEnabled ? url : nil) {
-            guard artworkEnabled, let url else { bitmap = nil; return }
-            bitmap = ArtworkLoader.cached(url)
-            if bitmap == nil {
-                let loaded = await ArtworkLoader.load(url)
-                guard !Task.isCancelled else { return }
-                bitmap = loaded
+            guard artworkEnabled, let url else {
+                held.url = nil
+                held.bitmap = nil
+                return
             }
+            guard held.url != url || held.bitmap == nil else { return }
+            guard let loaded = await ArtworkLoader.load(url), !Task.isCancelled else { return }
+            held.url = url
+            held.bitmap = loaded
+            arrivals += 1
         }
     }
 }

@@ -122,21 +122,6 @@ struct VLCVideoSurface: UIViewRepresentable {
 }
 #endif
 
-#if os(tvOS)
-import VLCKit
-
-struct FilmExcerptSurface: UIViewRepresentable {
-    let decoder: VLCMediaPlayer
-    func makeUIView(context: Context) -> UIView { UIView() }
-    func updateUIView(_ view: UIView, context: Context) {
-        if decoder.drawable as? UIView !== view {
-            decoder.drawable = view
-            decoder.play()
-        }
-    }
-}
-#endif
-
 /// A trailer uses its own decoder and keeps the main player's history intact.
 struct TrailerVideoSurface: View {
     let player: AVPlayer
@@ -151,6 +136,18 @@ struct PlayerSurface: View {
     /// The banner of the channel tells what the stream does: nothing is
     /// drawn in the middle of the picture.
     var quiet = false
+
+    /// A black picture never stays without a word: "ecran noir infini"
+    /// (David, 3/12). Under its banner, a channel that is late or sends
+    /// nothing says so; one that only sends its sound says it all along.
+    private var word: (text: String, symbol: String?)? {
+        guard playback.playingItem?.kind == .live else { return nil }
+        if playback.soundOnly { return ("Cette chaîne n’envoie que du son pour le moment.", "speaker.wave.2.fill") }
+        guard quiet else { return nil }
+        if let error = playback.playbackError { return (error, "play.slash.fill") }
+        if playback.opening, let note = playback.openingNote { return (note, nil) }
+        return nil
+    }
 
     var body: some View {
         ZStack {
@@ -177,6 +174,9 @@ struct PlayerSurface: View {
                         .controlSize(.large)
                         #endif
                     Text("Ouverture du flux…").font(Desk.font(.headline))
+                    if let note = playback.openingNote {
+                        Text(LocalizedStringKey(note)).font(Desk.font(.callout))
+                    }
                     // Which engine is trying, and which of its attempts.
                     if !playback.attemptLabel.isEmpty {
                         Text(playback.attemptLabel).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.7))
@@ -187,12 +187,35 @@ struct PlayerSurface: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
             }
+            if let told = word {
+                // Nothing to press: the bare picture keeps the remote.
+                VStack(spacing: Desk.pt(10)) {
+                    if let symbol = told.symbol { Image(systemName: symbol).font(Desk.font(.title2)) } else { ProgressView() }
+                    Text(LocalizedStringKey(told.text)).font(Desk.font(.headline))
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(.white)
+                .padding(Desk.pt(22)).frame(maxWidth: Desk.pt(440)).fluxThemedMedia(radius: Desk.pt(22))
+                .padding(Desk.pt(20))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("player-word")
+            }
             if let error = playback.playbackError, !quiet {
                 VStack(spacing: Desk.pt(12)) {
                     Image(systemName: "play.slash.fill").font(Desk.font(.largeTitle))
-                    Text("Impossible de lire ce flux").font(Desk.font(.headline))
-                    Text(error).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72))
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    if playback.playingItem?.kind == .live {
+                        // What the channel does, then what the engines say of it.
+                        Text(LocalizedStringKey(error)).font(Desk.font(.headline))
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        Text(playback.attemptLabel).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72))
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Impossible de lire ce flux").font(Desk.font(.headline))
+                        Text(error).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72))
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
                     Button("Réessayer") { playback.retry(preferred: playback.preferredEngine) }
                         .deskKey(prominent: true)
                         .accessibilityIdentifier("player-retry")

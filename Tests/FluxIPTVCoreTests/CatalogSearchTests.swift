@@ -86,6 +86,25 @@ final class CatalogSearchTests: XCTestCase {
         XCTAssertNotEqual(rayon.items, kept.items)
     }
 
+    /// What draws a screen compares its list at every press of the remote.
+    func testTheSameListIsToldWithoutReadingItsTitles() {
+        let items = (0..<60_000).map { item("m\($0)", "Film \($0)", group: "Rayon \($0 % 7)") }
+        let index = CatalogIndex(items)
+        let all = index.unfiltered(.movie).all.items, part = index.unfiltered(.movie).slice(group: "Rayon 3").items
+        let started = ContinuousClock.now
+        for _ in 0..<2_000 {
+            XCTAssertTrue(all == index.unfiltered(.movie).all.items)
+            XCTAssertTrue(part == index.unfiltered(.movie).slice(group: "Rayon 3").items)
+        }
+        XCTAssertLessThan(started.duration(to: .now), .seconds(2))
+        // Other windows of the same catalogue, and the same titles from another one.
+        let slice = index.unfiltered(.movie).slice(group: "Rayon 3")
+        XCTAssertNotEqual(slice.window(page: 0, size: 20), slice.window(page: 1, size: 20))
+        XCTAssertNotEqual(slice.window(page: 0, size: 20), slice.window(page: 0, size: 21))
+        XCTAssertNotEqual(all, part)
+        XCTAssertEqual(part, CatalogIndex(items).unfiltered(.movie).slice(group: "Rayon 3").items)
+    }
+
     func testLanguagesAndCountriesFilterTheSearch() throws {
         let films = [item("es1", "ES - La Casa", group: "Cine"), item("es2", "ES - El Viaje", group: "Cine"),
                      item("es3", "ES - Casa Grande", group: "Cine"), item("en1", "EN - The House", group: "Cinema"),

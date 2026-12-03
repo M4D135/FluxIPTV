@@ -184,7 +184,14 @@ public struct XtreamClient: Sendable {
             return url
         }
         let trailer = TrailerPreviewRoute.preferredURL(from: candidates)
-        return IPTVDetails(synopsis: value("plot","description","overview"), year: value("year","releaseDate","release_date","releasedate","air_date"), duration: value("duration","episode_run_time"), rating: value("rating","rating_5based"), genre: value("genre"), cast: value("cast","actors"), director: value("director","directors"), trailerURL: trailer)
+        return IPTVDetails(synopsis: value("plot","description","overview"), year: value("year","releaseDate","release_date","releasedate","air_date"), duration: value("duration","episode_run_time"), rating: value("rating","rating_5based"), genre: value("genre"), cast: value("cast","actors"), director: value("director","directors"), trailerURL: trailer,
+                           originalTitle: value("o_name","original_name","original_title"), tmdbID: value("tmdb_id","tmdb").flatMap(Self.filmNumber))
+    }
+
+    /// The number of a film, when it is one: some providers write 0.
+    private static func filmNumber(_ text: String) -> String? {
+        guard (1...9).contains(text.utf8.count), text.utf8.allSatisfy({ (48...57).contains($0) }), Int(text) != 0 else { return nil }
+        return text
     }
 
     /// Accept credits actually embedded in the provider response. A relative

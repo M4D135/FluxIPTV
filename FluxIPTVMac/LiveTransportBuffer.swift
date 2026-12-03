@@ -23,7 +23,34 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     private var lastPCR: Int64?
     private var seconds = 0.0
     private var ended = false
+    private var refused: Int?
+    private var programmeSince: TimeInterval?
+    private var lastArrival: TimeInterval = 0
+    private var videoPackets = 0
     private var network: URLSession?
+
+    /// What the connection has given so far: what the opening of a channel
+    /// waits on, and what it tells its viewer when nothing comes.
+    struct Arrival {
+        var bytes: Int64 = 0
+        /// Its server answered with this HTTP status instead of a stream.
+        var refused: Int?
+        var ended = false
+        /// The tables of a transport stream have been read in it.
+        var programme = false
+        /// The tables name a video.
+        var namesVideo = false
+        /// A transport stream that has run for a while without any video in
+        /// it. Its own clock does not tell: it often travels with the video.
+        var pictureless = false
+    }
+    var arrival: Arrival {
+        condition.lock(); defer { condition.unlock() }
+        let now = ProcessInfo.processInfo.systemUptime
+        let runs = programmeSince.map { now - $0 >= 4 && now - lastArrival < 3 } ?? false
+        return Arrival(bytes: written, refused: refused, ended: ended, programme: programmeSince != nil,
+                       namesVideo: videoPID >= 0, pictureless: runs && videoPackets == 0)
+    }
 
     init(capacity: Int = Int.max, retention: Double = 900) {
         self.capacity = max(188 * 8, capacity)
@@ -56,7 +83,11 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-        completionHandler((200...299).contains(status) ? .allow : .cancel)
+        let accepted = (200...299).contains(status)
+        if !accepted {
+            condition.lock(); refused = status; condition.unlock()
+        }
+        completionHandler(accepted ? .allow : .cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
@@ -107,6 +138,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
             tail = Data(tail.dropFirst(consumed))
             storage.append(part, at: written)
             written += Int64(part.count)
+            lastArrival = ProcessInfo.processInfo.systemUptime
             let floor = max(storage.oldestReadable, written - Int64(capacity))
             // Offsets and times increase together. Expiration can remove only
             // a prefix. A packet arriving mid-window needs one comparison.
@@ -135,6 +167,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         let adaptation = control >= 2 ? Int(p[i+4]) : -1
         guard adaptation <= 183, p[i+1] & 0x80 == 0 else { return }
         let flags: UInt8 = adaptation >= 1 ? p[i+5] : 0
+        if pid == videoPID, control & 1 != 0 { videoPackets &+= 1 }
         if pid == pcrPID, adaptation >= 7, flags & 0x10 != 0 {
             let stamp = Int64(p[i+6]) << 25 | Int64(p[i+7]) << 17 | Int64(p[i+8]) << 9 | Int64(p[i+9]) << 1 | Int64(p[i+10] >> 7)
             if let previous = lastPCR {
@@ -170,6 +203,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                 entry += 4
             }
         } else if pid == pmtPID, p[section] == 2 {
+            if programmeSince == nil { programmeSince = ProcessInfo.processInfo.systemUptime }
             pcrPID = Int(p[section+8] & 0x1f) << 8 | Int(p[section+9])
             var entry = section + 12 + (Int(p[section+10] & 0x0f) << 8 | Int(p[section+11]))
             while entry + 5 <= tableEnd {

@@ -1,14 +1,16 @@
 import Foundation
 
-/// Asks on line what a fiche needs to know about the trailer of its film
-/// when the provider gives no stream this device plays: whether the video of
-/// YouTube it names is still there, and whether the Internet Archive keeps
-/// the trailer as a file. "et que les bandes annonces, si pas sur youtube,
-/// trouve ailleurs", "si la bande annonce youtube est hs il fallback" (David,
-/// 2/12). The name and the year of the film go to archive.org, the identifier
-/// of the video to youtube.com, and nothing else; Réglages › Apparence turns
-/// both questions off. What they answer is kept, so that a film is asked for
-/// once, and a film that has no trailer there is not asked for again for days.
+/// Asks on line what a fiche needs to know about the trailer of its film when
+/// the provider gives no stream this device plays: what YouTube says of the
+/// video it names, which film it is (Wikidata), and whether the Internet
+/// Archive keeps its trailer as a file. "et que les bandes annonces, si pas sur
+/// youtube, trouve ailleurs", "si la bande annonce youtube est hs il fallback"
+/// (David, 2/12), "dans la langue du logiciel si possible ou l'originale
+/// sinon" (3/12). The name, the year and the public number of the film go to
+/// wikidata.org and archive.org, the identifier of a video to youtube.com, and
+/// nothing else; Réglages › Apparence turns these questions off. What they
+/// answer is kept, so that a film is asked for once, and a film that has no
+/// trailer there is not asked for again for days.
 @MainActor final class TrailerFinder {
     static let shared = TrailerFinder()
     /// On until the user says otherwise.
@@ -23,17 +25,16 @@ import Foundation
     }
 
     private struct Entry: Codable {
-        var stream: String?
-        var language: String?
+        var result: TrailerLookup.Result
         var asked: Date
     }
 
-    private let session: URLSession
+    private let lookup: TrailerLookup
     private var entries: [String: Entry] = [:]
-    private var gone: [String: (value: Bool, asked: Date)] = [:]
+    private var videos: [String: (value: YouTubeVideo, asked: Date)] = [:]
     private var loaded = false
     private var saving: Task<Void, Never>?
-    private var searches: [String: Task<Entry?, Never>] = [:]
+    private var searches: [String: Task<TrailerLookup.Result?, Never>] = [:]
 
     private init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -42,87 +43,77 @@ import Foundation
         configuration.waitsForConnectivity = false
         configuration.httpMaximumConnectionsPerHost = 2
         configuration.httpAdditionalHeaders = ["Accept": "application/json"]
-        session = URLSession(configuration: configuration)
-    }
-
-    /// What is known of the trailer of a film, from what the provider names.
-    /// Never slower than the two questions it may ask, which stop after six
-    /// seconds; a question that fails changes nothing.
-    func plan(provider: TrailerPreviewRoute, title: String, year: Int?, excerpt: URL?, interfaceLanguage: String) async -> TrailerPlan {
-        var plan = TrailerPlan(provider: provider, excerpt: excerpt)
-        guard Self.enabled else { return plan }
-        if case .native = provider { return plan }
-        let languages = TrailerLanguages.preferred(interface: interfaceLanguage, device: Locale.preferredLanguages)
-        async let entry = archived(title: title, year: year, languages: languages)
-        if case .youtube(let video) = provider { plan.providerGone = await isGone(video) }
-        if let entry = await entry, let text = entry.stream, let url = URL(string: text), case .native = TrailerPreviewRoute.resolve(url) {
-            plan.found = url
-            plan.foundInInterfaceLanguage = entry.language != nil && entry.language == languages.first
+        let session = URLSession(configuration: configuration)
+        lookup = TrailerLookup { url in
+            guard let (data, response) = try? await session.data(from: url),
+                  let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
+            return (status, data)
         }
-        return plan
     }
 
-    // MARK: YouTube
-
-    private func isGone(_ video: YouTubeTrailer) async -> Bool {
-        if let known = gone[video.videoID], Date().timeIntervalSince(known.asked) < 6 * 3600 { return known.value }
-        var request = URLRequest(url: YouTubeAvailability.checkURL(for: video))
-        request.httpMethod = "GET"
-        guard let (_, response) = try? await session.data(for: request), let http = response as? HTTPURLResponse else { return false }
-        let state = YouTubeAvailability.read(status: http.statusCode)
-        guard state != .unknown else { return false }
-        gone[video.videoID] = (state == .unavailable, Date())
-        return state == .unavailable
+    /// Follows what becomes known of the trailer of a film: `update` is
+    /// called with each better answer, and for the last time when nothing
+    /// else is awaited. A question that fails changes nothing.
+    func follow(provider: TrailerPreviewRoute, film: TrailerFilm, interfaceLanguage: String, playsYouTube: Bool,
+                update: (TrailerPlan) -> Void) async {
+        guard Self.enabled else { return }
+        // A stream of the provider is never replaced.
+        if case .native = provider { return }
+        let interface = TrailerLanguages.preferred(interface: interfaceLanguage, device: []).first ?? "en"
+        var plan = TrailerPlan(provider: provider)
+        async let answer = result(film, interface: interface, playsYouTube: playsYouTube)
+        if playsYouTube, case .youtube(let named) = provider, let video = await video(named) {
+            plan.providerVideo = video
+            guard !Task.isCancelled else { return }
+            update(plan)
+        }
+        guard let result = await answer, !Task.isCancelled else { return }
+        plan.originalLanguage = result.originalLanguage
+        plan.found = result.found
+        update(plan)
     }
 
-    // MARK: Internet Archive
+    private func video(_ video: YouTubeTrailer) async -> YouTubeVideo? {
+        if let known = videos[video.videoID], Date().timeIntervalSince(known.asked) < 6 * 3600 { return known.value }
+        guard let answer = await lookup.youtube(video) else { return nil }
+        videos[video.videoID] = (answer, Date())
+        return answer
+    }
 
-    private func archived(title: String, year: Int?, languages: [String]) async -> Entry? {
-        let words = TrailerTitleMatch.nameWords(ofCatalogueName: title)
-        guard !words.isEmpty else { return nil }
-        let key = words.joined(separator: " ") + "|" + (year.map(String.init) ?? "") + "|" + (languages.first ?? "")
+    private func result(_ film: TrailerFilm, interface: String, playsYouTube: Bool) async -> TrailerLookup.Result? {
+        let key = film.key(interface: interface)
         load()
         if let known = entries[key] {
             // A trailer found is kept a month; a film without one is asked for again after three days.
             let age = Date().timeIntervalSince(known.asked)
-            if age < (known.stream == nil ? 3 : 30) * 86_400 { return known }
+            if age >= 0, age < (known.result.found.isEmpty ? 3 : 30) * 86_400 { return known.result }
         }
         if let running = searches[key] { return await running.value }
-        let search = Task<Entry?, Never> { [session] in
-            guard let question = ArchiveTrailers.searchURL(title: title),
-                  let (answer, response) = try? await session.data(from: question),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            let candidates = ArchiveTrailers.candidates(in: answer)
-            guard let chosen = ArchiveTrailers.choose(candidates, title: title, year: year, languages: languages),
-                  let files = ArchiveTrailers.filesURL(for: chosen),
-                  let (list, listed) = try? await session.data(from: files),
-                  (listed as? HTTPURLResponse)?.statusCode == 200 else {
-                return Entry(stream: nil, language: nil, asked: Date())
-            }
-            let stream = ArchiveTrailers.stream(in: list, identifier: chosen.identifier)
-            return Entry(stream: stream?.absoluteString, language: chosen.language, asked: Date())
-        }
+        let search = Task { [lookup] in await lookup.search(film, interface: interface, playsYouTube: playsYouTube) }
         searches[key] = search
-        let entry = await search.value
+        let result = await search.value
         searches[key] = nil
         // Nothing is remembered of a question the network did not answer.
-        if let entry {
-            entries[key] = entry
+        if let result {
+            entries[key] = Entry(result: result, asked: Date())
             save()
         }
-        return entry
+        return result
     }
 
     // MARK: What was answered, kept with the caches of the application
 
     private var file: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("trailers-found-v1.json")
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("trailers-found-v2.json")
     }
 
     private func load() {
         guard !loaded else { return }
         loaded = true
-        guard let file, let data = try? Data(contentsOf: file),
+        guard let file else { return }
+        // What an older version kept does not know languages.
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent().appendingPathComponent("trailers-found-v1.json"))
+        guard let data = try? Data(contentsOf: file),
               let stored = try? JSONDecoder().decode([String: Entry].self, from: data) else { return }
         entries = stored
     }

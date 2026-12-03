@@ -205,10 +205,10 @@ final class TVRemoteNavigationTests: XCTestCase {
             let growth = scenario == "movies" ? 1.12 : 1.08
             XCTAssertEqual(actual.height / cell.height, growth, accuracy: 0.03)
             XCTAssertEqual(actual.width / neighbour.frame.width, growth, accuracy: 0.03)
-            // The enlarged sleeve covers its neighbour by half of what it gains
-            // less the gap between two sleeves: 5.5 points at the 161-point
-            // sleeves the margins of a television leave, read here as 5.
-            XCTAssertGreaterThan(actual.maxX, neighbour.frame.minX + 4)
+            // The enlarged title covers its neighbour by half of what it gains
+            // less the gap between the two: 4 points, read here as whole ones,
+            // since the rows fill the height of their frame (0.9.55).
+            XCTAssertGreaterThan(actual.maxX, neighbour.frame.minX + 3)
             // Inspect the displayed pixels where the next tile would otherwise paint over the selection.
             let shot = try XCTUnwrap(app.screenshot().image.cgImage)
             let ci = CIImage(cgImage: shot), raster = CIContext()
@@ -236,8 +236,8 @@ final class TVRemoteNavigationTests: XCTestCase {
                 // Only the part covered by the enlarged tile should disappear.
                 // The rest of the neighbouring badge stays visible by design.
                 let band = CGRect(x: next.minX, y: next.minY + 10, width: 36, height: 18)
-                let covered = band.intersection(actual.insetBy(dx: 2, dy: 2))
-                XCTAssertGreaterThanOrEqual(covered.width, 3)
+                let covered = band.intersection(actual.insetBy(dx: 1, dy: 1))
+                XCTAssertGreaterThanOrEqual(covered.width, 2)
                 let hidden = pixels(covered)
                 XCTAssertLessThan(stride(from: 0, to: hidden.count, by: 4).map { hidden[$0] }.max() ?? 255, 100,
                                   "The neighbour is painted inside the selected tile.")
@@ -1098,7 +1098,7 @@ final class TVRemoteNavigationTests: XCTestCase {
     /// it holds: walked with the remote and photographed. "teste avec ma
     /// playlist sur appletv chambre et capture" (David, 2/12). Nothing is
     /// asserted about what the list holds and no title is played. No fiche
-    /// of a film is left open long enough for its excerpt to start, and the
+    /// of a film is left open long enough for its trailer to start, and the
     /// table of the channels is left after a few seconds of the preview its
     /// owner set: the list of a provider allows one stream at a time. The
     /// bar of the home screen is the one of its owner, so each icon is
@@ -1187,7 +1187,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
 
         // Films: the catalogue, a move in it, the fiche of a film, closed
-        // before the five seconds of its excerpt.
+        // before the five seconds of its trailer.
         if reach("tab-movie") {
             remote.press(.select)
             loaded("the films")
@@ -1714,23 +1714,22 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE film credits and cast pagination keep the selected title and Menu restores its sleeve.")
     }
 
+    /// "extrait du film tu demarres le film c nase" (David, 3/12): a
+    /// television has no player for a video of YouTube. The fiche of a film
+    /// that has nothing else offers no trailer, and never starts the film.
     @MainActor
-    func testYouTubeOnlyFilmPlaysItsOwnExcerptAndReturnsToItsSynopsis() {
-        let app = launch("movies", environment: ["FLUX_UI_FILM_EXCERPT": "1", "FLUX_UI_LONG_SYNOPSIS": "1"])
+    func testAFilmWithoutATrailerOffersNoneAndNeverStartsItself() {
+        let app = launch("movies", environment: ["FLUX_UI_YOUTUBE_ONLY": "1", "FLUX_UI_LONG_SYNOPSIS": "1"])
         defer { app.terminate() }
         assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
         XCUIRemote.shared.press(.select)
-        let inline = element("media-detail-trailer-inline", in: app)
-        assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
-        assertFocus(element("media-detail-play", in: app), in: app)
-        let movie = element("media-detail-title", in: app)
-        XCTAssertTrue(movie.exists)
-        let restore = element("media-detail-trailer-back", in: app)
-        move(.right, to: restore, maximumPresses: 3, in: app)
-        XCUIRemote.shared.press(.select)
-        let excerpt = element("media-detail-trailer", in: app)
-        assertFocus(excerpt, in: app)
-        XCTAssertEqual(excerpt.label, "Extrait du film")
+        let play = element("media-detail-play", in: app)
+        assertFocus(play, in: app)
+        // Longer than the countdown of a trailer.
+        Thread.sleep(forTimeInterval: 8)
+        XCTAssertFalse(element("media-detail-trailer-inline", in: app).exists, "The film started by itself.")
+        XCTAssertFalse(element("media-detail-trailer", in: app).exists, "A trailer is offered where there is none.")
+        assertFocus(play, in: app)
         readCompleteFilmSynopsis(in: app)
     }
 
@@ -1753,7 +1752,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertTrue(sheet.contains(video))
         XCTAssertGreaterThan(description.frame.width, 0)
         XCTAssertGreaterThanOrEqual(video.minX, description.frame.maxX,
-                                    "The inline excerpt covers the film description.")
+                                    "The inline trailer covers the film description.")
         XCTAssertEqual(video.width / max(1,video.height), 16.0 / 9, accuracy: 0.03)
         XCTAssertGreaterThanOrEqual(favorite.frame.minX, play.frame.maxX)
         XCTAssertGreaterThanOrEqual(trailer.frame.minX, favorite.frame.maxX)
@@ -2647,6 +2646,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertFalse(indicator.exists, "The home screen has one part: the plan of the parts has nothing to show.")
         remote.press(.right)
         assertFocus(films, logical: "tab-movie", in: app)
+        // Above the bar stands what the icon leads to, and the guide above it
+        // ("page d'accueil fais mieux que ça", David, 3/12).
+        let film = element("home-tile-movie-fixture-movie-0", in: app)
+        remote.press(.up)
+        assertOneHasFocus((0..<3).map { element("home-tile-movie-fixture-movie-\($0)", in: app) }, in: app)
+        XCTAssertTrue(film.exists)
         remote.press(.up)
         assertFocus(guide, logical: "home-guide", in: app)
         retainScreenshot("epg-accueil-guide-tv", in: app)
@@ -2667,7 +2672,198 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("exists == false", on: close, in: app)
         assertFocus(guide, logical: "home-guide", in: app)
         remote.press(.down)
+        assertOneHasFocus((0..<3).map { element("home-tile-movie-fixture-movie-\($0)", in: app) }, in: app)
+        remote.press(.down)
         assertFocus(films, logical: "tab-movie", in: app)
+        // Menu comes back to the bar from the guide as well.
+        remote.press(.up)
+        remote.press(.up)
+        assertFocus(guide, logical: "home-guide", in: app)
+        remote.press(.menu)
+        assertFocus(films, logical: "tab-movie", in: app)
+    }
+
+    /// "page d'accueil fais mieux que ça" (David, 3/12): above its bar the
+    /// home screen shows what the selected icon leads to. Up reaches it, the
+    /// arrows walk it, Down and Menu come back to its icon, and what a tile
+    /// opened comes back to that tile.
+    @MainActor
+    func testTheHomeScreenShowsWhatItsIconsLeadTo() {
+        let app = launch("home-full")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let live = element("navigation-tab-live", in: app), films = element("navigation-tab-movie", in: app)
+        let guide = element("home-guide", in: app), home = element("desk-home-screen", in: app)
+        let headline = element("home-headline", in: app), preview = element("flux-home-preview", in: app)
+        let backdrop = element("flux-home-backdrop", in: app)
+        func tile(_ name: String) -> XCUIElement { element("home-tile-" + name, in: app) }
+        func reach(_ name: String, _ what: String, line: UInt = #line) {
+            assertFocus(tile(name), logical: "home-tile-" + name, in: app, line: line)
+            // The shelf has brought it whole on the screen.
+            let screen = app.windows.firstMatch.frame.insetBy(dx: 24, dy: 24), end = Date().addingTimeInterval(2.5)
+            while !screen.contains(tile(name).frame), Date() < end { Thread.sleep(forTimeInterval: 0.1) }
+            XCTAssertTrue(screen.contains(tile(name).frame), "\(name) stands out of the screen: \(tile(name).frame)", line: line)
+            print("TV_HOME \(what): \(name) \(tile(name).frame)")
+        }
+        assertFocus(live, logical: "tab-live", in: app)
+
+        // The channels: the favourites first, then those of the category.
+        XCTAssertTrue(appears(tile("live-fixture-guide-2")), "The channels stand above the bar.")
+        let bar = live.frame
+        retainScreenshot("accueil-01-television", in: app)
+        remote.press(.up)
+        reach("live-fixture-guide-2", "first favourite")
+        // "chaque chaine a sa vignette aperçu video qui demarre quand on est dessus".
+        assertCondition(NSPredicate(format: "value == %@", "fixture-guide-2 playing"), on: preview, in: app)
+        XCTAssertLessThan(tile("live-fixture-guide-2").frame.maxY, bar.minY, "A channel stands over the icon that the loupe draws largest.")
+        retainScreenshot("accueil-02-chaine", in: app)
+        remote.press(.right)
+        reach("live-fixture-guide-5", "second favourite")
+        remote.press(.down)
+        assertFocus(live, logical: "tab-live", in: app)
+        assertCondition(NSPredicate(format: "value BEGINSWITH %@", "none"), on: preview, in: app)
+        remote.press(.up)
+        reach("live-fixture-guide-5", "where the remote left the shelf")
+        remote.press(.menu)
+        assertFocus(live, logical: "tab-live", in: app)
+        XCTAssertTrue(home.exists, "Menu on a tile stays on the home screen.")
+
+        // The films: what was left unfinished, then what has just come.
+        remote.press(.right)
+        assertFocus(films, logical: "tab-movie", in: app)
+        XCTAssertTrue(appears(tile("movie-home-movie-8")))
+        retainScreenshot("accueil-03-films", in: app)
+        remote.press(.up)
+        reach("movie-home-movie-8", "left unfinished")
+        XCTAssertTrue(headline.label.contains("Le dernier rang"), "The headline names the film: \(headline.label)")
+        Thread.sleep(forTimeInterval: 1.5)
+        retainScreenshot("accueil-04-a-reprendre", in: app)
+        remote.press(.right)
+        reach("movie-home-movie-3", "left unfinished, before")
+        remote.press(.right)
+        reach("movie-home-movie-0", "the last that came")
+        XCTAssertTrue(headline.label.contains("Les projecteurs"), "The headline names the film: \(headline.label)")
+        Thread.sleep(forTimeInterval: 1.5)
+        retainScreenshot("accueil-05-dernier-ajout", in: app)
+        // An end, then a fresh press: the other end.
+        remote.press(.left)
+        remote.press(.left)
+        reach("movie-home-movie-8", "back at the first")
+        Thread.sleep(forTimeInterval: 0.8)
+        remote.press(.left)
+        reach("movie-home-movie-13", "the other end")
+        retainScreenshot("accueil-06-autre-bout", in: app)
+        Thread.sleep(forTimeInterval: 0.8)
+        remote.press(.right)
+        reach("movie-home-movie-8", "and back")
+        remote.press(.right)
+        remote.press(.right)
+        reach("movie-home-movie-0", "the last that came, again")
+
+        // Up from a tile, the guide; Down, that tile.
+        remote.press(.up)
+        assertFocus(guide, logical: "home-guide", in: app)
+        remote.press(.down)
+        reach("movie-home-movie-0", "under the guide")
+
+        // OK opens the film; Menu comes home, on its tile.
+        remote.press(.select)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        retainScreenshot("accueil-07-fiche", in: app)
+        remote.press(.menu)
+        assertCondition("exists == true", on: home, in: app)
+        reach("movie-home-movie-0", "home from the fiche")
+        assertCondition(NSPredicate(format: "value == %@", "movie"), on: backdrop, in: app)
+        retainScreenshot("accueil-08-retour", in: app)
+
+        // What was left unfinished asks where to begin; without an answer, home.
+        remote.press(.left)
+        reach("movie-home-movie-3", "left unfinished")
+        remote.press(.select)
+        XCTAssertTrue(appears(app.alerts.firstMatch), "The film asks where to begin.")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(home.exists, "The home screen stays under the question.")
+        retainScreenshot("accueil-09-reprendre", in: app)
+        remote.press(.menu)
+        assertCondition("exists == true", on: home, in: app)
+        reach("movie-home-movie-3", "home from the question")
+
+        // The other shelves.
+        remote.press(.down)
+        assertFocus(films, logical: "tab-movie", in: app)
+        remote.press(.right)
+        XCTAssertTrue(appears(tile("series-home-series-0")))
+        retainScreenshot("accueil-10-series", in: app)
+        remote.press(.up)
+        reach("series-home-series-0", "a series")
+        remote.press(.select)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        remote.press(.menu)
+        assertCondition("exists == true", on: home, in: app)
+        reach("series-home-series-0", "home from the series")
+        remote.press(.down)
+        remote.press(.right)
+        assertFocus(element("navigation-search", in: app), in: app)
+        XCTAssertTrue(appears(tile("search-query-désert")))
+        retainScreenshot("accueil-11-recherche", in: app)
+        remote.press(.up)
+        reach("search-query-désert", "a search")
+        remote.press(.right)
+        reach("search-query-orbite", "another")
+        remote.press(.down)
+        remote.press(.right)
+        assertFocus(element("navigation-tab-favorites", in: app), in: app)
+        // Each kind has its list of favourites, with the titles of that kind.
+        XCTAssertTrue(appears(tile("favorites-fixture-guide-2")))
+        for name in ["favorites-fixture-guide-2", "favorites-home-movie-2", "favorites-home-series-0"] {
+            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "home-tile-" + name).count, 1, "\(name) stands once on the shelf.")
+        }
+        retainScreenshot("accueil-12-favoris", in: app)
+        remote.press(.up)
+        reach("favorites-fixture-guide-2", "a favourite")
+        retainScreenshot("accueil-13-favoris-tuile", in: app)
+        for name in ["fixture-guide-5", "fixture-guide-9", "home-movie-6", "home-movie-2"] {
+            remote.press(.right)
+            reach("favorites-" + name, "the next favourite")
+        }
+        retainScreenshot("accueil-13-favoris-films", in: app)
+        remote.press(.down)
+        remote.press(.right)
+        assertFocus(element("navigation-settings", in: app), in: app)
+        XCTAssertTrue(appears(tile("settings-page-sources")))
+        retainScreenshot("accueil-14-reglages", in: app)
+        remote.press(.up)
+        reach("settings-page-sources", "a page of the settings")
+        remote.press(.down)
+        XCTAssertFalse(holdsFocus(element("navigation-settings", in: app)), "The second row of the pages stands under the first.")
+        retainScreenshot("accueil-15-reglages-page", in: app)
+        remote.press(.down)
+        assertFocus(element("navigation-settings", in: app), in: app)
+        print("PASS: TV_REMOTE the home screen showed what its icons lead to, the remote walked it, and what a tile opened came back to it")
+    }
+
+    /// A channel of the home screen goes on in the player, and Menu comes
+    /// back to its tile.
+    @MainActor
+    func testAChannelOfTheHomeScreenPlaysAndComesHome() {
+        let app = launch("home-full")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let home = element("desk-home-screen", in: app), preview = element("flux-home-preview", in: app)
+        let tile = element("home-tile-live-fixture-guide-2", in: app)
+        assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+        remote.press(.up)
+        assertFocus(tile, logical: "home-tile-live-fixture-guide-2", in: app)
+        assertCondition(NSPredicate(format: "value == %@", "fixture-guide-2 playing"), on: preview, in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: home, in: app)
+        assertFocus(element("player-catcher", in: app), in: app)
+        retainScreenshot("accueil-20-lecteur", in: app)
+        remote.press(.menu)
+        assertCondition("exists == true", on: home, in: app)
+        assertFocus(tile, logical: "home-tile-live-fixture-guide-2", in: app)
+        retainScreenshot("accueil-21-retour", in: app)
+        print("PASS: TV_REMOTE a channel of the home screen played, and Menu came back to its tile")
     }
 
     @MainActor
@@ -3044,6 +3240,77 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
         retainScreenshot("continuous-02-film-back-in-original-column", in: app)
         print("PASS: TV_REMOTE fourteen rows down and up crossed the former film page boundary without pagination controls or a column change")
+    }
+
+    /// "pourquoi cette marge en bas de tableau" (David, 3/12): wherever the
+    /// remote stops, down the list, up again and across it, every row that
+    /// shows stands whole between the edges of the table, and no row that
+    /// would have stood there leaves a band in its place.
+    @MainActor
+    func testEveryRowOfTilesStandsWholeWhereverTheRemoteStops() {
+        everyRowStandsWhole("live-many", prefix: "live-channel-fixture-live-", logical: "fixture-live-", from: 0, dock: true)
+        everyRowStandsWhole("live-many", prefix: "live-channel-fixture-live-", logical: "fixture-live-", from: 0, dock: false)
+    }
+
+    /// The same of the sleeves, two rows over the dock and three without it.
+    @MainActor
+    func testEveryRowOfSleevesStandsWholeWhereverTheRemoteStops() {
+        everyRowStandsWhole("movies-many", prefix: "catalog-card-fixture-movie-", logical: "fixture-movie-", from: 1, dock: true, edge: 6)
+        everyRowStandsWhole("movies-many", prefix: "catalog-card-fixture-movie-", logical: "fixture-movie-", from: 1, dock: false, edge: 6)
+    }
+
+    @MainActor
+    private func everyRowStandsWhole(_ scenario: String, prefix: String, logical: String, from initial: Int, dock: Bool, edge: CGFloat = 0) {
+        let app = launch(scenario, environment: dock ? ["FLUX_UI_PROBE": "1"] : ["FLUX_UI_DOCK_HIDDEN": "1", "FLUX_UI_PROBE": "1"])
+        defer { app.terminate() }
+        let name = scenario + (dock ? "" : " without the dock")
+        assertFocus(element(prefix + String(initial), in: app), logical: logical + String(initial), in: app)
+        let columns = perRow(prefix, in: app)
+        // The sleeves stand clear of the edges of their table.
+        let viewport = nativeFrame("catalog-grid-viewport", in: app).insetBy(dx: 0, dy: edge)
+        let whole = element(prefix + String(initial + 1), in: app).frame
+        let pitch = element(prefix + String(initial + 1 + columns), in: app).frame.minY - whole.minY
+        guard columns > 1, pitch > whole.height else {
+            return XCTFail("The rows of the table are not where they should be: \(whole), \(pitch)")
+        }
+        /// What shows of the rows around the one the remote is on.
+        func check(_ index: Int, after press: String) {
+            // The list comes to rest after the remote.
+            Thread.sleep(forTimeInterval: 0.9)
+            var shown: [CGRect] = []
+            for step in -4...4 {
+                let other = index + step * columns
+                guard other >= 0, let frame = seen(element(prefix + String(other), in: app))?.frame, !frame.isEmpty else { continue }
+                let part = frame.intersection(viewport)
+                guard !part.isNull, part.height > 1.5 else { continue }
+                XCTAssertGreaterThanOrEqual(part.height, whole.height - 2,
+                                            "\(name), \(press): a row is cut, \(frame) in \(viewport)")
+                shown.append(frame)
+            }
+            let top = shown.map(\.minY).min() ?? 0, bottom = shown.map(\.maxY).max() ?? 0
+            XCTAssertLessThan(top - viewport.minY, pitch - whole.height + 24, "\(name), \(press): a band above the rows, \(shown.count) rows")
+            XCTAssertLessThan(viewport.maxY - bottom, pitch - whole.height + 24, "\(name), \(press): a band under the rows, \(shown.count) rows")
+            print("TV_REMOTE rows \(name), \(press): \(shown.count) whole, \(Int(top - viewport.minY)) above, \(Int(viewport.maxY - bottom)) under, \(element("flux-probe", in: app).value as? String ?? "")")
+        }
+        var index = initial
+        check(index, after: "at first")
+        for step in 1...7 {
+            XCUIRemote.shared.press(.down)
+            index += columns
+            assertFocus(element(prefix + String(index), in: app), logical: logical + String(index), in: app)
+            check(index, after: "down \(step)")
+        }
+        retainScreenshot("rangees-01-" + scenario + (dock ? "" : "-sans-dock"), in: app)
+        XCUIRemote.shared.press(.right)
+        index += 1
+        assertFocus(element(prefix + String(index), in: app), logical: logical + String(index), in: app)
+        check(index, after: "right")
+        for step in 1...7 {
+            XCUIRemote.shared.press(.up)
+            index -= columns
+            assertFocus(element(prefix + String(index), in: app), logical: logical + String(index), in: app)
+            check(index, after: "up \(step)")
+        }
     }
 
     /// Folding the sidebar changes width without interrupting the continuous catalogue.

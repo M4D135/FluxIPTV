@@ -90,15 +90,13 @@ public enum DeskChannelGrid {
 /// chaine a sa vignette aperçu video qui demarre quand on est dessus … la
 /// vignette selectionné grandit comme on a fait sur le dock", then "une
 /// interface moins imposante plus compacte … moins de vide inutile" (David,
-/// 28/11). The frame of the tiles holds whole rows only, as that of the
-/// sleeves does since the 0.9.17. Of the counts of columns that keep a tile
-/// between `smallest` and `largest` wide, the one that shows the most
-/// picture in whole rows wins, and the rows share what they leave of the
-/// height. Where whole rows of tiles as wide as the width lets them would
-/// leave a band under them, as over the dock, tiles a little narrower fill
-/// the height in one more row: the gaps of a row take what they leave of
-/// the width, up to two and a half times their least, as those between the
-/// rows do.
+/// 28/11). The frame of the tiles holds whole rows only, and they fill it:
+/// the same gap stands above the first, between two of them and under the
+/// last ("pourquoi cette marge en bas de tableau", David, 3/12). Of the
+/// counts of columns and of rows that keep a tile between `smallest` and
+/// `largest` wide, the one that shows the most picture wins; a tile narrows
+/// a little where that stands one more row in the height, as long as the
+/// gaps of a row stay under three times their least.
 public struct DeskChannelTiles: Equatable, Sendable {
     public let columns: Int
     /// The width of a tile and of its picture.
@@ -107,65 +105,120 @@ public struct DeskChannelTiles: Equatable, Sendable {
     public let tileHeight: Double
     /// The rows that stand whole in the frame.
     public let rows: Int
-    /// The gap between two rows.
+    /// The gap between two rows, above the first and under the last.
     public let rowGap: Double
     /// The gap between two tiles of a row: the first and the last stand at
     /// the edges of the width.
     public let columnGap: Double
 
     public var pictureHeight: Double { tileWidth * 9 / 16 }
-    /// The height of the rows that stand in the frame, their gaps included.
-    public var rowsHeight: Double { Double(rows) * tileHeight + Double(max(0, rows - 1)) * rowGap }
+    /// From one row to the next: the list scrolls by whole steps of it.
+    public var rowPitch: Double { tileHeight + rowGap }
+    /// The height of the rows that stand in the frame, with the half of a
+    /// gap that each keeps above and under it.
+    public var rowsHeight: Double { Double(rows) * rowPitch }
 
     /// - Parameters:
     ///   - width: the width the tiles stand in, from the first to the last.
-    ///   - height: the height the rows stand in.
+    ///   - height: the height of the frame, which the rows and the gaps fill.
     ///   - gap: the least gap between two tiles of a row.
     ///   - caption: the height of the lines beneath a picture.
-    ///   - rowGap: the least gap between two rows; it grows to two and a half
-    ///     times that to share the height whole rows leave.
+    ///   - rowGap: the least gap between two rows.
     ///   - smallest: the narrowest tile.
     ///   - largest: the widest tile.
     public static func layout(width: Double, height: Double, gap: Double, caption: Double, rowGap: Double,
-                              smallest: Double, largest: Double, maximumGapMultiplier: Double = 2.5) -> DeskChannelTiles {
-        /// A gap grows to two and a half times its least, and no further.
-        let stretch = maximumGapMultiplier.isFinite ? max(1, maximumGapMultiplier) : 1
-        func laid(_ count: Int, tile: Double, rows: Int) -> DeskChannelTiles {
+                              smallest: Double, largest: Double) -> DeskChannelTiles {
+        func laid(_ count: Int, _ rows: Int, tile: Double) -> DeskChannelTiles {
             let tall = tile * 9 / 16 + caption
-            let share = rows > 1 ? (height - Double(rows) * tall) / Double(rows - 1) : rowGap
+            let shared = (height - Double(rows) * tall) / Double(rows + 1)
             let spread = count > 1 ? (width - Double(count) * tile) / Double(count - 1) : gap
             return DeskChannelTiles(columns: count, tileWidth: tile, tileHeight: tall, rows: rows,
-                                    rowGap: min(rowGap * stretch, max(rowGap, share)),
-                                    columnGap: min(gap * stretch, max(gap, spread)))
+                                    rowGap: shared.isFinite ? max(rowGap, shared) : rowGap,
+                                    columnGap: spread.isFinite ? max(gap, spread) : gap)
         }
-        /// `count` tiles a row as wide as the width lets them, in as many
-        /// whole rows as the height holds.
-        func widest(_ count: Int) -> DeskChannelTiles? {
-            let tile = (width - Double(count - 1) * gap) / Double(count)
-            guard tile.isFinite, tile > 0 else { return nil }
-            let fit = ((height + rowGap) / (tile * 9 / 16 + caption + rowGap) + 1e-9).rounded(.down)
-            return laid(count, tile: tile, rows: fit.isFinite ? max(1, Int(fit)) : 1)
+        /// The widest tile of `count` a row in `rows` rows.
+        func widest(_ count: Int, _ rows: Int) -> Double {
+            let across = (width - Double(count - 1) * gap) / Double(count)
+            let down = ((height - Double(rows + 1) * rowGap) / Double(rows) - caption) * 16 / 9
+            return min(across, down, largest)
         }
-        /// `count` tiles a row in `rows` rows that fill the height, narrower
-        /// than the width lets them; nil where they would stand too far apart.
-        func filling(_ count: Int, rows: Int) -> DeskChannelTiles? {
-            let tile = ((height - Double(rows - 1) * rowGap) / Double(rows) - caption) * 16 / 9
-            let room = (width - Double(count - 1) * gap) / Double(count)
-            guard tile.isFinite, tile > 0, tile < room else { return nil }
-            if count > 1, (width - Double(count) * tile) / Double(count - 1) > gap * stretch + 1e-9 { return nil }
-            return laid(count, tile: tile, rows: rows)
-        }
-        let wide = (1...12).compactMap(widest)
-        let filled = (1...12).flatMap { count in (1...24).compactMap { filling(count, rows: $0) } }
         // The picture shown: the tiles that stand whole, by the area of each.
         func shown(_ layout: DeskChannelTiles) -> Double { Double(layout.columns * layout.rows) * layout.tileWidth * layout.tileWidth }
-        let fitting = (wide + filled).filter { $0.tileWidth >= smallest - 1e-9 && $0.tileWidth <= largest + 1e-9 }
-        if let best = fitting.max(by: { shown($0) < shown($1) }) { return best }
-        // No count keeps a tile in its bounds: the one nearest to them.
-        func distance(_ layout: DeskChannelTiles) -> Double {
-            layout.tileWidth < smallest ? smallest - layout.tileWidth : layout.tileWidth - largest
+        var best: DeskChannelTiles?
+        for count in 1...12 {
+            for rows in 1...24 {
+                let tile = widest(count, rows)
+                guard tile.isFinite, tile >= smallest - 1e-9 else { continue }
+                let layout = laid(count, rows, tile: tile)
+                // A single tile takes the width it is given.
+                guard (count == 1 ? width - tile : layout.columnGap) <= gap * 3 + 1e-9 else { continue }
+                if best.map({ shown(layout) > shown($0) + 1e-9 }) ?? true { best = layout }
+            }
         }
-        return wide.min(by: { distance($0) < distance($1) })
+        if let best { return best }
+        // No count keeps a tile in its bounds: the one nearest to them, in as
+        // many whole rows as the height holds.
+        var nearest: (layout: DeskChannelTiles, distance: Double)?
+        for count in 1...12 {
+            let tile = (width - Double(count - 1) * gap) / Double(count)
+            guard tile.isFinite, tile > 0 else { continue }
+            let fit = ((height - rowGap) / (tile * 9 / 16 + caption + rowGap) + 1e-9).rounded(.down)
+            let distance = tile < smallest ? smallest - tile : max(0, tile - largest)
+            if nearest.map({ distance < $0.distance }) ?? true {
+                nearest = (laid(count, fit.isFinite ? max(1, min(24, Int(fit))) : 1, tile: tile), distance)
+            }
+        }
+        return nearest?.layout
             ?? DeskChannelTiles(columns: 1, tileWidth: 1, tileHeight: 9 / 16 + caption, rows: 1, rowGap: rowGap, columnGap: gap)
+    }
+}
+
+/// Where the list of a catalogue comes to rest: on whole rows, none of them
+/// cut at the edges of its frame. A television brings the title under the
+/// remote to a distance of the edge that it chooses, which left two rows cut
+/// ("pourquoi cette marge en bas", David, 3/12).
+public enum CatalogRowRest {
+    /// The offset that stands a row at the top of the frame, for a list that
+    /// was at `current` and is brought to `proposed`: a whole number of
+    /// `pitch`, within what the list can scroll. Where three rows or more
+    /// stand in the frame, the nearest: the row reached keeps another one
+    /// beyond it in sight. Where one or two do, the first that shows the row
+    /// reached: a move between two rows in sight scrolls nothing.
+    public static func offset(proposed: Double, from current: Double, pitch: Double, frame: Double, length: Double) -> Double {
+        guard pitch > 0, proposed.isFinite, current.isFinite, frame.isFinite, length.isFinite else { return proposed }
+        let place = proposed / pitch
+        let rows: Double
+        if frame / pitch < 2.5, proposed > current + 0.5 { rows = (place + 1e-6).rounded(.down) }
+        else if frame / pitch < 2.5, proposed < current - 0.5 { rows = (place - 1e-6).rounded(.up) }
+        else { rows = place.rounded() }
+        return min(max(0, rows * pitch), max(0, length - frame))
+    }
+
+    /// Which row to bring into the frame for the keys to rest on `row`: one
+    /// further in the direction they go, so that what comes next is seen.
+    /// With two rows in the frame, the row itself: both are in sight.
+    public static func revealed(row: Int, from previous: Int?, rows: Int, count: Int) -> Int {
+        guard rows > 2, let previous, previous != row else { return row }
+        return row > previous ? min(max(0, count - 1), row + 1) : max(0, row - 1)
+    }
+
+    /// The place of the frame to stand `row` at, from 0 at the top to 1 at the
+    /// bottom: a list that opens on a title shows it on its second row.
+    /// `pitch`, `frame` and `bleed`, when they are known, are those of the
+    /// list: the rows then stand where they rest, whatever is left of the
+    /// frame, and whatever of it stands out of sight on both sides.
+    public static func anchor(row: Int, rows: Int, pitch: Double = 0, frame: Double = 0, bleed: Double = 0) -> Double {
+        let place = rows > 1 ? min(row, 1) : 0
+        guard pitch > 0, frame - pitch > 0.5 else { return rows > 1 ? Double(place) / Double(rows - 1) : 0 }
+        return (bleed + Double(place) * pitch) / (frame - pitch)
+    }
+
+    /// The first row to show for `row` to be seen, in a frame of `rows` that
+    /// shows `first` and the next ones: the list moves no further than it
+    /// takes.
+    public static func first(showing row: Int, from first: Int, rows: Int) -> Int {
+        if row < first { return max(0, row) }
+        if row > first + max(1, rows) - 1 { return row - max(1, rows) + 1 }
+        return first
     }
 }

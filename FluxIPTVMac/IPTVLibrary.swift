@@ -235,7 +235,9 @@ final class IPTVLibrary: ObservableObject {
          browsingDefaults: UserDefaults? = nil) {
         precondition(source.kind == .m3uFile)
         precondition(items.allSatisfy {
-            $0.sourceID == source.id && ($0.directURL == nil || $0.directURL?.isFileURL == true) && $0.xtreamStreamID == nil
+            $0.sourceID == source.id && ($0.directURL == nil || $0.directURL?.isFileURL == true)
+                // A film of a fixture may say when it came; a channel never has an address to open.
+                && ($0.xtreamStreamID == nil || $0.kind != .live)
                 && ($0.logoURL == nil || $0.logoURL?.isFileURL == true)
                 && ($0.backdropURL == nil || $0.backdropURL?.isFileURL == true)
                 && Self.fixtureTrailerIsLocal($0.details.trailerURL)
@@ -263,10 +265,12 @@ final class IPTVLibrary: ObservableObject {
         updateResults(clear: true)
     }
 
+    func rememberFixtureSearches(_ queries: [String]) { recentSearches = queries }
+
     private static func fixtureTrailerIsLocal(_ url: URL?) -> Bool {
         #if os(tvOS)
-        // This known watch page is metadata only. The TV decodes the local
-        // film fixture for its excerpt and never opens this address.
+        // This known watch page is metadata only: a television has no player
+        // for it, and never opens this address.
         if url?.absoluteString == "https://youtu.be/abcdefghijk" { return true }
         #endif
         return url == nil || url?.isFileURL == true
@@ -328,6 +332,59 @@ final class IPTVLibrary: ObservableObject {
     var selectedPreset: FavoritePreset? { selectedPresetID.flatMap { presets.list(id: $0) } }
 
     func catalogItem(id: String?) -> IPTVItem? { catalogIndex.item(id: id) }
+
+    // MARK: The home screen
+
+    /// What the home screen picks the titles of a kind from: a list, and the
+    /// languages or the countries that the user keeps of it.
+    struct HomeSource: Equatable { let revision: UUID; let codes: Set<String>; let chosen: Bool }
+    func homeSource(_ kind: IPTVMediaKind, language: String) -> HomeSource? {
+        guard let sourceID = selectedSourceID, loadedCatalogSourceID == sourceID, loadedKinds.contains(kind) else { return nil }
+        let own = kind == contentKind ? countryCodes : browsingPreferences.state(for: sourceID, kind: kind).countryCodes
+        let revision = catalogIndex.unfiltered(kind).revision
+        if !own.isEmpty { return HomeSource(revision: revision, codes: own, chosen: true) }
+        // Nothing was chosen: the language of the interface, where the list has it.
+        if kind == .live {
+            let region = Locale.autoupdatingCurrent.region?.identifier
+            let known = region.map { code in catalogIndex.liveCountries.contains { $0.code == code } } ?? false
+            return HomeSource(revision: revision, codes: known ? [region ?? ""] : [], chosen: false)
+        }
+        let known = Set(catalogIndex.languages(for: kind).map(\.code))
+        let code = String(language.prefix(2))
+        return HomeSource(revision: revision, codes: known.contains(code) ? known.intersection([code, MediaLanguage.multipleCode]) : [], chosen: false)
+    }
+    /// The films or the series that the home screen offers, read apart from
+    /// the screen: the whole list is looked through.
+    func homeTitles(_ kind: IPTVMediaKind, from source: HomeSource) async -> (items: [IPTVItem], newest: Bool) {
+        let index = catalogIndex
+        let day = Int(Date().timeIntervalSince1970 / 86_400)
+        return await Task.detached(priority: .userInitiated) {
+            let all = index.unfiltered(kind).all.items
+            return HomePicks.titles(of: all, day: day, accepts: source.codes.isEmpty ? nil : { index.includes($0, codes: source.codes) })
+        }.value
+    }
+    /// The channels of the category seen last, or of the first one of the
+    /// country of the user; of several where they are small, and then without
+    /// the name of any.
+    func homeChannels(from source: HomeSource) -> (name: String?, items: [IPTVItem]) {
+        guard let sourceID = selectedSourceID else { return (nil, []) }
+        let results = catalogIndex.unfiltered(.live), limit = HomeShelf.channelLimit, enough = 8
+        let seen = contentKind == .live ? group : browsingPreferences.state(for: sourceID, kind: .live).group
+        var names: [String] = [], items: [IPTVItem] = []
+        func add(_ name: String, _ channels: [IPTVItem]) {
+            guard !channels.isEmpty else { return }
+            names.append(name)
+            items += channels.prefix(limit - items.count)
+        }
+        if let seen, !AdultCategory.matches(seen) { add(seen, HomePicks.channels(of: results.slice(group: seen).items)) }
+        for name in results.groups.prefix(200) where name != seen && !AdultCategory.matches(name) {
+            guard items.count < enough else { break }
+            let slice = results.slice(group: name).items
+            guard let first = slice.first, catalogIndex.includes(first, codes: source.codes) else { continue }
+            add(name, HomePicks.channels(of: slice))
+        }
+        return (names.count == 1 ? names[0] : nil, items)
+    }
     /// Size of one kind in the loaded source, whatever the current filters.
     func catalogCount(_ kind: IPTVMediaKind) -> Int? { selectedSource?.catalogTotals?[kind.rawValue] }
 
@@ -812,7 +869,7 @@ final class IPTVLibrary: ObservableObject {
             listFetched = seal == nil ? nil : fromProvider ? Date() : kept?.fetched
             if let warning = loaded.warning { alertMessage = warning }
             else if let missed, let kept {
-                alertMessage = InterfaceLanguage.format("La liste n’a pas pu être mise à jour : %@ FLUX montre celle du %@.",
+                alertMessage = InterfaceLanguage.format("La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.",
                                                         Self.safeSourceError(missed), Self.listDay(kept.fetched))
             }
             // A list of which a part failed is asked for again the next time.

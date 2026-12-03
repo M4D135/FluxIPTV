@@ -347,7 +347,7 @@ struct FavoriteAssignmentSheet: View {
             }
             .padding(.horizontal, Desk.pt(14)).padding(.vertical, Desk.pt(11))
             .background(.white.opacity(focused ? 0.18 : 0.07), in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(focused ? 0.9 : 0.12), lineWidth: focused ? 3 : 1).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: Color.white.opacity(0.12)), lineWidth: focused ? FluxSelection.line : 1).allowsHitTesting(false))
             .contentShape(shape)
         }
         .buttonStyle(FluxBareButtonStyle())
@@ -378,7 +378,7 @@ struct FavoriteAssignmentSheet: View {
             .padding(.horizontal, Desk.pt(16)).padding(.vertical, Desk.pt(9))
             .foregroundStyle(chosen ? .black : .white)
             .background(chosen ? AnyShapeStyle(Color.white.opacity(0.92)) : AnyShapeStyle(Color.white.opacity(focused ? 0.18 : 0.07)), in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(focused ? 0.9 : 0.14), lineWidth: focused ? 3 : 1).padding(focused ? -3 : 0).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: Color.white.opacity(0.14)), lineWidth: focused ? FluxSelection.line : 1).padding(focused ? -FluxSelection.line : 0).allowsHitTesting(false))
             .contentShape(shape)
         }
         .buttonStyle(FluxBareButtonStyle())

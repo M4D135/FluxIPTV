@@ -60,7 +60,6 @@ struct MediaDetailPresentation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var trailer = TrailerPreviewController()
     @State private var automaticTrailerCancelled = false
-    @State private var excerptURL: URL?
     /// What was learnt on line about the trailer of this title (`TrailerFinder`).
     @State private var trailerPlan: TrailerPlan?
     @State private var seasons: [IPTVSeason] = []
@@ -169,7 +168,7 @@ struct MediaDetailPresentation: View {
     private var focusRows: [[String]] {
         if !item.isSeriesCollection {
             var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite"]
-                        + (trailerRoute != .unavailable ? ["trailer"] : [])]
+                        + (hasTrailer ? ["trailer"] : [])]
             if trailer.phase == .countdown { rows[1].append("trailer-cancel") }
             if trailer.isPresented { rows[1].append("trailer-back") }
             #if os(macOS) || os(tvOS)
@@ -236,10 +235,6 @@ struct MediaDetailPresentation: View {
         .preferredColorScheme(.dark)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: expandedDescription)
         .task(id: selectionKey) { await loadEpisodes() }
-        .task(id: item.id) {
-            guard item.kind == .movie, item.directURL != nil || item.xtreamStreamID != nil else { return }
-            excerptURL = try? library.playbackURLs(for: item).first
-        }
         .task(id: trailerScheduleKey) { scheduleTrailer() }
         .task(id: trailerLookupKey) { await lookUpTrailer() }
         .onChange(of: initialSeasons) { _, value in
@@ -430,7 +425,7 @@ struct MediaDetailPresentation: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         playbackControl
-                        if trailerRoute != .unavailable {
+                        if hasTrailer {
                             trailerControlWithStatus
                             if trailer.phase == .countdown {
                                 control("trailer-cancel", title: "Rester sur la fiche", icon: "pause", iconOnly: !metrics.wide) {
@@ -561,7 +556,7 @@ struct MediaDetailPresentation: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(selected ? Color.cyan.opacity(0.2) : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(focusedID == id ? Color.white : selected ? Color.cyan.opacity(0.85) : Color.white.opacity(0.2), lineWidth: focusedID == id ? 3 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(FluxSelection.frame(focusedID == id, otherwise: selected ? Color.cyan.opacity(0.85) : Color.white.opacity(0.2)), lineWidth: focusedID == id ? FluxSelection.line : 1))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focusedID == id)
         }
         .buttonStyle(MediaDetailEpisodeStyle(highlighted: focusedID == id))
@@ -603,13 +598,23 @@ struct MediaDetailPresentation: View {
         FluxHoldButton(hold: id == "favorite" ? quickFavorite : nil, action: { cancelAutomaticTrailer(); setFocus(id); action() }) {
             Group {
                 if iconOnly { Image(systemName: icon).accessibilityLabel(LocalizedStringKey(title)) }
-                else { Label(LocalizedStringKey(title), systemImage: icon).lineLimit(1) }
+                else {
+                    // Only the star of the favourites is yellow: "favoris pas
+                    // en jaune on confond avec ce qui est selectionné, que
+                    // l'etoile" (David, 3/12).
+                    Label {
+                        Text(LocalizedStringKey(title))
+                    } icon: {
+                        if id == "favorite" { Image(systemName: icon).foregroundStyle(FluxStarStyle(selected: focusedID == id)) }
+                        else { Image(systemName: icon) }
+                    }.lineLimit(1)
+                }
             }
             #if os(tvOS)
             .background(focusReport(id))
             #endif
         }
-            .buttonStyle(MediaDetailControlStyle(highlighted: focusedID == id, primary: primary, compact: iconOnly, emphasized: id == "favorite"))
+            .buttonStyle(MediaDetailControlStyle(highlighted: focusedID == id, primary: primary, compact: iconOnly, roomy: id == "favorite"))
             #if os(macOS)
             .focusable()
             #endif
@@ -880,32 +885,35 @@ struct MediaDetailPresentation: View {
         return TrailerPreviewRoute.resolve(url)
     }
 
-    /// The best trailer known at this moment: a stream of the provider, a
-    /// video that is still on line, a trailer found elsewhere, and at last an
-    /// excerpt of the film itself (`TrailerPlan`).
-    private var trailerRoute: TrailerPreviewRoute {
+    /// The trailers known at this moment, the best first (`TrailerPlan`).
+    /// None: the fiche offers none, and never the film itself in its place.
+    private var trailerRoutes: [TrailerPreviewRoute] {
         let provider = providerTrailer
         var plan = trailerPlan ?? TrailerPlan(provider: provider)
         plan.provider = provider
-        plan.excerpt = excerptURL
-        let route = plan.route(playsYouTube: TrailerPreviewController.playsYouTube)
-        if TrailerPreviewController.supports(route) { return route }
-        return excerptURL.map(TrailerPreviewRoute.excerpt) ?? .unavailable
+        return plan.routes(playsYouTube: TrailerPreviewController.playsYouTube, interface: trailerLanguage)
+            .filter(TrailerPreviewController.supports)
+    }
+    private var hasTrailer: Bool { !trailerRoutes.isEmpty || trailer.isPresented }
+
+    private var trailerLanguage: String {
+        let language = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+        return TrailerLanguages.preferred(interface: language, device: []).first ?? "en"
     }
 
     /// The countdown starts again when the title, its trailer as the provider
-    /// names it or the state of the fiche changes, and when a trailer becomes
-    /// playable at all. What is learnt on line meanwhile does not start it
-    /// again: the countdown plays the best route known when it ends.
+    /// names it or the state of the fiche changes, and starts when a first
+    /// trailer becomes known. What is learnt on line meanwhile does not start
+    /// it again: it plays the best one known when it ends.
     private var trailerScheduleKey: String {
-        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(excerptURL != nil)|\(expanded)|\(suspended)|\(scenePhase == .active)|\(automaticTrailerCancelled)|\(TrailerPreviewController.supports(trailerRoute))"
+        "\(item.id)|\((details.trailerURL ?? item.details.trailerURL)?.absoluteString ?? "")|\(expanded)|\(suspended)|\(scenePhase == .active)|\(automaticTrailerCancelled)|\(!trailerRoutes.isEmpty)"
     }
 
     private func scheduleTrailer() {
         guard item.kind == .movie, !item.isSeriesCollection, expanded, !suspended, scenePhase == .active,
               !automaticTrailerCancelled, !expandedDescription,
-              TrailerPreviewController.supports(trailerRoute) else { trailer.cancelCountdown(); return }
-        trailer.schedule { (trailerRoute, excerptURL) }
+              !trailerRoutes.isEmpty else { trailer.cancelCountdown(); return }
+        trailer.schedule { trailerRoutes }
     }
 
     /// One question per film, asked once the fiche has settled. Series are
@@ -921,11 +929,13 @@ struct MediaDetailPresentation: View {
         if case .native = provider { return }
         try? await Task.sleep(nanoseconds: 350_000_000)
         guard !Task.isCancelled else { return }
-        let year = TrailerTitleMatch.year(in: details.year ?? item.details.year ?? "")
-        let language = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
-        let plan = await TrailerFinder.shared.plan(provider: provider, title: item.name, year: year, excerpt: nil, interfaceLanguage: language)
-        guard !Task.isCancelled else { return }
-        if plan.found != nil || plan.providerGone { trailerPlan = plan }
+        let film = TrailerFilm(name: item.name, originalTitle: details.originalTitle ?? item.details.originalTitle,
+                               year: TrailerTitleMatch.year(in: details.year ?? item.details.year ?? "") ?? TrailerTitleMatch.bracketedYear(ofCatalogueName: item.name),
+                               tmdbID: details.tmdbID ?? item.details.tmdbID)
+        await TrailerFinder.shared.follow(provider: provider, film: film, interfaceLanguage: trailerLanguage,
+                                          playsYouTube: TrailerPreviewController.playsYouTube) { plan in
+            if trailerPlan != plan { trailerPlan = plan }
+        }
     }
 
     private func cancelAutomaticTrailer() {
@@ -942,7 +952,7 @@ struct MediaDetailPresentation: View {
         if trailer.isPresented && trailer.phase != .failed { trailer.togglePlayback() }
         else {
             cancelAutomaticTrailer()
-            trailer.start(trailerRoute, fallback: excerptURL)
+            trailer.start(trailerRoutes)
         }
     }
 
@@ -952,13 +962,8 @@ struct MediaDetailPresentation: View {
         if focusedID == "trailer-back" { setFocus("trailer") }
     }
 
-    private var trailerActionTitle: String {
-        if case .excerpt = trailerRoute { return "Extrait du film" }
-        return "Bande-annonce"
-    }
-
     private var trailerControl: some View {
-        let title = !trailer.isPresented ? trailerActionTitle : trailer.phase == .failed ? "Réessayer" : trailer.phase == .paused ? "Reprendre" : "Pause"
+        let title = !trailer.isPresented ? "Bande-annonce" : trailer.phase == .failed ? "Réessayer" : trailer.phase == .paused ? "Reprendre" : "Pause"
         return control("trailer", title: title, icon: trailer.isPresented && trailer.phase == .playing ? "pause.fill" : "play.rectangle", action: operateTrailer)
     }
 
@@ -971,7 +976,7 @@ struct MediaDetailPresentation: View {
             trailerControl
                 .overlay(alignment: .bottom) {
                     if let started = trailer.countdownStartedAt {
-                        MediaTrailerCountdown(startedAt: started, onLight: focusedID == "trailer")
+                        MediaTrailerCountdown(startedAt: started, onPlate: focusedID == "trailer")
                             .padding(.horizontal, Desk.tv(14)).padding(.bottom, Desk.tv(5))
                             .allowsHitTesting(false)
                     }
@@ -1077,12 +1082,7 @@ struct MediaDetailPresentation: View {
             }
             .accessibilityValue(trailer.phase.rawValue)
         } else {
-            #if os(tvOS)
-            if let decoder = trailer.vlcExcerpt {
-                FilmExcerptSurface(decoder: decoder)
-                    .allowsHitTesting(false).accessibilityIdentifier("media-detail-trailer-video")
-            }
-            #else
+            #if !os(tvOS)
             if let youtube = trailer.youtube {
                 let token = trailer.generation
                 // The toolbar has its own row; it never covers the official player.
@@ -1143,8 +1143,8 @@ struct MediaDetailPresentation: View {
 /// A line at the foot of the key of the trailer, which fills until it starts.
 private struct MediaTrailerCountdown: View {
     let startedAt: Date
-    /// The key under it is white while the remote is on it.
-    var onLight = false
+    /// The key under it is filled while the remote is on it.
+    var onPlate = false
     var body: some View {
         TimelineView(.animation(minimumInterval: 0.05)) { timeline in
             let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
@@ -1152,8 +1152,8 @@ private struct MediaTrailerCountdown: View {
             let fraction = min(1, elapsed / TrailerPreviewController.countdownDuration)
             GeometryReader { area in
                 ZStack(alignment: .leading) {
-                    Capsule().fill((onLight ? Color.black : .white).opacity(0.22))
-                    Capsule().fill(onLight ? Color.black.opacity(0.7) : .cyan).frame(width: area.size.width * fraction)
+                    Capsule().fill(onPlate ? AnyShapeStyle(.selectionInk.opacity(0.28)) : AnyShapeStyle(Color.white.opacity(0.22)))
+                    Capsule().fill(onPlate ? AnyShapeStyle(.selectionInk.opacity(0.85)) : AnyShapeStyle(Color.cyan)).frame(width: area.size.width * fraction)
                 }
             }
             .frame(height: Desk.tv(4))
@@ -1363,49 +1363,48 @@ private struct MediaDetailControlStyle: ButtonStyle {
     let highlighted: Bool
     var primary = false
     var compact = false
-    var emphasized = false
+    /// The key of the favourites: its title changes with the lists.
+    var roomy = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.tv(16), style: .continuous)
+        let lit = highlighted && isEnabled
         #if os(iOS)
-        let ink = emphasized ? Color.yellow : .white
-        let fill = primary ? Color.cyan.opacity(highlighted ? 0.4 : 0.28)
-            : emphasized ? Color.yellow.opacity(highlighted ? 0.25 : 0.15)
-            : .white.opacity(highlighted ? 0.16 : 0.05)
+        // A phone shows what was touched last by its frame only.
+        let ink = AnyShapeStyle(Color.white.opacity(isEnabled ? 1 : 0.5))
+        let fill = AnyShapeStyle(primary ? Color.cyan.opacity(highlighted ? 0.4 : 0.28) : Color.white.opacity(highlighted ? 0.16 : 0.05))
         #else
-        let ink = primary ? Color(white: 0.09) : emphasized ? Color(red: 1, green: 0.84, blue: 0.45) : .white
-        let fill = primary ? Color.white.opacity(highlighted ? 1 : 0.92)
-            : emphasized ? Color(red: 0.21, green: 0.15, blue: 0.06).opacity(0.88)
-            : .black.opacity(highlighted ? 0.50 : 0.33)
+        // One key alone is filled, the selected one. The main key was white
+        // whether it was selected or not, next to a yellow one: "on confond
+        // avec ce qui est selectionné" (David, 3/12).
+        let ink = FluxSelection.ink(lit, otherwise: Color.white.opacity(isEnabled ? 1 : 0.5))
+        let fill = FluxSelection.fill(lit, otherwise: primary ? Color.white.opacity(0.24) : Color.black.opacity(0.33))
         #endif
         configuration.label
-            .minimumScaleFactor(emphasized ? 0.8 : 1)
+            .minimumScaleFactor(roomy ? 0.8 : 1)
             #if os(iOS)
-            .font(.system(size: 16, weight: emphasized ? .bold : .semibold))
+            .font(.system(size: 16, weight: .semibold))
             .padding(.horizontal, compact ? 12 : 19).padding(.vertical, compact ? 12 : 14)
-            .frame(minWidth: emphasized ? 120 : nil, minHeight: 44)
+            .frame(minWidth: roomy ? 120 : nil, minHeight: 44)
             #else
             // The keys of a television, at the size of the window of a Mac.
-            .font(.system(size: Desk.tv(22), weight: emphasized ? .bold : .semibold))
+            .font(.system(size: Desk.tv(22), weight: primary ? .bold : .semibold))
             .padding(.horizontal, Desk.tv(compact ? 8 : 18)).padding(.vertical, Desk.tv(12))
-            .frame(minWidth: emphasized ? Desk.tv(150) : compact ? Desk.tv(48) : nil, minHeight: Desk.tv(66))
+            .frame(minWidth: roomy ? Desk.tv(150) : compact ? Desk.tv(48) : nil, minHeight: Desk.tv(66))
             #if os(macOS)
-            .frame(minWidth: primary || emphasized ? 100 : nil, minHeight: primary || emphasized ? 44 : nil)
+            .frame(minWidth: primary || roomy ? 100 : nil, minHeight: primary || roomy ? 44 : nil)
             #endif
             #endif
-            .foregroundStyle(ink.opacity(isEnabled ? 1 : 0.5))
+            .foregroundStyle(ink)
             .background(fill, in: shape)
             .fluxWindow(radius: Desk.tv(16))
-            .overlay(shape.strokeBorder(highlighted && isEnabled ? .white
-                : emphasized ? .yellow.opacity(0.65) : .white.opacity(0.2), lineWidth: highlighted && isEnabled ? 3 : emphasized ? 2 : 1))
+            .overlay(shape.strokeBorder(FluxSelection.frame(lit, otherwise: Color.white.opacity(primary ? 0.45 : 0.2)),
+                                        lineWidth: lit ? FluxSelection.line : primary ? 2 : 1))
             #if os(macOS) || os(tvOS)
             .overlay {
-                if highlighted && isEnabled {
-                    shape.inset(by: -Desk.tv(4)).stroke(.white, lineWidth: Desk.tv(2))
-                        .shadow(color: .black.opacity(0.75), radius: Desk.tv(2))
-                        .allowsHitTesting(false)
-                }
+                // A dark line keeps the frame apart from the picture behind.
+                if lit { shape.inset(by: -Desk.tv(2)).stroke(.black.opacity(0.7), lineWidth: Desk.tv(2)).allowsHitTesting(false) }
             }
             #endif
             .opacity(configuration.isPressed ? 0.82 : 1)
@@ -1590,7 +1589,7 @@ extension MediaDetailPresentation {
                 playbackControl
                 control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris",
                         icon: isFavorite ? "star.fill" : "star", action: askFavorites)
-                if trailerRoute != .unavailable { trailerControlWithStatus }
+                if hasTrailer { trailerControlWithStatus }
                 if trailer.phase == .countdown {
                     control("trailer-cancel", title: "Rester sur la fiche", icon: "xmark", iconOnly: true) {
                         cancelAutomaticTrailer(); setFocus("trailer")
@@ -1880,21 +1879,20 @@ extension MediaDetailPresentation {
                 Text(seasonTitle(season)).font(.system(size: Desk.tv(24), weight: selected || focused ? .semibold : .medium)).lineLimit(1)
                 if whole {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: Desk.tv(20), weight: .bold))
-                        .foregroundStyle(focused ? Color.black.opacity(0.7) : sectionTint)
+                        .foregroundStyle(FluxSelection.ink(focused, otherwise: sectionTint))
                 } else if !season.episodes.isEmpty {
                     // The number of its episodes, as a count and not as a part of its name.
                     Text(seen > 0 ? "\(seen)/\(season.episodes.count)" : "\(season.episodes.count)")
                         .font(.system(size: Desk.tv(18), weight: .semibold).monospacedDigit())
                         .padding(.horizontal, Desk.tv(9)).frame(height: Desk.tv(26))
-                        .background(focused ? Color.black.opacity(0.14) : Color.white.opacity(0.12), in: Capsule())
-                        .foregroundStyle(focused ? Color.black.opacity(0.72) : Color.white.opacity(0.78))
+                        .background(focused ? AnyShapeStyle(.selectionInk.opacity(0.16)) : AnyShapeStyle(Color.white.opacity(0.12)), in: Capsule())
+                        .foregroundStyle(FluxSelection.ink(focused, otherwise: Color.white.opacity(0.78)))
                 }
             }
             .padding(.leading, Desk.tv(20)).padding(.trailing, Desk.tv(season.episodes.isEmpty ? 20 : 12))
             .frame(height: Desk.tv(46))
-            .foregroundStyle(focused ? Color.black : Color.white.opacity(selected ? 1 : 0.86))
-            .background(focused ? AnyShapeStyle(Color.white.opacity(0.94))
-                        : selected ? AnyShapeStyle(sectionTint.opacity(0.30)) : AnyShapeStyle(Color.white.opacity(0.08)), in: shape)
+            .foregroundStyle(FluxSelection.ink(focused, otherwise: Color.white.opacity(selected ? 1 : 0.86)))
+            .background(FluxSelection.fill(focused, otherwise: selected ? sectionTint.opacity(0.30) : Color.white.opacity(0.08)), in: shape)
             .overlay(shape.strokeBorder(selected && !focused ? sectionTint.opacity(0.75) : .clear, lineWidth: Desk.tv(2)).allowsHitTesting(false))
             #if os(tvOS)
             .background(focusReport(id))
@@ -2048,8 +2046,8 @@ extension MediaDetailPresentation {
                         }
                     }
                     .clipShape(shape)
-                    .overlay(shape.strokeBorder(focused ? Color.white : selected ? sectionTint.opacity(0.9) : Color.white.opacity(0.14),
-                                                lineWidth: focused ? Desk.tv(4) : selected ? Desk.tv(3) : 1).allowsHitTesting(false))
+                    .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: selected ? sectionTint.opacity(0.9) : Color.white.opacity(0.14)),
+                                                lineWidth: focused ? FluxSelection.strong : selected ? Desk.tv(3) : 1).allowsHitTesting(false))
                     .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: Desk.tv(14), x: 0, y: Desk.tv(8))
                     // The picture under the remote rises from its foot, by less
                     // than the room between two cards: it covers neither its

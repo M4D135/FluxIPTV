@@ -920,16 +920,15 @@ struct AppearanceStudio: View {
             if let symbol = symbol(item) { Image(systemName: symbol) }
             Text(LocalizedStringKey(chipTitle(item))).lineLimit(1)
             if case .scope(let space?) = item, keepsOwn(space) {
-                Circle().fill(focused ? Color.black : Color.cyan).frame(width: Desk.pt(8), height: Desk.pt(8))
+                Circle().fill(FluxSelection.ink(focused, otherwise: Color.cyan)).frame(width: Desk.pt(8), height: Desk.pt(8))
             }
         }
         .font(Desk.font(.callout, .semibold))
-        .foregroundStyle(focused || item == .done ? Color.black : Color.white)
+        .foregroundStyle(FluxSelection.ink(focused && item != .done, otherwise: item == .done ? Color.black : Color.white))
         .padding(.horizontal, Desk.pt(18)).frame(height: Desk.pt(46))
-        .background(item == .done ? FluxActionColor.confirm : (focused ? Color.white : Color.white.opacity(selected ? 0.26 : 0.09)), in: shape)
-        .overlay { if item == .done && focused { shape.strokeBorder(.black, lineWidth: 3).padding(2) } }
-        .overlay(shape.strokeBorder(selected && !focused ? Color.cyan.opacity(0.9) : Color.white.opacity(focused ? 0 : 0.14),
-                                    lineWidth: selected && !focused ? 2 : 1))
+        .background(FluxSelection.fill(focused && item != .done, otherwise: item == .done ? FluxActionColor.confirm : Color.white.opacity(selected ? 0.26 : 0.09)), in: shape)
+        .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: selected ? Color.cyan.opacity(0.9) : Color.white.opacity(0.14)),
+                                    lineWidth: focused ? FluxSelection.line : selected ? 2 : 1))
         .scaleEffect(focused && !reduceMotion ? 1.06 : 1)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: focused)
         .padding(.vertical, Desk.pt(4))
@@ -1102,7 +1101,7 @@ private struct StudioGloss<Content: View>: View {
                                           startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.55)))
                     .allowsHitTesting(false)
             }
-            .overlay(shape.strokeBorder(.white.opacity(focused ? 0.95 : 0.16), lineWidth: focused ? 3 : 1).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: Color.white.opacity(0.16)), lineWidth: focused ? FluxSelection.line : 1).allowsHitTesting(false))
             .shadow(color: focused ? .black.opacity(0.5) : .clear, radius: focused ? 16 : 0, y: focused ? 8 : 0)
             .scaleEffect(focused && !reduceMotion ? 1.07 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focused)

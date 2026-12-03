@@ -20,6 +20,11 @@ public struct EPGProgramme: Identifiable, Hashable, Codable, Sendable {
     public let subtitle: String?
     public let summary: String?
     public let category: String?
+    /// How much of it has gone by.
+    public func fraction(at date: Date) -> Double {
+        let length = end.timeIntervalSince(start)
+        return length > 0 ? min(1, max(0, date.timeIntervalSince(start) / length)) : 0
+    }
 }
 
 public enum EPGError: Error, Equatable { case invalidDocument, limitExceeded, unsupportedCompression }

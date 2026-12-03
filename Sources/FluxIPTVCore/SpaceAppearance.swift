@@ -115,7 +115,7 @@ public enum FluxBackdropLibrary {
     /// and the video store of the series are gone (David, 26/11: a room with
     /// seats and a big screen, and better than a video store).
     public static let art: [FluxBackdropArt] = [
-        FluxBackdropArt(name: "accueil-flux", title: "FLUX", space: .home),
+        FluxBackdropArt(name: "accueil-flux", title: "Dock IPTV", space: .home),
         FluxBackdropArt(name: "tv-1", title: "Salon néon 90", space: .live),
         FluxBackdropArt(name: "tv-2", title: "Loft panoramique", space: .live),
         FluxBackdropArt(name: "tv-3", title: "Régie de diffusion", space: .live),

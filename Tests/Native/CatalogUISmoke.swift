@@ -457,11 +457,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .movie, filename: "keys-settings-pages.png", settings: .appearance,
                      actions: [.up, .down, .down, .down, .down, .right], expectedFocus: "choice-Saut avant / arrière-0"),
             // On Apparence, where the themes are since the 0.9.16, the arrows
-            // go from the key of the studio down to the darkening of the
-            // picture of the title, down into the themes, from tile to tile,
-            // and OK gives the dock the one chosen.
+            // go from the colours of the selection, first on the page since
+            // the 0.9.55, to the key of the studio, down to the darkening of
+            // the picture of the title, down into the themes, from tile to
+            // tile, and OK gives the dock the one chosen.
             Scenario(kind: .movie, filename: "keys-settings-themes.png", settings: .appearance,
-                     actions: [.up, .right, .down, .down, .right, .select], expectedFocus: "dock-theme-*"),
+                     actions: [.up, .right, .down, .down, .down, .right, .select], expectedFocus: "dock-theme-*"),
             // Past the last row of the column the keyboard returns to the dock.
             Scenario(kind: .movie, filename: "keys-settings-dock.png", settings: .appearance,
                      actions: [.up] + Array(repeating: .down, count: 9), expectedFocus: FluxDockItem.settings.focusID),

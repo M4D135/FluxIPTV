@@ -53,7 +53,7 @@ final class FluxMacUpdate: NSObject, ObservableObject, SPUUpdaterDelegate {
         if downloadCredential == nil {
             let alert = NSAlert()
             alert.messageText = InterfaceLanguage.text("Télécharger la mise à jour")
-            alert.informativeText = InterfaceLanguage.text("Saisissez le mot de passe de téléchargement de FLUX.")
+            alert.informativeText = InterfaceLanguage.text("Saisissez le mot de passe de téléchargement de Dock IPTV.")
             let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
             field.placeholderString = InterfaceLanguage.text("Mot de passe")
             alert.accessoryView = field

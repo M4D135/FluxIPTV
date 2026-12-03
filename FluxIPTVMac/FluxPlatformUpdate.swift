@@ -93,9 +93,9 @@ private struct FluxUpdatePrompt: ViewModifier {
             #endif
             Button(InterfaceLanguage.text("Plus tard"), role: .cancel) {}
         } message: { release in
-            let version = "FLUX " + release.version + " (" + String(release.build) + ")"
+            let version = "Dock IPTV " + release.version + " (" + String(release.build) + ")"
             #if os(tvOS)
-            Text(verbatim: version + "\n" + InterfaceLanguage.text("Pour mettre à jour FLUX sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur."))
+            Text(verbatim: version + "\n" + InterfaceLanguage.text("Pour mettre à jour Dock IPTV sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur."))
             #else
             Text(verbatim: version)
             #endif
@@ -136,7 +136,7 @@ struct FluxManualUpdateButton: View {
             guard checking else { return }
             do {
                 offer = try await FluxReleaseCheck.offer(manual: true)
-                feedback = offer == nil ? "FLUX est à jour." : nil
+                feedback = offer == nil ? "Dock IPTV est à jour." : nil
             } catch {
                 feedback = "Vérification interrompue. Vous pouvez réessayer."
             }

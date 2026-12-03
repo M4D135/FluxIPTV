@@ -474,10 +474,10 @@ private struct GuideButtonStyle: ButtonStyle {
         let light = focused || selected || configuration.isPressed
         configuration.label
             .font(Desk.font(.callout, .semibold))
-            .foregroundStyle(light ? Color.black : Color.white)
+            .foregroundStyle(FluxSelection.ink(light, otherwise: Color.white))
             .padding(.horizontal, Desk.tv(tile ? 11 : 14)).padding(.vertical, Desk.tv(tile ? 4 : 9))
             .frame(minHeight: Desk.tv(tile ? 30 : 46))
-            .background(light ? Color.white : current ? Color(red: 0.11, green: 0.32, blue: 0.34) : Color.white.opacity(0.095),
+            .background(FluxSelection.fill(light, otherwise: current ? Color(red: 0.11, green: 0.32, blue: 0.34) : Color.white.opacity(0.095)),
                         in: RoundedRectangle(cornerRadius: Desk.tv(10), style: .continuous))
             .contentShape(Rectangle())
     }

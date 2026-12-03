@@ -7,6 +7,8 @@ import AppKit
 @main
 struct FluxIPTVApp: App {
     @AppStorage(InterfaceLanguage.preferenceKey) private var language = "system"
+    /// The colour of the frame of what is selected, read everywhere.
+    @AppStorage(SelectionColor.storageKey) private var selectionColor: SelectionColor = .defaultValue
     @StateObject private var library = IPTVLibrary()
     @StateObject private var playback = PlaybackController()
 
@@ -37,6 +39,7 @@ struct FluxIPTVApp: App {
                     #endif
                     .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))
                     .environment(\.layoutDirection, InterfaceLanguage.resolve(language) == "ar" ? .rightToLeft : .leftToRight)
+                    .environment(\.fluxSelectionColor, selectionColor)
                     .environmentObject(library)
                     .environmentObject(playback)
                     .preferredColorScheme(.dark)
@@ -48,6 +51,7 @@ struct FluxIPTVApp: App {
                 #endif
                 .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))
                 .environment(\.layoutDirection, InterfaceLanguage.resolve(language) == "ar" ? .rightToLeft : .leftToRight)
+                .environment(\.fluxSelectionColor, selectionColor)
                 .environmentObject(library)
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)

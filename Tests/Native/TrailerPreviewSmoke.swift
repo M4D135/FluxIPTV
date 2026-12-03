@@ -22,7 +22,7 @@ private enum TrailerSmokeFailure: Error, CustomStringConvertible {
                     throw TrailerSmokeFailure.assertion("Pass the generated native video fixture as the only argument.")
                 }
                 try await run(fixture: URL(fileURLWithPath: CommandLine.arguments[1]))
-                print("PASS: trailer countdown is three seconds, native video advances, cancellation, title replacement, pause/resume, end, errors and decoder cleanup.")
+                print("PASS: trailer countdown, native video advances, cancellation, title replacement, pause/resume, end, errors, the next trailer after one that does not answer and decoder cleanup.")
                 print("Generated local AVFoundation video only; public trailer availability and YouTube playback were not tested here.")
                 exit(0)
             } catch {
@@ -151,6 +151,23 @@ private enum TrailerSmokeFailure: Error, CustomStringConvertible {
         try require(endingPlayer.rate == 0 && preview.isPresented, "The finished trailer is still advancing or lost its return controls.")
         preview.stop()
         try require(endingPlayer.currentItem == nil, "Closing the ended trailer retained its decoder.")
+
+        // A trailer that does not answer gives way to the next one, in its
+        // order, and nothing but a trailer is ever opened.
+        preview.start([.native(missingURL), .unavailable, .native(secondURL)])
+        let abandoned = preview.generation
+        try await eventually("The next trailer did not follow the one that failed.") { preview.phase == .playing }
+        try require((preview.player?.currentItem?.asset as? AVURLAsset)?.url == secondURL, "Another trailer than the next one plays.")
+        try require(preview.generation != abandoned && preview.isPresented && preview.errorMessage == nil,
+                    "The trailer left behind still speaks, or its failure is displayed.")
+        preview.stop()
+        // Nobody asked for anything: one that fails by itself leaves the artwork without a word.
+        preview.schedule { [.native(missingURL)] }
+        try await wait(TrailerPreviewController.countdownDuration + 0.2)
+        try await eventually("An automatic trailer that fails stays on screen.") { preview.phase == .idle }
+        try require(!preview.isPresented && preview.errorMessage == nil && preview.player == nil, "An automatic failure is displayed.")
+        preview.start([.unavailable])
+        try require(preview.phase == .idle && !preview.isPresented, "No trailer opened something.")
 
         // Controller events also have a generation: a terminal web error
         // cannot be erased by an already queued success callback. This is

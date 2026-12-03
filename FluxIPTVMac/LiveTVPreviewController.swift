@@ -25,18 +25,27 @@ import Foundation
     private var delayTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
     private var itemObservation: NSKeyValueObservation?
+    private var sizeObservation: NSKeyValueObservation?
     private var transportObservation: NSKeyValueObservation?
+    /// Runs while a stream plays without a picture.
+    private var pictureTask: Task<Void, Never>?
+    /// The addresses of the channel previewed that were read without a picture.
+    private var blind: Set<URL> = []
     private var failureObserver: NSObjectProtocol?
     private var endObserver: NSObjectProtocol?
     private var playerCleanup: (@MainActor @Sendable () -> Void)?
 
     func schedule(id: String, urls: [URL], delay: LiveTVPreviewDelay, enabled: Bool = true) {
         guard !Task.isCancelled else { return }
-        let next = Request(id: id, urls: Array(urls.prefix(3)), delay: delay, enabled: enabled)
+        // AVPlayer reads a transport stream inside HLS only: its bare address
+        // would cost the provider a connection for nothing.
+        let readable = urls.filter { $0.pathExtension.lowercased() != "ts" }
+        let next = Request(id: id, urls: Array((readable.isEmpty ? urls : readable).prefix(3)), delay: delay, enabled: enabled)
         guard request != next else { return }
         stop()
         request = next
         previewedItemID = id
+        blind = []
         guard enabled else { return }
         guard !next.urls.isEmpty else { phase = .failed; return }
         let token = generation
@@ -62,7 +71,6 @@ import Foundation
         if phase != .idle { phase = .idle }
     }
 
-    #if os(macOS)
     /// Transfer ownership of the open connection from the tile to the full-size player.
     func takePlayingPlayer(for id: String) -> AVPlayer? {
         guard previewedItemID == id, phase == .playing, let active = player,
@@ -71,7 +79,10 @@ import Foundation
         stop()
         return active
     }
-    #endif
+
+    /// What the tile of this channel could not show: the player begins with
+    /// something else.
+    func blindURLs(for id: String) -> Set<URL> { previewedItemID == id ? blind : [] }
 
     func markUnavailable(id: String) {
         guard !Task.isCancelled else { return }
@@ -120,11 +131,18 @@ import Foundation
                       self.player === candidate else { return }
                 if candidate.timeControlStatus == .playing {
                     self.timeoutTask?.cancel(); self.timeoutTask = nil
-                    self.phase = .playing
+                    self.settlePicture(index: index, generation: token, attempt: attemptToken)
                 } else if candidate.timeControlStatus == .waitingToPlayAtSpecifiedRate {
                     self.phase = .loading
                     self.armTimeout(index: index, generation: token, attempt: attemptToken)
                 }
+            }
+        }
+        sizeObservation = item.observe(\.presentationSize, options: [.new]) { [weak self, weak item] _, _ in
+            Task { @MainActor [weak self, weak item] in
+                guard let self, let item, self.generation == token, self.attempt == attemptToken,
+                      self.player?.currentItem === item, self.player?.timeControlStatus == .playing else { return }
+                self.settlePicture(index: index, generation: token, attempt: attemptToken)
             }
         }
         failureObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self, weak item] _ in
@@ -158,8 +176,27 @@ import Foundation
         }
     }
 
+    /// A tile says "EN DIRECT" over a picture only: some channels give
+    /// AVPlayer their sound and nothing else, and their tile was black.
+    private func settlePicture(index: Int, generation token: UUID, attempt attemptToken: UUID) {
+        guard let item = player?.currentItem else { return }
+        if item.presentationSize.width > 0 {
+            pictureTask?.cancel(); pictureTask = nil
+            if phase != .playing { phase = .playing }
+            return
+        }
+        guard pictureTask == nil else { return }
+        pictureTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+            guard let self, !Task.isCancelled, self.generation == token, self.attempt == attemptToken else { return }
+            self.pictureTask = nil
+            self.advance(after: index, generation: token)
+        }
+    }
+
     private func advance(after index: Int, generation token: UUID) {
         guard generation == token, let request else { return }
+        if request.urls.indices.contains(index) { blind.insert(request.urls[index]) }
         if request.urls.indices.contains(index + 1) { start(index: index + 1, generation: token) }
         else { releasePlayer(); phase = .failed }
     }
@@ -167,7 +204,9 @@ import Foundation
     private func releasePlayer() {
         attempt = UUID()
         timeoutTask?.cancel(); timeoutTask = nil
+        pictureTask?.cancel(); pictureTask = nil
         itemObservation?.invalidate(); itemObservation = nil
+        sizeObservation?.invalidate(); sizeObservation = nil
         transportObservation?.invalidate(); transportObservation = nil
         if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
         failureObserver = nil
@@ -180,8 +219,8 @@ import Foundation
     }
 
     deinit {
-        delayTask?.cancel(); timeoutTask?.cancel()
-        itemObservation?.invalidate(); transportObservation?.invalidate()
+        delayTask?.cancel(); timeoutTask?.cancel(); pictureTask?.cancel()
+        itemObservation?.invalidate(); sizeObservation?.invalidate(); transportObservation?.invalidate()
         if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let cleanup = playerCleanup { Task { @MainActor [cleanup] in cleanup() } }

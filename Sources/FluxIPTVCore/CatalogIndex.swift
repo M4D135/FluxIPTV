@@ -77,8 +77,22 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
         return CatalogItems(storage: storage, picks: places, count: places.count)
     }
 
+    /// The same titles of the same catalogue, told without reading one of
+    /// them. The views hold their list as a value, and what draws a screen
+    /// compares it at every press of the remote: read through title by title,
+    /// a list of sixty thousand films cost more than the move itself.
+    fileprivate func isWindow(of other: CatalogItems) -> Bool {
+        func start<Element>(_ array: [Element]) -> UnsafePointer<Element>? { array.withUnsafeBufferPointer { $0.baseAddress } }
+        guard count == other.count, lower == other.lower, start(storage) == start(other.storage) else { return false }
+        switch (picks, other.picks) {
+        case (nil, nil): return true
+        case (let mine?, let theirs?): return start(mine) == start(theirs)
+        default: return false
+        }
+    }
+
     public static func == (left: CatalogItems, right: CatalogItems) -> Bool {
-        left.count == right.count && left.elementsEqual(right)
+        left.count == right.count && (left.isWindow(of: right) || left.elementsEqual(right))
     }
 }
 

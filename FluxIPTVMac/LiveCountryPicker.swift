@@ -49,7 +49,7 @@ struct LiveCountryPicker: View {
                         .background(.white.opacity(focusedCountry == "close" ? 0.2 : 0.07),
                                     in: RoundedRectangle(cornerRadius: 15))
                         .overlay(RoundedRectangle(cornerRadius: 15)
-                            .strokeBorder(focusedCountry == "close" ? Color.white : .clear, lineWidth: 2))
+                            .strokeBorder(.selectionFrame.opacity(focusedCountry == "close" ? 1 : 0), lineWidth: FluxSelection.line))
                         .focused($focusedCountry, equals: "close").id("close")
                 }.padding(32)
             }
@@ -138,7 +138,7 @@ struct LiveCountryPicker: View {
             .background(.white.opacity(focused ? 0.19 : selected ? 0.11 : 0.055),
                         in: RoundedRectangle(cornerRadius: 17))
             .overlay(RoundedRectangle(cornerRadius: 17)
-                .strokeBorder(focused ? Color.white : .clear, lineWidth: 3))
+                .strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line))
             .contentShape(RoundedRectangle(cornerRadius: 17))
         }
         .buttonStyle(FluxBareButtonStyle())

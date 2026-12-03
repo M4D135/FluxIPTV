@@ -106,7 +106,7 @@ struct LiveTVChannelLabel: View {
         .background(highlighted ? accent.opacity(0.20) : .black.opacity(0.25), in: RoundedRectangle(cornerRadius: 19))
         .overlay {
             RoundedRectangle(cornerRadius: 19)
-                .strokeBorder(highlighted ? .white.opacity(0.85) : .white.opacity(0.11), lineWidth: highlighted ? 2 : 0.8)
+                .strokeBorder(FluxSelection.frame(highlighted, otherwise: Color.white.opacity(0.11)), lineWidth: highlighted ? FluxSelection.line : 0.8)
                 .allowsHitTesting(false)
         }
         .contentShape(RoundedRectangle(cornerRadius: 19))
@@ -153,7 +153,7 @@ struct LiveTVChannelLabel: View {
                     in: RoundedRectangle(cornerRadius: 24))
         .overlay {
             RoundedRectangle(cornerRadius: 24)
-                .strokeBorder(highlighted ? .white.opacity(0.95) : .white.opacity(0.08), lineWidth: highlighted ? 3 : 1)
+                .strokeBorder(FluxSelection.frame(highlighted, otherwise: Color.white.opacity(0.08)), lineWidth: highlighted ? FluxSelection.strong : 1)
                 .allowsHitTesting(false)
         }
         .contentShape(RoundedRectangle(cornerRadius: 24))
@@ -254,7 +254,7 @@ struct LiveTVChannelRow: View {
         .background(shape.fill(accent.opacity(0.34)).opacity(highlighted ? 1 : 0))
         .background(Color.black.opacity(0.28), in: shape)
         .overlay { shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8).allowsHitTesting(false) }
-        .overlay { shape.strokeBorder(Color.white.opacity(0.88), lineWidth: 2).opacity(highlighted ? 1 : 0).allowsHitTesting(false) }
+        .overlay { shape.strokeBorder(.selectionFrame, lineWidth: FluxSelection.line).opacity(highlighted ? 1 : 0).allowsHitTesting(false) }
         .overlay { FluxFocusShine().clipShape(shape) }
         .contentShape(shape)
         // The row under the remote grows a little, follows the thumb, and
@@ -263,7 +263,7 @@ struct LiveTVChannelRow: View {
         #else
         .background(highlighted ? accent.opacity(0.26) : Color.black.opacity(0.28), in: shape)
         .overlay {
-            shape.strokeBorder(highlighted ? Color.white.opacity(0.88) : Color.white.opacity(0.10), lineWidth: highlighted ? 2 : 0.8)
+            shape.strokeBorder(FluxSelection.frame(highlighted, otherwise: Color.white.opacity(0.10)), lineWidth: highlighted ? FluxSelection.line : 0.8)
                 .allowsHitTesting(false)
         }
         .contentShape(shape)
@@ -292,6 +292,7 @@ struct LiveTVChannelTile: View {
     /// The single preview of the screen: only the tile it belongs to shows it.
     let preview: LiveTVPreviewController?
 
+    static var radius: CGFloat { Desk.tv(12) }
     private static var nameSize: CGFloat { Desk.tv(17) }
     private static var groupSize: CGFloat { Desk.tv(14) }
     private static var nameHeight: CGFloat { nameSize * 1.25 }
@@ -302,11 +303,11 @@ struct LiveTVChannelTile: View {
     /// frames use these same heights, independent of platform font metrics.
     static var captionHeight: CGFloat { gap + nameHeight + Desk.tv(1) + groupHeight }
     /// What the tile under the remote covers of each of its neighbours: half
-    /// of what it gains, and a little air.
-    static func captionInset(width: CGFloat) -> CGFloat { width * (Desk.liveSelectionScale - 1) / 2 + Desk.tv(2) }
+    /// of what it gains and its frame, beyond the gap between two tiles.
+    static func captionInset(width: CGFloat) -> CGFloat { width * (Desk.liveSelectionScale - 1) / 2 + Desk.tv(6) }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Desk.tv(12), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Color(red: 0.10, green: 0.12, blue: 0.16), Color(red: 0.04, green: 0.05, blue: 0.07)],
@@ -565,29 +566,56 @@ private struct LiveTVNativePreview: UIViewRepresentable {
 }
 #endif
 
+/// The colours of the column: "les filtres favoris etc jusqu'à categories,
+/// differente couleur pour pas confindre titre de section, fonctions filtres
+/// et les categories de chaines" (David, 3/12). A title is amber, what
+/// filters or does something is turquoise on a plate of its own, a category
+/// stays white. None is the colour of the selection nor that of a star.
+enum DeskColumnInk {
+    static let title = Color(red: 1.0, green: 0.76, blue: 0.42)
+    static let function = Color(red: 0.42, green: 0.91, blue: 0.88)
+}
+
 /// Sidebar rows use one enclosing glass surface rather than a glass effect
 /// for every category. Labels remain readable while scrolling a large list.
 struct LiveTVScopeLabel: View {
+    enum Family { case function, category }
+
     let title: String
     let symbol: String
     var count: Int? = nil
+    var family: Family = .category
+    /// The list of the favourites: its star alone is yellow.
+    var starred = false
     let selected: Bool
     let focused: Bool
     let accent: Color
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Desk.tv(13))
+        let own = family == .function ? DeskColumnInk.function : Color.white
         HStack(spacing: Desk.tv(8)) {
             Image(systemName: symbol).font(Self.font(18, .callout)).frame(width: Desk.tv(24))
-                .foregroundStyle(selected ? accent : .secondary)
-            Text(title).font(Self.font(20, .callout, selected ? .semibold : .regular))
+                .foregroundStyle(starred ? AnyShapeStyle(FluxStarStyle(selected: focused)) : focused ? AnyShapeStyle(.selectionInk)
+                    : AnyShapeStyle(family == .function ? own : selected ? accent : own.opacity(0.6)))
+            // A function is named by the application, a category by its provider.
+            (family == .function ? Text(LocalizedStringKey(title)) : Text(verbatim: title))
+                .font(Self.font(20, .callout, selected ? .semibold : .regular))
+                .foregroundStyle(FluxSelection.ink(focused, otherwise: own))
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            if let count { Text("\(count)").font(Self.font(16, .caption).monospacedDigit()).foregroundStyle(.secondary) }
-            if selected { Image(systemName: "checkmark").font(Self.font(15, .caption, .bold)).foregroundStyle(accent) }
+            if let count {
+                Text("\(count)").font(Self.font(16, .caption).monospacedDigit())
+                    .foregroundStyle(FluxSelection.ink(focused, otherwise: own.opacity(0.6)))
+            }
+            if selected {
+                Image(systemName: "checkmark").font(Self.font(15, .caption, .bold))
+                    .foregroundStyle(FluxSelection.ink(focused, otherwise: family == .function ? own : accent))
+            }
         }
         .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
-        .background(selected ? accent.opacity(0.16) : .white.opacity(focused ? 0.09 : 0), in: shape)
-        .overlay { shape.strokeBorder(focused ? .white.opacity(0.75) : .clear, lineWidth: 2).allowsHitTesting(false) }
+        .background(FluxSelection.fill(focused, otherwise: family == .function ? own.opacity(selected ? 0.30 : 0.11)
+                                                                               : selected ? accent.opacity(0.16) : .clear), in: shape)
+        .overlay { shape.strokeBorder(.selectionFrame.opacity(focused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false) }
         .contentShape(shape)
         #if os(tvOS)
         .focusEffectDisabled()

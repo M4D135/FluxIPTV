@@ -145,6 +145,7 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
     @AppStorage(FluxThemeScope.storageKey) private var themeScope: FluxThemeScope = .defaultValue
     @AppStorage(SelectionShade.storageKey) private var selectionShade: SelectionShade = SelectionShade.defaultValue
+    @AppStorage(SelectionColor.storageKey) private var selectionColor: SelectionColor = .defaultValue
     #if os(tvOS)
     @State private var studio: StudioShelf?
     /// The test card of the margins of the screen is shown.
@@ -227,7 +228,7 @@ struct PlaybackSettingsView: View {
     private var versionLabel: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        return "FLUX \(version)\(build.isEmpty ? "" : " · build \(build)")"
+        return "Dock IPTV \(version)\(build.isEmpty ? "" : " · build \(build)")"
     }
 
     var body: some View {
@@ -741,6 +742,7 @@ struct PlaybackSettingsView: View {
                     #endif
                     licenceRow("TVmaze", "Données de l’API · CC BY-SA 4.0", "www.tvmaze.com/api#licensing")
                     licenceRow("Internet Archive", "Bandes-annonces de sa collection de films", "archive.org/details/movie_trailers")
+                    licenceRow("Wikidata", "Titre original et langue des films, CC0", "wikidata.org")
                     Text("VLCKit est un composant séparé que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application.")
                         .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -851,7 +853,7 @@ struct PlaybackSettingsView: View {
         if !sourceHasProvider {
             section("Guide des programmes", guide) { toggle }
         } else {
-            section("Mise à jour de la liste", "La liste reste sur l’appareil et s’ouvre sans attendre. FLUX la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.") {
+            section("Mise à jour de la liste", "La liste reste sur l’appareil et s’ouvre sans attendre. Dock IPTV la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.") {
                 DeskChoice(title: "Fréquence", options: [("1", "1 jour"), ("3", "3 jours"), ("manual", "Manuelle")],
                            selection: Binding(get: { CatalogStore.choice(listRefresh) }, set: { listRefresh = $0 }))
                 if let fetched = library.listFetched {
@@ -1618,6 +1620,7 @@ struct PlaybackSettingsView: View {
                     Text(verbatim: name).tag(code)
                 }
             }.accessibilityIdentifier("settings-interface-language")
+            selectionColorSection
             #if os(macOS) || os(tvOS)
             section("Studio d’apparence", "Les fonds de chaque écran, seuls ou en diaporama, et le thème du dock et des fenêtres, écran par écran. Tout s’essaie en plein écran avant d’être gardé.") {
                 HStack(spacing: Desk.pt(12)) {
@@ -1659,7 +1662,7 @@ struct PlaybackSettingsView: View {
                 }
                 DeskToggle(title: "Afficher les jaquettes", isOn: $artwork)
                 DeskToggle(title: "Chercher les bandes-annonces en ligne", isOn: $onlineTrailers)
-                Text("Quand la source ne donne pas de bande-annonce lisible sur cet appareil, FLUX cherche celle du film sur Internet Archive et vérifie qu’une vidéo YouTube est toujours en ligne. Le nom et l’année du film sont alors envoyés à archive.org.")
+                Text("Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube. Le film lui-même n’est jamais lu à leur place.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 DeskChoice(title: "Taille des cartes", options: [("cinema", "Grand écran"), ("compact", "Compacte")], selection: $density)
                 // The quality of the display has its own page: Graphismes.
@@ -1668,6 +1671,7 @@ struct PlaybackSettingsView: View {
                     artwork = true; onlineTrailers = true; density = "cinema"; clubProfile = .neoVideoClub
                     cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
                     selectionShade = SelectionShade.defaultValue
+                    selectionColor = .defaultValue
                     if inline && !overPlayback { dockTheme = .defaultValue; spaceThemes = ""; themeScope = .defaultValue }
                 }
             }
@@ -1679,6 +1683,45 @@ struct PlaybackSettingsView: View {
             }
             #endif
         }
+    }
+
+    /// "les elements selectionné on va faire le faire en rouge en fait, ou
+    /// choix de la couleur du cadre des elements selectionné dans le menu
+    /// options" (David, 3/12).
+    private var selectionColorSection: some View {
+        section("Couleur de la sélection", "Le cadre de la chaîne, de la jaquette ou du bouton sélectionnés, sur tous les écrans.") {
+            DeskFlow(spacing: Desk.pt(8)) {
+                ForEach(SelectionColor.allCases) { color in selectionColorSwatch(color) }
+            }
+        }
+    }
+
+    private func selectionColorSwatch(_ color: SelectionColor) -> some View {
+        let selected = selectionColor == color
+        let tile = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
+        let sample = RoundedRectangle(cornerRadius: Desk.pt(7), style: .continuous)
+        return Button { selectionColor = color } label: {
+            VStack(spacing: Desk.pt(6)) {
+                // A tile as it is when it is selected, in this colour.
+                sample.fill(.black.opacity(0.55))
+                    .overlay(sample.strokeBorder(.selectionFrame, lineWidth: Desk.pt(4)))
+                    .frame(width: Desk.pt(62), height: Desk.pt(36))
+                    .environment(\.fluxSelectionColor, color)
+                HStack(spacing: Desk.pt(5)) {
+                    Text(LocalizedStringKey(color.title)).font(Desk.font(.caption, selected ? .semibold : .regular)).lineLimit(1)
+                    if selected { Image(systemName: "checkmark").font(Desk.font(.caption2, .bold)) }
+                }
+            }
+            .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(9))
+            .frame(minWidth: Desk.pt(92))
+            .background(.white.opacity(selected ? 0.14 : 0.05), in: tile)
+            .contentShape(tile)
+        }
+        .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
+        .accessibilityLabel(Text("Couleur de la sélection") + Text(verbatim: " : ") + Text(LocalizedStringKey(color.title)))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("settings-selection-color-\(color.rawValue)")
+        .deskTarget("selection-color-\(color.rawValue)") { selectionColor = color }
     }
 
     /// The theme of the dock and the windows, on every screen or screen by screen.

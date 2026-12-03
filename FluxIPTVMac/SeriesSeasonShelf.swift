@@ -77,7 +77,7 @@ struct SeriesSeasonShelf: View {
             }
             .padding(.horizontal, 3).padding(.bottom, 9)
             .background(.white.opacity(selected ? 0.12 : 0.025), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? .white.opacity(0.9) : .white.opacity(0.08), lineWidth: selected ? 2 : 0.7))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(FluxSelection.frame(selected, otherwise: Color.white.opacity(0.08)), lineWidth: selected ? FluxSelection.line : 0.7))
             #if os(tvOS)
             // Only the focused sleeve casts a small shadow. All existing lift
             // and spring animations remain attached to this individual item.

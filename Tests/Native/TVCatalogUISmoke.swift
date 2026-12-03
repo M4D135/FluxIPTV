@@ -338,6 +338,7 @@ enum MainStackWatermark {
                 // Use the actual library filter, not a prefiltered fixture.
                 // Its asynchronous result is checked before capture readiness.
                 if let countryCode = fixture.countryCode { library.countryCode = countryCode }
+                if fixture.furnishesHome { try TVCatalogCapture.furnishHome(of: library) }
                 if fixture.fillsDock {
                     try TVCatalogCapture.fillDock(of: library, source: fixture.source)
                     if let series = library.catalogItem(id: "fixture-series") {
@@ -367,6 +368,10 @@ enum MainStackWatermark {
                 playback.recordFixtureProgress(id: "fixture-movie-2", seconds: 2_520, duration: 6_480)
                 // The shortcut of a channel plays it: shown as playing, without a connection.
                 playback.simulateFixturePlayback()
+            }
+            if fixture.furnishesHome {
+                playback.recordFixtureProgress(id: "home-movie-3", seconds: 4_100, duration: 6_900)
+                playback.recordFixtureProgress(id: "home-movie-8", seconds: 1_450, duration: 7_200)
             }
             // The click of the pointer watches the channel under it, as above.
             if fixture.scenario == "pointer" || fixture.scenario == "pointer-list" { playback.simulateFixturePlayback() }
@@ -423,7 +428,7 @@ enum MainStackWatermark {
                         fixtureOpenCountries: fixture.opensCountryPicker,
                         fixtureRestoreBrowsing: fixture.usesPersistedSelection || fixture.scenario == "live-error",
                         fixtureSettingsPage: fixture.settingsPage,
-                        fixtureHome: fixture.scenario == "home" || fixture.scenario == "dock-home",
+                        fixtureHome: fixture.scenario == "home" || fixture.scenario == "dock-home" || fixture.furnishesHome,
                         fixturePlayerSettings: fixture.scenario == "player-settings",
                         fixtureZapList: fixture.scenario == "zapping",
                         fixtureAddSource: fixture.scenario == "add-source",
@@ -460,7 +465,7 @@ enum MainStackWatermark {
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)
                 .task {
-                    if fixture.scenario == "live-guide" {
+                    if fixture.scenario == "live-guide" || fixture.furnishesHome {
                         do { try await library.installGuideFixture(fixture.guideXML(), sourceID: fixture.source.id) }
                         catch { TVCatalogCapture.fail(error) }
                     }
@@ -558,7 +563,7 @@ enum MainStackWatermark {
         case "player-tracks": return "track-audio-a1"
         // The desk: the bar of the home screen, the destination of the
         // settings, the channel on screen in the list of the player.
-        case "home": return "navigation-tab-live"
+        case "home", "home-full", "home-full-dock": return "navigation-tab-live"
         // Without a catalogue the remote starts on the first control of the column.
         case "live-error": return "navigation-countries"
         // Réglages opens with the remote on the page it shows.
@@ -580,9 +585,9 @@ enum MainStackWatermark {
         case "live", "live-many", "live-many-light", "live-fr", "live-es", "live-restored": return CGSize(width: 250, height: 180)
         // The channels of the list of the player.
         case "zapping": return CGSize(width: 300, height: 60)
-        case "home": return CGSize(width: 150, height: 150)
+        case "home", "home-full": return CGSize(width: 150, height: 150)
         // Its one full bar keeps icons larger than those of the dock.
-        case "dock-home": return CGSize(width: 100, height: 100)
+        case "dock-home", "home-full-dock": return CGSize(width: 100, height: 100)
         // A title of the open folder: the size of an icon of the dock.
         case "dock-folder": return CGSize(width: 76, height: 48)
         case "settings", "settings-list", "settings-appearance", "settings-graphics", "settings-graphics-light", "settings-remote", "player-settings": return CGSize(width: 240, height: 48)
@@ -647,6 +652,11 @@ enum MainStackWatermark {
     /// "dock-folders": the same dock with a folder of shortcuts that holds another.
     static let dockScenarios = ["dock", "dock-home", "dock-folder", "dock-lists", "dock-folders"]
     var fillsDock: Bool { Self.dockScenarios.contains(scenario) }
+    /// "home-full": the home screen of somebody who uses the application,
+    /// with the programmes of its channels, films and series that have
+    /// covers, lists, searches, and films left unfinished.
+    static let homeScenarios = ["home-full", "home-full-dock"]
+    var furnishesHome: Bool { Self.homeScenarios.contains(scenario) }
 
     var countryCode: String? {
         switch scenario {
@@ -763,12 +773,12 @@ enum MainStackWatermark {
         // A screen of the desk reuses the catalogue of the live scenario.
         let content = deskScenarios.contains(scenario) || scenario.hasPrefix("live-many") ? "live" : scenario
         try TVCatalogCapture.require((["movie", "movies", "movies-many", "movies-many-lean", "series-many", "lists", "series", "seasons", "live", "live-many", "live-many-light", "welcome", "add-source", "search-empty", "search-result",
-                                       "live-fr", "live-es", "country-picker", "live-restored", "live-error", "live-guide"] + deskScenarios + filmPlayerScenarios + dockScenarios).contains(scenario),
+                                       "live-fr", "live-es", "country-picker", "live-restored", "live-error", "live-guide"] + deskScenarios + filmPlayerScenarios + dockScenarios + homeScenarios).contains(scenario),
                                      "FLUX_UI_SCENARIO must name a supported catalogue, detail, welcome or search scenario.")
         let source = IPTVSource(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
                                 name: "Catalogue local de démonstration", kind: scenario == "live-error" ? .xtream : .m3uFile)
         let artworkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("FluxTVUIArtwork", isDirectory: true)
-        if scenario == "live-guide" {
+        if scenario == "live-guide" || homeScenarios.contains(scenario) {
             guard let pattern = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
                 throw TVCatalogUIFailure.assertion("The generated local video pattern is missing.")
             }
@@ -786,8 +796,8 @@ enum MainStackWatermark {
                                 logoURL: logo, kind: .live, directURL: pattern, xtreamStreamID: nil, fileExtension: nil,
                                 epgChannelID: channel.key)
             }
-            return TVCatalogFixture(scenario: scenario, source: source, items: channels, kind: .live,
-                                    selection: channels[1], seasons: [], openSeason: nil, episodeID: nil)
+            return TVCatalogFixture(scenario: scenario, source: source, items: channels + (homeScenarios.contains(scenario) ? try homeTitles(source: source, root: artworkRoot) : []),
+                                    kind: .live, selection: channels[1], seasons: [], openSeason: nil, episodeID: nil)
         }
         if scenario == "welcome" || scenario == "live-error" || scenario == "add-source" {
             return TVCatalogFixture(scenario: scenario, source: source, items: [], kind: .live,
@@ -896,8 +906,9 @@ enum MainStackWatermark {
             let longSynopsis = (1...8).map { "Chapitre \($0). " + synopsis }.joined(separator: "\n\n")
                 + "\n\nLes voyageurs retrouvent enfin le cinéma. FIN_SYNOPSIS_COMPLET"
             var trailerURL: URL?
-            let excerpt = ProcessInfo.processInfo.environment["FLUX_UI_FILM_EXCERPT"] == "1"
-            if excerpt || ProcessInfo.processInfo.environment["FLUX_UI_TRAILER"] == "1" {
+            // A film whose source names a video of YouTube and nothing else.
+            let youtubeOnly = ProcessInfo.processInfo.environment["FLUX_UI_YOUTUBE_ONLY"] == "1"
+            if youtubeOnly || ProcessInfo.processInfo.environment["FLUX_UI_TRAILER"] == "1" {
                 guard let local = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
                     throw TVCatalogUIFailure.assertion("The local trailer video is missing from the fixture bundle.")
                 }
@@ -918,12 +929,12 @@ enum MainStackWatermark {
                 }
                 items.append(IPTVItem(id: "fixture-movie-\(index)", sourceID: source.id, name: title,
                                       group: "Cinéma · Aventure", logoURL: url, kind: .movie,
-                                      directURL: excerpt && index == 1 ? trailerURL : nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
+                                      directURL: youtubeOnly && index == 1 ? trailerURL : nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
                                       details: IPTVDetails(
                                         synopsis: index == 1 && ProcessInfo.processInfo.environment["FLUX_UI_LONG_SYNOPSIS"] == "1" ? longSynopsis : synopsis,
                                         year: "2024", duration: "1 h 58 min", rating: "8.4", genre: "Aventure · Drame",
                                         cast: "Camille Morel, Gabriel Martin, Louise Perrin", director: "Alexandre Laurent",
-                                        trailerURL: index == 1 ? (excerpt ? URL(string: "https://youtu.be/abcdefghijk") : trailerURL) : nil)))
+                                        trailerURL: index == 1 ? (youtubeOnly ? URL(string: "https://youtu.be/abcdefghijk") : trailerURL) : nil)))
             }
             return items
         }
@@ -1124,6 +1135,81 @@ enum MainStackWatermark {
                                                       producers: [IPTVPersonCredit(name: "Marion Dumas")]))
     }
 
+    /// Films and series with covers and wide pictures made from those of the
+    /// application, and what a provider says of them.
+    private static func homeTitles(source: IPTVSource, root: URL) throws -> [IPTVItem] {
+        let films: [(name: String, picture: String, year: String, length: String, genre: String, rating: String, story: String)] = [
+            ("Les projecteurs", "films-argentique", "2026", "1 h 52 min", "Drame", "7.4", "Dans un studio promis à la démolition, une cheffe opératrice tourne une dernière scène avec l’équipe qui l’a vue débuter."),
+            ("Dernière séance", "films-nocturne", "2026", "2 h 04 min", "Thriller", "7.9", "Un projectionniste reconnaît, sur une bobine anonyme, le visage d’une disparue. La séance de minuit devient une enquête."),
+            ("La traversée", "films-desert", "2025", "2 h 18 min", "Aventure", "8.1", "Trois convoyeurs traversent le désert avec un chargement dont aucun ne connaît la nature."),
+            ("Le point de fuite", "recherche-1", "2025", "1 h 46 min", "Policier", "7.0", "Une archiviste découvre qu’un plan de la ville a été redessiné pour cacher une rue."),
+            ("À la recherche", "recherche-3", "2026", "1 h 59 min", "Aventure", "7.6", "Vingt ans après, une exploratrice reprend la carte inachevée de son père."),
+            ("Contrechamp", "films-1", "2024", "1 h 38 min", "Comédie dramatique", "7.2", "Deux comédiens que tout oppose partagent l’affiche, la loge, et un secret."),
+            ("La nuit bleue", "films-2", "2025", "1 h 55 min", "Science-fiction", "8.3", "La lumière s’éteint sur la côte. Au matin, une seule maison est encore habitée."),
+            ("Hors saison", "store-1", "2024", "1 h 41 min", "Romance", "6.9", "L’hiver, dans un vidéoclub de bord de mer, deux habitués finissent par se parler."),
+            ("Le dernier rang", "accueil-galerie", "2025", "2 h 01 min", "Drame", "7.7", "Une ouvreuse garde depuis trente ans la même place au dernier rang. Un soir, quelqu’un s’y assoit."),
+            ("Après la lumière", "accueil-marquee", "2026", "1 h 49 min", "Fantastique", "7.8", "Quand l’enseigne du vieux cinéma se rallume seule, le quartier retrouve ce qu’il avait perdu."),
+            ("Le collectionneur", "favoris-vinyles", "2023", "1 h 57 min", "Musique", "7.3", "Un disque sans pochette fait le tour de la ville et change la vie de qui l’écoute."),
+            ("À ciel ouvert", "direct-stade", "2026", "1 h 44 min", "Sport", "7.1", "Une équipe promise à la relégation dispute la saison dans un stade sans toit."),
+            ("Un jour de fête", "favoris-festival", "2025", "1 h 36 min", "Comédie", "6.8", "La veille d’un festival, tous les invités d’honneur annulent. Reste le voisinage."),
+            ("L’appel du large", "tv-2", "2024", "2 h 11 min", "Aventure", "8.0", "Un gardien de phare capte un appel parti quarante ans plus tôt.")
+        ]
+        let shows: [(name: String, picture: String, year: String, genre: String, rating: String, story: String)] = [
+            ("Sur la piste", "series-enquete", "2026", "Policier", "8.2", "Chaque saison, une affaire classée revient sur le même bureau."),
+            ("En orbite", "series-cosmos", "2025", "Science-fiction", "8.6", "Six mois à bord d’une station où l’équipage compte une personne de trop."),
+            ("Dans l’atelier", "series-atelier", "2024", "Drame", "7.5", "Une dynastie d’ébénistes, trois générations, un seul établi."),
+            ("Les coulisses", "direct-studio", "2026", "Comédie", "7.7", "Le quotidien d’une matinale, de l’autre côté des caméras."),
+            ("Les passagers", "series-2", "2025", "Thriller", "7.9", "Un train de nuit, douze compartiments, douze versions de la même nuit."),
+            ("La réserve", "favoris-bibliotheque", "2023", "Mystère", "7.8", "Dans les sous-sols d’une bibliothèque, un livre change chaque soir de rayon."),
+            ("En régie", "direct-regie", "2024", "Drame", "7.2", "Une réalisatrice, un direct, et tout ce qui ne doit pas passer à l’antenne."),
+            ("Le signal", "reglages-patch", "2026", "Science-fiction", "8.0", "Un poste de radio répond avant qu’on ne l’interroge.")
+        ]
+        func picture(_ name: String) throws -> (url: URL, image: CGImage) {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Backdrops"),
+                  let file = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(file, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                                            kCGImageSourceThumbnailMaxPixelSize: 1_400] as CFDictionary) else {
+                throw TVCatalogUIFailure.assertion("Missing local illustration " + name)
+            }
+            return (url, image)
+        }
+        func title(_ index: Int, _ kind: IPTVMediaKind, name: String, art: String, details: IPTVDetails) throws -> IPTVItem {
+            let wide = try picture(art)
+            cache(wide.image, at: wide.url)
+            let cover = root.appendingPathComponent("home-\(kind.rawValue)-\(index).png")
+            cache(try poster(title: name.uppercased(), line: (details.genre ?? "").uppercased(), photo: wide.image), at: cover)
+            return IPTVItem(id: "home-\(kind.rawValue)-\(index)", sourceID: source.id, name: "FR - \(name) (\(details.year ?? ""))",
+                            group: kind == .movie ? "FR | DERNIERS AJOUTS" : "FR | SÉRIES", logoURL: cover, kind: kind,
+                            directURL: nil, xtreamStreamID: String(9_000 - index), fileExtension: nil, isSeriesCollection: kind == .series,
+                            backdropURL: wide.url, details: details)
+        }
+        return try films.enumerated().map { index, film in
+            try title(index, .movie, name: film.name, art: film.picture,
+                      details: IPTVDetails(synopsis: film.story, year: film.year, duration: film.length, rating: film.rating, genre: film.genre))
+        } + shows.enumerated().map { index, show in
+            try title(index, .series, name: show.name, art: show.picture,
+                      details: IPTVDetails(synopsis: show.story, year: show.year, rating: show.rating, genre: show.genre))
+        }
+    }
+
+    /// A cover: a picture from edge to edge and its title over its foot.
+    private static func poster(title: String, line: String, photo: CGImage) throws -> CGImage {
+        let width = 400, height = 600, space = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let shade = CGGradient(colorsSpace: space, colors: [CGColor(gray: 0, alpha: 0.94), CGColor(gray: 0, alpha: 0)] as CFArray, locations: [0.15, 1]) else {
+            throw TVCatalogUIFailure.assertion("Cannot create a local cover.")
+        }
+        let w = CGFloat(width), h = CGFloat(height), scale = max(w / CGFloat(photo.width), h / CGFloat(photo.height))
+        let drawn = CGSize(width: CGFloat(photo.width) * scale, height: CGFloat(photo.height) * scale)
+        context.draw(photo, in: CGRect(x: (w - drawn.width) / 2, y: (h - drawn.height) / 2, width: drawn.width, height: drawn.height))
+        context.drawLinearGradient(shade, start: .zero, end: CGPoint(x: 0, y: h * 0.52), options: [])
+        drawText(title, size: min(44, w * 1.45 / CGFloat(max(1, title.count))), y: h * 0.13, width: w, in: context)
+        drawText(line, size: 17, y: h * 0.07, width: w, in: context)
+        guard let image = context.makeImage() else { throw TVCatalogUIFailure.assertion("Cannot finish a local cover.") }
+        return image
+    }
+
     private static func saveGuideLogo(symbol: String, color: UIColor, at url: URL) throws {
         guard let mark = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 64, weight: .bold)) else {
             throw TVCatalogUIFailure.assertion("The channel brand symbol is missing.")
@@ -1256,6 +1342,38 @@ enum MainStackWatermark {
     /// shortcuts, a section named for a series with one of its seasons
     /// and one of its episodes, a film watched, and the favourite films
     /// as a folder.
+    /// What somebody who uses the application has kept in it.
+    static func furnishHome(of library: IPTVLibrary) throws {
+        func title(_ id: String) throws -> IPTVItem {
+            guard let item = library.catalogItem(id: id) else { throw TVCatalogUIFailure.assertion("Missing fixture title \(id).") }
+            return item
+        }
+        for id in ["fixture-guide-5", "fixture-guide-9", "fixture-guide-2"] { library.toggleFavorite(try title(id), in: FavoritePresets.defaultID(for: .live)) }
+        for id in ["home-movie-2", "home-movie-6"] { library.toggleFavorite(try title(id), in: FavoritePresets.defaultID(for: .movie)) }
+        for id in ["home-series-0", "home-series-1"] { library.toggleFavorite(try title(id), in: FavoritePresets.defaultID(for: .series)) }
+        try require(library.createPreset(name: "Soirée cinéma", kind: .movie, initialItem: try title("home-movie-9")), "The fixture could not make its list.")
+        if let evening = library.presets.lists(for: .movie).first(where: { $0.name == "Soirée cinéma" }) {
+            for id in ["home-movie-1", "home-movie-4", "home-movie-13"] { library.toggleFavorite(try title(id), in: evening.id) }
+        }
+        library.rememberFixtureSearches(["désert", "orbite", "nuit bleue"])
+        let series = try title("home-series-0")
+        library.cacheFixtureSeasons((1...2).map { (number: Int) in
+            IPTVSeason(number: number, episodes: (1...6).map { (episode: Int) in
+                IPTVItem(id: "home-series-0-s\(number)-e\(episode)", sourceID: series.sourceID, name: "Chapitre \(episode)", group: series.group,
+                         logoURL: series.backdropURL, kind: .series, directURL: nil, xtreamStreamID: nil, fileExtension: nil,
+                         details: IPTVDetails(synopsis: "Un épisode local de démonstration.", year: "2026", duration: "48 min"),
+                         seasonNumber: number, episodeNumber: episode)
+            })
+        }, for: series)
+        guard ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "home-full-dock" else { return }
+        try require(library.assignDock(DockShortcut(item: try title("fixture-guide-5")), to: [DockShelf.defaultSectionID])
+                    && library.assignDock(DockShortcut(item: try title("home-movie-6")), to: [DockShelf.defaultSectionID])
+                    && library.assignDock(DockShortcut(item: try title("home-series-1")), to: [DockShelf.defaultSectionID]),
+                    "The fixture could not keep its shortcuts.")
+        library.setDockStack(FavoritePresets.defaultID(for: .movie), shown: true)
+        for id in ["fixture-guide-2", "fixture-guide-9", "home-movie-3"] { library.visitDock(DockShortcut(item: try title(id))) }
+    }
+
     static func fillDock(of library: IPTVLibrary, source: IPTVSource) throws {
         func title(_ id: String) throws -> IPTVItem {
             guard let item = library.catalogItem(id: id) else { throw TVCatalogUIFailure.assertion("Missing fixture title \(id).") }
@@ -1420,7 +1538,9 @@ enum MainStackWatermark {
             MediaThemePreferences.cinemaKey: VideoClubTheme.neo90.rawValue,
             MediaThemePreferences.seriesKey: VideoClubTheme.neo90.rawValue,
             ClubInterfaceProfile.storageKey: ClubInterfaceProfile.neoVideoClub.rawValue,
-            LiveTVPreviewDelay.automaticKey: ProcessInfo.processInfo.environment["FLUX_UI_PERFORMANCE"] != nil,
+            // The furnished home screen plays the channel it stands on.
+            LiveTVPreviewDelay.automaticKey: environment["FLUX_UI_PERFORMANCE"] != nil
+                || (environment["FLUX_UI_SCENARIO"] ?? "").hasPrefix("home-full"),
             TrailerPreviewDelay.automaticKey: false
         ]) { _, base in base }, forName: UserDefaults.argumentDomain)
     }

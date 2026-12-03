@@ -90,6 +90,10 @@ def generate(platforms, project_name):
         objects.append(item('backdrop-tv-resources', 'PBXFileReference', 'lastKnownFileType = folder; name = Backdrops; path = BackdropsTV/Backdrops; sourceTree = "<group>"'))
         backdrops.append('backdrop-tv-resources')
     objects.append(item('strings-catalog', 'PBXFileReference', 'lastKnownFileType = text.json.xcstrings; name = Localizable.xcstrings; path = ../web/Localizable.xcstrings; sourceTree = "<group>"'))
+    # The Mac shows the name of the bundle, which its updates keep, unless it is told another one in the language of its user.
+    names = any(p['suffix'] == 'mac' for p in platforms)
+    if names:
+        objects.append(item('name-catalog', 'PBXFileReference', 'lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"'))
     objects.append(item('dockpack-resources', 'PBXFileReference', 'lastKnownFileType = folder; path = DockPacks; sourceTree = "<group>"'))
     # What the applications and VLCKit read of the device, for the App Store.
     objects.append(item('privacy-policy', 'PBXFileReference', 'lastKnownFileType = text; path = ../docs/CONFIDENTIALITE.md; sourceTree = "<group>"'))
@@ -109,7 +113,7 @@ def generate(platforms, project_name):
     objects.append(item('root', 'PBXGroup', f'children = ({children},); sourceTree = "<group>"'))
     objects.append(item('core-parent', 'PBXGroup', f'children = ({uid("core")},); path = Sources; sourceTree = "<group>"'))
     objects.append(item('core', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in CORE) + '); path = FluxIPTVCore; sourceTree = "<group>"'))
-    objects.append(item('mac-parent', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in MAC) + ' ' + ref_list(['meta '+s for s in META] + backdrops + ['dockpack-resources', 'privacy-resource', 'privacy-policy', 'vlc-license', 'strings-catalog'] + catalogs + (['compat'] if compat else [])) + '); path = FluxIPTVMac; name = FluxIPTVShared; sourceTree = "<group>"'))
+    objects.append(item('mac-parent', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in MAC) + ' ' + ref_list(['meta '+s for s in META] + backdrops + ['dockpack-resources', 'privacy-resource', 'privacy-policy', 'vlc-license', 'strings-catalog'] + catalogs + (['compat'] if compat else []) + (['name-catalog'] if names else [])) + '); path = FluxIPTVMac; name = FluxIPTVShared; sourceTree = "<group>"'))
     objects.append(item('products', 'PBXGroup', f'children = ({ref_list([k(p, "product") for p in platforms])}); name = Products; sourceTree = "<group>"'))
     package_keys = []
     if any(p['suffix'] == 'ios' or (p['suffix'] == 'tv' and not APP_STORE) for p in platforms):
@@ -156,7 +160,11 @@ def generate(platforms, project_name):
         objects.append(item(k(p,'privacy-build'), 'PBXBuildFile', f'fileRef = {uid("privacy-resource")}'))
         catalog, icon = ASSETS[p['suffix']]
         objects.append(item(k(p,'assets-build'), 'PBXBuildFile', f'fileRef = {uid(catalog)}'))
-        objects.append(item(k(p,'resources-phase'), 'PBXResourcesBuildPhase', f'buildActionMask = 2147483647; files = ({u("backdrop-build")}, {u("dockpack-build")}, {u("strings-build")}, {u("privacy-build")}, {u("policy-build")}, {u("license-build")}, {u("assets-build")},); runOnlyForDeploymentPostprocessing = 0'))
+        name_build = ''
+        if p['suffix'] == 'mac':
+            objects.append(item(k(p,'name-build'), 'PBXBuildFile', f'fileRef = {uid("name-catalog")}'))
+            name_build = u('name-build') + ', '
+        objects.append(item(k(p,'resources-phase'), 'PBXResourcesBuildPhase', f'buildActionMask = 2147483647; files = ({name_build}{u("backdrop-build")}, {u("dockpack-build")}, {u("strings-build")}, {u("privacy-build")}, {u("policy-build")}, {u("license-build")}, {u("assets-build")},); runOnlyForDeploymentPostprocessing = 0'))
         prepare = ''
         if p['suffix'] == 'mac':
             objects.append(item('prepare-mac-decoder', 'PBXShellScriptBuildPhase',
@@ -171,7 +179,7 @@ def generate(platforms, project_name):
             settings = f"""
             ASSETCATALOG_COMPILER_APPICON_NAME = {icon};
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 96;
+            CURRENT_PROJECT_VERSION = 97;
             GENERATE_INFOPLIST_FILE = NO;
             INFOPLIST_FILE = {info_path};
             SDKROOT = {p['sdk']};
@@ -180,7 +188,7 @@ def generate(platforms, project_name):
             {p['extra']}
             LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/{'../Frameworks' if p['suffix'] == 'mac' else 'Frameworks'}";
             {'ENABLE_DEBUG_DYLIB = NO; ENABLE_USER_SCRIPT_SANDBOXING = NO; FRAMEWORK_SEARCH_PATHS = "$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)"; OTHER_SWIFT_FLAGS = "$(inherited) -D FLUX_MAC_VLC";' if p['suffix'] == 'mac' else ''}
-            MARKETING_VERSION = 0.9.54;
+            MARKETING_VERSION = 0.9.55;
             PRODUCT_BUNDLE_IDENTIFIER = {p['bundle']};
             PRODUCT_NAME = "$(TARGET_NAME)";
             SWIFT_VERSION = 5.0;

@@ -38,13 +38,43 @@ final class TrailerSearchTests: XCTestCase {
         for status in [0, 429, 500, 503] { XCTAssertEqual(YouTubeAvailability.read(status: status), .unknown) }
     }
 
-    func testTheArchiveIsAskedForTheWholeNameInItsCollectionOfTrailers() throws {
-        let url = try XCTUnwrap(ArchiveTrailers.searchURL(title: "FR - Top Gun: Maverick (2022)"))
-        XCTAssertEqual(url.host, "archive.org")
-        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
-        XCTAssertEqual(query.first { $0.name == "q" }?.value, "collection:(movie_trailers) AND title:(top gun maverick)")
-        XCTAssertEqual(query.first { $0.name == "output" }?.value, "json")
-        XCTAssertNil(ArchiveTrailers.searchURL(title: "  "))
+    func testWhatYouTubeTellsOfAVideo() {
+        func video(_ title: String, author: String = "Pathé") -> YouTubeVideo {
+            YouTubeVideo(status: 200, data: Data("{\"title\":\"\(title)\",\"author_name\":\"\(author)\"}".utf8))
+        }
+        XCTAssertEqual(video("Le Film - Bande-annonce VF").speech, .spoken("fr"))
+        XCTAssertTrue(video("Le Film | Official Trailer").isATrailer)
+        XCTAssertFalse(video("Le Film | Official Trailer").unusable)
+        // A song of the film is filed under it too.
+        XCTAssertFalse(video("Bye Bye Bye (music video)").isATrailer)
+        // The film YouTube sells is not its trailer.
+        XCTAssertTrue(video("Le Film", author: "YouTube Movies").unusable)
+        XCTAssertFalse(video("Le Film Trailer", author: "YouTube Movies").isATrailer)
+        XCTAssertTrue(YouTubeVideo(status: 404, data: Data()).unusable)
+        XCTAssertFalse(YouTubeVideo(status: 503, data: Data()).unusable)
+        XCTAssertNil(YouTubeVideo(status: 404, data: Data()).speech)
+    }
+
+    func testTheArchiveIsAskedForTheFilmUnderEveryNameItIsKnownBy() throws {
+        func question(_ titles: [String], everywhere: Bool = false) throws -> String {
+            let url = try XCTUnwrap(ArchiveTrailers.searchURL(titles: titles, everywhere: everywhere))
+            XCTAssertEqual(url.host, "archive.org")
+            let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+            XCTAssertEqual(query.first { $0.name == "output" }?.value, "json")
+            return try XCTUnwrap(query.first { $0.name == "q" }?.value)
+        }
+        XCTAssertEqual(try question(["FR - Top Gun: Maverick (2022)"]), "collection:(movie_trailers) AND title:(top gun maverick)")
+        XCTAssertEqual(try question(["Vice-versa 2", "Inside Out 2", "INSIDE OUT 2"]),
+                       "collection:(movie_trailers) AND (title:(vice versa 2) OR title:(inside out 2))")
+        XCTAssertEqual(try question(["Le Roi lion"], everywhere: true),
+                       "mediatype:(movies) AND title:(roi lion) AND title:(trailer OR teaser OR \"bande annonce\")")
+        XCTAssertNil(ArchiveTrailers.searchURL(titles: ["  "]))
+        XCTAssertNil(ArchiveTrailers.searchURL(titles: []))
+    }
+
+    private func first(_ candidates: [ArchiveTrailers.Candidate], _ title: String, year: Int?, interface: String = "fr",
+                       original: String? = "en", anyVideo: Bool = false) -> String? {
+        ArchiveTrailers.ranked(candidates, titles: [title], year: year, interface: interface, original: original, anyVideo: anyVideo).first?.identifier
     }
 
     func testOnlyTheTrailerOfThatFilmIsChosen() {
@@ -61,39 +91,51 @@ final class TrailerSearchTests: XCTestCase {
         """
         let candidates = ArchiveTrailers.candidates(in: Data(answer.utf8))
         XCTAssertEqual(candidates.count, 6, "An identifier that is not a plain name is not kept.")
-        let languages = ["fr", "en"]
         // Another film of the same family, a video about the film: neither is its trailer.
-        XCTAssertNil(ArchiveTrailers.choose(candidates, title: "Dune", year: 2021, languages: languages))
-        XCTAssertNil(ArchiveTrailers.choose(candidates, title: "Avatar", year: 2009, languages: languages))
-        XCTAssertNil(ArchiveTrailers.choose(candidates, title: "Barbie", year: 2023, languages: languages))
-        XCTAssertEqual(ArchiveTrailers.choose(candidates, title: "Oppenheimer (2023)", year: 2023, languages: languages)?.identifier,
-                       "oppenheimer-official-trailer-2")
-        XCTAssertEqual(ArchiveTrailers.choose(candidates, title: "Matrix", year: 1999, languages: languages)?.identifier, "turner_video_2797")
+        XCTAssertNil(first(candidates, "Dune", year: 2021))
+        XCTAssertNil(first(candidates, "Avatar", year: 2009))
+        XCTAssertNil(first(candidates, "Barbie", year: 2023))
+        XCTAssertEqual(first(candidates, "Oppenheimer (2023)", year: 2023), "oppenheimer-official-trailer-2")
+        XCTAssertEqual(first(candidates, "Matrix", year: 1999), "turner_video_2797")
         // The trailer came out three years before a film that was delayed; its name carries the year of the film.
-        XCTAssertEqual(ArchiveTrailers.choose(candidates, title: "VF - Top Gun : Maverick [2022] 4K", year: 2022, languages: languages)?.identifier,
-                       "top-gun-maverick-official-trailer")
+        XCTAssertEqual(first(candidates, "VF - Top Gun : Maverick [2022] 4K", year: 2022), "top-gun-maverick-official-trailer")
         // The same name, another film.
-        XCTAssertNil(ArchiveTrailers.choose(candidates, title: "The Matrix", year: 2021, languages: languages))
-        XCTAssertNil(ArchiveTrailers.choose(candidates, title: "Oppenheimer", year: 1980, languages: languages))
+        XCTAssertNil(first(candidates, "The Matrix", year: 2021))
+        XCTAssertNil(first(candidates, "Oppenheimer", year: 1980))
         // Without a year, the name alone decides.
-        XCTAssertEqual(ArchiveTrailers.choose(candidates, title: "Oppenheimer", year: nil, languages: languages)?.identifier,
-                       "oppenheimer-official-trailer-2")
+        XCTAssertEqual(first(candidates, "Oppenheimer", year: nil), "oppenheimer-official-trailer-2")
         XCTAssertEqual(ArchiveTrailers.candidates(in: Data("not json".utf8)), [])
     }
 
-    func testTheLanguageOfTheInterfaceComesFirstThenAFullTrailerBeforeATeaser() {
+    func testOutsideTheCollectionAVideoSaysItIsTheTrailerOfThatYear() {
+        let candidates = [
+            ArchiveTrailers.Candidate(identifier: "no-year", title: "Joker Trailer #2"),
+            ArchiveTrailers.Candidate(identifier: "the-film", title: "Joker (2019)", year: 2019),
+            ArchiveTrailers.Candidate(identifier: "other", title: "Joker 2012 trailer"),
+            ArchiveTrailers.Candidate(identifier: "good", title: "JOKER 2019 - Official Trailer", language: "en")
+        ]
+        XCTAssertEqual(first(candidates, "Joker", year: 2019, anyVideo: true), "good")
+        XCTAssertNil(first(Array(candidates.prefix(3)), "Joker", year: 2019, anyVideo: true))
+        XCTAssertNil(first(candidates, "Joker", year: nil, anyVideo: true))
+        // In the collection, every video is a trailer, of one of the films of that name.
+        XCTAssertEqual(first(Array(candidates.prefix(2)), "Joker", year: 2019), "the-film")
+        XCTAssertNil(first(Array(candidates.prefix(1)), "Joker", year: 2019), "Nothing says which Joker it is.")
+        XCTAssertEqual(first(Array(candidates.prefix(1)), "Joker", year: nil), "no-year")
+    }
+
+    func testTheLanguageOfTheInterfaceComesFirstThenThatOfTheFilmThenAFullTrailer() {
         let candidates = [
             ArchiveTrailers.Candidate(identifier: "teaser-en", title: "Le Film (2020) Teaser Trailer", year: 2020, language: "en"),
             ArchiveTrailers.Candidate(identifier: "trailer-de", title: "Le Film (2020) Trailer", year: 2020, language: "de"),
             ArchiveTrailers.Candidate(identifier: "trailer-en", title: "Le Film (2020) Official Trailer", year: 2020, language: "en"),
             ArchiveTrailers.Candidate(identifier: "bande-annonce-fr", title: "Le Film (2020) Bande-annonce VF", year: 2020, language: "fr"),
-            ArchiveTrailers.Candidate(identifier: "unknown", title: "Le Film", year: 2020)
+            ArchiveTrailers.Candidate(identifier: "sous-titree", title: "Le Film (2020) Bande-annonce VOSTFR", year: 2020, language: "en")
         ]
-        XCTAssertEqual(ArchiveTrailers.choose(candidates, title: "Le Film", year: 2020, languages: ["fr", "en"])?.identifier, "bande-annonce-fr")
-        XCTAssertEqual(ArchiveTrailers.choose(candidates, title: "Le Film", year: 2020, languages: ["es", "en"])?.identifier, "trailer-en")
-        XCTAssertEqual(ArchiveTrailers.choose(Array(candidates.prefix(2)), title: "Le Film", year: 2020, languages: ["es", "en"])?.identifier, "teaser-en")
-        // A language the archive does not name comes before one that is not asked for.
-        XCTAssertEqual(ArchiveTrailers.choose([candidates[1], candidates[4]], title: "Le Film", year: 2020, languages: ["ja", "en"])?.identifier, "unknown")
+        XCTAssertEqual(ArchiveTrailers.ranked(candidates, titles: ["Le Film"], year: 2020, interface: "fr", original: "en").map(\.identifier),
+                       ["bande-annonce-fr", "sous-titree", "trailer-en", "teaser-en"], "A third language is not looked up.")
+        XCTAssertEqual(first(candidates, "Le Film", year: 2020, interface: "es"), "trailer-en")
+        XCTAssertEqual(first(candidates, "Le Film", year: 2020, interface: "es", original: "de"), "trailer-de")
+        XCTAssertEqual(first(Array(candidates.prefix(2)), "Le Film", year: 2020, interface: "ja", original: "en"), "teaser-en")
     }
 
     func testTheFilePlayedIsTheDerivativeEveryDevicePlays() throws {
@@ -112,6 +154,8 @@ final class TrailerSearchTests: XCTestCase {
         let whole = #"{"files":[{"name":"2797.ia.mp4","format":"h.264 IA","size":"19050405","height":"720"},{"name":"2797.mp4","format":"MPEG4","size":"19050405","height":"720"}]}"#
         XCTAssertEqual(ArchiveTrailers.stream(in: Data(whole.utf8), identifier: "turner_video_2797")?.lastPathComponent, "2797.ia.mp4")
         XCTAssertNil(ArchiveTrailers.stream(in: Data(#"{"result":[{"name":"master.mov","format":"QuickTime","size":"9034101082"}]}"#.utf8), identifier: "x"))
+        XCTAssertNil(ArchiveTrailers.stream(in: Data(#"{"result":[{"name":"Film Trailer 4K - x265.mp4","format":"MPEG4","size":"90341010"}]}"#.utf8), identifier: "x"),
+                     "An H.265 file does not play everywhere.")
         XCTAssertEqual(ArchiveTrailers.filesURL(for: .init(identifier: "turner_video_2797", title: "The Matrix"))?.absoluteString,
                        "https://archive.org/metadata/turner_video_2797/files")
     }
@@ -119,24 +163,58 @@ final class TrailerSearchTests: XCTestCase {
     func testAFicheTakesTheBestOfWhatIsKnown() throws {
         let stream = try XCTUnwrap(URL(string: "https://cdn.example.test/trailer.mp4"))
         let found = try XCTUnwrap(URL(string: "https://archive.org/download/item/film.mp4"))
-        let film = try XCTUnwrap(URL(string: "https://provider.example.test/movie/1.mp4"))
+        let other = try XCTUnwrap(URL(string: "https://archive.org/download/other/film.mp4"))
         let video = try XCTUnwrap(YouTubeTrailer(videoID: "aB0_-123456"))
+        let filed = try XCTUnwrap(YouTubeTrailer(videoID: "abcdefghijk"))
+        func plan(_ provider: TrailerPreviewRoute, says title: String? = nil, gone: Bool = false, original: String? = "en",
+                  _ candidates: [TrailerCandidate] = []) -> TrailerPlan {
+            TrailerPlan(provider: provider,
+                        providerVideo: gone ? YouTubeVideo(availability: .unavailable) : title.map { YouTubeVideo(availability: .available, title: $0) },
+                        originalLanguage: original, found: candidates)
+        }
+        func routes(_ plan: TrailerPlan, youtube: Bool = true, interface: String = "fr") -> [TrailerPreviewRoute] {
+            plan.routes(playsYouTube: youtube, interface: interface)
+        }
+        let english = TrailerCandidate(stream: found, speech: .spoken("en"))
+        let french = TrailerCandidate(stream: other, speech: .spoken("fr"))
+        let subtitled = TrailerCandidate(video: filed, speech: .subtitled("fr"))
         // A stream of the provider is never replaced.
-        XCTAssertEqual(TrailerPlan(provider: .native(stream), found: found, foundInInterfaceLanguage: true, excerpt: film).route(playsYouTube: true), .native(stream))
-        // A television does not play YouTube inside the application: what was found, then the excerpt.
-        XCTAssertEqual(TrailerPlan(provider: .youtube(video), found: found, excerpt: film).route(playsYouTube: false), .native(found))
-        XCTAssertEqual(TrailerPlan(provider: .youtube(video), excerpt: film).route(playsYouTube: false), .excerpt(film))
-        // Where it plays, the video of the provider while it is on line…
-        XCTAssertEqual(TrailerPlan(provider: .youtube(video), found: found, excerpt: film).route(playsYouTube: true), .youtube(video))
-        // …unless what was found speaks the language of the interface,
-        XCTAssertEqual(TrailerPlan(provider: .youtube(video), found: found, foundInInterfaceLanguage: true, excerpt: film).route(playsYouTube: true), .native(found))
-        // and never once it is gone: what was found, then the excerpt, then nothing.
-        XCTAssertEqual(TrailerPlan(provider: .youtube(video), providerGone: true, found: found, excerpt: film).route(playsYouTube: true), .native(found))
-        XCTAssertEqual(TrailerPlan(provider: .youtube(video), providerGone: true, excerpt: film).route(playsYouTube: true), .excerpt(film))
-        XCTAssertEqual(TrailerPlan(provider: .youtube(video), providerGone: true).route(playsYouTube: true), .unavailable)
-        // Nothing named, nothing found: the excerpt, or what the provider said.
-        XCTAssertEqual(TrailerPlan(provider: .unavailable, excerpt: film).route(playsYouTube: false), .excerpt(film))
-        XCTAssertEqual(TrailerPlan(provider: .unavailable, found: found).route(playsYouTube: false), .native(found))
-        XCTAssertEqual(TrailerPlan(provider: .youtube(video)).route(playsYouTube: false), .youtube(video))
+        XCTAssertEqual(routes(plan(.native(stream), [french])).first, .native(stream))
+        // A television does not play YouTube inside the application: what was found, and nothing else.
+        XCTAssertEqual(routes(plan(.youtube(video), says: "Le Film VF", [english, subtitled]), youtube: false), [.native(found)])
+        XCTAssertEqual(routes(plan(.youtube(video)), youtube: false), [])
+        XCTAssertEqual(routes(plan(.unavailable), youtube: true), [], "The film itself is never its trailer.")
+        // Where it plays, the video of the provider comes first in its language…
+        XCTAssertEqual(routes(plan(.youtube(video), says: "Le Film - Bande-annonce VF", [french, english])), [.youtube(video), .native(other), .native(found)])
+        XCTAssertEqual(routes(plan(.youtube(video), says: "The Film | Official Trailer", [english])), [.youtube(video), .native(found)])
+        // …and after what speaks the language of the interface, or is subtitled in it.
+        XCTAssertEqual(routes(plan(.youtube(video), says: "The Film | Official Trailer", [english, french])), [.native(other), .youtube(video), .native(found)])
+        XCTAssertEqual(routes(plan(.youtube(video), says: "The Film | Official Trailer", [english, subtitled])), [.youtube(filed), .youtube(video), .native(found)])
+        // Dubbed in a third language, it only plays when there is no other.
+        XCTAssertEqual(routes(plan(.youtube(video), says: "Der Film Trailer German Deutsch", [english])), [.native(found), .youtube(video)])
+        XCTAssertEqual(routes(plan(.youtube(video), says: "Der Film Trailer German Deutsch")), [.youtube(video)])
+        // Never once it is gone.
+        XCTAssertEqual(routes(plan(.youtube(video), gone: true, [english])), [.native(found)])
+        XCTAssertEqual(routes(plan(.youtube(video), gone: true)), [])
+        // A French film: its own version is the one of the interface.
+        XCTAssertEqual(routes(plan(.youtube(video), says: "Le Film - Trailer", original: "fr", [subtitled])), [.youtube(video), .youtube(filed)])
+        // Nothing named: what was found, YouTube before the other sites.
+        XCTAssertEqual(routes(plan(.unavailable, [english, TrailerCandidate(video: filed, speech: .original)])), [.youtube(filed), .native(found)])
+        // Found in a third language: none is better.
+        XCTAssertEqual(routes(plan(.unavailable, [TrailerCandidate(stream: found, speech: .spoken("de"))])), [])
+        // Kept between two launches.
+        let kept = try JSONDecoder().decode([TrailerCandidate].self, from: JSONEncoder().encode([english, subtitled]))
+        XCTAssertEqual(kept, [english, subtitled])
+        XCTAssertEqual(kept.map(\.route), [.native(found), .youtube(filed)])
+    }
+
+    func testTheNameOfAFilmAsItIsAskedOfAServiceThatReadsNames() {
+        XCTAssertEqual(TrailerTitleMatch.readableName(ofCatalogueName: "FR - Avatar : La Voie de l’eau (2022) 4K"), "Avatar : La Voie de l’eau")
+        XCTAssertEqual(TrailerTitleMatch.readableName(ofCatalogueName: "Le Fabuleux Destin d’Amélie Poulain [2001] MULTI"), "Le Fabuleux Destin d’Amélie Poulain")
+        XCTAssertEqual(TrailerTitleMatch.readableName(ofCatalogueName: "1917"), "1917")
+        XCTAssertEqual(TrailerTitleMatch.bracketedYear(ofCatalogueName: "Blade Runner 2049 (2017)"), 2017)
+        XCTAssertNil(TrailerTitleMatch.bracketedYear(ofCatalogueName: "1917"))
+        XCTAssertEqual(TrailerTitleMatch.comparable("Astérix & Obélix : Mission Cléopâtre"), TrailerTitleMatch.comparable("Astérix et Obélix : Mission Cléopâtre"))
+        XCTAssertEqual(TrailerTitleMatch.comparable("The Godfather"), "godfather")
     }
 }

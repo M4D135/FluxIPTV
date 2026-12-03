@@ -27,7 +27,8 @@ extension EnvironmentValues {
 }
 
 /// A control that draws nothing of its own for the focus. On a television a
-/// white ring shows where the remote stands; elsewhere it is the bare style.
+/// ring of the colour of the selection shows where the remote stands;
+/// elsewhere it is the bare style.
 struct DeskFocusStyle: ButtonStyle {
     var radius: CGFloat = 12
     var stationary = false
@@ -52,7 +53,7 @@ struct DeskFocusStyle: ButtonStyle {
             let label = configuration.label.opacity(configuration.isPressed ? 0.82 : 1)
             #if os(tvOS)
             let marked = label.overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(.white.opacity(isFocused ? 0.92 : 0), lineWidth: 3).allowsHitTesting(false))
+                .strokeBorder(.selectionFrame.opacity(isFocused ? 1 : 0), lineWidth: FluxSelection.line).allowsHitTesting(false))
             if stationary {
                 marked.focusEffectDisabled()
             } else {
@@ -64,7 +65,7 @@ struct DeskFocusStyle: ButtonStyle {
                 // A pointer shows what it is on, as the remote does; the
                 // keyboard shows the ring of a television.
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(.white.opacity(targeted ? 0.92 : hovered ? 0.6 : 0), lineWidth: targeted ? 3 : 2).allowsHitTesting(false))
+                    .strokeBorder(.selectionFrame.opacity(targeted ? 1 : hovered ? 0.7 : 0), lineWidth: targeted ? FluxSelection.line : 2).allowsHitTesting(false))
                 .scaleEffect(targeted && !reduceMotion ? 1.02 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: targeted)
                 .onHover { hovered = $0 }
@@ -337,6 +338,10 @@ struct FluxFocusShine: View {
     var column: ScrollViewProxy?
     /// The list of channels over the picture.
     var channels: ScrollViewProxy?
+    #if os(tvOS)
+    /// The strips of the catalogue, and where they stand.
+    let strips = FluxStripList()
+    #endif
 }
 
 /// Hands the moves of the focus of the system to a screen that does not

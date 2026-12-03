@@ -492,10 +492,36 @@ final class PlaybackController: ObservableObject {
     private var pendingVLCURL: URL?
     private weak var surface: PlatformVideoView?
     weak var pictureLayer: AVPlayerLayer?
-    #if os(tvOS)
+    // MARK: The opening of a channel
+
+    /// What each channel was last seen with (`LiveStreamMemory`): the next
+    /// opening begins there.
+    private var liveMemory: LiveStreamMemory = {
+        guard let data = UserDefaults.standard.data(forKey: LiveStreamMemory.storageKey),
+              let memory = try? JSONDecoder().decode(LiveStreamMemory.self, from: data) else { return LiveStreamMemory() }
+        return memory
+    }()
+    /// The addresses the preview of the tile has just read without a picture.
+    private var blindURLs: Set<URL> = []
+    /// The addresses no byte came from, whichever engine asked.
+    private var silentURLs: Set<URL> = []
+    /// Something was received from one of them.
+    private var streamHeard = false
+    /// Some of it played, without a picture.
+    private var pictureMissed = false
+    private var pictureSeen = false
+    private var tried = 0
+    private var refusal: Int?
+    private var refusals = 0
+    private var lastChance = false
+    private var openingStarted = Date()
+    /// Told under "Ouverture du flux…" when a channel takes its time.
+    @Published private(set) var openingNote: String?
+    /// A channel whose sound plays while it sends no picture.
+    @Published private(set) var soundOnly = false
     private var audioOnlyFallback: PlaybackAttempt?
     private var usingAudioOnlyFallback = false
-    #endif
+    private var softwareTried = false
     private var softwareVideoRetry = false
     private var vlcActive = false
     private var lastDiagnostic = ""
@@ -505,7 +531,8 @@ final class PlaybackController: ObservableObject {
     #endif
 
     /// `collection`: the series of an episode, whose choice of sound is kept apart from the films'.
-    func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil, fromBeginning: Bool = false, collection: String? = nil) {
+    /// `preview`: the player of the tile, which goes on as it is. `blind`: what that tile has read without a picture.
+    func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil, blind: Set<URL> = [], fromBeginning: Bool = false, collection: String? = nil) {
         #if FLUX_CATALOG_UI_TESTING
         // The fixture changes channel as an engine would, without a connection:
         // the stream opens for a moment, then plays.
@@ -532,6 +559,7 @@ final class PlaybackController: ObservableObject {
         stop()
         playingItem = item
         trackCollection = collection
+        blindURLs = blind
         self.urls = PlaybackPlan.candidateURLs(urls)
         if fromBeginning, history.entries[item.id] != nil {
             rewindHistory(item.id)
@@ -552,24 +580,32 @@ final class PlaybackController: ObservableObject {
             pendingResume = history.resumeSeconds(for: item.id)
         }
         preferredEngine = preferred
+        blindURLs = []
         startPlan()
     }
 
     private func startPlan(preview: AVPlayer? = nil) {
         activeSettings = settings
         reconnectCount = 0
-        #if os(tvOS)
         audioOnlyFallback = nil
         usingAudioOnlyFallback = false
-        #endif
+        softwareTried = false
+        silentURLs = []; streamHeard = false; pictureMissed = false
+        refusal = nil; refusals = 0; lastChance = false; tried = 0
+        openingStarted = Date()
         userPaused = false
         let recovery = PlaybackRecovery(uncleanVLCSession: recoveryMode)
         #if os(macOS) && !FLUX_MAC_VLC
         // Standalone test harnesses can also exercise AVPlayer without the bundled decoder.
-        attempts = PlaybackPlan.attempts(urls: urls, preferred: .native)
+        let wanted: PlaybackEngine? = .native
         #else
-        attempts = PlaybackPlan.attempts(urls: urls, preferred: recovery.preferredEngine(preferredEngine ?? activeSettings.engine.preferred))
+        let wanted = recovery.preferredEngine(preferredEngine ?? activeSettings.engine.preferred)
         #endif
+        if let item = playingItem, item.kind == .live {
+            attempts = PlaybackPlan.liveAttempts(urls: urls, preferred: wanted, remembered: liveMemory.choice(for: item), blind: blindURLs)
+        } else {
+            attempts = PlaybackPlan.attempts(urls: urls, preferred: wanted)
+        }
         #if FLUX_CATALOG_UI_TESTING
         if let movie = bundledFixtureMovie, movie.isFileURL, movie == playingItem?.directURL {
             attempts = [PlaybackAttempt(url: movie, engine: .native)]
@@ -581,10 +617,10 @@ final class PlaybackController: ObservableObject {
         directTransportURL = nil
         #endif
         lastDiagnostic = ""
-        #if os(macOS)
+        // The picture of the tile goes on full screen: no second connection,
+        // and nothing to wait for. Its pixels are the proof that it plays.
         if playingItem?.kind == .live, let preview, preview.status != .failed,
            let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
-           attempts.first?.url == asset.url, attempts.first?.engine == .native,
            let playing = attempts.firstIndex(where: { $0.url == asset.url && $0.engine == .native }) {
             let currentAttempt = attempts.remove(at: playing)
             attempts.insert(currentAttempt, at: 0)
@@ -600,41 +636,73 @@ final class PlaybackController: ObservableObject {
         }
         preview?.pause()
         preview?.replaceCurrentItem(with: nil)
-        #endif
         startAttempt()
+    }
+
+    private var playsLive: Bool { playingItem?.kind == .live }
+
+    private var liveFailure: LiveFailure {
+        if pictureMissed { return .pictureless }
+        if let refusal { return .refused(refusal) }
+        return streamHeard ? .other : .silent
     }
 
     private func startAttempt() {
         cancelEngine()
         playbackError = nil
-        #if os(tvOS)
-        if !attempts.indices.contains(index), let fallback = audioOnlyFallback, !usingAudioOnlyFallback {
-            attempts.append(fallback)
-            usingAudioOnlyFallback = true
+        if playsLive {
+            // A form that gave one engine nothing at all gives the other one nothing either.
+            while attempts.indices.contains(index), !lastChance, silentURLs.contains(attempts[index].url) { index += 1 }
+            if !attempts.indices.contains(index) {
+                if let fallback = audioOnlyFallback, !usingAudioOnlyFallback {
+                    attempts.append(fallback)
+                    usingAudioOnlyFallback = true
+                } else if !streamHeard, refusal == nil, !lastChance, audioOnlyFallback == nil,
+                          let patient = attempts.first(where: { $0.url.pathExtension.lowercased() == "ts" }) ?? attempts.first {
+                    // Not a byte from any form: one of them is given all its
+                    // time, VLC opening the address itself.
+                    attempts.append(patient)
+                    lastChance = true
+                    #if !os(macOS) || FLUX_MAC_VLC
+                    directTransportURL = patient.url
+                    #endif
+                }
+            }
         }
-        #endif
         guard attempts.indices.contains(index) else {
             opening = false
+            if openingNote != nil { openingNote = nil }
             #if os(macOS)
-            playbackError = lastDiagnostic.isEmpty
-                ? "Aucune adresse de lecture utilisable."
-                : lastDiagnostic
-            attemptLabel = "Échec des tentatives de lecture"
+            let tellsChannel = playsLive && !attempts.isEmpty
+            if tellsChannel {
+                playbackError = liveFailure.message
+                attemptLabel = lastDiagnostic
+            } else {
+                playbackError = lastDiagnostic.isEmpty
+                    ? "Aucune adresse de lecture utilisable."
+                    : lastDiagnostic
+                attemptLabel = "Échec des tentatives de lecture"
+            }
             if let url = urls.first {
                 let token = generation
                 diagnosticTask = Task { [weak self] in
                     let message = await Self.mediaResponseDiagnostic(url)
                     guard !Task.isCancelled, let self, self.generation == token else { return }
                     let issue = message ?? self.lastDiagnostic
-                    self.playbackError = issue
+                    if tellsChannel { self.attemptLabel = issue } else { self.playbackError = issue }
                     if let usage = await self.accountDiagnostic?(), !Task.isCancelled, self.generation == token {
-                        self.playbackError = issue + " " + usage
+                        if tellsChannel { self.attemptLabel = issue + " " + usage } else { self.playbackError = issue + " " + usage }
                     }
                 }
             }
             #else
-            playbackError = "Lecture impossible avec les moteurs disponibles. " + lastDiagnostic
-            attemptLabel = "Vérifiez le flux ou réessayez."
+            if playsLive, !attempts.isEmpty {
+                playbackError = liveFailure.message
+                attemptLabel = lastDiagnostic
+            } else {
+                playbackError = "Lecture impossible avec les moteurs disponibles. " + lastDiagnostic
+                attemptLabel = "Vérifiez le flux ou réessayez."
+            }
             #endif
             return
         }
@@ -642,12 +710,16 @@ final class PlaybackController: ObservableObject {
         let token = generation
         engine = attempt.engine
         opening = true
-        attemptLabel = "\(attempt.engine.title) · essai \(index + 1)/\(attempts.count)"
+        tried += 1
+        attemptLabel = "\(attempt.engine.title) · essai \(tried)"
+        // A provider that has just refused is given the time to release the
+        // connection it still counts.
+        let pause = 450_000_000 + UInt64(min(refusals, 3)) * 900_000_000
         // A channel left within the pause no longer waits for nothing.
         transition?.cancel()
         transition = Task { @MainActor [weak self] in
             // Release the previous connection before starting another one.
-            try? await Task.sleep(nanoseconds: 450_000_000)
+            try? await Task.sleep(nanoseconds: pause)
             guard let self, !Task.isCancelled, self.generation == token else { return }
             #if os(macOS) && !FLUX_MAC_VLC
             self.startNative(attempt.url, token: token)
@@ -724,6 +796,7 @@ final class PlaybackController: ObservableObject {
                     var description = PlaybackDiagnostics.native(Self.nativeFailureKind(error), error: error)
                     if let status = media?.errorLog()?.events.last?.errorStatusCode, (400...599).contains(status) {
                         description += " Le serveur a répondu HTTP " + String(status) + "."
+                        self.noteRefusal(status)
                     }
                     let variant = PlaybackPlan.variantTitle(url: url, index: self.urls.firstIndex(of: url) ?? 0)
                     self.fail(token: token, reason: "\(variant) : \(description)")
@@ -882,11 +955,10 @@ final class PlaybackController: ObservableObject {
         monitor = Task { @MainActor [weak self] in
             let startedAt = Date()
             var started = false
+            var heard = false
             var lastPlaying = startedAt
             var round = 0, playedRounds = 0
-            #if os(tvOS)
             var audioWithoutPictureSince: Date?
-            #endif
             while !Task.isCancelled {
                 guard let self, self.generation == token else { return }
                 #if os(macOS) && !FLUX_MAC_VLC
@@ -906,6 +978,11 @@ final class PlaybackController: ObservableObject {
                     if self.vlcActive && state == .error && !self.openingTransportReader {
                         self.fail(token: token, reason: "VLC : ouverture ou décodage impossible."); return
                     }
+                    // Refused, it stops without an error: nothing else will come of it.
+                    if self.vlcActive && self.playsLive && !heard && !started && !self.openingTransportReader
+                        && Date().timeIntervalSince(startedAt) > 2 && Self.hasStopped(state) {
+                        self.fail(token: token, reason: "VLC : le flux s’est fermé à l’ouverture."); return
+                    }
                     if self.vlcActive {
                         let current = (vlcPlayer.time.value?.doubleValue ?? .nan) / 1000
                         let total = (vlcPlayer.media?.length.value?.doubleValue ?? 0) / 1000
@@ -915,15 +992,31 @@ final class PlaybackController: ObservableObject {
                     playing = false
                 }
                 #endif
-                #if os(tvOS)
-                if (!self.opening || self.playingItem?.kind == .live) && playing && !self.userPaused && self.expectsMissingPicture {
-                    if let since = audioWithoutPictureSince, Date().timeIntervalSince(since) >= self.missingPictureDelay {
-                        self.recoverMissingPicture()
-                        return
+                let live = self.playsLive
+                if live {
+                    if self.opening && !self.usingAudioOnlyFallback { self.tellOpening() }
+                    if !heard {
+                        if let reason = self.emptyTransport() { self.fail(token: token, reason: reason); return }
+                        heard = self.hearsStream
+                        if heard { self.streamHeard = true }
+                        else if Date().timeIntervalSince(startedAt) > self.silencePatience {
+                            self.leaveSilentAttempt(token: token); return
+                        }
                     }
-                    if audioWithoutPictureSince == nil { audioWithoutPictureSince = Date() }
-                } else { audioWithoutPictureSince = nil }
+                    if self.opening && !self.usingAudioOnlyFallback && self.carriesNoPicture { _ = self.recoverMissingPicture() }
+                }
+                #if os(tvOS)
+                let watchesPicture = live || !self.opening
+                #else
+                let watchesPicture = live
                 #endif
+                if watchesPicture && (heard || !live) && playing && !self.userPaused && self.expectsMissingPicture {
+                    if let since = audioWithoutPictureSince, Date().timeIntervalSince(since) >= self.missingPictureDelay {
+                        if self.recoverMissingPicture() { return }
+                        audioWithoutPictureSince = nil
+                    } else if audioWithoutPictureSince == nil { audioWithoutPictureSince = Date() }
+                } else { audioWithoutPictureSince = nil }
+                if live && playing { self.tellSoundOnly() }
                 if self.isPlaying != playing { self.isPlaying = playing }
                 // AVPlayer notifies us about track and media selection changes.
                 // VLC still needs polling as it discovers streams and subtitles.
@@ -938,27 +1031,24 @@ final class PlaybackController: ObservableObject {
                     if !started { self.applyVolume() }
                     started = true
                     self.hasPlayed = true
-                    if self.playingItem?.kind == .live && self.opening {
-                        #if os(tvOS)
-                        if audioWithoutPictureSince == nil { self.opening = false }
-                        #else
+                    if live && self.opening && heard && audioWithoutPictureSince == nil {
                         self.opening = false
-                        #endif
+                        if self.openingNote != nil { self.openingNote = nil }
                     }
                 }
-                if started && self.opening && self.playingItem?.kind != .live {
+                if started && self.opening && !live {
                     if playing { self.checkOpeningPicture() }
                     if self.pictureDeadline.map({ Date() >= $0 }) == true {
-                        self.recoverMissingPicture()
+                        _ = self.recoverMissingPicture()
                         return
                     }
                 }
                 if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
                 if started && self.userPaused { lastPlaying = Date() }
-                if started && !playing && !self.userPaused && self.playingItem?.kind == .live && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
+                if started && !playing && !self.userPaused && live && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
                     self.fail(token: token, reason: "Flux direct interrompu."); return
                 }
-                if !started && Date().timeIntervalSince(startedAt) > Double(self.activeSettings.timeout) {
+                if !started && Date().timeIntervalSince(startedAt) > (live ? self.startPatience : Double(self.activeSettings.timeout)) {
                     self.fail(token: token, reason: "\(self.engine.title) : délai d’ouverture dépassé."); return
                 }
                 try? await Task.sleep(nanoseconds: 400_000_000)
@@ -966,41 +1056,149 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    #if os(tvOS)
+    #if FLUX_MAC_VLC
+    private static func hasStopped(_ state: VLCMediaPlayerState) -> Bool { state == .stopped || state == .ended }
+    #elseif !os(macOS)
+    private static func hasStopped(_ state: VLCMediaPlayerState) -> Bool { state == .stopped }
+    #endif
+
+    // MARK: What a channel sends
+
+    /// Something of the stream has reached the engine: its playlist and first
+    /// segment for AVPlayer, bytes for VLC and for the local transport reader.
+    private var hearsStream: Bool {
+        if engine == .native {
+            guard let media = player.currentItem else { return false }
+            return media.status == .readyToPlay || !media.loadedTimeRanges.isEmpty
+                || (media.accessLog()?.events.last?.numberOfBytesTransferred ?? 0) > 0
+        }
+        #if !os(macOS) || FLUX_MAC_VLC
+        if let transportBuffer { return transportBuffer.arrival.bytes > 0 }
+        guard let decoder = vlcPlayer, vlcActive else { return false }
+        let statistics = decoder.media?.statistics
+        return (statistics?.readBytes ?? 0) > 0 || (statistics?.demuxReadBytes ?? 0) > 0 || hasVideoTrack
+        #else
+        return false
+        #endif
+    }
+
+    /// The body of a transport stream that ended before its first byte, or
+    /// that its server refused: nothing more will come of this attempt.
+    private func emptyTransport() -> String? {
+        #if !os(macOS) || FLUX_MAC_VLC
+        guard let arrival = transportBuffer?.arrival, arrival.bytes == 0, arrival.ended else { return nil }
+        if let status = arrival.refused {
+            noteRefusal(status)
+            return "Le serveur a répondu HTTP \(status)."
+        }
+        return "Le serveur a renvoyé une réponse vide."
+        #else
+        return nil
+        #endif
+    }
+
+    private func noteRefusal(_ status: Int) {
+        guard playsLive else { return }
+        refusal = status
+        refusals += 1
+    }
+
+    private var silencePatience: TimeInterval {
+        guard attempts.indices.contains(index) else { return Double(activeSettings.timeout) }
+        let url = attempts[index].url
+        return LivePatience.silence(timeout: activeSettings.timeout, form: LiveStreamChoice.form(of: url), last: lastChance)
+    }
+
+    private var startPatience: TimeInterval {
+        LivePatience.start(timeout: activeSettings.timeout, anotherAttempt: attempts.indices.contains(index + 1))
+    }
+
+    /// The transport stream itself has no video in it, and its decoder found none.
+    private var carriesNoPicture: Bool {
+        #if !os(macOS) || FLUX_MAC_VLC
+        guard let arrival = transportBuffer?.arrival, arrival.pictureless else { return false }
+        return arrival.namesVideo || !hasVideoTrack
+        #else
+        return false
+        #endif
+    }
+
+    private func leaveSilentAttempt(token: UUID) {
+        if attempts.indices.contains(index) { silentURLs.insert(attempts[index].url) }
+        fail(token: token, reason: "\(engine.title) : aucune donnée reçue.", silent: true)
+    }
+
+    private func tellOpening() {
+        guard Date().timeIntervalSince(openingStarted) >= LivePatience.told else { return }
+        let note = lastChance ? "Toujours rien : dernier essai…" : "La chaîne met du temps à répondre…"
+        if openingNote != note { openingNote = note }
+    }
+
+    private func tellSoundOnly() {
+        guard usingAudioOnlyFallback else { return }
+        let silentPicture = !pictureShown
+        if soundOnly != silentPicture { soundOnly = silentPicture }
+        if opening { opening = false }
+        if openingNote != nil { openingNote = nil }
+    }
+
     private var hasVideoTrack: Bool {
+        #if FLUX_MAC_VLC
+        if engine == .vlc { return (vlcPlayer?.numberOfVideoTracks ?? 0) > 0 }
+        #elseif !os(macOS)
         if engine == .vlc { return vlcPlayer?.videoTracks.isEmpty == false }
+        #endif
         guard let media = player.currentItem else { return false }
         return media.presentationSize.width > 0 || media.tracks.contains { $0.assetTrack?.mediaType == .video }
     }
 
     private var missingPictureDelay: TimeInterval {
-        guard playingItem?.kind == .live, engine == .native, !recoveryMode,
-              activeSettings.engine == .automatic, preferredEngine == nil,
-              attempts.indices.contains(index + 1), attempts[index + 1].engine == .vlc,
-              let media = player.currentItem, media.status == .readyToPlay, !hasVideoTrack,
-              media.tracks.contains(where: { $0.isEnabled && $0.assetTrack?.mediaType == .audio }) else { return 12 }
-        // Some live variants expose only their audio to AVFoundation. Give a
-        // late video track some time, then try the alternate decoder.
-        return 4
+        guard playsLive, !pictureSeen else { return 12 }
+        return LivePatience.picture(hasVideo: hasVideoTrack, anotherAttempt: attempts.indices.contains(index + 1))
+    }
+
+    private var pictureShown: Bool {
+        if engine == .native {
+            guard let layer = pictureLayer, layer.player === player else { return false }
+            return layer.isReadyForDisplay
+        }
+        #if !os(macOS) || FLUX_MAC_VLC
+        guard let decoder = vlcPlayer, vlcActive, surface?.window != nil else { return false }
+        return decoder.hasVideoOut && (decoder.media?.statistics.displayedPictures ?? 0) > 0
+        #else
+        return false
+        #endif
     }
 
     private var expectsMissingPicture: Bool {
         guard let item = playingItem else { return false }
-        if engine == .native {
-            guard player.currentItem != nil else { return false }
-            if let layer = pictureLayer, layer.player === player, layer.isReadyForDisplay { return false }
-        } else {
-            guard let decoder = vlcPlayer, vlcActive else { return false }
-            if surface?.window != nil, decoder.hasVideoOut, (decoder.media?.statistics.displayedPictures ?? 0) > 0 { return false }
+        if engine == .native { guard player.currentItem != nil else { return false } }
+        #if !os(macOS) || FLUX_MAC_VLC
+        if engine == .vlc { guard vlcPlayer != nil, vlcActive else { return false } }
+        #endif
+        if pictureShown {
+            if item.kind == .live, !pictureSeen { pictureSeen = true; rememberChannel(item) }
+            return false
         }
-        if item.kind != .live || hasVideoTrack { return true }
-        // Some TV variants play their audio but expose no video track to this decoder.
-        // Keep this working audio candidate in case the source really is a radio.
-        guard !usingAudioOnlyFallback, index + 1 < attempts.count else { return false }
+        guard item.kind == .live else { return true }
+        #if !os(tvOS)
+        // Once seen, the picture of a window hidden or of an application
+        // left for another is not taken for a stream that lost it.
+        if pictureSeen { return false }
+        #endif
+        if usingAudioOnlyFallback { return false }
+        if hasVideoTrack { return true }
         let audioExtensions = ["aac", "mp3", "m4a", "flac", "ogg", "wav", "opus"]
-        return !audioExtensions.contains(attempts[index].url.pathExtension.lowercased())
+        return attempts.indices.contains(index) && !audioExtensions.contains(attempts[index].url.pathExtension.lowercased())
     }
-    #endif
+
+    /// The form and the engine that have just shown this channel.
+    private func rememberChannel(_ item: IPTVItem) {
+        guard attempts.indices.contains(index), preferredEngine == nil, activeSettings.engine == .automatic, !recoveryMode,
+              liveMemory.remember(LiveStreamChoice(url: attempts[index].url, engine: engine), for: item),
+              let data = try? JSONEncoder().encode(liveMemory) else { return }
+        UserDefaults.standard.set(data, forKey: LiveStreamMemory.storageKey)
+    }
 
     // A running audio clock and a layer which rendered before the seek can both
     // look healthy while the picture at the bookmark is still black.
@@ -1056,18 +1254,17 @@ final class PlaybackController: ObservableObject {
         opening = false
     }
 
-    private func recoverMissingPicture() {
+    /// True when another attempt was started.
+    private func recoverMissingPicture() -> Bool {
+        if playsLive { return recoverChannelPicture() }
         #if os(tvOS)
-        if playingItem?.kind == .live, attempts.indices.contains(index), audioOnlyFallback == nil {
-            if !hasVideoTrack { audioOnlyFallback = attempts[index] }
-        }
         if transportBuffer != nil, attempts.indices.contains(index), directTransportURL != attempts[index].url {
             directTransportURL = attempts[index].url
             startAttempt()
-            return
+            return true
         }
         #endif
-        if !opening, playingItem?.kind != .live, seekable, currentSeconds > 0 { pendingResume = currentSeconds }
+        if !opening, seekable, currentSeconds > 0 { pendingResume = currentSeconds }
         if engine == .vlc && activeSettings.hardware && !softwareVideoRetry {
             softwareVideoRetry = true
         } else {
@@ -1077,6 +1274,40 @@ final class PlaybackController: ObservableObject {
         lastDiagnostic = pendingResume == nil ? "La piste audio joue mais le lecteur ne reçoit aucune image vidéo."
             : "Le lecteur ne reçoit aucune image vidéo au point de reprise."
         startAttempt()
+        return true
+    }
+
+    /// A channel that plays without a picture. What its transport stream
+    /// carries decides: without any video in it, no other engine and no other
+    /// form will show one, and its sound goes on under a message.
+    private func recoverChannelPicture() -> Bool {
+        pictureMissed = true
+        let video = hasVideoTrack
+        if audioOnlyFallback == nil, attempts.indices.contains(index), !video { audioOnlyFallback = attempts[index] }
+        lastDiagnostic = "La piste audio joue mais le lecteur ne reçoit aucune image vidéo."
+        #if !os(macOS) || FLUX_MAC_VLC
+        if carriesNoPicture {
+            usingAudioOnlyFallback = true
+            return false
+        }
+        if let arrival = transportBuffer?.arrival, attempts.indices.contains(index) {
+            // A source labelled TS that is another container: VLC opens it itself.
+            if !arrival.programme, directTransportURL != attempts[index].url {
+                directTransportURL = attempts[index].url
+                startAttempt()
+                return true
+            }
+        }
+        #endif
+        if engine == .vlc && video && activeSettings.hardware && !softwareVideoRetry && !softwareTried {
+            softwareTried = true
+            softwareVideoRetry = true
+        } else {
+            softwareVideoRetry = false
+            index += 1
+        }
+        startAttempt()
+        return true
     }
 
     private func updateTime(current: Double, total: Double, canSeek: Bool = true, playing: Bool = false) {
@@ -1254,13 +1485,13 @@ final class PlaybackController: ObservableObject {
         #endif
     }
 
-    private func fail(token: UUID, reason: String) {
+    private func fail(token: UUID, reason: String, silent: Bool = false) {
         guard generation == token else { return }
         lastDiagnostic = reason
         #if !os(macOS) || FLUX_MAC_VLC
-        if transportBuffer != nil, attempts.indices.contains(index),
+        if !silent, transportBuffer != nil, attempts.indices.contains(index),
            opening || (!userPaused && activeSettings.canReconnect(isLive: true, attempt: reconnectCount)) {
-            if !opening { reconnectCount += 1 }
+            if !opening { reconnectCount += 1; openingStarted = Date() }
             // A source labelled TS can use another container or require VLC's HTTP access module.
             directTransportURL = attempts[index].url
             startAttempt()
@@ -1274,6 +1505,7 @@ final class PlaybackController: ObservableObject {
             startAttempt()
         } else if !userPaused && activeSettings.canReconnect(isLive: playingItem?.kind == .live, attempt: reconnectCount) {
             reconnectCount += 1
+            openingStarted = Date()
             startAttempt()
         } else {
             saveProgress()
@@ -1301,6 +1533,8 @@ final class PlaybackController: ObservableObject {
         resumeSeekIssued = false
         displayedAtResume = nil
         pictureDeadline = nil
+        pictureSeen = false
+        if soundOnly { soundOnly = false }
         liveWindow.newAttempt()
         liveSeekRevision &+= 1
         requestedLiveTime = nil
@@ -1360,6 +1594,8 @@ final class PlaybackController: ObservableObject {
         liveWindow = LivePlaybackWindow()
         playingItem = nil; playbackError = nil; attemptLabel = ""
         urls = []; attempts = []; index = 0; userPaused = false; preferredEngine = nil; reconnectCount = 0
+        blindURLs = []; silentURLs = []
+        if openingNote != nil { openingNote = nil }
         trackCollection = nil; audioMemoryApplied = false; subtitleMemoryApplied = false
     }
 }

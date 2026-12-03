@@ -1,0 +1,129 @@
+import Foundation
+
+/// The whole search for the trailers of one film: which film it is, then what
+/// is kept of it on YouTube and by the Internet Archive. `fetch` is the only
+/// way out: it answers the status and the body of an address, or nothing when
+/// the network does not.
+public struct TrailerLookup: Sendable {
+    public typealias Fetch = @Sendable (URL) async -> (status: Int, data: Data)?
+
+    public struct Result: Codable, Equatable, Sendable {
+        public var originalLanguage: String?
+        public var found: [TrailerCandidate]
+        public init(originalLanguage: String? = nil, found: [TrailerCandidate] = []) {
+            self.originalLanguage = originalLanguage; self.found = found
+        }
+    }
+
+    private let fetch: Fetch
+    public init(fetch: @escaping Fetch) { self.fetch = fetch }
+
+    /// What the network answered, and whether it answered everything it was asked.
+    private struct Answer<Value: Sendable>: Sendable {
+        var value: Value
+        var whole: Bool
+    }
+
+    /// Nil when the network did not answer: such a film is asked for again.
+    public func search(_ film: TrailerFilm, interface: String, playsYouTube: Bool) async -> Result? {
+        let name = TrailerTitleMatch.readableName(ofCatalogueName: film.name)
+        guard !name.isEmpty else { return nil }
+        let identity = await identify(film, name: name, interface: interface)
+        let original = identity.value?.originalLanguage
+        var titles = [name]
+        for title in [film.originalTitle].compactMap({ $0 }) + (identity.value?.titles ?? []) where !titles.contains(title) { titles.append(title) }
+        let names = titles
+        async let streams = archived(titles: names, year: film.year, interface: interface, original: original)
+        var found: [TrailerCandidate] = []
+        if playsYouTube, let filed = identity.value?.videos {
+            found = await filedVideos(filed, interface: interface, original: original)
+        }
+        let archive = await streams
+        found += archive.value
+        guard !found.isEmpty || (identity.whole && archive.whole) else { return nil }
+        return Result(originalLanguage: original, found: found)
+    }
+
+    /// What YouTube says of a video. Nil when nothing can be concluded.
+    public func youtube(_ video: YouTubeTrailer) async -> YouTubeVideo? {
+        guard let answer = await fetch(YouTubeAvailability.checkURL(for: video)) else { return nil }
+        let told = YouTubeVideo(status: answer.status, data: answer.data)
+        return told.availability == .unknown ? nil : told
+    }
+
+    private func body(_ url: URL?) async -> Data? {
+        guard let url, let answer = await fetch(url), answer.status == 200 else { return nil }
+        return answer.data
+    }
+
+    // MARK: Wikidata
+
+    private func identify(_ film: TrailerFilm, name: String, interface: String) async -> Answer<FilmIdentity?> {
+        if let number = film.tmdbID {
+            let exact = await choose(WikidataFilms.identifierSearchURL(tmdb: number), film, name: name, interface: interface, trusted: true)
+            if let film = exact.value { return Answer(value: film.film, whole: true) }
+        }
+        let named = await choose(WikidataFilms.nameSearchURL(name: name, language: interface), film, name: name, interface: interface)
+        if let film = named.value, film.sure { return Answer(value: film.film, whole: true) }
+        // A name the first search does not complete, or another film of that name.
+        let worded = await choose(WikidataFilms.textSearchURL(name: name), film, name: name, interface: interface)
+        if let film = worded.value, film.sure || named.value == nil { return Answer(value: film.film, whole: true) }
+        return Answer(value: named.value?.film, whole: named.whole && worded.whole)
+    }
+
+    private func choose(_ search: URL?, _ film: TrailerFilm, name: String, interface: String,
+                        trusted: Bool = false) async -> Answer<(film: FilmIdentity, sure: Bool)?> {
+        guard let found = await body(search) else { return Answer(value: nil, whole: false) }
+        let identifiers = WikidataFilms.identifiers(in: found)
+        guard !identifiers.isEmpty else { return Answer(value: nil, whole: true) }
+        guard let items = await body(WikidataFilms.entitiesURL(identifiers: identifiers, language: interface)) else { return Answer(value: nil, whole: false) }
+        let names = [name, film.originalTitle].compactMap { $0 }
+        return Answer(value: WikidataFilms.choose(in: items, identifiers: identifiers, names: names, year: film.year, trusted: trusted), whole: true)
+    }
+
+    /// The videos filed under the film that are on line and say they are
+    /// trailers: the same list also holds songs, and the film YouTube sells.
+    private func filedVideos(_ filed: [FilmIdentity.Video], interface: String, original: String?) async -> [TrailerCandidate] {
+        // Nothing is asked of a video filed in a third language.
+        let asked = filed.filter { video in
+            guard let language = video.language else { return true }
+            return TrailerSpeech.spoken(language).rank(interface: interface, original: original) <= TrailerSpeech.farthestLookedUp
+        }
+        return await withTaskGroup(of: (Int, TrailerCandidate)?.self) { group in
+            for (position, video) in asked.prefix(4).enumerated() {
+                guard let trailer = YouTubeTrailer(videoID: video.id) else { continue }
+                group.addTask {
+                    guard let answer = await youtube(trailer), answer.isATrailer else { return nil }
+                    var speech = answer.speech ?? .original
+                    if speech == .original, let language = video.language { speech = .spoken(language) }
+                    return (position, TrailerCandidate(video: trailer, speech: speech))
+                }
+            }
+            var kept: [(Int, TrailerCandidate)] = []
+            for await candidate in group { if let candidate { kept.append(candidate) } }
+            return kept.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+    }
+
+    // MARK: Internet Archive
+
+    private func archived(titles: [String], year: Int?, interface: String, original: String?) async -> Answer<[TrailerCandidate]> {
+        guard let answer = await body(ArchiveTrailers.searchURL(titles: titles)) else { return Answer(value: [], whole: false) }
+        var chosen = ArchiveTrailers.ranked(ArchiveTrailers.candidates(in: answer), titles: titles, year: year, interface: interface, original: original)
+        var whole = true
+        if chosen.isEmpty, year != nil {
+            if let wider = await body(ArchiveTrailers.searchURL(titles: titles, everywhere: true)) {
+                chosen = ArchiveTrailers.ranked(ArchiveTrailers.candidates(in: wider), titles: titles, year: year, interface: interface, original: original, anyVideo: true)
+            } else { whole = false }
+        }
+        var found: [TrailerCandidate] = []
+        for candidate in chosen.prefix(4) {
+            guard let list = await body(ArchiveTrailers.filesURL(for: candidate)) else { whole = false; continue }
+            guard let stream = ArchiveTrailers.stream(in: list, identifier: candidate.identifier) else { continue }
+            found.append(TrailerCandidate(stream: stream, speech: ArchiveTrailers.speech(of: candidate)))
+            // The best one, and another for when it does not answer.
+            if found.count == 2 { break }
+        }
+        return Answer(value: found, whole: whole)
+    }
+}

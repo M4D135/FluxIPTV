@@ -43,6 +43,8 @@ public struct IPTVItem: Identifiable, Hashable, Codable, Sendable {
     public let isSeriesCollection: Bool
 
     public var logoURL: URL? { Self.url(logo) }
+    /// Whether a picture was given for it, without building its address.
+    public var hasPicture: Bool { logo?.isEmpty == false }
     /// Optional wide artwork supplied by the provider.
     public var backdropURL: URL? { Self.url(backdrop) }
     public var directURL: URL? { Self.url(direct) }
@@ -84,17 +86,23 @@ public struct IPTVDetails: Hashable, Codable, Sendable {
     public var genre: String?
     public var cast: String?
     public var director: String?
+    /// The title of the film in its own language, and its number in The Movie
+    /// Database: what its trailer is looked up with.
+    public var originalTitle: String?
+    public var tmdbID: String?
     /// Kept as its text, as the addresses of a title are.
     private var trailer: String?
     public var trailerURL: URL? {
         get { trailer.flatMap { URL(string: $0) } }
         set { trailer = newValue?.absoluteString }
     }
-    public init(synopsis: String? = nil, year: String? = nil, duration: String? = nil, rating: String? = nil, genre: String? = nil, cast: String? = nil, director: String? = nil, trailerURL: URL? = nil) {
+    public init(synopsis: String? = nil, year: String? = nil, duration: String? = nil, rating: String? = nil, genre: String? = nil, cast: String? = nil, director: String? = nil, trailerURL: URL? = nil, originalTitle: String? = nil, tmdbID: String? = nil) {
         self.synopsis = synopsis; self.year = year; self.duration = duration; self.rating = rating; self.genre = genre; self.cast = cast; self.director = director; self.trailer = trailerURL?.absoluteString
+        self.originalTitle = originalTitle; self.tmdbID = tmdbID
     }
     public func fillingMissing(from fallback: IPTVDetails) -> IPTVDetails {
-        var filled = IPTVDetails(synopsis: synopsis ?? fallback.synopsis, year: year ?? fallback.year, duration: duration ?? fallback.duration, rating: rating ?? fallback.rating, genre: genre ?? fallback.genre, cast: cast ?? fallback.cast, director: director ?? fallback.director)
+        var filled = IPTVDetails(synopsis: synopsis ?? fallback.synopsis, year: year ?? fallback.year, duration: duration ?? fallback.duration, rating: rating ?? fallback.rating, genre: genre ?? fallback.genre, cast: cast ?? fallback.cast, director: director ?? fallback.director,
+                                 originalTitle: originalTitle ?? fallback.originalTitle, tmdbID: tmdbID ?? fallback.tmdbID)
         filled.trailer = TrailerPreviewRoute.preferredURL(from: [trailerURL, fallback.trailerURL].compactMap { $0 })?.absoluteString
             ?? trailer ?? fallback.trailer
         return filled

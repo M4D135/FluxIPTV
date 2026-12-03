@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(tvOS)
+import UIKit
+#endif
 
 /// A lazy stack can locate a strip before its cells exist. Keeping strip IDs
 /// separate from item IDs lets a remote restore any title without registering
@@ -11,11 +14,20 @@ struct FluxCatalogStripID: Hashable {
         self.axis = axis
         number = max(0, index) / max(1, axis == .vertical ? columns : horizontalRows)
     }
+
+    init(number: Int, axis: CatalogScrollAxis) {
+        self.axis = axis
+        self.number = number
+    }
 }
 
 /// Vertical strips are rows, read left to right. Horizontal strips are columns,
 /// read top to bottom. Only the cells of the mounted strips are constructed;
 /// `CatalogItems` continues sharing its immutable catalogue storage.
+///
+/// A strip carries the half of a gap on both sides of it, so that a frame of
+/// whole strips shows nothing of the next one, and a strip brought into the
+/// frame stands there as the others do.
 struct FluxContinuousCatalogGrid<Cell: View>: View {
     let items: CatalogItems
     let axis: CatalogScrollAxis
@@ -25,6 +37,7 @@ struct FluxContinuousCatalogGrid<Cell: View>: View {
     let columnSpacing: CGFloat
     let rowSpacing: CGFloat
     let cell: (IPTVItem) -> Cell
+    @Environment(\.fluxArtwork) private var artworkEnabled
 
     init(items: CatalogItems, axis: CatalogScrollAxis, columns: Int, horizontalRows: Int,
          cellWidth: CGFloat, columnSpacing: CGFloat, rowSpacing: CGFloat,
@@ -39,21 +52,25 @@ struct FluxContinuousCatalogGrid<Cell: View>: View {
 
     @ViewBuilder var body: some View {
         if axis == .vertical {
-            LazyVStack(alignment: .leading, spacing: rowSpacing) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(0..<stripCount, id: \.self) { strip in
                     HStack(alignment: .top, spacing: columnSpacing) {
                         cells(in: strip)
                     }
+                    .padding(.vertical, rowSpacing / 2)
                     .id(stripID(strip))
+                    .onAppear { prepare(around: strip) }
                 }
             }
         } else {
-            LazyHStack(alignment: .top, spacing: columnSpacing) {
+            LazyHStack(alignment: .top, spacing: 0) {
                 ForEach(0..<stripCount, id: \.self) { strip in
                     VStack(alignment: .leading, spacing: rowSpacing) {
                         cells(in: strip)
                     }
+                    .padding(.horizontal, columnSpacing / 2)
                     .id(stripID(strip))
+                    .onAppear { prepare(around: strip) }
                 }
             }
         }
@@ -63,11 +80,150 @@ struct FluxContinuousCatalogGrid<Cell: View>: View {
         FluxCatalogStripID(index: number * span, axis: axis, columns: columns, horizontalRows: horizontalRows)
     }
 
+    /// The pictures of the strips next to one that has come on the screen.
+    private func prepare(around strip: Int) {
+        guard artworkEnabled else { return }
+        ArtworkAhead.prepare([1, 2, -1, -2].flatMap { pictures(in: strip + $0) })
+    }
+
+    private func pictures(in strip: Int) -> [URL] {
+        let first = strip * span
+        guard strip >= 0, first < items.count else { return [] }
+        return (first..<min(items.count, first + span)).compactMap { items[$0].logoURL }
+    }
+
     private func cells(in strip: Int) -> some View {
         let first = strip * span
         return ForEach(0..<min(span, items.count - first), id: \.self) { offset in
             let item = items[first + offset]
             cell(item).frame(width: max(1, cellWidth)).id(item.id)
         }
+    }
+}
+
+#if os(tvOS)
+/// The remote moves the focus, and the system the list: it brings the title
+/// reached to a distance of the edge, between two rows. The list comes to
+/// rest on whole ones (`CatalogRowRest`).
+private struct FluxStripRest: ScrollTargetBehavior {
+    let pitch: CGFloat
+    let axis: CatalogScrollAxis
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        let from = context.originalTarget.rect
+        if axis == .vertical {
+            target.rect.origin.y = rest(target.rect.minY, from: from.minY, frame: context.containerSize.height, length: context.contentSize.height)
+        } else {
+            target.rect.origin.x = rest(target.rect.minX, from: from.minX, frame: context.containerSize.width, length: context.contentSize.width)
+        }
+    }
+
+    private func rest(_ proposed: CGFloat, from current: CGFloat, frame: CGFloat, length: CGFloat) -> CGFloat {
+        CGFloat(CatalogRowRest.offset(proposed: Double(proposed), from: Double(current), pitch: Double(pitch),
+                                      frame: Double(frame), length: Double(length)))
+    }
+}
+#endif
+
+#if os(tvOS)
+/// The list of strips that the screen shows, as the system scrolls it.
+@MainActor final class FluxStripList {
+    weak var view: UIScrollView?
+    var pitch: CGFloat = 0
+    /// What of the frame stands out of sight on both sides of the strips.
+    var bleed: CGFloat = 0
+    var axis = CatalogScrollAxis.vertical
+
+    private var known: UIScrollView? {
+        guard pitch > 0, let view, view.window != nil else { return nil }
+        return view
+    }
+    private var frame: CGFloat {
+        guard let view = known else { return 0 }
+        return axis == .vertical ? view.bounds.height : view.bounds.width
+    }
+
+    /// Where of the frame `strip` stands when the list opens on it.
+    func anchor(strip: Int, shown: Int) -> CGFloat {
+        CGFloat(CatalogRowRest.anchor(row: strip, rows: shown, pitch: Double(known == nil ? 0 : pitch),
+                                      frame: Double(frame), bleed: Double(bleed)))
+    }
+
+    /// Moves the list no further than it takes to see `strip`, whole strips
+    /// in its frame. False where the list is not on the screen yet.
+    func reveal(_ strip: Int, shown: Int) -> Bool {
+        guard let view = known else { return false }
+        let vertical = axis == .vertical
+        let inset = vertical ? view.adjustedContentInset.top : view.adjustedContentInset.left
+        let offset = (vertical ? view.contentOffset.y : view.contentOffset.x) + inset
+        let length = vertical ? view.contentSize.height : view.contentSize.width
+        let first = CatalogRowRest.first(showing: strip, from: Int((offset / pitch).rounded()), rows: shown)
+        let wanted = min(max(0, CGFloat(first) * pitch), max(0, length - frame))
+        guard abs(wanted - offset) > 0.5 else { return true }
+        var target = view.contentOffset
+        if vertical { target.y = wanted - inset } else { target.x = wanted - inset }
+        view.setContentOffset(target, animated: !UIAccessibility.isReduceMotionEnabled)
+        return true
+    }
+}
+
+/// Tells which scroll view of the system holds the strips.
+private struct FluxStripFinder: UIViewRepresentable {
+    let list: FluxStripList
+    let pitch: CGFloat
+    let bleed: CGFloat
+    let axis: CatalogScrollAxis
+
+    func makeUIView(context: Context) -> Finder { Finder(list: list) }
+    func updateUIView(_ view: Finder, context: Context) {
+        list.pitch = pitch; list.bleed = bleed; list.axis = axis
+        view.find()
+    }
+
+    final class Finder: UIView {
+        private let list: FluxStripList
+        init(list: FluxStripList) {
+            self.list = list
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+        required init?(coder: NSCoder) { nil }
+        override func didMoveToWindow() { super.didMoveToWindow(); find() }
+        func find() {
+            guard window != nil else { return }
+            var above = superview
+            while let view = above, !(view is UIScrollView) { above = view.superview }
+            list.view = above as? UIScrollView
+        }
+    }
+}
+#endif
+
+extension View {
+    /// A list of strips `pitch` apart, in a frame that holds whole ones. A
+    /// Mac scrolls freely under two fingers; its keys move by whole strips.
+    @ViewBuilder func fluxRestsOnStrips(_ pitch: CGFloat, axis: CatalogScrollAxis) -> some View {
+        #if os(tvOS)
+        scrollTargetBehavior(FluxStripRest(pitch: pitch, axis: axis))
+        #else
+        self
+        #endif
+    }
+
+    /// The strips of a list, in its scroll view: what moves it knows where
+    /// they stand.
+    @ViewBuilder func fluxStrips(_ handles: FluxScrollHandles, pitch: CGFloat, bleed: CGFloat, axis: CatalogScrollAxis) -> some View {
+        #if os(tvOS)
+        background(FluxStripFinder(list: handles.strips, pitch: pitch, bleed: bleed, axis: axis).accessibilityHidden(true))
+        #else
+        self
+        #endif
+    }
+
+    /// A list whose frame goes out of sight by `bleed` at its top and at its
+    /// foot. A lazy list builds the strips its frame reaches: the one right
+    /// outside of what is seen is there, and the remote goes to it.
+    func fluxBleeds(_ bleed: CGFloat) -> some View {
+        padding(.vertical, -bleed).clipped()
     }
 }

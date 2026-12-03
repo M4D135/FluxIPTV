@@ -10,13 +10,15 @@ struct CatalogSleeveArtwork: View {
     var titled = false
     /// A dense catalogue uses the whole cell, including vintage posters.
     var fillsCell = false
+    /// Of the roundest of the two formats.
+    static let radius: CGFloat = 6
 
     var body: some View {
         let format = CasePackageFormat.resolve(year: item.details.year)
         return GeometryReader { geometry in
             let width = geometry.size.width * (format == .vhs && !fillsCell ? 0.89 : 1)
             let spine = fillsCell ? max(1, width * 0.008) : max(format == .vhs ? 6 : 3, width * (format == .vhs ? 0.055 : 0.026))
-            let radius: CGFloat = format == .vhs ? 6 : 4
+            let radius: CGFloat = format == .vhs ? Self.radius : 4
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             HStack(spacing: 0) {
                 #if os(tvOS)

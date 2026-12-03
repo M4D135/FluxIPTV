@@ -1,4 +1,4 @@
-// Draws the icons of FLUX IPTV from code: the Mac and iPhone icon, the
+// Draws the icons of Dock IPTV from code: the Mac and iPhone icon, the
 // layered icon of the Apple TV and its Top Shelf images. Nothing is taken
 // from a font or a symbol set: the television, the play mark and the
 // letters of the name are drawn here.
@@ -6,7 +6,8 @@
 //   swift scripts/make-icons.swift [repository]
 //
 // writes FluxIPTVMac/Assets.xcassets (Mac, iPhone, iPad) and
-// FluxIPTVMac/AssetsTV.xcassets (Apple TV) with their Contents.json files.
+// FluxIPTVMac/AssetsTV.xcassets (Apple TV) with their Contents.json files,
+// and the banner of the Android television.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -203,23 +204,24 @@ func play(_ c: CGContext, center: CGPoint, unit: CGFloat, bold: Bool = false) {
 func letter(_ character: Character) -> (path: CGMutablePath, width: CGFloat) {
     let p = CGMutablePath()
     switch character {
-    case "F":
-        p.move(to: CGPoint(x: 58, y: 0)); p.addLine(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 0, y: 100))
-        p.move(to: CGPoint(x: 0, y: 48)); p.addLine(to: CGPoint(x: 44, y: 48))
-        return (p, 58)
-    case "L":
-        p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 0, y: 100)); p.addLine(to: CGPoint(x: 56, y: 100))
-        return (p, 56)
-    case "U":
-        p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 0, y: 64))
-        p.addQuadCurve(to: CGPoint(x: 32, y: 100), control: CGPoint(x: 0, y: 100))
-        p.addQuadCurve(to: CGPoint(x: 64, y: 64), control: CGPoint(x: 64, y: 100))
-        p.addLine(to: CGPoint(x: 64, y: 0))
+    case "D":
+        p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 24, y: 0))
+        p.addCurve(to: CGPoint(x: 24, y: 100), control1: CGPoint(x: 86, y: 0), control2: CGPoint(x: 86, y: 100))
+        p.addLine(to: CGPoint(x: 0, y: 100)); p.closeSubpath()
+        return (p, 70)
+    case "O":
+        p.addEllipse(in: CGRect(x: 0, y: 0, width: 82, height: 100))
+        return (p, 82)
+    case "C":
+        // Open on the right, a third of a circle.
+        p.addArc(center: CGPoint(x: 41, y: 50), radius: 50, startAngle: -0.30 * .pi, endAngle: 0.30 * .pi, clockwise: true,
+                 transform: CGAffineTransform(translationX: 41, y: 0).scaledBy(x: 0.82, y: 1).translatedBy(x: -41, y: 0))
+        return (p, 68)
+    case "K":
+        p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 0, y: 100))
+        p.move(to: CGPoint(x: 60, y: 0)); p.addLine(to: CGPoint(x: 2, y: 56))
+        p.move(to: CGPoint(x: 22, y: 38)); p.addLine(to: CGPoint(x: 64, y: 100))
         return (p, 64)
-    case "X":
-        p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 66, y: 100))
-        p.move(to: CGPoint(x: 66, y: 0)); p.addLine(to: CGPoint(x: 0, y: 100))
-        return (p, 66)
     case "I":
         p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 0, y: 100))
         return (p, 0)
@@ -266,7 +268,7 @@ func shelf(_ width: Int, _ height: Int) -> CGContext {
     sky(c, rect)
     floor(c, rect, horizon: rect.height * 0.77, strength: 0.9)
     let h = rect.height
-    let name = word("FLUX", height: h * 0.27, tracking: h * 0.085)
+    let name = word("DOCK", height: h * 0.27, tracking: h * 0.085)
     let tag = word("IPTV", height: h * 0.085, tracking: h * 0.06)
     let mark = h * 0.62
     let gap = h * 0.16
@@ -286,6 +288,32 @@ func shelf(_ width: Int, _ height: Int) -> CGContext {
     c.setStrokeColor(rgb(0xBFF4FF, 0.86))
     c.setShadow(offset: .zero, blur: h * 0.02, color: rgb(cyan, 0.8))
     c.addPath(place(tag.path, at: CGPoint(x: textLeft + h * 0.01, y: top + h * 0.27 + h * 0.075))); c.strokePath()
+    c.restoreGState()
+    return c
+}
+
+/// The banner of an Android television: the mark and the name, without the
+/// glow that a picture this small would blur.
+func banner(_ width: Int, _ height: Int) -> CGContext {
+    let c = canvas(width, height, opaque: true)
+    let rect = CGRect(x: 0, y: 0, width: width, height: height)
+    sky(c, rect)
+    let h = rect.height
+    let name = word("DOCK", height: h * 0.21, tracking: h * 0.07)
+    let tag = word("IPTV", height: h * 0.08, tracking: h * 0.062)
+    let mark = h * 0.56, gap = h * 0.12
+    let markWidth = mark * 640 / 700 + h * 0.05
+    let left = (rect.width - markWidth - gap - name.width) / 2
+    let center = CGPoint(x: left + markWidth / 2, y: h * 0.52)
+    television(c, center: center, unit: mark, bold: true)
+    play(c, center: center, unit: mark, bold: true)
+    let textLeft = left + markWidth + gap, top = h * 0.315
+    c.saveGState()
+    c.setLineCap(.round); c.setLineJoin(.round)
+    c.setStrokeColor(rgb(0xFFFFFF)); c.setLineWidth(h * 0.21 * 0.2)
+    c.addPath(place(name.path, at: CGPoint(x: textLeft, y: top))); c.strokePath()
+    c.setStrokeColor(rgb(0x9FEFFF)); c.setLineWidth(h * 0.08 * 0.19)
+    c.addPath(place(tag.path, at: CGPoint(x: textLeft, y: top + h * 0.21 + h * 0.10))); c.strokePath()
     c.restoreGState()
     return c
 }
@@ -425,4 +453,6 @@ json(["assets": [
     ["filename": "Top Shelf Image Wide.imageset", "idiom": "tv", "role": "top-shelf-image-wide", "size": "2320x720"],
     ["filename": "Top Shelf Image.imageset", "idiom": "tv", "role": "top-shelf-image", "size": "1920x720"],
 ], "info": xcode], brand.appendingPathComponent("Contents.json"))
+// Android television.
+save(banner(320, 180), repository.appendingPathComponent("ports/android/res/drawable-xhdpi/flux_tv_banner.png"))
 print("Icons drawn in \(shared.path) and \(television.path)")

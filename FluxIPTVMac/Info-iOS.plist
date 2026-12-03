@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>fr</string>
 	<key>CFBundleDisplayName</key>
-	<string>Flux IPTV</string>
+	<string>Dock IPTV</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -26,7 +26,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Flux IPTV se connecte au serveur de vos chaînes quand il se trouve sur votre réseau local (box, NAS).</string>
+	<string>Dock IPTV se connecte au serveur de vos chaînes quand il se trouve sur votre réseau local (box, NAS).</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

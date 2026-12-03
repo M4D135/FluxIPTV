@@ -12,7 +12,7 @@ extension View {
     /// A translucent highlight on the player's glass plate, with an edge visible over moving video.
     func playerGlassKey<S: InsettableShape>(_ shape: S, highlighted: Bool, restingOpacity: Double) -> some View {
         background(Color.white.opacity(highlighted ? 0.22 : restingOpacity), in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(highlighted ? 0.82 : 0.18), lineWidth: highlighted ? 2 : 1)
+            .overlay(shape.strokeBorder(FluxSelection.frame(highlighted, otherwise: Color.white.opacity(0.18)), lineWidth: highlighted ? FluxSelection.line : 1)
                 .allowsHitTesting(false))
     }
 }
@@ -893,10 +893,10 @@ struct DeskKeyStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
             configuration.label
                 .font(Desk.font(.body, .semibold)).lineLimit(1)
-                .foregroundStyle(lit ? Color.black : .white)
+                .foregroundStyle(FluxSelection.ink(lit, otherwise: Color.white))
                 .padding(.horizontal, Desk.pt(18)).padding(.vertical, Desk.pt(10))
-                .background(lit ? Color.white : prominent ? tint.opacity(0.34) : Color.white.opacity(0.10), in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(lit ? 0 : 0.18), lineWidth: 1).allowsHitTesting(false))
+                .background(FluxSelection.fill(lit, otherwise: prominent ? tint.opacity(0.34) : Color.white.opacity(0.10)), in: shape)
+                .overlay(shape.strokeBorder(FluxSelection.frame(lit, otherwise: Color.white.opacity(0.18)), lineWidth: lit ? FluxSelection.line : 1).allowsHitTesting(false))
                 .scaleEffect(configuration.isPressed ? 0.97 : lit && !reduceMotion ? 1.04 : 1)
                 .opacity(isEnabled ? 1 : 0.4)
                 .contentShape(shape)

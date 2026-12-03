@@ -1,0 +1,537 @@
+import SwiftUI
+import AVFoundation
+
+#if os(macOS) || os(tvOS)
+
+/// The name under which the remote and the keys know a tile of the home
+/// screen: the same title may stand on the shelves of two destinations.
+struct HomeTileFocus: Equatable {
+    private static let prefix = "home-tile-"
+    let destination: FluxDockItem
+    let tile: String
+
+    var id: String { Self.prefix + destination.rawValue + "-" + tile }
+
+    init(_ destination: FluxDockItem, _ tile: String) {
+        self.destination = destination; self.tile = tile
+    }
+    init?(_ id: String?) {
+        guard let id, id.hasPrefix(Self.prefix) else { return nil }
+        let name = id.dropFirst(Self.prefix.count)
+        guard let dash = name.firstIndex(of: "-"), let destination = FluxDockItem(rawValue: String(name[..<dash])) else { return nil }
+        self.destination = destination
+        tile = String(name[name.index(after: dash)...])
+    }
+}
+
+// MARK: - What the shelves hold
+
+/// The shelves of the home screen, one for each destination of its bar. They
+/// are made again when what they show has changed; the films and the series
+/// of a list are looked through apart from the screen, once for each list.
+@MainActor final class HomeShelfModel: ObservableObject {
+    @Published private(set) var shelves: [FluxDockItem: HomeShelf] = [:]
+    private struct Pick { let source: IPTVLibrary.HomeSource; let items: [IPTVItem]; let newest: Bool }
+    private var picks: [IPTVMediaKind: Pick] = [:]
+    private var asked: [IPTVMediaKind: (source: IPTVLibrary.HomeSource, task: Task<Void, Never>)] = [:]
+
+    func refresh(_ library: IPTVLibrary, history: ViewingHistory, language: String) {
+        for kind in [IPTVMediaKind.movie, .series] {
+            guard let source = library.homeSource(kind, language: language) else {
+                asked[kind]?.task.cancel()
+                asked[kind] = nil; picks[kind] = nil
+                continue
+            }
+            guard picks[kind]?.source != source, asked[kind]?.source != source else { continue }
+            asked[kind]?.task.cancel()
+            let task = Task { @MainActor [weak self, weak library] in
+                guard let found = await library?.homeTitles(kind, from: source), !Task.isCancelled, let self, let library else { return }
+                self.picks[kind] = Pick(source: source, items: found.items, newest: found.newest)
+                self.asked[kind] = nil
+                self.build(library, history: history, language: language)
+            }
+            asked[kind] = (source, task)
+        }
+        build(library, history: history, language: language)
+    }
+
+    private func build(_ library: IPTVLibrary, history: ViewingHistory, language: String) {
+        var next: [FluxDockItem: HomeShelf] = [:]
+        let resume = unfinished(library, history: history)
+        func show(_ item: FluxDockItem, _ shelf: HomeShelf) { if !shelf.isEmpty { next[item] = shelf } }
+        func titles(_ kind: IPTVMediaKind) -> HomeShelf {
+            let pick = picks[kind]
+            return HomeShelf.titles(resume: resume.filter { $0.item?.kind == kind },
+                                    newest: pick?.newest == true ? pick?.items ?? [] : [], discover: pick?.newest == false ? pick?.items ?? [] : [])
+        }
+        show(.movie, titles(.movie))
+        show(.series, titles(.series))
+        if let source = library.homeSource(.live, language: language) {
+            let recent = library.dockShelf.recents.filter { $0.target == .channel && $0.sourceID == library.selectedSourceID }
+                .compactMap { library.catalogItem(id: $0.itemID) }.filter { !AdultCategory.matches($0.group) }
+            let favorites = library.presets.lists(for: .live).flatMap { contents(of: $0, library, limit: HomeShelf.channelLimit) }
+            let category = library.homeChannels(from: source)
+            show(.live, HomeShelf.channels(recent: recent, favorites: favorites, category: category.items, name: category.name))
+        }
+        show(.favorites, HomeShelf.lists(library.presets.lists.map { list in
+            // Under « Favoris », the list of each kind is named by its kind.
+            let name = list.id == FavoritePresets.defaultID(for: list.kind)
+                ? InterfaceLanguage.text(list.kind == .live ? "Chaînes" : list.kind == .movie ? "Films" : "Séries") : list.name
+            return (list.id, name, list.kind, contents(of: list, library, limit: HomeShelf.listTitles))
+        }))
+        let films = picks[.movie] ?? picks[.series]
+        show(.search, HomeShelf.searches(library.recentSearches, films: films?.items ?? [], newest: films?.newest ?? true))
+        show(.settings, HomeShelf.pages(PlaybackSettingsView.Page.allCases.map(\.rawValue)))
+        if next != shelves { shelves = next }
+    }
+
+    /// The films and the episodes left unfinished, the last one first. A
+    /// series stands once, on the episode watched last.
+    private func unfinished(_ library: IPTVLibrary, history: ViewingHistory) -> [HomeTile] {
+        let source = library.selectedSourceID, shelf = library.dockShelf
+        var seen = Set<String>()
+        return history.entries.values.lazy.filter(\.resumable).sortedPrefix(40) { $0.updated > $1.updated }.compactMap { entry in
+            let shortcut: DockShortcut
+            if let recent = shelf.recent(played: entry.id, sourceID: source) { shortcut = recent }
+            else if let film = library.catalogItem(id: entry.id), film.kind == .movie, film.sourceID == source { shortcut = DockShortcut(item: film) }
+            else { return nil }
+            guard let item = library.catalogItem(id: shortcut.itemID), item.kind != .live, !AdultCategory.matches(item.group),
+                  seen.insert(item.id).inserted else { return nil }
+            return HomeTile(.title(item), resume: shortcut, progress: entry.fraction)
+        }
+    }
+
+    /// The first titles of a list, in the order of their names: a list keeps them in none.
+    private func contents(of list: FavoritePreset, _ library: IPTVLibrary, limit: Int) -> [IPTVItem] {
+        library.favoriteContents(list).lazy.compactMap { library.catalogItem(id: $0) }.filter { $0.kind == list.kind }
+            .sortedPrefix(limit) { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}
+
+/// What the home screen remembers without showing it.
+@MainActor final class HomeShelfMemory {
+    /// The tile that the remote left on each shelf.
+    var tiles: [FluxDockItem: String] = [:]
+    /// The rows in which the channels stand on the screen.
+    var screenRows = 2
+    /// The icon of the bar that the remote came up from.
+    var icon: String?
+    /// Whether the shelf of the selected destination is on the screen.
+    var shown = false
+
+    /// The picture of a channel, on its way from its tile to the player.
+    private var picture: (id: String, player: AVPlayer)?
+    private var pictureRelease: Task<Void, Never>?
+    func keepPicture(_ player: AVPlayer, of id: String) {
+        pictureRelease?.cancel()
+        picture = (id, player)
+        // Nobody took it: it does not go on playing unseen.
+        pictureRelease = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled, let self, let left = self.picture else { return }
+            left.player.replaceCurrentItem(with: nil)
+            self.picture = nil
+        }
+    }
+    func takePicture(of id: String) -> AVPlayer? {
+        guard let kept = picture else { return nil }
+        pictureRelease?.cancel()
+        picture = nil
+        guard kept.id == id else { kept.player.replaceCurrentItem(with: nil); return nil }
+        return kept.player
+    }
+}
+
+// MARK: - Where they stand
+
+/// The lengths of the shelves, in a window or on a television.
+struct HomeShelfMetrics: Equatable {
+    /// What a tile grows by under the remote.
+    static let grow: CGFloat = 1.07
+
+    let unit: CGFloat
+    let cover: CGSize
+    /// The rows in which the channels stand: two, where a picture of a half
+    /// of the height is still worth looking at.
+    let screenRows: Int
+    /// The picture of a channel and its lines.
+    let screen: CGSize
+    /// The plate of a name.
+    let plate: CGSize
+    let margin: CGFloat
+
+    var gap: CGFloat { 26 * unit }
+    var groupGap: CGFloat { 54 * unit }
+    var rowGap: CGFloat { 26 * unit }
+    /// The name of a part of the shelf, and what stands under it.
+    var heading: CGFloat { 30 * unit }
+    var headingGap: CGFloat { 22 * unit }
+    var height: CGFloat { heading + headingGap + cover.height }
+
+    init(height: CGFloat, unit: CGFloat, margin: CGFloat) {
+        self.unit = unit; self.margin = margin
+        cover = CGSize(width: (height * 2 / 3).rounded(), height: height)
+        let row = ((height - 26 * unit) / 2).rounded(.down)
+        func screen(_ height: CGFloat, text: CGFloat) -> CGSize {
+            let picture = max(1, height - HomeChannelTile.captionHeight(unit: unit, text: text))
+            return CGSize(width: (picture * 16 / 9).rounded(), height: height)
+        }
+        let small = screen(row, text: 1)
+        screenRows = small.width >= 250 * unit ? 2 : 1
+        self.screen = screenRows == 2 ? small : screen(min(height, 284 * unit).rounded(.down), text: HomeChannelTile.largeText)
+        plate = CGSize(width: max(250 * unit, small.width), height: row)
+    }
+    /// How large the lines of a channel are.
+    var screenText: CGFloat { screenRows == 2 ? 1 : HomeChannelTile.largeText }
+}
+
+/// Where the home screen draws the name of what is selected and its shelf.
+struct HomeShelfPlace: Equatable {
+    let metrics: HomeShelfMetrics
+    let headlineTop: CGFloat
+    let headlineHeight: CGFloat
+    let shelfTop: CGFloat
+
+    /// Between the line at the top of the screen and the icons of the bar at
+    /// their largest; nil where that leaves no room for a shelf.
+    init?(size: CGSize, top: CGFloat, foot: CGFloat, unit: CGFloat, margin: CGFloat) {
+        let headline = 158 * unit, between = 26 * unit, heading = 52 * unit
+        let room = foot - 22 * unit - top - 8 * unit - headline - between - heading
+        let height = min(430 * unit, room)
+        guard height >= 190 * unit, size.width >= 700 * unit else { return nil }
+        metrics = HomeShelfMetrics(height: height.rounded(), unit: unit, margin: margin)
+        // What is left over goes above the name, then under the shelf.
+        let spare = max(0, room - height)
+        headlineTop = top + 8 * unit + spare * 0.4
+        headlineHeight = headline
+        shelfTop = headlineTop + headline + between
+    }
+}
+
+// MARK: - A shelf
+
+struct HomeShelfView: View {
+    let shelf: HomeShelf
+    let destination: FluxDockItem
+    let metrics: HomeShelfMetrics
+    /// The tile that the keys are on; a television shows its own focus.
+    let selected: String?
+    let favorites: Set<String>
+    let accent: Color
+    let reduceMotion: Bool
+    /// The channel under the remote shows its picture, as in the list.
+    let preview: LiveTVPreviewController
+    let focus: FocusState<String?>.Binding
+    let programme: (IPTVItem, Date) -> EPGProgramme?
+    let activate: (HomeTile) -> Void
+    let hold: (IPTVItem) -> Void
+    let hover: (HomeTile?) -> Void
+
+    /// The room that a tile takes when it grows, out of the frame of the list.
+    private var bleed: CGFloat { 24 * metrics.unit }
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: metrics.groupGap) {
+                    ForEach(shelf.groups) { group in groupView(group) }
+                }
+                .padding(.horizontal, metrics.margin)
+                .padding(.vertical, bleed)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .frame(height: metrics.height + 2 * bleed)
+            .padding(.vertical, -bleed)
+            #if os(macOS)
+            .onChange(of: selected) { _, id in
+                guard let id else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo(id) }
+            }
+            #endif
+        }
+        #if os(tvOS)
+        .focusSection()
+        #endif
+    }
+
+    private func groupView(_ group: HomeShelf.Group) -> some View {
+        VStack(alignment: .leading, spacing: metrics.headingGap) {
+            heading(group)
+                .font(.system(size: 21 * metrics.unit, weight: .semibold)).lineLimit(1)
+                .foregroundStyle(.white.opacity(0.92))
+                .shadow(color: .black.opacity(0.7), radius: 6, y: 1)
+                .frame(height: metrics.heading, alignment: .bottomLeading)
+                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: metrics.gap) {
+                ForEach(group.columns(screens: metrics.screenRows), id: \.first?.id) { column in
+                    VStack(alignment: .leading, spacing: metrics.rowGap) {
+                        ForEach(column) { tile in button(tile, shape: group.shape) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func heading(_ group: HomeShelf.Group) -> Text {
+        switch group.part {
+        case .resume: Text("À reprendre")
+        case .channels: Text("Vos chaînes")
+        case .live: group.name.map { Text(verbatim: $0) } ?? Text("En direct")
+        case .newest: Text("Derniers ajouts")
+        case .discover: Text("À découvrir")
+        case .list: Text(verbatim: group.name ?? "")
+        case .queries: Text("Recherches récentes")
+        case .pages: Text("Toutes les pages")
+        }
+    }
+
+    // MARK: A tile
+
+    private func button(_ tile: HomeTile, shape: HomeShelf.Shape) -> some View {
+        let id = HomeTileFocus(destination, tile.id).id
+        return FluxHoldButton(hold: tile.item.map { item in { hold(item) } }, action: { activate(tile) },
+                              holdLabel: "Favoris et listes", holdHint: "Maintenir pour choisir les favoris et les listes.") {
+            FluxFocused(id: id, logical: selected == id) { focused in
+                face(tile, shape: shape, focused: focused)
+                    .scaleEffect(focused && !reduceMotion ? HomeShelfMetrics.grow : 1)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: focused)
+            }
+        }
+        .buttonStyle(FluxBareButtonStyle()).fluxFocus(focus, id: id, quiet: true).id(id)
+        .accessibilityLabel(label(tile))
+        .accessibilityIdentifier(id)
+        #if os(macOS)
+        .onHover { inside in hover(inside ? tile : nil) }
+        .contextMenu {
+            if let item = tile.item {
+                Button(item.kind == .live ? "Regarder" : "Ouvrir", systemImage: "play.fill") { activate(tile) }
+                Button("Favoris et listes", systemImage: "star") { hold(item) }
+            }
+        }
+        #endif
+    }
+
+    private func label(_ tile: HomeTile) -> Text {
+        switch tile.content {
+        case .title(let item): Text(verbatim: tile.resume?.title ?? item.name)
+        case .query(let text): Text(verbatim: text)
+        case .page(let name): Text(LocalizedStringKey(PlaybackSettingsView.Page(rawValue: name)?.title ?? name))
+        }
+    }
+
+    @ViewBuilder private func face(_ tile: HomeTile, shape: HomeShelf.Shape, focused: Bool) -> some View {
+        switch tile.content {
+        case .title(let item):
+            if shape == .screen { channel(item, focused: focused) } else { cover(tile, item: item, focused: focused) }
+        case .query(let text):
+            plate(symbol: "magnifyingglass", tint: accent, text: Text(verbatim: text), focused: focused)
+        case .page(let name):
+            let page = PlaybackSettingsView.Page(rawValue: name)
+            plate(symbol: page?.icon ?? "gearshape", tint: page?.tint ?? accent, text: Text(LocalizedStringKey(page?.title ?? name)), focused: focused)
+        }
+    }
+
+    private func cover(_ tile: HomeTile, item: IPTVItem, focused: Bool) -> some View {
+        CatalogSleeveArtwork(item: item, titled: true, fillsCell: true)
+            .frame(width: metrics.cover.width, height: metrics.cover.height)
+            .overlay(alignment: .bottom) {
+                if let progress = tile.progress {
+                    VStack(alignment: .leading, spacing: 8 * metrics.unit) {
+                        if let badge = tile.resume?.badge {
+                            Text(verbatim: badge).font(.system(size: 18 * metrics.unit, weight: .semibold)).foregroundStyle(.white)
+                        }
+                        bar(progress)
+                    }
+                    .padding(.horizontal, 14 * metrics.unit).padding(.bottom, 14 * metrics.unit).padding(.top, 40 * metrics.unit)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: CatalogSleeveArtwork.radius, bottomTrailingRadius: CatalogSleeveArtwork.radius))
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if favorites.contains(item.id) {
+                    Image(systemName: "star.fill").font(.system(size: 18 * metrics.unit)).foregroundStyle(.yellow)
+                        .padding(8 * metrics.unit).background(.black.opacity(0.75), in: Circle()).padding(10 * metrics.unit)
+                }
+            }
+            .overlay { if focused { FluxSelectionFrame(radius: CatalogSleeveArtwork.radius) } }
+            .contentShape(Rectangle())
+    }
+
+    private func bar(_ progress: Double) -> some View {
+        Capsule().fill(.white.opacity(0.28))
+            .frame(height: 5 * metrics.unit)
+            .overlay(alignment: .leading) {
+                GeometryReader { geometry in
+                    Capsule().fill(.white).frame(width: geometry.size.width * CGFloat(min(1, max(0.03, progress))))
+                }
+            }
+    }
+
+    /// A channel, and what it broadcasts now: told again every minute.
+    private func channel(_ item: IPTVItem, focused: Bool) -> some View {
+        TimelineView(.everyMinute) { context in
+            let now = programme(item, context.date)
+            HomeChannelTile(item: item, favorite: favorites.contains(item.id), focused: focused, accent: accent,
+                            size: metrics.screen, unit: metrics.unit, text: metrics.screenText,
+                            programme: now, progress: now.map { $0.fraction(at: context.date) }, preview: preview)
+        }
+    }
+
+    private func plate(symbol: String, tint: Color, text: Text, focused: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18 * metrics.unit, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            Image(systemName: symbol).font(.system(size: 38 * metrics.unit, weight: .medium)).foregroundStyle(tint)
+                .frame(height: 46 * metrics.unit)
+            Spacer(minLength: 4)
+            text.font(.system(size: 22 * metrics.unit, weight: .semibold)).foregroundStyle(.white)
+                .lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
+        }
+        .padding(20 * metrics.unit)
+        .frame(width: metrics.plate.width, height: metrics.plate.height, alignment: .leading)
+        .background(Color(red: 0.06, green: 0.07, blue: 0.10).opacity(0.80), in: shape)
+        .overlay { shape.strokeBorder(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
+        .overlay { if focused { FluxSelectionFrame(radius: 18 * metrics.unit) } }
+        .contentShape(Rectangle())
+    }
+}
+
+/// A channel of a shelf: its logo, or its picture once the remote rests on
+/// it, its name, and what it broadcasts.
+private struct HomeChannelTile: View {
+    /// In one row the tiles are larger, and so are their lines.
+    static let largeText: CGFloat = 1.28
+    private static func name(_ unit: CGFloat, _ text: CGFloat) -> CGFloat { 18 * unit * text }
+    private static func line(_ unit: CGFloat, _ text: CGFloat) -> CGFloat { 15 * unit * text }
+    private static func gap(_ unit: CGFloat) -> CGFloat { 7 * unit }
+    /// The lines under the picture: the frames of the texts use these same
+    /// heights, whatever the font of the platform.
+    static func captionHeight(unit: CGFloat, text: CGFloat) -> CGFloat {
+        gap(unit) + (name(unit, text) + line(unit, text)) * 1.25 + unit
+    }
+
+    let item: IPTVItem
+    let favorite: Bool
+    let focused: Bool
+    let accent: Color
+    let size: CGSize
+    let unit: CGFloat
+    let text: CGFloat
+    let programme: EPGProgramme?
+    let progress: Double?
+    let preview: LiveTVPreviewController
+
+    private var picture: CGSize { CGSize(width: size.width, height: size.height - Self.captionHeight(unit: unit, text: text)) }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: LiveTVChannelTile.radius, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [Color(red: 0.13, green: 0.15, blue: 0.20), Color(red: 0.04, green: 0.05, blue: 0.07)],
+                               startPoint: .top, endPoint: .bottom)
+                ArtworkView(url: item.logoURL, fit: true) {
+                    Image(systemName: "tv").font(.system(size: 34 * unit * text, weight: .light)).foregroundStyle(.white.opacity(0.45))
+                }
+                .frame(width: picture.width * 0.54, height: picture.height * 0.56)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if focused { LiveTVTilePreview(preview: preview, itemID: item.id) }
+                if favorite {
+                    Image(systemName: "star.fill").font(.system(size: 15 * unit * text)).foregroundStyle(.yellow)
+                        .padding(7 * unit * text).background(.black.opacity(0.75), in: Circle()).padding(9 * unit)
+                        .frame(maxWidth: .infinity, alignment: .topTrailing)
+                }
+                if let progress {
+                    Rectangle().fill(.white.opacity(0.24)).frame(height: 5 * unit)
+                        .overlay(alignment: .leading) { Rectangle().fill(accent).frame(width: picture.width * CGFloat(min(1, max(0.02, progress)))) }
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
+            }
+            .frame(width: picture.width, height: picture.height)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1).allowsHitTesting(false) }
+            .overlay { if focused { FluxSelectionFrame(radius: LiveTVChannelTile.radius) } }
+            Text(verbatim: item.name)
+                .font(.system(size: Self.name(unit, text), weight: focused ? .semibold : .medium))
+                .foregroundStyle(.white.opacity(focused ? 1 : 0.92))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .shadow(color: .black.opacity(0.7), radius: 4 * unit, y: 1)
+                .frame(height: Self.name(unit, text) * 1.25, alignment: .leading)
+                .padding(.top, Self.gap(unit)).padding(.horizontal, 4 * unit)
+            Text(verbatim: programme?.title ?? item.group)
+                .font(.system(size: Self.line(unit, text)))
+                .foregroundStyle(.white.opacity(0.76))
+                .lineLimit(1)
+                .shadow(color: .black.opacity(0.7), radius: 4 * unit, y: 1)
+                .frame(height: Self.line(unit, text) * 1.25, alignment: .leading)
+                .padding(.top, unit).padding(.horizontal, 4 * unit)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - The name of what is selected
+
+/// What the home screen says of its selection: a place and what it holds,
+/// or a title and what is known of it.
+struct HomeHeadline: Equatable {
+    let id: String
+    let title: String
+    let line: String
+    /// A title of a shelf, whose details are read in full once the selection
+    /// rests on it.
+    var tile: HomeTile? = nil
+    var programme: EPGProgramme? = nil
+}
+
+struct HomeHeadlineView: View {
+    let headline: HomeHeadline
+    @ObservedObject var stage: SelectionStage
+    let unit: CGFloat
+    /// The list is on its way: what it holds is not known yet.
+    let loading: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8 * unit) {
+            Text(headline.title)
+                .font(.system(size: (headline.tile == nil ? 58 : 46) * unit, weight: .bold)).tracking(-1.1 * unit)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .accessibilityAddTraits(.isHeader)
+            if let item = headline.tile?.item {
+                details(item)
+            } else if !headline.line.isEmpty {
+                Text(headline.line).font(.system(size: 23 * unit, weight: .medium)).foregroundStyle(.white.opacity(0.88)).lineLimit(1)
+                    .opacity(loading ? 0 : 1)
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.65), radius: 12 * unit, y: 3 * unit)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home-headline")
+    }
+
+    @ViewBuilder private func details(_ item: IPTVItem) -> some View {
+        let known = stage.info(for: item).details
+        let line = headline.line.isEmpty ? facts(known, group: item.group) : headline.line
+        HStack(spacing: 14 * unit) {
+            Text(line).lineLimit(1)
+            if item.kind != .live, let rating = TitleFacts.rating(known.rating) {
+                Text("Note \(rating)").font(.system(size: 19 * unit, weight: .semibold))
+                    .padding(.horizontal, 10 * unit).padding(.vertical, 3 * unit)
+                    .background(.white.opacity(0.18), in: Capsule())
+            }
+        }
+        .font(.system(size: 22 * unit, weight: .medium)).foregroundStyle(.white.opacity(0.88))
+        if let story = item.kind == .live ? headline.programme?.summary ?? headline.programme?.subtitle : TitleFacts.clean(known.synopsis) {
+            Text(story).font(.system(size: 20 * unit)).foregroundStyle(.white.opacity(0.80))
+                .lineLimit(2).frame(maxWidth: 1_080 * unit, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func facts(_ details: IPTVDetails, group: String) -> String {
+        let parts = [TitleFacts.year(details.year), TitleFacts.duration(details.duration),
+                     TitleFacts.genres(details.genre, limit: 3).joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? group : parts.joined(separator: "  ·  ")
+    }
+}
+#endif

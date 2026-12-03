@@ -37,6 +37,12 @@ import UIKit.UIGestureRecognizerSubclass
     /// The pointer of the panel on top, or of the screens.
     var controller: FluxPointerController? { controllers.last { $0.value != nil }?.value }
 
+    /// Runs `act` once the lists have said where their titles stand.
+    func whenFramesAreKnown(_ act: @escaping () -> Void) {
+        guard let controller else { act(); return }
+        controller.whenFramesAreKnown(act)
+    }
+
     /// One pointer belongs to the window, including panels with their own
     /// hosting controller. Opening or closing one keeps the point the user
     /// left; a newly mounted panel must not start at the centre of the TV.
@@ -294,14 +300,31 @@ extension EnvironmentValues {
     }
 }
 
+private struct FluxPointerTracksKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// Whether the titles and the rows of the lists say where they stand. A
+    /// list that scrolls told it sixty times a second for each of them, to a
+    /// pointer that only the mode « Souris » has.
+    var fluxPointerTracks: Bool {
+        get { self[FluxPointerTracksKey.self] }
+        set { self[FluxPointerTracksKey.self] = newValue }
+    }
+}
+
 private struct FluxPointerTargetModifier: ViewModifier {
     let id: String
     let focus: (_ again: Bool) -> Void
     let holds: (() -> Bool)?
     var activate: (() -> Void)? = nil
+    /// Says where it stands while the pointer is the remote only.
+    var quiet = false
     /// What stands under a panel is disabled: the pointer leaves it alone.
     @Environment(\.isEnabled) private var enabled
     @Environment(\.fluxPointerLayer) private var layer
+    @Environment(\.fluxPointerTracks) private var tracks
     /// Its token, and its last frame, which redraw nothing as they change.
     @State private var place = Place()
 
@@ -315,11 +338,15 @@ private struct FluxPointerTargetModifier: ViewModifier {
     struct Frames: Equatable {
         var shown: CGRect
         var full: CGRect
+        static let unknown = Frames(shown: .null, full: .null)
     }
 
     func body(content: Content) -> some View {
+        let silent = quiet && !tracks
         content
-            .onGeometryChange(for: Frames.self) { Frames(shown: Self.shownFrame($0), full: $0.frame(in: .global)) } action: { frames in
+            .onGeometryChange(for: Frames.self) { proxy in
+                silent ? .unknown : Frames(shown: Self.shownFrame(proxy), full: proxy.frame(in: .global))
+            } action: { frames in
                 place.frame = frames.shown
                 place.full = frames.full
                 record(enabled: enabled)
@@ -358,11 +385,12 @@ extension View {
     /// The pointer of a television can rest on this control and give it the
     /// focus. After `.focused(binding, equals: id)`, never between a button
     /// and it.
-    func fluxPointerTarget(_ id: String, _ binding: FocusState<String?>.Binding, activate: (() -> Void)? = nil) -> some View {
+    func fluxPointerTarget(_ id: String, _ binding: FocusState<String?>.Binding, quiet: Bool = false,
+                           activate: (() -> Void)? = nil) -> some View {
         modifier(FluxPointerTargetModifier(id: id, focus: { again in
             if again { binding.wrappedValue = nil }
             binding.wrappedValue = id
-        }, holds: nil, activate: activate))
+        }, holds: nil, activate: activate, quiet: quiet))
     }
 
     /// The same, for a focus state of another kind: `id` names the control.
@@ -537,6 +565,8 @@ struct FluxRemoteHost<Content: View>: View {
 /// own: the environment of the scene does not cross into it.
 final class FluxPhaseRelay: ObservableObject {
     @Published var phase: ScenePhase
+    /// Whether the lists say where their titles stand (`fluxPointerTracks`).
+    @Published var tracks = false
     init(_ phase: ScenePhase) { self.phase = phase }
 }
 
@@ -546,6 +576,7 @@ private struct FluxPhaseRoot<Content: View>: View {
     let content: Content
     var body: some View {
         content.environment(\.scenePhase, relay.phase).environment(\.fluxPointerLayer, layer)
+            .environment(\.fluxPointerTracks, relay.tracks)
     }
 }
 
@@ -807,12 +838,33 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         #endif
     }
 
+    /// How many are waiting for the frames of the lists.
+    private var framesAsked = 0
+    private func followFrames() {
+        let tracks = pointerActive || framesAsked > 0
+        if relay.tracks != tracks { relay.tracks = tracks }
+    }
+    fileprivate func whenFramesAreKnown(_ act: @escaping () -> Void) {
+        guard !pointerActive else { act(); return }
+        framesAsked += 1
+        followFrames()
+        Task { @MainActor [weak self] in
+            // One drawing tells the controls, the next one has their frames.
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            act()
+            guard let self else { return }
+            framesAsked -= 1
+            followFrames()
+        }
+    }
+
     /// The recognizers and the pointer follow the mode and what covers the
     /// screens.
     func refresh() {
         guard isViewLoaded else { return }
         let active = pointerActive
         if !active { leaveRail() }
+        followFrames()
         pan.isEnabled = active
         arrows.isEnabled = active
         hold.isEnabled = settings.toggles && !FluxPointerState.shared.suspended
@@ -2184,27 +2236,66 @@ private final class FluxPointerToast: UIVisualEffectView {
 }
 /// A SwiftUI button receives Select as a native press on tvOS. Observe the
 /// focused button in the window, including when the pointer moved focus to it.
-struct FluxSelectHold: UIViewRepresentable {
-    @Environment(\.isFocused) private var focused
-    let began: () -> Void
-    let held: () -> Void
+/// OK held down on the control that has the focus. One watch on the window
+/// serves them all: each title of a catalogue brought a view and a recogniser
+/// of its own, built again with every row that came on the screen.
+@MainActor final class FluxSelectHolds {
+    static let shared = FluxSelectHolds()
+
+    /// What a control does as OK goes down on it, and once OK was held.
+    @MainActor final class Hold {
+        var began: () -> Void = {}
+        var held: () -> Void = {}
+    }
+
+    private weak var current: Hold?
+    private let watch: Watch
+
+    private init() {
+        watch = Watch()
+        watch.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        watch.allowedTouchTypes = []
+        watch.cancelsTouchesInView = false
+        watch.delaysTouchesBegan = false
+        watch.delaysTouchesEnded = false
+        watch.target = { [weak self] in self?.current }
+    }
+
+    /// The remote has come on a control, or has left it.
+    func focus(_ hold: Hold, _ has: Bool) {
+        if has {
+            guard current !== hold else { return }
+            watch.cancelPending()
+            current = hold
+            install()
+        } else if current === hold {
+            current = nil
+            watch.cancelPending()
+        }
+    }
+
+    private func install() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.compactMap(\.keyWindow).first ?? scenes.flatMap(\.windows).first, watch.view !== window else { return }
+        watch.view?.removeGestureRecognizer(watch)
+        window.addGestureRecognizer(watch)
+    }
 
     /// Observe the original press without entering a recognition contest with
     /// the native SwiftUI button, which still owns release and accessibility.
-    final class Watch: UIGestureRecognizer {
-        var began: (() -> Void)?
-        var held: (() -> Void)?
+    private final class Watch: UIGestureRecognizer {
+        var target: (() -> Hold?)?
         private var deadline: Task<Void, Never>?
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
             guard !FluxRemoteKeys.shared.ownsNativePress("remote.select"),
-                  presses.contains(where: { $0.type == .select }) else { state = .failed; return }
-            began?()
+                  presses.contains(where: { $0.type == .select }), let hold = target?() else { state = .failed; return }
+            hold.began()
             deadline?.cancel()
-            deadline = Task { @MainActor [weak self] in
+            deadline = Task { @MainActor [weak self, weak hold] in
                 try? await Task.sleep(nanoseconds: 650_000_000)
-                guard !Task.isCancelled else { return }
-                self?.held?()
+                guard !Task.isCancelled, let self, let hold, target?() === hold else { return }
+                hold.held()
             }
         }
         override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { cancelPending(); state = .failed }
@@ -2214,34 +2305,21 @@ struct FluxSelectHold: UIViewRepresentable {
         override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
         override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
     }
+}
 
-    final class Target: UIView {
-        let watch = Watch()
-        var buttonHasFocus = false { didSet { if buttonHasFocus != oldValue { installGesture() } } }
-        override func didMoveToWindow() { super.didMoveToWindow(); installGesture() }
-        private func installGesture() {
-            if watch.view !== window || !buttonHasFocus {
-                watch.cancelPending()
-                watch.view?.removeGestureRecognizer(watch)
-            }
-            if buttonHasFocus && watch.view == nil { window?.addGestureRecognizer(watch) }
-        }
-    }
-    func makeUIView(context: Context) -> Target {
-        let view = Target()
-        view.accessibilityElementsHidden = true
-        view.isUserInteractionEnabled = false
-        view.watch.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
-        view.watch.allowedTouchTypes = []
-        view.watch.cancelsTouchesInView = false
-        view.watch.delaysTouchesBegan = false
-        view.watch.delaysTouchesEnded = false
-        return view
-    }
-    func updateUIView(_ view: Target, context: Context) {
-        view.watch.began = began
-        view.watch.held = held
-        view.buttonHasFocus = focused
+/// In the label of a button: what OK held down on it does.
+struct FluxSelectHold: ViewModifier {
+    let began: () -> Void
+    let held: () -> Void
+    @Environment(\.isFocused) private var focused
+    @State private var hold = FluxSelectHolds.Hold()
+
+    func body(content: Content) -> some View {
+        hold.began = began
+        hold.held = held
+        return content
+            .onChange(of: focused, initial: true) { _, now in FluxSelectHolds.shared.focus(hold, now) }
+            .onDisappear { FluxSelectHolds.shared.focus(hold, false) }
     }
 }
 
