@@ -14,9 +14,9 @@ try {
   await fs.writeFile(path.join(temp, "package.json"), JSON.stringify(release));
   await fs.copyFile(path.join(here, "main.cjs"), path.join(temp, "main.cjs"));
   await fs.cp(path.resolve(here, "../../web"), path.join(temp, "web"), {recursive:true});
-  await packager({ dir: temp, out: path.resolve(output), platform, arch, name: "FLUX IPTV",
+  await packager({ dir: temp, out: path.resolve(output), platform, arch, name: "Dock IPTV",
     electronVersion: devDependencies.electron, asar: true, prune: false,
-    win32metadata: {CompanyName: "M4D135", ProductName: "FLUX IPTV"},
+    win32metadata: {CompanyName: "M4D135", ProductName: "Dock IPTV"},
 
   });
 } finally { await fs.rm(temp, {recursive:true, force:true}); }

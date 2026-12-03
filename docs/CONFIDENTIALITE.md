@@ -1,6 +1,6 @@
-# Politique de confidentialité de FLUX IPTV sur Apple
+# Politique de confidentialité de Dock IPTV sur Apple
 
-Mise à jour le 2 décembre 2026. FLUX IPTV lit les sources que vous ajoutez sur Mac, iPhone, iPad et Apple TV. Vous pouvez l’utiliser sans compte FLUX. L’application ne contient ni publicité ni outil de mesure d’audience.
+Mise à jour le 4 décembre 2026. Dock IPTV, anciennement FLUX IPTV, lit les sources que vous ajoutez sur Mac, iPhone, iPad et Apple TV. Vous pouvez l’utiliser sans compte Dock IPTV. L’application ne contient ni publicité ni outil de mesure d’audience.
 
 ## Sources et stockage
 
@@ -16,7 +16,7 @@ Votre fournisseur reçoit les requêtes de catalogue, d’identification et de l
 
 ## Guide des programmes sur Mac et Apple TV
 
-Lorsque vous ouvrez le Guide TV ou regardez une chaîne en direct, l’application peut télécharger les horaires depuis le serveur du guide XMLTV. Elle utilise l’adresse du guide saisie dans Réglages › Sources, celle annoncée par la playlist M3U ou celle de votre fournisseur Xtream. Le serveur du guide reçoit votre adresse IP et les paramètres de l’adresse demandée. Pour le guide automatique Xtream, ces paramètres comprennent votre identifiant et votre mot de passe. Une adresse de guide saisie manuellement peut aussi contenir un jeton d’accès. L’application la conserve avec les informations privées de la source.
+Lorsque vous ouvrez le Guide TV, regardez une chaîne en direct ou en choisissez une sur l’écran d’accueil, l’application peut télécharger les horaires depuis le serveur du guide XMLTV. Elle utilise l’adresse du guide saisie dans Réglages › Sources, celle annoncée par la playlist M3U ou celle de votre fournisseur Xtream. Le serveur du guide reçoit votre adresse IP et les paramètres de l’adresse demandée. Pour le guide automatique Xtream, ces paramètres comprennent votre identifiant et votre mot de passe. Une adresse de guide saisie manuellement peut aussi contenir un jeton d’accès. L’application la conserve avec les informations privées de la source.
 
 L’appareil garde en cache les identifiants et noms de chaînes, les horaires, les titres et les descriptions disponibles. Une empreinte de l’adresse du guide permet de reconnaître le cache correspondant. Tant que vous consultez le guide ou regardez le direct, l’application tente de renouveler ces données après six heures. Un guide téléchargé reste utilisable pendant sept jours au maximum. Le cache des guides de toutes les sources est limité à 128 Mio.
 
@@ -24,7 +24,7 @@ L’appareil garde en cache les identifiants et noms de chaînes, les horaires, 
 
 Lorsque les illustrations sont activées, un portrait de distribution manquant peut être recherché auprès de TVmaze avec le nom de la personne créditée. Une correspondance exacte peut entraîner le téléchargement de son portrait. Le compte du fournisseur et le nom du film ne font pas partie de cette recherche. Vous pouvez désactiver cette recherche en désactivant « Afficher les jaquettes » dans Réglages › Apparence. Lorsque le lecteur intégré d’une bande-annonce YouTube s’affiche sur Mac, iPhone ou iPad, il communique avec Google et YouTube. L’identifiant de la vidéo et l’origine de l’application sont utilisés pour l’intégration. Les données reçues par ces services relèvent de leurs propres politiques. [Confidentialité de TVmaze](https://www.tvmaze.com/site/privacy) · [Confidentialité de Google](https://policies.google.com/privacy)
 
-Lorsque « Chercher les bandes-annonces en ligne » est activé dans Réglages › Apparence, ouvrir la fiche d’un film dont la source ne fournit pas de bande-annonce lisible sur l’appareil déclenche au plus deux recherches. Le nom du film, tel que la source l’écrit et sans son étiquette de langue, est envoyé à Internet Archive (archive.org) pour y chercher sa bande-annonce. Si elle s’y trouve, son fichier est lu depuis archive.org. Si la source désigne une vidéo YouTube, l’identifiant de cette vidéo est envoyé à youtube.com pour vérifier qu’elle est toujours en ligne. Le compte du fournisseur, l’adresse de la source et l’historique de lecture ne font pas partie de ces recherches. L’appareil garde la réponse pendant un mois au plus, pour 400 films au plus, afin de ne pas reposer la question. Vous pouvez désactiver ces recherches dans Réglages › Apparence. [Conditions et confidentialité d’Internet Archive](https://archive.org/about/terms.php)
+Lorsque « Chercher les bandes-annonces en ligne » est activé dans Réglages › Apparence, ouvrir la fiche d’un film dont la source ne fournit pas de bande-annonce directement lisible déclenche quelques recherches. Le nom du film, sans son étiquette de langue, son année et son numéro public dans The Movie Database, quand la source les donne, sont envoyés à Wikidata (wikidata.org) pour retrouver son titre original et sa langue. Ces titres sont envoyés à Internet Archive (archive.org) pour y chercher sa bande-annonce. Si elle s’y trouve, son fichier est lu depuis archive.org. Sur les appareils où le lecteur YouTube s’affiche dans l’application, l’identifiant des vidéos que la source ou Wikidata désigne est envoyé à youtube.com pour vérifier qu’elles sont en ligne et lire leur titre. Le compte du fournisseur, l’adresse de la source et l’historique de lecture ne font pas partie de ces recherches. L’appareil garde la réponse pendant un mois au plus, pour 400 films au plus, afin de ne pas reposer la question. Vous pouvez désactiver ces recherches dans Réglages › Apparence. [Conditions et confidentialité d’Internet Archive](https://archive.org/about/terms.php) · [Confidentialité de Wikidata](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy)
 
 ## Mises à jour et démonstration
 
@@ -36,4 +36,4 @@ Les sources et les réglages restent sur l’appareil jusqu’à leur modificati
 
 ## Contacter le projet
 
-Pour une question sur le fonctionnement de FLUX IPTV, utilisez le suivi public du projet GitHub. Les messages qui y sont publiés sont visibles de tous. Gardez privés votre playlist, votre adresse de flux, vos identifiants et vos journaux non expurgés. [Questions sur FLUX IPTV](https://github.com/M4D135/FluxIPTV/issues)
+Pour une question sur le fonctionnement de Dock IPTV, utilisez le suivi public du projet GitHub. Les messages qui y sont publiés sont visibles de tous. Gardez privés votre playlist, votre adresse de flux, vos identifiants et vos journaux non expurgés. [Questions sur Dock IPTV](https://github.com/M4D135/FluxIPTV/issues)

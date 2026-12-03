@@ -1,8 +1,8 @@
-# FLUX IPTV 0.9.18 — build 59 — Bureau Mac : dock, colonnes et panneaux de verre
+# Dock IPTV (anciennement FLUX IPTV)
 
-[Ouvrir FLUX IPTV dans le navigateur](https://flux.estrasse.fr/). Chacun ajoute sa source dans **Réglages › Sources**. Les identifiants restent dans l’onglet. La lecture et le chargement du catalogue se font directement auprès du fournisseur en HTTP ou HTTPS. Si vous saisissez une adresse Xtream HTTP sur le site public, Flux vérifie d’abord si le fournisseur accepte HTTPS, puis se connecte en HTTPS quand cet accès est disponible. Le catalogue de démonstration s’ouvre depuis les mêmes réglages.
+[Ouvrir Dock IPTV dans le navigateur](https://flux.estrasse.fr/). Chacun ajoute sa source dans **Réglages › Sources**. Les identifiants restent dans l’onglet. La lecture et le chargement du catalogue se font directement auprès du fournisseur en HTTP ou HTTPS. Si vous saisissez une adresse Xtream HTTP sur le site public, Dock IPTV vérifie d’abord si le fournisseur accepte HTTPS, puis se connecte en HTTPS quand cet accès est disponible. Le catalogue de démonstration s’ouvre depuis les mêmes réglages.
 
-**Fournisseur accessible uniquement en HTTP sur téléphone** — Activez le profil WireGuard qui donne accès au VPS puis ouvrez [Flux sur le VPN](http://10.66.66.1/flux/). Dans **Charger une liste › Xtream Codes**, saisissez l’adresse du serveur, l’identifiant et le mot de passe. Le tunnel protège la page et le navigateur joint directement le fournisseur. Une source qui ne propose que HTTP transmet les identifiants en clair sur cette dernière liaison. Le fournisseur doit autoriser la lecture depuis le navigateur (CORS).
+**Fournisseur accessible uniquement en HTTP sur téléphone** — Activez le profil WireGuard qui donne accès au VPS puis ouvrez [Dock IPTV sur le VPN](http://10.66.66.1/flux/). Dans **Charger une liste › Xtream Codes**, saisissez l’adresse du serveur, l’identifiant et le mot de passe. Le tunnel protège la page et le navigateur joint directement le fournisseur. Une source qui ne propose que HTTP transmet les identifiants en clair sur cette dernière liaison. Le fournisseur doit autoriser la lecture depuis le navigateur (CORS).
 
 
 
@@ -280,8 +280,8 @@ Le curseur du volume, dans Réglages › Audio et sous-titres, se règle au poin
 L’archive contient les sources et l’installateur Mac, pas un binaire Apple précompilé.
 
 1. Sur Mac, quitter l’ancienne app et arrêter le lancement depuis Xcode.
-2. Décompresser, puis ouvrir **Installer Flux IPTV.command**. L’installateur compile sur ce Mac et vérifie le démarrage ; cette vérification ne remplace pas un essai de lecture.
-3. Vérifier **FLUX 0.9.15 · build 56** en bas de la colonne de Réglages.
+2. Décompresser, puis ouvrir **Installer Dock IPTV.command**. L’installateur compile sur ce Mac et vérifie le démarrage ; cette vérification ne remplace pas un essai de lecture.
+3. Vérifier **Dock IPTV** et sa version en bas de la colonne de Réglages.
 
 Prérequis de déploiement : macOS 14, iOS 17 ou tvOS 17. Installer Xcode complet pour compiler ; le verre natif demande la version 26 des systèmes, les versions antérieures reçoivent un matériau translucide. Sur iPhone/iPad ou Apple TV, ouvrir `FluxIPTV.xcodeproj`, choisir **FluxIPTViOS** ou **FluxIPTVTV**, puis renseigner l’équipe de signature pour un appareil physique.
 
@@ -289,7 +289,7 @@ Sur Mac, le mode automatique emploie AVPlayer pour HLS et le décodeur intégré
 
 ## Ouvrir le projet Apple TV
 
-Ouvrir **`FluxIPTV-AppleTV.xcodeproj`**, ou lancer **`Ouvrir Flux IPTV Apple TV.command`**. Le projet dédié contient uniquement la cible et le schéma **FluxIPTVTV**. Choisir ensuite une destination Apple TV et exécuter avec ⌘R. Le schéma lance par défaut la configuration Release optimisée, sans débogueur.
+Ouvrir **`FluxIPTV-AppleTV.xcodeproj`**, ou lancer **`Ouvrir Dock IPTV Apple TV.command`**. Le projet dédié contient uniquement la cible et le schéma **FluxIPTVTV**. Choisir ensuite une destination Apple TV et exécuter avec ⌘R. Le schéma lance par défaut la configuration Release optimisée, sans débogueur.
 
 « Mismatched platform » avec le schéma **FluxIPTV / My Mac** signifie que la destination ne correspond pas au schéma actif. Les détails sont dans [LISEZ-MOI APPLE TV.txt](<LISEZ-MOI APPLE TV.txt>) et la [documentation Apple](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices).
 

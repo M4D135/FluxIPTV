@@ -12,14 +12,14 @@ here = Path(__file__).resolve().parent
 version = json.loads((here / "package.json").read_text())["version"]
 bundle, destination = (Path(arg).resolve() for arg in sys.argv[1:])
 destination.mkdir(parents=True, exist_ok=True)
-if (bundle / "FLUX IPTV.exe").is_file():
+if (bundle / "Dock IPTV.exe").is_file():
     with zipfile.ZipFile(destination / "FLUX-Windows-x64.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         for file in sorted(bundle.rglob("*")):
             if file.is_file():
-                archive.write(file, Path("FLUX IPTV") / file.relative_to(bundle))
+                archive.write(file, Path("Dock IPTV") / file.relative_to(bundle))
     sys.exit()
 
-assert (bundle / "chrome-sandbox").is_file() and (bundle / "FLUX IPTV").is_file()
+assert (bundle / "chrome-sandbox").is_file() and (bundle / "Dock IPTV").is_file()
 control = f"""Package: flux-iptv
 Version: {version}
 Architecture: amd64
@@ -31,8 +31,8 @@ Description: Télévision, films et séries des catalogues IPTV de l’utilisate
 """
 desktop = """[Desktop Entry]
 Type=Application
-Name=FLUX IPTV
-Exec="/opt/flux-iptv/FLUX IPTV" %U
+Name=Dock IPTV
+Exec="/opt/flux-iptv/Dock IPTV" %U
 Icon=flux-iptv
 Categories=AudioVideo;Video;
 Terminal=false

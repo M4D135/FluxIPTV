@@ -37,9 +37,9 @@ namespace = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 ET.register_namespace("sparkle", namespace)
 rss = ET.Element("rss", version="2.0")
 channel = ET.SubElement(rss, "channel")
-ET.SubElement(channel, "title").text = "FLUX IPTV"
+ET.SubElement(channel, "title").text = "Dock IPTV"
 item = ET.SubElement(channel, "item")
-ET.SubElement(item, "title").text = "FLUX IPTV " + version
+ET.SubElement(item, "title").text = "Dock IPTV " + version
 ET.SubElement(item, f"{{{namespace}}}version").text = str(release["build"])
 ET.SubElement(item, f"{{{namespace}}}shortVersionString").text = version
 ET.SubElement(item, f"{{{namespace}}}minimumSystemVersion").text = "14.0"

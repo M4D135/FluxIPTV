@@ -10,7 +10,7 @@ if [[ ! -f "$project_path/project.pbxproj" ]]; then
   echo 'Projet introuvable : décompressez le dossier complet avant de lancer ce fichier.' >&2
   exit 1
 fi
-printf '\nFLUX IPTV — Apple TV\n\n'
+printf '\nDock IPTV — Apple TV\n\n'
 printf 'Schéma : FluxIPTVTV\nDestination : un simulateur Apple TV, ou votre Apple TV jumelée.\n'
 printf 'Pour une vraie Apple TV : choisissez votre équipe dans Signing & Capabilities.\n'
 printf 'Guide complet : LISEZ-MOI APPLE TV.txt\n\n'

@@ -47,7 +47,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if pgrep -x FluxIPTV >/dev/null 2>&1; then
-  printf 'Fermez FLUX IPTV (et arrêtez son exécution dans Xcode), puis relancez cet installateur.\n'
+  printf 'Fermez Dock IPTV (et arrêtez son exécution dans Xcode), puis relancez cet installateur.\n'
   exit 1
 fi
 # Keep a single install location; do not overwrite any system-owned directory.
@@ -68,7 +68,7 @@ if [[ -z "$IDENTITY" ]]; then
   IDENTITY="$(printf '%s\n' "$IDENTITIES" | awk '/"(Apple Development|Developer ID Application):/ {print $2; exit}')"
 fi
 IDENTITY="${IDENTITY:--}"
-printf '\nFLUX IPTV — installation macOS\n\n'
+printf '\nDock IPTV — installation macOS\n\n'
 if [[ "$IDENTITY" == '-' ]]; then
   printf 'Signature locale ad hoc : stable tant que cette application installée n’est pas remplacée.\nSi vous utilisez le Trousseau, une nouvelle compilation peut nécessiter une autorisation. Le stockage local privé optionnel évite cet accès.\n'
 else
@@ -96,7 +96,7 @@ otool -l "$BIN" | awk '/cmd LC_RPATH/{n=3} n>0{print;n--}'
 test -s "$STAGE/FluxIPTV.app/Contents/Frameworks/VLCKit.framework/VLCKit"
 codesign --verify --deep --strict --verbose=2 "$STAGE/FluxIPTV.app"
 if pgrep -x FluxIPTV >/dev/null 2>&1; then
-  printf 'FLUX IPTV a été relancé durant la compilation : fermez-le et réessayez.\n'
+  printf 'Dock IPTV a été relancé durant la compilation : fermez-le et réessayez.\n'
   exit 1
 fi
 if [[ -e "$DEST" ]]; then
@@ -127,4 +127,4 @@ done
 VERIFIED=1
 printf '%s\n' "$IDENTITY" > "$IDENTITY_FILE"
 printf '\nApplication installée et processus encore actif : %s\n' "$DEST"
-printf 'Le test vérifie le démarrage, pas la lecture vidéo. Ouvrez ensuite FLUX IPTV depuis Applications.\n'
+printf 'Le test vérifie le démarrage, pas la lecture vidéo. Ouvrez ensuite Dock IPTV depuis Applications.\n'

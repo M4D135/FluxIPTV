@@ -483,7 +483,9 @@ enum PlaybackResumeSmoke {
                 else { try await checkVLC(playback, expected: 0) }
             }
             #if os(macOS)
-            if kind == .series {
+            // No window gets the focus while the screen is locked:
+            // FLUX_RESUME_SKIP_FULL_SCREEN=1 leaves that step out.
+            if kind == .series, ProcessInfo.processInfo.environment["FLUX_RESUME_SKIP_FULL_SCREEN"] == nil {
                 // ContentView's cinema command operates on the app's key
                 // window. A background accessory window can ignore the toggle.
                 window.makeKeyAndOrderFront(nil)

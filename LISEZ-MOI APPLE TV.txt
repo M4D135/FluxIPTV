@@ -1,4 +1,4 @@
-FLUX IPTV 0.9.18 — BUILD 59 — PROJET APPLE TV
+Dock IPTV (anciennement FLUX IPTV) — projet Apple TV
 
 NOUVEAUTÉS DE LA 0.9.18 : la télévision en vignettes, comme Canal+.
 Chaque chaîne a sa vignette : son image en 16:9, son numéro, son nom et
@@ -241,7 +241,7 @@ illustrés : Néon 90, Verre nocturne, Art déco.
 L'aperçu des chaînes démarre après une seconde.
 APPLE TV 3 : l'Apple TV de 3e génération n'installe aucune application. Seule
 la recopie d'écran AirPlay d'un Mac, d'un iPhone ou d'un iPad peut y montrer
-Flux IPTV.
+Dock IPTV.
 
 NOUVEAUTÉS DE LA 0.9.3 : Réglages > Interface > Studio d'apparence. Chaque
 écran (accueil, TV, Films, Séries, Recherche, Réglages) garde son fond et son
@@ -264,7 +264,7 @@ maintenant avec ses voisines, comme sous le pointeur d'un Mac.
 1. Décompressez tout le dossier, en conservant Sources et FluxIPTVMac à côté
    des fichiers .xcodeproj. Les sources et les 16 fonds dessinés en 4K sont partagés.
 2. Ouvrez « FluxIPTV-AppleTV.xcodeproj », ou double-cliquez sur
-   « Ouvrir Flux IPTV Apple TV.command ».
+   « Ouvrir Dock IPTV Apple TV.command ».
 3. Le seul schéma de ce projet est « FluxIPTVTV ».
 4. Dans la destination, choisissez un simulateur Apple TV 4K ou votre
    Apple TV jumelée, puis cliquez sur Exécuter (triangle / ⌘R).

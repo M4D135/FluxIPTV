@@ -1,4 +1,4 @@
-name: FLUX Windows et Linux
+name: Dock IPTV Windows et Linux
 on:
   workflow_dispatch:
   push:
@@ -27,12 +27,12 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node --test ../../Tests/Web/*.test.mjs
       - run: npm run package -- ${{ matrix.platform }} x64 out
-      - run: python archive.py "out/FLUX IPTV-${{ matrix.platform }}-x64" out/downloads
+      - run: python archive.py "out/Dock IPTV-${{ matrix.platform }}-x64" out/downloads
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y ./out/downloads/*.deb
-          xvfb-run -a node smoke.mjs '/opt/flux-iptv/FLUX IPTV'
+          xvfb-run -a node smoke.mjs '/opt/flux-iptv/Dock IPTV'
       - if: runner.os == 'Windows'
         run: |
           unzip -q out/downloads/FLUX-Windows-x64.zip -d out/installation
-          node smoke.mjs 'out/installation/FLUX IPTV/FLUX IPTV.exe'
+          node smoke.mjs 'out/installation/Dock IPTV/Dock IPTV.exe'

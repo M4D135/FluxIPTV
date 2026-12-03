@@ -13,7 +13,7 @@ const policy = [
 ].join("; ");
 function openWindow() {
   const win = new BrowserWindow({
-    width: 1280, height: 820, backgroundColor: "#090a0f", title: "FLUX IPTV",
+    width: 1280, height: 820, backgroundColor: "#090a0f", title: "Dock IPTV",
     icon: path.join(__dirname, "web", "assets", "flux.png"),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
   });

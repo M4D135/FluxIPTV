@@ -1,7 +1,7 @@
-FLUX IPTV 0.9.18 — BUILD 59 — BUREAU MAC : DOCK, COLONNES ET VERRE - Installation sur votre Mac
+Dock IPTV (anciennement FLUX IPTV) - Installation sur votre Mac
 
-1. Quittez FLUX IPTV et arrêtez le projet s'il tourne dans Xcode.
-2. Décompressez l'archive et double-cliquez sur « Installer Flux IPTV.command ».
+1. Quittez Dock IPTV et arrêtez le projet s'il tourne dans Xcode.
+2. Décompressez l'archive et double-cliquez sur « Installer Dock IPTV.command ».
 3. L'installateur compile la version Debug autonome, vérifie la signature et la présence du décodeur macOS, puis la copie
    dans le dossier Applications de votre compte (~/Applications).
    Une installation déjà présente dans /Applications sera mise à jour si ce
@@ -9,10 +9,10 @@ FLUX IPTV 0.9.18 — BUILD 59 — BUREAU MAC : DOCK, COLONNES ET VERRE - Install
    L'installateur contrôle que le processus reste actif et restaure l'ancien
    bundle en cas d'échec du démarrage. Ce contrôle ne valide pas la lecture.
 4. Ensuite ouvrez uniquement FluxIPTV.app depuis le Finder ou le Dock.
-   Ne relancez pas l'installateur à chaque utilisation. Vérifiez « FLUX 0.9.18 ·
+   Ne relancez pas l'installateur à chaque utilisation. Vérifiez « Dock IPTV 0.9 ·
    build 59 » en bas de la colonne de Réglages, et la page Graphismes.
 
-La compilation Mac télécharge le décodeur stable auprès de VideoLAN et vérifie son empreinte. AVPlayer et VLC intégré lisent les médias dans FLUX.
+La compilation Mac télécharge le décodeur stable auprès de VideoLAN et vérifie son empreinte. AVPlayer et VLC intégré lisent les médias dans Dock IPTV.
 
 Prérequis : macOS 14+, Xcode complet déjà installé, Internet si Xcode résout les dépendances iOS/tvOS du projet partagé. Aucune utilisation de sudo ni suppression
 volontaire des données utilisateur ou des entrées du Trousseau.
@@ -26,7 +26,7 @@ Pour changer explicitement de certificat : FLUX_CODESIGN_IDENTITY=empreinte
 suivi du chemin vers l'installateur dans Terminal.
 
 Si le Finder bloque un script téléchargé, ouvrez Terminal, tapez bash suivi d'un
-espace, glissez le fichier « Installer Flux IPTV.command » dans la fenêtre du
+espace, glissez le fichier « Installer Dock IPTV.command » dans la fenêtre du
 Terminal puis validez. N'affaiblissez pas les réglages de sécurité de macOS.
 
 Journal : ~/Library/Logs/FluxIPTV/installation-*.log

@@ -1,4 +1,4 @@
-# Versions Windows, Linux et Android de FLUX
+# Versions Windows, Linux et Android de Dock IPTV
 
 Les trois applications embarquent le dossier `web/` de la révision compilée. L’accueil, le dock, les thèmes, les filtres et les fiches utilisent donc les mêmes fichiers que le site. Le programme démarre avec ses ressources locales. Les catalogues, flux, images du fournisseur et bandes-annonces distantes nécessitent une connexion.
 
@@ -8,9 +8,9 @@ Depuis `ports/desktop`, avec Node.js 24 et Python 3, exécuter `npm ci --ignore-
 
 ```shell
 npm run package -- win32 x64 out
-python3 archive.py "out/FLUX IPTV-win32-x64" out/downloads
+python3 archive.py "out/Dock IPTV-win32-x64" out/downloads
 npm run package -- linux x64 out
-python3 archive.py "out/FLUX IPTV-linux-x64" out/downloads
+python3 archive.py "out/Dock IPTV-linux-x64" out/downloads
 ```
 
 Le ZIP Windows contient l’exécutable et son moteur Chromium. Le DEB installe le lecteur dans `/opt/flux-iptv` et ajoute une entrée au menu. Le workflow **FLUX Windows et Linux** extrait le ZIP ou installe le DEB sur son système cible, ouvre l’application et vérifie le décodage d’une vidéo de démonstration.
