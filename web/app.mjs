@@ -978,7 +978,11 @@ function sleeve(i, cls = "") {
   }
   return cover;
 }
-function filmSheet(i, focusOffset) {
+// The sheet of a title has no key for the title before or after it: "pas de film suivant
+// precedent… ça fait des boutons supplementaire a gerer c pas pratique telecommande" (David,
+// 2/12), then, asked whether they stay where they were left, "vire" (3/12). Every version is
+// the one of the Mac, which has none.
+function filmSheet(i) {
   let playable = i;
   shownItem = i;
   detailJob?.abort();
@@ -989,17 +993,6 @@ function filmSheet(i, focusOffset) {
   const top = el("div", null, "detail-top");
   const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
   top.append(back, badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
-  const pool = currentRows.filter(row => row.kind === i.kind);
-  const index = pool.findIndex(row => row.id === i.id);
-  const neighbours = el("div", null, "film-neighbours");
-  let nextFocus;
-  for (const [offset, label, glyph] of [[-1,"Film précédent","back"], [1,"Film suivant","next"]]) {
-    if (index < 0 || !pool[index + offset]) continue;
-    const neighbour = namedButton(uiText(label), () => filmSheet(pool[index + offset], offset), glyph);
-    neighbour.className = offset < 0 ? "prev-film" : "next-film";
-    neighbours.append(neighbour);
-    if (focusOffset === offset) nextFocus = neighbour;
-  }
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
@@ -1017,8 +1010,8 @@ function filmSheet(i, focusOffset) {
   media.append(sleeve(i));
   const credits = el("section", null, "credits");
   box.dataset.layout = "film";
-  box.replaceChildren(top, col, media, credits, neighbours);
-  (nextFocus || primaryActions.firstElementChild).focus({preventScroll:true});
+  box.replaceChildren(top, col, media, credits);
+  primaryActions.firstElementChild.focus({preventScroll:true});
   const observers = [];
   function disconnectReaders() {
     for (const observer of observers) observer.disconnect();

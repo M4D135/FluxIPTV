@@ -1209,18 +1209,6 @@ fieldset {
   display: block;
   color: var(--muted);
 }
-.prev-film,
-.next-film {
-  position: absolute;
-  top: 49%;
-  padding: 0.65em;
-}
-.prev-film {
-  left: 3%;
-}
-.next-film {
-  right: 3%;
-}
 .detail-foot {
   text-align: center;
   position: absolute;
@@ -1529,10 +1517,6 @@ body[data-dock="off"]:not(.room-home) #dock { display: none; }
   }
   .detail-foot {
     display: none;
-  }
-  .prev-film,
-  .next-film {
-    top: 72%;
   }
   .shelf-head {
     flex-wrap: wrap;
@@ -2075,22 +2059,13 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 .cast-photo img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
 .film-pages { display: flex; }
 #details .film-pages button { padding: .2em .55em; min-height: 1.9em; margin-inline-end: .3em; }
-#details .film-neighbours { position: absolute; top: 48%; left: 0; width: 100%; height: 0; }
-#details .film-neighbours button { top: 0; padding: .55em .2em; width: 2.4vw; }
-#details .prev-film { left: .55vw; }
-#details .next-film { right: .55vw; }
-[dir="rtl"] .film-pages .symbol, [dir="rtl"] .film-neighbours .symbol { transform: scaleX(-1); }
-[dir="rtl"] #details .prev-film { left: auto; right: .55vw; }
-[dir="rtl"] #details .next-film { right: auto; left: .55vw; }
+[dir="rtl"] .film-pages .symbol { transform: scaleX(-1); }
 @media (max-width: 720px) {
   #details[data-layout="film"] {
     grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(4, max-content);
     grid-template-areas: "head" "media" "copy" "credits"; align-content: start; padding: 14px 12px 24px;
     font-size: 16px;
   }
-  #details .detail-top { padding-inline-end: 5.2em; }
-  #details .film-neighbours { top: 15px; right: 12px; left: auto; width: auto; display: flex; height: auto; }
-  #details .film-neighbours button { position: static; width: 2.1em; margin-inline-start: .2em; }
   #details .detail-poster { height: 54vw; max-height: 42vh; }
   #details .detail-poster .sleeve { width: 35vw; height: 100%; }
   .preview-screen { max-width: 74.6vh; }

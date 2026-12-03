@@ -2303,36 +2303,11 @@ struct FluxScreen: View, Equatable {
             suspended:modalOpen, automaticallyPreview: !returningToCase,
             expanded: usesDesk ? caseExpanded : true, hero: caseHero(item),
             credits: library.knownInfo(for: item)?.credits ?? heldCredits,
-            onPrevious: adjacentHeldFilm(-1) == nil ? nil : { turnHeldFilm(-1) },
-            onNext: adjacentHeldFilm(1) == nil ? nil : { turnHeldFilm(1) },
             seasonChanged: { number in heldSeasonNumber = number; heldEpisodeID = nil; seasonNumber = number })
         .id(item.id)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .opacity(usesDesk || caseExpanded ? 1 : 0)
         .deskBoxed()
-    }
-    /// Walk the same filtered catalogue, including the neighbouring page.
-    /// No grid is briefly exposed, and a rapid turn cancels the old metadata request.
-    private func adjacentHeldFilm(_ direction: Int) -> IPTVItem? {
-        guard !usesDesk, let item = heldItem, item.kind == .movie,
-              let index = visibleSlice.index(of: item.id) else { return nil }
-        let target = index + direction
-        guard target >= 0, target < visible.count else { return nil }
-        return visible[target]
-    }
-    private func turnHeldFilm(_ direction: Int) {
-        guard let item = adjacentHeldFilm(direction), !modalOpen else { return }
-        caseTransitionTask?.cancel(); caseDetailTask?.cancel()
-        let token = UUID(); caseToken = token
-        heldDetails = item.details
-        heldCredits = library.knownInfo(for: item)?.credits ?? IPTVTitleInfo(item: item).credits
-        heldSeasonNumber = nil; heldEpisodeID = nil; caseRemoteEvent = nil
-        caseExpanded = true; caseReleasing = false
-        returningToCase = false
-        library.selectedItemID = item.id
-        setPreview(item); revealCatalogItem(item.id); focusID = item.id
-        heldItem = item
-        requestCaseDetails(item, token: token)
     }
     /// Identifier shared with the sleeve that opened this fiche.
     private func sleeveID(_ item: IPTVItem, season: Int? = nil) -> String {

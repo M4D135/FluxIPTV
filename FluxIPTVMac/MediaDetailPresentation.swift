@@ -43,8 +43,6 @@ struct MediaDetailPresentation: View {
     /// Fetched for this title only: portraits are never guessed from names.
     var credits = IPTVTitleCredits()
     /// Nil at a catalogue boundary; changing a title never wraps the list.
-    var onPrevious: (() -> Void)? = nil
-    var onNext: (() -> Void)? = nil
     var initialSeasons: [IPTVSeason] = []
     var initialSeasonNumber: Int? = nil
     var initialEpisodeID: String? = nil
@@ -76,9 +74,6 @@ struct MediaDetailPresentation: View {
     @State private var filmSynopsisPageCount = 1
     @State private var castPage = 0
     @State private var castPageCount = 1
-    #if os(iOS)
-    @State private var filmEdgeReturnID = "play"
-    #endif
     @State private var focusedID = "play"
     @FocusState private var nativeFocus: String?
     @State private var startingPlayback = false
@@ -101,7 +96,7 @@ struct MediaDetailPresentation: View {
          initialSeasons: [IPTVSeason] = [], initialSeasonNumber: Int? = nil,
          initialEpisodeID: String? = nil, suspended: Bool = false, automaticallyPreview: Bool = true,
          expanded: Bool = true, hero: MediaDetailHero? = nil,
-         credits: IPTVTitleCredits = .init(), onPrevious: (() -> Void)? = nil, onNext: (() -> Void)? = nil,
+         credits: IPTVTitleCredits = .init(),
          seasonChanged: @escaping (Int) -> Void = { _ in }) {
         _automaticTrailerCancelled = State(initialValue: !automaticallyPreview)
         self.expanded = expanded
@@ -117,8 +112,6 @@ struct MediaDetailPresentation: View {
         self.isFavorite = isFavorite
         self.remoteEvent = remoteEvent
         self.credits = credits
-        self.onPrevious = onPrevious
-        self.onNext = onNext
         self.initialSeasons = initialSeasons
         self.initialSeasonNumber = initialSeasonNumber
         self.initialEpisodeID = initialEpisodeID
@@ -279,11 +272,6 @@ struct MediaDetailPresentation: View {
             #endif
             #if os(tvOS)
             if old != nil, focusedID != value, FluxPointerState.shared.isPointing(at: value) { cancelAutomaticTrailer() }
-            #endif
-            #if os(iOS)
-            if let old, (value == "detail-previous" || value == "detail-next"), focusRows.joined().contains(old) {
-                filmEdgeReturnID = old
-            }
             #endif
             focusedID = value
             if value.hasPrefix("episode:") { selectedEpisodeID = String(value.dropFirst("episode:".count)) }
@@ -480,13 +468,6 @@ struct MediaDetailPresentation: View {
                     }
                     .accessibilityIdentifier("media-detail-cast")
                 }
-                #if os(iOS)
-                HStack {
-                    filmNeighbourControl(previous: true)
-                    Spacer()
-                    filmNeighbourControl(previous: false)
-                }
-                #endif
             }
         }
     }
@@ -842,12 +823,6 @@ struct MediaDetailPresentation: View {
             enterSeason(number); return
         }
         #endif
-        #if os(iOS)
-        if !item.isSeriesCollection, [.up, .down, .left, .right].contains(action) {
-            moveWithinFilm(action)
-            return
-        }
-        #endif
         switch action {
         case .back, .home: dismiss()
         case .playPause: if trailer.isPresented { trailer.togglePlayback() } else { startPlayback() }
@@ -863,10 +838,6 @@ struct MediaDetailPresentation: View {
             case "trailer": operateTrailer()
             case "trailer-back": returnFromTrailer()
             case "trailer-cancel": cancelAutomaticTrailer(); setFocus("trailer")
-            #if os(iOS)
-            case "detail-previous": moveToNeighbour(previous: true)
-            case "detail-next": moveToNeighbour(previous: false)
-            #endif
             case "synopsis-previous": moveFilmSynopsis(-1)
             case "synopsis-next": moveFilmSynopsis(1)
             case "cast-previous": moveCast(-1)
@@ -875,48 +846,9 @@ struct MediaDetailPresentation: View {
             case "retry-episodes": seasonReload = UUID()
             default: startPlayback()
             }
-        #if os(iOS)
-        case .previous: if !item.isSeriesCollection { moveToNeighbour(previous: true) }
-        case .next: if !item.isSeriesCollection { moveToNeighbour(previous: false) }
-        #endif
         default: break
         }
     }
-
-    #if os(iOS)
-    /// Horizontal arrows first visit the controls of the current row, then
-    /// the visible edge arrow. Only a second outward press changes the film.
-    private func moveWithinFilm(_ action: RemoteAction) {
-        if focusedID == "detail-previous" || focusedID == "detail-next" {
-            let previous = focusedID == "detail-previous"
-            if action == (previous ? .left : .right) { moveToNeighbour(previous: previous); return }
-            let central = focusRows.flatMap { $0 }
-            let target: String
-            if action == .up { target = "back" }
-            else if action == .down { target = focusRows.last?.first ?? openingFocus }
-            else { target = central.contains(filmEdgeReturnID) ? filmEdgeReturnID : openingFocus }
-            setFocus(target)
-            return
-        }
-        if let row = focusRows.first(where: { $0.contains(focusedID) }) {
-            if action == .left, row.first == focusedID, onPrevious != nil {
-                filmEdgeReturnID = focusedID; setFocus("detail-previous"); return
-            }
-            if action == .right, row.last == focusedID, onNext != nil {
-                filmEdgeReturnID = focusedID; setFocus("detail-next"); return
-            }
-        }
-        if let target = RemoteNavigation.move(from: focusedID, action: action, rows: focusRows) { setFocus(target) }
-    }
-
-    private func moveToNeighbour(previous: Bool) {
-        guard !suspended, !startingPlayback,
-              let change = previous ? onPrevious : onNext else { return }
-        cancelHandoff(); cancelAutomaticTrailer(); trailer.stop()
-        change()
-    }
-
-    #endif
 
     private func moveFilmSynopsis(_ delta: Int) {
         guard filmSynopsisPageCount > 1 else { setFocus(openingFocus); return }
@@ -1050,22 +982,6 @@ struct MediaDetailPresentation: View {
             }
         }
     }
-
-    #if os(iOS)
-    @ViewBuilder private func filmNeighbourControl(previous: Bool) -> some View {
-        if item.kind == .movie {
-            let id = previous ? "detail-previous" : "detail-next"
-            let available = previous ? onPrevious != nil : onNext != nil
-            control(id, title: previous ? "Film précédent" : "Film suivant",
-                    icon: previous ? "chevron.left" : "chevron.right", iconOnly: true) {
-                moveToNeighbour(previous: previous)
-            }
-            .disabled(!available)
-            .accessibilityHint(available ? "Afficher la fiche de ce film sans revenir au catalogue." : "Fin de cette sélection de films.")
-        }
-    }
-
-    #endif
 
     private func crewText(_ people: [IPTVPersonCredit]) -> String {
         people.map { person in
