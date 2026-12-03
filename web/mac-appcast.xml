@@ -4,14 +4,14 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>FLUX IPTV</title>
     <item>
-      <title>FLUX IPTV 0.9.50</title>
-      <sparkle:version>92</sparkle:version>
-      <sparkle:shortVersionString>0.9.50</sparkle:shortVersionString>
+      <title>FLUX IPTV 0.9.51</title>
+      <sparkle:version>93</sparkle:version>
+      <sparkle:shortVersionString>0.9.51</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://flux.estrasse.fr/mises-a-jour/0.9.50/FLUX-macOS.zip" type="application/octet-stream" length="68458271" sparkle:edSignature="6tDMLHYKIefAhB6cI3V1DtG5Zxm+mI4oelVF9gxZwSKKBvsHOUjwSLaboeQPvus5EoPdv0F4Rc/gq8V+2v4cAQ=="></enclosure>
+      <enclosure url="https://flux.estrasse.fr/mises-a-jour/0.9.51/FLUX-macOS.zip" type="application/octet-stream" length="68524048" sparkle:edSignature="kU/qyhyLElZuNDFO6X+y47YO2fTRWe81q8xHFxi7M382LggYNbPvyuEJlRkbskAZYtzIY9dHH1Tj7RvjT7K2BQ=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 8KGAfBINr+71fLMOqCKXjuDb2XIeZ/1487dEN4/9LtGTyJ5y9C31Jo498FZ7cNcysCIs02kjluL8lVCD2NCgCA==
+edSignature: ZMR9NhrepZe2DfJjxF/q5AGzPHG2J/s9SBHwoTKpdGKWZzKNReaYpl92TrmKNdhJmqrKsKFMNgV+XdZberxuAQ==
 length: 943
 -->
