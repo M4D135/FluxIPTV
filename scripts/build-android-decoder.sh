@@ -1,6 +1,8 @@
 #!/bin/bash
 # Rebuild libVLC for Android from VideoLAN's pinned sources, without GPL code.
 # It runs in VideoLAN's own build image: see .github/workflows/android-decoder.yml.
+# With --prepare-only: the sources, the list of what is left out and the Java side
+# of the library, in a few minutes. Without: the sources and the native library.
 #
 # The library VideoLAN publishes for Android is built with its GPL parts (disc
 # navigation, Lua). Its build script also knows an LGPL configuration, which is
@@ -112,8 +114,19 @@ build_java() {
         echo "gradle absent : classes Java non construites" | tee -a "$receipt"
         return
     fi
-    (cd "$wrapper" && GRADLE_USER_HOME="$work/gradle-home" ANDROID_USER_HOME="$work/android-home" GRADLE_ABI="$abi" \
-        gradle --no-daemon :libvlc:assembleRelease)
+    # The repositories Gradle reads sometimes turn a build machine away for a minute.
+    local attempt
+    for attempt in 1 2 3 4; do
+        if (cd "$wrapper" && GRADLE_USER_HOME="$work/gradle-home" ANDROID_USER_HOME="$work/android-home" GRADLE_ABI="$abi" \
+                gradle --no-daemon :libvlc:assembleRelease); then
+            break
+        fi
+        if [[ $attempt == 4 ]]; then
+            echo "Gradle n'a pas construit la bibliothèque Java" >&2
+            exit 1
+        fi
+        sleep $((attempt * 90))
+    done
     local aar
     aar=$(find "$wrapper/libvlc/build/outputs/aar" -name '*.aar' | sort | head -1)
     [[ -n $aar ]]
@@ -185,8 +198,9 @@ build_native() {
 build() {
     local status=0
     prepare
-    build_java
-    if [[ $prepare_only == no ]]; then
+    if [[ $prepare_only == yes ]]; then
+        build_java
+    else
         build_native || status=1
     fi
     cat "$receipt"
