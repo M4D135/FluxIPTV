@@ -1,5 +1,24 @@
 # Suivi du travail — FLUX IPTV
 
+## 3 décembre, 6 h 59 · 0.9.53 (95) — plus de flèches « film précédent / suivant » sur la fiche, sur aucune version
+
+**Ses mots**, en réponse à mes trois questions de la 0.9.52 : « 1. j'ai pas maj, pas grav on verra. 2 vire . 3 c'etait la 39 avec lecteur integré qui plantait faudra voir... ».
+
+- **1.** Son boîtier n’a pas été mis à jour : la lecture instable qu’il décrivait (saccades, écran blanc au logo de lecture, films qui ne démarrent pas) était celle de la **0.9.39**, le lecteur de la page. Aucune des versions à lecteur de l’appareil (0.9.49 et suivantes) n’a encore tourné chez lui. Rien à corriger sur ce retour-là ; son essai reste à venir.
+- **2.** « vire » : les flèches de film voisin quittent la fiche partout.
+- **3.** Le moteur VLC pour Android : pas d’accord de téléchargement (« faudra voir »). Rien n’est téléchargé.
+
+**Ce qui est fait** (`3e1d488`). Il avait fait retirer ces flèches le 1ᵉʳ et le 2 décembre (« pas de film suivant precedent… ça fait des boutons supplementaire a gerer c pas pratique telecommande ») ; `21ce2f6` les avait ôtées du Mac et de l’Apple TV, mais elles restaient ailleurs :
+
+- **web et Android** : plus de flèches aux bords de la fiche d’un film, ni dans son en-tête sur un petit écran (`filmSheet`, `web/app.mjs` ; styles `.film-neighbours`, `.prev-film`, `.next-film` retirés, avec la marge qui leur faisait place) ;
+- **iPhone et iPad** : plus de touches « Film précédent » / « Film suivant » en bas de la fiche, ni de passage au film voisin par les flèches ou les touches précédent/suivant (`MediaDetailPresentation`) ; `ContentView` ne tourne plus les fiches (`adjacentHeldFilm`, `turnHeldFilm` retirés).
+
+Toutes les versions sont maintenant celle du Mac, la référence, qui n’en a pas. Les touches « Précédente » / « Suivante » du lecteur (changer de chaîne) ne sont pas concernées.
+
+**Vérifié** : 64 tests web, 332 tests du cœur ; types vérifiés pour tvOS, macOS et iOS (le code retiré n’existait que pour iOS : les applications Mac et Apple TV ne changent pas, leurs bancs, qui affirment déjà l’absence de ces flèches, n’ont pas été rejoués). Dans un navigateur, fiche d’un film du catalogue de démonstration : aucune flèche en taille téléviseur (960 × 540) ni en taille téléphone (390 × 844) ; « Retour au catalogue », « Voir le film », « Favoris », « Extrait du film » restent, la sélection s’ouvre sur « Voir le film ».
+
+**Pas vérifié** : la fiche sur un iPhone ou un iPad (ni simulateur ni appareil : le retrait est compilé, pas regardé) ; rien sur son boîtier.
+
 ## 3 décembre, 1 h 55 · 0.9.52 (94) — guide de la chaîne regardée et jaquettes sur Android et le web ; son retour sur la lecture Android TV
 
 **Ses mots** (vers 1 h 40, depuis son téléphone) : « c pas stable lantv sur android , ça saccade et ecran blanc avec logo lecture des fois etc / ca rame en fait le flux ca fait tout saccader et coupe avec ecran boanc logo lecture / apres chargement playlist aussi le temps que ca affiche les jaquette c vide , film hs aussi logo blanc demarre mm pas / avant ca marchait putain c le coup su lecteur incorporé qu'on a fait receme t ? c pareil sur appletv ? / windows linux lg oublie pour le moment focus maxosx appletv androidtv / oui / oui / les precedent suivant quand on est sur une jaquette garde les sur tout versions, toujours toutes les versions les memes identique a la version reference macosx ». Les deux « oui » répondent à mes questions de la 0.9.51 : construire le guide pour Android et le web, installer la 0.9.51 sur l’Apple TV Chambre.
