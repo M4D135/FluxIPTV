@@ -17,7 +17,9 @@ Toutes les versions sont maintenant celle du Mac, la référence, qui n’en a p
 
 **Vérifié** : 64 tests web, 332 tests du cœur ; types vérifiés pour tvOS, macOS et iOS (le code retiré n’existait que pour iOS : les applications Mac et Apple TV ne changent pas, leurs bancs, qui affirment déjà l’absence de ces flèches, n’ont pas été rejoués). Dans un navigateur, fiche d’un film du catalogue de démonstration : aucune flèche en taille téléviseur (960 × 540) ni en taille téléphone (390 × 844) ; « Retour au catalogue », « Voir le film », « Favoris », « Extrait du film » restent, la sélection s’ouvre sur « Voir le film ».
 
-**Pas vérifié** : la fiche sur un iPhone ou un iPad (ni simulateur ni appareil : le retrait est compilé, pas regardé) ; rien sur son boîtier.
+**Les six paquets et la publication, le 3 décembre à 6 h 59.** Mêmes recettes (`work/claude-qa/release-0.9.53/`, hors dépôt) : Mac et Apple TV depuis `cc9ed35`, Android, Windows, Linux et LG depuis `89344a8` ; version 0.9.53 (95) relue dans chacun, dossier web du paquet Android identique au dépôt et sans plus aucune mention des flèches, certificat de l’APK égal à `ports/android/release-cert.sha256`. Treize fichiers déposés et contrôlés sur le serveur, branche poussée (`4dee9c0`), site publié. En production : `version.json` dit 0.9.53 (95), `/tv` renvoie vers l’APK de la 0.9.53, les six paquets ont la taille et l’empreinte des fichiers construits, `SHA256SUMS` est identique, l’annonce Mac nomme la 0.9.53, 33 fichiers du site sont identiques au dépôt.
+
+**Pas vérifié** : la fiche sur un iPhone ou un iPad (ni simulateur ni appareil : le retrait est compilé, pas regardé) ; rien sur son boîtier. L’Apple TV Chambre reste en 0.9.51 : rien de cette version ne la concerne.
 
 ## 3 décembre, 1 h 55 · 0.9.52 (94) — guide de la chaîne regardée et jaquettes sur Android et le web ; son retour sur la lecture Android TV
 
