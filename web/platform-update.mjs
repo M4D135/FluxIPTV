@@ -90,6 +90,10 @@ export function installedRelease() {
   return installed;
 }
 
+// A version put off is offered again each time the application is opened: on a television a
+// stray Back closes the offer, and a box then kept an old version for half a day (3/12). While
+// the application stays open, the same offer does not come back before twelve hours.
+let opening = true;
 export async function checkPlatformUpdate({ manual = false } = {}) {
   const desktop = location.protocol === "flux:" && location.hostname === "app";
   const android = location.origin === "https://appassets.androidplatform.net";
@@ -98,6 +102,7 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
     await installedRelease();
     return;
   }
+  const insist = manual || opening;
   if (!manual) {
     if (Date.now() - checkedAt < checkEvery) return;
     checkedAt = Date.now();
@@ -110,18 +115,20 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
     checkedAt = -Infinity;
     throw error;
   }
+  // The site has answered: what follows in this opening of the application is a return to it.
+  if (!manual) opening = false;
   if (!versionParts(current) || !versionParts(latest)) throw new Error("release");
   if (!shouldOfferRelease(current, latest)) return t("FLUX est à jour.");
   const versionID = versionParts(latest).join(".");
   const offered = () => offeredLately(versionID, storeGet(lastOffer, ""), Number(storeGet(lastOfferTime, NaN)));
-  if (!manual && offered()) return;
+  if (!insist && offered()) return;
 
   // A source picker or a player may have opened while the manifest was loading.
   for (let opened; (opened = document.querySelector("dialog[open]"));) {
     if (opened.querySelector("#platform-update-title")) return;
     await new Promise(resolve => opened.addEventListener("close", resolve, { once: true }));
   }
-  if (!manual && offered()) return;
+  if (!insist && offered()) return;
   const dialog = el("dialog", "", "sheet compact");
   dialog.setAttribute("aria-labelledby", "platform-update-title");
   const title = el("h2", t("Mise à jour disponible"));
