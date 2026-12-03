@@ -12,7 +12,7 @@ export function mountControls(
   dialog,
   video,
   controller,
-  { favorites, quickFavorite, settings, channels, changeChannel, skipSeconds },
+  { favorites, quickFavorite, settings, channels, changeChannel, skipSeconds, remote = false },
 ) {
   const head = dialog.querySelector(".player-head");
   head.querySelector("#player-fav").remove();
@@ -215,11 +215,30 @@ export function mountControls(
       timer = setTimeout(() => {
         if (
           dialog.open &&
-          !foot.matches(":focus-within") &&
+          (remote || !foot.matches(":focus-within")) &&
           !dialog.querySelector("#play-status")?.textContent
         )
           dialog.classList.add("hide-controls");
       }, 3800);
+  }
+  // A television shows its picture alone. The remote is always on one command or another: the
+  // commands leave all the same, and the first press brings them back without doing more.
+  // The remote starts on Pause, where OK is expected to act, rather than on Back.
+  if (remote) {
+    let seated = false;
+    dialog.addEventListener("close", () => { seated = false; });
+    video.addEventListener("loadstart", () => {
+      if (seated || !dialog.open) return;
+      seated = true;
+      playback.focus({ preventScroll: true });
+    });
+    dialog.addEventListener("keydown", event => {
+      if (!dialog.classList.contains("hide-controls")) return;
+      if (event.key !== "Enter" && event.key !== " " && !event.key.startsWith("Arrow")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      wake();
+    }, true);
   }
   document.addEventListener("flux-language-change", () => {
     for (const [node, key] of controlLabels) node.lastChild.textContent = uiText(key);

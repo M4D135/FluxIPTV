@@ -1636,6 +1636,12 @@ body[data-glass="on"] .player-head button:focus {
   opacity: 1;
   pointer-events: auto;
 }
+/* A television shows its picture alone: the commands leave it wherever the remote is. */
+.tv-remote .hide-controls .player-head:focus-within,
+.tv-remote .hide-controls .play-tray:focus-within {
+  opacity: 0;
+  pointer-events: none;
+}
 
 .studio {
   width: 96vw;

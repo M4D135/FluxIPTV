@@ -1878,6 +1878,7 @@ mountControls(
   },
   {
     skipSeconds: () => Number(prefs.skipSeconds) || 15,
+    remote: tvRemote,
     channels: () => { playDialog.close(); if (route() !== "direct") location.hash = "direct"; },
     changeChannel(step) {
       const pool = currentRows.some(i => i.kind === "live" && i.id === nowPlaying?.id)
