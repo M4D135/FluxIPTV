@@ -74,6 +74,7 @@ const prefs = Object.assign(
     resume: "on",
     autoplay: "on",
     devicePlayer: "on",
+    guide: "on",
     listRefresh: "1",
     muted: "off",
     subs: "off",
@@ -871,6 +872,33 @@ function recordPosition() {
     if (marker.dataset.watchKey === resumeKey) watchMarker(marker, resumeKey);
   }
 }
+// The programme of the channel on screen, and what follows it. It is asked of the provider when
+// the channel is watched, never with the list, and not at all when its user turned the guide off:
+// "guide des programme aussi on active ou pas" (David, 2/12).
+let guideJob, guideTimer;
+function showProgramme(item) {
+  guideJob?.abort();
+  clearTimeout(guideTimer);
+  const line = $("#play-programme");
+  line.replaceChildren();
+  line.hidden = true;
+  if (item?.kind !== "live" || prefs.guide === "off" || typeof source?.programmes !== "function") return;
+  const job = (guideJob = new AbortController());
+  source.programmes(item.id, job.signal).then(list => {
+    if (job.signal.aborted || nowPlaying !== item) return;
+    const now = Date.now();
+    const current = list.find(programme => programme.start <= now && now < programme.end);
+    const next = list.find(programme => programme.start >= (current?.end ?? now));
+    // The same question again when what is on ends; a provider that says nothing is asked later.
+    const wait = current ? current.end - now : next ? next.start - now : 15 * 60000;
+    guideTimer = setTimeout(() => showProgramme(item), Math.min(3600000, Math.max(30000, wait + 2000)));
+    if (!current && !next) return;
+    const hour = new Intl.DateTimeFormat(interfaceLocale, { hour: "2-digit", minute: "2-digit" });
+    if (current) line.append(el("strong", current.title), el("span", hour.format(current.start) + " – " + hour.format(current.end)));
+    if (next) line.append(el("small", uiText("À suivre") + " : " + next.title + " · " + hour.format(next.start)));
+    line.hidden = false;
+  }).catch(() => {});
+}
 let detailLauncher, playerLauncher;
 function restoreLauncher(node) {
   if (!tvRemote || !node?.isConnected || !node.getClientRects().length) return;
@@ -911,6 +939,7 @@ function startPlayer(i, key, seconds) {
   nowPlaying = i;
   $("#play-title").textContent = i.title;
   $("#play-status").textContent = "";
+  showProgramme(i);
   showDialog(playDialog);
   const v = $("#player");
   v.muted = prefs.muted === "on";
@@ -936,13 +965,17 @@ function openItem(i) {
 }
 function sleeve(i, cls = "") {
   const cover = el("span", null, "sleeve " + cls);
+  // The name of a title holds its place until its picture has come, and stays when none comes:
+  // "le temps que ça affiche les jaquettes c'est vide" (David, 3/12).
+  cover.append(icon(i.kind === "live" ? "live" : "movie"), el("strong", i.title));
   const src = safeImage(i.art);
-  if (src) cover.append(image(src));
-  else
-    cover.append(
-      icon(i.kind === "live" ? "live" : "movie"),
-      el("strong", i.title),
-    );
+  if (src) {
+    const picture = image(src);
+    const shown = () => cover.classList.add("pictured");
+    if (picture.complete && picture.naturalWidth) shown();
+    else picture.addEventListener("load", shown, { once: true });
+    cover.append(picture);
+  }
   return cover;
 }
 function filmSheet(i, focusOffset) {
@@ -1791,6 +1824,7 @@ function render(returnToDock = false) {
           remoteControls,
           devicePlayer: hasDevicePlayer(),
           listDate: canSaveSource && listDate ? listDay(listDate) : "",
+          guide: typeof source?.programmes === "function",
           goBack,
           backLabel: backLabel(),
           save: savePref,
@@ -1855,6 +1889,7 @@ playDialog.addEventListener("close", () => {
   restoreLauncher(playerLauncher);
   playerLauncher = null;
   nowPlaying = null;
+  showProgramme(null);
   drawDock();
 });
 const video = $("#player");

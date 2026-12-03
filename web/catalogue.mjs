@@ -378,9 +378,37 @@ export async function loadXtream(
     throw new Error(uiText("Catalogue Xtream indisponible."));
   // A catalogue of which a part failed is shown, and asked for again the next time.
   return { ...catalogue(items), partial: outcomes.some(part => part.status === "rejected") };
-  function catalogue(items) { return {
+  // What a provider writes of a programme: text in base64, most often.
+  function said(value) {
+    if (typeof value !== "string" || !value.trim()) return "";
+    try {
+      const bytes = Uint8Array.from(atob(value.trim()), letter => letter.charCodeAt(0));
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim();
+    } catch { return value.trim(); }
+  }
+  function moment(seconds, text) {
+    const stamp = Number(seconds);
+    if (Number.isFinite(stamp) && stamp > 0) return stamp * 1000;
+    const read = typeof text === "string" ? Date.parse(text.trim().replace(" ", "T")) : NaN;
+    return Number.isFinite(read) ? read : NaN;
+  }
+  function catalogue(items) { let channels; return {
     items,
     account: { endpoints: endpoints.map(endpoint => endpoint.href) },
+    // The guide of a channel, asked of the provider when the channel is watched and not with
+    // the list: "guide des programme aussi on active ou pas car ça fait charger longtemps la
+    // playlist" (David, 2/12). What is on, and what follows.
+    async programmes(id, guideSignal) {
+      channels ||= new Map(items.filter(item => item.kind === "live" && item.streamId).map(item => [item.id, item.streamId]));
+      const stream = channels.get(id);
+      if (!stream) return [];
+      const data = await request("get_short_epg", { stream_id: stream, limit: 6 }, guideSignal);
+      const rows = Array.isArray(data?.epg_listings) ? data.epg_listings : [];
+      return rows.map(row => ({ title: said(row?.title), description: said(row?.description),
+        start: moment(row?.start_timestamp, row?.start), end: moment(row?.stop_timestamp, row?.end ?? row?.stop) }))
+        .filter(programme => programme.title && programme.start < programme.end)
+        .sort((a, b) => a.start - b.start);
+    },
     async details(id, detailSignal) {
       const item = movies.get(id);
       if (!item) return null;

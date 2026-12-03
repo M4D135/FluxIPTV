@@ -43,6 +43,7 @@ public final class HttpSourceTest {
                 responseCode = 206; data = "1234";
                 headers.put("Content-Range", "bytes 5-8/20"); headers.put("Accept-Ranges", "bytes");
             } else if (path.equals("/movie")) data = "media";
+            else if (path.equals("/sleeve")) data = "picture";
             else if (!path.equals("/titles")) throw new AssertionError("Unexpected path");
             body = path.equals("/titles") ? TITLES : data.getBytes(StandardCharsets.UTF_8);
             headers.put("Content-Length", String.valueOf(body.length));
@@ -62,7 +63,7 @@ public final class HttpSourceTest {
         }
         public InputStream getInputStream() { return new ByteArrayInputStream(body); }
         public String getHeaderField(String key) { return headers.get(key); }
-        public String getContentType() { return "application/octet-stream"; }
+        public String getContentType() { return url.getPath().equals("/sleeve") ? "image/jpeg" : "application/octet-stream"; }
     }
 
     private static HttpSource.Response get(HttpSource source, String path) {
@@ -101,6 +102,9 @@ public final class HttpSourceTest {
             // WebView checks available() and reads again after reaching the end of a partial response.
             assert stream.read() == -1 && stream.available() == 0 && stream.read() == -1;
         }
+        // The sleeve of a film may stay in the memory of the page while it is open; nothing else may be kept.
+        assert "private, max-age=86400".equals(get(source, "/sleeve").headers.get("Cache-Control"));
+        assert "no-store".equals(get(source, "/movie").headers.get("Cache-Control"));
         Map<String,String> browser = new HashMap<>();
         browser.put("User-Agent", "Mozilla/5.0 (Linux; Android 9; MIBOX4 Build/PI; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Safari/537.36");
         browser.put("Accept", "*/*");

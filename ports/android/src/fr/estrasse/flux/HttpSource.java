@@ -178,6 +178,12 @@ class HttpSource implements Closeable {
                 String mime = conn.getContentType();
                 mime = mime == null ? "application/octet-stream" : mime.split(";", 2)[0].trim();
                 Response response = new Response(status, mime);
+                // The sleeve of a film and the logo of a channel may stay in the memory of the page while
+                // it is open: a sleeve already seen was asked of the provider again each time it came back
+                // on screen, and the grid stayed empty meanwhile ("le temps que ça affiche les jaquettes
+                // c'est vide", David, 3/12). An answer made here never reaches the cache on disk.
+                if (status == 200 && mime.toLowerCase(Locale.ROOT).startsWith("image/"))
+                    response.headers.put("Cache-Control", "private, max-age=86400");
                 for (String name : new String[]{"Accept-Ranges", "Content-Range", "Content-Length"}) {
                     String value = conn.getHeaderField(name);
                     if (value != null) response.headers.put(name, value);
