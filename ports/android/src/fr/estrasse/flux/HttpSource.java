@@ -17,7 +17,9 @@ class HttpSource implements Closeable {
     static final String TITLE_LIST = "application/x-flux-title-list";
     final URI origin;
     final String token, proxy;
-    private final Set<HttpURLConnection> connections = new HashSet<>();
+    /** At most 32 sleeves and logos at once, and 32 of anything else: a screen full of sleeves that a
+        provider is slow to give turned its list away, which was then said not to have answered. */
+    private final Set<HttpURLConnection> connections = new HashSet<>(), pictures = new HashSet<>();
     private boolean closed;
 
     HttpSource(URI origin, String token) {
@@ -135,9 +137,11 @@ class HttpSource implements Closeable {
             return options;
         }
         if (!"GET".equals(method) && !"HEAD".equals(method)) return new Response(405, "text/plain");
-        boolean titles = false;
-        for (Map.Entry<String,String> h : requestHeaders.entrySet())
-            if (h.getKey().equalsIgnoreCase("Accept") && TITLE_LIST.equals(h.getValue())) titles = readsTitleLists();
+        boolean titles = false, picture = false;
+        for (Map.Entry<String,String> h : requestHeaders.entrySet()) if (h.getKey().equalsIgnoreCase("Accept")) {
+            if (TITLE_LIST.equals(h.getValue())) titles = readsTitleLists();
+            picture = h.getValue().startsWith("image/");
+        }
         HttpURLConnection conn = null;
         try {
             Resource resource = resource(webURL);
@@ -147,8 +151,8 @@ class HttpSource implements Closeable {
                 synchronized (this) { if (closed) return new Response(403, "text/plain"); }
                 conn = connect(url, parentHTTPS);
                 synchronized (this) {
-                    if (closed || connections.size() >= 32) return new Response(503, "text/plain");
-                    connections.add(conn);
+                    if (closed || (picture ? pictures : connections).size() >= 32) return new Response(503, "text/plain");
+                    (picture ? pictures : connections).add(conn);
                 }
                 conn.setInstanceFollowRedirects(false);
                 conn.setUseCaches(false);
@@ -273,7 +277,7 @@ class HttpSource implements Closeable {
     }
 
     private void release(HttpURLConnection conn) {
-        synchronized (this) { connections.remove(conn); }
+        synchronized (this) { connections.remove(conn); pictures.remove(conn); }
         conn.disconnect();
     }
 
@@ -282,7 +286,9 @@ class HttpSource implements Closeable {
         synchronized (this) {
             closed = true;
             pending = new ArrayList<>(connections);
+            pending.addAll(pictures);
             connections.clear();
+            pictures.clear();
         }
         if (!pending.isEmpty()) new Thread(() -> {
             for (HttpURLConnection conn : pending) conn.disconnect();

@@ -116,12 +116,25 @@ public final class HttpSourceTest {
         assert titles.code == 200 && accepted == null && Arrays.equals(read(titles.body), TITLES) && TITLES.length > 3 * 1024 * 1024;
         // Asked as a player would, it is a manifest, and too large a one.
         assert get(source, "/titles").code >= 400;
+        // A screen full of sleeves leaves the list, the guide and the player their own connections, and they have theirs.
+        HttpSource busy = new HttpSource(URI.create(PROVIDER), "busy");
+        Map<String,String> picture = Collections.singletonMap("Accept", "image/avif,image/webp,*/*;q=0.8");
+        List<InputStream> sleeves = new ArrayList<>(), others = new ArrayList<>();
+        for (int n = 0; n < 32; n++) sleeves.add(busy.fetch(URI.create(busy.proxy + "/sleeve"), "GET", picture).body);
+        assert !sleeves.contains(null) && busy.fetch(URI.create(busy.proxy + "/sleeve"), "GET", picture).code == 503;
+        for (int n = 0; n < 32; n++) others.add(get(busy, "/movie").body);
+        assert !others.contains(null) && get(busy, "/movie").code == 503;
+        sleeves.remove(0).close();
+        others.remove(0).close();
+        assert busy.fetch(URI.create(busy.proxy + "/sleeve"), "GET", picture).code == 200 && get(busy, "/movie").code == 200;
+        for (InputStream stream : sleeves) stream.close();
+        for (InputStream stream : others) stream.close();
         previous = opened;
         assert source.fetch(URI.create(source.proxy + "/movie"), "GET", Collections.singletonMap("Origin","https://foreign.invalid")).code == 403;
         assert source.fetch(URI.create(source.proxy + "/movie"), "POST", Collections.emptyMap()).code == 405;
         assert opened == previous;
         source.close();
         assert get(source, "/movie").code >= 400;
-        System.out.println("PASS: HLS after redirect, absolute and relative segments and keys, bounded redirects, host and port isolation, byte ranges, no browser identity, whole lists of titles, request origin and revocation");
+        System.out.println("PASS: HLS after redirect, absolute and relative segments and keys, bounded redirects, host and port isolation, byte ranges, no browser identity, whole lists of titles, sleeves apart, request origin and revocation");
     }
 }
