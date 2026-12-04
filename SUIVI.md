@@ -1,6 +1,6 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
-## 4 décembre · 0.9.56 (98) — les étapes du chargement de la liste, le guide à cocher, l’accueil tenu
+## 4 décembre, 4 h 43 · 0.9.56 (98) — les étapes du chargement de la liste, le guide à cocher, l’accueil tenu
 
 **Ses mots** : « case a cocher pendant load de liste, charger guide des programmes qui fait raccourci avec l'option dans reglages. si on coche on restart la synchro du coup pour cherger la liste avec ou sans guide et beneficier si c sans , du chargement rapide, si on desactive pensant chargement guide pas la peine du coup. je veux voir les etapes, logo tv film serie guide et status de chacun en live pendant loading liste. aussi si on charge liste on reste fond accueil et pas d'acces a la barre pensant refresh liste ».
 
@@ -18,6 +18,8 @@
 - **Android, un défaut ancien trouvé en l’essayant** : l’application n’ouvrait que 32 connexions à la fois vers un fournisseur, jaquettes comprises. « Actualiser », pressé pendant qu’un écran de jaquettes lentes se chargeait, était refusé par l’application elle-même (HTTP 503 interne) et annoncé « Impossible de mettre à jour le catalogue », sans que le fournisseur ait été demandé ; le guide d’une chaîne pouvait l’être aussi. Les images ont maintenant leurs 32 connexions, le reste les siennes (`HttpSource`, `HttpSourceTest` ; le nouveau test tombe sur l’ancien code).
 
 **Vérifié** : 390 tests du cœur (1 laissé de côté comme avant), 102 tests web, les trois tests JVM d’Android. Dix-sept parcours à la télécommande sur le simulateur Apple TV, dont trois nouveaux (le panneau garde la télécommande, « Actualiser » rend la main à sa touche, le formulaire d’une source), aucun échec. Banc visuel du catalogue Mac, les vingt thèmes du panneau compris, sans échec. Reprise de lecture (hors plein écran), aperçu TV, aperçu de bande-annonce, pont YouTube. iPhone compilé. Dans un vrai navigateur, quatre variantes (web, Android TV, LG, LG ancienne). Émulateur Android 15 en mode téléviseur avec un faux fournisseur de 24 665 chaînes, 58 093 films et 9 000 séries : étapes en direct, aucun dock, aucune touche ne sort du panneau, case décochée puis recochée, « Annuler », Retour, fin. Vingt remarques de relecture croisée : dix-huit corrigées, deux écartées.
+
+**Publication, le 4 décembre à 4 h 43.** Mac et Apple TV construits depuis `41b5425`, les autres paquets et le site depuis `4c6dd1b`. Contrôle de production : version 0.9.56 (98), paquets conformes 6 sur 6, APK relu en entier identique, 38 fichiers du site identiques au dépôt, `/tv` vers l’APK 0.9.56. **Apple TV Chambre** mise à jour à 4 h 44 (écran éteint vérifié avant, rien lancé, version relue : 0.9.56, 98). **Séjour reste en 0.9.55** : son accord ne portait que sur la version d’avant ; la question lui est posée.
 
 **Pas vérifié** : rien sur ses appareils ni avec son fournisseur ; un vrai guide de fournisseur (souvent des dizaines de mégaoctets) ne l’a été qu’avec des fichiers d’essai ; l’application mise en arrière-plan pendant un chargement ; une synchronisation lancée sous le lecteur en plein écran ; l’iPhone, regardé en portrait seulement.
 
