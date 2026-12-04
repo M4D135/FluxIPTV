@@ -158,6 +158,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 }
                 try await ArtworkLoadingSmoke.verify()
                 try await run(output: output)
+                if CatalogCaptureOptions.only?.contains("loading-form.png") ?? CatalogCaptureOptions.gallery {
+                    try await captureLoadingForm(output: output)
+                }
                 if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("player-programmes.png") ?? true {
                     try await verifyLiveProgrammeKeyboard(output: output)
                 }
@@ -267,6 +270,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         /// the item of that key.
         var studio: StudioShelf? = nil
         var studioStart: String? = nil
+        /// The panel of a list that its provider is giving, as it stands then.
+        var loading: ListLoading? = nil
         var gallery = false
 
         var measuredDockEdge: FluxDockPosition? {
@@ -279,6 +284,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     @MainActor private static func run(output: URL) async throws {
         beginStage("catalogue and artwork fixtures")
         try await CatalogCountsSmoke.run()
+        try await ListLoadingSmoke.run()
         for picture in FluxBackdropLibrary.all {
             let resource = picture.resource
             guard let url = Bundle.main.url(forResource: resource.name, withExtension: "jpg", subdirectory: resource.folder),
@@ -519,6 +525,48 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .movie, filename: "keys-settings-edge.png", settings: .appearance, actions: [.up, .left],
                      expectedFocus: DeskZone.backID, defaults: [Self.keyGap: 0.6])
         ]
+        // A list that loads: the home screen and its panel, without the bar.
+        // The channels came and the films are on their way; then the guide
+        // alone is left; then a guide that its user does not want, under a
+        // section its provider did not give.
+        var partway = ListLoading(guide: true)
+        partway.begin(.live)
+        partway.end(.live, count: 24_665)
+        partway.begin(.movie)
+        scenarios.append(Scenario(kind: .live, filename: "loading.png", home: true, loading: partway))
+        // Asked for from the films, the same screen: the arrows stay on the
+        // panel, its box is the setting of the guide, and Back gives the films
+        // back as they were.
+        scenarios.append(Scenario(kind: .movie, filename: "loading-catalog.png", loading: partway))
+        scenarios.append(Scenario(kind: .movie, filename: "keys-loading-guide.png", actions: [.right, .down, .left, .select],
+                                  expectedDefaults: [IPTVLibrary.guideEnabledKey: false],
+                                  defaults: [IPTVLibrary.guideEnabledKey: true], loading: partway))
+        scenarios.append(Scenario(kind: .movie, filename: "keys-loading-cancel.png", actions: [.down, .right, .back],
+                                  expectedFocus: "fixture-movie-0", loading: partway))
+        scenarios.append(Scenario(kind: .live, filename: "loading-settings.png", settings: .sources, loading: partway, gallery: true))
+        partway.end(.movie, count: 58_093)
+        partway.begin(.series)
+        partway.end(.series, count: 6_512)
+        partway.install()
+        partway.begin(.guide)
+        scenarios.append(Scenario(kind: .live, filename: "loading-guide.png", home: true, loading: partway))
+        var without = ListLoading(guide: false)
+        without.begin(.live)
+        without.end(.live, count: 24_665)
+        without.begin(.movie)
+        without.end(.movie, count: nil)
+        without.begin(.series)
+        scenarios.append(Scenario(kind: .live, filename: "loading-off.png", home: true,
+                                  defaults: [IPTVLibrary.guideEnabledKey: false], loading: without))
+        // The colours its user chose, without a theme on the windows.
+        scenarios.append(Scenario(kind: .live, filename: "loading-colours.png", home: true,
+                                  defaults: [MediaThemePreferences.tvKey: VideoClubTheme.vintage70.rawValue,
+                                             MediaThemePreferences.cinemaKey: VideoClubTheme.vintage70.rawValue,
+                                             MediaThemePreferences.seriesKey: VideoClubTheme.vintage70.rawValue], loading: partway))
+        for theme in FluxDockTheme.allCases {
+            scenarios.append(Scenario(kind: .live, filename: "loading-theme-\(theme.rawValue).png", home: true,
+                                      defaults: [FluxDockTheme.storageKey: theme.rawValue], loading: partway, gallery: true))
+        }
         for theme in FluxDockTheme.allCases {
             scenarios.append(Scenario(kind: .live, filename: "dock-theme-\(theme.rawValue).png",
                                       defaults: [FluxDockTheme.storageKey: theme.rawValue, FluxDockPosition.storageKey: FluxDockPosition.bottom.rawValue,
@@ -789,6 +837,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                                      PlaybackTrack(id: "s3", title: "Anglais", selected: false)])
                 }
             }
+            // With keys to play, the panel stands before the first of them;
+            // otherwise it comes over the screen, as when a list is asked for again.
+            if let loading = scenario.loading, !scenario.actions.isEmpty { library.showLoadingFixture(loading) }
             var observedFocus: String?
             var keysPlayed = false
             let root = ContentView(fixtureSelection: selected, fixtureSeasons: kind == .series ? seasons : [],
@@ -822,6 +873,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // then let the native compositor settle before caching the view.
             try await Task.sleep(nanoseconds: 1_500_000_000)
             if scenario.season != nil {try await Task.sleep(nanoseconds: 1_500_000_000)}
+            if let loading = scenario.loading, scenario.actions.isEmpty {
+                library.showLoadingFixture(loading)
+                try await Task.sleep(nanoseconds: 900_000_000)
+            }
             if !scenario.actions.isEmpty {
                 // The keys are played one after the other from half a second
                 // after the window shows. Fourteen of them took longer than
@@ -838,7 +893,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             }
             // The picture of the selected film or series comes once the
             // selection has rested: the capture waits for it, and for its fade.
-            if scenario.kind != .live, !scenario.home, scenario.settings == nil, scenario.player == nil {
+            if scenario.kind != .live, !scenario.home, scenario.settings == nil, scenario.player == nil, library.synchronization == nil {
                 var waited = false
                 for _ in 0..<60 where SelectionStage.benchPictureID == nil {
                     waited = true
@@ -866,6 +921,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             if let expected = scenario.expectedPlaying {
                 try require(playback.playingItem?.id == expected && playback.isPlaying,
                             "\(filename): the keys \(scenario.actions) left \(playback.playingItem?.id ?? "nothing") on screen, not \(expected).")
+            }
+            if scenario.loading != nil {
+                try require((library.synchronization == nil) == scenario.actions.contains(.back),
+                            "\(filename): only Back gives the screen back, the keys were \(scenario.actions).")
             }
             for (key, expected) in scenario.expectedDefaults.sorted(by: { $0.key < $1.key }) {
                 let saved = UserDefaults.standard.object(forKey: key)
@@ -939,6 +998,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             await Task.yield()
         }
         try require(captureFailures.isEmpty, captureFailures.joined(separator: "\n"))
+        if CatalogCaptureOptions.only?.contains("loading-keys") ?? true {
+            try await verifyLoadingKeys(source: source, items: items)
+        }
         if CatalogCaptureOptions.background || CatalogCaptureOptions.only != nil {
             print("Local capture run: skipping the catalogue search submission scenarios.")
             return
@@ -1131,6 +1193,123 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         print("PASS: AppKit programme grid, four directions across programmes and channels, full details and restored grid navigation.")
         window.orderOut(nil)
         try await verifyHomeGuide(library: library)
+    }
+
+    /// The panel where the form of a source shows it, at the size of that form.
+    @MainActor private static func captureLoadingForm(output: URL) async throws {
+        beginStage("loading-form.png")
+        configureDefaults()
+        let library = IPTVLibrary(unavailableCatalogFixture: IPTVSource(id: UUID(), name: "Source", kind: .xtream), kind: .live)
+        var loading = ListLoading(guide: true)
+        loading.begin(.live)
+        library.showLoadingFixture(loading, hasList: false)
+        let window = CatalogCaptureOptions.window(title: "FLUX — Source")
+        let host = NSHostingView(rootView: ListLoadingScreen(cancel: {}).frame(width: 680, height: 650)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(white: 0.16))
+            .environmentObject(library).preferredColorScheme(.dark))
+        window.contentView = host
+        CatalogCaptureOptions.show(window)
+        defer { window.close() }
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        try await capture(host, window: window, to: output.appendingPathComponent("loading-form.png"))
+    }
+
+    /// The keys of a Mac on the panel of a load and after it, as a keyboard
+    /// sends them. The panel has the focus of the window and goes with it:
+    /// whatever the load ends on, a key must still be heard.
+    @MainActor private static func verifyLoadingKeys(source: IPTVSource, items: [IPTVItem]) async throws {
+        func key(_ character: String, code: UInt16, in window: NSWindow, repeats: Int = 0, arrow: Bool = false) throws {
+            for step in 0...(repeats + 1) {
+                guard let event = NSEvent.keyEvent(with: step > repeats ? .keyUp : .keyDown, location: .zero,
+                                                   modifierFlags: arrow ? [.numericPad, .function] : [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                   context: nil, characters: character, charactersIgnoringModifiers: character,
+                                                   isARepeat: step > 0 && step <= repeats, keyCode: code) else {
+                    throw CatalogUIFailure.assertion("AppKit could not create the fixture keystroke.")
+                }
+                // Straight to the window, which is not the key one in the background.
+                window.sendEvent(event)
+            }
+        }
+        func guideOn() -> Bool { IPTVLibrary.guideEnabled }
+        var partway = ListLoading(guide: true)
+        partway.begin(.live)
+        for place in ["home", "settings", "catalogue"] {
+            beginStage("loading keys, " + place)
+            configureDefaults()
+            UserDefaults.standard.set(true, forKey: IPTVLibrary.guideEnabledKey)
+            let library = IPTVLibrary(catalogFixture: source, items: items, kind: .movie)
+            let playback = PlaybackController()
+            defer { playback.stop() }
+            var seen: CatalogSearchFocusSnapshot?
+            let root = ContentView(fixtureSelection: place == "catalogue" ? library.catalogResults.all.items.first : nil,
+                                   fixtureSearchObservation: { seen = $0 },
+                                   fixtureSettingsPage: place == "settings" ? .sources : nil, fixtureHome: place == "home")
+                .environmentObject(library).environmentObject(playback)
+                .environment(\.scenePhase, .active).preferredColorScheme(.dark)
+            let host = NSHostingView(rootView: root)
+            let window = CatalogCaptureOptions.window(title: "FLUX — Touches du chargement")
+            window.contentView = host
+            CatalogCaptureOptions.show(window)
+            defer { window.close() }
+            func pause(_ seconds: Double = 0.7) async throws { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            func at() -> String { "logical=\(seen?.focusID ?? "nil"), native=\(seen?.nativeFocusID ?? "nil")" }
+            func until(_ what: String, _ condition: () -> Bool) async throws {
+                for _ in 0..<80 { if condition() { return }; try await Task.sleep(nanoseconds: 25_000_000) }
+                throw CatalogUIFailure.assertion("Loading keys, \(place): \(what); \(at()).")
+            }
+            try await pause(1.2)
+            if place == "settings" {
+                // From the dock into the column, as with the keys of a keyboard.
+                try key("\u{F700}", code: 126, in: window, arrow: true)
+                try await until("Up did not enter the settings") { seen?.focusID?.hasPrefix(DeskKeys.pagePrefix) == true }
+            }
+            for ending in ["list", "message", "Escape"] {
+                let before = seen?.focusID
+                library.showLoadingFixture(partway)
+                try await pause()
+                // Held, OK turns the box once.
+                try key("\r", code: 36, in: window, repeats: 6)
+                try await pause(0.3)
+                try require(!guideOn(), "Loading keys, \(place): OK held left the box ticked.")
+                try key(" ", code: 49, in: window, repeats: 3)
+                try await pause(0.2)
+                try require(guideOn(), "Loading keys, \(place): a key held turned the box over more than once.")
+                try require(library.synchronization != nil && seen?.focusID == before, "Loading keys, \(place): a key went past the panel; \(at()).")
+                switch ending {
+                case "Escape":
+                    // Held, it gives the load up and goes no further.
+                    try key("\u{1B}", code: 53, in: window, repeats: 4)
+                    try await until("Escape did not give the load up") { library.synchronization == nil }
+                    try await pause()
+                    try require(seen?.focusID == before, "Loading keys, \(place): Escape held went past the panel; \(at()).")
+                case "message":
+                    library.endLoadingFixture(message: "Message de la fixture")
+                    try await pause()
+                    try require(library.alertMessage != nil, "Loading keys, \(place): no message to read.")
+                    try key("\u{F703}", code: 124, in: window, arrow: true)
+                    try await pause(0.2)
+                    try require(seen?.focusID == before && library.alertMessage != nil, "Loading keys, \(place): an arrow moved under the message; \(at()).")
+                    try key("\r", code: 36, in: window)
+                    try await until("Return did not close the message") { library.alertMessage == nil }
+                default:
+                    library.endLoadingFixture()
+                }
+                try await pause()
+                try require(seen?.focusID == before, "Loading keys, \(place): the selection was on \(before ?? "nil") before the load (\(ending)); \(at()).")
+                // The next arrow moves the selection again, and the next one brings it back.
+                let (away, back): (UInt16, UInt16) = place == "settings" ? (125, 126) : (124, 123)
+                let characters: [UInt16: String] = [123: "\u{F702}", 124: "\u{F703}", 125: "\u{F701}", 126: "\u{F700}"]
+                try key(characters[away]!, code: away, in: window, arrow: true)
+                try await until("no arrow is heard after the load (\(ending))") { seen?.focusID != before }
+                try key(characters[back]!, code: back, in: window, arrow: true)
+                try await until("the arrow back is not heard after the load (\(ending))") { seen?.focusID == before }
+                try await pause(0.3)
+            }
+            print("Loading keys, \(place): \(at()).")
+        }
+        print("PASS: keys of the loading panel: OK held turns the box once, Escape, message and list give the keys back on home, settings and catalogue.")
     }
 
     /// Drive the same window and map of keyboard actions as the home dock in the app.

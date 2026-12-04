@@ -24,19 +24,31 @@ public struct XtreamClient: Sendable {
         public var guideURL: URL? = nil
     }
 
-    /// `didLoadPart`: called once the account is verified, then after each of
-    /// the three sections, for whoever shows how far the load is.
+    /// What is being read of a catalogue, for whoever shows how far its load is.
+    public enum CatalogProgress: Equatable, Sendable {
+        case started(IPTVMediaKind)
+        /// `count` is nil when the provider did not give the section.
+        case ended(IPTVMediaKind, count: Int?)
+    }
+
+    /// `progress` is told when each section starts and ends, as they are read
+    /// on this device: one after the other on a television, all together elsewhere.
     public func fetchCatalogSections(
         server: URL, username: String, password: String, sourceID: UUID,
-        didLoadPart: (@Sendable () async -> Void)? = nil
+        progress: (@Sendable (CatalogProgress) async -> Void)? = nil
     ) async throws -> CatalogResponse {
+        // The account is verified for the first section: something moves at once.
+        #if os(tvOS)
+        await progress?(.started(.live))
+        #else
+        for kind in IPTVMediaKind.allCases { await progress?(.started(kind)) }
+        #endif
         let auth = try await request(server: server, username: username, password: password, action: nil)
         guard let user = auth as? [String: Any],
               let info = user["user_info"] as? [String: Any] else {
             throw IPTVError.invalidResponse
         }
         guard Self.string(info["auth"]) == "1" else { throw IPTVError.authenticationFailed }
-        await didLoadPart?()
 
         @Sendable func load(_ kind: IPTVMediaKind) async -> [IPTVItem]? {
             let actions: (String, String)
@@ -47,7 +59,8 @@ public struct XtreamClient: Sendable {
             }
             let items = await section(server: server, username: username, password: password, streams: actions.0,
                                       categories: actions.1, sourceID: sourceID, kind: kind)
-            await didLoadPart?()
+            // A section given up is not one the provider failed to give.
+            if !Task.isCancelled { await progress?(.ended(kind, count: items?.count)) }
             return items
         }
         #if os(tvOS)
@@ -55,6 +68,7 @@ public struct XtreamClient: Sendable {
         var parts: [[IPTVItem]?] = []
         for kind in IPTVMediaKind.allCases {
             try Task.checkCancellation()
+            await progress?(.started(kind))
             parts.append(await load(kind))
         }
         #else

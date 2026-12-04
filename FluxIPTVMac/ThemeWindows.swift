@@ -37,6 +37,10 @@ extension FluxWindowLook {
     }
 }
 
+private struct FluxScreenAccentKey: EnvironmentKey {
+    static let defaultValue = Color.cyan
+}
+
 private struct FluxWindowLookKey: EnvironmentKey {
     static let defaultValue: FluxWindowLook? = nil
 }
@@ -46,6 +50,11 @@ extension EnvironmentValues {
     var fluxWindowLook: FluxWindowLook? {
         get { self[FluxWindowLookKey.self] }
         set { self[FluxWindowLookKey.self] = newValue }
+    }
+    /// The colour of the screen in front, for what has no look of a window.
+    var fluxScreenAccent: Color {
+        get { self[FluxScreenAccentKey.self] }
+        set { self[FluxScreenAccentKey.self] = newValue }
     }
 }
 

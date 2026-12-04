@@ -27,6 +27,14 @@ struct AddSourceSheet: View {
         self.existing = existing
         self.onSaved = onSaved
         self.inlineClose = inlineClose
+        #if FLUX_CATALOG_UI_TESTING
+        // A filled form, whose load the fixture holds where it starts.
+        if ProcessInfo.processInfo.environment["FLUX_UI_HOLD_LOADING"] == "1" {
+            _server = State(initialValue: "http://list-loading.invalid")
+            _username = State(initialValue: "fixture")
+            _password = State(initialValue: "fixture")
+        }
+        #endif
     }
     private var inline: Bool { inlineClose != nil }
     private func finish() {
@@ -52,7 +60,7 @@ struct AddSourceSheet: View {
     @State private var errorText: String?
     @State private var attempt: Task<Void, Never>?
     @FocusState private var focused: Field?
-    private enum Field: Hashable { case name, server, username, password, remote, guide }
+    private enum Field: Hashable { case name, server, username, password, remote, guide, submit }
 
     private var guideURLValid: Bool {
         guideAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (try? IPTVURL.validated(guideAddress)) != nil
@@ -68,15 +76,49 @@ struct AddSourceSheet: View {
         }
     }
 
+    /// The list of the source being read: the panel stands where the form
+    /// was, which keeps what was typed. In the window the settings are under
+    /// the panel of the window itself.
+    private var showsLoading: Bool {
+        guard saving, !inline else { return false }
+        #if os(tvOS)
+        return true
+        #else
+        // A file already there is not read again.
+        return mode != .file || existing == nil
+        #endif
+    }
+
     var body: some View {
-        Group {
-            #if os(tvOS)
-            televisionForm
-            #else
-            if inline { form.frame(maxWidth: 760, alignment: .leading) }
-            else { ScrollView { form }.fluxSheetSize(width: sourceWidth, height: 650) }
-            #endif
+        // One view, whichever of the two stands in it: the attempt lives as
+        // long as the sheet does.
+        ZStack {
+            if showsLoading {
+                ListLoadingScreen { attempt?.cancel() }
+                    #if !os(tvOS)
+                    .fluxSheetSize(width: sourceWidth, height: 650)
+                    #endif
+            } else {
+                #if os(tvOS)
+                televisionForm
+                #else
+                if inline { form.frame(maxWidth: 760, alignment: .leading) }
+                else { ScrollView { form }.fluxSheetSize(width: sourceWidth, height: 650) }
+                #endif
+            }
         }
+        #if os(tvOS)
+        .onExitCommand { if saving { attempt?.cancel() } else { finish() } }
+        // The form that comes back after a load takes the remote on the key
+        // that asked for it, instead of on its first control.
+        .task(id: saving) {
+            guard !saving, errorText != nil else { return }
+            for _ in 0..<10 where focused != .submit {
+                focused = .submit
+                do { try await Task.sleep(nanoseconds: 60_000_000) } catch { return }
+            }
+        }
+        #endif
         .preferredColorScheme(.dark)
         #if !os(tvOS)
         .fileImporter(isPresented: $importingFile, allowedContentTypes: [UTType(filenameExtension: "m3u") ?? .plainText, UTType(filenameExtension: "m3u8") ?? .plainText, .plainText]) { result in
@@ -298,19 +340,14 @@ struct AddSourceSheet: View {
                         .padding(14).background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
                 }
                 HStack(spacing: 24) {
-                    Button(saving ? "Interrompre" : "Annuler", role: .cancel) {
-                        if saving { attempt?.cancel() } else { finish() }
-                    }
+                    Button("Annuler", role: .cancel) { finish() }
                     .buttonStyle(.borderedProminent).tint(FluxActionColor.cancel).foregroundStyle(.black)
                     .accessibilityIdentifier("source-cancel")
                     Spacer(minLength: 0)
-                    if saving {
-                        ProgressView()
-                        Text("Vérification…").font(.system(size: 23)).foregroundStyle(.secondary)
-                    }
                     Button(existing == nil ? "Vérifier et ajouter" : "Vérifier et enregistrer", action: submit)
                         .buttonStyle(.borderedProminent).tint(FluxActionColor.confirm).foregroundStyle(.black)
                         .disabled(saving || !valid)
+                        .focused($focused, equals: .submit)
                         .accessibilityIdentifier("source-submit")
                         #if FLUX_CATALOG_UI_TESTING
                         .background(TVCatalogControlFrameProbe(identifier: "source-submit").allowsHitTesting(false))
@@ -329,7 +366,6 @@ struct AddSourceSheet: View {
                 LinearGradient(colors: [.black.opacity(0.30), .black.opacity(0.62)], startPoint: .top, endPoint: .bottom)
             }.ignoresSafeArea()
         }
-        .onExitCommand { if saving { attempt?.cancel() } else { finish() } }
     }
 
     @ViewBuilder private var televisionFields: some View {
@@ -488,27 +524,30 @@ struct AddSourceSheet: View {
         guard !saving, valid else { return }
         saving = true; errorText = nil; focused = nil; showPassword = false
         attempt = Task { @MainActor in
-            defer { saving = false; attempt = nil }
+            // Once the list is there the panel stays until the form has gone.
+            defer { attempt = nil }
             do {
                 switch mode {
                 case .xtream:
                     try await library.addXtream(name: name, server: server, username: username, password: password,
-                                                liveExtension: streamType, replacing: existing, allowKeychainPrompt: allowKeychainPrompt, storage: storage, guideAddress: guideAddress)
-                case .remote: try await library.addM3UURL(name: name, address: remoteURL, replacing: existing, allowKeychainPrompt: allowKeychainPrompt, storage: storage, guideAddress: guideAddress)
+                                                liveExtension: streamType, replacing: existing, allowKeychainPrompt: allowKeychainPrompt, storage: storage, guideAddress: guideAddress, inForm: !inline)
+                case .remote: try await library.addM3UURL(name: name, address: remoteURL, replacing: existing, allowKeychainPrompt: allowKeychainPrompt, storage: storage, guideAddress: guideAddress, inForm: !inline)
                 #if !os(tvOS)
                 case .file:
                     if let existing {
                         try await library.updateFileGuide(existing, name: name, guideAddress: guideAddress)
                     } else if let chosenFile {
-                        try await library.addM3UFile(name: name, fileURL: chosenFile, guideAddress: guideAddress)
+                        try await library.addM3UFile(name: name, fileURL: chosenFile, guideAddress: guideAddress, inForm: !inline)
                     } else { throw IPTVError.invalidPlaylist }
                 #endif
                 }
                 onSaved()
                 finish()
             } catch {
-                if Task.isCancelled { errorText = "Vérification interrompue. Vous pouvez réessayer." }
+                // Stopped from here, or from the panel of the window.
+                if Task.isCancelled || error is CancellationError { errorText = "Vérification interrompue. Vous pouvez réessayer." }
                 else { errorText = IPTVLibrary.safeSourceError(error); if error is KeychainError || error is PrivateCredentialStoreError { needsUnlock = true } }
+                saving = false
             }
         }
     }

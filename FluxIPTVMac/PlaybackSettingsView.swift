@@ -129,7 +129,7 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxAppearance.artworkKey) private var artwork = true
     @AppStorage(TrailerFinder.enabledKey) private var onlineTrailers = true
     @AppStorage(CatalogStore.refreshKey) private var listRefresh = "1"
-    @AppStorage(IPTVLibrary.guideEnabledKey) private var guideEnabled = true
+    @AppStorage(IPTVLibrary.guideEnabledKey) private var guideEnabled = IPTVLibrary.guideEnabledDefault
     @AppStorage(FluxAppearance.densityKey) private var density = "cinema"
     @AppStorage(LiveTVPreviewDelay.storageKey) private var livePreviewDelay: LiveTVPreviewDelay = LiveTVPreviewDelay.platformDefault
     @AppStorage(LiveTVPreviewDelay.automaticKey) private var automaticLivePreview = true
@@ -614,7 +614,7 @@ struct PlaybackSettingsView: View {
     /// reaches by their names, and which it scrolls by pushing its edges.
     @ViewBuilder private func pointerScope<V: View>(@ViewBuilder _ content: () -> V) -> some View {
         #if os(tvOS)
-        DeskPointerScope { content() }.fluxPointerPage()
+        DeskPointerScope(suspended: library.synchronization != nil || library.alertMessage != nil) { content() }.fluxPointerPage()
         #else
         content()
         #endif
@@ -847,7 +847,7 @@ struct PlaybackSettingsView: View {
     /// "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel. guide des programme
     /// aussi on active ou pas" (David, 2/12). A file has no provider to read again: it keeps the guide alone.
     @ViewBuilder private var listUpdate: some View {
-        let guide = "Le guide est lu chez le fournisseur quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé."
+        let guide = "Le guide est chargé avec la liste, puis tenu à jour quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé et la liste s’ouvre plus vite."
         let toggle = DeskToggle(title: "Guide des programmes",
                                 isOn: Binding(get: { guideEnabled }, set: { guideEnabled = $0; library.guideSettingChanged() }))
         if !sourceHasProvider {
@@ -920,6 +920,11 @@ struct PlaybackSettingsView: View {
         .padding(Desk.pt(16)).frame(maxWidth: .infinity, alignment: .leading)
         .background(.black.opacity(active ? 0.30 : 0.20), in: shape)
         .overlay(shape.strokeBorder(active ? Color.cyan.opacity(0.55) : .white.opacity(0.09), lineWidth: active ? 1.5 : 1).allowsHitTesting(false))
+        #if os(tvOS)
+        // Its keys stand at the far side of the card: Up from what is under
+        // it found none of them, and left the page for the dock.
+        .focusSection()
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-source-\(source.id.uuidString)")
     }

@@ -270,6 +270,8 @@ struct FluxScreen: View, Equatable {
     @State private var livePlayerOpenedWithKeyboard = false
     /// The keyboard in the settings: the screen gives it to them from the dock.
     @State private var settingsKeys = DeskKeys()
+    /// The window itself has its keys (`giveKeysBack`).
+    @State private var windowHoldsKeys = false
     #endif
     @State private var showingGroups = false
     #if os(macOS) || os(tvOS)
@@ -437,9 +439,9 @@ struct FluxScreen: View, Equatable {
     /// The windows of the screen in front, in its theme; nil keeps their glass.
     private var windowLook: FluxWindowLook? {
         #if os(macOS) || os(tvOS)
-        let space = currentSpace
+        let space = loadingCovers ? .home : currentSpace
         #else
-        let space = FluxSpace(kind: library.contentKind)
+        let space = loadingCovers ? .home : FluxSpace(kind: library.contentKind)
         #endif
         guard let chosen = themeScope.windowTheme(FluxDockThemeChoices.theme(for: space, all: allScreensTheme, stored: spaceThemes))
         else { return nil }
@@ -882,7 +884,74 @@ struct FluxScreen: View, Equatable {
         }
         #endif
     }
-    private var modalOpen: Bool {
+    /// The list is being asked of its provider: the home screen and the
+    /// loading panel, and nothing else. A film or a channel that plays is
+    /// never covered, and the form of a source shows the panel itself.
+    private var loadingCovers: Bool {
+        guard let running = library.synchronization, !running.inForm else { return false }
+        return page != .player && entranceItem == nil && !addingSource && editingSource == nil
+    }
+    private var loadingPanel: some View {
+        ListLoadingPanel(state: library.listLoading, toggleGuide: { library.toggleGuideSetting() }, cancel: { library.cancelLoading() })
+            .transition(.opacity)
+            .deskBoxed()
+    }
+    /// The screen that the panel covered takes the remote, or the keys, back.
+    private func loadingMoved(covers: Bool) {
+        #if os(macOS)
+        library.listLoading.dropsRepeats = true
+        guard !covers, page != .player else { return }
+        if showsHome, focusID == nil { focusID = currentDockID }
+        giveKeysBack()
+        #elseif os(tvOS)
+        guard !covers, !deskCovered else { return }
+        // The settings give it back to the key that asked for the list.
+        if page == .settings { settingsPagesRequest &+= 1; return }
+        // A list that came gives back the title it remembers.
+        if page == .catalogue, pendingBrowseRestore { return }
+        if showsHome, focusID == nil { focusID = currentDockID }
+        let id = focusID, token = caseToken
+        Task { @MainActor in
+            await Task.yield()
+            guard caseToken == token, !deskCovered, focusID == id else { return }
+            // The key of the catalogue says when it has the remote, too.
+            if id == "reload" { holdRemote(on: "reload") { caseToken == token && !deskCovered && focusID == "reload" }; return }
+            systemFocus = nil
+            if let id { sendRemote(to: id) { caseToken == token && !deskCovered } }
+        }
+        #else
+        guard covers else { return }
+        showingSources = false; showingLists = false; showingGroups = false; showingCountries = false; showingNavigationMenu = false
+        #endif
+    }
+    #if os(macOS)
+    /// Has the keys of the window where no control of the screen can have
+    /// them: under a message, which stands over controls that are out of
+    /// reach, and in the settings, whose controls only show where the keys are.
+    private static let windowKeysID = "window-keys"
+    /// The loading panel had the keys of the window, and went with them:
+    /// without a control that has them, none of the keys is heard.
+    private func giveKeysBack() {
+        let token = caseToken
+        Task { @MainActor in
+            var target: String?
+            for attempt in 0..<12 {
+                await Task.yield()
+                guard caseToken == token, !loadingCovers, heldItem == nil, itemOptions == nil, page != .player,
+                      !searchFocus, !liveGroupSearchFocus else { return }
+                // What does not answer, or is not there any more, leaves them to the window.
+                let wanted = attempt < 10 && library.alertMessage == nil && page != .settings ? focusID : nil
+                target = wanted ?? Self.windowKeysID
+                if wanted == nil, !windowHoldsKeys { windowHoldsKeys = true; await Task.yield() }
+                if systemFocus != target { systemFocus = target }
+                try? await Task.sleep(nanoseconds: 60_000_000)
+                if systemFocus == target { return }
+            }
+        }
+    }
+    #endif
+    private var modalOpen: Bool { loadingCovers || panelOpen }
+    private var panelOpen: Bool {
         #if os(macOS) || os(tvOS)
         if programmeGuide != nil { return true }
         #endif
@@ -946,6 +1015,7 @@ struct FluxScreen: View, Equatable {
             .environment(\.fluxRichMotion, focusMotion)
             .environment(\.fluxArtwork, artworkEnabled)
             .environment(\.fluxWindowLook, windowLook)
+            .environment(\.fluxScreenAccent, themeAccent)
             // A name that turns bold or dim under the remote is drawn once:
             // the animation of its tile had every step between its two
             // faces drawn as a text of its own.
@@ -979,6 +1049,21 @@ struct FluxScreen: View, Equatable {
             #if os(macOS) || os(tvOS)
             deskPane(reader: reader)
             #else
+            touchPane(reader: reader)
+                .opacity(loadingCovers ? 0 : 1)
+                .allowsHitTesting(!loadingCovers)
+                .accessibilityHidden(loadingCovers)
+            if loadingCovers { loadingPanel }
+            #endif
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .coordinateSpace(name: "club-pane")
+        .onChange(of: loadingCovers) { _, covers in loadingMoved(covers: covers) }
+    }
+
+    #if os(iOS)
+    private func touchPane(reader: ScrollViewProxy) -> some View {
+        ZStack {
             if library.sources.isEmpty {
                 VStack(spacing: 0) {
                     firstSourceWelcome
@@ -1031,11 +1116,9 @@ struct FluxScreen: View, Equatable {
                 #endif
                 .opacity(entranceItem == nil ? 1 : 0)
             }
-            #endif
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .coordinateSpace(name: "club-pane")
     }
+    #endif
 
     private func focusedBrowserPane(reader: ScrollViewProxy) -> some View {
         scrolls.pane = reader
@@ -1139,6 +1222,11 @@ struct FluxScreen: View, Equatable {
     /// The focus of the system has moved: the window says so. The screen
     /// is not rebuilt for the move itself, only for what it changes here.
     private func nativeFocusMoved(to id: String?) {
+        #if os(macOS)
+        // The selection is where it was: the window only hears the keys.
+        if id == Self.windowKeysID { return }
+        if id != nil, windowHoldsKeys { windowHoldsKeys = false }
+        #endif
         #if os(tvOS)
         if let destination = deskReturnTarget, heldItem == nil, !pendingBrowseRestore {
             // Removing the fiche remounts its dock as well as its catalogue.
@@ -1450,7 +1538,7 @@ struct FluxScreen: View, Equatable {
             #if !os(tvOS)
             // The simulator is a real side panel, never covers catalogue/video.
             // On narrow mobile displays it is presented separately.
-            if showRemote && page != .player && !cinema && width >= 800 {
+            if showRemote && page != .player && !cinema && !loadingCovers && width >= 800 {
                 Divider().overlay(.white.opacity(0.08))
                 remotePanel.padding(12)
             }
@@ -1559,7 +1647,7 @@ struct FluxScreen: View, Equatable {
                     // bench that fails where it cannot be watched.
                     var trace = [seen()]
                     for action in fixtureActions {
-                        dispatch(action, at: clock)
+                        if loadingCovers { library.loadingPanel(action) } else { dispatch(action, at: clock) }
                         try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000))
                         clock += step
                         trace.append(seen())
@@ -1603,7 +1691,7 @@ struct FluxScreen: View, Equatable {
         .onChange(of: catalogueAreaHeight) { _, _ in updateColumns(geometry.size.width) }
         #if !os(tvOS)
         #if os(iOS)
-        .sheet(isPresented: Binding(get: { showRemote && page != .player && geometry.size.width < 800 }, set: { if !$0 { showRemote = false } })) {
+        .sheet(isPresented: Binding(get: { showRemote && page != .player && !loadingCovers && geometry.size.width < 800 }, set: { if !$0 { showRemote = false } })) {
             remotePanel.padding(18).presentationDetents([.large])
         }
         #endif
@@ -1630,18 +1718,21 @@ struct FluxScreen: View, Equatable {
         #if os(tvOS)
         // The home screen is the first one: Menu leaves the application
         // there, and returns one step everywhere else.
-        .fluxExit(heldItem != nil || deskCovered || dockFan != nil || leavesHomePart || (page != .home && !library.sources.isEmpty)) {
+        // Over a list that loads it gives that up, when there is another one to show.
+        .fluxExit(loadingCovers ? page != .home || library.synchronization?.hasList == true
+                  : heldItem != nil || deskCovered || dockFan != nil || leavesHomePart || (page != .home && !library.sources.isEmpty)) {
             #if os(tvOS)
             // Menu first closes what stands above the screen.
             if library.alertMessage != nil { library.alertMessage = nil; return }
+            if loadingCovers { library.cancelLoading(); return }
             if itemOptions != nil { itemOptions = nil; return }
             #endif
             if heldItem != nil { dispatch(.back) } else { back() }
         }
         #if os(tvOS)
         // The screen takes the remote back where it was when a panel closes.
-        .onChange(of: deskCovered) { _, covered in
-            guard !covered else { return }
+        .onChange(of: panelCovers) { _, covered in
+            guard !covered, !loadingCovers else { return }
             if page == .player { restorePlayerFocus(); return }
             // An icon that the lists have just taken out of the dock is
             // no longer there to take the remote back.
@@ -1662,9 +1753,15 @@ struct FluxScreen: View, Equatable {
             #if os(iOS)
             if FluxRemoteKeys.shared.receive(press) { return .handled }
             #endif
+            #if os(macOS)
+            if press.phase != .repeat { library.listLoading.dropsRepeats = false }
+            else if library.listLoading.dropsRepeats { return .handled }
+            #endif
             guard press.phase != .up else { return .ignored }
             #if os(macOS)
             if deskDismissWithKey(press.key) { return .handled }
+            // No key goes past the loading panel.
+            if loadingCovers { library.loadingPanel(press); return .handled }
             #endif
             guard !modalOpen else { return .ignored }
             if searchFocus {
@@ -1712,7 +1809,21 @@ struct FluxScreen: View, Equatable {
             else { return .ignored }
             return .handled
         }
-        .onAppear { remoteInput.connect { action in if !modalOpen && !searchFocus && !liveGroupSearchFocus { dispatch(action) } } }
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        .onChange(of: settingsKeys.focus) { reportSearchFocusFixture() }
+        #endif
+        #if os(macOS)
+        .onChange(of: library.alertMessage == nil) { _, read in
+            // The message that ended a load has been read.
+            if read, windowHoldsKeys { giveKeysBack() }
+        }
+        #endif
+        .onAppear {
+            remoteInput.connect { action in
+                if loadingCovers { library.loadingPanel(action) }
+                else if !modalOpen && !searchFocus && !liveGroupSearchFocus { dispatch(action) }
+            }
+        }
         .onDisappear { remoteInput.disconnect() }
         #endif
         .fluxRemoteKeyInput(suspended: modalOpen || searchFocus || liveGroupSearchFocus, action: mappedRemoteKey)
@@ -2052,10 +2163,11 @@ struct FluxScreen: View, Equatable {
             // Left for the home screen of the television, the application
             // comes back on its own: "pourquoi quand je le démarre sur
             // appletv chambre il va direct dans films ? au lieu de rester à
-            // l'accueil ?" (David, 1/12). A panel left open keeps its screen.
+            // l'accueil ?" (David, 1/12). A panel left open keeps its screen;
+            // a list that loads stands over the home screen, and ends on it.
             if phase == .background {
                 if page == .player { stopPlayback() }
-                if (page == .catalogue || page == .series) && !modalOpen { showHome() }
+                if (page == .catalogue || page == .series) && !panelOpen { showHome() }
             }
             #endif
         }
@@ -2086,7 +2198,7 @@ struct FluxScreen: View, Equatable {
                     spaceStages
                     #else
                     FluxBackdrop(theme: theme)
-                    FluxSpaceStage(space: showsWelcomeBackdrop ? .home : FluxSpace(kind: library.contentKind), kind: library.contentKind)
+                    FluxSpaceStage(space: showsWelcomeBackdrop || loadingCovers ? .home : FluxSpace(kind: library.contentKind), kind: library.contentKind)
                     #endif
                 }
                 // A fiche or the settings float over the same room, out of focus.
@@ -2099,6 +2211,7 @@ struct FluxScreen: View, Equatable {
                 // its own shade: it stands over the theme and its veil.
                 SelectionBackdrop(picture: selectionStage.backdrop, fade: reduceMotion ? 0 : SelectionStage.fade)
                     .blur(radius: livesBlur ? backdropBlur : 0)
+                    .opacity(loadingCovers ? 0 : 1)
                 #endif
                 // Without the blur a veil keeps the room behind what is read.
                 if !livesBlur, backdropBlur > 0 {
@@ -2119,6 +2232,7 @@ struct FluxScreen: View, Equatable {
     }
     private var backdropBlur: CGFloat {
         #if os(macOS) || os(tvOS)
+        if loadingCovers { return 0 }
         if (heldItem?.isSeriesCollection == false && caseExpanded) || page == .settings { return 26 }
         return 0
         #else
@@ -4821,6 +4935,11 @@ struct FluxScreen: View, Equatable {
     }
     private var enginesPanel: some View {
         PlaybackSettingsView(playback: playback, startAtDiagnostic: diagnosticSettings, overPlayback: page == .player) { showingEngines = false }
+            .opacity(loadingCovers ? 0 : 1)
+            .overlay { if loadingCovers { ListLoadingScreen { library.cancelLoading() } } }
+            #if !os(tvOS)
+            .interactiveDismissDisabled(loadingCovers)
+            #endif
             .environmentObject(library)
     }
     private func panel<V: View>(_ title: String, @ViewBuilder content: () -> V) -> some View {
@@ -6025,7 +6144,8 @@ extension FluxScreen {
     /// A fiche, the lists of a title or a message stand above the screen. A
     /// pointer cannot reach what is under them; on a television nothing under
     /// them takes the focus of the remote either.
-    private var deskCovered: Bool { (heldItem != nil && !caseReleasing) || itemOptions != nil || library.alertMessage != nil }
+    private var deskCovered: Bool { panelCovers || loadingCovers }
+    private var panelCovers: Bool { (heldItem != nil && !caseReleasing) || itemOptions != nil || library.alertMessage != nil }
     private var dockAlignment: Alignment {
         switch dockPosition {
         case .bottom: .bottom
@@ -6135,9 +6255,13 @@ extension FluxScreen {
             if showsHome {
                 deskHome
                     .allowsHitTesting(!deskCovered)
+                    .accessibilityHidden(loadingCovers)
                     #if os(tvOS)
                     .disabled(deskCovered)
+                    #else
+                    .disabled(loadingCovers)
                     #endif
+                    .opacity(loadingCovers ? 0 : 1)
                     .transition(homeTransition)
             } else if (page != .player || keepFilmCatalogue) && heldItem?.isSeriesCollection != true {
                 deskPage
@@ -6158,16 +6282,16 @@ extension FluxScreen {
                     #else
                     .disabled(page == .player || deskCovered)
                     #endif
-                    .opacity(page == .player ? 0 : 1)
+                    .opacity(page == .player || loadingCovers ? 0 : 1)
             }
-            if dockVisible, dockFan != nil { dockFanVeil }
+            if dockVisible, dockFan != nil, !loadingCovers { dockFanVeil }
             if deskReservesDock, page != .player, !showsHome, !cinema, entranceItem == nil {
                 deskDock
                     // The dock stays where it is under a fiche, so that nothing
                     // moves when the fiche closes, but a fiche that lets its
                     // decor through must not let the dock through: it fades
                     // with the opening of the fiche and returns with its closing.
-                    .opacity(fichePresented ? 0 : 1)
+                    .opacity(fichePresented || loadingCovers ? 0 : 1)
                     .allowsHitTesting(!deskCovered && !caseReleasing)
                     .accessibilityHidden(deskCovered || caseReleasing)
                     #if os(tvOS)
@@ -6177,7 +6301,7 @@ extension FluxScreen {
                     #endif
                     .transition(.opacity)
             }
-            if let heldItem {
+            if let heldItem, !loadingCovers {
                 Color.black.opacity(fichePresented && !heldItem.isSeriesCollection ? (livesBlur ? 0.36 : 0.68) : 0).ignoresSafeArea().allowsHitTesting(false)
                 heldOverlay(heldItem, reader: reader)
                     // What stands above the fiche puts it out of focus too.
@@ -6203,7 +6327,7 @@ extension FluxScreen {
                     .disabled(library.alertMessage != nil)
                     #endif
             }
-            if zoneMode {
+            if zoneMode, !loadingCovers {
                 Color.black.opacity(0.34).ignoresSafeArea().allowsHitTesting(false).transition(.opacity)
                 zoneCaption
             }
@@ -6217,6 +6341,19 @@ extension FluxScreen {
                     .accessibilityValue(focusID ?? "none")
             }
             #endif
+            #if os(macOS)
+            if windowHoldsKeys {
+                Color.clear.frame(width: 1, height: 1)
+                    .focusable().focused(nativeFocus, equals: Self.windowKeysID).focusEffectDisabled()
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            #endif
+            if loadingCovers {
+                loadingPanel
+                    #if os(tvOS)
+                    .disabled(library.alertMessage != nil)
+                    #endif
+            }
             if let item = itemOptions {
                 deskItemPanel(item)
                     #if os(tvOS)
@@ -6262,6 +6399,7 @@ extension FluxScreen {
             FluxPointerState.shared.suspended = picture
         }
         #endif
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: loadingCovers)
         // The home screen shrinks toward the place its bar takes on the others.
         .animation(reduceMotion ? nil : .spring(response: 0.46, dampingFraction: 0.88), value: showsHome)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: itemOptions?.id)
@@ -8244,7 +8382,9 @@ extension FluxScreen {
         if showsWelcomeBackdrop { return [.home] }
         let kinds: [FluxSpace] = [.live, .movie, .series]
         if showsHome { return (homeKeepsItsOwn ? [.home] : []) + kinds + [.search, .favorites, .settings] }
-        return kinds.contains(currentSpace) ? kinds : kinds + [currentSpace]
+        // A list that loads stands over the home screen, wherever it was asked for.
+        let home: [FluxSpace] = loadingCovers && homeKeepsItsOwn ? [.home] : []
+        return home + (kinds.contains(currentSpace) ? kinds : kinds + [currentSpace])
     }
     /// A destination under the pointer, or holding the remote or the keys.
     private var homePointsAtDestination: Bool {
@@ -8259,6 +8399,8 @@ extension FluxScreen {
     /// folders.
     private var shownSpace: FluxSpace {
         if showsWelcomeBackdrop { return .home }
+        // Nothing is pointed at behind the loading panel.
+        if loadingCovers { return homeKeepsItsOwn ? .home : showsHome ? homeSpace : FluxSpace(kind: library.contentKind) }
         guard showsHome else { return currentSpace }
         return homeKeepsItsOwn && !homePointsAtDestination ? .home : homeSpace
     }
@@ -8404,7 +8546,9 @@ extension FluxScreen {
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
-                if library.isLoading {
+                // Asked of its provider, the list has its panel (`ListLoadingPanel`);
+                // the one kept on the device opens behind this window.
+                if library.isLoading, library.synchronization == nil {
                     // "il fait une barre de progress de chargement de la liste
                     // au milieu de l'écran et puis il reste sur accueil", "barre
                     // dans le theme et couleurs choisies" (David, 1/12). In the
@@ -8565,29 +8709,24 @@ extension FluxScreen {
         itemOptions = item
     }
 
-    /// How far the load of the list is, in a window of the theme in the
-    /// middle of the home screen: the application opens on the home screen
-    /// at once, stays there, and its list arrives behind.
+    /// The list kept on the device is opening, in a window of the theme in
+    /// the middle of the home screen: the application opens on the home
+    /// screen at once, stays there, and its list arrives behind.
     private func homeListProgress(scale: CGFloat) -> some View {
-        let colors = windowLook?.progressColors ?? [themeAccent]
-        let fraction = CGFloat(library.completedLoadSteps) / CGFloat(max(1, library.loadStepCount))
-        let width = 400 * scale
-        let track = Capsule(style: .continuous)
-        return VStack(spacing: 16 * scale) {
+        HStack(spacing: 16 * scale) {
+            ProgressView()
+                #if os(macOS)
+                .controlSize(.small)
+                #else
+                .scaleEffect(0.5)
+                #endif
+                .frame(width: 26 * scale, height: 26 * scale)
             Text("Chargement de la liste…").font(.system(size: 28 * scale, weight: .semibold))
-            ZStack(alignment: .leading) {
-                track.fill(.primary.opacity(0.20))
-                track.fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-                    .frame(width: width * min(1, max(0.04, fraction)))
-            }
-            .frame(width: width, height: 10 * scale)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: fraction)
         }
         .padding(.horizontal, 34 * scale).padding(.vertical, 26 * scale)
         .fluxWindow(radius: 24 * scale)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Chargement de la liste…")
-        .accessibilityValue(Text(Double(fraction).formatted(.percent.precision(.fractionLength(0)))))
         .accessibilityIdentifier("home-playlist-progress")
     }
 

@@ -1,19 +1,55 @@
 import Foundation
 import Combine
 
+/// A list being asked of its provider, which the loading panel shows.
+struct ListSynchronization: Equatable {
+    let id: UUID
+    let sourceID: UUID
+    /// A list stands behind it, on screen or kept on the device: Annuler gives it back.
+    var hasList: Bool
+    /// The form of a new source shows the panel itself.
+    var inForm = false
+}
+
+/// What the loading panel says, apart from the library: a status that
+/// changes redraws the panel, and no screen of the library with it.
+@MainActor
+final class ListLoadingState: ObservableObject {
+    enum Control { case guide, cancel }
+    @Published private(set) var value = ListLoading(guide: true)
+    /// The control that the keys of a Mac are on.
+    @Published var selected = Control.guide
+    /// The panel came, or went, under a key that may still be held: it does
+    /// nothing more before it is pressed again.
+    var dropsRepeats = false
+    func update(_ change: (inout ListLoading) -> Void) {
+        var next = value
+        change(&next)
+        if next != value { value = next }
+    }
+    func restart(_ loading: ListLoading) { if loading != value { value = loading } }
+}
+
 @MainActor
 final class IPTVLibrary: ObservableObject {
     @Published private(set) var sources: [IPTVSource] = []
     @Published private(set) var guideStatus: EPGGuideStatus = .unavailable
     var guideChannels: CatalogSlice { catalogIndex.unfiltered(.live).all }
-    private let guideStore = ProgrammeGuideStore()
+    private var guideStore = ProgrammeGuideStore()
     /// The list of each source, kept on the device between two updates.
-    private let catalogStore = CatalogStore()
+    private var catalogStore = CatalogStore()
     /// When the list on screen was read at its provider; nil for a file, which has no provider.
     @Published private(set) var listFetched: Date?
     /// "guide des programme aussi on active ou pas" (David, 2/12).
     static let guideEnabledKey = "fluxiptv.guide.enabled"
-    static var guideEnabled: Bool { UserDefaults.standard.object(forKey: guideEnabledKey) as? Bool ?? true }
+    /// No screen of an iPhone or of an iPad shows a programme: their lists do
+    /// not wait for a guide that nobody asked for.
+    #if os(iOS)
+    nonisolated static let guideEnabledDefault = false
+    #else
+    nonisolated static let guideEnabledDefault = true
+    #endif
+    static var guideEnabled: Bool { UserDefaults.standard.object(forKey: guideEnabledKey) as? Bool ?? guideEnabledDefault }
     private var guideIndex = EPGIndex.empty
     private var guideEndpoints: [UUID: URL] = [:]
     private var guideRequestedFor: UUID?
@@ -24,6 +60,14 @@ final class IPTVLibrary: ObservableObject {
     private var guideWaiters = Set<UUID>()
     #if FLUX_CATALOG_UI_TESTING
     private var fixtureGuideSource: UUID?
+    /// Answers for the provider of a guide in the checks of a load.
+    var fixtureGuideFetch: (@Sendable (URL) async throws -> EPGIndex)?
+    /// What the reading of a source being added does that nothing can stop.
+    var fixtureAfterRead: (() async -> Void)?
+    /// A load asked for by a flow of the bench stays where it starts.
+    var fixtureHoldsLoading = false
+    /// Or fails after a moment, with this to say.
+    var fixtureLoadMessage: String?
     #endif
 
     @Published private(set) var catalogResults = CatalogResults(kind: .live)
@@ -148,17 +192,19 @@ final class IPTVLibrary: ObservableObject {
         didSet { if oldValue != favoriteDockSectionID && !restoringBrowsing { updateResults() } }
     }
     @Published private(set) var isLoading = false
-    /// How far the load of the list is, for the bar that the home screen
-    /// shows meanwhile: the list of David takes some twenty-five seconds on
-    /// an Apple TV HD (58 000 films, 6 500 series, 24 000 channels, 2/12).
-    /// Choosing the source and indexing its titles bracket the reads: an
-    /// Xtream account is verified, then read in three sections; an M3U list
-    /// is read, then parsed.
-    @Published private(set) var completedLoadSteps = 0
-    var loadStepCount: Int { selectedSource?.kind == .xtream ? 6 : 4 }
-    private func didLoadPart(for token: UUID) {
-        if token == loadID { completedLoadSteps = min(loadStepCount - 1, completedLoadSteps + 1) }
-    }
+    /// The list being asked of its provider, guide included; nil while the
+    /// list kept on the device opens, which asks nothing and shows no panel.
+    @Published private(set) var synchronization: ListSynchronization?
+    let listLoading = ListLoadingState()
+    private var loadTask: Task<Void, Never>?
+    /// Gives up the reading of a source being added, which is not the one on
+    /// screen. Not its task, which would keep the whole list it came back with.
+    private var stopAdding: (token: UUID, stop: () -> Void)?
+    /// What was on screen when another source was chosen, for Annuler.
+    private var listBefore: (sourceID: UUID, index: CatalogIndex, kinds: Set<IPTVMediaKind>, fetched: Date?)?
+    private var issueBefore: String?
+    /// What a load has to say, once its panel has gone.
+    private var loadMessage: String?
     @Published var alertMessage: String?
     @Published private(set) var credentialIssue: String?
 
@@ -206,6 +252,12 @@ final class IPTVLibrary: ObservableObject {
         recentSearches = UserDefaults.standard.stringArray(forKey: Self.recentSearchesKey) ?? []
         browsingPreferences.retainSources(Set(sources.map(\.id)))
         if let first = sources.first(where: { $0.id == browsingPreferences.lastSourceID }) ?? sources.first {
+            // Known before the first picture: a window that showed its bar
+            // would take it back at once for the loading panel.
+            if asksProvider(for: first, refresh: false) {
+                isLoading = true
+                beginSynchronization(of: first.id, id: loadID)
+            }
             Task { await selectSource(first.id) }
         }
     }
@@ -263,6 +315,43 @@ final class IPTVLibrary: ObservableObject {
         contentKind = kind
         restoreBrowsingContext()
         updateResults(clear: true)
+    }
+
+    /// A source answered by the URL protocol of a check, its lists and its
+    /// guides kept in a folder of that check. Nothing saved is read: the
+    /// secret is one of the fixture, and stays in memory.
+    init(providerFixture sources: [(IPTVSource, IPTVSecret)], directory: URL, build: String = "fixture") {
+        browsingDefaults = nil
+        catalogStore = CatalogStore(directory: directory.appendingPathComponent("lists"), build: build)
+        guideStore = ProgrammeGuideStore(directory: directory.appendingPathComponent("guides"))
+        self.sources = sources.map(\.0)
+        for (source, secret) in sources { sessionCredentials.store(secret, for: source.id) }
+    }
+
+    /// The loading panel as a synchronisation would show it, with nothing behind it.
+    func showLoadingFixture(_ loading: ListLoading, hasList: Bool = true) {
+        guard let id = selectedSourceID else { return }
+        isLoading = true
+        synchronization = ListSynchronization(id: loadID, sourceID: id, hasList: hasList)
+        listLoading.restart(loading)
+    }
+
+    /// Its end, with what it has to say.
+    func endLoadingFixture(message: String? = nil) {
+        loadMessage = message
+        finishLoading(loadID)
+    }
+
+    /// What a load holds of the list before it, and of the source being added.
+    var fixtureLoadHolds: (listBefore: Bool, adding: Bool) { (listBefore != nil, stopAdding != nil) }
+
+    /// Nothing is asked of anybody: the load stays where it starts until it is given up.
+    private func holdFixtureLoad() async throws {
+        listLoading.update { $0.begin(.live) }
+        let token = loadID
+        try await Task.sleep(nanoseconds: fixtureLoadMessage == nil ? 120_000_000_000 : 5_000_000_000)
+        if let fixtureLoadMessage, loadID == token { endLoadingFixture(message: fixtureLoadMessage) }
+        throw CancellationError()
     }
 
     func rememberFixtureSearches(_ queries: [String]) { recentSearches = queries }
@@ -723,7 +812,7 @@ final class IPTVLibrary: ObservableObject {
     }
 
     func addXtream(name: String, server: String, username: String, password: String,
-                   liveExtension: String, replacing existing: IPTVSource? = nil, allowKeychainPrompt: Bool = false, storage: CredentialStorageMode = .keychain, guideAddress: String? = nil) async throws {
+                   liveExtension: String, replacing existing: IPTVSource? = nil, allowKeychainPrompt: Bool = false, storage: CredentialStorageMode = .keychain, guideAddress: String? = nil, inForm: Bool = true) async throws {
         let login = try XtreamLogin(server: server, username: username, password: password)
         let manual = try manualGuide(guideAddress, keeping: existing, interactive: allowKeychainPrompt)
         let record = IPTVSource(id: existing?.id ?? UUID(),
@@ -731,8 +820,9 @@ final class IPTVLibrary: ObservableObject {
         let secret = IPTVSecret(endpoint: login.server.absoluteString, username: login.username,
                                 password: login.password, liveExtension: liveExtension == "ts" ? "ts" : "m3u8", guideAddress: manual)
         // Validate first. Failed or cancelled attempts leave the original source and Keychain intact.
-        let loaded = try await Self.indexedLoad(source: record, secret: secret)
-        try Task.checkCancellation()
+        let token = UUID()
+        defer { if loadID != token { endSynchronization(token) } }
+        let loaded = try await readNewSource(record, secret: secret, token: token, inForm: inForm)
         if let existing, !sources.contains(where: { $0.id == existing.id && $0.kind == .xtream }) {
             throw IPTVError.missingCredentials
         }
@@ -748,17 +838,17 @@ final class IPTVLibrary: ObservableObject {
             try? IPTVSecretStore.local().remove(for: record.id)
         }
         #endif
-        activate(record, loaded: loaded)
-        if let warning = loaded.warning { alertMessage = warning }
+        activate(record, loaded: loaded, secret: secret, token: token)
     }
 
-    func addM3UURL(name: String, address: String, replacing existing: IPTVSource? = nil, allowKeychainPrompt: Bool = false, storage: CredentialStorageMode = .keychain, guideAddress: String? = nil) async throws {
+    func addM3UURL(name: String, address: String, replacing existing: IPTVSource? = nil, allowKeychainPrompt: Bool = false, storage: CredentialStorageMode = .keychain, guideAddress: String? = nil, inForm: Bool = true) async throws {
         let url = try IPTVURL.validated(address)
         let manual = try manualGuide(guideAddress, keeping: existing, interactive: allowKeychainPrompt)
         let record = IPTVSource(id: existing?.id ?? UUID(), name: displayName(name, fallback: url.host ?? "Playlist M3U"), kind: .m3uURL, credentialStorage: storage, hasManualGuide: manual != nil)
         let secret = IPTVSecret(endpoint: url.absoluteString, username: "", password: "", liveExtension: "", guideAddress: manual)
-        let loaded = try await Self.indexedLoad(source: record, secret: secret)
-        try Task.checkCancellation()
+        let token = UUID()
+        defer { if loadID != token { endSynchronization(token) } }
+        let loaded = try await readNewSource(record, secret: secret, token: token, inForm: inForm)
         try IPTVSecretStore.save(secret, source: record, interactive: allowKeychainPrompt)
         sessionCredentials.store(secret, for: record.id)
         if let i = sources.firstIndex(where: { $0.id == record.id }) { sources[i] = record } else { sources.append(record) }
@@ -769,43 +859,90 @@ final class IPTVLibrary: ObservableObject {
             try? IPTVSecretStore.local().remove(for: record.id)
         }
         #endif
-        activate(record, loaded: loaded)
-        if let warning = loaded.warning { alertMessage = warning }
+        activate(record, loaded: loaded, secret: secret, token: token)
     }
 
-    func addM3UFile(name: String, fileURL: URL, guideAddress: String? = nil) async throws {
+    func addM3UFile(name: String, fileURL: URL, guideAddress: String? = nil, inForm: Bool = true) async throws {
         let manual = try manualGuide(guideAddress)
         let secret = manual.map { IPTVSecret(endpoint: "", username: "", password: "", liveExtension: "", guideAddress: $0) }
         let record = IPTVSource(id: UUID(), name: displayName(name, fallback: fileURL.deletingPathExtension().lastPathComponent),
                                 kind: .m3uFile, hasManualGuide: manual != nil)
         try LocalPlaylistFiles.importFile(fileURL, id: record.id)
         do {
-            let loaded = try await Self.indexedLoad(source: record, secret: secret)
-            try Task.checkCancellation()
+            let token = UUID()
+            defer { if loadID != token { endSynchronization(token) } }
+            let loaded = try await readNewSource(record, secret: secret, token: token, inForm: inForm)
             if let secret {
                 try IPTVSecretStore.save(secret, source: record, interactive: true)
                 sessionCredentials.store(secret, for: record.id)
             }
             sources.append(record)
             persistSources()
-            activate(record, loaded: loaded)
+            activate(record, loaded: loaded, secret: secret, token: token)
         } catch {
             LocalPlaylistFiles.remove(for: record.id)
             throw error
         }
     }
 
-    private func activate(_ source: IPTVSource, loaded: IndexedLoad) {
+    /// Reads a source that is being added, behind the loading panel.
+    private func readNewSource(_ source: IPTVSource, secret: IPTVSecret?, token: UUID, inForm: Bool) async throws -> IndexedLoad {
+        beginSynchronization(of: source.id, id: token, inForm: inForm)
+        let work = Task {
+            #if FLUX_CATALOG_UI_TESTING
+            if fixtureHoldsLoading { try await holdFixtureLoad() }
+            #endif
+            let loaded = try await Self.indexedLoad(source: source, secret: secret, progress: listProgress(token))
+            #if FLUX_CATALOG_UI_TESTING
+            await fixtureAfterRead?()
+            #endif
+            return loaded
+        }
+        // Given up, the form comes back at once: a list that is already being
+        // read ends alone, and nobody has it.
+        let (answers, answer) = AsyncThrowingStream<IndexedLoad, Error>.makeStream()
+        answer.onTermination = { _ in work.cancel() }
+        Task {
+            do { answer.yield(try await work.value); answer.finish() }
+            catch { answer.finish(throwing: error) }
+        }
+        stopAdding = (token, { answer.finish(throwing: CancellationError()) })
+        defer { if stopAdding?.token == token { stopAdding = nil } }
+        for try await loaded in answers {
+            guard synchronization?.id == token else { break }
+            return loaded
+        }
+        throw CancellationError()
+    }
+
+    private func activate(_ source: IPTVSource, loaded: IndexedLoad, secret: IPTVSecret?, token: UUID) {
         credentialIssue = nil
-        loadID = UUID()
+        loadTask?.cancel()
+        loadID = token
         if selectedSourceID != source.id { prepareBrowsingSource(source.id) }
+        listLoading.update { $0.install() }
+        synchronization?.hasList = true
+        // What Annuler would have shown again is not needed any more.
+        listBefore = nil
         configureGuide(loaded.guideURL, for: source.id)
         selectedItemID = nil
         forgetSeasons()
-        isLoading = false
         loadedKinds = []
+        loadMessage = loaded.warning
         installCatalog(loaded.index, unavailable: loaded.unavailable)
         flushBrowsingPreferences()
+        listFetched = secret == nil ? nil : Date()
+        // What was kept of a source that was changed is sealed with what opened it before.
+        if loaded.unavailable.isEmpty { keep(loaded, of: source.id, secret: secret) }
+        else { Task { [catalogStore] in await catalogStore.remove(source.id) } }
+        // Its form is done: the window shows the last step itself.
+        synchronization?.inForm = false
+        isLoading = listLoading.value.wantsGuide
+        guard isLoading else { finishLoading(token); return }
+        loadTask = Task { [weak self] in
+            await self?.loadGuideStep(token, force: false)
+            self?.finishLoading(token)
+        }
     }
 
     private func reconcileCatalog(_ loaded: [IPTVItem]) {
@@ -816,44 +953,140 @@ final class IPTVLibrary: ObservableObject {
         }
     }
 
+    // MARK: The list of a source
+
+    /// Keeps on the device a list that its provider gave whole.
+    private func keep(_ loaded: IndexedLoad, of id: UUID, secret: IPTVSecret?) {
+        guard loaded.unavailable.isEmpty, let seal = seal(secret) else { return }
+        let items = loaded.index.items, guide = loaded.guideURL, store = catalogStore
+        Task.detached(priority: .utility) { await store.write(items, guideURL: guide, id: id, secret: seal) }
+    }
+
     /// `refresh`: its user asks for the list of the provider, whatever is kept of it on the device.
     func selectSource(_ id: UUID, refresh: Bool = false) async {
         guard let source = sources.first(where: { $0.id == id }) else { return }
-        loadID = UUID()
-        let token = loadID
-        let refreshing = selectedSourceID == id
-        if !refreshing {
+        loadTask?.cancel()
+        let token = UUID()
+        loadID = token
+        loadMessage = nil
+        if selectedSourceID != id {
+            if let shown = selectedSourceID, loadedCatalogSourceID == shown {
+                listBefore = (shown, catalogIndex, loadedKinds, listFetched)
+            }
             prepareBrowsingSource(id)
             selectedItemID = nil
             forgetSeasons()
             listFetched = nil
         } else { flushBrowsingPreferences() }
-        completedLoadSteps = 1
         isLoading = true
+        issueBefore = credentialIssue
         credentialIssue = nil
-
+        let secret: IPTVSecret?
         do {
             // At most one successful credential read per source per process session.
-            let secret = source.kind == .m3uFile && source.hasManualGuide != true ? nil : try unlockSource(id)
+            secret = source.kind == .m3uFile && source.hasManualGuide != true ? nil : try unlockSource(id)
+        } catch {
+            synchronization = nil
+            reportLoad(error)
+            finishLoading(token)
+            return
+        }
+        if asksProvider(for: source, refresh: refresh) { beginSynchronization(of: id, id: token) }
+        else { synchronization = nil }
+        let work = Task { await load(source, secret: secret, refresh: refresh, token: token) }
+        loadTask = work
+        await work.value
+    }
+
+    /// Whether opening this source asks its provider for the list: its user
+    /// wants it again, nothing of it is kept on the device, or what is kept is
+    /// older than its user chose. A file has no provider.
+    private func asksProvider(for source: IPTVSource, refresh: Bool) -> Bool {
+        if refresh { return true }
+        guard source.kind != .m3uFile else { return false }
+        guard let kept = catalogStore.keptDate(source.id) else { return true }
+        return CatalogStore.isDue(kept, choice: UserDefaults.standard.string(forKey: CatalogStore.refreshKey))
+    }
+
+    private func beginSynchronization(of sourceID: UUID, id: UUID, inForm: Bool = false) {
+        let hasList = loadedCatalogSourceID != nil || listBefore != nil || catalogStore.keptDate(sourceID) != nil
+        listLoading.restart(ListLoading(guide: Self.guideEnabled))
+        synchronization = ListSynchronization(id: id, sourceID: sourceID, hasList: hasList, inForm: inForm)
+    }
+
+    private func endSynchronization(_ token: UUID) {
+        guard synchronization?.id == token else { return }
+        synchronization = nil
+        // A guide asked for meanwhile was left to the last step, which did not come.
+        guard let id = selectedSourceID, guideRequestedFor == id, guideStatus == .loading, guideTask == nil else { return }
+        if guideEndpoints[id] != nil {
+            Task { if self.selectedSourceID == id { await self.loadGuide() } }
+        } else if !isLoading { guideStatus = .unavailable }
+    }
+
+    private func finishLoading(_ token: UUID) {
+        guard loadID == token else { return }
+        endSynchronization(token)
+        listBefore = nil
+        issueBefore = nil
+        if isLoading { isLoading = false }
+        if let id = selectedSourceID, guideRequestedFor == id, guideStatus == .loading, guideEndpoints[id] == nil {
+            guideStatus = .unavailable
+        }
+        if let message = loadMessage {
+            loadMessage = nil
+            alertMessage = message
+        }
+    }
+
+    private func listProgress(_ token: UUID) -> @Sendable (XtreamClient.CatalogProgress) async -> Void {
+        { [weak self] step in await self?.noteProgress(step, token: token) }
+    }
+    private func noteProgress(_ step: XtreamClient.CatalogProgress, token: UUID) {
+        guard synchronization?.id == token else { return }
+        listLoading.update { list in
+            switch step {
+            case .started(let kind): list.begin(.init(kind))
+            case .ended(let kind, let count): list.end(.init(kind), count: count)
+            }
+        }
+    }
+
+    private func seal(_ secret: IPTVSecret?) -> String? {
+        // Whatever changes in what opens the source (its address, its identifiers, the format
+        // of its channels, the address of its guide) closes the list kept with the old one.
+        secret.map { [$0.endpoint, $0.username, $0.password, $0.liveExtension, $0.guideAddress ?? ""].joined(separator: "\n") }
+    }
+
+    private func load(_ source: IPTVSource, secret: IPTVSecret?, refresh: Bool, token: UUID) async {
+        let id = source.id
+        #if FLUX_CATALOG_UI_TESTING
+        if fixtureHoldsLoading {
+            try? await holdFixtureLoad()
+            return
+        }
+        #endif
+        do {
             let previous = loadedCatalogSourceID == id ? catalogIndex.items : []
             // "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12):
             // the list kept on the device opens at once, and its provider is asked again when it
             // is older than its user chose. A provider that does not answer leaves it in place.
-            // Whatever changes in what opens the source (its address, its identifiers, the format
-            // of its channels, the address of its guide) closes the list kept with the old one.
-            let seal = secret.map { [$0.endpoint, $0.username, $0.password, $0.liveExtension, $0.guideAddress ?? ""].joined(separator: "\n") }
+            let seal = seal(secret)
+            let asked = synchronization?.id == token
             var kept: CatalogStore.Kept?
-            if !refresh, let seal { kept = await catalogStore.read(id, secret: seal) }
+            if !asked, let seal { kept = await catalogStore.read(id, secret: seal) }
             guard loadID == token else { return }
-            let due = kept.map { CatalogStore.isDue($0.fetched, choice: UserDefaults.standard.string(forKey: CatalogStore.refreshKey)) } ?? true
+            let due = asked || kept.map { CatalogStore.isDue($0.fetched, choice: UserDefaults.standard.string(forKey: CatalogStore.refreshKey)) } ?? true
             var read: IndexedLoad?
             var missed: Error?
             if due {
+                // What is kept cannot be opened any more: its provider is asked after all.
+                if !asked, source.kind != .m3uFile { beginSynchronization(of: id, id: token) }
                 do {
-                    read = try await Self.indexedLoad(source: source, secret: secret, previous: previous) { [weak self] in
-                        await self?.didLoadPart(for: token)
-                    }
+                    read = try await Self.indexedLoad(source: source, secret: secret, previous: previous, progress: listProgress(token))
                 } catch {
+                    guard loadID == token else { return }
+                    if asked, !refresh, let seal { kept = await catalogStore.read(id, secret: seal) }
                     guard kept != nil, loadID == token, !(error is CancellationError) else { throw error }
                     missed = error
                 }
@@ -862,37 +1095,117 @@ final class IPTVLibrary: ObservableObject {
             let fromProvider = read != nil
             if read == nil, let kept { read = await Self.indexedKept(kept) }
             guard loadID == token, let loaded = read else { return }
+            // A provider that did not give its list is not asked for its guide.
+            if missed != nil { endSynchronization(token) }
+            else if synchronization?.id == token {
+                listLoading.update { $0.install() }
+                synchronization?.hasList = true
+                // What Annuler would have shown again is not needed any more.
+                listBefore = nil
+            }
             forgetSeasons()
             configureGuide(loaded.guideURL, for: id)
             installCatalog(loaded.index, unavailable: loaded.unavailable)
-            completedLoadSteps = loadStepCount
             listFetched = seal == nil ? nil : fromProvider ? Date() : kept?.fetched
-            if let warning = loaded.warning { alertMessage = warning }
+            if let warning = loaded.warning { loadMessage = warning }
             else if let missed, let kept {
-                alertMessage = InterfaceLanguage.format("La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.",
-                                                        Self.safeSourceError(missed), Self.listDay(kept.fetched))
+                loadMessage = InterfaceLanguage.format("La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.",
+                                                       Self.safeSourceError(missed), Self.listDay(kept.fetched))
             }
             // A list of which a part failed is asked for again the next time.
-            if fromProvider, loaded.unavailable.isEmpty, let seal {
-                let items = loaded.index.items, guide = loaded.guideURL, store = catalogStore
-                Task.detached(priority: .utility) { await store.write(items, guideURL: guide, id: id, secret: seal) }
-            }
+            if fromProvider { keep(loaded, of: id, secret: secret) }
+            if synchronization?.id == token { await loadGuideStep(token, force: refresh) }
         } catch {
             guard loadID == token else { return }
-            // Authentication/storage failures are recoverable inline, not blocking launch.
-            if error is KeychainError || error is PrivateCredentialStoreError || error is DecodingError {
-                credentialIssue = Self.safeSourceError(error)
-            } else if let e = error as? IPTVError {
-                switch e {
-                case .missingCredentials, .authenticationFailed: credentialIssue = Self.safeSourceError(e)
-                default: alertMessage = Self.safeSourceError(e)
-                }
-            } else { alertMessage = Self.safeSourceError(error) }
+            reportLoad(error)
         }
-        if loadID == token {
-            isLoading = false
-            if guideRequestedFor == id, guideStatus == .loading, guideEndpoints[id] == nil { guideStatus = .unavailable }
+        finishLoading(token)
+    }
+
+    private func reportLoad(_ error: Error) {
+        // Authentication/storage failures are recoverable inline, not blocking launch.
+        if error is KeychainError || error is PrivateCredentialStoreError || error is DecodingError {
+            credentialIssue = Self.safeSourceError(error)
+        } else if let e = error as? IPTVError {
+            switch e {
+            case .missingCredentials, .authenticationFailed: credentialIssue = Self.safeSourceError(e)
+            default: loadMessage = Self.safeSourceError(e)
+            }
+        } else { loadMessage = Self.safeSourceError(error) }
+    }
+
+    /// The last step of a load: the guide, which never holds the list back
+    /// for more than itself and never ends in a message.
+    private func loadGuideStep(_ token: UUID, force: Bool) async {
+        guard listLoading.value.wantsGuide else { return }
+        listLoading.update { $0.begin(.guide) }
+        var force = force
+        repeat {
+            await loadGuide(force: force)
+            force = false
+            // Another reader asked for it again meanwhile: that answer is the one.
+        } while synchronization?.id == token && listLoading.value.wantsGuide && guideStatus == .loading && guideTask != nil
+        guard synchronization?.id == token else { return }
+        let ready = guideStatus == .ready
+        listLoading.update { $0.end(.guide, count: ready ? guideIndex.programmeCount : nil) }
+        // Long enough to be read, a failure more than a number.
+        try? await Task.sleep(nanoseconds: ready ? 400_000_000 : 1_200_000_000)
+    }
+
+    /// Annuler, on the loading panel: nothing more is asked of the provider.
+    /// The list that was there comes back as it was, and a source being added
+    /// goes back to its form.
+    func cancelLoading() {
+        guard let running = synchronization else { return }
+        guard running.id == loadID else {
+            stopAdding?.stop()
+            endSynchronization(running.id)
+            return
         }
+        loadTask?.cancel()
+        // Only the guide was still to come: the list stays.
+        if listLoading.value.listInstalled {
+            stopGuide()
+            finishLoading(running.id)
+            return
+        }
+        let token = UUID()
+        loadID = token
+        loadMessage = nil
+        let before = listBefore, issue = issueBefore
+        endSynchronization(running.id)
+        guard let id = selectedSourceID, loadedCatalogSourceID != id else {
+            credentialIssue = issue
+            finishLoading(token)
+            return
+        }
+        guard catalogStore.keptDate(id) != nil, let seal = seal(try? unlockSource(id)) else {
+            if let before { showAgain(before) }
+            finishLoading(token)
+            return
+        }
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            let kept = await catalogStore.read(id, secret: seal)
+            guard loadID == token else { return }
+            if let kept {
+                let loaded = await Self.indexedKept(kept)
+                guard loadID == token else { return }
+                configureGuide(loaded.guideURL, for: id)
+                installCatalog(loaded.index, unavailable: loaded.unavailable)
+                listFetched = kept.fetched
+            } else if let before { showAgain(before) }
+            finishLoading(token)
+        }
+    }
+
+    private func showAgain(_ list: (sourceID: UUID, index: CatalogIndex, kinds: Set<IPTVMediaKind>, fetched: Date?)) {
+        guard sources.contains(where: { $0.id == list.sourceID }) else { return }
+        prepareBrowsingSource(list.sourceID)
+        selectedItemID = nil
+        forgetSeasons()
+        installCatalog(list.index, unavailable: Set(IPTVMediaKind.allCases).subtracting(list.kinds))
+        listFetched = list.fetched
     }
 
     private typealias IndexedLoad = (index: CatalogIndex, unavailable: Set<IPTVMediaKind>, warning: String?, guideURL: URL?)
@@ -908,9 +1221,9 @@ final class IPTVLibrary: ObservableObject {
     }
 
     nonisolated private static func indexedLoad(source: IPTVSource, secret: IPTVSecret?, previous: [IPTVItem] = [],
-                                               didLoadPart: (@Sendable () async -> Void)? = nil) async throws -> IndexedLoad {
+                                               progress: (@Sendable (XtreamClient.CatalogProgress) async -> Void)? = nil) async throws -> IndexedLoad {
         let worker = Task.detached(priority: .userInitiated) { () throws -> IndexedLoad in
-            var result = try await Self.loadSections(source: source, secret: secret, didLoadPart: didLoadPart)
+            var result = try await Self.loadSections(source: source, secret: secret, progress: progress)
             try Task.checkCancellation()
             let unavailable = Set(result.unavailable)
             if !unavailable.isEmpty {
@@ -924,18 +1237,18 @@ final class IPTVLibrary: ObservableObject {
     }
 
     nonisolated private static func loadSections(source: IPTVSource, secret: IPTVSecret?,
-                                                didLoadPart: (@Sendable () async -> Void)? = nil) async throws -> XtreamClient.CatalogResponse {
+                                                progress: (@Sendable (XtreamClient.CatalogProgress) async -> Void)? = nil) async throws -> XtreamClient.CatalogResponse {
         if source.kind == .xtream {
             guard let secret else { throw IPTVError.missingCredentials }
             let endpoint = try IPTVURL.validated(secret.endpoint)
             var result = try await XtreamClient().fetchCatalogSections(server: endpoint, username: secret.username,
                                                                        password: secret.password, sourceID: source.id,
-                                                                       didLoadPart: didLoadPart)
+                                                                       progress: progress)
             result.guideURL = try secret.guideAddress.map(IPTVURL.validated) ?? XMLTVGuide.xtreamURL(
                 server: endpoint, username: secret.username, password: secret.password)
             return result
         }
-        return try await load(source: source, secret: secret, didLoadPart: didLoadPart)
+        return try await loadPlaylist(source: source, secret: secret, progress: progress)
     }
 
     /// The inactive source needs three numbers, not an entire searchable index.
@@ -952,8 +1265,13 @@ final class IPTVLibrary: ObservableObject {
         return counts
     }
 
-    nonisolated private static func load(source: IPTVSource, secret: IPTVSecret?,
-                                        didLoadPart: (@Sendable () async -> Void)? = nil) async throws -> XtreamClient.CatalogResponse {
+    /// A playlist is one text: its three kinds arrive together, and are
+    /// counted once it is read.
+    nonisolated private static func loadPlaylist(source: IPTVSource, secret: IPTVSecret?,
+                                                 progress: (@Sendable (XtreamClient.CatalogProgress) async -> Void)? = nil) async throws -> XtreamClient.CatalogResponse {
+        for kind in IPTVMediaKind.allCases { await progress?(.started(kind)) }
+        let items: [IPTVItem]
+        let guide: URL?
         switch source.kind {
         case .xtream: throw IPTVError.missingCredentials
         case .m3uURL:
@@ -980,21 +1298,20 @@ final class IPTVLibrary: ObservableObject {
                 base = response.url ?? url
                 text = playlistText(bytes)
             }
-            await didLoadPart?()
-            let items = M3UParser().parse(text, sourceID: source.id)
-            guard !items.isEmpty else { throw IPTVError.invalidPlaylist }
-            await didLoadPart?()
-            let guide = try secret.guideAddress.map(IPTVURL.validated) ?? M3UParser.guideURL(in: text, relativeTo: base)
-            return XtreamClient.CatalogResponse(items: items, unavailable: [], guideURL: guide)
+            items = M3UParser().parse(text, sourceID: source.id)
+            guide = try secret.guideAddress.map(IPTVURL.validated) ?? M3UParser.guideURL(in: text, relativeTo: base)
         case .m3uFile:
             let text = playlistText(try Data(contentsOf: LocalPlaylistFiles.destination(for: source.id)))
-            await didLoadPart?()
-            let items = M3UParser().parse(text, sourceID: source.id)
-            guard !items.isEmpty else { throw IPTVError.invalidPlaylist }
-            await didLoadPart?()
-            let guide = try secret?.guideAddress.map(IPTVURL.validated) ?? M3UParser.guideURL(in: text)
-            return XtreamClient.CatalogResponse(items: items, unavailable: [], guideURL: guide)
+            items = M3UParser().parse(text, sourceID: source.id)
+            guide = try secret?.guideAddress.map(IPTVURL.validated) ?? M3UParser.guideURL(in: text)
         }
+        guard !items.isEmpty else { throw IPTVError.invalidPlaylist }
+        if let progress {
+            var counts: [IPTVMediaKind: Int] = [:]
+            for item in items { counts[item.kind, default: 0] += 1 }
+            for kind in IPTVMediaKind.allCases { await progress(.ended(kind, count: counts[kind] ?? 0)) }
+        }
+        return XtreamClient.CatalogResponse(items: items, unavailable: [], guideURL: guide)
     }
 
     nonisolated private static func playlistText(_ bytes: Data) -> String {
@@ -1238,7 +1555,13 @@ final class IPTVLibrary: ObservableObject {
         browsingPreferences.removeSource(source.id)
         browsingDirty = true
         if selectedSourceID == source.id { browsingContext = nil }
-        if selectedSourceID == source.id { loadID = UUID() } // invalidate this source’s in-flight refresh
+        if listBefore?.sourceID == source.id { listBefore = nil }
+        if selectedSourceID == source.id { // invalidate this source’s in-flight refresh
+            loadID = UUID()
+            loadTask?.cancel()
+            loadMessage = nil
+            synchronization = nil
+        }
         sessionCredentials.remove(for: source.id)
         IPTVSecretStore.delete(source)
         if source.kind == .m3uFile { LocalPlaylistFiles.remove(for: source.id) }
@@ -1367,7 +1690,10 @@ extension IPTVLibrary {
         guard id == selectedSourceID else { return }
         if changed { resetGuide() }
         guard guideRequestedFor == id else { return }
-        if endpoint != nil, guideFetched == nil, guideTask == nil {
+        if synchronization?.sourceID == id, listLoading.value.wantsGuide {
+            // The last step of the load is about to read it.
+            if guideFetched == nil { guideStatus = .loading }
+        } else if endpoint != nil, guideFetched == nil, guideTask == nil {
             Task { if self.selectedSourceID == id { await self.loadGuide() } }
         } else if endpoint == nil { guideStatus = .unavailable }
     }
@@ -1384,8 +1710,14 @@ extension IPTVLibrary {
             guideStatus = .disabled
             return
         }
+        let synchronizing = synchronization?.sourceID == id
+        // The list comes first; its guide is the last step of the load.
+        if synchronizing, !listLoading.value.listInstalled {
+            if guideFetched == nil { guideStatus = .loading }
+            return
+        }
         guard let url = guideEndpoints[id] else {
-            guideStatus = isLoading ? .loading : .unavailable
+            guideStatus = isLoading && !synchronizing ? .loading : .unavailable
             return
         }
         let language = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
@@ -1415,7 +1747,7 @@ extension IPTVLibrary {
             }
             guard validGuideRequest(id, token) else { return }
             do {
-                let index = try await ProgrammeGuideStore.fetch(url, preferredLanguages: [language] + Locale.preferredLanguages)
+                let index = try await fetchGuide(url, preferredLanguages: [language] + Locale.preferredLanguages)
                 guard validGuideRequest(id, token) else { return }
                 guideIndex = index
                 guideFetched = Date()
@@ -1429,17 +1761,45 @@ extension IPTVLibrary {
         await waitForGuide(task, token: token)
     }
 
+    private func fetchGuide(_ url: URL, preferredLanguages: [String]) async throws -> EPGIndex {
+        #if FLUX_CATALOG_UI_TESTING
+        if let fixtureGuideFetch { return try await fixtureGuideFetch(url) }
+        #endif
+        return try await ProgrammeGuideStore.fetch(url, preferredLanguages: preferredLanguages)
+    }
+
     /// The setting of the guide has changed: turned on, the guide is read for whoever was waiting
-    /// for it ("à l'activation … pour récup guide", David, 2/12); turned off, it is let go.
+    /// for it ("à l'activation … pour récup guide", David, 2/12); turned off, it is let go. While a
+    /// list loads its last step comes or goes, and nothing else is asked again (David, 4/12).
     func guideSettingChanged() {
+        if synchronization != nil { listLoading.update { $0.setGuide(Self.guideEnabled) } }
         guard let id = selectedSourceID else { return }
         if Self.guideEnabled {
             if guideStatus == .disabled { guideStatus = .unavailable }
-            if guideRequestedFor == id { Task { await self.loadGuide(force: true) } }
+            guard guideRequestedFor == id else { return }
+            if synchronization == nil { Task { await self.loadGuide(force: true) } }
+            // The load reads it as its last step, or gives it back when it is
+            // given up or when it fails (`endSynchronization`).
+            else if guideFetched == nil, guideTask == nil { guideStatus = .loading }
         } else {
             resetGuide()
             guideStatus = .disabled
+            // Nothing was left but the guide.
+            if let running = synchronization, running.id == loadID, listLoading.value.isComplete {
+                loadTask?.cancel()
+                finishLoading(running.id)
+            }
         }
+    }
+
+    /// Gives up the guide being read, and keeps the one that was there.
+    private func stopGuide() {
+        guard guideTask != nil || guideStatus == .loading else { return }
+        guideToken = UUID()
+        guideTask?.cancel()
+        guideTask = nil
+        guideWaiters.removeAll()
+        guideStatus = guideFetched == nil ? .unavailable : .ready
     }
 
     /// The player and guide may be visible together. Stop the transfer only once its last caller leaves.
@@ -1453,10 +1813,7 @@ extension IPTVLibrary {
             Task { @MainActor in
                 guard let self, self.guideToken == token, self.guideWaiters.remove(waiter) != nil,
                       self.guideWaiters.isEmpty, self.guideTask != nil else { return }
-                self.guideToken = UUID()
-                self.guideTask?.cancel()
-                self.guideTask = nil
-                self.guideStatus = self.guideFetched == nil ? .unavailable : .ready
+                self.stopGuide()
             }
         }
     }

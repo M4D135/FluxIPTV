@@ -29,7 +29,7 @@ struct CatalogStoreSmoke {
         check(kept.items == items && kept.guideURL == guide && kept.fetched == written, "the kept list is the list that was read")
 
         // Nothing of an address, and so nothing of an identifier, is written in clear.
-        let file = directory.appendingPathComponent(source.uuidString + ".flux")
+        let file = directory.appendingPathComponent(source.uuidString + ".92.flux")
         let bytes = (try? Data(contentsOf: file)) ?? Data()
         check(bytes.count > 1000, "the list is on the device")
         for word in ["provider.invalid", "secret", "live-3000", "ESSAI"] {
@@ -39,7 +39,24 @@ struct CatalogStoreSmoke {
         // Other identifiers, another source, another build of the application: the list is read at its provider.
         check(await store.read(source, secret: secret + "x") == nil, "a list opens with other identifiers")
         check(await store.read(UUID(), secret: secret) == nil, "a list opens for another source")
-        check(await CatalogStore(directory: directory, build: "93").read(source, secret: secret) == nil, "another build reads the kept list")
+        let newer = CatalogStore(directory: directory, build: "93")
+        check(await newer.read(source, secret: secret) == nil, "another build reads the kept list")
+        // Nothing has to be opened to know it: the first screen of a new build says at once that its provider is asked.
+        check(store.keptDate(source) != nil && newer.keptDate(source) == nil, "another build has a date for the kept list")
+        check(newer.keptDate(UUID()) == nil, "a source without a list has a date")
+        // The file of the first builds, and the one of the build before, leave with the first list of this one.
+        let first = directory.appendingPathComponent(source.uuidString + ".flux")
+        try? bytes.write(to: first)
+        check(newer.keptDate(source) == nil, "the file of the first builds is read")
+        let other = UUID()
+        await store.write(items, guideURL: nil, id: other, secret: secret)
+        await newer.write(items, guideURL: guide, id: source, secret: secret)
+        check(newer.keptDate(source) != nil && store.keptDate(source) == nil && !FileManager.default.fileExists(atPath: first.path),
+              "the lists of the builds before stay on the device")
+        check(store.keptDate(other) != nil, "the list of another source left with them")
+        await newer.remove(source)
+        check(newer.keptDate(source) == nil, "a removed source keeps the list of its build")
+        await store.write(items, guideURL: guide, id: source, secret: secret)
         check(await store.write([], guideURL: nil, id: source, secret: secret) == nil, "an empty list is kept")
         check(await store.read(source, secret: secret) != nil, "an empty list replaced the kept one")
 

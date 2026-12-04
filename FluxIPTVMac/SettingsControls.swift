@@ -292,12 +292,28 @@ extension EnvironmentValues {
 /// pointer gives each one the focus as the remote reaches it, by name.
 struct DeskPointerScope<Content: View>: View {
     @FocusState private var focus: String?
+    /// The control last under the remote, which the loading panel of a list
+    /// takes it from, and which has it back afterwards.
+    @State private var last: String?
+    private let suspended: Bool
     private let content: Content
 
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    init(suspended: Bool = false, @ViewBuilder content: () -> Content) {
+        self.suspended = suspended
+        self.content = content()
+    }
 
     var body: some View {
         content.environment(\.deskPointerFocus, $focus)
+            .onChange(of: focus) { _, id in if let id, !suspended { last = id } }
+            .onChange(of: suspended) { _, now in
+                guard !now, let last else { return }
+                Task { @MainActor in
+                    // Once the screen has given the remote to the row of its page.
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    focus = last
+                }
+            }
     }
 }
 #endif

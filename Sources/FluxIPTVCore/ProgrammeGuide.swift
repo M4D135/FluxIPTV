@@ -35,6 +35,8 @@ public struct EPGIndex: Codable, Sendable {
 
     public static let empty = EPGIndex(schedules: [:], names: [:])
     public var isEmpty: Bool { schedules.isEmpty }
+    /// How many programmes it holds, all channels together.
+    public var programmeCount: Int { schedules.values.reduce(0) { $0 + $1.entries.count } }
 
     fileprivate struct Schedule: Codable, Sendable {
         let entries: [EPGProgramme]

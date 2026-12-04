@@ -1175,14 +1175,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         // On demand, the list is left to arrive on the home screen: how long
         // it takes there says whether a slow catalogue is a slow provider.
         if ProcessInfo.processInfo.environment["FLUX_UI_WALK_WAITS_FOR_THE_LIST"] == "1" {
-            let progress = element("home-playlist-progress", in: app)
-            while progress.exists, Date().timeIntervalSince(launched) < 420 {
-                // A step along the bar and back keeps the screen saver away.
+            // Asked of its provider, or the one kept on the television opening.
+            let panel = element("list-loading", in: app), opening = element("home-playlist-progress", in: app)
+            while panel.exists || opening.exists, Date().timeIntervalSince(launched) < 420 {
+                // A step along the bar, or along the panel, and back keeps the screen saver away.
                 remote.press(.right); remote.press(.left)
                 Thread.sleep(forTimeInterval: 4)
             }
             print(String(format: "WALK: the list arrived on the home screen %.1f s after the launch%@", Date().timeIntervalSince(launched),
-                         progress.exists ? " (still loading)" : ""))
+                         panel.exists || opening.exists ? " (still loading)" : ""))
             shot("perso-02b-accueil-liste-arrivee", after: 1)
         }
 
@@ -2681,6 +2682,241 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(guide, logical: "home-guide", in: app)
         remote.press(.menu)
         assertFocus(films, logical: "tab-movie", in: app)
+    }
+
+    /// "je veux voir les etapes, logo tv film serie guide et status de chacun
+    /// en live pendant loading liste. aussi si on charge liste on reste fond
+    /// accueil et pas d'acces a la barre" (David, 4/12). The panel holds the
+    /// remote on its two controls: no press reaches the bar, the shelf or the
+    /// guide of the home screen. Its box is the setting of the guide, and
+    /// Annuler, or Menu, gives the bar back.
+    @MainActor
+    func testTheLoadingPanelKeepsTheRemoteUntilTheListIsThere() {
+        let remote = XCUIRemote.shared
+        let app = launch("loading")
+        let live = element("navigation-tab-live", in: app)
+        let guide = element("list-loading-guide", in: app), cancel = element("list-loading-cancel", in: app)
+        let panel = element("list-loading", in: app), bar = element("list-loading-bar", in: app)
+        func step(_ name: String) -> XCUIElement { element("list-loading-step-" + name, in: app) }
+        func says(_ name: String, _ text: String, line: UInt = #line) {
+            assertCondition(NSPredicate(format: "label CONTAINS %@", text), on: step(name), in: app, line: line)
+        }
+        XCTAssertTrue(appears(panel))
+        assertFocus(guide, in: app)
+        XCTAssertFalse(live.exists && live.isHittable, "The bar shows while the list loads.")
+        XCTAssertFalse(element("home-guide", in: app).isHittable, "The guide of the home screen shows while the list loads.")
+        says("movie", "Chargement…")
+        says("series", "En attente")
+        says("guide", "En attente")
+        XCTAssertTrue(step("live").label.filter(\.isNumber) == "24665", step("live").label)
+        let early = bar.value as? String
+        retainScreenshot("chargement-01-en-cours", in: app)
+        // Wherever it is pushed, the remote stays on the two controls.
+        for press in [XCUIRemote.Button.down, .down, .up, .up, .left, .left, .right, .right, .right, .down, .down, .up, .up, .left] {
+            remote.press(press)
+            XCTAssertTrue(holdsFocus(guide) || holdsFocus(cancel), "\(press.rawValue) took the remote out of the panel.")
+        }
+        assertFocus(guide, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Activé"), on: guide, in: app)
+        remote.press(.select)
+        says("guide", "Sans guide")
+        assertCondition(NSPredicate(format: "value == %@", "Désactivé"), on: guide, in: app)
+        XCTAssertNotEqual(bar.value as? String, early, "Without the guide, more of the load is done.")
+        XCTAssertTrue(panel.exists, "The list goes on loading without its guide.")
+        retainScreenshot("chargement-02-sans-guide", in: app)
+        remote.press(.select)
+        says("guide", "En attente")
+        XCTAssertEqual(bar.value as? String, early)
+        remote.press(.playPause)
+        XCTAssertTrue(holdsFocus(guide) && panel.exists, "Play/Pause does nothing while the list loads.")
+        remote.press(.right)
+        assertFocus(cancel, in: app)
+        retainScreenshot("chargement-03-annuler", in: app)
+        remote.press(.select)
+        assertFocus(live, logical: "tab-live", in: app)
+        XCTAssertFalse(panel.exists, "Annuler closes the panel.")
+        retainScreenshot("chargement-04-accueil-rendu", in: app)
+        remote.press(.right)
+        assertFocus(element("navigation-tab-movie", in: app), logical: "tab-movie", in: app)
+        app.terminate()
+
+        // Menu gives up the load too, when there is a list to come back to.
+        let again = launch("loading")
+        assertFocus(element("list-loading-guide", in: again), in: again)
+        remote.press(.menu)
+        assertFocus(element("navigation-tab-live", in: again), logical: "tab-live", in: again)
+        XCTAssertEqual(again.state, .runningForeground)
+        again.terminate()
+
+        // At its last step, the list is there: without the guide, the loading ends.
+        let last = launch("loading-guide")
+        assertFocus(element("list-loading-guide", in: last), in: last)
+        assertCondition(NSPredicate(format: "label CONTAINS %@", "Chargement…"), on: element("list-loading-step-guide", in: last), in: last)
+        retainScreenshot("chargement-05-guide", in: last)
+        remote.press(.select)
+        assertFocus(element("navigation-tab-live", in: last), logical: "tab-live", in: last)
+        XCTAssertFalse(element("list-loading", in: last).exists)
+        last.terminate()
+
+        let without = launch("loading-off")
+        assertFocus(element("list-loading-guide", in: without), in: without)
+        assertCondition(NSPredicate(format: "label CONTAINS %@", "Sans guide"), on: element("list-loading-step-guide", in: without), in: without)
+        retainScreenshot("chargement-06-guide-desactive", in: without)
+        without.terminate()
+
+        // A first load has nothing behind it: Menu leaves the application, as
+        // on the home screen, and Annuler gives the bar of that screen.
+        let first = launch("loading", environment: ["FLUX_UI_FIRST_LOAD": "1"])
+        assertFocus(element("list-loading-guide", in: first), in: first)
+        remote.press(.right)
+        assertFocus(element("list-loading-cancel", in: first), in: first)
+        remote.press(.menu)
+        XCTAssertTrue(first.wait(for: .runningBackground, timeout: 8), "Menu did not leave the application on a first load.")
+        first.terminate()
+    }
+
+    /// The form of a source shows the same panel while its list loads, and
+    /// takes the remote back, as it was filled, when that load is given up.
+    @MainActor
+    func testTheFormOfASourceShowsTheLoadingPanelAndComesBackFilled() {
+        let remote = XCUIRemote.shared
+        let app = launch("add-source", environment: ["FLUX_UI_HOLD_LOADING": "1"])
+        let submit = element("source-submit", in: app)
+        XCTAssertTrue(appears(submit))
+        func press(_ button: XCUIRemote.Button, _ count: Int) { for _ in 0..<count { remote.press(button) } }
+        for _ in 0..<12 where !holdsFocus(submit) { remote.press(.down) }
+        for _ in 0..<3 where !holdsFocus(submit) { remote.press(.right) }
+        assertFocus(submit, in: app)
+        retainScreenshot("chargement-11-formulaire", in: app)
+        remote.press(.select)
+        let guide = element("list-loading-guide", in: app), cancel = element("list-loading-cancel", in: app)
+        assertFocus(guide, in: app)
+        XCTAssertFalse(submit.exists, "The form shows under the panel.")
+        press(.up, 2); press(.down, 2); press(.left, 2)
+        assertFocus(guide, in: app)
+        retainScreenshot("chargement-12-formulaire-en-cours", in: app)
+        remote.press(.select)
+        assertCondition(NSPredicate(format: "label CONTAINS %@", "Sans guide"), on: element("list-loading-step-guide", in: app), in: app)
+        remote.press(.right)
+        assertFocus(cancel, in: app)
+        remote.press(.select)
+        XCTAssertTrue(appears(submit), "Annuler did not give the form back.")
+        XCTAssertFalse(element("list-loading", in: app).exists)
+        assertFocus(submit, in: app)
+        retainScreenshot("chargement-13-formulaire-rendu", in: app)
+        // Menu gives the load up too, and the form stays.
+        remote.press(.select)
+        assertFocus(guide, in: app)
+        remote.press(.menu)
+        XCTAssertTrue(appears(submit), "Menu left the form with its load.")
+        assertFocus(submit, in: app)
+        XCTAssertEqual(app.state, .runningForeground)
+        app.terminate()
+    }
+
+    /// Asked for from the settings or from a section, the list loads over the
+    /// home screen, and the place that asked for it comes back with the remote
+    /// on its key.
+    @MainActor
+    func testAListAskedForAgainComesBackToTheKeyThatAskedForIt() {
+        let remote = XCUIRemote.shared
+        let held = ["FLUX_UI_HOLD_LOADING": "1"]
+        let app = launch("settings-list", environment: held)
+        let reload = app.buttons["Actualiser"].firstMatch
+        assertFocus(element("settings-page-sources", in: app), in: app)
+        remote.press(.right)
+        let remove = app.buttons["Supprimer"].firstMatch
+        for _ in 0..<5 where !holdsFocus(reload) && !holdsFocus(remove) {
+            remote.press(.up)
+        }
+        move(.left, to: reload, maximumPresses: 2, in: app)
+        remote.press(.select)
+        assertFocus(element("list-loading-guide", in: app), in: app)
+        XCTAssertFalse(element("settings-page-sources", in: app).isHittable, "The settings show under the panel.")
+        assertCondition(NSPredicate(format: "label CONTAINS %@", "Chargement…"), on: element("list-loading-step-live", in: app), in: app)
+        retainScreenshot("chargement-07-depuis-reglages", in: app)
+        remote.press(.right)
+        assertFocus(element("list-loading-cancel", in: app), in: app)
+        remote.press(.select)
+        assertFocus(reload, in: app)
+        XCTAssertFalse(element("list-loading", in: app).exists)
+        retainScreenshot("chargement-08-reglages-rendus", in: app)
+        app.terminate()
+
+        // A load that ends with a message gives the key back once it is read.
+        let failed = launch("settings-list", environment: ["FLUX_UI_HOLD_LOADING": "1", "FLUX_UI_LOAD_MESSAGE": "Message de démonstration"])
+        let again = failed.buttons["Actualiser"].firstMatch, trash = failed.buttons["Supprimer"].firstMatch
+        assertFocus(element("settings-page-sources", in: failed), in: failed)
+        remote.press(.right)
+        for _ in 0..<5 where !holdsFocus(again) && !holdsFocus(trash) { remote.press(.up) }
+        move(.left, to: again, maximumPresses: 2, in: failed)
+        remote.press(.select)
+        assertFocus(element("list-loading-guide", in: failed), in: failed)
+        let read = element("desk-notice-ok", in: failed)
+        assertFocus(read, in: failed)
+        XCTAssertFalse(element("list-loading", in: failed).exists)
+        retainScreenshot("chargement-14-message", in: failed)
+        remote.press(.select)
+        assertFocus(again, in: failed)
+        failed.terminate()
+
+        let films = launch("movies", environment: held)
+        let key = element("navigation-reload", in: films)
+        assertFocus(element("catalog-card-fixture-movie-1", in: films), in: films)
+        remote.press(.up)
+        for _ in 0..<6 where !holdsFocus(key) { remote.press(.right) }
+        if appears(key), holdsFocus(key) {
+            remote.press(.select)
+            assertFocus(element("list-loading-guide", in: films), in: films)
+            retainScreenshot("chargement-09-depuis-films", in: films)
+            remote.press(.menu)
+            // XCTest reads no focus on the keys of the top bar once they have
+            // been out of reach, after a message as after the panel: the
+            // selection that is drawn is read instead, and the remote walks on.
+            let logical = element("flux-catalog-logical-focus", in: films)
+            assertCondition(NSPredicate(format: "value == %@", "reload"), on: logical, in: films)
+            XCTAssertFalse(element("list-loading", in: films).exists)
+            retainScreenshot("chargement-10-films-rendus", in: films)
+            remote.press(.left)
+            assertCondition(NSPredicate(format: "value == %@", "catalog-axis"), on: logical, in: films)
+            remote.press(.down)
+            assertFocus(element("catalog-card-fixture-movie-1", in: films), in: films)
+        } else {
+            XCTFail("The key that reloads the list was not reached: \(films.debugDescription)")
+        }
+        films.terminate()
+    }
+
+    /// Left for the home screen of the television while a list loads, the
+    /// application comes back on its own one, wherever the list was asked
+    /// for: a load is not a panel that keeps its screen.
+    @MainActor
+    func testLeftDuringALoadTheApplicationComesBackOnItsHomeScreen() {
+        let remote = XCUIRemote.shared
+        let app = launch("movies", environment: ["FLUX_UI_HOLD_LOADING": "1"])
+        defer { app.terminate() }
+        let key = element("navigation-reload", in: app), guide = element("list-loading-guide", in: app)
+        assertFocus(element("catalog-card-fixture-movie-1", in: app), in: app)
+        remote.press(.up)
+        for _ in 0..<6 where !holdsFocus(key) { remote.press(.right) }
+        remote.press(.select)
+        assertFocus(guide, in: app)
+        remote.press(.home)
+        let away = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.state != .runningForeground }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [away], timeout: 15 * Self.patience), .completed, "The application stayed in front.")
+        Thread.sleep(forTimeInterval: 1.5)
+        app.activate()
+        // The list goes on loading, and the panel has the remote again.
+        assertFocus(guide, in: app)
+        retainScreenshot("chargement-15-retour-pendant", in: app)
+        remote.press(.right)
+        assertFocus(element("list-loading-cancel", in: app), in: app)
+        remote.press(.select)
+        XCTAssertTrue(element("desk-home-screen", in: app).waitForExistence(timeout: 15 * Self.patience),
+                      "The load did not end on the home screen.")
+        XCTAssertFalse(element("list-loading", in: app).exists)
+        assertFocus(element("navigation-tab-movie", in: app), in: app)
+        retainScreenshot("chargement-16-accueil", in: app)
     }
 
     /// "page d'accueil fais mieux que ça" (David, 3/12): above its bar the

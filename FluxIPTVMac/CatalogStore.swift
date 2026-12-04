@@ -50,14 +50,26 @@ actor CatalogStore {
         self.directory = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("FluxCatalogues", isDirectory: true)
         // Another build of the application may read a provider otherwise: it reads it itself.
+        // Its name is in that of the file, which says so before anything of it is opened.
         self.build = build ?? (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")
     }
 
-    private func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".flux") }
+    private nonisolated func file(_ id: UUID) -> URL { directory.appendingPathComponent("\(id.uuidString).\(build).flux") }
+
+    /// Every list kept of a source, by this build and by those before it.
+    private func files(_ id: UUID) -> [URL] {
+        let kept = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return kept.filter { $0.lastPathComponent.hasPrefix(id.uuidString + ".") }
+    }
 
     private func key(_ id: UUID, _ secret: String) -> SymmetricKey {
         HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(secret.utf8)), salt: Data(id.uuidString.utf8),
                                info: Data("flux catalogue 1".utf8), outputByteCount: 32)
+    }
+
+    /// When the list kept of a source was sealed, without opening it; nil when this build kept none.
+    nonisolated func keptDate(_ id: UUID) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: file(id).path))?[.modificationDate] as? Date
     }
 
     func read(_ id: UUID, secret: String) -> Kept? {
@@ -83,9 +95,13 @@ actor CatalogStore {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try sealed.write(to: file(id), options: .atomic)
+            // What another build kept is not read any more.
+            for old in files(id) where old.lastPathComponent != file(id).lastPathComponent {
+                try? FileManager.default.removeItem(at: old)
+            }
             return fetched
         } catch { return nil }
     }
 
-    func remove(_ id: UUID) { try? FileManager.default.removeItem(at: file(id)) }
+    func remove(_ id: UUID) { for kept in files(id) { try? FileManager.default.removeItem(at: kept) } }
 }
