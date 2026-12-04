@@ -37,7 +37,8 @@ test("the list of a source is kept on the device, closed to whoever reads its st
   const store = privateStore();
   globalThis.indexedDB = store;
   t.after(() => { delete globalThis.indexedDB; });
-  const { saveCatalogue, savedCatalogue, forgetCatalogue } = await import("../../web/saved-source.mjs?kept-list");
+  const { saveCatalogue, keptCatalogue, forgetCatalogue } = await import("../../web/saved-source.mjs?kept-list");
+  const savedCatalogue = async build => (await keptCatalogue(build))?.read();
   // More titles than one slice holds, with what the names of a provider are made of.
   const items = Array.from({ length: 9001 }, (_, n) => ({ id: "live-" + n, kind: "live", title: "FR: Chaîne d’essai " + n + " ᴴᴰ\n«" + n + "»",
     url: "http://provider.invalid:8080/live/user/secret/" + n + ".ts", alternatives: [] }));
@@ -51,6 +52,11 @@ test("the list of a source is kept on the device, closed to whoever reads its st
   for (const word of ["provider.invalid", "secret", "live-9000"]) assert.equal(written.includes(word), false);
   const kept = await savedCatalogue(91);
   assert.deepEqual(kept, { savedAt, items, account: { endpoints: ["http://provider.invalid:8080/"] }, transportOrigin: "https://abcd.flux-source.invalid" });
+  // Its date is known before it is opened: whether its provider is asked again hangs on it.
+  const opened = t.mock.method(crypto.subtle, "decrypt");
+  assert.equal((await keptCatalogue(91)).savedAt, savedAt);
+  assert.equal(opened.mock.callCount(), 0);
+  opened.mock.restore();
   // Another build of the application reads its provider itself: it may not read it the same way.
   assert.equal(await savedCatalogue(92), undefined);
   assert.equal(await savedCatalogue(), undefined);
@@ -112,6 +118,11 @@ test("a source opens with the list kept for it, and reads it again when asked", 
   assert.equal(read.mock.callCount(), 0);
   // « Actualiser » reads the list at its provider.
   assert.deepEqual((await opened.source.refresh(new AbortController().signal)).items.map(item => item.title), ["Nouvelle"]);
+  assert.equal(read.mock.callCount(), 1);
+  // A loading that was stopped shows the kept list, and asks nothing when it cannot be used.
+  const back = await openPlaylist(config, new AbortController().signal, undefined, undefined, kept, true);
+  assert.equal(back.source.items, kept.items);
+  await assert.rejects(openPlaylist(config, new AbortController().signal, undefined, undefined, { items: [] }, true), { name: "AbortError" });
   assert.equal(read.mock.callCount(), 1);
   // Without a kept list, the source is read as before.
   const fresh = await openPlaylist(config, new AbortController().signal);

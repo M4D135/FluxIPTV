@@ -79,6 +79,9 @@ const shapes = {
   refresh: '<path d="M18 7a8 8 0 1 0 2 7M18 2v5h-5"/>',
   list: '<path d="M4 6h16M4 12h12M4 18h8"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  // The day and its line of time, as on the other versions.
+  guide:
+    '<path stroke-width="1.8" stroke-linecap="butt" d="M5.7 10V7.2a2.3 2.3 0 0 1 2.3-2.3h11a2.3 2.3 0 0 1 2.3 2.3V10M5.7 14v2.8A2.3 2.3 0 0 0 8 19.1h11a2.3 2.3 0 0 0 2.3-2.3V14"/><path stroke-width="1.5" d="M2.2 12h20"/><path stroke-width="2.3" d="M2.2 5h0m0 3.5h0m0 3.5h0m0 3.5h0m0 3.5h0"/>',
   trash: '<path d="M3 5h18m-14 0 1 16h8l1-16m-7 0V3h4v2"/>',
   globe:
     '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3q-8 9 0 18 8-9 0-18"/>',

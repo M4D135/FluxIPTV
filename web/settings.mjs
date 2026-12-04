@@ -69,6 +69,7 @@ export function settings(ctx, section, change) {
     const input = el("input", null, "prefs-switch");
     input.type = "checkbox";
     input.setAttribute("role", "switch");
+    input.dataset.pref = key;
     input.checked = prefs[key] === "on";
     input.onchange = () => save(key, input.checked ? "on" : "off");
     row.append(input);
@@ -136,9 +137,11 @@ export function settings(ctx, section, change) {
               .join(" · "),
         ),
       );
+      const again = button(uiText("Actualiser"), ctx.refresh, "refresh");
+      again.dataset.refresh = "";
       row.append(
         name,
-        button(uiText("Actualiser"), ctx.refresh, "refresh"),
+        again,
         namedButton(uiText("Déconnecter la source"), ctx.disconnect, "trash"),
       );
       panel.append(row);

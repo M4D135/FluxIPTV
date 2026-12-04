@@ -67808,6 +67808,370 @@
      }
     }
    }
+  },
+  "En attente": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "En attente"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Waiting"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "En espera"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Em espera"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ожидание"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "等待中"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "待機中"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "في الانتظار"
+     }
+    }
+   }
+  },
+  "Indisponible": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Indisponible"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unavailable"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No disponible"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Indisponível"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Недоступно"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "不可用"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "利用不可"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "غير متاح"
+     }
+    }
+   }
+  },
+  "Sans guide": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sans guide"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No guide"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sin guía"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sem guia"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Без телегида"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "无节目指南"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "番組表なし"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "بدون دليل"
+     }
+    }
+   }
+  },
+  "Charger le guide des programmes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Charger le guide des programmes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Load the programme guide"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cargar la guía de programación"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Carregar a guia de programação"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Загружать программу передач"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "加载节目指南"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "番組ガイドを読み込む"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تحميل دليل البرامج"
+     }
+    }
+   }
+  },
+  "Sans guide, la liste s’ouvre plus vite.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sans guide, la liste s’ouvre plus vite."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Without the guide, the list opens faster."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sin la guía, la lista se abre más rápido."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sem a guia, a lista abre mais depressa."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Без телегида список открывается быстрее."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "不加载节目指南，列表打开更快。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "番組表なしなら、リストがより早く開きます。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "بدون الدليل، تُفتح القائمة بسرعة أكبر."
+     }
+    }
+   }
+  },
+  "Le guide est chargé avec la liste, puis tenu à jour quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé et la liste s’ouvre plus vite.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le guide est chargé avec la liste, puis tenu à jour quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé et la liste s’ouvre plus vite."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The guide is loaded with the list, then kept up to date when you watch a channel or open the guide. Turned off, it is never loaded and the list opens faster."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La guía se carga con la lista y se mantiene al día cuando ve un canal o abre la guía. Desactivada, nunca se carga y la lista se abre más rápido."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O guia é carregado com a lista e mantido em dia quando você assiste a um canal ou abre o guia. Desativado, nunca é carregado e a lista abre mais depressa."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Программа загружается вместе со списком и обновляется, когда вы смотрите канал или открываете программу передач. Если она отключена, она не загружается никогда, и список открывается быстрее."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "节目指南随列表一起加载，并在观看频道或打开节目指南时保持更新。关闭后，永不加载，列表打开更快。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "番組ガイドはリストと一緒に読み込まれ、チャンネルを視聴するか番組ガイドを開くと更新されます。オフにすると読み込まれず、リストがより早く開きます。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يُحمَّل الدليل مع القائمة، ثم يُحدَّث عند مشاهدة قناة أو فتح الدليل. عند إيقافه لا يُحمَّل أبدًا وتُفتح القائمة بسرعة أكبر."
+     }
+    }
+   }
+  },
+  "À la demande": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "À la demande"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "On demand"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A petición"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A pedido"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "По запросу"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "按需加载"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "必要時に取得"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "عند الطلب"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

@@ -29,7 +29,7 @@ import {
   sample,
 } from "./desktop.mjs";
 import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading } from "./sources.mjs";
-import { canSaveSource, hasSavedSource, savedSource, forgetSource, saveCatalogue, savedCatalogue, forgetCatalogue } from "./saved-source.mjs";
+import { canSaveSource, hasSavedSource, savedSource, forgetSource, saveCatalogue, keptCatalogue, forgetCatalogue } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
@@ -128,6 +128,8 @@ function executeRemoteAction(action, {token} = {}) {
   }
   const paths = {home:"accueil", live:"direct", movies:"films", series:"series", favorites:"favoris", search:"recherche", settings:"reglages"};
   if (!paths[action]) return false;
+  // Nowhere to go while a list loads: the screen is its panel.
+  if (loading?.shown) return true;
   for (const modal of [...document.querySelectorAll("dialog[open]")].reverse()) modal.close();
   if (route() === paths[action]) roomEntry()?.focus();
   else location.hash = paths[action];
@@ -230,14 +232,26 @@ function savePref(k, v) {
     return;
   }
   applyPrefs();
+  // The guide has two boxes, in the settings and on the panel of a list: they say the same.
+  if (k === "guide") {
+    loading?.guide(v !== "off");
+    for (const box of document.querySelectorAll('.prefs-switch[data-pref="guide"]')) box.checked = v === "on";
+  }
   if (k === "dockOrder" || k === "dockRecents" || k === "dockResume") drawDock();
   if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
-  if (route() === "reglages") showAppearance(prefs, "reglages");
+  if (route() === "reglages") dress("reglages");
 }
 function applyPrefs() {
   for (const k of ["motion", "glass", "dock", "dockPosition", "magnify", "focusLook"])
     document.body.dataset[k] = prefs[k];
   document.body.dataset.selection = prefs.selectionColor;
+}
+// The picture and the theme of the screen. While a list loads they are those of the home screen,
+// and what the room asked for is dressed again after.
+let dressed = ["accueil"];
+function dress(...look) {
+  dressed = look;
+  if (!loading?.shown) showAppearance(prefs, ...look);
 }
 function sectionName(p) {
   return rooms[p]?.title || uiText("Accueil");
@@ -326,12 +340,113 @@ async function keepList(read) {
     if (savedAt && source === read) listDate = savedAt;
   } catch {}
 }
+// ---- The loading of a list: its panel over the picture of the home screen, and nothing else.
+// « si on charge liste on reste fond accueil et pas d’accès à la barre pendant refresh liste »
+// (David, 4/12).
+let loading = null;
+/** Two frames: what was just written on the screen is seen before what follows. */
+function painted() {
+  return new Promise(resolve => {
+    const late = setTimeout(resolve, 200);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(late); resolve(); }));
+  });
+}
+/** The browser's Back stops the loading and stays on its screen, as it closes a list of favourites. */
+function holdBrowserBack(back) {
+  if (!history.state?.fluxLoading) history.pushState({ fluxLoading: true }, "");
+  const popped = () => { if (!history.state?.fluxLoading) back(); };
+  window.addEventListener("popstate", popped);
+  let freed;
+  return () => freed ||= new Promise(resolve => {
+    window.removeEventListener("popstate", popped);
+    if (!history.state?.fluxLoading) { resolve(); return; }
+    const gone = () => { clearTimeout(late); window.removeEventListener("popstate", gone); resolve(); };
+    const late = setTimeout(gone, 300);
+    window.addEventListener("popstate", gone);
+    history.back();
+  });
+}
+/**
+ * `stop` is asked by « Annuler » and by Back, once at most; it is for it to end() the loading.
+ * finish() shows the last state of the steps, then leaves the panel: what was loaded is installed
+ * at once after it. Under a film or a channel, the panel waits for the player to be left.
+ */
+function openLoading(stop, { plain = false, history: keepsBack = true } = {}) {
+  loading?.end();
+  const launcher = document.activeElement;
+  const dialog = el("dialog", null, "list-loading");
+  let asked = false, finishing, freeBack = () => Promise.resolve();
+  const askStop = () => {
+    if (asked || finishing || loading !== self) return;
+    asked = true;
+    stop();
+  };
+  const panel = sourceLoading({ cancel: askStop, plain, guide: prefs.guide !== "off",
+    chooseGuide: on => savePref("guide", on ? "on" : "off") });
+  dialog.setAttribute("aria-label", uiText("Chargement de la liste…"));
+  dialog.append(panel.panel);
+  dialog.addEventListener("cancel", event => { event.preventDefault(); askStop(); });
+  dialog.addEventListener("close", () => {
+    askStop();
+    // A browser may close it at the second Back whatever it is told, and the kept list is still
+    // opening: its panel stays.
+    if (loading === self && self.shown) { showDialog(dialog); panel.focus(); }
+  });
+  // A press beside its keys leaves the remote where it was.
+  dialog.addEventListener("mousedown", event => { if (!event.target.closest("button")) event.preventDefault(); });
+  function show() {
+    if (loading !== self || self.shown) return;
+    stopPreview();
+    clearTimeout(homeRest);
+    homeRestJob?.abort();
+    clearCatalogFront();
+    showAppearance(prefs, "accueil");
+    self.shown = true;
+    document.body.classList.add("list-loads");
+    document.body.append(dialog);
+    showDialog(dialog);
+    panel.focus();
+    if (keepsBack) freeBack = holdBrowserBack(askStop);
+  }
+  const self = {
+    shown: false,
+    stop: askStop,
+    report: panel.update,
+    guide: on => panel.update({ type: "guide", on }),
+    show: panel.show,
+    finish() {
+      return finishing ||= (async () => {
+        panel.update({ type: "installed" });
+        if (self.shown) await painted();
+        await freeBack();
+        self.end();
+      })();
+    },
+    end() {
+      if (loading !== self) return;
+      loading = null;
+      playDialog.removeEventListener("close", show);
+      if (!self.shown) return;
+      void freeBack();
+      document.body.classList.remove("list-loads");
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      showAppearance(prefs, ...dressed);
+      // Back where it was asked from, unless what was loaded draws the screen anew.
+      if (launcher?.isConnected && document.activeElement === document.body) launcher.focus({ preventScroll: true });
+    },
+  };
+  loading = self;
+  if (playDialog.open) playDialog.addEventListener("close", show);
+  else show();
+  return self;
+}
 bindSourceForm((next, key, remembered) => {
   listDate = Date.now();
   setSource(next, key, $("#source-dialog").dataset.destination || "accueil");
   if (remembered) void keepList(next);
   else void forgetCatalogue();
-});
+}, openLoading);
 async function disconnectSource() {
   try {
     await forgetSource();
@@ -346,59 +461,81 @@ function listDay(time) {
   return new Intl.DateTimeFormat(interfaceLocale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(time));
 }
 async function restoreSource() {
-  if (!await hasSavedSource() || source || document.querySelector("dialog[open]")) return;
-  const dialog = el("dialog", "", "sheet compact");
+  if (source || document.querySelector("dialog[open]")) return;
   const job = new AbortController();
-  const status = el("p", uiText("Ouverture de la source…"));
-  status.setAttribute("role", "status");
-  dialog.setAttribute("aria-label", uiText("Ouverture de la source…"));
-  // The list kept from the last time loads behind a bar, in the middle of
-  // the screen, and the application stays on its home screen (David, 1/12).
-  const loading = sourceLoading(() => dialog.close());
-  dialog.classList.add("restore-source");
-  dialog.append(loading.panel);
-  dialog.addEventListener("close", () => { job.abort(); dialog.remove(); }, { once: true });
-  document.body.append(dialog);
-  showDialog(dialog);
+  let due = false;
+  // The list kept from the last time loads in the middle of the screen, and the application stays
+  // on its home screen (David, 1/12). Its provider is asked again when it is due, and only then are
+  // there steps to show.
+  const sync = openLoading(() => {
+    job.abort();
+    // What was kept comes back as it was, even when it was not known yet whether its provider was
+    // to be asked; without it there is the home screen and its bar.
+    sync.show(true, true);
+  }, { plain: true, history: false });
   $("#remember-source").checked = true;
   try {
     const config = await savedSource();
-    if (!config) { dialog.close(); return; }
+    if (!config) return;
     // The list kept on the device opens at once; its provider is asked again when it is older
     // than its user chose, and a provider that does not answer leaves the kept list in place.
-    const kept = await installedRelease().then(release => savedCatalogue(release.build)).catch(() => undefined);
-    const due = !kept || Date.now() - kept.savedAt >= listAge() || kept.savedAt > Date.now() + 60000;
+    let held = await installedRelease().then(release => keptCatalogue(release.build)).catch(() => undefined);
+    const ask = () => { if (!due && !job.signal.aborted) { due = true; sync.show(false); } };
+    // A kept list that cannot be used here is read again: it has its steps too.
+    const report = event => { if (event.type === "account" || event.type === "list") ask(); sync.report(event); };
+    if (!held || Date.now() - held.savedAt >= listAge() || held.savedAt > Date.now() + 60000) ask();
+    const kept = await held?.read().catch(() => undefined);
+    held = undefined;
+    if (!kept) ask();
     let opened, missed;
-    if (due) {
-      try { opened = await openPlaylist(config, job.signal, undefined, loading.update); }
+    if (due && !job.signal.aborted) {
+      try { opened = await openPlaylist(config, job.signal, undefined, report); }
       catch (error) {
-        if (!kept || job.signal.aborted) throw error;
+        if (!kept && !job.signal.aborted) throw error;
         missed = error;
       }
     }
-    opened ||= await openPlaylist(config, job.signal, undefined, loading.update, kept);
-    if (job.signal.aborted || !dialog.open) return;
-    dialog.close();
+    if (!opened && !job.signal.aborted) {
+      try { opened = await openPlaylist(config, job.signal, undefined, report, kept); }
+      catch (error) { if (!job.signal.aborted) throw error; }
+    }
+    if (job.signal.aborted) {
+      if (!kept) return;
+      missed = undefined;
+      opened = await openPlaylist(config, new AbortController().signal, undefined, undefined, kept, true);
+    }
+    if (!opened.kept) await sync.finish();
+    if (source) return;
+    sync.end();
     listDate = opened.kept ? kept.savedAt : Date.now();
     setSource(opened.source, opened.key, route());
     if (!opened.kept) void keepList(opened.source);
     else if (missed) notice(uiText("Mise à jour de la liste"), uiText("La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.", missed.message, listDay(kept.savedAt)));
   } catch (error) {
-    if (!dialog.open) return;
-    status.textContent = error.message;
-    const retry = button(uiText("Réessayer"), () => { dialog.close(); void restoreSource(); });
-    dialog.replaceChildren(status, retry, button(uiText("Charger une liste"), () => {
-      dialog.close(); openSource();
-    }), button(uiText("Déconnecter la source"), () => { dialog.close(); void disconnectSource(); }));
-    retry.focus();
-  }
+    sync.end();
+    if (!job.signal.aborted) restoreFailed(error);
+  } finally { sync.end(); }
+}
+function restoreFailed(error) {
+  const dialog = el("dialog", "", "sheet compact restore-source");
+  dialog.setAttribute("aria-label", uiText("Ouverture de la source…"));
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  const status = el("p", error.message);
+  status.setAttribute("role", "status");
+  const retry = button(uiText("Réessayer"), () => { dialog.close(); void restoreSource(); });
+  dialog.append(status, retry, button(uiText("Charger une liste"), () => {
+    dialog.close(); openSource();
+  }), button(uiText("Déconnecter la source"), () => { dialog.close(); void disconnectSource(); }));
+  document.body.append(dialog);
+  showDialog(dialog);
+  retry.focus();
 }
 
 function demo() {
   setSource(sample(), "demo");
 }
 async function refresh() {
-  if (!source) return;
+  if (!source || loading) return;
   const old = source;
   if (!old.refresh) {
     render();
@@ -406,23 +543,29 @@ async function refresh() {
   }
   refreshJob?.abort();
   const job = (refreshJob = new AbortController());
+  const again = () => main.querySelector("[data-refresh]");
+  const asked = document.activeElement === again();
+  const sync = openLoading(() => { job.abort(); sync.end(); });
   try {
-    const data = await old.refresh(job.signal);
+    const data = await old.refresh(job.signal, sync.report);
     if (source !== old || job.signal.aborted) return;
     if (!data.items?.length) throw new Error();
+    await sync.finish();
+    if (source !== old || job.signal.aborted) return;
     Object.assign(old, data);
     indexed = null;
     itemKeys.clear();
     listDate = Date.now();
     void keepList(old);
-    render();
+    render(false, asked ? again : undefined);
   } catch {
+    sync.end();
     if (!job.signal.aborted)
       notice(
         uiText("Actualiser"),
         uiText("Impossible de mettre à jour le catalogue. La source précédente reste disponible."),
       );
-  }
+  } finally { sync.end(); }
 }
 function pinnedKeys() {
   return readSections().flatMap((section) => section.keys);
@@ -614,6 +757,10 @@ $("#lists-dialog").addEventListener("click", event => {
 });
 function goBack() {
   const opened = [...document.querySelectorAll("dialog[open]")].at(-1);
+  if (opened?.classList.contains("list-loading")) {
+    loading?.stop();
+    return;
+  }
   if (opened) {
     opened.close();
     return;
@@ -671,7 +818,7 @@ function pickHome(room, initial = false) {
   if (!rooms[room]) return;
   homeRoom = room;
   if (!source || route() !== "accueil" || !$("#room-title")) return;
-  showAppearance(prefs, initial ? "accueil" : room);
+  dress(initial ? "accueil" : room);
   sayHome(rooms[room].title, describeHome(room));
   if (homeShelf) showHomeShelf();
 }
@@ -1016,7 +1163,7 @@ function restOnTile(tile, node) {
   const said = () => item.kind === "live" ? sayProgramme(item, homeProgrammes.get(item.id)) : sayHome(item.title, line, info.synopsis || "", true);
   if (item.kind === "live") previewItem(item, node.querySelector(".sleeve"));
   said();
-  if (item.kind !== "live" && item.backdrop) showAppearance(prefs, homeRoom, item.backdrop);
+  if (item.kind !== "live" && item.backdrop) dress(homeRoom, item.backdrop);
   const job = homeRestJob = new AbortController();
   homeRest = setTimeout(async () => {
     const origin = source;
@@ -1046,7 +1193,7 @@ function restOnTile(tile, node) {
       if (!stays() || !found) return;
       const all = { ...item, ...Object.fromEntries(Object.entries(found).filter(([, value]) => value)) };
       sayHome(item.title, tile.progress == null ? tileFacts(item, all) : line, all.synopsis || "", true);
-      if (all.backdrop) showAppearance(prefs, homeRoom, all.backdrop);
+      if (all.backdrop) dress(homeRoom, all.backdrop);
     }
   }, 450);
 }
@@ -1059,7 +1206,7 @@ function leaveTile() {
   homeRestJob?.abort();
   stopPreview();
   if (!source || route() !== "accueil" || !homeShelf) return;
-  showAppearance(prefs, homeRoom);
+  dress(homeRoom);
   sayHome(rooms[homeRoom].title, describeHome(homeRoom));
 }
 let catalogFront;
@@ -1567,7 +1714,9 @@ async function browse(path) {
         "list",
       ),
     );
-  top.append(namedButton(uiText("Actualiser"), refresh, "refresh"));
+  const again = namedButton(uiText("Actualiser"), refresh, "refresh");
+  again.dataset.refresh = "";
+  top.append(again);
   const axisButton = button("", () => {
     savePref("catalogScrollAxis", prefs.catalogScrollAxis === "horizontal" ? "vertical" : "horizontal");
     syncAxisButton();
@@ -1945,7 +2094,7 @@ async function browse(path) {
     const meta = [i.year, i.duration, i.genre].filter(Boolean).join(" · ");
     if (meta) banner.append(el("p", meta));
     if (i.synopsis) banner.append(el("p", i.synopsis, "synopsis"));
-    showAppearance(prefs, scope, i.backdrop || i.art);
+    dress(scope, i.backdrop || i.art);
   }
   const tileMap = new Map();
   let rows = [];
@@ -2071,7 +2220,8 @@ function roomEntry() {
   return (route() === "accueil" && homeShelf?.entry()) || main.querySelector(".welcome-load") || main.querySelector('.media-item[aria-selected="true"]') ||
     main.querySelector(".media-item") || main.querySelector(".sidebar button.selected") || main.querySelector("button");
 }
-function render(returnToDock = false) {
+/** `entry` finds the key the remote was on, when the same screen is drawn again. */
+function render(returnToDock = false, entry = undefined) {
   catalogGrid?.destroy(); catalogGrid = null;
   clearTimeout(homeRest); homeRestJob?.abort();
   homeShelf = null;
@@ -2089,7 +2239,7 @@ function render(returnToDock = false) {
   document.body.classList.toggle("is-welcome", initial);
   $("#home-bar").hidden = !deskHome;
   $("#zones").hidden = deskHome || initial || p === "reglages";
-  showAppearance(prefs, initial ? "accueil" : p);
+  dress(initial ? "accueil" : p);
   drawDock();
   if (p === "reglages") {
     main.replaceChildren(
@@ -2125,9 +2275,12 @@ function render(returnToDock = false) {
   } else {
     if (rooms[p]?.kind) activeScope = p;
     browse(p).then(() => {
-      if (tvRemote && route() === p && document.activeElement === document.body) roomEntry()?.focus();
+      const key = route() === p && entry?.();
+      if (key) key.focus({ preventScroll: true });
+      else if (tvRemote && route() === p && document.activeElement === document.body) roomEntry()?.focus();
     });
   }
+  if (p === "reglages") entry?.()?.focus({ preventScroll: true });
   if (tvRemote && p === "reglages" && document.activeElement === document.body) roomEntry()?.focus();
   if (androidTV && document.activeElement === document.body) {
     if (deskHome || (initial && returnToDock)) preferredDockItem()?.focus();
@@ -2435,8 +2588,15 @@ setInterval(clock, 15000);
 originRoute = route();
 if (location.hash === "#demo") demo();
 else {
-  render();
-  void restoreSource();
+  // Whether a source is kept is known before the first screen: its list loads over the home
+  // picture, and the page of a new installation does not pass before it.
+  const draw = () => { if (!main.contains(document.querySelector("#boot-status"))) return; render(); };
+  const late = setTimeout(draw, 1000);
+  void hasSavedSource().then(saved => {
+    clearTimeout(late);
+    draw();
+    if (saved) void restoreSource();
+  });
 }
 const installURL = new URL(location.href);
 if (installURL.searchParams.get("installer") === "ios") {

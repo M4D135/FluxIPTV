@@ -173,10 +173,11 @@ function extension(value, fallback) {
     : fallback;
 }
 // `kept` is the list as it was read the last time ({ items, account }): nothing is then asked
-// of the provider until a film or a series is opened.
+// of the provider until a film or a series is opened. `report` is told how far a list has come,
+// with the events of list-loading.mjs.
 export async function loadXtream(
   { server, username, password, tvFormat = "m3u8", transportOrigin, androidMedia = false },
-  signal, progress, kept,
+  signal, report, kept,
 ) {
   const base = address(server);
   if (!base || !username || !password || base.username || base.password)
@@ -364,11 +365,18 @@ export async function loadXtream(
     }
     return rows;
   }
-  let completed = 1; // Authentication succeeded. Each finished catalogue contributes one more step.
-  progress?.(completed, 1 + catalogTypes.length);
-  const outcomes = await Promise.allSettled(catalogTypes.map(type => loadType(type).finally(() => {
-    if (!signal?.aborted) progress?.(++completed, 1 + catalogTypes.length);
-  })));
+  const tell = event => { if (!signal?.aborted) report?.(event); };
+  tell({ type: "signed" });
+  const outcomes = await Promise.allSettled(catalogTypes.map(type => {
+    tell({ type: "part", kind: type.kind, state: "loading" });
+    return loadType(type).then(rows => {
+      tell({ type: "part", kind: type.kind, state: "done", count: rows.length });
+      return rows;
+    }, error => {
+      tell({ type: "part", kind: type.kind, state: "failed" });
+      throw error;
+    });
+  }));
   if (signal?.aborted)
     throw new DOMException(uiText("Chargement annulé."), "AbortError");
   const items = outcomes.flatMap((part) =>

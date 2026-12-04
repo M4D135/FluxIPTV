@@ -82,22 +82,25 @@ export async function saveCatalogue(list, build, signal) {
   return savedAt;
 }
 
-// The list kept by this very application: another build may read a provider otherwise.
-export async function savedCatalogue(build) {
+// The list kept by this very application: another build may read a provider otherwise. Its date
+// is known before it is opened, which is what takes time: { savedAt, read() }.
+export async function keptCatalogue(build) {
   if (!canSaveSource) return;
   const stored = await record("get", undefined, undefined, keptList);
   if (!stored || stored.build !== (build ?? null)) return;
-  const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext));
-  const [first, ...lines] = text.split("\n");
-  const head = JSON.parse(first);
-  if (head.format !== listFormat) return;
-  const items = [];
-  for (const line of lines) {
-    for (const item of JSON.parse(line)) items.push(item);
-    await breath();
-  }
-  if (!items.length) return;
-  return { savedAt: stored.savedAt, items, account: head.account, transportOrigin: head.transportOrigin };
+  return { savedAt: stored.savedAt, async read() {
+    const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext));
+    const [first, ...lines] = text.split("\n");
+    const head = JSON.parse(first);
+    if (head.format !== listFormat) return;
+    const items = [];
+    for (const line of lines) {
+      for (const item of JSON.parse(line)) items.push(item);
+      await breath();
+    }
+    if (!items.length) return;
+    return { savedAt: stored.savedAt, items, account: head.account, transportOrigin: head.transportOrigin };
+  } };
 }
 
 export async function forgetCatalogue() {

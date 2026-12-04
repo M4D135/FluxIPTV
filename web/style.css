@@ -1123,46 +1123,203 @@ dialog::backdrop {
     radial-gradient(at 0 0, #102c3b, transparent 45%),
     radial-gradient(at 100% 0, #32102f, transparent 50%), #09070b;
 }
-.source-loading {
+/* ---- A list that loads: its panel over the picture of the home screen, and nothing else. */
+body.list-loads > :not(#wall):not(#shade):not(dialog),
+body.list-loads dialog:not(.list-loading):not(#play-dialog) {
+  visibility: hidden !important;
+}
+/* The veil of a dialog under the panel goes with it, in browsers where it does not follow. */
+body.list-loads dialog::backdrop { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+dialog.list-loading {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow: auto;
+}
+dialog.list-loading[open] { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* Its measures are those of the other versions, in halves of the points of a television. */
+.list-panel {
+  --p: var(--s);
+  margin: auto;
+  width: calc(500 * var(--p));
+  max-width: 100%;
+  display: grid;
+  grid-gap: calc(12 * var(--p));
+  padding: calc(14 * var(--p)) calc(17 * var(--p));
+  border: 1px solid #ffffff1f;
+  border-radius: calc(15 * var(--p));
+  background: linear-gradient(#0c0d126b, #0c0d126b) var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(1.12);
+  backdrop-filter: blur(24px) saturate(1.12);
+  box-shadow: 0 calc(5 * var(--p)) calc(22 * var(--p)) #0006;
   text-align: center;
+}
+.list-panel:focus { outline: none; }
+body[data-glass="off"] .list-panel {
+  -webkit-backdrop-filter: none; backdrop-filter: none; background: #27272c;
+}
+/* Something moves in the panel while the list arrives: a television does not work its blur out
+   again at each frame for it. */
+.tv-remote .list-panel {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  background: linear-gradient(#0c0d12c9, #0c0d12c9) var(--glass);
+}
+.list-panel h2 { font-size: calc(14.5 * var(--p)); font-weight: 600; letter-spacing: -.01em; }
+.list-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-gap: calc(4 * var(--p));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.list-steps li {
+  --tile: calc(37 * var(--p));
   display: grid;
   justify-items: center;
-  gap: .85em;
+  align-content: start;
+  min-width: 0;
 }
-#source-dialog .source-loading {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: min(27em, 88vw);
-  padding: 1.4em;
-  border-radius: 1em;
-  background: var(--glass);
+.step-tile {
+  width: var(--tile);
+  height: var(--tile);
+  border-radius: 28%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(165deg, var(--bright), var(--dark));
+  box-shadow: inset 0 0 0 1px #ffffff30, inset 0 -4px 10px #0003;
+}
+.step-tile .symbol { width: calc(.57 * var(--tile)); height: calc(.57 * var(--tile)); }
+[data-room="guide"] { --bright: #5161c4; --dark: #242b66; --ink: #a3b0ff; }
+.list-steps strong { font-size: calc(11.5 * var(--p)); font-weight: 600; line-height: 1.2; margin-top: calc(5.5 * var(--p)); }
+.step-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-height: calc(14 * var(--p));
+  margin-top: calc(1 * var(--p));
+  font-size: calc(10 * var(--p));
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.step-status > span { min-width: 0; }
+.step-mark { flex: none; display: none; width: calc(9 * var(--p)); height: calc(9 * var(--p)); margin-inline-end: calc(3.5 * var(--p)); }
+.step-mark .symbol { display: block; width: 100%; height: 100%; }
+.step-mark svg { display: block; stroke-width: 3; }
+li[data-state="waiting"] .step-tile { opacity: .55; }
+li[data-state="off"] .step-tile { opacity: .4; filter: saturate(.2); }
+li[data-state="waiting"] .step-status, li[data-state="off"] .step-status { color: #ffffff9e; }
+li[data-state="loading"] .step-mark {
+  display: block;
+  border: calc(1.4 * var(--p)) solid #ffffff3d;
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: list-turn .9s linear infinite;
+  will-change: transform;
+}
+li[data-state="done"] .step-mark, li[data-state="ready"] .step-mark { display: block; color: var(--ink); }
+li[data-state="failed"] .step-status { color: #ffbd66; }
+@keyframes list-turn { to { transform: rotate(1turn); } }
+.list-bar {
+  height: calc(3 * var(--p));
+  border-radius: 9em;
+  overflow: hidden;
+  background: #ffffff2e;
+}
+.list-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cyan);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform .35s ease-out;
+}
+[dir="rtl"] .list-bar i { transform-origin: right center; }
+.list-bar.unsure i {
+  width: 38%;
+  transform: none;
+  transition: none;
+  animation: list-seek 1.2s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes list-seek { from { transform: none; } to { transform: translateX(163%); } }
+[dir="rtl"] .list-bar.unsure i { animation-name: list-seek-rtl; }
+@keyframes list-seek-rtl { from { transform: none; } to { transform: translateX(-163%); } }
+body[data-motion="off"] .list-panel i { animation: none; }
+body[data-motion="off"] .list-bar.unsure i { margin: auto; }
+.list-keys {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-gap: calc(10 * var(--p));
+  align-items: stretch;
+}
+.list-keys button { min-height: calc(35 * var(--p)); font-size: calc(11.5 * var(--p)); border-radius: calc(9 * var(--p)); }
+.list-keys .action-cancel { padding: 0 calc(15 * var(--p)); }
+.guide-choice {
+  justify-content: flex-start;
+  text-align: start;
+  padding: calc(4 * var(--p)) calc(9 * var(--p));
+  background: #ffffff14;
+}
+.guide-choice .guide-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(16 * var(--p));
+  height: calc(16 * var(--p));
+  margin-inline-end: calc(8 * var(--p));
+  border: calc(1 * var(--p)) solid #ffffff9e;
+  border-radius: calc(4.5 * var(--p));
+  background: #ffffff14;
+}
+.guide-box .symbol { width: calc(10.5 * var(--p)); height: calc(10.5 * var(--p)); visibility: hidden; color: #fff; }
+/* White on the colour of any theme, the pale ones too. */
+.guide-box svg { stroke-width: 3.4; overflow: visible; filter: drop-shadow(0 0 .8px #000) drop-shadow(0 0 1px #000c); }
+.guide-choice { gap: 0; }
+.guide-choice[aria-checked="true"] .guide-box { background: var(--cyan); border-color: #ffffff4d; }
+.guide-choice[aria-checked="true"] .guide-box .symbol { visibility: visible; }
+.guide-words { display: grid; min-width: 0; }
+.guide-words strong { font-weight: 600; line-height: 1.22; }
+.guide-words small { font-size: calc(9.5 * var(--p)); font-weight: 400; line-height: 1.22; color: #ffffffb8; }
+/* Without its steps, for a list kept on the device: one that opens at once shows no panel. */
+.list-panel.plain { width: calc(270 * var(--p)); animation: list-comes .15s .25s both; }
+.list-panel.plain .list-keys { grid-template-columns: auto; justify-content: center; }
+@keyframes list-comes { from { opacity: 0; } }
+/* A small window keeps what is written legible: that of a television is all the screen has. */
+@media (max-width: 1053px), (max-height: 657px) {
+  body:not(.tv-remote) .list-panel { --p: 1.24px; }
+}
+/* On a phone held upright the steps stand one under the other. */
+@media (max-width: 480px) and (orientation: portrait) {
+  body:not(.tv-remote) .list-panel { --p: 1.28px; }
+  .list-panel { width: calc(280 * var(--p)); }
+  .list-steps { grid-template-columns: minmax(0, 1fr); grid-gap: calc(5 * var(--p)); }
+  .list-steps li {
+    --tile: calc(26 * var(--p));
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-column-gap: calc(8 * var(--p));
+    justify-items: start;
+    align-items: center;
+  }
+  .list-steps strong { margin: 0; font-size: calc(12.5 * var(--p)); }
+  .step-status { margin: 0; }
+  .list-keys { grid-template-columns: minmax(0, 1fr); grid-gap: calc(7 * var(--p)); }
 }
 dialog.restore-source { background: var(--glass); }
-.source-loading progress {
-  appearance: none;
-  -webkit-appearance: none;
-  width: min(21em, 90%);
-  height: .55em;
-  border: 0;
-  border-radius: 1em;
-  overflow: hidden;
-  color: var(--cyan);
-  background: #ffffff24;
-  accent-color: var(--cyan);
-}
-.source-loading progress::-webkit-progress-bar { background: #ffffff24; }
-.source-loading progress::-webkit-progress-value { background: var(--cyan); border-radius: 1em; }
-.source-loading progress::-moz-progress-bar { background: var(--cyan); border-radius: 1em; }
-.source-loading progress:indeterminate {
-  background-image: linear-gradient(90deg, transparent, var(--cyan), transparent);
-  background-size: 55% 100%;
-  background-repeat: no-repeat;
-  animation: source-pending 1.25s ease-in-out infinite alternate;
-}
-@keyframes source-pending { from { background-position: left; } to { background-position: right; } }
-body[data-motion="off"] .source-loading progress { animation: none; background-position: center; }
+dialog.restore-source button { margin: .5em .5em 0 0; margin-inline: 0 .5em; }
 .source-layout {
   height: 100%;
   display: grid;

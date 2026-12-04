@@ -1,5 +1,7 @@
 import { canSaveSource, saveSource, forgetSource, hasSavedSource } from "./saved-source.mjs";
-import { t as uiText } from "./interface-language.mjs";
+import { t as uiText, interfaceLocale } from "./interface-language.mjs";
+import { advanceList, beginList, listFraction, listStatus, listSteps } from "./list-loading.mjs";
+import { button, el, icon, rooms } from "./desktop.mjs";
 // Whether anything answers over TLS at this address. The application of Android asks it of an
 // address typed without a protocol, before it falls back on HTTP. An answer the page may not
 // read is an answer: nothing is read from it.
@@ -133,24 +135,103 @@ export async function digest(s) {
   ).join("");
 }
 
-export function sourceLoading(cancel) {
-  const panel = document.createElement("section"), label = document.createElement("p");
-  const bar = document.createElement("progress"), button = document.createElement("button");
-  panel.className = "source-loading";
-  label.textContent = uiText("Ouverture de la source…");
-  label.setAttribute("role", "status");
-  bar.setAttribute("aria-label", label.textContent);
-  button.type = "button";
-  button.textContent = uiText("Annuler");
-  button.className = "action-cancel";
-  button.onclick = cancel;
-  panel.append(label, bar, button);
-  return { panel, update(value, total) { bar.max = total; bar.value = value; } };
+const stepRooms = { live: "direct", movie: "films", series: "series", guide: "guide" };
+// The panel of a list that is being loaded: its four steps, how far the whole has come, the guide
+// to load or not and the key that stops it. « case a cocher pendant load de liste, charger guide
+// des programmes qui fait raccourci avec l’option dans reglages » (David, 4/12). `guide` is the
+// setting; `chooseGuide(on)` changes it. Plain, it shows neither the steps nor the box: a list
+// kept on the device opens without asking its provider anything.
+export function sourceLoading({ cancel, guide = true, chooseGuide = () => {}, plain = false }) {
+  let list = beginList({ guide });
+  const panel = el("section", null, "list-panel");
+  // It takes the keys when nothing is left to press in it.
+  panel.tabIndex = -1;
+  const title = el("h2", uiText("Chargement de la liste…"));
+  title.setAttribute("role", "status");
+  const row = el("ol", null, "list-steps");
+  const cells = new Map();
+  for (const step of listSteps) {
+    const cell = el("li"), tile = el("span", null, "step-tile");
+    cell.dataset.room = stepRooms[step];
+    tile.append(icon(step === "guide" ? "guide" : rooms[stepRooms[step]].icon));
+    const status = el("span", null, "step-status"), mark = el("i", null, "step-mark"), text = el("span");
+    mark.setAttribute("aria-hidden", "true");
+    status.append(mark, text);
+    cell.append(tile, el("strong", step === "guide" ? uiText("Guide") : rooms[stepRooms[step]].label), status);
+    cells.set(step, { cell, mark, text });
+    row.append(cell);
+  }
+  const bar = el("div", null, "list-bar"), done = el("i");
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", title.textContent);
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  bar.append(done);
+  // A key rather than a field: the remote and the keys that were set for it act on it as they do
+  // on every other key.
+  const choice = button("", () => chooseGuide(!list.wanted), null, "guide-choice");
+  choice.setAttribute("role", "checkbox");
+  const box = el("span", null, "guide-box"), words = el("span", null, "guide-words");
+  box.append(icon("check"));
+  words.append(el("strong", uiText("Charger le guide des programmes")),
+    el("small", uiText("Sans guide, la liste s’ouvre plus vite.")));
+  choice.append(box, words);
+  const stop = button(uiText("Annuler"), () => cancel(), null, "action-cancel");
+  const keys = el("div", null, "list-keys");
+  keys.append(choice, stop);
+  panel.append(title, row, bar, keys);
+  panel.addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    // The key held down that opened the panel does nothing in it.
+    if (event.key === "Enter" && event.repeat) { event.preventDefault(); return; }
+    const onward = document.documentElement.dir === "rtl" ? "ArrowLeft" : "ArrowRight";
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    (["ArrowDown", onward].includes(event.key) || choice.hidden ? stop : choice).focus();
+  });
+  function write(node, text) { if (node.textContent !== text) node.textContent = text; }
+  function draw() {
+    for (const [step, { cell, mark, text }] of cells) {
+      const status = listStatus(list, step);
+      if (cell.dataset.state !== status.state) {
+        cell.dataset.state = status.state;
+        mark.replaceChildren(...(status.state === "done" || status.state === "ready" ? [icon("check")] : []));
+      }
+      write(text, status.state === "done" ? status.count.toLocaleString(interfaceLocale) : uiText(status.text));
+    }
+    const fraction = listFraction(list);
+    bar.classList.toggle("unsure", fraction === null);
+    if (fraction === null) bar.removeAttribute("aria-valuenow");
+    else bar.setAttribute("aria-valuenow", String(Math.round(fraction * 100)));
+    done.style.transform = fraction === null ? "" : "scaleX(" + fraction + ")";
+    choice.setAttribute("aria-checked", String(list.wanted));
+  }
+  function show(simple, stopped = false) {
+    panel.classList.toggle("plain", simple);
+    row.hidden = choice.hidden = simple;
+    keys.hidden = stopped;
+  }
+  const entry = () => keys.hidden ? panel : choice.hidden ? stop : choice;
+  show(plain);
+  draw();
+  return {
+    panel,
+    update(event) { list = advanceList(list, event); draw(); },
+    /** `stopped`, nothing is left to cancel: what was kept is opening. */
+    show(simple, stopped) {
+      const held = panel.contains(document.activeElement);
+      show(simple, stopped);
+      if (held) entry().focus();
+    },
+    focus() { entry().focus(); },
+  };
 }
 
 // `kept` is the list this source gave the last time it was read ({ items, account,
 // transportOrigin }): the source opens with it, and its provider is asked nothing.
-export async function openPlaylist(config, signal, transportOrigin, progress, kept) {
+// With `keptOnly`, its provider is not asked even when that list cannot be used.
+export async function openPlaylist(config, signal, transportOrigin, report, kept, keptOnly = false) {
   const { loadXtream, parseM3U } = await import("./catalogue.mjs");
   const { format, name } = config;
   let key = "m3u", label, type, refresh, restoredGrant;
@@ -170,8 +251,11 @@ export async function openPlaylist(config, signal, transportOrigin, progress, ke
       }
       androidRoute(transportOrigin);
     }
-    refresh = (signal, report, kept) => loadXtream({ server: endpoint.href, username: config.username,
-      password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal, report, kept);
+    refresh = (signal, report, kept) => {
+      if (!kept) report?.({ type: "account" });
+      return loadXtream({ server: endpoint.href, username: config.username,
+        password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal, report, kept);
+    };
   } else {
     const url = format === "url" ? usableURL(config.address) : null;
     label = url?.hostname || "Playlist locale";
@@ -191,8 +275,9 @@ export async function openPlaylist(config, signal, transportOrigin, progress, ke
       route.pathname = url.pathname;
       route.search = url.search;
     }
-    refresh = async (signal, _report, kept) => {
+    refresh = async (signal, report, kept) => {
       if (kept) return { items: kept.items };
+      report?.({ type: "list" });
       let text = config.text, base;
       if (url) {
         let response;
@@ -214,15 +299,20 @@ export async function openPlaylist(config, signal, transportOrigin, progress, ke
       }
       if (/^[ \t]*#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/im.test(text))
         throw new Error(uiText("Ce fichier est un flux HLS. Importez une playlist M3U de titres qui contient son adresse."));
-      try { return { items: parseM3U(text, base) }; }
+      let items;
+      try { items = parseM3U(text, base); }
       catch { throw new Error(uiText("La playlist M3U est illisible.")); }
+      for (const kind of ["live", "movie", "series"])
+        report?.({ type: "part", kind, state: "done", count: items.reduce((count, item) => count + Number(item.kind === kind), 0) });
+      return { items };
     };
   }
   try {
     // The titles of a kept list carry the way the application of Android lent their provider
     // that day: with another way, the list is read again.
     const usable = kept?.items?.length && (kept.transportOrigin || "") === (transportOrigin || "") ? kept : undefined;
-    const data = await refresh(signal, progress, usable);
+    if (keptOnly && !usable) throw new DOMException("Kept list", "AbortError");
+    const data = await refresh(signal, report, usable);
     if (!data.items?.length) throw new Error(uiText("Cette source ne contient aucun titre lisible."));
     if (restoredGrant) androidHTTP("commit", restoredGrant, true);
     const filterID = await digest(format === "xtream" ? key : format === "url" ? config.address : config.text);
@@ -234,15 +324,15 @@ export async function openPlaylist(config, signal, transportOrigin, progress, ke
   }
 }
 
-export function bindSourceForm(setSource) {
+// `openLoading(stop)` shows the panel of the list: see app.mjs.
+export function bindSourceForm(setSource, openLoading) {
   const $ = (s) => document.querySelector(s);
   let pending,
     format = "xtream";
   let candidateOrigin, loading;
   function endLoading() {
-    loading?.panel.remove();
+    loading?.end();
     loading = null;
-    $("#source-dialog .source-layout").hidden = false;
   }
   function discardCandidate() {
     if (!candidateOrigin) return;
@@ -394,11 +484,8 @@ export function bindSourceForm(setSource) {
     pending = job;
     const result = $("#source-result");
     result.textContent = "";
-    loading = sourceLoading(() => { cancelImport(); $("#connect").focus(); });
-    $("#source-dialog .source-layout").hidden = true;
-    $("#source-dialog").append(loading.panel);
-    loading.panel.querySelector("button").focus();
-    const progress = loading.update;
+    loading = openLoading(() => { cancelImport(); $("#connect").focus(); });
+    const { report } = loading;
     $("#connect").setAttribute("aria-disabled", "true");
     let config = { format, name: $("#source-name").value.trim() };
     const remember = $("#remember-source").checked && canSaveSource;
@@ -459,13 +546,13 @@ export function bindSourceForm(setSource) {
       }
       let opened;
       try {
-        opened = await openPlaylist(config, job.signal, transportOrigin, progress);
+        opened = await openPlaylist(config, job.signal, transportOrigin, report);
       } catch (error) {
         // The link of an account is also the address of a list: what the account does not
         // give, the list may. The first refusal is the one told if the list fails too.
         if (!account || !link || error.refused || job.signal.aborted || pending !== job) throw error;
         const listed = { format: "url", name: config.name, address: usableURL(link).href };
-        try { opened = await openPlaylist(listed, job.signal, transportOrigin, progress); }
+        try { opened = await openPlaylist(listed, job.signal, transportOrigin, report); }
         catch { throw error; }
         config = listed;
       }
@@ -478,15 +565,16 @@ export function bindSourceForm(setSource) {
         androidHTTP("commit", candidateOrigin, remember);
         candidateOrigin = undefined;
       } else forgetAndroidHTTP();
+      await loading.finish();
+      if (job.signal.aborted || pending !== job) return;
       $("#source-dialog").close();
       setSource(source, key, remember);
     } catch (err) {
       if (!job.signal.aborted) result.textContent = err.message;
     } finally {
       if (pending === job) {
-        const busyFocused = loading?.panel.contains(document.activeElement);
         endLoading();
-        if (busyFocused && $("#source-dialog").open) $("#connect").focus();
+        if ($("#source-dialog").open) $("#connect").focus();
         discardCandidate();
         pending = null;
         $("#connect").removeAttribute("aria-disabled");
