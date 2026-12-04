@@ -1,0 +1,5302 @@
+{
+ "t0000": {
+  "en": "Look for trailers online",
+  "fr": "Chercher les bandes-annonces en ligne"
+ },
+ "t0001": {
+  "en": "Trailers from its film collection",
+  "fr": "Bandes-annonces de sa collection de films"
+ },
+ "t0002": {
+  "en": "Dimming",
+  "fr": "Assombrissement"
+ },
+ "t0003": {
+  "en": "Compact",
+  "fr": "Compacte"
+ },
+ "t0004": {
+  "en": "Hold Play/Pause to switch mode",
+  "fr": "Maintenir Lecture/Pause pour changer de mode"
+ },
+ "t0005": {
+  "en": "Size",
+  "fr": "Taille"
+ },
+ "t0006": {
+  "en": "Speed",
+  "fr": "Vitesse"
+ },
+ "t0007": {
+  "en": "Column",
+  "fr": "Colonne"
+ },
+ "t0008": {
+  "en": "Content",
+  "fr": "Contenu"
+ },
+ "t0009": {
+  "en": "iPhone or iPad (less than 4 GB)",
+  "fr": "iPhone ou iPad (moins de 4 Go)"
+ },
+ "t0010": {
+  "en": "iPhone or iPad",
+  "fr": "iPhone ou iPad"
+ },
+ "t0011": {
+  "en": "Amber glass",
+  "fr": "Verre ambré"
+ },
+ "t0012": {
+  "en": "Ceramic blue",
+  "fr": "Bleu céramique"
+ },
+ "t0013": {
+  "en": "1 second",
+  "fr": "1 seconde"
+ },
+ "t0014": {
+  "en": "3 seconds",
+  "fr": "3 secondes"
+ },
+ "t0015": {
+  "en": "5 seconds",
+  "fr": "5 secondes"
+ },
+ "t0016": {
+  "en": "10 seconds",
+  "fr": "10 secondes"
+ },
+ "t0017": {
+  "en": "Classic",
+  "fr": "Classique"
+ },
+ "t0018": {
+  "en": "Mouse",
+  "fr": "Souris"
+ },
+ "t0019": {
+  "en": "Slow",
+  "fr": "Lente"
+ },
+ "t0020": {
+  "en": "Fast",
+  "fr": "Rapide"
+ },
+ "t0021": {
+  "en": "Small",
+  "fr": "Petit"
+ },
+ "t0022": {
+  "en": "Normal",
+  "fr": "Normal"
+ },
+ "t0023": {
+  "en": "Large",
+  "fr": "Grand"
+ },
+ "t0024": {
+  "en": "Hand",
+  "fr": "Main"
+ },
+ "t0025": {
+  "en": "Round",
+  "fr": "Rond"
+ },
+ "t0026": {
+  "en": "Ring",
+  "fr": "Anneau"
+ },
+ "t0027": {
+  "en": "Crosshair",
+  "fr": "Viseur"
+ },
+ "t0028": {
+  "en": "White",
+  "fr": "Blanc"
+ },
+ "t0029": {
+  "en": "Black",
+  "fr": "Noir"
+ },
+ "t0030": {
+  "en": "Cyan",
+  "fr": "Cyan"
+ },
+ "t0031": {
+  "en": "Yellow",
+  "fr": "Jaune"
+ },
+ "t0032": {
+  "en": "Pink",
+  "fr": "Rose"
+ },
+ "t0033": {
+  "en": "Green",
+  "fr": "Vert"
+ },
+ "t0034": {
+  "en": "Medium",
+  "fr": "Moyen"
+ },
+ "t0035": {
+  "en": "Strong",
+  "fr": "Fort"
+ },
+ "t0036": {
+  "en": "15 s",
+  "fr": "15 s"
+ },
+ "t0037": {
+  "en": "30 s",
+  "fr": "30 s"
+ },
+ "t0038": {
+  "en": "1 min",
+  "fr": "1 min"
+ },
+ "t0039": {
+  "en": "5 min",
+  "fr": "5 min"
+ },
+ "t0040": {
+  "en": "Smooth",
+  "fr": "Fluide"
+ },
+ "t0041": {
+  "en": "Scandinavian",
+  "fr": "Scandinave"
+ },
+ "t0042": {
+  "en": "Programmes",
+  "fr": "Programmes"
+ },
+ "t0043": {
+  "en": "Channel schedule",
+  "fr": "Programmes de la chaîne"
+ },
+ "t0044": {
+  "en": "TV Guide",
+  "fr": "Guide TV"
+ },
+ "t0045": {
+  "en": "Programme guide",
+  "fr": "Guide des programmes"
+ },
+ "t0046": {
+  "en": "XMLTV address (optional)",
+  "fr": "Adresse XMLTV (facultative)"
+ },
+ "t0047": {
+  "en": "XMLTV address",
+  "fr": "Adresse XMLTV"
+ },
+ "t0048": {
+  "en": "Leave blank to use the guide supplied by your source.",
+  "fr": "Laissez vide pour utiliser le guide fourni par la source."
+ },
+ "t0049": {
+  "en": "Today",
+  "fr": "Aujourd’hui"
+ },
+ "t0050": {
+  "en": "Tomorrow",
+  "fr": "Demain"
+ },
+ "t0051": {
+  "en": "No channels in this selection.",
+  "fr": "Aucune chaîne dans cette sélection."
+ },
+ "t0052": {
+  "en": "Now",
+  "fr": "Maintenant"
+ },
+ "t0053": {
+  "en": "Earlier",
+  "fr": "Plus tôt"
+ },
+ "t0054": {
+  "en": "Loading the guide…",
+  "fr": "Chargement du guide…"
+ },
+ "t0055": {
+  "en": "The guide is temporarily unavailable.",
+  "fr": "Le guide est momentanément indisponible."
+ },
+ "t0056": {
+  "en": "This source has no programme guide.",
+  "fr": "Aucun guide fourni pour cette source."
+ },
+ "t0057": {
+  "en": "No programme information",
+  "fr": "Programme non communiqué"
+ },
+ "t0058": {
+  "en": "Back to guide",
+  "fr": "Retour au guide"
+ },
+ "t0059": {
+  "en": "No description available.",
+  "fr": "Aucune description disponible."
+ },
+ "t0060": {
+  "en": "Up next",
+  "fr": "À suivre"
+ },
+ "t0061": {
+  "en": "Upcoming",
+  "fr": "À venir"
+ },
+ "t0062": {
+  "en": "No information on the current programme",
+  "fr": "Programme en cours non communiqué"
+ },
+ "t0063": {
+  "en": "Loading programmes…",
+  "fr": "Chargement des programmes…"
+ },
+ "t0064": {
+  "en": "On now",
+  "fr": "En ce moment"
+ },
+ "t0065": {
+  "en": "Programme details",
+  "fr": "Détails du programme"
+ },
+ "t0066": {
+  "en": "Back to live TV",
+  "fr": "Retour au direct"
+ },
+ "t0067": {
+  "en": "Programme progress",
+  "fr": "Progression du programme"
+ },
+ "t0068": {
+  "en": "No synopsis available",
+  "fr": "Résumé non communiqué"
+ },
+ "t0069": {
+  "en": "The guide is temporarily unavailable.",
+  "fr": "Le guide est momentanément indisponible"
+ },
+ "t0070": {
+  "en": "Multilingual",
+  "fr": "Multilingue"
+ },
+ "t0071": {
+  "en": "Multiple selection",
+  "fr": "Sélection multiple"
+ },
+ "t0072": {
+  "en": "Find a country",
+  "fr": "Rechercher un pays"
+ },
+ "t0073": {
+  "en": "Find a language",
+  "fr": "Rechercher une langue"
+ },
+ "t0074": {
+  "en": "No results",
+  "fr": "Aucun résultat"
+ },
+ "t0075": {
+  "en": "15 min",
+  "fr": "15 min"
+ },
+ "t0076": {
+  "en": "Unlimited",
+  "fr": "Illimité"
+ },
+ "t0077": {
+  "en": "How far back you can go depends on the stream and the storage available on your device.",
+  "fr": "La durée disponible dépend du flux et de l’espace disponible sur l’appareil."
+ },
+ "t0078": {
+  "en": "Privacy policy",
+  "fr": "Politique de confidentialité"
+ },
+ "t0079": {
+  "en": "Offer to resume movies and episodes",
+  "fr": "Proposer de reprendre les films et les épisodes"
+ },
+ "t0080": {
+  "en": "Return to live",
+  "fr": "Revenir au direct"
+ },
+ "t0081": {
+  "en": "Resume at %@",
+  "fr": "Reprendre à %@"
+ },
+ "t0082": {
+  "en": "Play from the beginning",
+  "fr": "Lire depuis le début"
+ },
+ "t0083": {
+  "en": "%@ live channels",
+  "fr": "%@ chaînes en direct"
+ },
+ "t0084": {
+  "en": "%@, %lld episodes",
+  "fr": "%@, %lld épisodes"
+ },
+ "t0085": {
+  "en": "%lld saved positions",
+  "fr": "%lld positions enregistrées"
+ },
+ "t0086": {
+  "en": "%lld s",
+  "fr": "%lld s"
+ },
+ "t0087": {
+  "en": "%lld episodes",
+  "fr": "%lld épisodes"
+ },
+ "t0088": {
+  "en": "ACTIVE",
+  "fr": "ACTIVE"
+ },
+ "t0089": {
+  "en": "Native AVPlayer · Secure Mode",
+  "fr": "AVPlayer natif · mode sécurisé"
+ },
+ "t0090": {
+  "en": "AVPlayer failed to parse received data",
+  "fr": "AVPlayer ne parvient pas à analyser les données reçues"
+ },
+ "t0091": {
+  "en": "AVPlayer failed to decode this media",
+  "fr": "AVPlayer ne parvient pas à décoder ce média"
+ },
+ "t0092": {
+  "en": "AVPlayer does not recognize the format of received data",
+  "fr": "AVPlayer ne reconnaît pas le format des données reçues"
+ },
+ "t0093": {
+  "en": "AVPlayer could not load media via network",
+  "fr": "AVPlayer n’a pas pu charger le média via le réseau"
+ },
+ "t0094": {
+  "en": "AVPlayer could not open this media",
+  "fr": "AVPlayer n’a pas pu ouvrir ce média"
+ },
+ "t0095": {
+  "en": "Home",
+  "fr": "Accueil"
+ },
+ "t0096": {
+  "en": "Dock IPTV Home",
+  "fr": "Accueil Dock IPTV"
+ },
+ "t0097": {
+  "en": "Home keeps its own choice; selected destination shows its screen background.",
+  "fr": "Accueil garde son propre choix ; une destination sélectionnée montre le fond de son écran."
+ },
+ "t0098": {
+  "en": "Acceleration",
+  "fr": "Accélération"
+ },
+ "t0099": {
+  "en": "Previous actors",
+  "fr": "Acteurs précédents"
+ },
+ "t0100": {
+  "en": "Next actors",
+  "fr": "Acteurs suivants"
+ },
+ "t0101": {
+  "en": "Enable sound",
+  "fr": "Activer le son"
+ },
+ "t0102": {
+  "en": "Enable preview sound",
+  "fr": "Activer le son de l’aperçu"
+ },
+ "t0103": {
+  "en": "Enable JavaScript to use Dock IPTV.",
+  "fr": "Activez JavaScript pour utiliser Dock IPTV."
+ },
+ "t0104": {
+  "en": "Enabled",
+  "fr": "Activé"
+ },
+ "t0105": {
+  "en": "Enabled (feminine)",
+  "fr": "Activée"
+ },
+ "t0106": {
+  "en": "Refresh",
+  "fr": "Actualiser"
+ },
+ "t0107": {
+  "en": "Refresh source",
+  "fr": "Actualiser la source"
+ },
+ "t0108": {
+  "en": "News",
+  "fr": "Actualités"
+ },
+ "t0109": {
+  "en": "Full address, with port if necessary. Without protocol: HTTPS.",
+  "fr": "Adresse complète, avec le port si nécessaire. Sans protocole : HTTPS."
+ },
+ "t0110": {
+  "en": "Playlist address",
+  "fr": "Adresse de la playlist"
+ },
+ "t0111": {
+  "en": "Incorrect address. Check the provider's full URL.",
+  "fr": "Adresse incorrecte. Vérifiez l’URL complète du fournisseur."
+ },
+ "t0112": {
+  "en": "Invalid Xtream address or credentials.",
+  "fr": "Adresse ou identifiants Xtream invalides."
+ },
+ "t0113": {
+  "en": "Show column",
+  "fr": "Afficher la colonne"
+ },
+ "t0114": {
+  "en": "Show this film's details without returning to the catalog.",
+  "fr": "Afficher la fiche de ce film sans revenir au catalogue."
+ },
+ "t0115": {
+  "en": "Show virtual remote control",
+  "fr": "Afficher la télécommande virtuelle"
+ },
+ "t0116": {
+  "en": "Press and hold to add to favorites",
+  "fr": "Maintenir pour ajouter aux favoris"
+ },
+ "t0117": {
+  "en": "Added to favorites",
+  "fr": "Ajouté aux favoris"
+ },
+ "t0118": {
+  "en": "Show current video",
+  "fr": "Afficher la vidéo en cours"
+ },
+ "t0119": {
+  "en": "Show recent items",
+  "fr": "Afficher les récents"
+ },
+ "t0120": {
+  "en": "Show dock on screens",
+  "fr": "Afficher le dock sur les écrans"
+ },
+ "t0121": {
+  "en": "Show password",
+  "fr": "Afficher le mot de passe"
+ },
+ "t0122": {
+  "en": "Show categories",
+  "fr": "Afficher les catégories"
+ },
+ "t0123": {
+  "en": "Show commands",
+  "fr": "Afficher les commandes"
+ },
+ "t0124": {
+  "en": "Show backgrounds",
+  "fr": "Afficher les fonds"
+ },
+ "t0125": {
+  "en": "Show covers",
+  "fr": "Afficher les jaquettes"
+ },
+ "t0126": {
+  "en": "Displayed",
+  "fr": "Affichés"
+ },
+ "t0127": {
+  "en": "Magnification",
+  "fr": "Agrandissement"
+ },
+ "t0128": {
+  "en": "Add",
+  "fr": "Ajouter"
+ },
+ "t0129": {
+  "en": "Add to favorites",
+  "fr": "Ajouter aux favoris"
+ },
+ "t0130": {
+  "en": "Add a source",
+  "fr": "Ajouter une source"
+ },
+ "t0131": {
+  "en": "Add a title from its star.",
+  "fr": "Ajoutez un titre depuis son étoile."
+ },
+ "t0132": {
+  "en": "Add a channel from its star.",
+  "fr": "Ajoutez une chaîne depuis son étoile."
+ },
+ "t0133": {
+  "en": "Add a channel, movie or series from “Favorites, lists and dock”. A folder groups multiple titles under a single icon.",
+  "fr": "Ajoutez une chaîne, un film ou une série depuis « Favoris, listes et dock ». Un dossier regroupe plusieurs titres sous une seule icône."
+ },
+ "t0134": {
+  "en": "Adjust the trade-off between zapping and stability.",
+  "fr": "Ajustez le compromis entre zapping et stabilité."
+ },
+ "t0135": {
+  "en": "Adjust desktop effects.",
+  "fr": "Ajustez les effets du bureau."
+ },
+ "t0136": {
+  "en": "Skip to content",
+  "fr": "Aller au contenu"
+ },
+ "t0137": {
+  "en": "Aluminum",
+  "fr": "Aluminium"
+ },
+ "t0138": {
+  "en": "Aluminium · 2nd/3rd generation",
+  "fr": "Aluminium · 2e/3e génération"
+ },
+ "t0139": {
+  "en": "Android and Android TV",
+  "fr": "Android et Android TV"
+ },
+ "t0140": {
+  "en": "Cancel",
+  "fr": "Annuler"
+ },
+ "t0141": {
+  "en": "Cancel new list",
+  "fr": "Annuler la nouvelle liste"
+ },
+ "t0142": {
+  "en": "Cancel new section",
+  "fr": "Annuler la nouvelle section"
+ },
+ "t0143": {
+  "en": "Cancel new folder",
+  "fr": "Annuler le nouveau dossier"
+ },
+ "t0144": {
+  "en": "Cancel changes",
+  "fr": "Annuler les changements"
+ },
+ "t0145": {
+  "en": "2000s",
+  "fr": "Années 2000"
+ },
+ "t0146": {
+  "en": "1970s",
+  "fr": "Années 70"
+ },
+ "t0147": {
+  "en": "Preview",
+  "fr": "Aperçu"
+ },
+ "t0148": {
+  "en": "Automatic TV preview",
+  "fr": "Aperçu TV automatique"
+ },
+ "t0149": {
+  "en": "Automatic preview disabled",
+  "fr": "Aperçu automatique désactivé"
+ },
+ "t0150": {
+  "en": "TV channel preview",
+  "fr": "Aperçu des chaînes TV"
+ },
+ "t0151": {
+  "en": "Preview unavailable. You can open the channel.",
+  "fr": "Aperçu indisponible. Vous pouvez ouvrir la chaîne."
+ },
+ "t0152": {
+  "en": "Device detected: %@. Recommended: %@.",
+  "fr": "Appareil détecté : %@. Conseillé : %@."
+ },
+ "t0153": {
+  "en": "Recent device",
+  "fr": "Appareil récent"
+ },
+ "t0154": {
+  "en": "Appearance",
+  "fr": "Apparence"
+ },
+ "t0155": {
+  "en": "Default appearance",
+  "fr": "Apparence par défaut"
+ },
+ "t0156": {
+  "en": "Apple: prioritize stability",
+  "fr": "Apple : privilégier la stabilité"
+ },
+ "t0157": {
+  "en": "Apple AVPlayer",
+  "fr": "Apple AVPlayer"
+ },
+ "t0158": {
+  "en": "Apple Cinema",
+  "fr": "Apple Cinema"
+ },
+ "t0159": {
+  "en": "Apple TV",
+  "fr": "Apple TV"
+ },
+ "t0160": {
+  "en": "Apple TV 4K",
+  "fr": "Apple TV 4K"
+ },
+ "t0161": {
+  "en": "Apple TV 4K (1st generation)",
+  "fr": "Apple TV 4K (1ʳᵉ génération)"
+ },
+ "t0162": {
+  "en": "Apple TV HD",
+  "fr": "Apple TV HD"
+ },
+ "t0163": {
+  "en": "Native app for tvOS 17 or later. From a Mac, open the project in Xcode, select your Apple team and paired Apple TV, then launch Dock IPTV. The IPA requires a signature suitable for your device.",
+  "fr": "Application native pour tvOS 17 ou ultérieur. Depuis un Mac, ouvrez le projet avec Xcode, choisissez votre équipe Apple et votre Apple TV jumelée, puis lancez Dock IPTV. L’IPA nécessite une signature adaptée à votre appareil."
+ },
+ "t0164": {
+  "en": "Apply and restart",
+  "fr": "Appliquer et relancer"
+ },
+ "t0165": {
+  "en": "Press Play in the player.",
+  "fr": "Appuyez sur Lecture dans le lecteur."
+ },
+ "t0166": {
+  "en": "Press Play to start the trailer.",
+  "fr": "Appuyez sur Lecture pour démarrer la bande-annonce."
+ },
+ "t0167": {
+  "en": "Press the remote to return to the studio",
+  "fr": "Appuyez sur la télécommande pour revenir au studio"
+ },
+ "t0168": {
+  "en": "Infinite archives",
+  "fr": "Archives infinies"
+ },
+ "t0169": {
+  "en": "Art Deco",
+  "fr": "Art déco"
+ },
+ "t0170": {
+  "en": "Wait for Play",
+  "fr": "Attendre Lecture"
+ },
+ "t0171": {
+  "en": "Random",
+  "fr": "Au hasard"
+ },
+ "t0172": {
+  "en": "Beyond the Dunes",
+  "fr": "Au-delà des dunes"
+ },
+ "t0173": {
+  "en": "None",
+  "fr": "Aucun"
+ },
+ "t0174": {
+  "en": "No content",
+  "fr": "Aucun contenu"
+ },
+ "t0175": {
+  "en": "No content found for this source.",
+  "fr": "Aucun contenu trouvé pour cette source."
+ },
+ "t0176": {
+  "en": "No favorites",
+  "fr": "Aucun favori"
+ },
+ "t0177": {
+  "en": "No file selected",
+  "fr": "Aucun fichier sélectionné"
+ },
+ "t0178": {
+  "en": "No stream in progress",
+  "fr": "Aucun flux en cours"
+ },
+ "t0179": {
+  "en": "No title",
+  "fr": "Aucun titre"
+ },
+ "t0180": {
+  "en": "No titles in this selection",
+  "fr": "Aucun titre dans cette sélection"
+ },
+ "t0181": {
+  "en": "No episode available.",
+  "fr": "Aucun épisode disponible."
+ },
+ "t0182": {
+  "en": "No episode provided for this season.",
+  "fr": "Aucun épisode fourni pour cette saison."
+ },
+ "t0183": {
+  "en": "None",
+  "fr": "Aucune"
+ },
+ "t0184": {
+  "en": "No stream address or password is displayed here.",
+  "fr": "Aucune adresse de flux ni aucun mot de passe ne sont affichés ici."
+ },
+ "t0185": {
+  "en": "No usable playback address.",
+  "fr": "Aucune adresse de lecture utilisable."
+ },
+ "t0186": {
+  "en": "No matching category.",
+  "fr": "Aucune catégorie correspondante."
+ },
+ "t0187": {
+  "en": "No channels in this selection",
+  "fr": "Aucune chaîne dans cette sélection"
+ },
+ "t0188": {
+  "en": "No Keychain request on opening or after recompilation. Credentials are saved in a private file in your account (unencrypted, permissions 600). Anyone or app with access to your account can potentially read them. Keychain remains more secure.",
+  "fr": "Aucune demande du Trousseau à l’ouverture ni après recompilation. Les identifiants sont enregistrés dans un fichier privé de votre compte (non chiffré, permissions 600). Toute personne ou app ayant accès à votre compte peut potentiellement les lire. Le Trousseau reste plus sûr."
+ },
+ "t0189": {
+  "en": "No description provided for this title.",
+  "fr": "Aucune description fournie pour ce titre."
+ },
+ "t0190": {
+  "en": "None for now",
+  "fr": "Aucune pour l’instant"
+ },
+ "t0191": {
+  "en": "No active source.",
+  "fr": "Aucune source active."
+ },
+ "t0192": {
+  "en": "No sources yet. Add your subscription or playlist to find channels, movies, and series.",
+  "fr": "Aucune source pour l’instant. Ajoutez votre abonnement ou votre playlist pour retrouver vos chaînes, films et séries."
+ },
+ "t0193": {
+  "en": "Audio",
+  "fr": "Audio"
+ },
+ "t0194": {
+  "en": "Audio and subtitles",
+  "fr": "Audio et sous-titres"
+ },
+ "t0195": {
+  "en": "Automatic",
+  "fr": "Automatique"
+ },
+ "t0196": {
+  "en": "Allow Keychain on save",
+  "fr": "Autoriser le Trousseau lors de l’enregistrement"
+ },
+ "t0197": {
+  "en": "Allow Keychain to save",
+  "fr": "Autoriser le Trousseau à l’enregistrement"
+ },
+ "t0198": {
+  "en": "Allow macOS prompt on save",
+  "fr": "Autoriser une demande macOS lors de l’enregistrement"
+ },
+ "t0199": {
+  "en": "More",
+  "fr": "Autres"
+ },
+ "t0200": {
+  "en": "Other shortcuts",
+  "fr": "Autres raccourcis"
+ },
+ "t0201": {
+  "en": "Move forward",
+  "fr": "Avancer"
+ },
+ "t0202": {
+  "en": "Skip forward 15 s",
+  "fr": "Avancer 15 s"
+ },
+ "t0203": {
+  "en": "Adventure · Drama",
+  "fr": "Aventure · Drame"
+ },
+ "t0204": {
+  "en": "Trailer",
+  "fr": "Bande-annonce"
+ },
+ "t0205": {
+  "en": "YouTube trailer",
+  "fr": "Bande-annonce YouTube"
+ },
+ "t0206": {
+  "en": "Trailer unavailable.",
+  "fr": "Bande-annonce indisponible."
+ },
+ "t0207": {
+  "en": "Destinations bar",
+  "fr": "Barre des destinations"
+ },
+ "t0208": {
+  "en": "Down",
+  "fr": "Bas"
+ },
+ "t0209": {
+  "en": "Library",
+  "fr": "Bibliothèque"
+ },
+ "t0210": {
+  "en": "Series library",
+  "fr": "Bibliothèque des séries"
+ },
+ "t0211": {
+  "en": "Welcome to Dock IPTV",
+  "fr": "Bienvenue dans Dock IPTV"
+ },
+ "t0212": {
+  "en": "Beveled edges",
+  "fr": "Biseaux"
+ },
+ "t0213": {
+  "en": "Royal blue, round glossy buttons. 2001.",
+  "fr": "Bleu franc, boutons ronds et brillants. 2001."
+ },
+ "t0214": {
+  "en": "Blue, white, black and orange, 1987 pixels.",
+  "fr": "Bleu, blanc, noir et orange, pixels de 1987."
+ },
+ "t0215": {
+  "en": "Neon shop",
+  "fr": "Boutique néon"
+ },
+ "t0216": {
+  "en": "Siri button: search in Dock IPTV",
+  "fr": "Bouton Siri : recherche dans Dock IPTV"
+ },
+ "t0217": {
+  "en": "%@ case · %@",
+  "fr": "Boîtier %@ · %@"
+ },
+ "t0218": {
+  "en": "Green office",
+  "fr": "Bureau vert"
+ },
+ "t0219": {
+  "en": "CATEGORIES",
+  "fr": "CATÉGORIES"
+ },
+ "t0220": {
+  "en": "SELECTED CHANNEL",
+  "fr": "CHAÎNE SÉLECTIONNÉE"
+ },
+ "t0221": {
+  "en": "SEARCH IN",
+  "fr": "CHERCHER DANS"
+ },
+ "t0222": {
+  "en": "CINEMA",
+  "fr": "CINÉMA"
+ },
+ "t0223": {
+  "en": "RECOMMENDED",
+  "fr": "CONSEILLÉ"
+ },
+ "t0224": {
+  "en": "Projection booth",
+  "fr": "Cabine de projection"
+ },
+ "t0225": {
+  "en": "Network cache",
+  "fr": "Cache réseau"
+ },
+ "t0226": {
+  "en": "Copper frames with chiseled corners, metal icons.",
+  "fr": "Cadres de cuivre aux angles ciselés, pictogrammes de métal."
+ },
+ "t0227": {
+  "en": "Rounded squares on clear glass, like a phone.",
+  "fr": "Carrés arrondis en dégradé sur verre clair, comme un téléphone."
+ },
+ "t0228": {
+  "en": "Airy cards and discreet controls.",
+  "fr": "Cartes aérées et commandes discrètes."
+ },
+ "t0229": {
+  "en": "Xtream Catalogue unavailable.",
+  "fr": "Catalogue Xtream indisponible."
+ },
+ "t0230": {
+  "en": "Invalid Xtream Catalogue.",
+  "fr": "Catalogue Xtream invalide."
+ },
+ "t0231": {
+  "en": "Full Catalogue",
+  "fr": "Catalogue complet"
+ },
+ "t0232": {
+  "en": "Local demo catalogue",
+  "fr": "Catalogue local de démonstration"
+ },
+ "t0233": {
+  "en": "Previous category",
+  "fr": "Catégorie précédente"
+ },
+ "t0234": {
+  "en": "Next category",
+  "fr": "Catégorie suivante"
+ },
+ "t0235": {
+  "en": "Categories",
+  "fr": "Catégories"
+ },
+ "t0236": {
+  "en": "TV Categories",
+  "fr": "Catégories TV"
+ },
+ "t0237": {
+  "en": "This file is an HLS stream.",
+  "fr": "Ce fichier est un flux HLS."
+ },
+ "t0238": {
+  "en": "This file is an HLS stream. Import a M3U playlist of titles containing its address.",
+  "fr": "Ce fichier est un flux HLS. Importez une playlist M3U de titres qui contient son adresse."
+ },
+ "t0239": {
+  "en": "This stream does not advertise subtitles.",
+  "fr": "Ce flux n’annonce aucun sous-titre."
+ },
+ "t0240": {
+  "en": "This stream does not advertise audio tracks.",
+  "fr": "Ce flux n’annonce pas ses pistes audio."
+ },
+ "t0241": {
+  "en": "This video format does not start in the browser.",
+  "fr": "Ce format vidéo ne démarre pas dans le navigateur."
+ },
+ "t0242": {
+  "en": "What Back does in a movie, series, or channel screen.",
+  "fr": "Ce que fait Retour dans un écran de films, de séries ou de chaînes."
+ },
+ "t0243": {
+  "en": "What the Back button does in a screen.",
+  "fr": "Ce que fait la touche Retour dans un écran."
+ },
+ "t0244": {
+  "en": "What is kept stays in place.",
+  "fr": "Ce qui est gardé reste en place."
+ },
+ "t0245": {
+  "en": "Selected item grows and follows the thumb on the remote; dock icons slide. If cut: selection appears instantly.",
+  "fr": "Ce qui est sélectionné grandit et suit le pouce posé sur la télécommande ; les icônes du dock glissent. Coupés : la sélection s’affiche d’un coup."
+ },
+ "t0246": {
+  "en": "Selected item grows, and dock icons slide. If these movements stutter on this Apple TV: selection appears instantly.",
+  "fr": "Ce qui est sélectionné grandit, et les icônes du dock glissent. Coupés si ces mouvements saccadent sur cette Apple TV : la sélection s’affiche alors d’un coup."
+ },
+ "t0247": {
+  "en": "Those of the icon screen",
+  "fr": "Celles de l’écran de l’icône"
+ },
+ "t0248": {
+  "en": "These choices apply immediately to the current media, regardless of the engine.",
+  "fr": "Ces choix s’appliquent tout de suite au média en cours, quel que soit le moteur."
+ },
+ "t0249": {
+  "en": "This address returns a web page.",
+  "fr": "Cette adresse renvoie une page web."
+ },
+ "t0250": {
+  "en": "This YouTube trailer is private or no longer available.",
+  "fr": "Cette bande-annonce YouTube est privée ou n’est plus disponible."
+ },
+ "t0251": {
+  "en": "This YouTube trailer cannot be played on this device.",
+  "fr": "Cette bande-annonce YouTube ne peut pas être lue sur cet appareil."
+ },
+ "t0252": {
+  "en": "This compilation uses the Apple player.",
+  "fr": "Cette compilation utilise le lecteur Apple."
+ },
+ "t0253": {
+  "en": "This list is empty",
+  "fr": "Cette liste est vide"
+ },
+ "t0254": {
+  "en": "This source contains no readable titles.",
+  "fr": "Cette source ne contient aucun titre lisible."
+ },
+ "t0255": {
+  "en": "Each changes separately; changing one exits Automatic.",
+  "fr": "Chacun se change à part ; en changer un quitte Automatique."
+ },
+ "t0256": {
+  "en": "Change title order",
+  "fr": "Changer l’ordre des titres"
+ },
+ "t0257": {
+  "en": "Each screen shows the images drawn for it, one after the other.",
+  "fr": "Chaque écran montre les images dessinées pour lui, l’une après l’autre."
+ },
+ "t0258": {
+  "en": "Each screen reflects the selection of all screens.",
+  "fr": "Chaque écran reprend le choix de tous les écrans."
+ },
+ "t0259": {
+  "en": "Loading canceled.",
+  "fr": "Chargement annulé."
+ },
+ "t0260": {
+  "en": "Loading trailer…",
+  "fr": "Chargement de la bande-annonce…"
+ },
+ "t0261": {
+  "en": "Loading preview",
+  "fr": "Chargement de l’aperçu"
+ },
+ "t0262": {
+  "en": "Loading channels…",
+  "fr": "Chargement des chaînes…"
+ },
+ "t0263": {
+  "en": "Loading seasons…",
+  "fr": "Chargement des saisons…"
+ },
+ "t0264": {
+  "en": "Loading episodes…",
+  "fr": "Chargement des épisodes…"
+ },
+ "t0265": {
+  "en": "Loading catalog…",
+  "fr": "Chargement du catalogue…"
+ },
+ "t0266": {
+  "en": "Incomplete loading (",
+  "fr": "Chargement incomplet ("
+ },
+ "t0267": {
+  "en": "Loading…",
+  "fr": "Chargement…"
+ },
+ "t0268": {
+  "en": "Load a list",
+  "fr": "Charger une liste"
+ },
+ "t0269": {
+  "en": "Load your list to find your channels, movies and series.",
+  "fr": "Chargez votre liste pour retrouver vos chaînes, films et séries."
+ },
+ "t0270": {
+  "en": "Channel",
+  "fr": "Chaîne"
+ },
+ "t0271": {
+  "en": "Live channel",
+  "fr": "Chaîne en direct"
+ },
+ "t0272": {
+  "en": "Previous channel",
+  "fr": "Chaîne précédente"
+ },
+ "t0273": {
+  "en": "Next channel",
+  "fr": "Chaîne suivante"
+ },
+ "t0274": {
+  "en": "Channels",
+  "fr": "Chaînes"
+ },
+ "t0275": {
+  "en": "TV channels",
+  "fr": "Chaînes TV"
+ },
+ "t0276": {
+  "en": "Select favorites and lists",
+  "fr": "Choisir les favoris et les listes"
+ },
+ "t0277": {
+  "en": "Select an episode",
+  "fr": "Choisir un épisode"
+ },
+ "t0278": {
+  "en": "Select images first",
+  "fr": "Choisissez d’abord des images"
+ },
+ "t0279": {
+  "en": "Select engine, decoding and video navigation.",
+  "fr": "Choisissez le moteur, le décodage et les déplacements dans la vidéo."
+ },
+ "t0280": {
+  "en": "Select video navigation and resume.",
+  "fr": "Choisissez les déplacements et la reprise dans la vidéo."
+ },
+ "t0281": {
+  "en": "Choose another name.",
+  "fr": "Choisissez un autre nom."
+ },
+ "t0282": {
+  "en": "Choose an M3U file.",
+  "fr": "Choisissez un fichier M3U."
+ },
+ "t0283": {
+  "en": "Choose a name of 1 to 40 characters, without « / », that no one already has in the same place. If the dock has changed, close and reopen this panel.",
+  "fr": "Choisissez un nom de 1 à 40 caractères, sans « / », que rien ne porte déjà au même endroit. Si le dock a changé, fermez puis rouvrez ce panneau."
+ },
+ "t0284": {
+  "en": "Choose a unique name of 1 to 60 characters for this content type.",
+  "fr": "Choisissez un nom unique de 1 à 60 caractères pour ce type de contenu."
+ },
+ "t0285": {
+  "en": "Choose a unique name of 1 to 60 characters. If a list has changed, close and reopen this panel.",
+  "fr": "Choisissez un nom unique de 1 à 60 caractères. Si une liste a changé, fermez puis rouvrez ce panneau."
+ },
+ "t0286": {
+  "en": "Choose a country to find its channels and categories.",
+  "fr": "Choisissez un pays pour retrouver ses chaînes et ses catégories."
+ },
+ "t0287": {
+  "en": "Choose an episode.",
+  "fr": "Choisissez un épisode."
+ },
+ "t0288": {
+  "en": "Choose another category or source.",
+  "fr": "Choisissez une autre catégorie ou une autre source."
+ },
+ "t0289": {
+  "en": "Choose one or more images below: they will appear one after the other.",
+  "fr": "Choisissez une ou plusieurs images plus bas : elles passent l’une après l’autre."
+ },
+ "t0290": {
+  "en": "Choose a season to see its episodes · Back: series catalog",
+  "fr": "Choisissez une saison pour voir ses épisodes · Retour : catalogue des séries"
+ },
+ "t0291": {
+  "en": "Choose your lists and their position in the dock, then save.",
+  "fr": "Choisissez vos listes et sa place dans le dock, puis enregistrez."
+ },
+ "t0292": {
+  "en": "Choose your lists, then confirm the save.",
+  "fr": "Choisissez vos listes, puis confirmez l’enregistrement."
+ },
+ "t0293": {
+  "en": "Choose your lists, then save.",
+  "fr": "Choisissez vos listes, puis enregistrez."
+ },
+ "t0294": {
+  "en": "Oak · stone · natural light",
+  "fr": "Chêne · pierre · lumière naturelle"
+ },
+ "t0295": {
+  "en": "Cinema",
+  "fr": "Cinéma"
+ },
+ "t0296": {
+  "en": "Cinema HD+",
+  "fr": "Cinéma HD+"
+ },
+ "t0297": {
+  "en": "Midnight Cinema",
+  "fr": "Cinéma de minuit"
+ },
+ "t0298": {
+  "en": "Cinema · Adventure",
+  "fr": "Cinéma · Aventure"
+ },
+ "t0299": {
+  "en": "Cinema · Classics",
+  "fr": "Cinéma · Classiques"
+ },
+ "t0300": {
+  "en": "Classic: swipe on the touchpad to move to the next element. Mouse: a pointer follows the thumb, and a click presses what it hovers over.",
+  "fr": "Classique : un glissement sur le pavé tactile va d’un élément au suivant. Souris : un pointeur suit le pouce, et un clic appuie sur ce qu’il survole."
+ },
+ "t0301": {
+  "en": "Keyboard",
+  "fr": "Clavier"
+ },
+ "t0302": {
+  "en": "Default keyboard",
+  "fr": "Clavier par défaut"
+ },
+ "t0303": {
+  "en": "Circular clickpad",
+  "fr": "Clickpad circulaire"
+ },
+ "t0304": {
+  "en": "Click to open. Hold to choose favorites and lists.",
+  "fr": "Cliquer pour ouvrir. Maintenir pour choisir les favoris et les listes."
+ },
+ "t0305": {
+  "en": "Binge-watching corner",
+  "fr": "Coin binge-watching"
+ },
+ "t0306": {
+  "en": "Paste an Xtream link",
+  "fr": "Coller un lien Xtream"
+ },
+ "t0307": {
+  "en": "Paste a full Xtream link with username and password parameters, or fill the fields separately.",
+  "fr": "Collez un lien Xtream complet avec les paramètres username et password, ou remplissez les champs séparément."
+ },
+ "t0308": {
+  "en": "Hills",
+  "fr": "Collines"
+ },
+ "t0309": {
+  "en": "Column, panels, cards, settings",
+  "fr": "Colonne, panneaux, fiches, réglages"
+ },
+ "t0310": {
+  "en": "Like in a game: a preset adjusts glass, movements, active panel marker, backgrounds and channel preview all at once. Automatic follows the device.",
+  "fr": "Comme dans un jeu : un préréglage règle d’un coup le verre, les mouvements, le repère du panneau actif, les fonds et l’aperçu des chaînes. Automatique suit l’appareil."
+ },
+ "t0311": {
+  "en": "Like all screens",
+  "fr": "Comme tous les écrans"
+ },
+ "t0312": {
+  "en": "Like a trackpad: finer when the thumb moves slowly, up to twice as far with a quick gesture.",
+  "fr": "Comme un trackpad : plus fin quand le pouce va lentement, jusqu’à deux fois plus loin d’un geste vif."
+ },
+ "t0313": {
+  "en": "Compromise between zapping and stability.",
+  "fr": "Compromis entre zapping et stabilité."
+ },
+ "t0314": {
+  "en": "Art Deco counter",
+  "fr": "Comptoir Art déco"
+ },
+ "t0315": {
+  "en": "Connect your own IPTV subscription or playlist.",
+  "fr": "Connectez votre propre abonnement ou playlist IPTV."
+ },
+ "t0316": {
+  "en": "HTTPS connection impossible. Check the certificate and protocol indicated by the provider.",
+  "fr": "Connexion HTTPS impossible. Vérifiez le certificat et le protocole indiqué par le fournisseur."
+ },
+ "t0317": {
+  "en": "Unstable connection",
+  "fr": "Connexion instable"
+ },
+ "t0318": {
+  "en": "Network connection unavailable. Try again.",
+  "fr": "Connexion réseau indisponible. Réessayez."
+ },
+ "t0319": {
+  "en": "Secure connection ·",
+  "fr": "Connexion sécurisée ·"
+ },
+ "t0320": {
+  "en": "Secure connection · %@",
+  "fr": "Connexion sécurisée · %@"
+ },
+ "t0321": {
+  "en": "Continue in Dock IPTV",
+  "fr": "Continuer dans Dock IPTV"
+ },
+ "t0322": {
+  "en": "Outline",
+  "fr": "Contour"
+ },
+ "t0323": {
+  "en": "Luminous outline in screen colors.",
+  "fr": "Contour lumineux aux couleurs de l’écran."
+ },
+ "t0324": {
+  "en": "Color",
+  "fr": "Couleur"
+ },
+ "t0325": {
+  "en": "%@ color",
+  "fr": "Couleur %@"
+ },
+ "t0326": {
+  "en": "Colors",
+  "fr": "Couleurs"
+ },
+ "t0327": {
+  "en": "Screen colors",
+  "fr": "Couleurs des écrans"
+ },
+ "t0328": {
+  "en": "Mute",
+  "fr": "Couper le son"
+ },
+ "t0329": {
+  "en": "Mute preview audio",
+  "fr": "Couper le son de l’aperçu"
+ },
+ "t0330": {
+  "en": "Create",
+  "fr": "Créer"
+ },
+ "t0331": {
+  "en": "Create list",
+  "fr": "Créer la liste"
+ },
+ "t0332": {
+  "en": "Create folder",
+  "fr": "Créer le dossier"
+ },
+ "t0333": {
+  "en": "Create dock folder",
+  "fr": "Créer un dossier du dock"
+ },
+ "t0334": {
+  "en": "Create new list",
+  "fr": "Créer une nouvelle liste"
+ },
+ "t0335": {
+  "en": "Create dock section",
+  "fr": "Créer une section du dock"
+ },
+ "t0336": {
+  "en": "Culture and discovery",
+  "fr": "Culture et découverte"
+ },
+ "t0337": {
+  "en": "LIVE",
+  "fr": "DIRECT"
+ },
+ "t0338": {
+  "en": "CAST",
+  "fr": "DISTRIBUTION"
+ },
+ "t0339": {
+  "en": "In Safari, open the Share menu, choose \"Add to Home Screen\", then \"Add\".",
+  "fr": "Dans Safari, ouvrez le menu Partager, choisissez « Sur l’écran d’accueil », puis « Ajouter »."
+ },
+ "t0340": {
+  "en": "In favorites",
+  "fr": "Dans les favoris"
+ },
+ "t0341": {
+  "en": "In order",
+  "fr": "Dans l’ordre"
+ },
+ "t0342": {
+  "en": "From a grid or list, Back leads first to the Back button in the top bar, from where Home and Dock are accessible. A second Back exits the screen.",
+  "fr": "Depuis une grille ou une liste, Retour mène d’abord au bouton Retour de la barre du haut, d’où l’accueil et le dock sont à portée. Un second Retour quitte l’écran."
+ },
+ "t0343": {
+  "en": "Behind the selected movie or series, its image fills the screen. It is dimmed where the info, top bar, and titles are read, more so on a bright image.",
+  "fr": "Derrière le film ou la série sélectionnés, leur image remplit l’écran. Elle est assombrie là où se lisent la fiche, le haut de l’écran et les titres, davantage sur une image claire."
+ },
+ "t0344": {
+  "en": "Glass panels like on a Mac. tvOS reserves its own glass for Apple TV 4K 2nd generation and later: on this one, it is drawn with system blur. Off: dark surfaces, lighter to display.",
+  "fr": "Des panneaux de verre comme sur un Mac. tvOS réserve son propre verre aux Apple TV 4K de 2ᵉ génération et suivantes : sur celle-ci, il est dessiné avec le flou du système. Coupé : des surfaces sombres, plus légères à afficher."
+ },
+ "t0345": {
+  "en": "Full description",
+  "fr": "Description complète"
+ },
+ "t0346": {
+  "en": "Designed for the store; any screen can show it.",
+  "fr": "Dessiné pour la boutique ; tout écran peut le montrer."
+ },
+ "t0347": {
+  "en": "Diagnostic",
+  "fr": "Diagnostic"
+ },
+ "t0348": {
+  "en": "Slideshow",
+  "fr": "Diaporama"
+ },
+ "t0349": {
+  "en": "Live",
+  "fr": "Direct"
+ },
+ "t0350": {
+  "en": "Directions: select · Confirm: open · Play: watch · Back: close",
+  "fr": "Directions : choisir  ·  Valider : ouvrir  ·  Lecture : regarder  ·  Retour : fermer"
+ },
+ "t0351": {
+  "en": "Cast",
+  "fr": "Distribution"
+ },
+ "t0352": {
+  "en": "Dock",
+  "fr": "Dock"
+ },
+ "t0353": {
+  "en": "Dock %@",
+  "fr": "Dock %@"
+ },
+ "t0354": {
+  "en": "Designed Dock",
+  "fr": "Dock dessiné"
+ },
+ "t0355": {
+  "en": "Default Dock",
+  "fr": "Dock par défaut"
+ },
+ "t0356": {
+  "en": "Dock ·",
+  "fr": "Dock ·"
+ },
+ "t0357": {
+  "en": "Dock · %@",
+  "fr": "Dock · %@"
+ },
+ "t0358": {
+  "en": "API data · CC BY-SA 4.0",
+  "fr": "Données de l’API · CC BY-SA 4.0"
+ },
+ "t0359": {
+  "en": "Folder in dock",
+  "fr": "Dossier dans le dock"
+ },
+ "t0360": {
+  "en": "Empty folder · manage it",
+  "fr": "Dossier vide · le gérer"
+ },
+ "t0361": {
+  "en": "Twilight drive-in",
+  "fr": "Drive-in au crépuscule"
+ },
+ "t0362": {
+  "en": "Right",
+  "fr": "Droite"
+ },
+ "t0363": {
+  "en": "Time allowed for each playback attempt.",
+  "fr": "Durée accordée à chaque tentative de lecture."
+ },
+ "t0364": {
+  "en": "Apple maximum bitrate (adaptive)",
+  "fr": "Débit maximal Apple (adaptatif)"
+ },
+ "t0365": {
+  "en": "VLC hardware decoding (if available)",
+  "fr": "Décodage matériel VLC (si disponible)"
+ },
+ "t0366": {
+  "en": "Trailer countdown",
+  "fr": "Décompte de la bande-annonce"
+ },
+ "t0367": {
+  "en": "Disconnect source",
+  "fr": "Déconnecter la source"
+ },
+ "t0368": {
+  "en": "Discovery",
+  "fr": "Découverte"
+ },
+ "t0369": {
+  "en": "Already seen",
+  "fr": "Déjà vu"
+ },
+ "t0370": {
+  "en": "TV preview delay",
+  "fr": "Délai avant l’aperçu TV"
+ },
+ "t0371": {
+  "en": "Opening delay",
+  "fr": "Délai d’ouverture"
+ },
+ "t0372": {
+  "en": "Disabled",
+  "fr": "Désactivé"
+ },
+ "t0373": {
+  "en": "Disabled",
+  "fr": "Désactivés"
+ },
+ "t0374": {
+  "en": "Interrupt detection",
+  "fr": "Détection d’interruption"
+ },
+ "t0375": {
+  "en": "LIVE",
+  "fr": "EN DIRECT"
+ },
+ "t0376": {
+  "en": "UNITED STATES",
+  "fr": "ETATS UNIS"
+ },
+ "t0377": {
+  "en": "Clear",
+  "fr": "Effacer"
+ },
+ "t0378": {
+  "en": "Clear search",
+  "fr": "Effacer la recherche"
+ },
+ "t0379": {
+  "en": "Clear category search",
+  "fr": "Effacer la recherche de catégories"
+ },
+ "t0380": {
+  "en": "Clear channel search",
+  "fr": "Effacer la recherche de chaînes"
+ },
+ "t0381": {
+  "en": "Clear filter",
+  "fr": "Effacer le filtre"
+ },
+ "t0382": {
+  "en": "Clear resume marker",
+  "fr": "Effacer le marqueur de récupération"
+ },
+ "t0383": {
+  "en": "Clear resume positions?",
+  "fr": "Effacer les positions de reprise ?"
+ },
+ "t0384": {
+  "en": "Clear history",
+  "fr": "Effacer l’historique"
+ },
+ "t0385": {
+  "en": "Native Apple effect available.",
+  "fr": "Effet Apple natif disponible."
+ },
+ "t0386": {
+  "en": "Position",
+  "fr": "Emplacement"
+ },
+ "t0387": {
+  "en": "Dock position",
+  "fr": "Emplacement du dock"
+ },
+ "t0388": {
+  "en": "Location, magnifier, icons, shortcuts and folders.",
+  "fr": "Emplacement, loupe, icônes, raccourcis et dossiers."
+ },
+ "t0389": {
+  "en": "macOS SHA-256 fingerprint",
+  "fr": "Empreinte SHA-256 macOS"
+ },
+ "t0390": {
+  "en": "SHA-256 fingerprints of version 0.9.31",
+  "fr": "Empreintes SHA-256 de la version 0.9.31"
+ },
+ "t0391": {
+  "en": "In HTTP, credentials are not encrypted on the network.",
+  "fr": "En HTTP, les identifiants ne sont pas chiffrés sur le réseau."
+ },
+ "t0392": {
+  "en": "Bottom",
+  "fr": "En bas"
+ },
+ "t0393": {
+  "en": "In progress",
+  "fr": "En cours"
+ },
+ "t0394": {
+  "en": "Live",
+  "fr": "En direct"
+ },
+ "t0395": {
+  "en": "Live · Choose a channel",
+  "fr": "En direct · Choisir une chaîne"
+ },
+ "t0396": {
+  "en": "In dock favorites ·",
+  "fr": "En favori dans le dock ·"
+ },
+ "t0397": {
+  "en": "Dock favorites · %@",
+  "fr": "En favori dans le dock · %@"
+ },
+ "t0398": {
+  "en": "Top",
+  "fr": "En haut"
+ },
+ "t0399": {
+  "en": "Save",
+  "fr": "Enregistrer"
+ },
+ "t0400": {
+  "en": "Save name",
+  "fr": "Enregistrer le nom"
+ },
+ "t0401": {
+  "en": "Saved. This stream keeps its opening settings until restart.",
+  "fr": "Enregistré. Ce flux garde ses réglages d’ouverture jusqu’à sa relance."
+ },
+ "t0402": {
+  "en": "Enter",
+  "fr": "Entrée"
+ },
+ "t0403": {
+  "en": "Network error. Check the server and try again.",
+  "fr": "Erreur réseau. Vérifiez le serveur et réessayez."
+ },
+ "t0404": {
+  "en": "HTTP access to this server was not authorized.",
+  "fr": "L’accès HTTP à ce serveur n’a pas été autorisé."
+ },
+ "t0405": {
+  "en": "Dock IPTV is up to date.",
+  "fr": "Dock IPTV est à jour."
+ },
+ "t0406": {
+  "en": "Try directly via HTTP",
+  "fr": "Essayer directement en HTTP"
+ },
+ "t0407": {
+  "en": "Try another word, or search elsewhere in the column.",
+  "fr": "Essayez un autre mot, ou cherchez ailleurs dans la colonne."
+ },
+ "t0408": {
+  "en": "Try another word, or search elsewhere from the column.",
+  "fr": "Essayez un autre mot, ou cherchez ailleurs depuis la colonne."
+ },
+ "t0409": {
+  "en": "Ex. My subscription",
+  "fr": "Ex. Mon abonnement"
+ },
+ "t0410": {
+  "en": "F L U X",
+  "fr": "F L U X"
+ },
+ "t0411": {
+  "en": "Dock IPTV",
+  "fr": "Dock IPTV"
+ },
+ "t0412": {
+  "en": "Dock IPTV Web · macOS interface 0.9.31",
+  "fr": "Dock IPTV Web · interface macOS 0.9.31"
+ },
+ "t0413": {
+  "en": "Favorite",
+  "fr": "Favori"
+ },
+ "t0414": {
+  "en": "Favorites",
+  "fr": "Favoris"
+ },
+ "t0415": {
+  "en": "Favorites and lists",
+  "fr": "Favoris et listes"
+ },
+ "t0416": {
+  "en": "Favorites and lists…",
+  "fr": "Favoris et listes…"
+ },
+ "t0417": {
+  "en": "Favorites ·",
+  "fr": "Favoris ·"
+ },
+ "t0418": {
+  "en": "Favorites, lists and dock",
+  "fr": "Favoris, listes et dock"
+ },
+ "t0419": {
+  "en": "Favorites, lists and dock…",
+  "fr": "Favoris, listes et dock…"
+ },
+ "t0420": {
+  "en": "Window",
+  "fr": "Fenêtre"
+ },
+ "t0421": {
+  "en": "Windows",
+  "fr": "Fenêtres"
+ },
+ "t0422": {
+  "en": "Close",
+  "fr": "Fermer"
+ },
+ "t0423": {
+  "en": "Close channel list",
+  "fr": "Fermer la liste des chaînes"
+ },
+ "t0424": {
+  "en": "Title details",
+  "fr": "Fiche du titre"
+ },
+ "t0425": {
+  "en": "Details and posters",
+  "fr": "Fiches et jaquettes"
+ },
+ "t0426": {
+  "en": "M3U file",
+  "fr": "Fichier M3U"
+ },
+ "t0427": {
+  "en": "Film",
+  "fr": "Film"
+ },
+ "t0428": {
+  "en": "Previous film",
+  "fr": "Film précédent"
+ },
+ "t0429": {
+  "en": "Next film",
+  "fr": "Film suivant"
+ },
+ "t0430": {
+  "en": "Films",
+  "fr": "Films"
+ },
+ "t0431": {
+  "en": "Filter categories",
+  "fr": "Filtrer les catégories"
+ },
+ "t0432": {
+  "en": "End of this film selection.",
+  "fr": "Fin de cette sélection de films."
+ },
+ "t0433": {
+  "en": "Direct stream interrupted.",
+  "fr": "Flux direct interrompu."
+ },
+ "t0434": {
+  "en": "Stream could not verify HTTPS access to this address. For HTTP-only providers, enable WireGuard then open",
+  "fr": "Dock IPTV n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez"
+ },
+ "t0435": {
+  "en": "Stream on VPN",
+  "fr": "Dock IPTV sur le VPN"
+ },
+ "t0436": {
+  "en": "Arrow",
+  "fr": "Flèche"
+ },
+ "t0437": {
+  "en": "Selection background",
+  "fr": "Fond de la sélection"
+ },
+ "t0438": {
+  "en": "Shown background",
+  "fr": "Fond montré"
+ },
+ "t0439": {
+  "en": "Backgrounds",
+  "fr": "Fonds"
+ },
+ "t0440": {
+  "en": "Drawn backgrounds",
+  "fr": "Fonds dessinés"
+ },
+ "t0441": {
+  "en": "Crossfade",
+  "fr": "Fondu"
+ },
+ "t0442": {
+  "en": "Invalid M3U format.",
+  "fr": "Format M3U invalide."
+ },
+ "t0443": {
+  "en": "TV Format",
+  "fr": "Format TV"
+ },
+ "t0444": {
+  "en": "Shape",
+  "fr": "Forme"
+ },
+ "t0445": {
+  "en": "Strong",
+  "fr": "Forte"
+ },
+ "t0446": {
+  "en": "French",
+  "fr": "Français"
+ },
+ "t0447": {
+  "en": "Smoked",
+  "fr": "Fumé"
+ },
+ "t0448": {
+  "en": "Neon Future",
+  "fr": "Futur néon"
+ },
+ "t0449": {
+  "en": "Glass Gallery",
+  "fr": "Galerie de verre"
+ },
+ "t0450": {
+  "en": "Pebbles",
+  "fr": "Galets"
+ },
+ "t0451": {
+  "en": "Keep their own theme:",
+  "fr": "Gardent leur propre thème :"
+ },
+ "t0452": {
+  "en": "Keep in dock…",
+  "fr": "Garder dans le dock…"
+ },
+ "t0453": {
+  "en": "Left",
+  "fr": "Gauche"
+ },
+ "t0454": {
+  "en": "Glossy gel on fine stripes, triangle under open screen. 2001.",
+  "fr": "Gel brillant sur fines rayures, triangle sous l’écran ouvert. 2001."
+ },
+ "t0455": {
+  "en": "Frost",
+  "fr": "Givre"
+ },
+ "t0456": {
+  "en": "Slide or click edges to navigate, center to select, hold for options",
+  "fr": "Glisser ou cliquer sur les bords pour naviguer, au centre pour sélectionner, maintenir pour les options"
+ },
+ "t0457": {
+  "en": "Slide to rotate",
+  "fr": "Glisser pour tourner"
+ },
+ "t0458": {
+  "en": "Slide to rotate cover. Click edges to navigate, center to select.",
+  "fr": "Glisser pour tourner la pochette. Cliquer sur les bords pour naviguer, au centre pour sélectionner."
+ },
+ "t0459": {
+  "en": "Slide · click · hold",
+  "fr": "Glisser · cliquer · maintenir"
+ },
+ "t0460": {
+  "en": "Drag an icon to the dock to move it, or use arrows.",
+  "fr": "Glissez une icône dans le dock pour la déplacer, ou utilisez les flèches."
+ },
+ "t0461": {
+  "en": "Large screen",
+  "fr": "Grand écran"
+ },
+ "t0462": {
+  "en": "Large hall",
+  "fr": "Grande salle"
+ },
+ "t0463": {
+  "en": "Close-up large covers.",
+  "fr": "Grandes jaquettes rapprochées."
+ },
+ "t0464": {
+  "en": "Graphics",
+  "fr": "Graphismes"
+ },
+ "t0465": {
+  "en": "Default graphics",
+  "fr": "Graphismes par défaut"
+ },
+ "t0466": {
+  "en": "Graphite · velvet · blue light",
+  "fr": "Graphite · velours · lumière bleue"
+ },
+ "t0467": {
+  "en": "Clean cinema grid, panoramic background, airy 3D covers and floating controls.",
+  "fr": "Grille cinéma épurée, fond panoramique, pochettes 3D aérées et commandes flottantes."
+ },
+ "t0468": {
+  "en": "Video club grid, physical shelves, large 3D covers and neon light.",
+  "fr": "Grille vidéoclub, rayonnages physiques, grandes pochettes 3D et lumière néon."
+ },
+ "t0469": {
+  "en": "Beveled gray and blue, fine pixels from 1992.",
+  "fr": "Gris biseauté et bleu, pixels fins de 1992."
+ },
+ "t0470": {
+  "en": "Relief gray, pressed button, pixels from 1995.",
+  "fr": "Gris en relief, bouton enfoncé, pixels de 1995."
+ },
+ "t0471": {
+  "en": "Giant",
+  "fr": "Géant"
+ },
+ "t0472": {
+  "en": "Capsule",
+  "fr": "Gélule"
+ },
+ "t0473": {
+  "en": "Manage",
+  "fr": "Gérer"
+ },
+ "t0474": {
+  "en": "Manage folder",
+  "fr": "Gérer le dossier"
+ },
+ "t0475": {
+  "en": "Manage folder…",
+  "fr": "Gérer le dossier…"
+ },
+ "t0476": {
+  "en": "Manage lists",
+  "fr": "Gérer les listes"
+ },
+ "t0477": {
+  "en": "Balanced HD",
+  "fr": "HD équilibré"
+ },
+ "t0478": {
+  "en": "HLS (.m3u8) — recommended",
+  "fr": "HLS (.m3u8) — recommandé"
+ },
+ "t0479": {
+  "en": "Glow",
+  "fr": "Halo"
+ },
+ "t0480": {
+  "en": "Up",
+  "fr": "Haut"
+ },
+ "t0481": {
+  "en": "Up / Down: play next  ·  Back: return to info page",
+  "fr": "Haut / Bas : lire la suite  ·  Retour : retrouver la fiche"
+ },
+ "t0482": {
+  "en": "Playback history and privacy.",
+  "fr": "Historique de lecture et confidentialité."
+ },
+ "t0483": {
+  "en": "History and privacy",
+  "fr": "Historique et confidentialité"
+ },
+ "t0484": {
+  "en": "When no video is playing, hold Play/Pause to switch modes from any screen. A message confirms the change. During playback, the remote uses its standard controls.",
+  "fr": "Hors de la lecture d’une vidéo, un appui long sur Lecture/Pause passe d’un mode à l’autre, où que vous soyez, et une bulle le confirme. Pendant une vidéo, la télécommande reste classique."
+ },
+ "t0485": {
+  "en": "Eight colors",
+  "fr": "Huit couleurs"
+ },
+ "t0486": {
+  "en": "UNAVAILABLE",
+  "fr": "INDISPONIBLE"
+ },
+ "t0487": {
+  "en": "Native IPA to sign",
+  "fr": "IPA native à signer"
+ },
+ "t0488": {
+  "en": "tvOS IPA to sign",
+  "fr": "IPA tvOS à signer"
+ },
+ "t0489": {
+  "en": "Folder icon",
+  "fr": "Icône du dossier"
+ },
+ "t0490": {
+  "en": "Selected icon",
+  "fr": "Icône sélectionnée"
+ },
+ "t0491": {
+  "en": "Icons",
+  "fr": "Icônes"
+ },
+ "t0492": {
+  "en": "Separated icons, no plate.",
+  "fr": "Icônes séparées, sans plaque."
+ },
+ "t0493": {
+  "en": "Username",
+  "fr": "Identifiant"
+ },
+ "t0494": {
+  "en": "Incorrect Xtream credentials or unauthorized account.",
+  "fr": "Identifiants Xtream incorrects ou compte non autorisé."
+ },
+ "t0495": {
+  "en": "Local credentials not found. Reconnect this source without deleting it.",
+  "fr": "Identifiants locaux introuvables. Reconnectez cette source sans la supprimer."
+ },
+ "t0496": {
+  "en": "Illustrated",
+  "fr": "Illustrés"
+ },
+ "t0497": {
+  "en": "Title image",
+  "fr": "Image du titre"
+ },
+ "t0498": {
+  "en": "Chosen images",
+  "fr": "Images choisies"
+ },
+ "t0499": {
+  "en": "Images of its titles",
+  "fr": "Images de ses titres"
+ },
+ "t0500": {
+  "en": "Unable to load source. Check entered information and try again.",
+  "fr": "Impossible de charger la source. Vérifiez les informations saisies et réessayez."
+ },
+ "t0501": {
+  "en": "Unable to load episodes.",
+  "fr": "Impossible de charger les épisodes."
+ },
+ "t0502": {
+  "en": "Unable to play this stream",
+  "fr": "Impossible de lire ce flux"
+ },
+ "t0503": {
+  "en": "Unable to update catalog. Previous source remains available.",
+  "fr": "Impossible de mettre à jour le catalogue. La source précédente reste disponible."
+ },
+ "t0504": {
+  "en": "Unable to access private credential storage. Check app permissions.",
+  "fr": "Impossible d’accéder au stockage privé des identifiants. Vérifiez les permissions de l’application."
+ },
+ "t0505": {
+  "en": "Couldn’t save changes on this device.",
+  "fr": "Impossible d’enregistrer sur cet appareil."
+ },
+ "t0506": {
+  "en": "Unable to open this file.",
+  "fr": "Impossible d’ouvrir ce fichier."
+ },
+ "t0507": {
+  "en": "Unable to open stream in VLC.",
+  "fr": "Impossible d’ouvrir le flux dans VLC."
+ },
+ "t0508": {
+  "en": "Included",
+  "fr": "Inclus"
+ },
+ "t0509": {
+  "en": "Enter your IPTV provider server.",
+  "fr": "Indiquez le serveur de votre fournisseur IPTV."
+ },
+ "t0510": {
+  "en": "Information",
+  "fr": "Information"
+ },
+ "t0511": {
+  "en": "Install Dock IPTV on iPhone or iPad",
+  "fr": "Installer Dock IPTV sur iPhone ou iPad"
+ },
+ "t0512": {
+  "en": "Install with Safari",
+  "fr": "Installer avec Safari"
+ },
+ "t0513": {
+  "en": "Interval",
+  "fr": "Intervalle"
+ },
+ "t0514": {
+  "en": "THE MEETING",
+  "fr": "LA REUNION"
+ },
+ "t0515": {
+  "en": "LGPL 2.1 · Stream reading",
+  "fr": "LGPL 2.1 · lecture des flux"
+ },
+ "t0516": {
+  "en": "The trailer is unresponsive. You can return to the synopsis or retry.",
+  "fr": "La bande-annonce ne répond pas. Vous pouvez revenir au synopsis ou réessayer."
+ },
+ "t0517": {
+  "en": "The trailer could not be loaded. You can return to the synopsis or retry.",
+  "fr": "La bande-annonce n’a pas pu être chargée. Vous pouvez revenir au synopsis ou réessayer."
+ },
+ "t0518": {
+  "en": "The channel",
+  "fr": "La chaîne"
+ },
+ "t0519": {
+  "en": "The selected channel animates on its screen after a delay.",
+  "fr": "La chaîne sélectionnée s’anime dans son écran après un délai."
+ },
+ "t0520": {
+  "en": "The YouTube player command failed. Retry the trailer.",
+  "fr": "La commande du lecteur YouTube n’a pas abouti. Réessayez la bande-annonce."
+ },
+ "t0521": {
+  "en": "The connection to the video server was interrupted.",
+  "fr": "La connexion au serveur vidéo a été interrompue."
+ },
+ "t0522": {
+  "en": "Screen color without image. Lightest to display.",
+  "fr": "La couleur de l’écran, sans image. Le plus léger à afficher."
+ },
+ "t0523": {
+  "en": "Color only",
+  "fr": "La couleur seule"
+ },
+ "t0524": {
+  "en": "The last session",
+  "fr": "La dernière séance"
+ },
+ "t0525": {
+  "en": "The movie and series sheet displays the description, title box, playback, and favorites.",
+  "fr": "La fiche des films et séries présente la description, la boîte du titre, la lecture et les favoris."
+ },
+ "t0526": {
+  "en": "HLS playback is unavailable in this browser.",
+  "fr": "La lecture HLS est indisponible dans ce navigateur."
+ },
+ "t0527": {
+  "en": "MPEG-TS playback is unavailable in this browser.",
+  "fr": "La lecture MPEG-TS est indisponible dans ce navigateur."
+ },
+ "t0528": {
+  "en": "Trailer playback was interrupted. You can return to the synopsis or retry.",
+  "fr": "La lecture de la bande-annonce a été interrompue. Vous pouvez revenir au synopsis ou réessayer."
+ },
+ "t0529": {
+  "en": "Memory of the waves",
+  "fr": "La mémoire des vagues"
+ },
+ "t0530": {
+  "en": "Audio track plays but video player receives no video image.",
+  "fr": "La piste audio joue mais le lecteur ne reçoit aucune image vidéo."
+ },
+ "t0531": {
+  "en": "The HLS playlist or video segment is inaccessible from this browser.",
+  "fr": "La playlist HLS ou un segment vidéo est inaccessible depuis ce navigateur."
+ },
+ "t0532": {
+  "en": "The M3U playlist is unreadable.",
+  "fr": "La playlist M3U est illisible."
+ },
+ "t0533": {
+  "en": "The playlist contains no usable HTTP(S) streams.",
+  "fr": "La playlist ne contient aucun flux HTTP(S) utilisable."
+ },
+ "t0534": {
+  "en": "The projectionist",
+  "fr": "La projectionniste"
+ },
+ "t0535": {
+  "en": "The season",
+  "fr": "La saison"
+ },
+ "t0536": {
+  "en": "The demo source must be reconnected.",
+  "fr": "La source de démonstration doit être reconnectée."
+ },
+ "t0537": {
+  "en": "The session starts",
+  "fr": "La séance commence"
+ },
+ "t0538": {
+  "en": "The series",
+  "fr": "La série"
+ },
+ "t0539": {
+  "en": "The remote control drawn on the catalog, and its appearance.",
+  "fr": "La télécommande dessinée sur le catalogue, et son allure."
+ },
+ "t0540": {
+  "en": "The sleeping city",
+  "fr": "La ville endormie"
+ },
+ "t0541": {
+  "en": "Brass · Bottle green · Gold lines",
+  "fr": "Laiton · vert bouteille · lignes dorées"
+ },
+ "t0542": {
+  "en": "Launch a video to select its tracks.",
+  "fr": "Lancez une vidéo pour choisir ses pistes."
+ },
+ "t0543": {
+  "en": "Language",
+  "fr": "Langue"
+ },
+ "t0544": {
+  "en": "Device language",
+  "fr": "Langue de l’appareil"
+ },
+ "t0545": {
+  "en": "Interface language",
+  "fr": "Langue de l’interface"
+ },
+ "t0546": {
+  "en": "Movie language",
+  "fr": "Langue des films"
+ },
+ "t0547": {
+  "en": "Series language",
+  "fr": "Langue des séries"
+ },
+ "t0548": {
+  "en": "Unknown language",
+  "fr": "Langue non identifiée"
+ },
+ "t0549": {
+  "en": "Languages",
+  "fr": "Langues"
+ },
+ "t0550": {
+  "en": "Languages and subtitles",
+  "fr": "Langues et sous-titres"
+ },
+ "t0551": {
+  "en": "Select screens that do not retain theirs",
+  "fr": "Le choix des écrans qui ne gardent pas le leur."
+ },
+ "t0552": {
+  "en": "Content will also be added to this new list.",
+  "fr": "Le contenu sera également ajouté à cette nouvelle liste."
+ },
+ "t0553": {
+  "en": "Dock",
+  "fr": "Le dock"
+ },
+ "t0554": {
+  "en": "Dock and windows",
+  "fr": "Le dock et les fenêtres"
+ },
+ "t0555": {
+  "en": "Dock keeps app glass; Glass and No background also keep windows.",
+  "fr": "Le dock garde le verre de l’application ; Verre et Sans fond y laissent aussi les fenêtres."
+ },
+ "t0556": {
+  "en": "Dock only",
+  "fr": "Le dock seulement"
+ },
+ "t0557": {
+  "en": "Private credentials folder is not secure. No secrets were saved.",
+  "fr": "Le dossier privé des identifiants n’est pas sûr. Aucun secret n’a été enregistré."
+ },
+ "t0558": {
+  "en": "Required decoder not available in AVPlayer",
+  "fr": "Le décodeur nécessaire n’est pas disponible dans AVPlayer"
+ },
+ "t0559": {
+  "en": "Movie",
+  "fr": "Le film"
+ },
+ "t0560": {
+  "en": "MPEG-TS stream inaccessible from this browser.",
+  "fr": "Le flux MPEG-TS est inaccessible depuis ce navigateur."
+ },
+ "t0561": {
+  "en": "Demo stream not responding.",
+  "fr": "Le flux de démonstration ne répond pas."
+ },
+ "t0562": {
+  "en": "Stream does not provide additional tracks.",
+  "fr": "Le flux ne fournit pas de pistes supplémentaires."
+ },
+ "t0563": {
+  "en": "Background only, without studio. One touch to return.",
+  "fr": "Le fond seul, sans le studio. Une touche pour revenir."
+ },
+ "t0564": {
+  "en": "Format of this clip is unreadable.",
+  "fr": "Le format de cet extrait est illisible."
+ },
+ "t0565": {
+  "en": "Provider's format and codecs determine playback capabilities.",
+  "fr": "Le format et les codecs du fournisseur déterminent les possibilités de lecture."
+ },
+ "t0566": {
+  "en": "Provider refused this connection.",
+  "fr": "Le fournisseur a refusé cette connexion."
+ },
+ "t0567": {
+  "en": "Provider refused the playlist or cannot find it.",
+  "fr": "Le fournisseur a refusé la playlist ou ne la trouve pas."
+ },
+ "t0568": {
+  "en": "Provider refused list authentication.",
+  "fr": "Le fournisseur a refusé l’authentification de la liste."
+ },
+ "t0569": {
+  "en": "Provider indicates subscription has expired.",
+  "fr": "Le fournisseur indique que l’abonnement a expiré."
+ },
+ "t0570": {
+  "en": "Provider indicates subscription is disabled.",
+  "fr": "Le fournisseur indique que l’abonnement est désactivé."
+ },
+ "t0571": {
+  "en": "Provider communicated no seasons for this series.",
+  "fr": "Le fournisseur n’a communiqué aucune saison pour cette série."
+ },
+ "t0572": {
+  "en": "Big departure",
+  "fr": "Le grand départ"
+ },
+ "t0573": {
+  "en": "Garden of possibilities",
+  "fr": "Le jardin des possibles"
+ },
+ "t0574": {
+  "en": "YouTube player could not connect. Check connection and retry.",
+  "fr": "Le lecteur YouTube n’a pas pu se connecter. Vérifiez la connexion puis réessayez."
+ },
+ "t0575": {
+  "en": "Failed to load the YouTube player. Check your connection and try again.",
+  "fr": "Le lecteur YouTube n’a pas pu être chargé. Vérifiez la connexion puis réessayez."
+ },
+ "t0576": {
+  "en": "YouTube player stopped. Restart the trailer.",
+  "fr": "Le lecteur YouTube s’est arrêté. Relancez la bande-annonce."
+ },
+ "t0577": {
+  "en": "This YouTube trailer link is invalid.",
+  "fr": "Le lien de cette bande-annonce YouTube est invalide."
+ },
+ "t0578": {
+  "en": "The playback module could not open this video.",
+  "fr": "Le module de lecture n’a pas pu ouvrir cette vidéo."
+ },
+ "t0579": {
+  "en": "The musician",
+  "fr": "Le musicien"
+ },
+ "t0580": {
+  "en": "The same everywhere",
+  "fr": "Le même partout"
+ },
+ "t0581": {
+  "en": "Same theme on all screens",
+  "fr": "Le même thème sur tous les écrans"
+ },
+ "t0582": {
+  "en": "The browser cannot decode this HLS stream.",
+  "fr": "Le navigateur ne peut pas décoder ce flux HLS."
+ },
+ "t0583": {
+  "en": "The browser cannot decode this MPEG-TS stream.",
+  "fr": "Le navigateur ne peut pas décoder ce flux MPEG-TS."
+ },
+ "t0584": {
+  "en": "The browser cannot decode this video.",
+  "fr": "Le navigateur ne peut pas décoder cette vidéo."
+ },
+ "t0585": {
+  "en": "The browser could not open this video.",
+  "fr": "Le navigateur n’a pas pu ouvrir cette vidéo."
+ },
+ "t0586": {
+  "en": "Active panel lights up with a subtle border; a glow crosses it upon entry.",
+  "fr": "Le panneau actif s’éclaire d’un liseré discret ; avec le reflet, une lueur le traverse quand on y entre."
+ },
+ "t0587": {
+  "en": "Panel with remote lights up with a subtle border; a glow crosses it upon entry, like an Apple TV widget.",
+  "fr": "Le panneau qui a la télécommande s’éclaire d’un liseré discret ; avec le reflet, une lueur le traverse quand on y entre, comme sur un widget de l’Apple TV."
+ },
+ "t0588": {
+  "en": "Panel with keyboard lights up with a subtle border; a glow crosses it upon entry.",
+  "fr": "Le panneau qui a le clavier s’éclaire d’un liseré discret ; avec le reflet, une lueur le traverse quand on y entre."
+ },
+ "t0589": {
+  "en": "Darker, as in 0.9.15.",
+  "fr": "Le plus sombre, comme jusqu’à la 0.9.15."
+ },
+ "t0590": {
+  "en": "Pointer shows preview. Click to watch. Long press for favorites.",
+  "fr": "Le pointeur affiche l’aperçu. Cliquer pour regarder. Appui long pour les favoris."
+ },
+ "t0591": {
+  "en": "Pointer moves as far as the thumb, slow or fast.",
+  "fr": "Le pointeur va aussi loin que le pouce, lent ou rapide."
+ },
+ "t0592": {
+  "en": "Clipboard does not contain a link.",
+  "fr": "Le presse-papiers ne contient pas de lien."
+ },
+ "t0593": {
+  "en": "Server returned unreadable Xtream response.",
+  "fr": "Le serveur a renvoyé une réponse Xtream illisible."
+ },
+ "t0594": {
+  "en": "Server returned unrecognized response.",
+  "fr": "Le serveur a renvoyé une réponse non reconnue."
+ },
+ "t0595": {
+  "en": "Server responded HTTP",
+  "fr": "Le serveur a répondu HTTP"
+ },
+ "t0596": {
+  "en": "Media server returns a webpage.",
+  "fr": "Le serveur du média renvoie une page web."
+ },
+ "t0597": {
+  "en": "Media server returns empty response.",
+  "fr": "Le serveur du média renvoie une réponse vide."
+ },
+ "t0598": {
+  "en": "Media server responds HTTP",
+  "fr": "Le serveur du média répond HTTP"
+ },
+ "t0599": {
+  "en": "Server provides HLS playlist. Playback failed.",
+  "fr": "Le serveur fournit une playlist HLS. La lecture de son contenu a échoué."
+ },
+ "t0600": {
+  "en": "Server not responding. Check address, port, and connection.",
+  "fr": "Le serveur ne répond pas. Vérifiez l’adresse, le port et votre connexion."
+ },
+ "t0601": {
+  "en": "Server responds HTTP 511. Check network access and active subscription connections, then retry.",
+  "fr": "Le serveur répond HTTP 511. Vérifiez l’accès réseau et les connexions actives de votre abonnement, puis réessayez."
+ },
+ "t0602": {
+  "en": "Video server provides no image.",
+  "fr": "Le serveur vidéo ne fournit aucune image."
+ },
+ "t0603": {
+  "en": "Theme for bar and icons, per screen.",
+  "fr": "Le thème de la barre et de ses icônes, pour chaque écran."
+ },
+ "t0604": {
+  "en": "Theme dresses",
+  "fr": "Le thème habille"
+ },
+ "t0605": {
+  "en": "Apple glass on panels, like on Mac, and blur behind a card. Off: darker surfaces, lighter to render.",
+  "fr": "Le verre d’Apple sur les panneaux, comme sur un Mac, et le flou derrière une fiche. Coupé : des surfaces sombres, plus légères à afficher."
+ },
+ "t0606": {
+  "en": "Playback",
+  "fr": "Lecture"
+ },
+ "t0607": {
+  "en": "Play / Pause",
+  "fr": "Lecture / pause"
+ },
+ "t0608": {
+  "en": "Apple playback resumed after VLC interruption.",
+  "fr": "Lecture Apple activée après une interruption de VLC."
+ },
+ "t0609": {
+  "en": "HLS playback ·",
+  "fr": "Lecture HLS ·"
+ },
+ "t0610": {
+  "en": "HLS playback · %@",
+  "fr": "Lecture HLS · %@"
+ },
+ "t0611": {
+  "en": "Autoplay",
+  "fr": "Lecture automatique"
+ },
+ "t0612": {
+  "en": "Playback delegated to external VLC",
+  "fr": "Lecture confiée à VLC externe"
+ },
+ "t0613": {
+  "en": "Playback and decoding",
+  "fr": "Lecture et décodage"
+ },
+ "t0614": {
+  "en": "Playback impossible with available engines.",
+  "fr": "Lecture impossible avec les moteurs disponibles."
+ },
+ "t0615": {
+  "en": "Playback impossible.",
+  "fr": "Lecture impossible."
+ },
+ "t0616": {
+  "en": "Playback impossible. No compatible video address.",
+  "fr": "Lecture impossible. Aucune adresse vidéo compatible."
+ },
+ "t0617": {
+  "en": "Playback unavailable.",
+  "fr": "Lecture indisponible."
+ },
+ "t0618": {
+  "en": "Playback interrupted",
+  "fr": "Lecture interrompue"
+ },
+ "t0619": {
+  "en": "Play/Pause: next screen area",
+  "fr": "Lecture/Pause : partie suivante de l’écran"
+ },
+ "t0620": {
+  "en": "Categories will appear with your channels.",
+  "fr": "Les catégories apparaîtront avec vos chaînes."
+ },
+ "t0621": {
+  "en": "Categories will appear with your catalog.",
+  "fr": "Les catégories apparaîtront avec votre catalogue."
+ },
+ "t0622": {
+  "en": "Live channels, in a living room with a large TV.",
+  "fr": "Les chaînes en direct, dans un salon avec grand téléviseur."
+ },
+ "t0623": {
+  "en": "Free components contained in the application, and their code address.",
+  "fr": "Les composants libres que contient l’application, et l’adresse de leur code."
+ },
+ "t0624": {
+  "en": "IPTV connections go directly from the browser to the provider. HTTP and HTTPS addresses are accepted. The provider must allow requests from Dock IPTV.",
+  "fr": "Les connexions IPTV vont directement du navigateur au fournisseur. Les adresses HTTP et HTTPS sont acceptées. Le fournisseur doit autoriser les requêtes depuis Dock IPTV."
+ },
+ "t0625": {
+  "en": "Windows keep the application's glass.",
+  "fr": "Les fenêtres gardent le verre de l’application."
+ },
+ "t0626": {
+  "en": "Windows only",
+  "fr": "Les fenêtres seulement"
+ },
+ "t0627": {
+  "en": "Movies in theaters, in a cinema hall.",
+  "fr": "Les films à l’affiche, dans un hall de cinéma."
+ },
+ "t0628": {
+  "en": "Arrows move the selection. Enter opens the title. Escape goes back and Tab cycles through controls.",
+  "fr": "Les flèches déplacent la sélection. Entrée ouvre le titre. Échap revient en arrière et Tab parcourt les commandes."
+ },
+ "t0629": {
+  "en": "Backgrounds for each screen, alone or in slideshow, and the dock and window theme, screen by screen. Everything is tested in fullscreen before being kept.",
+  "fr": "Les fonds de chaque écran, seuls ou en diaporama, et le thème du dock et des fenêtres, écran par écran. Tout s’essaie en plein écran avant d’être gardé."
+ },
+ "t0630": {
+  "en": "Backgrounds are cut in Graphics: screens do not show them.",
+  "fr": "Les fonds sont coupés dans Graphismes : les écrans ne les montrent pas."
+ },
+ "t0631": {
+  "en": "Source credentials not found. Reconnect without deleting.",
+  "fr": "Les identifiants de cette source sont introuvables. Reconnectez-la sans la supprimer."
+ },
+ "t0632": {
+  "en": "Credentials remain in this tab.",
+  "fr": "Les identifiants restent dans cet onglet."
+ },
+ "t0633": {
+  "en": "Credentials remain in the storage chosen for each source. Sources and favorites are not deleted by this action.",
+  "fr": "Les identifiants restent dans le stockage choisi pour chaque source. Les sources et les favoris ne sont pas supprimés par cette action."
+ },
+ "t0634": {
+  "en": "Credentials remain on this device, in the storage chosen for each source.",
+  "fr": "Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source."
+ },
+ "t0635": {
+  "en": "Screen images",
+  "fr": "Les images de l’écran"
+ },
+ "t0636": {
+  "en": "Images behind each screen, alone or one after another.",
+  "fr": "Les images derrière chaque écran, seules ou l’une après l’autre."
+ },
+ "t0637": {
+  "en": "Images drawn behind the screens, chosen in the studio. They disappear during fullscreen playback.",
+  "fr": "Les images dessinées derrière les écrans, choisies dans le studio. Elles disparaissent pendant la lecture plein écran."
+ },
+ "t0638": {
+  "en": "Images cycle in the chosen order.",
+  "fr": "Les images passent dans l’ordre choisi."
+ },
+ "t0639": {
+  "en": "Images crossfade.",
+  "fr": "Les images se fondent l’une dans l’autre."
+ },
+ "t0640": {
+  "en": "Images replace instantly.",
+  "fr": "Les images se remplacent d’un coup."
+ },
+ "t0641": {
+  "en": "Covers are hidden (Cards and covers): screens keep their background.",
+  "fr": "Les jaquettes sont masquées (Fiches et jaquettes) : les écrans gardent leur fond."
+ },
+ "t0642": {
+  "en": "Blue days",
+  "fr": "Les jours bleus"
+ },
+ "t0643": {
+  "en": "Lists and positions remain on your device.",
+  "fr": "Les listes et les positions restent sur votre appareil."
+ },
+ "t0644": {
+  "en": "Port lights",
+  "fr": "Les lumières du port"
+ },
+ "t0645": {
+  "en": "Sky passengers",
+  "fr": "Les passagers du ciel"
+ },
+ "t0646": {
+  "en": "Each screen's markers and its solid background.",
+  "fr": "Les repères de chaque écran et son fond uni."
+ },
+ "t0647": {
+  "en": "Seasons",
+  "fr": "Les saisons"
+ },
+ "t0648": {
+  "en": "Seasons could not be loaded.",
+  "fr": "Les saisons n’ont pas pu être chargées."
+ },
+ "t0649": {
+  "en": "Series and their seasons, in the video club shelves.",
+  "fr": "Les séries et leurs saisons, dans les rayons du vidéoclub."
+ },
+ "t0650": {
+  "en": "Series · Seasons and episodes",
+  "fr": "Les séries · Saisons et épisodes"
+ },
+ "t0651": {
+  "en": "Screens fill the window; Back and Home are at the top of their column. Home keeps its dock to go everywhere.",
+  "fr": "Les écrans prennent toute la fenêtre ; Retour et Accueil sont en haut de leur colonne. L’accueil garde son dock pour aller partout."
+ },
+ "t0652": {
+  "en": "Licenses",
+  "fr": "Licences"
+ },
+ "t0653": {
+  "en": "M3U Link",
+  "fr": "Lien M3U"
+ },
+ "t0654": {
+  "en": "Liquid Glass",
+  "fr": "Liquid Glass"
+ },
+ "t0655": {
+  "en": "Play this episode.",
+  "fr": "Lire cet épisode."
+ },
+ "t0656": {
+  "en": "Read more of the summary",
+  "fr": "Lire la suite du résumé"
+ },
+ "t0657": {
+  "en": "Read more of the synopsis",
+  "fr": "Lire la suite du synopsis"
+ },
+ "t0658": {
+  "en": "Play episode %lld",
+  "fr": "Lire l’épisode %lld"
+ },
+ "t0659": {
+  "en": "Read the full summary",
+  "fr": "Lire tout le résumé"
+ },
+ "t0660": {
+  "en": "Border",
+  "fr": "Liseré"
+ },
+ "t0661": {
+  "en": "Border and reflection",
+  "fr": "Liseré et reflet"
+ },
+ "t0662": {
+  "en": "Channel list",
+  "fr": "Liste des chaînes"
+ },
+ "t0663": {
+  "en": "Empty list · open it",
+  "fr": "Liste vide · l’ouvrir"
+ },
+ "t0664": {
+  "en": "Lists",
+  "fr": "Listes"
+ },
+ "t0665": {
+  "en": "Saved lists",
+  "fr": "Listes enregistrées"
+ },
+ "t0666": {
+  "en": "Lists and favorites",
+  "fr": "Listes et favoris"
+ },
+ "t0667": {
+  "en": "Lists and options",
+  "fr": "Listes et options"
+ },
+ "t0668": {
+  "en": "Panoramic loft",
+  "fr": "Loft panoramique"
+ },
+ "t0669": {
+  "en": "Magnifier and selection",
+  "fr": "Loupe et sélection"
+ },
+ "t0670": {
+  "en": "Light",
+  "fr": "Léger"
+ },
+ "t0671": {
+  "en": "Light (fem.)",
+  "fr": "Légère"
+ },
+ "t0672": {
+  "en": "Home keeps its dock to go everywhere. When the dock is hidden, Back and Home are at the top of the column.",
+  "fr": "L’accueil garde son dock pour aller partout. Quand le dock est masqué, Retour et Accueil sont en haut de la colonne."
+ },
+ "t0673": {
+  "en": "Home shows the images of the screen opened by its selected icon.",
+  "fr": "L’accueil montre les images de l’écran qu’ouvre son icône sélectionnée."
+ },
+ "t0674": {
+  "en": "The former actress",
+  "fr": "L’ancienne comédienne"
+ },
+ "t0675": {
+  "en": "Preview starts in this thumbnail. Confirm to watch. Long press for favorites.",
+  "fr": "L’aperçu démarre dans cette vignette. Valider pour regarder. Appui long pour les favoris."
+ },
+ "t0676": {
+  "en": "Dock and window appearance — column, panels, cards, settings and messages — across all screens. A screen can keep its own: the studio tries them full-screen, screen by screen.",
+  "fr": "L’apparence du dock et des fenêtres — la colonne, les panneaux, les fiches, les réglages et les messages —, sur tous les écrans. Un écran peut garder le sien : le studio les essaie en plein écran, écran par écran."
+ },
+ "t0677": {
+  "en": "The author of this trailer does not allow playback in an application.",
+  "fr": "L’auteur de cette bande-annonce n’autorise pas sa lecture dans une application."
+ },
+ "t0678": {
+  "en": "The icon lifts above its shadow, without outline.",
+  "fr": "L’icône se soulève au-dessus de son ombre, sans contour."
+ },
+ "t0679": {
+  "en": "The icon under the remote, keyboard or pointer grows, and its neighbors grow a bit less.",
+  "fr": "L’icône sous la télécommande, le clavier ou le pointeur grandit, et ses voisines un peu moins."
+ },
+ "t0680": {
+  "en": "The image remains as is: on a light image, white text reads less well.",
+  "fr": "L’image reste telle quelle : sur une image claire, le texte blanc se lit moins bien."
+ },
+ "t0681": {
+  "en": "The episode",
+  "fr": "L’épisode"
+ },
+ "t0682": {
+  "en": "Suspended Summer",
+  "fr": "L’été suspendu"
+ },
+ "t0683": {
+  "en": "MPEG-TS (.ts)",
+  "fr": "MPEG-TS (.ts)"
+ },
+ "t0684": {
+  "en": "Mac Apple Silicon or Intel, macOS 14 and later. Unnotarized development archive. Open the archive then place Dock IPTV in Applications.",
+  "fr": "Mac Apple Silicon ou Intel, macOS 14 et ultérieur. Archive de développement non notariée. Ouvrez l’archive puis placez Dock IPTV dans Applications."
+ },
+ "t0685": {
+  "en": "Mac Intel",
+  "fr": "Mac Intel"
+ },
+ "t0686": {
+  "en": "Mac with Apple chip",
+  "fr": "Mac à puce Apple"
+ },
+ "t0687": {
+  "en": "Hide remote",
+  "fr": "Masquer la télécommande"
+ },
+ "t0688": {
+  "en": "Hide password",
+  "fr": "Masquer le mot de passe"
+ },
+ "t0689": {
+  "en": "Hidden, it gives the full window to the screens: Back and Home move to the top of their column, and Home keeps its dock to go anywhere.",
+  "fr": "Masqué, il laisse toute la fenêtre aux écrans : Retour et Accueil passent en haut de leur colonne, et l’accueil garde son dock pour aller partout."
+ },
+ "t0690": {
+  "en": "Hidden",
+  "fr": "Masqués"
+ },
+ "t0691": {
+  "en": "System translucent material on this OS version.",
+  "fr": "Matériau translucide système sur cette version d’OS."
+ },
+ "t0692": {
+  "en": "Maximum",
+  "fr": "Maximale"
+ },
+ "t0693": {
+  "en": "Menu / back",
+  "fr": "Menu / retour"
+ },
+ "t0694": {
+  "en": "Remember the source on this device",
+  "fr": "Mémoriser la source sur cet appareil"
+ },
+ "t0695": {
+  "en": "Update available",
+  "fr": "Mise à jour disponible"
+ },
+ "t0696": {
+  "en": "%@ mode",
+  "fr": "Mode %@"
+ },
+ "t0697": {
+  "en": "Classic mode",
+  "fr": "Mode classique"
+ },
+ "t0698": {
+  "en": "Classic mode or mouse, pointer and Back key.",
+  "fr": "Mode classique ou souris, pointeur et touche Retour."
+ },
+ "t0699": {
+  "en": "Remote mode",
+  "fr": "Mode de la télécommande"
+ },
+ "t0700": {
+  "en": "Recovery mode: Apple playback only after an unfinished VLC session.",
+  "fr": "Mode de récupération : lecture Apple uniquement après une session VLC non terminée."
+ },
+ "t0701": {
+  "en": "Normal mode",
+  "fr": "Mode normal"
+ },
+ "t0702": {
+  "en": "Mouse mode",
+  "fr": "Mode souris"
+ },
+ "t0703": {
+  "en": "Edit",
+  "fr": "Modifier"
+ },
+ "t0704": {
+  "en": "Edit source",
+  "fr": "Modifier la source"
+ },
+ "t0705": {
+  "en": "Video module unavailable.",
+  "fr": "Module vidéo indisponible."
+ },
+ "t0706": {
+  "en": "Model",
+  "fr": "Modèle"
+ },
+ "t0707": {
+  "en": "Show plan",
+  "fr": "Montrer le plan"
+ },
+ "t0708": {
+  "en": "Password",
+  "fr": "Mot de passe"
+ },
+ "t0709": {
+  "en": "Player engine: %@",
+  "fr": "Moteur : %@"
+ },
+ "t0710": {
+  "en": "Playback engine",
+  "fr": "Moteur de lecture"
+ },
+ "t0711": {
+  "en": "Playback engine and video navigation.",
+  "fr": "Moteur de lecture et déplacements dans la vidéo."
+ },
+ "t0712": {
+  "en": "Selection movements",
+  "fr": "Mouvements de la sélection"
+ },
+ "t0713": {
+  "en": "Muted",
+  "fr": "Muet"
+ },
+ "t0714": {
+  "en": "Remember credentials",
+  "fr": "Mémorisation des identifiants"
+ },
+ "t0715": {
+  "en": "Navigation and Back key.",
+  "fr": "Navigation et touche Retour."
+ },
+ "t0716": {
+  "en": "No glass, no motion, no reflection: the lightest. Backgrounds and channel preview remain.",
+  "fr": "Ni verre, ni mouvement, ni reflet : le plus léger. Les fonds et l’aperçu des chaînes restent."
+ },
+ "t0717": {
+  "en": "Black and white on green background, inverted selection. 1985.",
+  "fr": "Noir et blanc sur fond vert, sélection inversée. 1985."
+ },
+ "t0718": {
+  "en": "Black",
+  "fr": "Noire"
+ },
+ "t0719": {
+  "en": "Touch black",
+  "fr": "Noire tactile"
+ },
+ "t0720": {
+  "en": "Black · 1st generation",
+  "fr": "Noire · 1re génération"
+ },
+ "t0721": {
+  "en": "List name",
+  "fr": "Nom de la liste"
+ },
+ "t0722": {
+  "en": "New list name",
+  "fr": "Nom de la nouvelle liste"
+ },
+ "t0723": {
+  "en": "Section name",
+  "fr": "Nom de la section"
+ },
+ "t0724": {
+  "en": "Source name (optional)",
+  "fr": "Nom de la source (facultatif)"
+ },
+ "t0725": {
+  "en": "Folder name",
+  "fr": "Nom du dossier"
+ },
+ "t0726": {
+  "en": "Name already used or too long.",
+  "fr": "Nom déjà utilisé ou trop long."
+ },
+ "t0727": {
+  "en": "No",
+  "fr": "Non"
+ },
+ "t0728": {
+  "en": "Not selected",
+  "fr": "Non sélectionnée"
+ },
+ "t0729": {
+  "en": "Normal",
+  "fr": "Normale"
+ },
+ "t0730": {
+  "en": "Rating %@",
+  "fr": "Note %@"
+ },
+ "t0731": {
+  "en": "New list",
+  "fr": "Nouvelle liste"
+ },
+ "t0732": {
+  "en": "Walnut · Amber · Burnt orange",
+  "fr": "Noyer · ambre · orange brûlé"
+ },
+ "t0733": {
+  "en": "Neo 80–90",
+  "fr": "Néo 80–90"
+ },
+ "t0734": {
+  "en": "Neo Video Club 90",
+  "fr": "Néo Vidéoclub 90"
+ },
+ "t0735": {
+  "en": "Neo retro",
+  "fr": "Néo rétro"
+ },
+ "t0736": {
+  "en": "Neon",
+  "fr": "Néon"
+ },
+ "t0737": {
+  "en": "Neon 90",
+  "fr": "Néon 90"
+ },
+ "t0738": {
+  "en": "Neon cyan and pink · Dark wood · VHS",
+  "fr": "Néon cyan et rose · bois foncé · VHS"
+ },
+ "t0739": {
+  "en": "OK Watch · Long press Favorites",
+  "fr": "OK Regarder · Appui long Favoris"
+ },
+ "t0740": {
+  "en": "OK removes it from slideshow",
+  "fr": "OK la retire du diaporama"
+ },
+ "t0741": {
+  "en": "OK then ← → to move it",
+  "fr": "OK puis ← → pour la déplacer"
+ },
+ "t0742": {
+  "en": "OPENING…",
+  "fr": "OUVERTURE…"
+ },
+ "t0743": {
+  "en": "Observatory",
+  "fr": "Observatoire"
+ },
+ "t0744": {
+  "en": "Options",
+  "fr": "Options"
+ },
+ "t0745": {
+  "en": "Playback options",
+  "fr": "Options de lecture"
+ },
+ "t0746": {
+  "en": "Order",
+  "fr": "Ordre"
+ },
+ "t0747": {
+  "en": "Slideshow order",
+  "fr": "Ordre du diaporama"
+ },
+ "t0748": {
+  "en": "Yes",
+  "fr": "Oui"
+ },
+ "t0749": {
+  "en": "Opening channel…",
+  "fr": "Ouverture de la chaîne…"
+ },
+ "t0750": {
+  "en": "Opening source…",
+  "fr": "Ouverture de la source…"
+ },
+ "t0751": {
+  "en": "Opening stream…",
+  "fr": "Ouverture du flux…"
+ },
+ "t0752": {
+  "en": "Open Dock IPTV in Safari, tap Share then Add to Home Screen to install the web version. The native IPA for iOS 17+ requires Apple signature and a suitable profile.",
+  "fr": "Ouvrez Dock IPTV dans Safari, touchez Partager puis Sur l’écran d’accueil pour installer la version web. L’IPA native pour iOS 17 et ultérieur nécessite une signature Apple et un profil adapté."
+ },
+ "t0753": {
+  "en": "Open",
+  "fr": "Ouvrir"
+ },
+ "t0754": {
+  "en": "Open this season to choose an episode.",
+  "fr": "Ouvrir cette saison pour choisir un épisode."
+ },
+ "t0755": {
+  "en": "Open in external VLC",
+  "fr": "Ouvrir dans VLC externe"
+ },
+ "t0756": {
+  "en": "Open list",
+  "fr": "Ouvrir la liste"
+ },
+ "t0757": {
+  "en": "Open web version",
+  "fr": "Ouvrir la version web"
+ },
+ "t0758": {
+  "en": "Open favorites",
+  "fr": "Ouvrir les favoris"
+ },
+ "t0759": {
+  "en": "Page %lld / %lld",
+  "fr": "Page %lld / %lld"
+ },
+ "t0760": {
+  "en": "Page %lld of %lld",
+  "fr": "Page %lld sur %lld"
+ },
+ "t0761": {
+  "en": "Page +",
+  "fr": "Page +"
+ },
+ "t0762": {
+  "en": "Previous page",
+  "fr": "Page précédente"
+ },
+ "t0763": {
+  "en": "Previous summary page",
+  "fr": "Page précédente du résumé"
+ },
+ "t0764": {
+  "en": "Previous synopsis page",
+  "fr": "Page précédente du synopsis"
+ },
+ "t0765": {
+  "en": "Next page",
+  "fr": "Page suivante"
+ },
+ "t0766": {
+  "en": "Page −",
+  "fr": "Page −"
+ },
+ "t0767": {
+  "en": "Art Deco Palace",
+  "fr": "Palace Art déco"
+ },
+ "t0768": {
+  "en": "amd64 package for Debian and Ubuntu, with entry in the application menu.",
+  "fr": "Paquet amd64 pour Debian et Ubuntu, avec entrée dans le menu des applications."
+ },
+ "t0769": {
+  "en": "Default",
+  "fr": "Par défaut"
+ },
+ "t0770": {
+  "en": "Browse zones",
+  "fr": "Parcourir les zones"
+ },
+ "t0771": {
+  "en": "Browse…",
+  "fr": "Parcourir…"
+ },
+ "t0772": {
+  "en": "Screen parts.",
+  "fr": "Parties de l’écran."
+ },
+ "t0773": {
+  "en": "Solid dots, bold colors.",
+  "fr": "Pastilles pleines, couleurs franches."
+ },
+ "t0774": {
+  "en": "Pause",
+  "fr": "Pause"
+ },
+ "t0775": {
+  "en": "Touchpad",
+  "fr": "Pavé tactile"
+ },
+ "t0776": {
+  "en": "Country",
+  "fr": "Pays"
+ },
+ "t0777": {
+  "en": "Country of channels",
+  "fr": "Pays des chaînes"
+ },
+ "t0778": {
+  "en": "Unknown country",
+  "fr": "Pays non identifié"
+ },
+ "t0779": {
+  "en": "Custom: settings below do not follow any preset.",
+  "fr": "Personnalisé : les réglages plus bas ne suivent aucun préréglage."
+ },
+ "t0780": {
+  "en": "Lighthouse in the night",
+  "fr": "Phare dans la nuit"
+ },
+ "t0781": {
+  "en": "Phosphor",
+  "fr": "Phosphore"
+ },
+ "t0782": {
+  "en": "Stream tracks",
+  "fr": "Pistes du flux"
+ },
+ "t0783": {
+  "en": "Current media tracks and volume.",
+  "fr": "Pistes du média en cours et volume."
+ },
+ "t0784": {
+  "en": "Dark and sober plate.",
+  "fr": "Plaque sombre et sobre."
+ },
+ "t0785": {
+  "en": "Translucent plate, tinted icons.",
+  "fr": "Plaque translucide, icônes teintées."
+ },
+ "t0786": {
+  "en": "M3U Playlist",
+  "fr": "Playlist M3U"
+ },
+ "t0787": {
+  "en": "Playlist inaccessible.",
+  "fr": "Playlist inaccessible."
+ },
+ "t0788": {
+  "en": "Local playlist",
+  "fr": "Playlist locale"
+ },
+ "t0789": {
+  "en": "Fullscreen",
+  "fr": "Plein écran"
+ },
+ "t0790": {
+  "en": "Even finer in slow motion, up to three times further with a quick gesture: a thumb swipe crosses the screen.",
+  "fr": "Plus fin encore au ralenti, jusqu’à trois fois plus loin d’un geste vif : un coup de pouce traverse l’écran."
+ },
+ "t0791": {
+  "en": "Later",
+  "fr": "Plus tard"
+ },
+ "t0792": {
+  "en": "Pointer",
+  "fr": "Pointeur"
+ },
+ "t0793": {
+  "en": "%@ pointer",
+  "fr": "Pointeur %@"
+ },
+ "t0794": {
+  "en": "Portrait of %@",
+  "fr": "Portrait de %@"
+ },
+ "t0795": {
+  "en": "Position",
+  "fr": "Position"
+ },
+ "t0796": {
+  "en": "Playback position",
+  "fr": "Position de lecture"
+ },
+ "t0797": {
+  "en": "To update Dock IPTV on your Apple TV, open flux.estrasse.fr/applications.html on your computer.",
+  "fr": "Pour mettre à jour Dock IPTV sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur."
+ },
+ "t0798": {
+  "en": "For an HTTP source, open Dock IPTV via WireGuard or import the M3U file.",
+  "fr": "Pour une source HTTP, ouvrez Dock IPTV via WireGuard ou importez le fichier M3U."
+ },
+ "t0799": {
+  "en": "Network profiles",
+  "fr": "Profils réseau"
+ },
+ "t0800": {
+  "en": "Progress",
+  "fr": "Progression"
+ },
+ "t0801": {
+  "en": "Apple TV project for Xcode",
+  "fr": "Projet Apple TV pour Xcode"
+ },
+ "t0802": {
+  "en": "iOS project for Xcode",
+  "fr": "Projet iOS pour Xcode"
+ },
+ "t0803": {
+  "en": "Previous",
+  "fr": "Précédent"
+ },
+ "t0804": {
+  "en": "Previous",
+  "fr": "Précédente"
+ },
+ "t0805": {
+  "en": "Previous",
+  "fr": "Précédents"
+ },
+ "t0806": {
+  "en": "Preferences",
+  "fr": "Préférences"
+ },
+ "t0807": {
+  "en": "%@ preset",
+  "fr": "Préréglage %@"
+ },
+ "t0808": {
+  "en": "Quality",
+  "fr": "Qualité"
+ },
+ "t0809": {
+  "en": "Device graphics quality and settings.",
+  "fr": "Qualité et réglages graphiques de l’appareil."
+ },
+ "t0810": {
+  "en": "Graphic quality",
+  "fr": "Qualité graphique"
+ },
+ "t0811": {
+  "en": "Quality per device, like in a game, and each setting.",
+  "fr": "Qualité selon l’appareil, comme dans un jeu, et chacun de ses réglages."
+ },
+ "t0812": {
+  "en": "Four colors",
+  "fr": "Quatre couleurs"
+ },
+ "t0813": {
+  "en": "What are you looking for?",
+  "fr": "Que cherchez-vous ?"
+ },
+ "t0814": {
+  "en": "Exit full screen",
+  "fr": "Quitter le plein écran"
+ },
+ "t0815": {
+  "en": "Exit screen",
+  "fr": "Quitter l’écran"
+ },
+ "t0816": {
+  "en": "RECENT SEARCHES",
+  "fr": "RECHERCHES RÉCENTES"
+ },
+ "t0817": {
+  "en": "UNITED KINGDOM",
+  "fr": "ROYAUME UNI"
+ },
+ "t0818": {
+  "en": "Shortcuts and folders",
+  "fr": "Raccourcis et dossiers"
+ },
+ "t0819": {
+  "en": "Search",
+  "fr": "Recherche"
+ },
+ "t0820": {
+  "en": "Dock IPTV Search",
+  "fr": "Recherche Dock IPTV"
+ },
+ "t0821": {
+  "en": "Search",
+  "fr": "Rechercher"
+ },
+ "t0822": {
+  "en": "Search for a movie",
+  "fr": "Rechercher un film"
+ },
+ "t0823": {
+  "en": "Search for a channel",
+  "fr": "Rechercher une chaîne"
+ },
+ "t0824": {
+  "en": "Check for Updates…",
+  "fr": "Rechercher une mise à jour…"
+ },
+ "t0825": {
+  "en": "Search for a series",
+  "fr": "Rechercher une série"
+ },
+ "t0826": {
+  "en": "Start over",
+  "fr": "Recommencer"
+ },
+ "t0827": {
+  "en": "Reconnect “%@”",
+  "fr": "Reconnecter « %@ »"
+ },
+ "t0828": {
+  "en": "Live reconnection",
+  "fr": "Reconnexion du direct"
+ },
+ "t0829": {
+  "en": "Reconnections: %lld",
+  "fr": "Reconnexions : %lld"
+ },
+ "t0830": {
+  "en": "Move back",
+  "fr": "Reculer"
+ },
+ "t0831": {
+  "en": "Rewind 15s",
+  "fr": "Reculer 15 s"
+ },
+ "t0832": {
+  "en": "Watch",
+  "fr": "Regarder"
+ },
+ "t0833": {
+  "en": "Watch trailer",
+  "fr": "Regarder la bande-annonce"
+ },
+ "t0834": {
+  "en": "Watch channel",
+  "fr": "Regarder la chaîne"
+ },
+ "t0835": {
+  "en": "Restart stream",
+  "fr": "Relancer le flux"
+ },
+ "t0836": {
+  "en": "Return to top bar",
+  "fr": "Remonter à la barre"
+ },
+ "t0837": {
+  "en": "Rename",
+  "fr": "Renommer"
+ },
+ "t0838": {
+  "en": "Rename %@",
+  "fr": "Renommer %@"
+ },
+ "t0839": {
+  "en": "Rename list",
+  "fr": "Renommer la liste"
+ },
+ "t0840": {
+  "en": "Collapse column",
+  "fr": "Replier la colonne"
+ },
+ "t0841": {
+  "en": "Collapse summary",
+  "fr": "Replier le résumé"
+ },
+ "t0842": {
+  "en": "Resume",
+  "fr": "Reprendre"
+ },
+ "t0843": {
+  "en": "Auto-resume movies and episodes",
+  "fr": "Reprendre automatiquement films et épisodes"
+ },
+ "t0844": {
+  "en": "Auto-resume",
+  "fr": "Reprise automatique"
+ },
+ "t0845": {
+  "en": "Active panel marker",
+  "fr": "Repère du panneau actif"
+ },
+ "t0846": {
+  "en": "Re-enter your credentials or retrieve them from Keychain. Your favorites will be kept.",
+  "fr": "Ressaisissez vos identifiants ou récupérez-les depuis le Trousseau. Vos favoris seront conservés."
+ },
+ "t0847": {
+  "en": "Re-enter your credentials or recover them from the old Keychain. Your favorites will be preserved.",
+  "fr": "Ressaisissez vos identifiants ou récupérez-les depuis l’ancien Trousseau. Vos favoris seront conservés."
+ },
+ "t0848": {
+  "en": "Stay on the detail page",
+  "fr": "Rester sur la fiche"
+ },
+ "t0849": {
+  "en": "Remove from this dock section",
+  "fr": "Retirer de cette section du dock"
+ },
+ "t0850": {
+  "en": "Remove from « list",
+  "fr": "Retirer de la liste «"
+ },
+ "t0851": {
+  "en": "Remove from the “%@” list",
+  "fr": "Retirer de la liste « %@ »"
+ },
+ "t0852": {
+  "en": "Remove from «",
+  "fr": "Retirer de «"
+ },
+ "t0853": {
+  "en": "Remove from favorites",
+  "fr": "Retirer des favoris"
+ },
+ "t0854": {
+  "en": "Remove from recents",
+  "fr": "Retirer des récents"
+ },
+ "t0855": {
+  "en": "Remove from dock recents",
+  "fr": "Retirer des récents du dock"
+ },
+ "t0856": {
+  "en": "Remove from dock",
+  "fr": "Retirer du dock"
+ },
+ "t0857": {
+  "en": "Remove shortcut from «",
+  "fr": "Retirer le raccourci de «"
+ },
+ "t0858": {
+  "en": "Remove shortcut from “%@”",
+  "fr": "Retirer le raccourci de « %@ »"
+ },
+ "t0859": {
+  "en": "Remove dock shortcut",
+  "fr": "Retirer le raccourci du dock"
+ },
+ "t0860": {
+  "en": "Back",
+  "fr": "Retour"
+ },
+ "t0861": {
+  "en": "Back: %@",
+  "fr": "Retour : %@"
+ },
+ "t0862": {
+  "en": "Back to catalog",
+  "fr": "Retour au catalogue"
+ },
+ "t0863": {
+  "en": "Back to seasons",
+  "fr": "Retour aux saisons"
+ },
+ "t0864": {
+  "en": "Back to series",
+  "fr": "Retour aux séries"
+ },
+ "t0865": {
+  "en": "Back in a screen",
+  "fr": "Retour dans un écran"
+ },
+ "t0866": {
+  "en": "Back frames the top, column, content, preview, and dock, showing where each arrow leads: an arrow enters the adjacent part, OK closes, a second Back exits the screen.",
+  "fr": "Retour encadre le haut, la colonne, le contenu, l’aperçu et le dock, et montre où mène chaque flèche : une flèche entre dans la partie voisine, OK referme, un second Retour quitte l’écran."
+ },
+ "t0867": {
+  "en": "Back returns immediately to the previous screen, as before 0.9.4.",
+  "fr": "Retour revient tout de suite à l’écran précédent, comme avant la 0.9.4."
+ },
+ "t0868": {
+  "en": "Back to detail page",
+  "fr": "Retour à la fiche"
+ },
+ "t0869": {
+  "en": "Return to dock",
+  "fr": "Revenir au dock"
+ },
+ "t0870": {
+  "en": "Return to categories",
+  "fr": "Revenir aux catégories"
+ },
+ "t0871": {
+  "en": "Review cover",
+  "fr": "Revoir la jaquette"
+ },
+ "t0872": {
+  "en": "Nothing for «",
+  "fr": "Rien pour «"
+ },
+ "t0873": {
+  "en": "No results for “%@”",
+  "fr": "Rien pour « %@ »"
+ },
+ "t0874": {
+  "en": "Soft-toned circles, pill plate, capsule selection.",
+  "fr": "Ronds aux tons doux, plaque en pilule, sélection en gélule."
+ },
+ "t0875": {
+  "en": "Cover rotation",
+  "fr": "Rotation de la pochette"
+ },
+ "t0876": {
+  "en": "SETTINGS",
+  "fr": "RÉGLAGES"
+ },
+ "t0877": {
+  "en": "Directing",
+  "fr": "Réalisation"
+ },
+ "t0878": {
+  "en": "Directed by:",
+  "fr": "Réalisation :"
+ },
+ "t0879": {
+  "en": "Recents",
+  "fr": "Récents"
+ },
+ "t0880": {
+  "en": "Retrieve from Keychain",
+  "fr": "Récupérer depuis le Trousseau"
+ },
+ "t0881": {
+  "en": "Retrieve from Keychain (macOS permission)",
+  "fr": "Récupérer depuis le Trousseau (autorisation macOS)"
+ },
+ "t0882": {
+  "en": "Retry",
+  "fr": "Réessayer"
+ },
+ "t0883": {
+  "en": "Retry stream",
+  "fr": "Réessayer le flux"
+ },
+ "t0884": {
+  "en": "Retry episodes",
+  "fr": "Réessayer les épisodes"
+ },
+ "t0885": {
+  "en": "Broadcast control",
+  "fr": "Régie de diffusion"
+ },
+ "t0886": {
+  "en": "Settings",
+  "fr": "Réglages"
+ },
+ "t0887": {
+  "en": "Playback settings",
+  "fr": "Réglages de lecture"
+ },
+ "t0888": {
+  "en": "Dock settings…",
+  "fr": "Réglages du dock…"
+ },
+ "t0889": {
+  "en": "Player settings",
+  "fr": "Réglages du lecteur"
+ },
+ "t0890": {
+  "en": "Detailed settings",
+  "fr": "Réglages détaillés"
+ },
+ "t0891": {
+  "en": "Settings › Remote to change",
+  "fr": "Réglages › Télécommande pour changer"
+ },
+ "t0892": {
+  "en": "Network",
+  "fr": "Réseau"
+ },
+ "t0893": {
+  "en": "Summary",
+  "fr": "Résumé"
+ },
+ "t0894": {
+  "en": "Restore audio",
+  "fr": "Rétablir le son"
+ },
+ "t0895": {
+  "en": "Rewind",
+  "fr": "Rétro"
+ },
+ "t0896": {
+  "en": "S%lld · E%lld",
+  "fr": "S%lld · E%lld"
+ },
+ "t0897": {
+  "en": "SIRI REMOTE",
+  "fr": "SIRI REMOTE"
+ },
+ "t0898": {
+  "en": "SYNOPSIS",
+  "fr": "SYNOPSIS"
+ },
+ "t0899": {
+  "en": "Enter a channel, movie, or series name in the field.",
+  "fr": "Saisissez dans le champ le nom d’une chaîne, d’un film ou d’une série."
+ },
+ "t0900": {
+  "en": "Enter the Dock IPTV download password.",
+  "fr": "Saisissez le mot de passe de téléchargement de Dock IPTV."
+ },
+ "t0901": {
+  "en": "Enter a full HTTP or HTTPS address.",
+  "fr": "Saisissez une adresse HTTP ou HTTPS complète."
+ },
+ "t0902": {
+  "en": "Enter an HTTP or HTTPS address.",
+  "fr": "Saisissez une adresse HTTP ou HTTPS."
+ },
+ "t0903": {
+  "en": "Season",
+  "fr": "Saison"
+ },
+ "t0904": {
+  "en": "Season %@",
+  "fr": "Saison %@"
+ },
+ "t0905": {
+  "en": "Season %lld",
+  "fr": "Saison %lld"
+ },
+ "t0906": {
+  "en": "Series season",
+  "fr": "Saison d’une série"
+ },
+ "t0907": {
+  "en": "Machine room",
+  "fr": "Salle des machines"
+ },
+ "t0908": {
+  "en": "TV lounge",
+  "fr": "Salon TV"
+ },
+ "t0909": {
+  "en": "Neon 90 lounge",
+  "fr": "Salon néon 90"
+ },
+ "t0910": {
+  "en": "Uncategorized",
+  "fr": "Sans catégorie"
+ },
+ "t0911": {
+  "en": "No background",
+  "fr": "Sans fond"
+ },
+ "t0912": {
+  "en": "Fast forward / rewind",
+  "fr": "Saut avant / arrière"
+ },
+ "t0913": {
+  "en": "Scene",
+  "fr": "Scène"
+ },
+ "t0914": {
+  "en": "Server",
+  "fr": "Serveur"
+ },
+ "t0915": {
+  "en": "Server inaccessible. Check address and port.",
+  "fr": "Serveur inaccessible. Vérifiez l’adresse et le port."
+ },
+ "t0916": {
+  "en": "Previous VLC session not ended: AVPlayer only",
+  "fr": "Session VLC précédente non terminée : AVPlayer uniquement"
+ },
+ "t0917": {
+  "en": "Only HTTP and HTTPS addresses are accepted.",
+  "fr": "Seules les adresses HTTP et HTTPS sont acceptées."
+ },
+ "t0918": {
+  "en": "If the app closes abruptly, keep the macOS crash report (.ips) to identify the exact cause.",
+  "fr": "Si l’app se ferme brutalement, conservez le rapport de crash macOS (.ips) pour identifier la cause exacte."
+ },
+ "t0919": {
+  "en": "Audio",
+  "fr": "Son"
+ },
+ "t0920": {
+  "en": "Sound like mouse mode. Pressing an edge of the trackpad always moves selection, like an arrow.",
+  "fr": "Son allure en mode souris. Un appui sur un bord du pavé déplace toujours la sélection, comme une flèche."
+ },
+ "t0921": {
+  "en": "Audio on launch",
+  "fr": "Son à l’ouverture"
+ },
+ "t0922": {
+  "en": "Exit",
+  "fr": "Sortir"
+ },
+ "t0923": {
+  "en": "Raised",
+  "fr": "Soulevé"
+ },
+ "t0924": {
+  "en": "Source",
+  "fr": "Source"
+ },
+ "t0925": {
+  "en": "Source to reconnect",
+  "fr": "Source à reconnecter"
+ },
+ "t0926": {
+  "en": "Sources",
+  "fr": "Sources"
+ },
+ "t0927": {
+  "en": "Sources, interface, dock and playback",
+  "fr": "Sources, interface, dock et lecture"
+ },
+ "t0928": {
+  "en": "Above the sidebar",
+  "fr": "Au-dessus de la colonne"
+ },
+ "t0929": {
+  "en": "Under the column",
+  "fr": "Sous la colonne"
+ },
+ "t0930": {
+  "en": "Above or below the sidebar, the dock shows its shortcuts and leaves the full height of the screen to the catalogue. You can also place it along any edge of the screen. On the home screen, it stays at the bottom.",
+  "fr": "Au-dessus ou en dessous de la colonne de navigation, le dock affiche ses raccourcis et laisse toute la hauteur au catalogue. Vous pouvez aussi le placer sur un bord de l’écran. Sur l’accueil, il reste en bas."
+ },
+ "t0931": {
+  "en": "Under the navigation column, the dock is compact. At the bottom or top, it keeps a band for itself. On the left and right, it becomes a column. On the home screen, it sits at the bottom, large.",
+  "fr": "Sous la colonne de navigation, le dock est compact. En bas ou en haut, il garde une bande pour lui. À gauche et à droite, il devient une colonne. Sur l’accueil, il se tient en bas, en grand."
+ },
+ "t0932": {
+  "en": "Subtitles",
+  "fr": "Sous-titres"
+ },
+ "t0933": {
+  "en": "Subtitles available",
+  "fr": "Sous-titres disponibles"
+ },
+ "t0934": {
+  "en": "Specials",
+  "fr": "Spéciaux"
+ },
+ "t0935": {
+  "en": "Storage",
+  "fr": "Stockage"
+ },
+ "t0936": {
+  "en": "Studio",
+  "fr": "Studio"
+ },
+ "t0937": {
+  "en": "Studio with buttons",
+  "fr": "Studio aux boutons"
+ },
+ "t0938": {
+  "en": "Appearance Studio",
+  "fr": "Studio d’apparence"
+ },
+ "t0939": {
+  "en": "Appearance studio, %@",
+  "fr": "Studio d’apparence, %@"
+ },
+ "t0940": {
+  "en": "Studio, title image, theme, screen and card colors.",
+  "fr": "Studio, image du titre, thème, couleurs des écrans et fiches."
+ },
+ "t0941": {
+  "en": "Next",
+  "fr": "Suivante"
+ },
+ "t0942": {
+  "en": "Delete",
+  "fr": "Supprimer"
+ },
+ "t0943": {
+  "en": "Delete this list?",
+  "fr": "Supprimer cette liste ?"
+ },
+ "t0944": {
+  "en": "Delete this source?",
+  "fr": "Supprimer cette source ?"
+ },
+ "t0945": {
+  "en": "Delete the list?",
+  "fr": "Supprimer la liste ?"
+ },
+ "t0946": {
+  "en": "Delete the section",
+  "fr": "Supprimer la section"
+ },
+ "t0947": {
+  "en": "Delete the folder",
+  "fr": "Supprimer le dossier"
+ },
+ "t0948": {
+  "en": "Delete the folder and its contents",
+  "fr": "Supprimer le dossier et ceux qu’il contient"
+ },
+ "t0949": {
+  "en": "Delete “%@”",
+  "fr": "Supprimer « %@ »"
+ },
+ "t0950": {
+  "en": "On this Mac, without Keychain",
+  "fr": "Sur ce Mac, sans Trousseau"
+ },
+ "t0951": {
+  "en": "On the road to the north",
+  "fr": "Sur la route du nord"
+ },
+ "t0952": {
+  "en": "On an Android TV or Google TV box, enter",
+  "fr": "Sur une box Android TV ou Google TV, saisissez"
+ },
+ "t0953": {
+  "en": "On a list",
+  "fr": "Sur une liste"
+ },
+ "t0954": {
+  "en": "On a list, the pointer becomes a scroll arrow that stays at its height: up or down, the thumb scrolls the list beneath it, and what it points to is selected. Left or right, it slides along the line; pulled beyond an edge, it exits the list. A flick starts the list, a tap stops it.",
+  "fr": "Sur une liste, le pointeur devient une flèche de défilement qui reste à sa hauteur : vers le haut ou le bas, le pouce fait défiler la liste sous lui, et ce qu’il désigne est sélectionné. Vers la gauche ou la droite, il longe la ligne ; tiré au-delà d’un bord, il sort de la liste. Un coup de pouce lance la liste, un toucher l’arrête."
+ },
+ "t0955": {
+  "en": "Hover over the pad and drag with two fingers, without clicking. Click to select.",
+  "fr": "Survolez le pavé et glissez à deux doigts, sans cliquer. Cliquez pour sélectionner."
+ },
+ "t0956": {
+  "en": "Synopsis",
+  "fr": "Synopsis"
+ },
+ "t0957": {
+  "en": "SERIES",
+  "fr": "SÉRIE"
+ },
+ "t0958": {
+  "en": "SERIES",
+  "fr": "SÉRIES"
+ },
+ "t0959": {
+  "en": "Selection",
+  "fr": "Sélection"
+ },
+ "t0960": {
+  "en": "Select to show preview. Watch opens the channel. Long press for favorites.",
+  "fr": "Sélectionner pour afficher l’aperçu. Regarder ouvre la chaîne. Appui long pour les favoris."
+ },
+ "t0961": {
+  "en": "Select content to discover it.",
+  "fr": "Sélectionnez un contenu pour le découvrir."
+ },
+ "t0962": {
+  "en": "Selected",
+  "fr": "Sélectionné"
+ },
+ "t0963": {
+  "en": "Selected",
+  "fr": "Sélectionnée"
+ },
+ "t0964": {
+  "en": "Series",
+  "fr": "Série"
+ },
+ "t0965": {
+  "en": "Series",
+  "fr": "Séries"
+ },
+ "t0966": {
+  "en": "Series · Drama",
+  "fr": "Séries · Drame"
+ },
+ "t0967": {
+  "en": "TV",
+  "fr": "TV"
+ },
+ "t0968": {
+  "en": "SOURCE TYPE",
+  "fr": "TYPE DE SOURCE"
+ },
+ "t0969": {
+  "en": "Tab cycles screen sections clockwise: content, preview, bar, column, search. ⌘ + arrow jumps to that side.",
+  "fr": "Tab passe d’une partie de l’écran à la suivante, dans le sens des aiguilles d’une montre : contenu, aperçu, barre, colonne, recherche. ⌘ + flèche va droit à la partie de ce côté."
+ },
+ "t0970": {
+  "en": "Tab: next screen section",
+  "fr": "Tabulation : partie suivante de l’écran"
+ },
+ "t0971": {
+  "en": "Tactile",
+  "fr": "Tactile"
+ },
+ "t0972": {
+  "en": "Card size",
+  "fr": "Taille des cartes"
+ },
+ "t0973": {
+  "en": "Live TV buffer",
+  "fr": "Tampon du direct"
+ },
+ "t0974": {
+  "en": "Done",
+  "fr": "Terminé"
+ },
+ "t0975": {
+  "en": "Theme",
+  "fr": "Thème"
+ },
+ "t0976": {
+  "en": "%@ theme",
+  "fr": "Thème %@"
+ },
+ "t0977": {
+  "en": "Theater",
+  "fr": "Théâtre"
+ },
+ "t0978": {
+  "en": "Titanium · indigo · cold light",
+  "fr": "Titane · indigo · lumière froide"
+ },
+ "t0979": {
+  "en": "Back key",
+  "fr": "Touche Retour"
+ },
+ "t0980": {
+  "en": "All movies",
+  "fr": "Tous les films"
+ },
+ "t0981": {
+  "en": "All countries",
+  "fr": "Tous les pays"
+ },
+ "t0982": {
+  "en": "All screens",
+  "fr": "Tous les écrans"
+ },
+ "t0983": {
+  "en": "All: glass, selection movement and tilt, panel reflection, backgrounds and previews.",
+  "fr": "Tout : verre, mouvements et inclinaison de la sélection, reflet du panneau, fonds et aperçus."
+ },
+ "t0984": {
+  "en": "All, except the reflection crossing a panel when the remote enters it.",
+  "fr": "Tout, sauf le reflet qui traverse un panneau quand la télécommande y entre."
+ },
+ "t0985": {
+  "en": "All categories",
+  "fr": "Toutes les catégories"
+ },
+ "t0986": {
+  "en": "All channels",
+  "fr": "Toutes les chaînes"
+ },
+ "t0987": {
+  "en": "All languages",
+  "fr": "Toutes les langues"
+ },
+ "t0988": {
+  "en": "All sources",
+  "fr": "Toutes les sources"
+ },
+ "t0989": {
+  "en": "All series",
+  "fr": "Toutes les séries"
+ },
+ "t0990": {
+  "en": "Transition",
+  "fr": "Transition"
+ },
+ "t0991": {
+  "en": "Trophy",
+  "fr": "Trophée"
+ },
+ "t0992": {
+  "en": "Apple Keychain",
+  "fr": "Trousseau Apple"
+ },
+ "t0993": {
+  "en": "Find a movie",
+  "fr": "Trouver un film"
+ },
+ "t0994": {
+  "en": "Find a channel",
+  "fr": "Trouver une chaîne"
+ },
+ "t0995": {
+  "en": "Find a series",
+  "fr": "Trouver une série"
+ },
+ "t0996": {
+  "en": "Extra large",
+  "fr": "Très grand"
+ },
+ "t0997": {
+  "en": "Very slow",
+  "fr": "Très lente"
+ },
+ "t0998": {
+  "en": "Extra small",
+  "fr": "Très petit"
+ },
+ "t0999": {
+  "en": "Very fast",
+  "fr": "Très rapide"
+ },
+ "t1000": {
+  "en": "Purple tiles, bright neon icons.",
+  "fr": "Tuiles violettes, pictogrammes néon aux couleurs vives."
+ },
+ "t1001": {
+  "en": "Type",
+  "fr": "Type"
+ },
+ "t1002": {
+  "en": "Source Type",
+  "fr": "Type de source"
+ },
+ "t1003": {
+  "en": "REMOTE CONTROL",
+  "fr": "TÉLÉCOMMANDE"
+ },
+ "t1004": {
+  "en": "TELEVISION",
+  "fr": "TÉLÉVISION"
+ },
+ "t1005": {
+  "en": "Download",
+  "fr": "Télécharger"
+ },
+ "t1006": {
+  "en": "Download Dock IPTV",
+  "fr": "Télécharger Dock IPTV"
+ },
+ "t1007": {
+  "en": "Download update",
+  "fr": "Télécharger la mise à jour"
+ },
+ "t1008": {
+  "en": "Download DEB",
+  "fr": "Télécharger le DEB"
+ },
+ "t1009": {
+  "en": "Download ZIP",
+  "fr": "Télécharger le ZIP"
+ },
+ "t1010": {
+  "en": "Download APK",
+  "fr": "Télécharger l’APK"
+ },
+ "t1011": {
+  "en": "Remote Control",
+  "fr": "Télécommande"
+ },
+ "t1012": {
+  "en": "Default Remote Control",
+  "fr": "Télécommande par défaut"
+ },
+ "t1013": {
+  "en": "Virtual Remote Control",
+  "fr": "Télécommande virtuelle"
+ },
+ "t1014": {
+  "en": "On-Screen Remote Control",
+  "fr": "Télécommande à l’écran"
+ },
+ "t1015": {
+  "en": "Phones and Offices Today",
+  "fr": "Téléphones et bureaux d’aujourd’hui"
+ },
+ "t1016": {
+  "en": "Television",
+  "fr": "Télévision"
+ },
+ "t1017": {
+  "en": "UNITED KINGDOM",
+  "fr": "UNITED KINGDOM"
+ },
+ "t1018": {
+  "en": "UNITED STATES OF AMERICA",
+  "fr": "UNITED STATES OF AMERICA"
+ },
+ "t1019": {
+  "en": "M3U URL",
+  "fr": "URL M3U"
+ },
+ "t1020": {
+  "en": "M3U Playlist URL",
+  "fr": "URL de la playlist M3U"
+ },
+ "t1021": {
+  "en": "White outline, like Apple TV selection.",
+  "fr": "Un contour blanc, comme la sélection de l’Apple TV."
+ },
+ "t1022": {
+  "en": "A swipe moves to the next item.",
+  "fr": "Un glissement va d’un élément au suivant."
+ },
+ "t1023": {
+  "en": "Icon color halo, no outline.",
+  "fr": "Un halo de la couleur de l’icône, sans contour."
+ },
+ "t1024": {
+  "en": "A world apart",
+  "fr": "Un monde à part"
+ },
+ "t1025": {
+  "en": "New order each round, no repeat from previous.",
+  "fr": "Un ordre nouveau à chaque tour, sans reprendre l’image qui a fini le tour d’avant."
+ },
+ "t1026": {
+  "en": "Pointer follows thumb on pad; click presses hovered item.",
+  "fr": "Un pointeur suit le pouce sur le pavé ; un clic appuie sur ce qu’il survole."
+ },
+ "t1027": {
+  "en": "One preview at a time, muted initially. Sound button enables audio; Watch opens channel. Changing channel, category, or space stops previous preview.",
+  "fr": "Un seul aperçu à la fois, muet au départ. Le bouton Son active son audio ; Regarder ouvre la chaîne. Changer de chaîne, de catégorie ou d’espace arrête l’aperçu précédent."
+ },
+ "t1028": {
+  "en": "One theme per screen",
+  "fr": "Un thème par écran"
+ },
+ "t1029": {
+  "en": "Light veil under text, denser on light images. Default.",
+  "fr": "Un voile léger sous le texte, plus dense sur une image claire. Par défaut."
+ },
+ "t1030": {
+  "en": "Denser veil under text; image remains full on right.",
+  "fr": "Un voile plus dense sous le texte ; l’image reste entière à droite."
+ },
+ "t1031": {
+  "en": "Channels, movies, series, seasons, or episodes are saved to the dock from 'Favorites, lists and dock': star a title, or long press it. A section sits apart, between separators. A folder is a single icon, opening in a fan; it can contain others and have a custom icon. A favorites list becomes a folder from its screen.",
+  "fr": "Une chaîne, un film, une série, une saison ou un épisode se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un appui long sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran."
+ },
+ "t1032": {
+  "en": "A section sits apart in the dock, between separators; a folder is a single icon, opening in a fan.",
+  "fr": "Une section se tient à part dans le dock, entre deux séparateurs ; un dossier y est une seule icône, qui s’ouvre en éventail."
+ },
+ "t1033": {
+  "en": "Key or click to return to studio",
+  "fr": "Une touche ou un clic pour revenir au studio"
+ },
+ "t1034": {
+  "en": "A team joins an isolated observatory for a final night under the stars. Travelers' memories cross and spark a new adventure.",
+  "fr": "Une équipe rejoint un observatoire isolé pour une dernière nuit sous les étoiles. Les souvenirs des voyageurs se croisent et font naître une nouvelle aventure."
+ },
+ "t1035": {
+  "en": "Use the designated fields for Xtream credentials.",
+  "fr": "Utilisez les champs prévus pour les identifiants Xtream."
+ },
+ "t1036": {
+  "en": "VLC: media address rejected.",
+  "fr": "VLC : adresse média refusée."
+ },
+ "t1037": {
+  "en": "VLC: unable to open or decode.",
+  "fr": "VLC : ouverture ou décodage impossible."
+ },
+ "t1038": {
+  "en": "VLC is not installed on this Mac. Install the official VideoLAN player for formats not supported by Apple.",
+  "fr": "VLC n’est pas installé sur ce Mac. Installez le lecteur officiel VideoLAN pour les formats non pris en charge par Apple."
+ },
+ "t1039": {
+  "en": "VLCKit is a separate component that can be replaced under its license. The icons, backgrounds, and themes were designed for this app.",
+  "fr": "VLCKit est un composant séparé que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application."
+ },
+ "t1040": {
+  "en": "YOUR TV",
+  "fr": "VOTRE TÉLÉVISION"
+ },
+ "t1041": {
+  "en": "YOUR UNIVERSE",
+  "fr": "VOTRE UNIVERS"
+ },
+ "t1042": {
+  "en": "Glass",
+  "fr": "Verre"
+ },
+ "t1043": {
+  "en": "Midnight blue glass, pastel icons, and reflections.",
+  "fr": "Verre bleu nuit, pictogrammes pastel et reflets."
+ },
+ "t1044": {
+  "en": "Frosted glass, soft corners, line under the open screen.",
+  "fr": "Verre dépoli, coins doux, trait sous l’écran ouvert."
+ },
+ "t1045": {
+  "en": "Glass and No Background let windows show the app's glass.",
+  "fr": "Verre et Sans fond laissent aux fenêtres le verre de l’application."
+ },
+ "t1046": {
+  "en": "Night Glass",
+  "fr": "Verre nocturne"
+ },
+ "t1047": {
+  "en": "Version %@",
+  "fr": "Version %@"
+ },
+ "t1048": {
+  "en": "Online version",
+  "fr": "Version en ligne"
+ },
+ "t1049": {
+  "en": "Original Version",
+  "fr": "Version originale"
+ },
+ "t1050": {
+  "en": "Portable x64 version. Extract the full folder then open Dock IPTV.exe.",
+  "fr": "Version portable x64. Extrayez le dossier complet puis ouvrez Dock IPTV.exe."
+ },
+ "t1051": {
+  "en": "Green on black, large pixels, inverted video. 1977.",
+  "fr": "Vert sur noir, gros pixels, vidéo inverse. 1977."
+ },
+ "t1052": {
+  "en": "Empty: it does not appear in the dock.",
+  "fr": "Vide : elle n’apparaît pas dans le dock."
+ },
+ "t1053": {
+  "en": "Video",
+  "fr": "Vidéo"
+ },
+ "t1054": {
+  "en": "Video Club",
+  "fr": "Vidéoclub"
+ },
+ "t1055": {
+  "en": "Playback Speed",
+  "fr": "Vitesse de lecture"
+ },
+ "t1056": {
+  "en": "View in Favorites",
+  "fr": "Voir dans Favoris"
+ },
+ "t1057": {
+  "en": "View Details",
+  "fr": "Voir la fiche"
+ },
+ "t1058": {
+  "en": "Watch Movie",
+  "fr": "Voir le film"
+ },
+ "t1059": {
+  "en": "View Seasons",
+  "fr": "Voir les saisons"
+ },
+ "t1060": {
+  "en": "Volume",
+  "fr": "Volume"
+ },
+ "t1061": {
+  "en": "Volume +",
+  "fr": "Volume +"
+ },
+ "t1062": {
+  "en": "Player Volume",
+  "fr": "Volume du lecteur"
+ },
+ "t1063": {
+  "en": "Volume −",
+  "fr": "Volume −"
+ },
+ "t1064": {
+  "en": "Your subscriptions and playlists.",
+  "fr": "Vos abonnements et vos playlists."
+ },
+ "t1065": {
+  "en": "Your lists and favorites remain intact.",
+  "fr": "Vos listes et favoris restent intacts."
+ },
+ "t1066": {
+  "en": "Your ID",
+  "fr": "Votre identifiant"
+ },
+ "t1067": {
+  "en": "Your Password",
+  "fr": "Votre mot de passe"
+ },
+ "t1068": {
+  "en": "Your browser connects directly to the provider. Your sign-in details stay in memory in this tab.",
+  "fr": "Votre navigateur se connecte directement au fournisseur. Vos identifiants restent en mémoire dans cet onglet."
+ },
+ "t1069": {
+  "en": "Your TV awaits you",
+  "fr": "Votre télévision vous attend"
+ },
+ "t1070": {
+  "en": "Your Episode",
+  "fr": "Votre épisode"
+ },
+ "t1071": {
+  "en": "Watched",
+  "fr": "Vu"
+ },
+ "t1072": {
+  "en": "Verification interrupted. You can try again.",
+  "fr": "Vérification interrompue. Vous pouvez réessayer."
+ },
+ "t1073": {
+  "en": "Checking…",
+  "fr": "Vérification…"
+ },
+ "t1074": {
+  "en": "Check and add",
+  "fr": "Vérifier et ajouter"
+ },
+ "t1075": {
+  "en": "Check and save",
+  "fr": "Vérifier et enregistrer"
+ },
+ "t1076": {
+  "en": "Check the stream or try again.",
+  "fr": "Vérifiez le flux ou réessayez."
+ },
+ "t1077": {
+  "en": "Check the address and access permission in Dock IPTV, or import the M3U file.",
+  "fr": "Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV, ou importez le fichier M3U."
+ },
+ "t1078": {
+  "en": "Xtream Codes",
+  "fr": "Xtream Codes"
+ },
+ "t1079": {
+  "en": "Xtream Codes, M3U link or M3U file",
+  "fr": "Xtream Codes, lien M3U ou fichier M3U"
+ },
+ "t1080": {
+  "en": "YouTube cannot play this trailer in the built-in player.",
+  "fr": "YouTube ne peut pas lire cette bande-annonce dans le lecteur intégré."
+ },
+ "t1081": {
+  "en": "YouTube could not play this trailer. Try again in a moment.",
+  "fr": "YouTube n’a pas pu lire cette bande-annonce. Réessayez dans un instant."
+ },
+ "t1082": {
+  "en": "YouTube did not recognize this app. Retry the trailer.",
+  "fr": "YouTube n’a pas reconnu cette application. Réessayez la bande-annonce."
+ },
+ "t1083": {
+  "en": "Quick zapping",
+  "fr": "Zapping rapide"
+ },
+ "t1084": {
+  "en": "channel",
+  "fr": "chaîne"
+ },
+ "t1085": {
+  "en": "live channel",
+  "fr": "chaîne en direct"
+ },
+ "t1086": {
+  "en": "channels",
+  "fr": "chaînes"
+ },
+ "t1087": {
+  "en": "live channels",
+  "fr": "chaînes en direct"
+ },
+ "t1088": {
+  "en": "in Downloader or in the browser. Open the APK, allow this app to install Dock IPTV if the box asks, then choose Install. Find Dock IPTV in Apps. Compatible with Android 8+.",
+  "fr": "dans Downloader ou dans le navigateur. Ouvrez l’APK, autorisez cette application à installer Dock IPTV si la box le demande, puis choisissez Installer. Retrouvez Dock IPTV dans Applications. Compatible dès Android 8."
+ },
+ "t1089": {
+  "en": "move",
+  "fr": "déplacer"
+ },
+ "t1090": {
+  "en": "format not indicated",
+  "fr": "format non indiqué"
+ },
+ "t1091": {
+  "en": "hls.js if available",
+  "fr": "hls.js si disponible"
+ },
+ "t1092": {
+  "en": "the channels",
+  "fr": "les chaînes"
+ },
+ "t1093": {
+  "en": "the series",
+  "fr": "les séries"
+ },
+ "t1094": {
+  "en": "native",
+  "fr": "native"
+ },
+ "t1095": {
+  "en": "no",
+  "fr": "non"
+ },
+ "t1096": {
+  "en": "yes",
+  "fr": "oui"
+ },
+ "t1097": {
+  "en": "fullscreen",
+  "fr": "plein écran"
+ },
+ "t1098": {
+  "en": "series",
+  "fr": "série"
+ },
+ "t1099": {
+  "en": "series",
+  "fr": "séries"
+ },
+ "t1100": {
+  "en": "done",
+  "fr": "terminé"
+ },
+ "t1101": {
+  "en": "toggle-Auto-resume movies and episodes",
+  "fr": "toggle-Reprendre automatiquement films et épisodes"
+ },
+ "t1102": {
+  "en": "all screens",
+  "fr": "tous les écrans"
+ },
+ "t1103": {
+  "en": "a channel",
+  "fr": "une chaîne"
+ },
+ "t1104": {
+  "en": "a series",
+  "fr": "une série"
+ },
+ "t1105": {
+  "en": "· Control Center",
+  "fr": "·  Centre de contrôle"
+ },
+ "t1106": {
+  "en": "To the right",
+  "fr": "À droite"
+ },
+ "t1107": {
+  "en": "To the left",
+  "fr": "À gauche"
+ },
+ "t1108": {
+  "en": "· Now Showing · Choose a movie",
+  "fr": "À l’affiche · Choisir un film"
+ },
+ "t1109": {
+  "en": "Continue watching",
+  "fr": "À reprendre"
+ },
+ "t1110": {
+  "en": "EP.",
+  "fr": "ÉP."
+ },
+ "t1111": {
+  "en": "Escape",
+  "fr": "Échap"
+ },
+ "t1112": {
+  "en": "Playback attempts failed",
+  "fr": "Échec des tentatives de lecture"
+ },
+ "t1113": {
+  "en": "Lightning",
+  "fr": "Éclair"
+ },
+ "t1114": {
+  "en": "Eco",
+  "fr": "Éco"
+ },
+ "t1115": {
+  "en": "Home Screen",
+  "fr": "Écran d’accueil"
+ },
+ "t1116": {
+  "en": "Episode",
+  "fr": "Épisode"
+ },
+ "t1117": {
+  "en": "Episode %@",
+  "fr": "Épisode %@"
+ },
+ "t1118": {
+  "en": "Episode %lld",
+  "fr": "Épisode %lld"
+ },
+ "t1119": {
+  "en": "Episode %lld, %@",
+  "fr": "Épisode %lld, %@"
+ },
+ "t1120": {
+  "en": "Previous Episode",
+  "fr": "Épisode précédent"
+ },
+ "t1121": {
+  "en": "Next Episode",
+  "fr": "Épisode suivant"
+ },
+ "t1122": {
+  "en": "Episodes",
+  "fr": "Épisodes"
+ },
+ "t1123": {
+  "en": "Clean",
+  "fr": "Épurée"
+ },
+ "t1124": {
+  "en": "Balanced",
+  "fr": "Équilibré"
+ },
+ "t1125": {
+  "en": "Preview State",
+  "fr": "État de l’aperçu"
+ },
+ "t1126": {
+  "en": "Player State",
+  "fr": "État du lecteur"
+ },
+ "t1127": {
+  "en": "Player state, no address or password.",
+  "fr": "État du lecteur, sans adresse ni mot de passe."
+ },
+ "t1128": {
+  "en": "Sparks",
+  "fr": "Étincelles"
+ },
+ "t1129": {
+  "en": "Star",
+  "fr": "Étoile"
+ },
+ "t1130": {
+  "en": "Escape",
+  "fr": "Évasion"
+ },
+ "t1131": {
+  "en": "item",
+  "fr": "élément"
+ },
+ "t1132": {
+  "en": "items",
+  "fr": "éléments"
+ },
+ "t1133": {
+  "en": "episode",
+  "fr": "épisode"
+ },
+ "t1134": {
+  "en": "episodes",
+  "fr": "épisodes"
+ },
+ "t1135": {
+  "en": "← → move, OK place",
+  "fr": "← → la déplacent, OK la pose"
+ },
+ "t1136": {
+  "en": "↑ ↓ select · Enter watch · ← → category · Esc close",
+  "fr": "↑ ↓ choisir  ·  Entrée regarder  ·  ← → catégorie  ·  Échap fermer"
+ },
+ "t1137": {
+  "en": "✓ Watched",
+  "fr": "✓ Vu"
+ },
+ "t1138": {
+  "en": "%@: %@",
+  "fr": "%@ : %@"
+ },
+ "t1139": {
+  "en": "123",
+  "fr": "123"
+ },
+ "t1140": {
+  "en": "Current action: %@",
+  "fr": "Action actuelle : %@"
+ },
+ "t1141": {
+  "en": "Button assignments",
+  "fr": "Affectation des touches"
+ },
+ "t1142": {
+  "en": "Binding saved.",
+  "fr": "Affectation enregistrée."
+ },
+ "t1143": {
+  "en": "Assign: %@",
+  "fr": "Affecter : %@"
+ },
+ "t1144": {
+  "en": "Android · basic buttons",
+  "fr": "Android · touches simples"
+ },
+ "t1145": {
+  "en": "Press a key",
+  "fr": "Appuyez sur une touche"
+ },
+ "t1146": {
+  "en": "Stop",
+  "fr": "Arrêter"
+ },
+ "t1147": {
+  "en": "No button received. The assignment has not changed.",
+  "fr": "Aucune touche reçue. L’affectation n’a pas changé."
+ },
+ "t1148": {
+  "en": "No key was received. Try again with a key this device forwards to the app.",
+  "fr": "Aucune touche reçue. Réessayez avec une touche transmise par cet appareil."
+ },
+ "t1149": {
+  "en": "Fast forward",
+  "fr": "Avance rapide"
+ },
+ "t1150": {
+  "en": "Toggle pointer mode",
+  "fr": "Basculer le pointeur"
+ },
+ "t1151": {
+  "en": "This action is unavailable on this device.",
+  "fr": "Cette action n’est pas disponible sur cet appareil."
+ },
+ "t1152": {
+  "en": "This combination is reserved by the system.",
+  "fr": "Cette combinaison reste réservée au système."
+ },
+ "t1153": {
+  "en": "This button controls “%@”. Reassign it to “%@”?",
+  "fr": "Cette touche commande « %@ ». La réaffecter à « %@ » ?"
+ },
+ "t1154": {
+  "en": "This key is already assigned to another action.",
+  "fr": "Cette touche est déjà affectée à une autre action."
+ },
+ "t1155": {
+  "en": "This button is reserved by the system. Choose another button.",
+  "fr": "Cette touche est réservée au système. Choisissez une autre touche."
+ },
+ "t1156": {
+  "en": "This button is not assigned.",
+  "fr": "Cette touche n’est pas affectée."
+ },
+ "t1157": {
+  "en": "Switch area",
+  "fr": "Changer de zone"
+ },
+ "t1158": {
+  "en": "Change the scroll direction while keeping the selected title.",
+  "fr": "Changer le sens de défilement en conservant le titre sélectionné."
+ },
+ "t1159": {
+  "en": "Each profile keeps its own button assignments.",
+  "fr": "Chaque profil conserve ses propres touches."
+ },
+ "t1160": {
+  "en": "Choose a zone",
+  "fr": "Choisir une zone"
+ },
+ "t1161": {
+  "en": "Choose the continuous grid direction. The selected title stays visible.",
+  "fr": "Choisissez le sens de la grille continue. Le titre sélectionné reste visible."
+ },
+ "t1162": {
+  "en": "Choose an action, then press the desired button.",
+  "fr": "Choisissez une action, puis appuyez sur la touche souhaitée."
+ },
+ "t1163": {
+  "en": "Choose an action, then press the key to assign to it.",
+  "fr": "Choisissez une action, puis appuyez sur la touche à lui affecter."
+ },
+ "t1164": {
+  "en": "Key configuration",
+  "fr": "Configuration des touches"
+ },
+ "t1165": {
+  "en": "Connect a hardware keyboard to detect and use its keys.",
+  "fr": "Connectez un clavier matériel pour détecter et utiliser ses touches."
+ },
+ "t1166": {
+  "en": "In this menu, the original arrows, OK and Back remain available. Escape or Back/Menu cancels detection. System shortcuts and text entry keep their normal behavior.",
+  "fr": "Dans ce menu, les flèches, OK et Retour d’origine restent disponibles. Échap ou Retour/Menu annule la détection. Les raccourcis système et la saisie de texte sont conservés."
+ },
+ "t1167": {
+  "en": "In this menu, arrows, OK and Back remain available to correct an assignment.",
+  "fr": "Dans ce menu, les flèches, OK et Retour restent disponibles pour corriger une affectation."
+ },
+ "t1168": {
+  "en": "Catalog scrolling",
+  "fr": "Défilement du catalogue"
+ },
+ "t1169": {
+  "en": "Detect a key",
+  "fr": "Détecter une touche"
+ },
+ "t1170": {
+  "en": "Backspace",
+  "fr": "Effacement"
+ },
+ "t1171": {
+  "en": "Clear button: %@",
+  "fr": "Effacer la touche : %@"
+ },
+ "t1172": {
+  "en": "Space",
+  "fr": "Espace"
+ },
+ "t1173": {
+  "en": "Down arrow",
+  "fr": "Flèche bas"
+ },
+ "t1174": {
+  "en": "Right arrow",
+  "fr": "Flèche droite"
+ },
+ "t1175": {
+  "en": "Left arrow",
+  "fr": "Flèche gauche"
+ },
+ "t1176": {
+  "en": "Up arrow",
+  "fr": "Flèche haut"
+ },
+ "t1177": {
+  "en": "Guide",
+  "fr": "Guide"
+ },
+ "t1178": {
+  "en": "Horizontal",
+  "fr": "Horizontal"
+ },
+ "t1179": {
+  "en": "Could not save button assignments on this device.",
+  "fr": "Impossible d’enregistrer les touches sur cet appareil."
+ },
+ "t1180": {
+  "en": "Unable to save key bindings.",
+  "fr": "Impossible d’enregistrer les touches."
+ },
+ "t1181": {
+  "en": "Information",
+  "fr": "Informations"
+ },
+ "t1182": {
+  "en": "Detection stops after 12 seconds.",
+  "fr": "La détection s’arrête après 12 secondes."
+ },
+ "t1183": {
+  "en": "Pointer mode is managed by the device; Dock IPTV cannot reassign it here.",
+  "fr": "Le mode pointeur est géré par l’appareil ; Dock IPTV ne peut pas le réaffecter ici."
+ },
+ "t1184": {
+  "en": "Play / Pause",
+  "fr": "Lecture / Pause"
+ },
+ "t1185": {
+  "en": "Bindings are saved separately for each profile. Only keys forwarded by the system can be detected.",
+  "fr": "Les affectations sont conservées séparément pour chaque profil. Seules les touches transmises par le système peuvent être détectées."
+ },
+ "t1186": {
+  "en": "Other profiles and playback settings will be kept.",
+  "fr": "Les autres profils et les réglages de lecture seront conservés."
+ },
+ "t1187": {
+  "en": "This profile’s buttons will return to their defaults. Other profiles are kept.",
+  "fr": "Les touches de ce profil retrouveront leurs valeurs par défaut. Les autres profils sont conservés."
+ },
+ "t1188": {
+  "en": "Menu",
+  "fr": "Menu"
+ },
+ "t1189": {
+  "en": "Multimedia",
+  "fr": "Multimédia"
+ },
+ "t1190": {
+  "en": "Navigation",
+  "fr": "Navigation"
+ },
+ "t1191": {
+  "en": "Unassigned",
+  "fr": "Non affectée"
+ },
+ "t1192": {
+  "en": "OK",
+  "fr": "OK"
+ },
+ "t1193": {
+  "en": "OK / Enter",
+  "fr": "OK / Entrée"
+ },
+ "t1194": {
+  "en": "Page ↑",
+  "fr": "Page ↑"
+ },
+ "t1195": {
+  "en": "Page ↓",
+  "fr": "Page ↓"
+ },
+ "t1196": {
+  "en": "Previous track",
+  "fr": "Piste précédente"
+ },
+ "t1197": {
+  "en": "Next track",
+  "fr": "Piste suivante"
+ },
+ "t1198": {
+  "en": "Active profile: %@",
+  "fr": "Profil actif : %@"
+ },
+ "t1199": {
+  "en": "Remote profile",
+  "fr": "Profil de télécommande"
+ },
+ "t1200": {
+  "en": "Profile reset.",
+  "fr": "Profil réinitialisé."
+ },
+ "t1201": {
+  "en": "Profile restored.",
+  "fr": "Profil rétabli."
+ },
+ "t1202": {
+  "en": "Profiles, button detection and assignments.",
+  "fr": "Profils, détection et affectation des touches."
+ },
+ "t1203": {
+  "en": "Profiles, keyboard bindings and shortcuts.",
+  "fr": "Profils, touches du clavier et raccourcis."
+ },
+ "t1204": {
+  "en": "Profiles, bindings, classic or mouse mode and pointer.",
+  "fr": "Profils, touches, mode classique ou souris et pointeur."
+ },
+ "t1205": {
+  "en": "Back / Menu",
+  "fr": "Retour / Menu"
+ },
+ "t1206": {
+  "en": "Remote Back",
+  "fr": "Retour de la télécommande"
+ },
+ "t1207": {
+  "en": "Back or Escape to cancel. Times out after 10 seconds.",
+  "fr": "Retour ou Échap pour annuler. Expiration après 10 secondes."
+ },
+ "t1208": {
+  "en": "Rewind",
+  "fr": "Retour rapide"
+ },
+ "t1209": {
+  "en": "Reassign",
+  "fr": "Réaffecter"
+ },
+ "t1210": {
+  "en": "Reassign removes the key from the other action. Swap gives it the previous key.",
+  "fr": "Réaffecter retire la touche à l’autre action. Échanger lui donne la touche précédente."
+ },
+ "t1211": {
+  "en": "Reset",
+  "fr": "Réinitialiser"
+ },
+ "t1212": {
+  "en": "Reset this profile",
+  "fr": "Réinitialiser ce profil"
+ },
+ "t1213": {
+  "en": "Reset this profile?",
+  "fr": "Réinitialiser ce profil ?"
+ },
+ "t1214": {
+  "en": "Restore defaults",
+  "fr": "Rétablir"
+ },
+ "t1215": {
+  "en": "Restore this profile",
+  "fr": "Rétablir ce profil"
+ },
+ "t1216": {
+  "en": "Only buttons received by Dock IPTV can be assigned. System buttons remain reserved.",
+  "fr": "Seules les touches reçues par Dock IPTV peuvent être affectées. Les touches du système restent réservées."
+ },
+ "t1217": {
+  "en": "Clickpad Siri Remote",
+  "fr": "Siri Remote clickpad"
+ },
+ "t1218": {
+  "en": "Touch Siri Remote",
+  "fr": "Siri Remote tactile"
+ },
+ "t1219": {
+  "en": "Delete",
+  "fr": "Suppr."
+ },
+ "t1220": {
+  "en": "Tab",
+  "fr": "Tab"
+ },
+ "t1221": {
+  "en": "Blue button",
+  "fr": "Touche bleue"
+ },
+ "t1222": {
+  "en": "Button already in use",
+  "fr": "Touche déjà utilisée"
+ },
+ "t1223": {
+  "en": "Button detected",
+  "fr": "Touche détectée"
+ },
+ "t1224": {
+  "en": "Key detected.",
+  "fr": "Touche détectée."
+ },
+ "t1225": {
+  "en": "Yellow button",
+  "fr": "Touche jaune"
+ },
+ "t1226": {
+  "en": "Red button",
+  "fr": "Touche rouge"
+ },
+ "t1227": {
+  "en": "Green button",
+  "fr": "Touche verte"
+ },
+ "t1228": {
+  "en": "Color buttons",
+  "fr": "Touches de couleur"
+ },
+ "t1229": {
+  "en": "Multimedia remote",
+  "fr": "Télécommande multimédia"
+ },
+ "t1230": {
+  "en": "Large-button remote",
+  "fr": "Télécommande à grandes touches"
+ },
+ "t1231": {
+  "en": "Select",
+  "fr": "Valider"
+ },
+ "t1232": {
+  "en": "Vertical",
+  "fr": "Vertical"
+ },
+ "t1233": {
+  "en": "Swap keys",
+  "fr": "Échanger les touches"
+ },
+ "t1234": {
+  "en": "Watch S%lld · E%lld",
+  "fr": "Voir S%lld · E%lld"
+ },
+ "t1235": {
+  "en": "Resume S%lld · E%lld",
+  "fr": "Reprendre S%lld · E%lld"
+ },
+ "t1236": {
+  "en": "Screen margins",
+  "fr": "Marges de l’écran"
+ },
+ "t1237": {
+  "en": "If the picture runs past the edges of your TV, set them with the test card.",
+  "fr": "Si l’image dépasse des bords du téléviseur, réglez-les avec la mire."
+ },
+ "t1238": {
+  "en": "Set with the test card",
+  "fr": "Régler avec la mire"
+ },
+ "t1239": {
+  "en": "Default values",
+  "fr": "Valeurs d’origine"
+ },
+ "t1240": {
+  "en": "Top left corner (1/2)",
+  "fr": "Coin haut gauche (1/2)"
+ },
+ "t1241": {
+  "en": "Bottom right corner (2/2)",
+  "fr": "Coin bas droit (2/2)"
+ },
+ "t1242": {
+  "en": "With the arrows, bring the bright corner right up to the edge of the picture, without cutting it.",
+  "fr": "Avec les flèches, amenez l’angle lumineux au ras du bord de l’image, sans qu’il soit coupé."
+ },
+ "t1243": {
+  "en": "Top %lld · Bottom %lld · Left %lld · Right %lld",
+  "fr": "Haut %lld · Bas %lld · Gauche %lld · Droite %lld"
+ },
+ "t1244": {
+  "en": "OK: next corner",
+  "fr": "OK : coin suivant"
+ },
+ "t1245": {
+  "en": "OK: save",
+  "fr": "OK : enregistrer"
+ },
+ "t1246": {
+  "en": "Play/Pause: default values",
+  "fr": "Lecture/Pause : valeurs d’origine"
+ },
+ "t1247": {
+  "en": "Back: cancel",
+  "fr": "Retour : annuler"
+ },
+ "t1248": {
+  "en": "Loading the list…",
+  "fr": "Chargement de la liste…"
+ },
+ "t1249": {
+  "en": "Update",
+  "fr": "Mettre à jour"
+ },
+ "t1250": {
+  "en": "Downloading the update…",
+  "fr": "Téléchargement de la mise à jour…"
+ },
+ "t1251": {
+  "en": "Installing the update…",
+  "fr": "Installation de la mise à jour…"
+ },
+ "t1252": {
+  "en": "Confirm the installation on screen.",
+  "fr": "Confirmez l’installation à l’écran."
+ },
+ "t1253": {
+  "en": "The update could not be installed.",
+  "fr": "La mise à jour n’a pas pu être installée."
+ },
+ "t1254": {
+  "en": "Dock IPTV closes to update itself, then opens again. If it does not come back, open it again.",
+  "fr": "Dock IPTV se ferme pour se mettre à jour, puis se rouvre. S’il ne revient pas, relancez-le."
+ },
+ "t1255": {
+  "en": "The update is not installed. If Android has just asked you to allow Dock IPTV to install apps, press “Update” again.",
+  "fr": "La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser Dock IPTV à installer des applications, pressez de nouveau « Mettre à jour »."
+ },
+ "t1256": {
+  "en": "Video player",
+  "fr": "Lecteur vidéo"
+ },
+ "t1257": {
+  "en": "Device player",
+  "fr": "Lecteur de l’appareil"
+ },
+ "t1258": {
+  "en": "Dock IPTV player",
+  "fr": "Lecteur de Dock IPTV"
+ },
+ "t1259": {
+  "en": "The device player also plays what the browser cannot decode. Go back to the Dock IPTV player only if no picture appears.",
+  "fr": "Le lecteur de l’appareil lit aussi ce que le navigateur ne décode pas. Revenez au lecteur de Dock IPTV seulement si l’image n’apparaît pas."
+ },
+ "t1260": {
+  "en": "List update",
+  "fr": "Mise à jour de la liste"
+ },
+ "t1261": {
+  "en": "The list stays on the device and opens without waiting. Dock IPTV reads it again from the provider when it opens, once this delay has passed, or with Refresh.",
+  "fr": "La liste reste sur l’appareil et s’ouvre sans attendre. Dock IPTV la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser."
+ },
+ "t1262": {
+  "en": "Frequency",
+  "fr": "Fréquence"
+ },
+ "t1263": {
+  "en": "1 day",
+  "fr": "1 jour"
+ },
+ "t1264": {
+  "en": "3 days",
+  "fr": "3 jours"
+ },
+ "t1265": {
+  "en": "Manual",
+  "fr": "Manuelle"
+ },
+ "t1266": {
+  "en": "List read from the provider on %@.",
+  "fr": "Liste lue chez le fournisseur le %@."
+ },
+ "t1267": {
+  "en": "The list could not be updated: %1$@ Dock IPTV shows the one from %2$@.",
+  "fr": "La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@."
+ },
+ "t1268": {
+  "en": "Programme guide turned off",
+  "fr": "Guide des programmes désactivé"
+ },
+ "t1269": {
+  "en": "The programme guide is turned off in Settings.",
+  "fr": "Le guide des programmes est désactivé dans les réglages."
+ },
+ "t1270": {
+  "en": "The guide is read from the provider when you watch a channel or open the guide. Turned off, it is never loaded.",
+  "fr": "Le guide est lu chez le fournisseur quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé."
+ },
+ "t1271": {
+  "en": "Automatic tries VLC, then the device player, then the Dock IPTV player. Choose a single one if a stream plays better with it.",
+  "fr": "Automatique essaie VLC, puis le lecteur de l’appareil, puis celui de Dock IPTV. Choisissez-en un seul si un flux se lit mieux avec lui."
+ },
+ "t1272": {
+  "en": "libVLC is a separate component that its license allows to be replaced. It is built for Dock IPTV without its GPL parts: the recipe is published with the application's code, and the notices of its components are in the package.",
+  "fr": "libVLC est un composant séparé que sa licence permet de remplacer. Il est construit pour Dock IPTV sans ses parties sous GPL : la recette est publiée avec le code de l’application, les notices de ses composants sont dans le paquet."
+ },
+ "t1273": {
+  "en": "Previous VLC session not ended: device player only",
+  "fr": "Session VLC précédente non terminée : lecteur de l’appareil uniquement"
+ },
+ "t1274": {
+  "en": "The channel is slow to answer…",
+  "fr": "La chaîne met du temps à répondre…"
+ },
+ "t1275": {
+  "en": "Still nothing: last try…",
+  "fr": "Toujours rien : dernier essai…"
+ },
+ "t1276": {
+  "en": "This channel is only sending sound right now.",
+  "fr": "Cette chaîne n’envoie que du son pour le moment."
+ },
+ "t1277": {
+  "en": "This channel is not sending anything right now.",
+  "fr": "Cette chaîne n’envoie rien pour le moment."
+ },
+ "t1278": {
+  "en": "The provider no longer has this channel.",
+  "fr": "Cette chaîne n’existe plus chez le fournisseur."
+ },
+ "t1279": {
+  "en": "The server refuses this channel. The subscription may already be in use elsewhere.",
+  "fr": "Le serveur refuse cette chaîne. L’abonnement est peut-être déjà utilisé ailleurs."
+ },
+ "t1280": {
+  "en": "This channel’s server is down.",
+  "fr": "Le serveur de cette chaîne est en panne."
+ },
+ "t1281": {
+  "en": "This channel is not sending a picture right now.",
+  "fr": "Cette chaîne n’envoie pas d’image pour le moment."
+ },
+ "t1282": {
+  "en": "This channel could not be played.",
+  "fr": "Cette chaîne n’a pas pu être lue."
+ },
+ "t1283": {
+  "en": "MOVIES",
+  "fr": "FILMS"
+ },
+ "t1284": {
+  "en": "FAVORITES",
+  "fr": "FAVORIS"
+ },
+ "t1285": {
+  "en": "SEARCH",
+  "fr": "RECHERCHE"
+ },
+ "t1286": {
+  "en": "TV CHANNELS",
+  "fr": "CHAÎNES TV"
+ },
+ "t1287": {
+  "en": "Red",
+  "fr": "Rouge"
+ },
+ "t1288": {
+  "en": "Orange",
+  "fr": "Orange"
+ },
+ "t1289": {
+  "en": "Blue",
+  "fr": "Bleu"
+ },
+ "t1290": {
+  "en": "Purple",
+  "fr": "Violet"
+ },
+ "t1291": {
+  "en": "Selection color",
+  "fr": "Couleur de la sélection"
+ },
+ "t1292": {
+  "en": "The frame of the selected channel, cover or button, on every screen.",
+  "fr": "Le cadre de la chaîne, de la jaquette ou du bouton sélectionnés, sur tous les écrans."
+ },
+ "t1293": {
+  "en": "Trailers are looked for in the language of the application, otherwise in the film’s own. The film’s name and year are sent to Wikidata and the Internet Archive, and a video’s identifier to YouTube. The film itself is never played in their place.",
+  "fr": "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube. Le film lui-même n’est jamais lu à leur place."
+ },
+ "t1294": {
+  "en": "Original title and language of films, CC0",
+  "fr": "Titre original et langue des films, CC0"
+ },
+ "t1295": {
+  "en": "Latest additions",
+  "fr": "Derniers ajouts"
+ },
+ "t1296": {
+  "en": "To discover",
+  "fr": "À découvrir"
+ },
+ "t1297": {
+  "en": "Your channels",
+  "fr": "Vos chaînes"
+ },
+ "t1298": {
+  "en": "Recent searches",
+  "fr": "Recherches récentes"
+ },
+ "t1299": {
+  "en": "All pages",
+  "fr": "Toutes les pages"
+ },
+ "t1300": {
+  "en": "Search again",
+  "fr": "Refaire cette recherche"
+ },
+ "t1301": {
+  "en": "Resume · %lld%% watched",
+  "fr": "Reprendre · %lld %% vus"
+ },
+ "t1302": {
+  "en": "Title pages",
+  "fr": "Fiches"
+ },
+ "t1303": {
+  "en": "Hold to choose favorites and lists.",
+  "fr": "Maintenir pour choisir les favoris et les listes."
+ },
+ "t1304": {
+  "en": "Waiting",
+  "fr": "En attente"
+ },
+ "t1305": {
+  "en": "Unavailable",
+  "fr": "Indisponible"
+ },
+ "t1306": {
+  "en": "No guide",
+  "fr": "Sans guide"
+ },
+ "t1307": {
+  "en": "Load the programme guide",
+  "fr": "Charger le guide des programmes"
+ },
+ "t1308": {
+  "en": "Without the guide, the list opens faster.",
+  "fr": "Sans guide, la liste s’ouvre plus vite."
+ },
+ "t1309": {
+  "en": "The guide is loaded with the list, then kept up to date when you watch a channel or open the guide. Turned off, it is never loaded and the list opens faster.",
+  "fr": "Le guide est chargé avec la liste, puis tenu à jour quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé et la liste s’ouvre plus vite."
+ },
+ "t1310": {
+  "en": "On demand",
+  "fr": "À la demande"
+ },
+ "t1311": {
+  "en": "The guide is requested from the provider for the channels shown on screen. When turned off, it is never requested.",
+  "fr": "Le guide est demandé au fournisseur pour les chaînes affichées à l’écran. Désactivé, il n’est jamais demandé."
+ },
+ "t1312": {
+  "en": "Two hours earlier",
+  "fr": "Deux heures plus tôt"
+ },
+ "t1313": {
+  "en": "Two hours later",
+  "fr": "Deux heures plus tard"
+ },
+ "t1314": {
+  "en": "Language, selection, theme, backgrounds, colors and detail cards.",
+  "fr": "Langue, sélection, thème, fonds, couleurs et fiches."
+ },
+ "t1315": {
+  "en": "The language of menus and messages.",
+  "fr": "La langue des menus et des messages."
+ },
+ "t1316": {
+  "en": "The look of the dock and windows, on all screens or screen by screen.",
+  "fr": "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran."
+ },
+ "t1317": {
+  "en": "Try in full screen",
+  "fr": "Essayer en plein écran"
+ },
+ "t1318": {
+  "en": "Screen by screen",
+  "fr": "Écran par écran"
+ },
+ "t1319": {
+  "en": "Backgrounds",
+  "fr": "Fonds d’écran"
+ },
+ "t1320": {
+  "en": "The images behind each screen, one at a time or as a slideshow.",
+  "fr": "Les images derrière chaque écran, seules ou en diaporama."
+ },
+ "t1321": {
+  "en": "Solid background",
+  "fr": "Fond uni"
+ },
+ "t1322": {
+  "en": "Still image",
+  "fr": "Image fixe"
+ },
+ "t1323": {
+  "en": "Per screen",
+  "fr": "Par écran"
+ },
+ "t1324": {
+  "en": "Reset the appearance of all screens.",
+  "fr": "Réinitialiser l’apparence de tous les écrans."
+ }
+}
