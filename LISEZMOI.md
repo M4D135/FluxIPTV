@@ -18,3 +18,12 @@ Apple TV, Mac, iPhone, iPad, Android TV, LG, webOS, Windows, Linux, YouTube, TMD
 URL, HTTP, HTTPS, Wi-Fi, VPN, 4K, HD, HDR, Dolby.
 
 Résultat : `corrections/<langue>.json`, `{"t0123": "texte corrigé"}`, seulement les textes corrigés.
+
+## Ajout : six langues plus anciennes
+
+Après `vi`, relire de la même façon `brouillons/es.json`, `pt.json`, `ru.json`, `zh-Hans.json`, `ja.json`, `ar.json`
+(traductions antérieures à 0.9.57 ; 14 textes y sont neufs). `pt` = portugais du Brésil : harmoniser (« tela », pas
+« ecrã » ; aucun mot espagnol). Résultat : `corrections/<langue>.json`, comme pour les autres.
+
+Contexte : « Two hours earlier » et « Two hours later » sont deux boutons du guide TV qui décalent la grille de deux
+heures vers le passé ou vers l'avenir, pas « il y a deux heures » ni « dans deux heures ».
