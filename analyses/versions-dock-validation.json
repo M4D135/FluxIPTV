@@ -1,0 +1,374 @@
+{
+  "format": 1,
+  "date": "2026-12-05",
+  "depot": "M4D135/FluxIPTV",
+  "branche_publication": "analyses-0.9.58",
+  "reference": "99f433151bc1d3009e04996ac6b07f47445dec97",
+  "statut": "Patch fonctionnel préparé et vérifié dans une copie isolée ; application native Apple non compilée et non exécutée.",
+  "patch": {
+    "sourceCommit": "99f433151bc1d3009e04996ac6b07f47445dec97",
+    "patch": "analyses/versions-dock.patch",
+    "patchSHA256": "57c95d3f0d737d3fea8c5d6aa3d2902ce7850540fda61f37f500529c8703aacd",
+    "patchBytes": 257557,
+    "changedFiles": [
+      {
+        "path": "FluxIPTV-AppleTV.xcodeproj/project.pbxproj",
+        "status": "modified",
+        "sha256": "3735053d30efc2534d6e1b55f2d12a7fd4269e264c38c04e0116b8640e22bc19",
+        "size": 52737
+      },
+      {
+        "path": "FluxIPTV.xcodeproj/project.pbxproj",
+        "status": "modified",
+        "sha256": "2cde704abef6e1c296b0b0af6d7b35b58adb6864c3aa1c3bb1d3ca20eeab1b5e",
+        "size": 102702
+      },
+      {
+        "path": "FluxIPTVMac/ContentView.swift",
+        "status": "modified",
+        "sha256": "e18631f093e92720e40cf60f118451b918a9eb8ca63520e1c440098f0e62a1af",
+        "size": 548799
+      },
+      {
+        "path": "FluxIPTVMac/FavoriteAssignmentSheet.swift",
+        "status": "modified",
+        "sha256": "fc8563b8331dee22300bb9aa4b322476c98e6ffe9ba8539fdd4c51a83db49ec8",
+        "size": 24556
+      },
+      {
+        "path": "FluxIPTVMac/IPTVLibrary.swift",
+        "status": "modified",
+        "sha256": "4e51a706e0b3769576977a1964413a9fc871de49b141c86eb3c2943173ef43fb",
+        "size": 97025
+      },
+      {
+        "path": "FluxIPTVMac/MediaDetailPresentation.swift",
+        "status": "modified",
+        "sha256": "c1ef010e366081aa0a90c1ad1dc602bdff0e701511cd360b3ae0e02465038c5f",
+        "size": 116214
+      },
+      {
+        "path": "FluxIPTVMac/PlaybackController.swift",
+        "status": "modified",
+        "sha256": "018ad53219670d38b5c6570de9a8d111ee6c2e3a0c632a61b35057e9f746f74f",
+        "size": 80095
+      },
+      {
+        "path": "Sources/FluxIPTVCore/CatalogIndex.swift",
+        "status": "modified",
+        "sha256": "94e1e17afd5d70c89255e34fddf79b7ade54e6802d9a1066c3fcd19ee485d19d",
+        "size": 39235
+      },
+      {
+        "path": "Sources/FluxIPTVCore/CatalogVersionPreferences.swift",
+        "status": "added",
+        "sha256": "7fea7db81bd8ee16b8d1b0cb449be2f329ae32503f5a6090b14b922bf37cfd78",
+        "size": 2565
+      },
+      {
+        "path": "Sources/FluxIPTVCore/CatalogVersions.swift",
+        "status": "added",
+        "sha256": "2af557eb1a5ad673db655df9b43688dfbda9dd94e3f9466a49f5e1b29fb2be5b",
+        "size": 17504
+      },
+      {
+        "path": "Sources/FluxIPTVCore/DockShelf.swift",
+        "status": "modified",
+        "sha256": "319d47d30b2d597b21754576a5a4dcdee3e0695651599f2740dfda4bc7cb6230",
+        "size": 35565
+      },
+      {
+        "path": "Sources/FluxIPTVCore/FavoritePresets.swift",
+        "status": "modified",
+        "sha256": "41051553788b95efaa34fd759106d07c4be4c543435af3fa653c95148ea6bb7e",
+        "size": 6937
+      },
+      {
+        "path": "Sources/FluxIPTVCore/ViewingHistory.swift",
+        "status": "modified",
+        "sha256": "1afecaabbffb7817c6d5d20441c34db55a5dde093568011cea9ad78b3b093be1",
+        "size": 4528
+      },
+      {
+        "path": "Tests/FluxIPTVCoreTests/CatalogVersionFavoritesTests.swift",
+        "status": "added",
+        "sha256": "47fa15e7a121bcd1587bc853e7343a199a635f8b1bef84ced36b2e200769848f",
+        "size": 5898
+      },
+      {
+        "path": "Tests/FluxIPTVCoreTests/CatalogVersionPreferencesTests.swift",
+        "status": "added",
+        "sha256": "80560671b5d2c43dc6625c7392a58fc9c0521ba77a5c51fe4d2831710ac6d645",
+        "size": 3857
+      },
+      {
+        "path": "Tests/FluxIPTVCoreTests/CatalogVersionsTests.swift",
+        "status": "added",
+        "sha256": "62d9ce06e5d0050d39fc6ae77c76a2b4b9094c569a12d2a6ba20498606044785",
+        "size": 21401
+      },
+      {
+        "path": "Tests/FluxIPTVCoreTests/ViewingHistoryAliasesTests.swift",
+        "status": "added",
+        "sha256": "a43a09892daaad4c6246a79cae781d3a9e9a61d60558a790e2d201a0c06f9e52",
+        "size": 2416
+      },
+      {
+        "path": "Tests/Native/CatalogCountsSmoke.swift",
+        "status": "modified",
+        "sha256": "d877be5cbf827cd764a956c50c1d43d2308f5c99a2568a5bcf0363cdcb703ee2",
+        "size": 37668
+      },
+      {
+        "path": "Tests/Native/TVRemoteNavigationTests.swift",
+        "status": "modified",
+        "sha256": "c908e5428f7b0fd9dc07c9a444b5c91c858c08be54361da798a37c0c65a92c24",
+        "size": 307333
+      },
+      {
+        "path": "scripts/test-catalog-versions.sh",
+        "status": "added",
+        "sha256": "d19a325ef7b59432b365e6101147d1e0ef77ede04dbdfae6e2812125b11333e7",
+        "size": 2975
+      }
+    ],
+    "applyCheck": "passed",
+    "applyAndHashComparison": "passed in isolated copy of all affected baseline files",
+    "sourceWorktreeStatus": ""
+  },
+  "tests_coeur": {
+    "swift": "6.4.3",
+    "target": "x86_64-unknown-linux-gnu",
+    "command": "SWIFT_BIN=/path/to/swift KEEP_CATALOG_TESTS=1 scripts/test-catalog-versions.sh",
+    "scope": "14 selected XCTest files; all core sources; not full package or native Apple tests",
+    "manifest_files": 78,
+    "differences_from_feature": [],
+    "suites": [
+      {
+        "suite": "CatalogBrowsingStateTests",
+        "tests": 9,
+        "failures": 0
+      },
+      {
+        "suite": "CatalogIndexTests",
+        "tests": 7,
+        "failures": 0
+      },
+      {
+        "suite": "CatalogSearchTests",
+        "tests": 6,
+        "failures": 0
+      },
+      {
+        "suite": "CatalogVersionFavoritesTests",
+        "tests": 4,
+        "failures": 0
+      },
+      {
+        "suite": "CatalogVersionPreferencesTests",
+        "tests": 4,
+        "failures": 0
+      },
+      {
+        "suite": "CatalogVersionsTests",
+        "tests": 22,
+        "failures": 0
+      },
+      {
+        "suite": "ContinuousCatalogNavigationTests",
+        "tests": 9,
+        "failures": 0
+      },
+      {
+        "suite": "DockModelTests",
+        "tests": 15,
+        "failures": 0
+      },
+      {
+        "suite": "DockShelfTests",
+        "tests": 17,
+        "failures": 0
+      },
+      {
+        "suite": "FavoritePresetsTests",
+        "tests": 6,
+        "failures": 0
+      },
+      {
+        "suite": "MediaLanguageTests",
+        "tests": 6,
+        "failures": 0
+      },
+      {
+        "suite": "NavigationHistoryTests",
+        "tests": 5,
+        "failures": 0
+      },
+      {
+        "suite": "ViewingHistoryAliasesTests",
+        "tests": 3,
+        "failures": 0
+      },
+      {
+        "suite": "ViewingHistoryTests",
+        "tests": 3,
+        "failures": 0
+      }
+    ],
+    "total": 116,
+    "echecs": 0,
+    "sha256_fichiers_compiles": {
+      "Sources/FluxIPTVCore/ArtworkGate.swift": "a77b1d70d4d2a39e5adfb57795ca03056bae03d813fae381332a562fc58d9407",
+      "Sources/FluxIPTVCore/ByteSearch.swift": "ecf652eb1e20c9fc935fe10b426a4f85715bcd4b2b32b2cfa1beb896a40fe80b",
+      "Sources/FluxIPTVCore/CaseBackMediaLayout.swift": "06be28dcbdfb0add2d1121e669ad4ba612bb91d3ccfaa66ef60ef2d8e76345eb",
+      "Sources/FluxIPTVCore/CaseCarousel.swift": "e5294a28cbcd7945ca610b6b53208cf0a338af9773f74db2411a3b7e9db29635",
+      "Sources/FluxIPTVCore/CaseFaceLayout.swift": "fccb3dd2f241e61b483a38c778d0fdcd6f53a0217e063dfbe907de34144d4b4b",
+      "Sources/FluxIPTVCore/CaseInspectorNavigation.swift": "14dd1f3cae44ffc2547c31a287f09f31875b118eef26514b70ee139207b0d340",
+      "Sources/FluxIPTVCore/CasePackageFormat.swift": "d3fc684ee22340811cb381225ffd15337dd14c2156eba8fa0653882dda5da3da",
+      "Sources/FluxIPTVCore/CasePadRotation.swift": "b3eb782123324fb05233728246736c0484730196633dfa04283b7bba5e80f3bb",
+      "Sources/FluxIPTVCore/CasePreviewFacing.swift": "91aa763fbdc3f157dd56f6446a28e07fe4a29ca2750aab12d42e90b7a30725db",
+      "Sources/FluxIPTVCore/CasePreviewProjection.swift": "3b12f03e60a91d996dd411544350629fbfa7b021b7958f307f7f303215736204",
+      "Sources/FluxIPTVCore/CatalogBrowsingState.swift": "64efac4588f168e035fd841ac929558bfc8cb3d0481ca9da2319f1c1dd007353",
+      "Sources/FluxIPTVCore/CatalogIndex.swift": "94e1e17afd5d70c89255e34fddf79b7ade54e6802d9a1066c3fcd19ee485d19d",
+      "Sources/FluxIPTVCore/CatalogScrollAxis.swift": "40b0ac4d2d96f8b80b7e8ddebf6a02cbb8713bf56f3be97ed7847b1ecbc70942",
+      "Sources/FluxIPTVCore/CatalogVersionPreferences.swift": "7fea7db81bd8ee16b8d1b0cb449be2f329ae32503f5a6090b14b922bf37cfd78",
+      "Sources/FluxIPTVCore/CatalogVersions.swift": "2af557eb1a5ad673db655df9b43688dfbda9dd94e3f9466a49f5e1b29fb2be5b",
+      "Sources/FluxIPTVCore/ClubInterfaceProfile.swift": "192a0110621ed8027950ad5ad2415e9d05d6e303c2877029f8ed0adbb6f52006",
+      "Sources/FluxIPTVCore/DeskChoices.swift": "afee714de7e3b88917a6796d177b4798cfaa3d049c41878f6e4d164d0fbe3da2",
+      "Sources/FluxIPTVCore/DeskNavigation.swift": "63268b30deb616b0de88ce21b8f1914aaae4e6d84f822366147e08a2ae13b4d4",
+      "Sources/FluxIPTVCore/DeskPanels.swift": "940e0eb3b89d8e3eb226f6a1116770e2b2b16194b23b0e30b919576e56a47f5f",
+      "Sources/FluxIPTVCore/DeskZones.swift": "40b747a8d9f95f7f515647cc1caaf353e206dde884e192968e7c941272fffaf7",
+      "Sources/FluxIPTVCore/DeviceQuality.swift": "fd4a49961fe53faf1063fa78091bdb04b6551b4387923f196aa9a3be0090f965",
+      "Sources/FluxIPTVCore/DockModel.swift": "f9eff56b343525c4e734e22832413a867aa8efaa681ba9c3d8ee07d4bba79b51",
+      "Sources/FluxIPTVCore/DockShelf.swift": "319d47d30b2d597b21754576a5a4dcdee3e0695651599f2740dfda4bc7cb6230",
+      "Sources/FluxIPTVCore/FavoritePresets.swift": "41051553788b95efaa34fd759106d07c4be4c543435af3fa653c95148ea6bb7e",
+      "Sources/FluxIPTVCore/FilmIdentity.swift": "0f9b5603dd13d2007e8503b50463237c15624bace2cb1285455a4c2ac26da2ff",
+      "Sources/FluxIPTVCore/FocusLean.swift": "04463867ea04983ed1b8a4e69142b67eb1aca98897e3e0d075a6397c78832485",
+      "Sources/FluxIPTVCore/HomeShelf.swift": "d7f2927ca2e521d5d7d05f746d5734ce45fb7710779170c407ed46bd17609c2f",
+      "Sources/FluxIPTVCore/IPTVModels.swift": "904a7944a3a09c5e1de86e9e26f1ddc0efdabf937760f07bf8ccfb0d16ab65cd",
+      "Sources/FluxIPTVCore/ListLoading.swift": "aa220a9a259a790714b2d587db9b342c3d015f1656f95b93edb2ed844cc386e4",
+      "Sources/FluxIPTVCore/LiveCountry.swift": "030d22ea13fce544469b801df74cc693311a444ae40e8c878985f629d5a89a57",
+      "Sources/FluxIPTVCore/LiveOpening.swift": "72bb3f714422631ae72dbed7660e4be5a3ea9b4074c2f4498bb91f8264922255",
+      "Sources/FluxIPTVCore/LiveTVNavigation.swift": "1eb64dc1f1af0c06c5470492ff33ef419fad2a60ff2e67580c50b823b4114ff9",
+      "Sources/FluxIPTVCore/LiveTVPreviewDelay.swift": "1509f6cf8f5d1e3e7da55d7f474d777e8c78bf4b0291e590e2485609150b8ed7",
+      "Sources/FluxIPTVCore/M3UParser.swift": "8a20da00269745d5f788cdf5ace855f9bbeff704de5c806e661307fae76da44b",
+      "Sources/FluxIPTVCore/MediaEnvironment.swift": "cb0d2b6c72903bb82e9828866e99e7600ed8e8ddc2ab2990a1ee2436f6fe6745",
+      "Sources/FluxIPTVCore/MediaLanguage.swift": "94bc2d8285cda128400d11b064257ec1b9ba5dc0ccfb93492d59c32cfda8090d",
+      "Sources/FluxIPTVCore/NavigationHistory.swift": "3134539189d0407c796d67c9d345e1e5aae8d35bb88ac10c435bfed50b4ab319",
+      "Sources/FluxIPTVCore/PlaybackDiagnostics.swift": "a68e7a5534962d342db349c3211365a96df3f7769d9ecdfb91d5f3e1074178de",
+      "Sources/FluxIPTVCore/PlaybackPlan.swift": "975eec4a4c134e061bc813df1156505db1578485392b653a6bda86ae73b05630",
+      "Sources/FluxIPTVCore/PlaybackRecovery.swift": "8632eab841afd7a08876bfe772c72ee7c72ad01b309a1820b193bd4ce88b3632",
+      "Sources/FluxIPTVCore/PlaybackSettings.swift": "3a6759b5bf27ea729cf9a0baeb828023169513dff463a00016923f21b5783475",
+      "Sources/FluxIPTVCore/PrivateCredentialStore.swift": "cfab93830a55c49b7c40c9155e77827717f8ca2b36386a6fdae9b5af74285944",
+      "Sources/FluxIPTVCore/ProceduralCase.swift": "afc3ffa733c6f5627e7e2595b34136db1b45ea27819a580f836e8cedfb9a282f",
+      "Sources/FluxIPTVCore/ProceduralCinema.swift": "fc5510ba463e77d0ae626b28c485e018ac55a4d568c545444bf76a74311bc044",
+      "Sources/FluxIPTVCore/ProgrammeGuide.swift": "523b92fe9c355883685348cdee905b7c19d49f72e357a938be1141fb5b05f5ce",
+      "Sources/FluxIPTVCore/RemoteKeyMapping.swift": "28bb116d939124e4e5882478adbf4d6b6765b04dc831b0b9630bdc031970bcfe",
+      "Sources/FluxIPTVCore/RemoteNavigation.swift": "827025573187603a8029f266488596c5985442595cb6caaf032a8270df782b00",
+      "Sources/FluxIPTVCore/RemotePointer.swift": "49ee70a1b358021e0fe6acdc63347b59d03c52da4fe878471a2ed934b6b25487",
+      "Sources/FluxIPTVCore/RemotePointerAxis.swift": "87c70e9d21adc92e8a11f9c0d67c59dc80e7b577ff3346d5c0ae0ddee68d04c3",
+      "Sources/FluxIPTVCore/ScreenMargins.swift": "53bb888508e70dbd23aaa471445c385bf0f69734b2a931fd5b649a970fd604b2",
+      "Sources/FluxIPTVCore/SelectionColor.swift": "347bc9ea0218ce9133425cacbb32a20b91f59e375d7655a0a35d7435230bd1e7",
+      "Sources/FluxIPTVCore/SelectionShade.swift": "089910322f7acb565caef1019e3ad72d5eef304c11f3f859b81db46e95167f09",
+      "Sources/FluxIPTVCore/SpaceAppearance.swift": "a25252e930b3dff4f014761d218856642f2bd255c40ed7688c643208190bad13",
+      "Sources/FluxIPTVCore/SynopsisPages.swift": "b1f9c3abadbfd687b804e82edd9395559f03ab18fddbeef040900072e62ff82b",
+      "Sources/FluxIPTVCore/TitleFacts.swift": "b04712310ce5536e4a1833322765ac59565e36c99ff39bdfa88b1cda0d9bc550",
+      "Sources/FluxIPTVCore/TrackMemory.swift": "eb9d702588a33eb76aceda7ebbfb050d1b16f9b01b70bbcc120300234232a2e2",
+      "Sources/FluxIPTVCore/TrailerLookup.swift": "3b8b5b84a376af84d7ebbee402465a668312916ef8410195fcb6acd113f19edd",
+      "Sources/FluxIPTVCore/TrailerPreview.swift": "2ddd057e780e461593d6baee163c919ae1a67089d5da39d7aa46f2c221717c9d",
+      "Sources/FluxIPTVCore/TrailerSearch.swift": "9b98de96d9a184493446198cb38182ec71d1249516d2ee17cf9d49376ad93e97",
+      "Sources/FluxIPTVCore/TrailerSpeech.swift": "801552d4797e1cbabb1c53bc0ebeb7282fb626991e3a9b976a44b68da28f2be3",
+      "Sources/FluxIPTVCore/VideoClubTheme.swift": "eedae5266e67ad524bd94df074386cdc13ae029e04c8ab04e839f9ffa9bdb534",
+      "Sources/FluxIPTVCore/ViewingHistory.swift": "1afecaabbffb7817c6d5d20441c34db55a5dde093568011cea9ad78b3b093be1",
+      "Sources/FluxIPTVCore/XtreamClient.swift": "e83ec877d20bc00bc8ae2a959ac8001794e023c86a73853460278520bd906021",
+      "Sources/FluxIPTVCore/XtreamLogin.swift": "4f74711eb1aca5aa69633ea5498273d230ada2640cfbd8ddd1af47823781b4df",
+      "Tests/FluxIPTVCoreTests/CatalogBrowsingStateTests.swift": "302339d49e95a67752a1c0db913d0745cbc69e07d83aefca71dec5a762feadd6",
+      "Tests/FluxIPTVCoreTests/CatalogIndexTests.swift": "8b6487e0e53b3533f5dda8faabd827852305ac70a1858cad9122cbdd70d6b2a7",
+      "Tests/FluxIPTVCoreTests/CatalogSearchTests.swift": "f014aeb0f3c5b2e5b06ecd74af0d9def496e2bcdcdcf9fff89d1f746fe7bf435",
+      "Tests/FluxIPTVCoreTests/CatalogVersionFavoritesTests.swift": "47fa15e7a121bcd1587bc853e7343a199a635f8b1bef84ced36b2e200769848f",
+      "Tests/FluxIPTVCoreTests/CatalogVersionPreferencesTests.swift": "80560671b5d2c43dc6625c7392a58fc9c0521ba77a5c51fe4d2831710ac6d645",
+      "Tests/FluxIPTVCoreTests/CatalogVersionsTests.swift": "62d9ce06e5d0050d39fc6ae77c76a2b4b9094c569a12d2a6ba20498606044785",
+      "Tests/FluxIPTVCoreTests/ContinuousCatalogNavigationTests.swift": "3c7d1e0f7f54c9c2a3d27c97fa5d3fa5f30e9f57614951767b6e9e89255e675a",
+      "Tests/FluxIPTVCoreTests/DockModelTests.swift": "60f1b018b30672036fd5907ecd98c13d3a368e1ab529463d262d7a8d791fad22",
+      "Tests/FluxIPTVCoreTests/DockShelfTests.swift": "7ef489304fe1b9655713d7250d7a446fd40b08caae4ee2d6e69cee7457f74cdc",
+      "Tests/FluxIPTVCoreTests/FavoritePresetsTests.swift": "3522b5b7ffe3443a894c3e630bd2a49376de4fd99f7de81c549e6e644f1a1ab0",
+      "Tests/FluxIPTVCoreTests/MediaLanguageTests.swift": "31b56af43aa0f9971302b37e8882d41b15087de1799772b375d15e0ec57e71af",
+      "Tests/FluxIPTVCoreTests/NavigationHistoryTests.swift": "edc81cb165e9cc56168434822060a3f61aae3c1a615e533a6c6a13dee680f61d",
+      "Tests/FluxIPTVCoreTests/ViewingHistoryAliasesTests.swift": "a43a09892daaad4c6246a79cae781d3a9e9a61d60558a790e2d201a0c06f9e52",
+      "Tests/FluxIPTVCoreTests/ViewingHistoryTests.swift": "38fe3ae393d95edb71ed87cd5d788126272ab45069102ce4a9ab2205b9fa6c63"
+    },
+    "journal_sha256": "8bea8315a5faa61a5e3838345a6823b1126af0b8c4a37c44917c6dddc87aa361",
+    "journal_complet": "Validation ciblée : 14 fichiers de tests, copie temporaire isolée.\nSwift version 6.4.3 (swift-6.4.3-RELEASE)\nTarget: x86_64-unknown-linux-gnu\nBuilding for debugging...\n[Pre-planning 1 / 95]\n[Planning deferred tasks]\n[27 / 50] FluxIPTVCore\n[30 / 59] FluxIPTVCore\n[33 / 59] FluxIPTVCore\n[37 / 59] FluxIPTVCore\n[38 / 59] FluxIPTVCoreTests-product\n[39 / 59] FluxIPTVCoreTests-product\n[42 / 59] FluxIPTVCore\n[42 / 59]\n[45 / 70] FluxIPTVCoreTests-product\n[47 / 70] FluxIPTVCoreTests-product\n[52 / 70] FluxIPTVCoreTests-product\n[54 / 71] FluxIPTVCoreTests-test-runner\n[55 / 71] FluxIPTVCoreTests-product\n[57 / 71] FluxIPTVCoreTests-product\n[58 / 71] FluxIPTVCore\n[60 / 71]\n[64 / 72] FluxIPTVCoreTests-product\n[68 / 75] FluxIPTVCoreTests-test-runner\n[72 / 75] FluxIPTVCoreTests-test-runner\n[76 / 76] FluxIPTVCoreTests-test-runner\nBuild complete! (16.22 secs)\nTest Suite 'All tests' started at 2026-12-05 11:04:37.954\nTest Suite 'Debug-linux-x86_64.xctest' started at 2026-12-05 11:04:37.957\nTest Suite 'CatalogBrowsingStateTests' started at 2026-12-05 11:04:37.957\nTest Case 'CatalogBrowsingStateTests.testCorruptAndUnsupportedStorageFallBackAndSparseStateDecodes' started at 2026-12-05 11:04:37.957\nTest Case 'CatalogBrowsingStateTests.testCorruptAndUnsupportedStorageFallBackAndSparseStateDecodes' passed (0.002 seconds)\nTest Case 'CatalogBrowsingStateTests.testEmptySearchResultsKeepTheExistingCountryAndCategory' started at 2026-12-05 11:04:37.958\nTest Case 'CatalogBrowsingStateTests.testEmptySearchResultsKeepTheExistingCountryAndCategory' passed (0.114 seconds)\nTest Case 'CatalogBrowsingStateTests.testFavoriteMembershipAndSelectionAreValidatedTogether' started at 2026-12-05 11:04:38.073\nTest Case 'CatalogBrowsingStateTests.testFavoriteMembershipAndSelectionAreValidatedTogether' passed (0.0 seconds)\nTest Case 'CatalogBrowsingStateTests.testLegacyFacetMigratesAndMultipleSelectionsSurviveReload' started at 2026-12-05 11:04:38.073\nTest Case 'CatalogBrowsingStateTests.testLegacyFacetMigratesAndMultipleSelectionsSurviveReload' passed (0.001 seconds)\nTest Case 'CatalogBrowsingStateTests.testRefreshReconcilesOnlyMissingOrIncompatibleChoices' started at 2026-12-05 11:04:38.074\nTest Case 'CatalogBrowsingStateTests.testRefreshReconcilesOnlyMissingOrIncompatibleChoices' passed (0.0 seconds)\nTest Case 'CatalogBrowsingStateTests.testRemovingSourceDoesNotEraseOtherSourceAndSections' started at 2026-12-05 11:04:38.074\nTest Case 'CatalogBrowsingStateTests.testRemovingSourceDoesNotEraseOtherSourceAndSections' passed (0.0 seconds)\nTest Case 'CatalogBrowsingStateTests.testRoundTripSeparatesEverySourceAndMediaSection' started at 2026-12-05 11:04:38.074\nTest Case 'CatalogBrowsingStateTests.testRoundTripSeparatesEverySourceAndMediaSection' passed (0.0 seconds)\nTest Case 'CatalogBrowsingStateTests.testSidebarCountsUseUnionOfFacetsEvenWithEmptyFavorites' started at 2026-12-05 11:04:38.075\nTest Case 'CatalogBrowsingStateTests.testSidebarCountsUseUnionOfFacetsEvenWithEmptyFavorites' passed (0.012 seconds)\nTest Case 'CatalogBrowsingStateTests.testUnknownCountryRemainsSelectableAndMoviesDoNotInheritCountry' started at 2026-12-05 11:04:38.086\nTest Case 'CatalogBrowsingStateTests.testUnknownCountryRemainsSelectableAndMoviesDoNotInheritCountry' passed (0.001 seconds)\nTest Suite 'CatalogBrowsingStateTests' passed at 2026-12-05 11:04:38.087\n\t Executed 9 tests, with 0 failures (0 unexpected) in 0.13 (0.13) seconds\nTest Suite 'CatalogIndexTests' started at 2026-12-05 11:04:38.087\nTest Case 'CatalogIndexTests.testCompleteCatalogScopeNeverMeansHistoryOrPreset' started at 2026-12-05 11:04:38.087\nTest Case 'CatalogIndexTests.testCompleteCatalogScopeNeverMeansHistoryOrPreset' passed (0.0 seconds)\nTest Case 'CatalogIndexTests.testContiguousCategoryAtAnOffsetAndSparseSelectionKeepCatalogueIDs' started at 2026-12-05 11:04:38.087\nTest Case 'CatalogIndexTests.testContiguousCategoryAtAnOffsetAndSparseSelectionKeepCatalogueIDs' passed (0.0 seconds)\nTest Case 'CatalogIndexTests.testInspectionCrossesGridPagesAndKeepsNeighborsFromSelectedScope' started at 2026-12-05 11:04:38.088\nTest Case 'CatalogIndexTests.testInspectionCrossesGridPagesAndKeepsNeighborsFromSelectedScope' passed (0.0 seconds)\nTest Case 'CatalogIndexTests.testKindGroupSearchAndFavorites' started at 2026-12-05 11:04:38.088\nTest Case 'CatalogIndexTests.testKindGroupSearchAndFavorites' passed (0.0 seconds)\nTest Case 'CatalogIndexTests.testPagingAndHistoryKeepOrder' started at 2026-12-05 11:04:38.089\nTest Case 'CatalogIndexTests.testPagingAndHistoryKeepOrder' passed (0.0 seconds)\nTest Case 'CatalogIndexTests.testSixtyThousandTitlesRemainAddressableAcrossPages' started at 2026-12-05 11:04:38.089\nCATALOG BENCH (Linux XCTest, debug): 60000 titres indexés en 393.31 ms (génération incluse), 59999 déplacements en 49.63 ms\nTest Case 'CatalogIndexTests.testSixtyThousandTitlesRemainAddressableAcrossPages' passed (0.447 seconds)\nTest Case 'CatalogIndexTests.testVirtualGridMatchesOldFocusAlgorithm' started at 2026-12-05 11:04:38.536\nTest Case 'CatalogIndexTests.testVirtualGridMatchesOldFocusAlgorithm' passed (0.003 seconds)\nTest Suite 'CatalogIndexTests' passed at 2026-12-05 11:04:38.539\n\t Executed 7 tests, with 0 failures (0 unexpected) in 0.451 (0.451) seconds\nTest Suite 'CatalogSearchTests' started at 2026-12-05 11:04:38.539\nTest Case 'CatalogSearchTests.testLanguagesAndCountriesFilterTheSearch' started at 2026-12-05 11:04:38.539\nTest Case 'CatalogSearchTests.testLanguagesAndCountriesFilterTheSearch' passed (0.001 seconds)\nTest Case 'CatalogSearchTests.testPartsOfTheCatalogueReadTheirTitlesWithoutCopies' started at 2026-12-05 11:04:38.539\nTest Case 'CatalogSearchTests.testPartsOfTheCatalogueReadTheirTitlesWithoutCopies' passed (0.003 seconds)\nTest Case 'CatalogSearchTests.testSearchResultsKeepTheirCategoriesAndPositions' started at 2026-12-05 11:04:38.543\nTest Case 'CatalogSearchTests.testSearchResultsKeepTheirCategoriesAndPositions' passed (0.001 seconds)\nTest Case 'CatalogSearchTests.testTheFoldedSearchFindsWhatTheLocalizedSearchFound' started at 2026-12-05 11:04:38.544\nTest Case 'CatalogSearchTests.testTheFoldedSearchFindsWhatTheLocalizedSearchFound' passed (0.011 seconds)\nTest Case 'CatalogSearchTests.testTheSameListIsToldWithoutReadingItsTitles' started at 2026-12-05 11:04:38.555\nTest Case 'CatalogSearchTests.testTheSameListIsToldWithoutReadingItsTitles' passed (0.651 seconds)\nTest Case 'CatalogSearchTests.testTheSearchOfOneTitleFoldsAsTheIndexDoes' started at 2026-12-05 11:04:39.206\nTest Case 'CatalogSearchTests.testTheSearchOfOneTitleFoldsAsTheIndexDoes' passed (0.0 seconds)\nTest Suite 'CatalogSearchTests' passed at 2026-12-05 11:04:39.206\n\t Executed 6 tests, with 0 failures (0 unexpected) in 0.668 (0.668) seconds\nTest Suite 'CatalogVersionFavoritesTests' started at 2026-12-05 11:04:39.206\nTest Case 'CatalogVersionFavoritesTests.testAssignmentConsolidatesOnlyTheChosenWorkAndRemainsAtomic' started at 2026-12-05 11:04:39.206\nTest Case 'CatalogVersionFavoritesTests.testAssignmentConsolidatesOnlyTheChosenWorkAndRemainsAtomic' passed (0.0 seconds)\nTest Case 'CatalogVersionFavoritesTests.testDockAssignmentPreservesPositionAndDoesNotTouchEpisodeShortcuts' started at 2026-12-05 11:04:39.207\nTest Case 'CatalogVersionFavoritesTests.testDockAssignmentPreservesPositionAndDoesNotTouchEpisodeShortcuts' passed (0.0 seconds)\nTest Case 'CatalogVersionFavoritesTests.testOldVersionMembershipIsVisibleAndCanBeUnchecked' started at 2026-12-05 11:04:39.207\nTest Case 'CatalogVersionFavoritesTests.testOldVersionMembershipIsVisibleAndCanBeUnchecked' passed (0.0 seconds)\nTest Case 'CatalogVersionFavoritesTests.testReconciliationPersistsFavoritesAndRecentsBeforeAnAliasRetires' started at 2026-12-05 11:04:39.208\nTest Case 'CatalogVersionFavoritesTests.testReconciliationPersistsFavoritesAndRecentsBeforeAnAliasRetires' passed (0.001 seconds)\nTest Suite 'CatalogVersionFavoritesTests' passed at 2026-12-05 11:04:39.208\n\t Executed 4 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds\nTest Suite 'CatalogVersionPreferencesTests' started at 2026-12-05 11:04:39.208\nTest Case 'CatalogVersionPreferencesTests.testChoiceSurvivesPersistenceAndUsesOnlyAvailableVersions' started at 2026-12-05 11:04:39.208\nTest Case 'CatalogVersionPreferencesTests.testChoiceSurvivesPersistenceAndUsesOnlyAvailableVersions' passed (0.0 seconds)\nTest Case 'CatalogVersionPreferencesTests.testInvalidSelectionDoesNotReplaceChoiceAndDefaultClearsIt' started at 2026-12-05 11:04:39.209\nTest Case 'CatalogVersionPreferencesTests.testInvalidSelectionDoesNotReplaceChoiceAndDefaultClearsIt' passed (0.0 seconds)\nTest Case 'CatalogVersionPreferencesTests.testMalformedAndFuturePreferencesAreNotApplied' started at 2026-12-05 11:04:39.209\nTest Case 'CatalogVersionPreferencesTests.testMalformedAndFuturePreferencesAreNotApplied' passed (0.001 seconds)\nTest Case 'CatalogVersionPreferencesTests.testSourcesAreIndependentEvenWithTheSameWorkAndProviderID' started at 2026-12-05 11:04:39.209\nTest Case 'CatalogVersionPreferencesTests.testSourcesAreIndependentEvenWithTheSameWorkAndProviderID' passed (0.0 seconds)\nTest Suite 'CatalogVersionPreferencesTests' passed at 2026-12-05 11:04:39.210\n\t Executed 4 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds\nTest Suite 'CatalogVersionsTests' started at 2026-12-05 11:04:39.210\nTest Case 'CatalogVersionsTests.testArticlesConjunctionsYearsInTitlesAndAmbiguousLanguageWordsAreNotDropped' started at 2026-12-05 11:04:39.210\nTest Case 'CatalogVersionsTests.testArticlesConjunctionsYearsInTitlesAndAmbiguousLanguageWordsAreNotDropped' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testConflictingMetadataInEitherSnapshotCannotCreateARetiredAlias' started at 2026-12-05 11:04:39.211\nTest Case 'CatalogVersionsTests.testConflictingMetadataInEitherSnapshotCannotCreateARetiredAlias' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testConflictingYearsOrDirectorsRejectAnOtherwiseMatchingGroup' started at 2026-12-05 11:04:39.212\nTest Case 'CatalogVersionsTests.testConflictingYearsOrDirectorsRejectAnOtherwiseMatchingGroup' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testCutsAndUnrecognizedBracketTextRemainDistinctEvenWithSameTMDB' started at 2026-12-05 11:04:39.212\nTest Case 'CatalogVersionsTests.testCutsAndUnrecognizedBracketTextRemainDistinctEvenWithSameTMDB' passed (0.002 seconds)\nTest Case 'CatalogVersionsTests.testEveryVariantContributesToSearchCategoriesAndLanguageFacetsOnce' started at 2026-12-05 11:04:39.214\nTest Case 'CatalogVersionsTests.testEveryVariantContributesToSearchCategoriesAndLanguageFacetsOnce' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testExplicitYearInTechnicalBracketAndQualityPrefixesCanGroup' started at 2026-12-05 11:04:39.215\nTest Case 'CatalogVersionsTests.testExplicitYearInTechnicalBracketAndQualityPrefixesCanGroup' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testFavoritesHistoryAndAliasesDoNotDuplicateRowsOrLeakOtherWorks' started at 2026-12-05 11:04:39.216\nTest Case 'CatalogVersionsTests.testFavoritesHistoryAndAliasesDoNotDuplicateRowsOrLeakOtherWorks' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testFilteredProjectionKeepsWorkOrderWhenVariantsAppearInReverseOrder' started at 2026-12-05 11:04:39.217\nTest Case 'CatalogVersionsTests.testFilteredProjectionKeepsWorkOrderWhenVariantsAppearInReverseOrder' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testGroupingIsOptInAndOriginalRowsRemainAvailable' started at 2026-12-05 11:04:39.217\nTest Case 'CatalogVersionsTests.testGroupingIsOptInAndOriginalRowsRemainAvailable' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testHomonymsWithoutYearAndInvalidIdentifiersStaySeparate' started at 2026-12-05 11:04:39.218\nTest Case 'CatalogVersionsTests.testHomonymsWithoutYearAndInvalidIdentifiersStaySeparate' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testInactiveSourceTotalsUseTheSameGroupingAndUnavailableKinds' started at 2026-12-05 11:04:39.218\nTest Case 'CatalogVersionsTests.testInactiveSourceTotalsUseTheSameGroupingAndUnavailableKinds' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testIndistinguishableProviderLabelsStillProduceDistinctChoices' started at 2026-12-05 11:04:39.220\nTest Case 'CatalogVersionsTests.testIndistinguishableProviderLabelsStillProduceDistinctChoices' passed (0.0 seconds)\nTest Case 'CatalogVersionsTests.testLabelsExposeProviderQualityAndLanguageWithoutDecoderClaims' started at 2026-12-05 11:04:39.220\nTest Case 'CatalogVersionsTests.testLabelsExposeProviderQualityAndLanguageWithoutDecoderClaims' passed (0.0 seconds)\nTest Case 'CatalogVersionsTests.testLiveGroupingRequiresEPGNameAndSameZone' started at 2026-12-05 11:04:39.221\nTest Case 'CatalogVersionsTests.testLiveGroupingRequiresEPGNameAndSameZone' passed (0.002 seconds)\nTest Case 'CatalogVersionsTests.testLiveTechnicalOnlyCategoriesRetainCountryAndDeduplicateFacets' started at 2026-12-05 11:04:39.223\nTest Case 'CatalogVersionsTests.testLiveTechnicalOnlyCategoriesRetainCountryAndDeduplicateFacets' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testNumericTMDBAllowsTranslatedTitlesWithinOneSourceAndMediaKind' started at 2026-12-05 11:04:39.224\nTest Case 'CatalogVersionsTests.testNumericTMDBAllowsTranslatedTitlesWithinOneSourceAndMediaKind' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testRetiredAliasesNeverBridgeYearCutSourceKindOrChannelZone' started at 2026-12-05 11:04:39.224\nTest Case 'CatalogVersionsTests.testRetiredAliasesNeverBridgeYearCutSourceKindOrChannelZone' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testRetiredRepresentativeResolvesToOnlyCurrentVersionsAfterRefresh' started at 2026-12-05 11:04:39.226\nTest Case 'CatalogVersionsTests.testRetiredRepresentativeResolvesToOnlyCurrentVersionsAfterRefresh' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testSeriesCollectionsHaveVersionsButEpisodesRemainIndividual' started at 2026-12-05 11:04:39.227\nTest Case 'CatalogVersionsTests.testSeriesCollectionsHaveVersionsButEpisodesRemainIndividual' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testStableWorkKeySurvivesReorderNewVersionAndRepresentativeRemoval' started at 2026-12-05 11:04:39.228\nTest Case 'CatalogVersionsTests.testStableWorkKeySurvivesReorderNewVersionAndRepresentativeRemoval' passed (0.001 seconds)\nTest Case 'CatalogVersionsTests.testThousandsOfVersionsRemainAddressableWithoutChangingRawCacheContents' started at 2026-12-05 11:04:39.229\nTest Case 'CatalogVersionsTests.testThousandsOfVersionsRemainAddressableWithoutChangingRawCacheContents' passed (0.244 seconds)\nTest Case 'CatalogVersionsTests.testUnknownLookupDoesNotInventAGroupOrPlaybackItem' started at 2026-12-05 11:04:39.473\nTest Case 'CatalogVersionsTests.testUnknownLookupDoesNotInventAGroupOrPlaybackItem' passed (0.0 seconds)\nTest Suite 'CatalogVersionsTests' passed at 2026-12-05 11:04:39.474\n\t Executed 22 tests, with 0 failures (0 unexpected) in 0.264 (0.264) seconds\nTest Suite 'ContinuousCatalogNavigationTests' started at 2026-12-05 11:04:39.474\nTest Case 'ContinuousCatalogNavigationTests.testAxisRoundTripAndIndependentPreference' started at 2026-12-05 11:04:39.474\nTest Case 'ContinuousCatalogNavigationTests.testAxisRoundTripAndIndependentPreference' passed (0.001 seconds)\nTest Case 'ContinuousCatalogNavigationTests.testDeskAxisControlReturnsToSelectedItemInsteadOfFirstStrip' started at 2026-12-05 11:04:39.475\nTest Case 'ContinuousCatalogNavigationTests.testDeskAxisControlReturnsToSelectedItemInsteadOfFirstStrip' passed (0.0 seconds)\nTest Case 'ContinuousCatalogNavigationTests.testEmptyInvalidAndExtremeDimensionsAreSafe' started at 2026-12-05 11:04:39.476\nTest Case 'ContinuousCatalogNavigationTests.testEmptyInvalidAndExtremeDimensionsAreSafe' passed (0.0 seconds)\nTest Case 'ContinuousCatalogNavigationTests.testFilteredIDsRemainTheIdentityWhenAxisChanges' started at 2026-12-05 11:04:39.476\nTest Case 'ContinuousCatalogNavigationTests.testFilteredIDsRemainTheIdentityWhenAxisChanges' passed (0.0 seconds)\nTest Case 'ContinuousCatalogNavigationTests.testHorizontalDeskToolbarAndTrailingActionsStayReachable' started at 2026-12-05 11:04:39.476\nTest Case 'ContinuousCatalogNavigationTests.testHorizontalDeskToolbarAndTrailingActionsStayReachable' passed (0.0 seconds)\nTest Case 'ContinuousCatalogNavigationTests.testHorizontalGridReadsDownColumnsAndPreservesRowsAcrossStrips' started at 2026-12-05 11:04:39.476\nTest Case 'ContinuousCatalogNavigationTests.testHorizontalGridReadsDownColumnsAndPreservesRowsAcrossStrips' passed (0.0 seconds)\nTest Case 'ContinuousCatalogNavigationTests.testHorizontalSlicePrefixAndMissingSelectionRemainUsable' started at 2026-12-05 11:04:39.476\nTest Case 'ContinuousCatalogNavigationTests.testHorizontalSlicePrefixAndMissingSelectionRemainUsable' passed (0.0 seconds)\nTest Case 'ContinuousCatalogNavigationTests.testOldPageBoundariesDoNotInterruptEitherAxis' started at 2026-12-05 11:04:39.477\nTest Case 'ContinuousCatalogNavigationTests.testOldPageBoundariesDoNotInterruptEitherAxis' passed (0.0 seconds)\nTest Case 'ContinuousCatalogNavigationTests.testVerticalGridUsesPhysicalNeighboursAndNeverWrapsARow' started at 2026-12-05 11:04:39.477\nTest Case 'ContinuousCatalogNavigationTests.testVerticalGridUsesPhysicalNeighboursAndNeverWrapsARow' passed (0.0 seconds)\nTest Suite 'ContinuousCatalogNavigationTests' passed at 2026-12-05 11:04:39.477\n\t Executed 9 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds\nTest Suite 'DockModelTests' started at 2026-12-05 11:04:39.477\nTest Case 'DockModelTests.testAFreshPressLeavesNoDeadKey' started at 2026-12-05 11:04:39.477\nTest Case 'DockModelTests.testAFreshPressLeavesNoDeadKey' passed (0.0 seconds)\nTest Case 'DockModelTests.testDeskNavigationCrossesColumnGridAndActions' started at 2026-12-05 11:04:39.477\nTest Case 'DockModelTests.testDeskNavigationCrossesColumnGridAndActions' passed (0.0 seconds)\nTest Case 'DockModelTests.testDockNavigationFollowsItsEdge' started at 2026-12-05 11:04:39.477\nTest Case 'DockModelTests.testDockNavigationFollowsItsEdge' passed (0.0 seconds)\nTest Case 'DockModelTests.testFocusIdentifiersAreUniqueAndReversible' started at 2026-12-05 11:04:39.478\nTest Case 'DockModelTests.testFocusIdentifiersAreUniqueAndReversible' passed (0.0 seconds)\nTest Case 'DockModelTests.testMagnifiedCellsNeverOverlapAndFollowThePointerContinuously' started at 2026-12-05 11:04:39.478\nTest Case 'DockModelTests.testMagnifiedCellsNeverOverlapAndFollowThePointerContinuously' passed (0.006 seconds)\nTest Case 'DockModelTests.testMagnifierRestsWithoutPointerAndPeaksUnderIt' started at 2026-12-05 11:04:39.484\nTest Case 'DockModelTests.testMagnifierRestsWithoutPointerAndPeaksUnderIt' passed (0.0 seconds)\nTest Case 'DockModelTests.testMovingADestinationClampsToTheBarAndKeepsEveryDestination' started at 2026-12-05 11:04:39.484\nTest Case 'DockModelTests.testMovingADestinationClampsToTheBarAndKeepsEveryDestination' passed (0.0 seconds)\nTest Case 'DockModelTests.testOnlyAPressAfterAPauseIsFresh' started at 2026-12-05 11:04:39.484\nTest Case 'DockModelTests.testOnlyAPressAfterAPauseIsFresh' passed (0.0 seconds)\nTest Case 'DockModelTests.testPointerBrowsingStartsThePreviewSooner' started at 2026-12-05 11:04:39.484\nTest Case 'DockModelTests.testPointerBrowsingStartsThePreviewSooner' passed (0.0 seconds)\nTest Case 'DockModelTests.testRightAtTheEndOfARowReadsOnToTheNextRow' started at 2026-12-05 11:04:39.484\nTest Case 'DockModelTests.testRightAtTheEndOfARowReadsOnToTheNextRow' passed (0.0 seconds)\nTest Case 'DockModelTests.testRightComesRoundToTheLeftAtTheSameHeight' started at 2026-12-05 11:04:39.485\nTest Case 'DockModelTests.testRightComesRoundToTheLeftAtTheSameHeight' passed (0.0 seconds)\nTest Case 'DockModelTests.testSavedOrderKeepsKnownDestinationsOnceAndAppendsNewOnes' started at 2026-12-05 11:04:39.485\nTest Case 'DockModelTests.testSavedOrderKeepsKnownDestinationsOnceAndAppendsNewOnes' passed (0.0 seconds)\nTest Case 'DockModelTests.testTheFirstTitlesByNameAreThoseOfAWholeSort' started at 2026-12-05 11:04:39.485\nTest Case 'DockModelTests.testTheFirstTitlesByNameAreThoseOfAWholeSort' passed (0.034 seconds)\nTest Case 'DockModelTests.testThePreviewOfATelevisionWaitsOneSecond' started at 2026-12-05 11:04:39.519\nTest Case 'DockModelTests.testThePreviewOfATelevisionWaitsOneSecond' passed (0.001 seconds)\nTest Case 'DockModelTests.testTheThemeDressesWhatItsScopeNames' started at 2026-12-05 11:04:39.520\nTest Case 'DockModelTests.testTheThemeDressesWhatItsScopeNames' passed (0.0 seconds)\nTest Suite 'DockModelTests' passed at 2026-12-05 11:04:39.521\n\t Executed 15 tests, with 0 failures (0 unexpected) in 0.044 (0.044) seconds\nTest Suite 'DockShelfTests' started at 2026-12-05 11:04:39.521\nTest Case 'DockShelfTests.testABarThatIsTooLongLosesItsRecentsThenFoldsItsLastShortcuts' started at 2026-12-05 11:04:39.521\nTest Case 'DockShelfTests.testABarThatIsTooLongLosesItsRecentsThenFoldsItsLastShortcuts' passed (0.001 seconds)\nTest Case 'DockShelfTests.testAFolderOfTheBarHoldsShortcutsAndOtherFolders' started at 2026-12-05 11:04:39.521\nTest Case 'DockShelfTests.testAFolderOfTheBarHoldsShortcutsAndOtherFolders' passed (0.0 seconds)\nTest Case 'DockShelfTests.testARemovedSourceLeavesNothingInTheBar' started at 2026-12-05 11:04:39.522\nTest Case 'DockShelfTests.testARemovedSourceLeavesNothingInTheBar' passed (0.0 seconds)\nTest Case 'DockShelfTests.testAShortcutNamesWhatItOpensAndKeepsNoAddress' started at 2026-12-05 11:04:39.522\nTest Case 'DockShelfTests.testAShortcutNamesWhatItOpensAndKeepsNoAddress' passed (0.0 seconds)\nTest Case 'DockShelfTests.testAnOlderShelfIsReadAndABrokenOneRepaired' started at 2026-12-05 11:04:39.522\nTest Case 'DockShelfTests.testAnOlderShelfIsReadAndABrokenOneRepaired' passed (0.0 seconds)\nTest Case 'DockShelfTests.testAssigningCommitsTheWholeChoiceOrNothing' started at 2026-12-05 11:04:39.523\nTest Case 'DockShelfTests.testAssigningCommitsTheWholeChoiceOrNothing' passed (0.0 seconds)\nTest Case 'DockShelfTests.testDividersTakeTheirRoomAndNeverGrow' started at 2026-12-05 11:04:39.523\nTest Case 'DockShelfTests.testDividersTakeTheirRoomAndNeverGrow' passed (0.0 seconds)\nTest Case 'DockShelfTests.testFoldersAloneRespectTheMeasuredLimitAndKeepTheirOrder' started at 2026-12-05 11:04:39.523\nTest Case 'DockShelfTests.testFoldersAloneRespectTheMeasuredLimitAndKeepTheirOrder' passed (0.0 seconds)\nTest Case 'DockShelfTests.testFoldersMoveUnfoldAndLeaveWithWhatTheyHold' started at 2026-12-05 11:04:39.523\nTest Case 'DockShelfTests.testFoldersMoveUnfoldAndLeaveWithWhatTheyHold' passed (0.0 seconds)\nTest Case 'DockShelfTests.testRecentsComeFirstOnceAndAreBounded' started at 2026-12-05 11:04:39.524\nTest Case 'DockShelfTests.testRecentsComeFirstOnceAndAreBounded' passed (0.0 seconds)\nTest Case 'DockShelfTests.testRemovingTheLastDockShortcutDoesNotExposeTheSameRecent' started at 2026-12-05 11:04:39.524\nTest Case 'DockShelfTests.testRemovingTheLastDockShortcutDoesNotExposeTheSameRecent' passed (0.0 seconds)\nTest Case 'DockShelfTests.testSectionsAreNamedOnceAndTheFirstOneStays' started at 2026-12-05 11:04:39.524\nTest Case 'DockShelfTests.testSectionsAreNamedOnceAndTheFirstOneStays' passed (0.0 seconds)\nTest Case 'DockShelfTests.testShortcutsMoveInsideTheirSection' started at 2026-12-05 11:04:39.524\nTest Case 'DockShelfTests.testShortcutsMoveInsideTheirSection' passed (0.0 seconds)\nTest Case 'DockShelfTests.testTheArrowsWalkTheRowsOfTheHomeScreen' started at 2026-12-05 11:04:39.524\nTest Case 'DockShelfTests.testTheArrowsWalkTheRowsOfTheHomeScreen' passed (0.0 seconds)\nTest Case 'DockShelfTests.testTheBarOfTheHomeScreenTakesRowsAsItFills' started at 2026-12-05 11:04:39.525\nTest Case 'DockShelfTests.testTheBarOfTheHomeScreenTakesRowsAsItFills' passed (0.003 seconds)\nTest Case 'DockShelfTests.testTheBarShowsSectionsThenWhatIsInProgressThenFolders' started at 2026-12-05 11:04:39.528\nTest Case 'DockShelfTests.testTheBarShowsSectionsThenWhatIsInProgressThenFolders' passed (0.0 seconds)\nTest Case 'DockShelfTests.testTheShelfSurvivesBeingStored' started at 2026-12-05 11:04:39.528\nTest Case 'DockShelfTests.testTheShelfSurvivesBeingStored' passed (0.0 seconds)\nTest Suite 'DockShelfTests' passed at 2026-12-05 11:04:39.528\n\t Executed 17 tests, with 0 failures (0 unexpected) in 0.007 (0.007) seconds\nTest Suite 'FavoritePresetsTests' started at 2026-12-05 11:04:39.528\nTest Case 'FavoritePresetsTests.testATitleKeptOnlyInADockFolderIsAFavoriteAfterReload' started at 2026-12-05 11:04:39.528\nTest Case 'FavoritePresetsTests.testATitleKeptOnlyInADockFolderIsAFavoriteAfterReload' passed (0.0 seconds)\nTest Case 'FavoritePresetsTests.testConfirmedAssignmentIsAtomicAndPreservesOtherItems' started at 2026-12-05 11:04:39.529\nTest Case 'FavoritePresetsTests.testConfirmedAssignmentIsAtomicAndPreservesOtherItems' passed (0.0 seconds)\nTest Case 'FavoritePresetsTests.testMigrationAndM3UReclassification' started at 2026-12-05 11:04:39.529\nTest Case 'FavoritePresetsTests.testMigrationAndM3UReclassification' passed (0.0 seconds)\nTest Case 'FavoritePresetsTests.testRecentPlaybackDoesNotMarkATitleAsAFavorite' started at 2026-12-05 11:04:39.529\nTest Case 'FavoritePresetsTests.testRecentPlaybackDoesNotMarkATitleAsAFavorite' passed (0.0 seconds)\nTest Case 'FavoritePresetsTests.testSeparateListsAndRoundTrip' started at 2026-12-05 11:04:39.529\nTest Case 'FavoritePresetsTests.testSeparateListsAndRoundTrip' passed (0.0 seconds)\nTest Case 'FavoritePresetsTests.testUncheckingOneDockLocationPreservesTheOthersAndTheNamedList' started at 2026-12-05 11:04:39.530\nTest Case 'FavoritePresetsTests.testUncheckingOneDockLocationPreservesTheOthersAndTheNamedList' passed (0.0 seconds)\nTest Suite 'FavoritePresetsTests' passed at 2026-12-05 11:04:39.530\n\t Executed 6 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds\nTest Suite 'MediaLanguageTests' started at 2026-12-05 11:04:39.530\nTest Case 'MediaLanguageTests.testBareTitleDropsTheLabelOfALanguageOnly' started at 2026-12-05 11:04:39.530\nTest Case 'MediaLanguageTests.testBareTitleDropsTheLabelOfALanguageOnly' passed (0.0 seconds)\nTest Case 'MediaLanguageTests.testCatalogueFiltersFilmsAndSeriesByLanguage' started at 2026-12-05 11:04:39.530\nTest Case 'MediaLanguageTests.testCatalogueFiltersFilmsAndSeriesByLanguage' passed (0.001 seconds)\nTest Case 'MediaLanguageTests.testLabelsOfTitlesAndCategories' started at 2026-12-05 11:04:39.531\nTest Case 'MediaLanguageTests.testLabelsOfTitlesAndCategories' passed (0.001 seconds)\nTest Case 'MediaLanguageTests.testNamesAreFrenchAndSpecialEntriesAreExplicit' started at 2026-12-05 11:04:39.532\nTest Case 'MediaLanguageTests.testNamesAreFrenchAndSpecialEntriesAreExplicit' passed (0.0 seconds)\nTest Case 'MediaLanguageTests.testRememberedLanguageIsValidatedAgainstTheCatalogue' started at 2026-12-05 11:04:39.532\nTest Case 'MediaLanguageTests.testRememberedLanguageIsValidatedAgainstTheCatalogue' passed (0.0 seconds)\nTest Case 'MediaLanguageTests.testTitleLabelIsShortAndSetApart' started at 2026-12-05 11:04:39.532\nTest Case 'MediaLanguageTests.testTitleLabelIsShortAndSetApart' passed (0.0 seconds)\nTest Suite 'MediaLanguageTests' passed at 2026-12-05 11:04:39.532\n\t Executed 6 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds\nTest Suite 'NavigationHistoryTests' started at 2026-12-05 11:04:39.532\nTest Case 'NavigationHistoryTests.testALongPendulumForgetsItsOldestStepsAndStillEndsAtHome' started at 2026-12-05 11:04:39.532\nTest Case 'NavigationHistoryTests.testALongPendulumForgetsItsOldestStepsAndStillEndsAtHome' passed (0.0 seconds)\nTest Case 'NavigationHistoryTests.testBackRetracesAScreenThatWasOpenedTwice' started at 2026-12-05 11:04:39.533\nTest Case 'NavigationHistoryTests.testBackRetracesAScreenThatWasOpenedTwice' passed (0.0 seconds)\nTest Case 'NavigationHistoryTests.testBackWalksThroughThePreviousScreensDownToHome' started at 2026-12-05 11:04:39.533\nTest Case 'NavigationHistoryTests.testBackWalksThroughThePreviousScreensDownToHome' passed (0.0 seconds)\nTest Case 'NavigationHistoryTests.testLeavingAScreenThatWasNeverRecordedStillReturnsToThePreviousOne' started at 2026-12-05 11:04:39.533\nTest Case 'NavigationHistoryTests.testLeavingAScreenThatWasNeverRecordedStillReturnsToThePreviousOne' passed (0.0 seconds)\nTest Case 'NavigationHistoryTests.testShowingTheScreenOnTopAgainAddsNoStep' started at 2026-12-05 11:04:39.533\nTest Case 'NavigationHistoryTests.testShowingTheScreenOnTopAgainAddsNoStep' passed (0.101 seconds)\nTest Suite 'NavigationHistoryTests' passed at 2026-12-05 11:04:39.634\n\t Executed 5 tests, with 0 failures (0 unexpected) in 0.101 (0.101) seconds\nTest Suite 'ViewingHistoryAliasesTests' started at 2026-12-05 11:04:39.634\nTest Case 'ViewingHistoryAliasesTests.testEqualDatesPreferTheExistingRepresentative' started at 2026-12-05 11:04:39.634\nTest Case 'ViewingHistoryAliasesTests.testEqualDatesPreferTheExistingRepresentative' passed (0.0 seconds)\nTest Case 'ViewingHistoryAliasesTests.testLatestVariantKeepsTimingAndCompletionWithoutChangingItsDate' started at 2026-12-05 11:04:39.634\nTest Case 'ViewingHistoryAliasesTests.testLatestVariantKeepsTimingAndCompletionWithoutChangingItsDate' passed (0.0 seconds)\nTest Case 'ViewingHistoryAliasesTests.testUnknownSourceEpisodesAndOtherWorksArePreserved' started at 2026-12-05 11:04:39.634\nTest Case 'ViewingHistoryAliasesTests.testUnknownSourceEpisodesAndOtherWorksArePreserved' passed (0.0 seconds)\nTest Suite 'ViewingHistoryAliasesTests' passed at 2026-12-05 11:04:39.635\n\t Executed 3 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds\nTest Suite 'ViewingHistoryTests' started at 2026-12-05 11:04:39.635\nTest Case 'ViewingHistoryTests.testASeasonOpensOnTheEpisodeToGoOnWith' started at 2026-12-05 11:04:39.635\nTest Case 'ViewingHistoryTests.testASeasonOpensOnTheEpisodeToGoOnWith' passed (0.0 seconds)\nTest Case 'ViewingHistoryTests.testInvalidAndPersistence' started at 2026-12-05 11:04:39.635\nTest Case 'ViewingHistoryTests.testInvalidAndPersistence' passed (0.0 seconds)\nTest Case 'ViewingHistoryTests.testResumeAndCompletion' started at 2026-12-05 11:04:39.635\nTest Case 'ViewingHistoryTests.testResumeAndCompletion' passed (0.0 seconds)\nTest Suite 'ViewingHistoryTests' passed at 2026-12-05 11:04:39.635\n\t Executed 3 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds\nTest Suite 'Debug-linux-x86_64.xctest' passed at 2026-12-05 11:04:39.635\n\t Executed 116 tests, with 0 failures (0 unexpected) in 1.677 (1.677) seconds\nTest Suite 'All tests' passed at 2026-12-05 11:04:39.636\n\t Executed 116 tests, with 0 failures (0 unexpected) in 1.677 (1.677) seconds\n◇ Test run started.\n↳ Testing Library Version: 6.4.3 (ba0861fb203553c)\n↳ Target Platform: x86_64-unknown-linux-gnu\n✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.\nPaquet de validation conservé : /workspace/scratch/410fb4e5d9f7/swift-toolchain/flux-catalog-versions.a4fYgO\n"
+  },
+  "syntaxe_native": {
+    "runs": [
+      {
+        "target": "arm64-apple-tvos17.0",
+        "kind": "parse only, no Apple SDK typecheck or execution",
+        "exitCode": 0,
+        "files": [
+          "FluxIPTVMac/ContentView.swift",
+          "FluxIPTVMac/FavoriteAssignmentSheet.swift",
+          "FluxIPTVMac/IPTVLibrary.swift",
+          "FluxIPTVMac/MediaDetailPresentation.swift",
+          "FluxIPTVMac/PlaybackController.swift",
+          "Tests/Native/TVRemoteNavigationTests.swift"
+        ],
+        "diagnostics": ""
+      },
+      {
+        "target": "arm64-apple-macosx14.0",
+        "kind": "parse only, no Apple SDK typecheck or execution",
+        "exitCode": 0,
+        "files": [
+          "FluxIPTVMac/ContentView.swift",
+          "FluxIPTVMac/FavoriteAssignmentSheet.swift",
+          "FluxIPTVMac/IPTVLibrary.swift",
+          "FluxIPTVMac/MediaDetailPresentation.swift",
+          "FluxIPTVMac/PlaybackController.swift",
+          "Tests/Native/CatalogCountsSmoke.swift"
+        ],
+        "diagnostics": ""
+      },
+      {
+        "target": "arm64-apple-ios17.0",
+        "kind": "parse only, no Apple SDK typecheck or execution",
+        "exitCode": 0,
+        "files": [
+          "FluxIPTVMac/ContentView.swift",
+          "FluxIPTVMac/FavoriteAssignmentSheet.swift",
+          "FluxIPTVMac/IPTVLibrary.swift",
+          "FluxIPTVMac/MediaDetailPresentation.swift",
+          "FluxIPTVMac/PlaybackController.swift"
+        ],
+        "diagnostics": ""
+      }
+    ],
+    "sha256": {
+      "FluxIPTVMac/ContentView.swift": "e18631f093e92720e40cf60f118451b918a9eb8ca63520e1c440098f0e62a1af",
+      "FluxIPTVMac/FavoriteAssignmentSheet.swift": "fc8563b8331dee22300bb9aa4b322476c98e6ffe9ba8539fdd4c51a83db49ec8",
+      "FluxIPTVMac/IPTVLibrary.swift": "4e51a706e0b3769576977a1964413a9fc871de49b141c86eb3c2943173ef43fb",
+      "FluxIPTVMac/MediaDetailPresentation.swift": "c1ef010e366081aa0a90c1ad1dc602bdff0e701511cd360b3ae0e02465038c5f",
+      "FluxIPTVMac/PlaybackController.swift": "018ad53219670d38b5c6570de9a8d111ee6c2e3a0c632a61b35057e9f746f74f",
+      "Tests/Native/CatalogCountsSmoke.swift": "d877be5cbf827cd764a956c50c1d43d2308f5c99a2568a5bcf0363cdcb703ee2",
+      "Tests/Native/TVRemoteNavigationTests.swift": "c908e5428f7b0fd9dc07c9a444b5c91c858c08be54361da798a37c0c65a92c24"
+    }
+  },
+  "revue_manuelle": [
+    "Signatures réelles bibliothèque, préférences, favoris, Dock et historique vérifiées ; unavailable converti de tableau vers Set pour groupedTotals.",
+    "Progression film cohérente au dialogue, démarrage, réessai, sauvegarde périodique, arrêt et retour ; épisodes non regroupés.",
+    "Cache et chargement partiel conservent rawItems, toutes les versions actuelles.",
+    "Raccourcis saison/épisode conservent leur collection exacte ; collection retirée => message et arrêt.",
+    "Les deux nouvelles sources figurent dans les phases Sources des trois cibles du projet partagé et de la cible Apple TV ; versions de build inchangées."
+  ],
+  "mesures": "versions-dock-mesures.json",
+  "reproduction_mesures": "benchmark-versions-dock.py",
+  "limites": [
+    "Sélection de 14 fichiers XCTest ; ce ne sont pas tous les tests du dépôt.",
+    "Le paquet complet historique est bloqué sous Linux par FoundationNetworking dans ListLoadingTests.swift, non modifié.",
+    "Parse Swift sans SDK Apple : pas de typecheck SwiftUI/UIKit/AppKit ni de compilation d’application.",
+    "Scénarios natifs ajoutés et revus, mais non exécutés ; les cinq échecs historiques ne sont pas déclarés corrigés.",
+    "Mesures Linux synthétiques, aucune mesure Apple TV HD/A8, aucun FPS ni gain de fluidité affirmé.",
+    "Construction avec regroupement effectif encore plus coûteuse ; qualification mémoire et chargement sur appareil requise."
+  ]
+}
