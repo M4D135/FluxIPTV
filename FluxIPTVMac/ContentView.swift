@@ -566,6 +566,13 @@ struct FluxScreen: View, Equatable {
     /// Control of the player that is being handed the remote, until it
     /// says it has it.
     @State private var remoteHold: String?
+    /// The card the remote rested on when a handoff sent it elsewhere. A
+    /// hold the system keeps declining is re-armed on that card: the engine
+    /// answers a request that follows a granted move, not one that follows
+    /// its own rest on a row of the column (0.9.58, measured on the
+    /// simulator: five declined requests, one back to the card, the sixth
+    /// granted).
+    @State private var escapeOrigin: String?
     /// Two handoffs can request the same title while a fiche closes. Only
     /// the newest request may write focus or release that destination.
     @State private var remoteHoldToken = UUID()
@@ -1216,6 +1223,14 @@ struct FluxScreen: View, Equatable {
         #if os(tvOS)
         .onChange(of: searchFocus) { _, focused in
             if focused, page == .catalogue, heldItem == nil, !modalOpen {
+                // A handoff in flight owns the remote: while a held title
+                // is being given back, the system may rest a moment on the
+                // search above the grid. Let the hold finish instead of
+                // crossing to the axis or to the field.
+                if remoteHold != nil {
+                    searchFocus = false
+                    return
+                }
                 // Search spans the columns above the grid. At the top of
                 // the visible scroll area UIKit can jump there even when a
                 // previous catalogue row still exists above the viewport.
@@ -1296,6 +1311,20 @@ struct FluxScreen: View, Equatable {
            page == .catalogue, heldItem == nil, !modalOpen,
            !FluxPointerState.shared.active,
            isDeskSidebarID(id), id != deskScopeID, visibleSlice.item(id: focusID) != nil {
+            // The system looked for a neighbour sideways and found the
+            // column while the remote walked the catalogue: the card still
+            // has a neighbour that way, the walk continues on it, not on
+            // the column. At the edge of the table there is none, and the
+            // column is entered as before.
+            let heading = FluxPointerState.shared.lastFocusHeading
+            let way: RemoteAction? = heading.contains(.left) ? .left : heading.contains(.right) ? .right : nil
+            if let from = focusID, let index = visibleSlice.index(of: from), let way,
+               let next = RemoteNavigation.gridNeighbour(index: index, count: visible.count,
+                   columns: columns, horizontalRows: catalogHorizontalSpan, action: way),
+               next != index, next >= 0, next < visible.count {
+                handEdge(to: visible[next].id)
+                return
+            }
             enterColumn()
             return
         }
@@ -1545,6 +1574,7 @@ struct FluxScreen: View, Equatable {
             return
         }
         if page == .catalogue, isDeskSidebarID(target) { enterColumn(); return }
+        escapeOrigin = focusID
         focusID = target
         let shown = page
         sendRemote(to: target, reader: visibleSlice.item(id: target) != nil ? scrolls.pane : nil) {
@@ -5054,7 +5084,7 @@ struct FluxScreen: View, Equatable {
         remoteHoldToken = token
         remoteHold = id
         Task { @MainActor in
-            for _ in 0..<15 {
+            for attempt in 0..<15 {
                 await Task.yield()
                 guard remoteHoldToken == token, remoteHold == id, valid() else { break }
                 if FluxFocusLedger.shared.real == id { break }
@@ -5064,6 +5094,14 @@ struct FluxScreen: View, Equatable {
                 await Task.yield()
                 guard remoteHoldToken == token, remoteHold == id, valid() else { break }
                 systemFocus = id
+                // The system rests on a row of the column and declines the
+                // request: bring it back to the card the remote rested on,
+                // and ask again from there.
+                if attempt >= 3, (attempt - 3) % 4 == 0, FluxFocusLedger.shared.real != id,
+                   let origin = escapeOrigin, origin != id,
+                   mountedBrowseFocusTargets.contains(origin) {
+                    systemFocus = origin
+                }
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
             if remoteHoldToken == token, remoteHold == id {
