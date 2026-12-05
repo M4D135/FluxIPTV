@@ -34,4 +34,25 @@ final class XtreamLoginTests: XCTestCase {
         XCTAssertThrowsError(try XtreamLogin(server: "https://example.org", username: "user"))
         XCTAssertThrowsError(try XtreamLogin(server: "https://example.org/get.php?username=u"))
     }
+
+    func testProtocolSlipsAreReadAsTheAddressTheyMean() throws {
+        for (raw, expected) in [
+            ("http//example.org:8000", "http://example.org:8000"),
+            ("http:/example.org:8000", "http://example.org:8000"),
+            ("http;//example.org:8000", "http://example.org:8000"),
+            ("http ://example.org:8000", "http://example.org:8000"),
+            ("HTTP://example.org:8000", "http://example.org:8000"),
+            ("https//example.org", "https://example.org"),
+            ("https ://example.org/get.php", "https://example.org"),
+        ] {
+            let login = try XtreamLogin(server: raw, username: "user", password: "pass")
+            XCTAssertEqual(login.server.absoluteString, expected)
+        }
+    }
+
+    func testHostNamedHttpIsASlipThatNeverReachesAnAddress() {
+        for server in ["http", "http://http", "https://https", "http/http", "http:https"] {
+            XCTAssertThrowsError(try XtreamLogin(server: server, username: "user", password: "pass"))
+        }
+    }
 }

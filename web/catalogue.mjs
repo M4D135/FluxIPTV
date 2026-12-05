@@ -221,6 +221,13 @@ export async function loadXtream(
       });
     } catch {
       if (activeSignal?.aborted) throw activeSignal.reason || new DOMException("Aborted", "AbortError");
+      // From an HTTPS page the browser refuses an HTTP provider: say so, and name the
+      // applications of the devices rather than an address to check (David, 5/12). The
+      // Android application reaches its HTTP provider by its own transport: not this case.
+      if (base.protocol === "http:" && location.protocol === "https:" && !transportOrigin)
+        throw new Error(
+          "Le navigateur du site interdit le http : pour un fournisseur uniquement HTTP, passez par une application de l’appareil (Android TV, Apple TV, Mac, Windows, Linux), ou ouvrez Dock IPTV via WireGuard.",
+        );
       const protocol = base.protocol === "https:" ? "HTTPS" : "HTTP";
       throw new Error(
         `Impossible de joindre le fournisseur en ${protocol}. Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV.`,

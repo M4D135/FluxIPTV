@@ -64,15 +64,26 @@ export async function probeXtreamHTTPS(url, signal) {
   return null;
 }
 
-function usableURL(value) {
+// The address a user types keeps the slips of the keystroke: « http//hôte » and « HTTP :/hôte »
+// name the http address they mean (David, 5/12). A host named « http » or « https » is a slip
+// that went nowhere: it is an error, never an address.
+export function usableURL(value) {
+  let text = String(value ?? "").trim();
+  const slip = text.match(/^https?[\s;:/]+/i);
+  if (slip) {
+    const scheme = slip[0].match(/^https?/i)[0].toLowerCase();
+    text = scheme + "://" + text.slice(slip[0].length).replace(/^\s+/, "");
+  } else if (!text.includes("://")) text = "https://" + text;
   let u;
   try {
-    u = new URL(value.includes("://") ? value : "https://" + value);
+    u = new URL(text);
   } catch {
     throw new Error(uiText("Saisissez une adresse HTTP ou HTTPS complète."));
   }
   if (!["http:", "https:"].includes(u.protocol))
     throw new Error(uiText("Saisissez une adresse HTTP ou HTTPS."));
+  if (u.hostname === "http" || u.hostname === "https")
+    throw new Error(uiText("Saisissez une adresse HTTP ou HTTPS complète."));
   if (u.username || u.password)
     throw new Error(
       uiText("Utilisez les champs prévus pour les identifiants Xtream."),
@@ -314,7 +325,7 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
         } catch (error) {
           if (signal?.aborted) throw error;
           const hint = url.protocol === "http:" && location.protocol === "https:"
-            ? " Pour une source HTTP, ouvrez Dock IPTV via WireGuard ou importez le fichier M3U."
+            ? " Le navigateur du site interdit le http : pour une source HTTP, passez par une application de l'appareil (Android TV, Apple TV, Mac, Windows, Linux), ou ouvrez Dock IPTV via WireGuard, ou importez le fichier M3U."
             : " Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV, ou importez le fichier M3U.";
           throw new Error(uiText("Playlist inaccessible.") + hint);
         }
@@ -487,7 +498,7 @@ export function bindSourceForm(setSource, openLoading) {
   // The site and the desktop cannot reach an HTTP provider from their HTTPS page.
   function showHttpOptions(result, address) {
     result.textContent =
-      "Dock IPTV n’a pas pu vérifier un accès HTTPS à cette adresse. Pour un fournisseur uniquement HTTP, activez WireGuard puis ouvrez ";
+      "Le navigateur du site interdit le http : Dock IPTV ne peut pas joindre un fournisseur HTTP depuis cette page. Pour un fournisseur uniquement HTTP, passez par une application de l’appareil — Android TV, Apple TV, Mac, Windows, Linux — ou activez WireGuard puis ouvrez ";
     const link = document.createElement("a");
     link.href = "http://10.66.66.1/flux/";
     link.textContent = uiText("Dock IPTV sur le VPN");

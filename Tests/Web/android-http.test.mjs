@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openPlaylist, reachesHTTPS, titleList } from "../../web/sources.mjs";
+import { openPlaylist, reachesHTTPS, titleList, usableURL } from "../../web/sources.mjs";
 
 // "cette erreur avec les adresses http fait chier, ça marche les autres app" (David, 2/12):
 // the application of Android reaches an HTTP provider itself, with no detour and no question.
@@ -97,4 +97,21 @@ test("an address typed without its protocol is HTTPS where something answers ove
   const gone = new AbortController();
   gone.abort();
   await assert.rejects(reachesHTTPS(new URL("https://provider.invalid/player_api.php"), gone.signal));
+});
+
+test("the slips of the protocol are read as the address they mean", () => {
+  // « http//hôte » and its friends name the http address they mean (David, 5/12).
+  assert.equal(usableURL("http//example.org:8000").href, "http://example.org:8000/");
+  assert.equal(usableURL("http:/example.org:8000").href, "http://example.org:8000/");
+  assert.equal(usableURL("http;//example.org:8000").href, "http://example.org:8000/");
+  assert.equal(usableURL("http ://example.org:8000").href, "http://example.org:8000/");
+  assert.equal(usableURL("HTTP://example.org:8000").href, "http://example.org:8000/");
+  assert.equal(usableURL("https//example.org").href, "https://example.org/");
+  assert.equal(usableURL("  example.org:8080  ").href, "https://example.org:8080/");
+  // A host named http or https is a slip that went nowhere: an error, never an address.
+  assert.throws(() => usableURL("http"));
+  assert.throws(() => usableURL("http://http"));
+  assert.throws(() => usableURL("https://https"));
+  assert.throws(() => usableURL("http/http"));
+  assert.throws(() => usableURL("ftp://example.org"));
 });
