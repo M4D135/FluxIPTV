@@ -47,6 +47,20 @@ test("the application of Android reads an HTTP list itself, as its provider sent
   assert.equal(request.mock.callCount(), 2);
 });
 
+const logos = '#EXTM3U\n#EXTINF:-1 tvg-logo="http://images.example.org/logo.png",Une chaîne\nhttp://streams.invalid:8080/live/u/p/1.ts\n' +
+  '#EXTINF:-1 tvg-logo="/covers/local.png",Une autre\nhttp://streams.invalid:8080/live/u/p/2.ts\n';
+
+test("the images of an HTTP list follow the way its provider was granted", async t => {
+  android(t);
+  t.mock.method(globalThis, "fetch", async () => new Response(logos, { status: 200 }));
+  const { source } = await openPlaylist({ format: "url", name: "", address: provider + "/list.m3u" },
+    new AbortController().signal);
+  // A logo on another http origin goes through the image relay of the application; the
+  // provider's own, and the relative ones, keep the way of the list.
+  assert.equal(source.items[0].art, proxy + "/__flux-image/" + encodeURIComponent("http://images.example.org/logo.png"));
+  assert.equal(source.items[1].art, proxy + "/covers/local.png");
+});
+
 test("a provider already reached lends its way, and a refusal says its number", async t => {
   const commands = android(t);
   t.mock.method(globalThis, "fetch", async url => {

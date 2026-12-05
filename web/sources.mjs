@@ -270,7 +270,7 @@ export function sourceLoading({ cancel, guide = true, chooseGuide = () => {}, pl
 // transportOrigin }): the source opens with it, and its provider is asked nothing.
 // With `keptOnly`, its provider is not asked even when that list cannot be used.
 export async function openPlaylist(config, signal, transportOrigin, report, kept, keptOnly = false) {
-  const { loadXtream, parseM3U } = await import("./catalogue.mjs");
+  const { loadXtream, parseM3U, artworkURL } = await import("./catalogue.mjs");
   const { format, name } = config;
   let key = "m3u", label, type, refresh, restoredGrant;
   if (format === "xtream") {
@@ -340,6 +340,9 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
       let items;
       try { items = parseM3U(text, base); }
       catch { throw new Error(uiText("La playlist M3U est illisible.")); }
+      // The images of the list follow the way its provider was granted: through the application
+      // of Android, and for an image on another http origin, its image relay.
+      for (const item of items) item.art = artworkURL(item.art, base, transportOrigin);
       for (const kind of ["live", "movie", "series"])
         report?.({ type: "part", kind, state: "done", count: items.reduce((count, item) => count + Number(item.kind === kind), 0) });
       return { items };

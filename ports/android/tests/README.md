@@ -11,18 +11,20 @@ javac --release 8 -d "$classes" \
   ports/android/src/fr/estrasse/flux/VaultWrap.java \
   ports/android/src/fr/estrasse/flux/UpdatePackage.java \
   ports/android/tests/HttpSourceTest.java \
+  ports/android/tests/HttpSourceImageTest.java \
   ports/android/tests/MediaSourceTest.java \
   ports/android/tests/SourceVaultTest.java \
   ports/android/tests/VaultWrapTest.java \
   ports/android/tests/UpdatePackageTest.java
 java -ea -cp "$classes" fr.estrasse.flux.HttpSourceTest
+java -ea -cp "$classes" fr.estrasse.flux.HttpSourceImageTest
 java -ea -cp "$classes" fr.estrasse.flux.MediaSourceTest
 java -ea -cp "$classes" fr.estrasse.flux.SourceVaultTest
 java -ea -cp "$classes" fr.estrasse.flux.VaultWrapTest
 java -ea -cp "$classes" fr.estrasse.flux.UpdatePackageTest
 ```
 
-`HttpSourceTest` couvre l’origine exacte de l’API du fournisseur, les redirections, les plages d’octets et la révocation. `MediaSourceTest` couvre les changements d’origine pour le média, les variantes HLS, les segments et les clés, les plages MP4 et les refus d’accès au réseau privé. `SourceVaultTest` couvre le coffre de la source mémorisée : elle revient telle quelle, rien de clair n’est écrit, un fichier truqué ou étranger ne rend rien, une source trop grande est refusée. `VaultWrapTest` couvre la clé du coffre scellée sous le stockage sécurisé de l’appareil (certaines builds d’Android 15 refusent l’AES direct, « CALLER_NONCE_PROHIBITED ») : le scellement rend la clé sous sa clé seule, un sceau touché ou ouvert sous une autre clé est refusé.
+`HttpSourceTest` couvre l’origine exacte de l’API du fournisseur, les redirections, les plages d’octets et la révocation. `HttpSourceImageTest` couvre le relais d’images : il ne demande qu’une image, refuse le reste et ce qui dépasse la taille fixée, et ne rejoint une adresse privée ou locale que si le fournisseur lui-même y vit. `MediaSourceTest` couvre les changements d’origine pour le média, les variantes HLS, les segments et les clés, les plages MP4 et les refus d’accès au réseau privé. `SourceVaultTest` couvre le coffre de la source mémorisée : elle revient telle quelle, rien de clair n’est écrit, un fichier truqué ou étranger ne rend rien, une source trop grande est refusée. `VaultWrapTest` couvre la clé du coffre scellée sous le stockage sécurisé de l’appareil (certaines builds d’Android 15 refusent l’AES direct, « CALLER_NONCE_PROHIBITED ») : le scellement rend la clé sous sa clé seule, un sceau touché ou ouvert sous une autre clé est refusé.
 
 Pour le contrôle sur Android TV, ouvrir un MP4 depuis un serveur HTTPS dépourvu d’en-tête CORS, puis demander une position éloignée du début. Pour le direct, essayer une adresse HTTP autorisée qui redirige vers un manifeste HLS sur un CDN HTTPS, puis une adresse qui redirige vers un flux MPEG-TS brut. Vérifier la première image décodée et la progression de la lecture dans chaque cas. Fermer le lecteur et vérifier qu’une nouvelle demande sur l’ancienne URL virtuelle reçoit HTTP 403.
 
@@ -30,11 +32,12 @@ Le document local ouvre une session avec `window.prompt("flux-android-media-v1",
 
 ## Un fournisseur en HTTP se joint comme dans tout lecteur IPTV
 
-« cette erreur avec les adresses http fait chier, ça marche les autres app », puis « non il fait erreur 513 » (David, 2/12, son boîtier Android TV). Trois choses distinguaient l’application des autres lecteurs, et ne le font plus :
+« cette erreur avec les adresses http fait chier, ça marche les autres app », puis « non il fait erreur 513 » (David, 2/12, son boîtier Android TV). Quatre choses distinguaient l’application des autres lecteurs, et ne le font plus :
 
 - **Elle se présentait comme un navigateur.** Les requêtes partent du WebView, dont l’identité (« Mozilla/5.0 … Chrome … ») était recopiée vers le fournisseur. Des fournisseurs refusent les navigateurs : un faux fournisseur qui leur répond HTTP 513 reproduit le message de la box. `HttpSource` ne transmet plus cet en-tête ; Android donne alors à la connexion l’identité de toute application (« Dalvik/2.1.0 (Linux; U; Android … ) »). `HttpSourceTest` et `MediaSourceTest` refusent qu’il parte.
 - **Elle demandait un accord.** L’adresse HTTP que son utilisateur a tapée ou collée vaut accord : `authorize` rend le passage sans fenêtre, et un média en clair sur un hôte public se lit sans question, redirection vers un autre hôte comprise. Seul le réseau local, où une liste pourrait envoyer un lecteur, demande encore (`MediaAccess.allow`).
 - **Elle ne lisait pas une liste M3U en HTTP.** La page la demande par le passage du fournisseur avec `Accept: application/x-flux-title-list` : `HttpSource` la rend telle qu’envoyée, sans la réécrire ni la plafonner comme le manifeste d’un flux, et ne transmet pas cette marque. Une session de lecture n’accepte jamais cette marque.
+- **Elle ne donnait aucune image en clair.** Un logo de chaîne, une affiche ou une vignette servis en HTTP par un autre hôte — ou par un autre port du même fournisseur — restaient refusés par la page HTTPS de l’application : aucune image ne s’affichait sur la boîte de David (5/12). L’application relaye maintenant ces images, uniquement. La page (`web/catalogue.mjs`, `artworkURL`) leur donne le chemin réservé `/__flux-image/<adresse encodée>` de son passage autorisé ; `HttpSource` les demande en `Accept: image/*`, refuse toute réponse qui n’est pas une image, toute réponse au-dessus de 8 Mio, et toute adresse privée ou locale — sauf si le fournisseur lui-même vit sur un réseau local, qui est alors fiable. Aucun cookie ni identifiant de la page n’y part ; la même limite de 32 images à la fois et le même cache que pour les jaquettes s’y appliquent ; les bandes-annonces, qui sont des vidéos, n’y passent jamais. `HttpSourceImageTest` couvre ces refus côté application, `Tests/Web/catalogue.test.mjs` et `Tests/Web/android-http.test.mjs` le routage côté page, pour l’API Xtream comme pour une liste M3U.
 
 Côté page (`web/sources.mjs`) : une adresse tapée avec `http://` est utilisée telle quelle, sans essai HTTPS préalable sur le port HTTP ; une adresse sans protocole est essayée en HTTPS (`reachesHTTPS`), puis en HTTP ; le lien `get.php` d’un compte s’ouvre par l’API du compte, puis comme liste si l’API ne répond pas.
 

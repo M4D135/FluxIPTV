@@ -15,11 +15,17 @@ class HttpSource implements Closeable {
     private static final int MAX_PLAYLIST = 2 * 1024 * 1024;
     /** What the page accepts when it reads a list of titles: the M3U of a provider, which no player follows. */
     static final String TITLE_LIST = "application/x-flux-title-list";
+    /** The image relay of another http origin: https://<proxy>/__flux-image/<encoded target>. */
+    private static final String IMAGE_PREFIX = "/__flux-image/";
+    /** A logo, a poster or a thumbnail never needs more than this; an answer over it is refused. */
+    private static final int MAX_IMAGE = 8 * 1024 * 1024;
     final URI origin;
     final String token, proxy;
     /** At most 32 sleeves and logos at once, and 32 of anything else: a screen full of sleeves that a
         provider is slow to give turned its list away, which was then said not to have answered. */
     private final Set<HttpURLConnection> connections = new HashSet<>(), pictures = new HashSet<>();
+    private Boolean providerLocal;
+    private final Map<String, Boolean> localHosts = new HashMap<>();
     private boolean closed;
 
     HttpSource(URI origin, String token) {
@@ -137,6 +143,8 @@ class HttpSource implements Closeable {
             return options;
         }
         if (!"GET".equals(method) && !"HEAD".equals(method)) return new Response(405, "text/plain");
+        String rawPath = webURL.getRawPath();
+        if (rawPath != null && rawPath.startsWith(IMAGE_PREFIX)) return fetchImage(webURL, method);
         boolean titles = false, picture = false;
         for (Map.Entry<String,String> h : requestHeaders.entrySet()) if (h.getKey().equalsIgnoreCase("Accept")) {
             if (TITLE_LIST.equals(h.getValue())) titles = readsTitleLists();
@@ -231,6 +239,133 @@ class HttpSource implements Closeable {
             // Provider URLs can contain credentials. Do not copy upstream exceptions into logs or the UI.
         } finally { if (conn != null) release(conn); }
         return new Response(502, "text/plain");
+    }
+
+    /**
+     * Images only, for another http origin the provider points at: a channel's logo, a film's
+     * poster, a thumbnail (David's box, 5/12, showed no image at all). GET and HEAD only; the
+     * target is asked as an image and nothing of the page travels with it; an answer that is not
+     * an image is refused; an answer over the cap is refused; and no private or local address is
+     * ever reached, unless the provider itself lives on a local network, which is then trusted.
+     */
+    private Response fetchImage(URI webURL, String method) {
+        URI url;
+        try {
+            url = new URI(URLDecoder.decode(webURL.getRawPath().substring(IMAGE_PREFIX.length()), "UTF-8"));
+        } catch (UnsupportedEncodingException | URISyntaxException | IllegalArgumentException e) {
+            return new Response(404, "text/plain");
+        }
+        if (!"http".equalsIgnoreCase(url.getScheme())) return new Response(403, "text/plain");
+        HttpURLConnection conn = null;
+        try {
+            for (int hops = 0; hops <= 6; hops++) {
+                synchronized (this) { if (closed) return new Response(403, "text/plain"); }
+                if (url.getHost() == null || url.getRawUserInfo() != null || url.getPort() == 0 || url.getPort() > 65535 ||
+                    (!"http".equalsIgnoreCase(url.getScheme()) && !"https".equalsIgnoreCase(url.getScheme())) ||
+                    !providerIsLocal() && isLocalHost(url.getHost()))
+                    return new Response(403, "text/plain");
+                conn = (HttpURLConnection) url.toURL().openConnection();
+                synchronized (this) {
+                    if (closed || pictures.size() >= 32) return new Response(503, "text/plain");
+                    pictures.add(conn);
+                }
+                conn.setInstanceFollowRedirects(false);
+                conn.setUseCaches(false);
+                conn.setRequestMethod(method);
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(30000);
+                // An image is asked of the host as an image, under the identity Android gives an
+                // application. No cookie, no identity and no header of the page goes with it.
+                conn.setRequestProperty("Accept", "image/*");
+                conn.setRequestProperty("Accept-Encoding", "identity");
+                int status = conn.getResponseCode();
+                if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                    String location = conn.getHeaderField("Location");
+                    if (location == null) return new Response(502, "text/plain");
+                    url = resolve(url, location);
+                    release(conn);
+                    conn = null;
+                    continue;
+                }
+                if (status < 200 || status > 599 || status / 100 == 3) return new Response(502, "text/plain");
+                String mime = conn.getContentType();
+                mime = mime == null ? "" : mime.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+                if (!mime.startsWith("image/")) return new Response(403, "text/plain");
+                Response response = new Response(status, mime);
+                // A logo already seen stays in the memory of the page while it is open, and never
+                // reaches the cache on disk, like the sleeve of a film.
+                if (status == 200) response.headers.put("Cache-Control", "private, max-age=86400");
+                String length = conn.getHeaderField("Content-Length");
+                if (length != null) {
+                    try { if (Long.parseLong(length.trim()) > MAX_IMAGE) return new Response(502, "text/plain"); }
+                    catch (NumberFormatException ignored) { }
+                    response.headers.put("Content-Length", length);
+                }
+                if ("HEAD".equals(method) || status == 204) return response;
+                InputStream raw = conn.getInputStream();
+                if (raw == null) return response;
+                final HttpURLConnection owner = conn;
+                response.body = new FilterInputStream(raw) {
+                    private boolean done;
+                    private long size;
+                    @Override public int read() throws IOException {
+                        if (done) return -1;
+                        int value = super.read();
+                        if (value >= 0 && ++size > MAX_IMAGE) throw new IOException("Image too large");
+                        return value;
+                    }
+                    @Override public int read(byte[] b, int off, int len) throws IOException {
+                        if (done) return -1;
+                        if (len == 0) return 0;
+                        int count = super.read(b, off, len);
+                        if (count > 0 && (size += count) > MAX_IMAGE) throw new IOException("Image too large");
+                        return count;
+                    }
+                    @Override public void close() throws IOException {
+                        if (done) return;
+                        done = true;
+                        try { super.close(); } finally { release(owner); }
+                    }
+                };
+                conn = null;
+                return response;
+            }
+        } catch (IOException ignored) {
+            // An image that cannot be fetched leaves the page its own fallback; nothing is logged.
+        } finally { if (conn != null) release(conn); }
+        return new Response(502, "text/plain");
+    }
+
+    /** A provider living on a private or local network may point its images at other local hosts. */
+    private boolean providerIsLocal() {
+        synchronized (this) {
+            if (providerLocal == null) providerLocal = isLocalHost(origin.getHost());
+            return providerLocal;
+        }
+    }
+
+    private synchronized boolean isLocalHost(String host) {
+        if (host == null) return false;
+        String name = host.toLowerCase(Locale.ROOT);
+        if (name.startsWith("[") && name.endsWith("]")) name = name.substring(1, name.length() - 1);
+        Boolean known = localHosts.get(name);
+        if (known != null) return known;
+        boolean local = false;
+        try {
+            for (InetAddress address : InetAddress.getAllByName(host))
+                if (isLocalAddress(address)) { local = true; break; }
+        } catch (IOException ignored) {
+            // A host that does not resolve is not a local one; the connection will say so.
+        }
+        localHosts.put(name, local);
+        return local;
+    }
+
+    private static boolean isLocalAddress(InetAddress address) {
+        if (address.isLoopbackAddress() || address.isAnyLocalAddress() ||
+            address.isLinkLocalAddress() || address.isSiteLocalAddress())
+            return true;
+        return address instanceof Inet6Address && (address.getAddress()[0] & 0xFE) == 0xFC;
     }
 
     private static boolean isPlaylist(URI url, String mime, BufferedInputStream stream) throws IOException {

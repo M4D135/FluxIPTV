@@ -12,6 +12,27 @@ function address(value, base) {
   }
 }
 
+// The Android application grants one provider origin. An image the provider points at on another
+// http origin (a channel's logo, a film's poster) cannot be reached from its https page, so it is
+// asked of the application's image relay; an https image needs no relay and stays as it is, and
+// off Android nothing is routed. Trailers keep their own rule: they are videos, never images.
+const IMAGE_RELAY = "/__flux-image/";
+export function artworkURL(value, base, transportOrigin) {
+  const url = address(value, base);
+  if (!url) return "";
+  if (!transportOrigin) return url.href;
+  const routed = new URL(transportOrigin);
+  if (url.origin !== new URL(String(base)).origin) {
+    if (url.protocol !== "http:") return url.href;
+    routed.pathname = IMAGE_RELAY + encodeURIComponent(url.href);
+    return routed.href;
+  }
+  routed.pathname = url.pathname;
+  routed.search = url.search;
+  routed.hash = url.hash;
+  return routed.href;
+}
+
 // Catalogue IDs survive a refresh without storing playable URLs in browser preferences.
 function m3uID(value) {
   let a = 0x811c9dc5,
@@ -198,10 +219,12 @@ export async function loadXtream(
     return routed;
   }
   function artwork(value) {
-    return transport(address(value, base))?.href || "";
+    return artworkURL(value, base, transportOrigin);
   }
   function routeTrailer(value) {
-    return transportOrigin && value?.startsWith("http://") ? artwork(value) : value;
+    if (!transportOrigin || !value?.startsWith("http://")) return value;
+    const routed = transport(address(value, base));
+    return routed ? routed.href : "";
   }
   const auth = new URLSearchParams({ username, password });
   async function request(action, params = {}, activeSignal = signal) {

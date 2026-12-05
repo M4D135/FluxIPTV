@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { probeXtreamHTTPS } from "../../web/sources.mjs";
-import { parseM3U, loadXtream } from "../../web/catalogue.mjs";
+import { parseM3U, loadXtream, artworkURL } from "../../web/catalogue.mjs";
 
 test("un M3U conserve les noms, les URL relatives et les identifiants stables", () => {
   const base = "https://fixture.invalid/catalogues/fr.m3u";
@@ -272,4 +272,43 @@ test("routes the authorized HTTP provider's catalog, artwork and playback throug
   const details = await result.details(film.id);
   assert.equal(details.backdrop, proxy + "/covers/2.jpg");
   assert.equal(details.trailer, "https://media.example/trailer.mp4");
+});
+
+test("artworkURL sends only an image of another http origin to the image relay of the application", () => {
+  const base = "http://provider.invalid:8080/";
+  const proxy = "https://token.flux-source.invalid";
+  assert.equal(artworkURL("http://provider.invalid:8080/covers/2.jpg", base, proxy), proxy + "/covers/2.jpg");
+  assert.equal(artworkURL("/covers/3.jpg", base, proxy), proxy + "/covers/3.jpg");
+  assert.equal(artworkURL("http://images.example.org/other.jpg", base, proxy),
+    proxy + "/__flux-image/" + encodeURIComponent("http://images.example.org/other.jpg"));
+  assert.equal(artworkURL("https://media.example.org/x.jpg", base, proxy), "https://media.example.org/x.jpg");
+  assert.equal(artworkURL("http://images.example.org/other.jpg", base, ""), "http://images.example.org/other.jpg");
+  assert.equal(artworkURL("", base, proxy), "");
+  assert.equal(artworkURL("ftp://example.org/x", base, proxy), "");
+});
+
+test("an image of another http origin goes through the relay, a trailer never through it", async (t) => {
+  const provider = "http://iptv.example:8080";
+  const proxy = "https://local-test.flux-source.invalid";
+  t.mock.method(globalThis, "fetch", async (url) => {
+    switch (new URL(url).searchParams.get("action")) {
+      case null: return Response.json({ user_info: { auth: 1 } });
+      case "get_vod_streams": return Response.json([
+        { stream_id: 2, name: "Film", stream_icon: "https://media.example.org/poster.jpg",
+          direct_source: provider + "/direct.mp4", container_extension: "mp4" }]);
+      case "get_vod_info": return Response.json({ info: {
+          backdrop_path: ["http://images.example.org/backdrop.jpg"],
+          trailer_url: "http://media.example.org/trailer.mp4" },
+        movie_data: { container_extension: "mp4", direct_source: provider + "/direct.mp4" } });
+      default: return Response.json([]);
+    }
+  });
+  const result = await loadXtream({ server: provider + "/catalog", username: "u", password: "p", transportOrigin: proxy });
+  const [film] = result.items;
+  // An https image needs no relay and stays as it is.
+  assert.equal(film.art, "https://media.example.org/poster.jpg");
+  const details = await result.details(film.id);
+  assert.equal(details.backdrop, proxy + "/__flux-image/" + encodeURIComponent("http://images.example.org/backdrop.jpg"));
+  // A trailer is a video: it keeps its own rule, and never goes through the image relay.
+  assert.equal(details.trailer, "http://media.example.org/trailer.mp4");
 });
