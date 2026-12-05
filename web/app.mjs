@@ -28,8 +28,8 @@ import {
   notice,
   sample,
 } from "./desktop.mjs";
-import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading } from "./sources.mjs";
-import { canSaveSource, hasSavedSource, savedSource, forgetSource, saveCatalogue, keptCatalogue, forgetCatalogue } from "./saved-source.mjs";
+import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading, vaultForgetSource, vaultReadSource } from "./sources.mjs";
+import { canSaveSource, hasSavedSource, savedSource, savedSourceState, persistStorage, forgetSource, saveSource, saveCatalogue, keptCatalogue, forgetCatalogue } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
@@ -338,7 +338,36 @@ async function keepList(read) {
     const { build } = await installedRelease();
     const savedAt = await saveCatalogue({ items: read.items, account: read.account, transportOrigin: read.transportOrigin }, build);
     if (savedAt && source === read) listDate = savedAt;
-  } catch {}
+    if (savedAt) markSourceKept();
+  } catch (error) { if (error?.storageFault) recordRestoreCause("stockage-illisible"); }
+}
+// The cause of the last restore that failed, told in Réglages › Diagnostic without any address or
+// identifier: the box of David showed the welcome screen and said nothing (« android il m'a
+// oublié la liste !!!!! », 5/12). A cause is kept between two openings; a success clears it.
+const restoreCauseKey = "flux.restore-cause", hadSourceKey = "flux.had-source";
+const restoreCauseLabels = {
+  "aucune-liste": () => uiText("aucune liste n’a encore été mémorisée sur cet appareil"),
+  "stockage-illisible": () => uiText("le stockage privé de l’application est illisible"),
+  "fenetre-ouverte": () => uiText("une fenêtre ouverte bloquait la reprise de la source"),
+  "coffre-vide": () => uiText("ni le stockage de la page ni le coffre de l’application n’ont la source"),
+};
+function recordRestoreCause(cause) {
+  try { localStorage.setItem(restoreCauseKey, cause); } catch {}
+}
+function clearRestoreCause() {
+  try { localStorage.removeItem(restoreCauseKey); } catch {}
+}
+function markSourceKept() {
+  try { localStorage.setItem(hadSourceKey, "1"); } catch {}
+}
+function clearHadSource() {
+  try { localStorage.removeItem(hadSourceKey); } catch {}
+}
+function hadSourceOnce() {
+  try { return localStorage.getItem(hadSourceKey) === "1"; } catch { return false; }
+}
+function restoreCause() {
+  try { return restoreCauseLabels[localStorage.getItem(restoreCauseKey)]?.() || null; } catch { return null; }
 }
 // ---- The loading of a list: its panel over the picture of the home screen, and nothing else.
 // « si on charge liste on reste fond accueil et pas d’accès à la barre pendant refresh liste »
@@ -451,7 +480,11 @@ async function disconnectSource() {
   try {
     await forgetSource();
     await forgetCatalogue();
+    // « Déconnecter la source » vide les deux : le stockage de la page et le coffre de l'application.
+    vaultForgetSource();
     forgetAndroidHTTP();
+    clearRestoreCause();
+    clearHadSource();
     listDate = 0;
     setSource(null, "");
   } catch (error) { notice(uiText("Déconnecter la source"), error.message); }
@@ -460,8 +493,18 @@ async function disconnectSource() {
 function listDay(time) {
   return new Intl.DateTimeFormat(interfaceLocale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(time));
 }
+let restoring = false;
 async function restoreSource() {
-  if (source || document.querySelector("dialog[open]")) return;
+  if (source || restoring) return;
+  const blocking = document.querySelector("dialog[open]");
+  if (blocking) {
+    // The restore waits for the window that stands in its way instead of never coming back
+    // (David, 5/12). The cause is written down, without an identifier.
+    recordRestoreCause("fenetre-ouverte");
+    blocking.addEventListener("close", () => { if (!source && !restoring) void restoreSource(); }, { once: true });
+    return;
+  }
+  restoring = true;
   const job = new AbortController();
   let due = false;
   // The list kept from the last time loads in the middle of the screen, and the application stays
@@ -475,8 +518,17 @@ async function restoreSource() {
   }, { plain: true, history: false });
   $("#remember-source").checked = true;
   try {
-    const config = await savedSource();
-    if (!config) return;
+    let config = await savedSource();
+    if (!config) {
+      // The data of the page may have been evicted at once; the application of Android kept the
+      // source in its private file, and what the vault gives is written back to the page.
+      const fromVault = vaultReadSource();
+      if (fromVault) {
+        try { await saveSource(fromVault); } catch {}
+        config = fromVault;
+      }
+    }
+    if (!config) { recordRestoreCause("coffre-vide"); return; }
     // The list kept on the device opens at once; its provider is asked again when it is older
     // than its user chose, and a provider that does not answer leaves the kept list in place.
     let held = await installedRelease().then(release => keptCatalogue(release.build)).catch(() => undefined);
@@ -509,12 +561,16 @@ async function restoreSource() {
     sync.end();
     listDate = opened.kept ? kept.savedAt : Date.now();
     setSource(opened.source, opened.key, route());
+    clearRestoreCause();
     if (!opened.kept) void keepList(opened.source);
     else if (missed) notice(uiText("Mise à jour de la liste"), uiText("La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.", missed.message, listDay(kept.savedAt)));
   } catch (error) {
     sync.end();
-    if (!job.signal.aborted) restoreFailed(error);
-  } finally { sync.end(); }
+    if (!job.signal.aborted) {
+      if (error?.storageFault) recordRestoreCause("stockage-illisible");
+      restoreFailed(error);
+    }
+  } finally { sync.end(); restoring = false; }
 }
 function restoreFailed(error) {
   const dialog = el("dialog", "", "sheet compact restore-source");
@@ -2257,6 +2313,7 @@ function render(returnToDock = false, entry = undefined) {
           vlcGuarded: devicePlayerGuarded(),
           trustVlc() { trustDevicePlayer(); render(); },
           listDate: canSaveSource && listDate ? listDay(listDate) : "",
+          restoreCause: restoreCause(),
           guide: typeof source?.programmes === "function",
           goBack: leaveScreen,
           backLabel: backLabel(),
@@ -2600,11 +2657,29 @@ else {
   // picture, and the page of a new installation does not pass before it.
   const draw = () => { if (!main.contains(document.querySelector("#boot-status"))) return; render(); };
   const late = setTimeout(draw, 1000);
-  void hasSavedSource().then(saved => {
+  void (async () => {
+    void persistStorage();
+    const state = await savedSourceState();
     clearTimeout(late);
     draw();
-    if (saved) void restoreSource();
-  });
+    if (state === "error") {
+      // An unreadable storage is not an empty one: the page says it and offers to try again
+      // instead of showing the welcome screen as if nothing had ever been kept (David, 5/12).
+      recordRestoreCause("stockage-illisible");
+      restoreFailed(new Error(uiText("Dock IPTV n’arrive pas à lire la liste gardée sur cet appareil. Réessayez, ou chargez une liste.")));
+      return;
+    }
+    if (state === "kept") { void restoreSource(); return; }
+    // The data of the page may have been evicted at once; on Android the application kept the
+    // source in its private file. Without it, a device that once had a source says so.
+    const fromVault = vaultReadSource();
+    if (fromVault) {
+      try { await saveSource(fromVault); } catch {}
+      void restoreSource();
+      return;
+    }
+    if (hadSourceOnce()) recordRestoreCause("aucune-liste");
+  })();
 }
 const installURL = new URL(location.href);
 if (installURL.searchParams.get("installer") === "ios") {

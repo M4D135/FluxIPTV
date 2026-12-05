@@ -124,6 +124,27 @@ export function forgetAndroidHTTP() {
   if (androidApp()) androidHTTP("forget");
 }
 
+// The application of Android keeps the memorized source in a private file of its own, under a
+// key of its secure storage: when the data of the page is evicted at once, the source comes back
+// from there (David, 5/12: « android il m'a oublié la liste !!!!! »). The identifiers travel by
+// the prompt of the local document only, and the application never writes them down.
+function androidVault(action, source) {
+  const reply = window.prompt("flux-android-vault-v1", JSON.stringify(source ? { action, source } : { action }));
+  return JSON.parse(reply || "{}");
+}
+export function vaultSaveSource(config) {
+  if (!androidApp()) return;
+  try { androidVault("save", config); } catch {}
+}
+export function vaultForgetSource() {
+  if (!androidApp()) return;
+  try { androidVault("clear"); } catch {}
+}
+export function vaultReadSource() {
+  if (!androidApp()) return;
+  try { const result = androidVault("read"); return result.ok ? result.source : undefined; } catch { return undefined; }
+}
+
 export async function digest(s) {
   if (!crypto.subtle) {
     await import("./vendor/js-sha256/sha256-0.11.1.min.js");
@@ -558,8 +579,10 @@ export function bindSourceForm(setSource, openLoading) {
       }
       const { source, key } = opened;
       if (job.signal.aborted || pending !== job) return;
-      if (remember) await saveSource(config, job.signal);
-      else if (canSaveSource && await hasSavedSource()) await forgetSource(job.signal);
+      // The source is kept in the page and, on Android, in the private file of the application:
+      // « Déconnecter la source » empties both, and an eviction of the page leaves the vault.
+      if (remember) { await saveSource(config, job.signal); vaultSaveSource(config); }
+      else { if (canSaveSource && await hasSavedSource()) await forgetSource(job.signal); vaultForgetSource(); }
       if (job.signal.aborted || pending !== job) return;
       if (candidateOrigin) {
         androidHTTP("commit", candidateOrigin, remember);

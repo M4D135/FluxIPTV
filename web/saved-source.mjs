@@ -2,18 +2,18 @@ import { t } from "./interface-language.mjs";
 
 export const canSaveSource = typeof indexedDB !== "undefined" && !!globalThis.crypto?.subtle;
 
-async function record(method, value, signal, name = "active") {
+async function record(method, value, signal, name = "active", dbName = "flux.sources", storeName = "sources") {
   const db = await new Promise((resolve, reject) => {
-    const open = indexedDB.open("flux.sources", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("sources");
+    const open = indexedDB.open(dbName, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore(storeName);
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
   });
   try {
     return await new Promise((resolve, reject) => {
       if (signal?.aborted) { reject(signal.reason); return; }
-      const tx = db.transaction("sources", method === "get" || method === "count" ? "readonly" : "readwrite");
-      const store = tx.objectStore("sources");
+      const tx = db.transaction(storeName, method === "get" || method === "count" ? "readonly" : "readwrite");
+      const store = tx.objectStore(storeName);
       const request = method === "put" ? store.put(value, name) : store[method](name);
       const cancel = () => { try { tx.abort(); } catch {} };
       signal?.addEventListener("abort", cancel, { once: true });
@@ -24,7 +24,26 @@ async function record(method, value, signal, name = "active") {
 }
 
 function storageError() {
-  return new Error(t("Impossible d’accéder au stockage privé des identifiants. Vérifiez les permissions de l’application."));
+  // Tagged so the page can tell an unreadable storage from an empty one: the list of a user
+  // must never disappear behind a home screen that says nothing (David, 5/12: « android il m'a
+  // oublié la liste !!!!! »).
+  return Object.assign(new Error(t("Impossible d’accéder au stockage privé des identifiants. Vérifiez les permissions de l’application.")), { storageFault: true });
+}
+
+// What the page of the application knows of its own kept state before it opens a source.
+export async function savedSourceState() {
+  if (!canSaveSource) return "none";
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if ((await record("count")) > 0) return "kept";
+      if (await record("get", undefined, undefined, "catalogue", keptDB, keptStore)) return "kept";
+      if (await record("get", undefined, undefined, "catalogue")) return "kept";
+      return "none";
+    } catch {
+      if (attempt >= 2) return "error";
+      await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)));
+    }
+  }
 }
 
 export async function hasSavedSource() {
@@ -62,6 +81,9 @@ export async function forgetSource(signal) {
 // time the application opened. Its addresses carry the identifiers of the account: it is kept
 // as the source is, under a key that does not leave the device.
 const keptList = "catalogue", listFormat = 1, slice = 4000;
+// The kept list lives in a base of its own (David, 5/12: the whole origin data was evicted at
+// once on a small box) and its size is measured and capped, so a list can never fill the device.
+const keptDB = "flux.kept-list", keptStore = "kept", keptCap = 64 * 1024 * 1024;
 const breath = () => new Promise(resolve => setTimeout(resolve));
 
 // `list` is { items, account, transportOrigin }; `build` is the application that read it.
@@ -78,15 +100,30 @@ export async function saveCatalogue(list, build, signal) {
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(lines.join("\n")));
-  await record("put", { key, iv, ciphertext, savedAt, build: build ?? null }, signal, keptList);
+  // Over the cap the list is not kept and the one kept before it stays: a box must not be filled.
+  if (ciphertext.byteLength > keptCap) return;
+  try {
+    await record("put", { key, iv, ciphertext, savedAt, build: build ?? null, size: ciphertext.byteLength }, signal, keptList, keptDB, keptStore);
+  } catch { throw storageError(); }
   return savedAt;
 }
 
 // The list kept by this very application: another build may read a provider otherwise. Its date
-// is known before it is opened, which is what takes time: { savedAt, read() }.
+// is known before it is opened, which is what takes time: { savedAt, read() }. A list kept by an
+// earlier edition, in the base of the identifiers, is moved to its own base on the first read.
 export async function keptCatalogue(build) {
   if (!canSaveSource) return;
-  const stored = await record("get", undefined, undefined, keptList);
+  let stored;
+  try { stored = await record("get", undefined, undefined, keptList, keptDB, keptStore); } catch { throw storageError(); }
+  if (!stored) {
+    try { stored = await record("get", undefined, undefined, keptList); } catch { throw storageError(); }
+    if (stored) {
+      try {
+        await record("put", stored, undefined, keptList, keptDB, keptStore);
+        await record("delete", undefined, undefined, keptList);
+      } catch {}
+    }
+  }
   if (!stored || stored.build !== (build ?? null)) return;
   return { savedAt: stored.savedAt, async read() {
     const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext));
@@ -105,5 +142,12 @@ export async function keptCatalogue(build) {
 
 export async function forgetCatalogue() {
   if (!canSaveSource) return;
+  try { await record("delete", undefined, undefined, keptList, keptDB, keptStore); } catch {}
   try { await record("delete", undefined, undefined, keptList); } catch {}
+}
+
+// The device is asked to keep what the application keeps: without it a box under pressure may
+// evict the whole origin data at once (David, 5/12). The answer is not held against the page.
+export async function persistStorage() {
+  try { return !!(await navigator.storage?.persist?.()); } catch { return false; }
 }

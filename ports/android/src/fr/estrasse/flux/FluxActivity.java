@@ -29,6 +29,7 @@ public final class FluxActivity extends Activity {
     private MediaAccess media;
     private UpdateAccess updates;
     private NativePlayer nativePlayer;
+    private SourceVaultAccess sourceVault;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -44,6 +45,7 @@ public final class FluxActivity extends Activity {
         httpSources = new HttpSourceAccess(this);
         media = new MediaAccess(this, httpSources);
         updates = new UpdateAccess(this);
+        sourceVault = new SourceVaultAccess(this);
         // The player of the device draws under the page, which is clear where its picture is.
         FrameLayout stage = new FrameLayout(this);
         stage.setVisibility(View.GONE);
@@ -108,7 +110,8 @@ public final class FluxActivity extends Activity {
             @Override public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
                 boolean mediaCommand = MediaAccess.COMMAND.equals(message), updateCommand = UpdateAccess.COMMAND.equals(message);
                 boolean playerCommand = NativePlayer.COMMAND.equals(message);
-                if (!mediaCommand && !updateCommand && !playerCommand && !HttpSourceAccess.COMMAND.equals(message))
+                boolean vaultCommand = SourceVaultAccess.COMMAND.equals(message);
+                if (!mediaCommand && !updateCommand && !playerCommand && !vaultCommand && !HttpSourceAccess.COMMAND.equals(message))
                     return super.onJsPrompt(view, url, message, value, result);
                 // Chromium supplies the origin/document that invoked prompt, including for a subframe.
                 // Only the bundled index may call this, and its CSP permits only an external video frame.
@@ -116,6 +119,7 @@ public final class FluxActivity extends Activity {
                     if (mediaCommand) media.command(value, result);
                     else if (playerCommand) nativePlayer.command(value, result);
                     else if (updateCommand) updates.command(value, result);
+                    else if (vaultCommand) sourceVault.command(value, result);
                     else httpSources.command(value, result);
                 }
                 else result.confirm("{\"ok\":false}");

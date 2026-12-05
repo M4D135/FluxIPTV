@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadXtream } from "../../web/catalogue.mjs";
-import { openPlaylist } from "../../web/sources.mjs";
+import { openPlaylist, vaultSaveSource, vaultReadSource, vaultForgetSource } from "../../web/sources.mjs";
 
 // "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12): the list
 // of a source stays on the device between two updates, and the source opens with it.
@@ -45,7 +45,7 @@ test("the list of a source is kept on the device, closed to whoever reads its st
   const before = Date.now();
   const savedAt = await saveCatalogue({ items, account: { endpoints: ["http://provider.invalid:8080/"] }, transportOrigin: "https://abcd.flux-source.invalid" }, 91);
   assert.ok(savedAt >= before);
-  const record = store.bases.get("flux.sources").get("catalogue");
+  const record = store.bases.get("flux.kept-list").get("catalogue");
   assert.deepEqual([record.savedAt, record.build], [savedAt, 91]);
   // Nothing of an address, and so nothing of an identifier, is written in clear.
   const written = Buffer.from(record.ciphertext).toString("latin1");
@@ -144,4 +144,67 @@ test("on Android a kept list is used only with the way its titles were given", a
   const other = await openPlaylist(config, new AbortController().signal, undefined, undefined,
     { items: [item], transportOrigin: "https://ffffffffffffffffffffffffffffffff.flux-source.invalid" });
   assert.deepEqual([other.kept, other.source.items[0].title, read.mock.callCount()], [false, "Relue", 1]);
+});
+
+test("a list kept by an earlier edition is moved to the base of its own", async t => {
+  const store = privateStore();
+  globalThis.indexedDB = store;
+  t.after(() => { delete globalThis.indexedDB; });
+  const { keptCatalogue } = await import("../../web/saved-source.mjs?migration");
+  // The record as an earlier edition left it: in the base of the identifiers, encrypted as ever.
+  const items = [{ id: "live-1", kind: "live", title: "Ancienne", url: "https://provider.invalid/live/1.ts", alternatives: [] }];
+  const account = { endpoints: ["https://provider.invalid/"] };
+  const text = [JSON.stringify({ format: 1, account, transportOrigin: "" }), JSON.stringify(items)].join("\n");
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text));
+  const savedAt = Date.now();
+  store.bases.set("flux.sources", new Map([["catalogue", { key, iv, ciphertext, savedAt, build: 90 }]]));
+  const moved = await keptCatalogue(90);
+  assert.deepEqual(await moved.read(), { savedAt, items, account, transportOrigin: "" });
+  assert.ok(store.bases.get("flux.kept-list").get("catalogue"), "the list now lives in its own base");
+  assert.equal(store.bases.get("flux.sources").has("catalogue"), false, "the old record is gone");
+  // An edition that reads it again finds it where the application keeps it now.
+  assert.equal((await keptCatalogue(90)).savedAt, savedAt);
+});
+
+test("the page tells an empty storage, a kept source and an unreadable one apart", async t => {
+  const store = privateStore();
+  globalThis.indexedDB = store;
+  t.after(() => { delete globalThis.indexedDB; });
+  const { savedSourceState, saveSource } = await import("../../web/saved-source.mjs?state");
+  assert.equal(await savedSourceState(), "none");
+  await saveSource({ format: "url", address: "https://provider.invalid/list.m3u" });
+  assert.equal(await savedSourceState(), "kept");
+  // An unreadable storage is not an empty one: the page must say so, not show a welcome screen.
+  delete globalThis.indexedDB;
+  globalThis.indexedDB = { open: () => { const request = {}; queueMicrotask(() => request.onerror?.()); return request; } };
+  assert.equal(await savedSourceState(), "error");
+});
+
+test("on Android the source is also kept by the application, and read back from it", async t => {
+  globalThis.location = new URL("https://flux.example/");
+  const vault = new Map();
+  const asked = [];
+  globalThis.window = { prompt: (name, payload) => {
+    asked.push(name);
+    if (name !== "flux-android-vault-v1") return "{}";
+    const command = JSON.parse(payload);
+    if (command.action === "save") vault.set("source", command.source);
+    if (command.action === "clear") vault.delete("source");
+    return JSON.stringify(command.action === "read" && vault.has("source") ? { ok: true, source: vault.get("source") } : { ok: true });
+  } };
+  t.after(() => { delete globalThis.location; delete globalThis.window; });
+  const config = { format: "xtream", server: "https://provider.invalid", username: "user", password: "secret" };
+  // Off Android the vault is never asked: the page keeps its own storage only.
+  assert.equal(vaultReadSource(), undefined);
+  vaultSaveSource(config);
+  vaultForgetSource();
+  assert.deepEqual(asked, []);
+  // On Android the application keeps the source beside the page, and gives it back.
+  globalThis.location = new URL("https://appassets.androidplatform.net/index.html");
+  vaultSaveSource(config);
+  assert.deepEqual(vaultReadSource(), config);
+  vaultForgetSource();
+  assert.equal(vaultReadSource(), undefined);
 });

@@ -445,6 +445,10 @@ export function settings(ctx, section, change) {
       finally { check.removeAttribute("aria-disabled"); }
     }, "refresh");
     panel.append(check, status);
+    // « android il m'a oublié la liste !!!!! » (David, 5/12) : la cause de la dernière reprise
+    // ratée se voit ici, sans adresse ni mot de passe.
+    info(ctx.restoreCause ? uiText("Dernière reprise ratée : %@.", ctx.restoreCause)
+                          : uiText("La source gardée s’ouvre normalement."));
     info(uiText("Connexion sécurisée · %@", isSecureContext ? uiText("oui") : uiText("non")));
     info(
       uiText("Lecture HLS · %@", document
