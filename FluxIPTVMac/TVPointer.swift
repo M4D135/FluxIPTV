@@ -81,6 +81,10 @@ import UIKit.UIGestureRecognizerSubclass
     /// from (`FluxScreen.crossEdge`).
     var lastFocusFrame: CGRect?
     var lastFocusHeading: UIFocusHeading = []
+    /// A directional focus animation has finished on the current screen: the
+    /// end control of the catalogue, once per move, for the screen that
+    /// checks its own rest there (0.9.58).
+    var catalogueFocusSettled: (() -> Void)?
 
     /// Whether a move command moves the selection of a screen that moves
     /// its own: with the pointer, a swipe moves the pointer only, and the
@@ -620,6 +624,9 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// The control the pointer asked the focus for: its arrival is no move
     /// of anyone else.
     private weak var requested: (any UIFocusItem)?
+    /// Which directional focus animation the settle control belongs to: an
+    /// animation that has been superseded no longer reports its end.
+    private var focusSettleGeneration: UInt = 0
     /// The control the pointer asked the focus for, and when.
     private var asking: (id: String, at: CFTimeInterval)?
     /// A press of the arrows still goes from one control to the next: while
@@ -892,6 +899,19 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         FluxPointerState.shared.lastFocusHeading = context.focusHeading
+        focusSettleGeneration &+= 1
+        let generation = focusSettleGeneration
+        if !context.focusHeading.isEmpty {
+            // The end of a directional move, once: a native animation may
+            // leave its list between two strips. The screen checks its rest
+            // there, and only while this generation is still the current one.
+            coordinator.addCoordinatedAnimations(nil) { [weak self] in
+                guard let self, self.focusSettleGeneration == generation,
+                      FluxPointerState.shared.controller === self,
+                      FluxPointerState.shared.movesSelection else { return }
+                FluxPointerState.shared.catalogueFocusSettled?()
+            }
+        }
         // Where the remote is, in either mode, for the edges of the screen.
         if let next = context.nextFocusedItem, let frame = frame(of: next), frame.width > 12, frame.height > 12 {
             FluxPointerState.shared.lastFocusFrame = frame

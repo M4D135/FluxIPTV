@@ -1038,6 +1038,11 @@ struct FluxScreen: View, Equatable {
         let _ = selectionEpoch
         // The actions of this screen read its state when they run.
         let _ = (focusRelay.moved = { id in nativeFocusMoved(to: id) })
+        #if os(tvOS)
+        // The end of a directional focus animation: the catalogue checks its
+        // rest there, once, without rebuilding the screen.
+        let _ = (FluxPointerState.shared.catalogueFocusSettled = { settleCatalogueStrips() })
+        #endif
         activeCatalogue
             // Read here once for every tile and every panel of the screens.
             .environment(\.fluxRichGlass, richGlass)
@@ -1411,6 +1416,26 @@ struct FluxScreen: View, Equatable {
         reportSearchFocusFixture()
         #endif
     }
+    #if os(tvOS)
+    /// A native focus animation may leave its list between two strips
+    /// (measured 0.9.58: an interruption of 280→9 pt inside a focus
+    /// animation, then a rest settled off the strips, a row cut by 27 pt).
+    /// The end of a directional move checks the rest here: it corrects only
+    /// a rest that cuts the card the remote stands on, without rebuilding
+    /// the screen, without writing the selection epoch. A rest that stands
+    /// the card whole is left to the engine — correcting those measured
+    /// dearer than they cost on the channel list (0.9.58).
+    private func settleCatalogueStrips() {
+        guard page == .catalogue, heldItem == nil, !deskCovered, !modalOpen,
+              remoteHold == nil, !searchFocus, !liveGroupSearchFocus,
+              !voiceOverEnabled, let id = FluxFocusLedger.shared.real,
+              id == focusID, let index = visibleSlice.index(of: id) else { return }
+        let strip = index / catalogStripSpan
+        guard !scrolls.strips.standsWhole(strip) else { return }
+        let shown = max(1, catalogScrollAxis == .vertical ? catalogHorizontalRows : columns)
+        _ = scrolls.strips.reveal(strip, shown: shown, animated: false)
+    }
+    #endif
     #if os(tvOS)
     /// Whether a move of the remote to this title can leave the screen as
     /// it is: it comes from another title of the page shown, on that page,

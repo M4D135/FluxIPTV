@@ -151,6 +151,20 @@ private struct FluxStripRest: ScrollTargetBehavior {
             : view.bounds.width - inset.left - inset.right)
     }
 
+    /// Whether the frame stands `strip` wholly inside the visible place.
+    /// A rest that cuts the card is the defect the settle corrects; a rest
+    /// that stands the card whole is left alone, whatever its offset — on
+    /// the channel list (0.9.58, measured), correcting a whole rest broke
+    /// the quiet moves of the walk and cost more than it saved.
+    func standsWhole(_ strip: Int) -> Bool {
+        guard let view = known else { return true }
+        let vertical = axis == .vertical
+        let inset = vertical ? view.adjustedContentInset.top : view.adjustedContentInset.left
+        let offset = (vertical ? view.contentOffset.y : view.contentOffset.x) + inset
+        let start = CGFloat(strip) * pitch
+        return offset <= start + 0.5 && offset + frame >= start + pitch - 0.5
+    }
+
     /// Where of the frame `strip` stands when the list opens on it.
     func anchor(strip: Int, shown: Int) -> CGFloat {
         CGFloat(CatalogRowRest.anchor(row: strip, rows: shown, pitch: Double(known == nil ? 0 : pitch),
@@ -158,8 +172,11 @@ private struct FluxStripRest: ScrollTargetBehavior {
     }
 
     /// Moves the list no further than it takes to see `strip`, whole strips
-    /// in its frame. False where the list is not on the screen yet.
-    func reveal(_ strip: Int, shown: Int) -> Bool {
+    /// in its frame. False where the list is not on the screen yet. The
+    /// settled correction after a native focus animation asks for no
+    /// animation of its own: it only puts back what the system left between
+    /// two strips.
+    func reveal(_ strip: Int, shown: Int, animated: Bool = true) -> Bool {
         guard let view = known else { return false }
         let vertical = axis == .vertical
         let inset = vertical ? view.adjustedContentInset.top : view.adjustedContentInset.left
@@ -170,7 +187,7 @@ private struct FluxStripRest: ScrollTargetBehavior {
         guard abs(wanted - offset) > 0.5 else { return true }
         var target = view.contentOffset
         if vertical { target.y = wanted - inset } else { target.x = wanted - inset }
-        view.setContentOffset(target, animated: !UIAccessibility.isReduceMotionEnabled)
+        view.setContentOffset(target, animated: animated && !UIAccessibility.isReduceMotionEnabled)
         return true
     }
 }
