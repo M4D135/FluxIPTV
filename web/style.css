@@ -2334,12 +2334,13 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 /* The keys of a sheet are never cut: what does not fit on the line goes under it. */
 #details .film-actions { flex: 0 0 auto; min-height: 3.15em; padding: 3px; margin: -3px; flex-wrap: wrap; row-gap: .35em; overflow: visible; }
 #details .film-actions button { min-height: 2.65em; padding: .44em .6em; margin-inline-end: .38em; font-size: .92em; }
-#details .detail-primary-actions { display: flex; flex: none; align-items: stretch; gap: .55em; max-width: 100%; }
+#details .detail-primary-actions { display: flex; flex: 0 1 auto; min-width: 0; align-items: stretch; gap: .55em; max-width: 100%; }
 #details .film-actions .detail-primary-actions { margin-inline-end: .38em; }
-#details .detail-primary-actions button { flex: 0 1 auto; white-space: normal; margin-inline-end: 0; }
+/* The row holds in its panel: buttons squeeze, the label reduces then shows « … » (David, 5/12). */
+#details .detail-primary-actions button { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 0; }
 /* "favoris pas en jaune (…) que l'etoile, sinon couleur fond du bouton normale et cadre et
    police aussi" (David, 3/12). */
-#details .detail-primary-actions .favorite-control { min-width: 8em; min-height: 3.2em; padding: .65em 1em; font-size: 1em; }
+#details .detail-primary-actions .favorite-control { min-width: 0; min-height: 3.2em; padding: .65em 1em; font-size: 1em; }
 #details .detail-primary-actions .favorite-control .symbol { width: 1.4em; height: 1.4em; color: var(--star); }
 #details .film-actions [hidden], #details .preview-progress[hidden], #details .film-pages[hidden] { display: none; }
 #details .detail-poster {
