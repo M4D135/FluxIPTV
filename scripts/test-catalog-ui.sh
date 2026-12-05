@@ -59,6 +59,9 @@ cp "$repo_root"/FluxIPTVMac/Backdrops/*.jpg "$smoke_app/Contents/Resources/Backd
 # app carries them: without them, the captures of these themes showed the plain
 # icons the dock falls back on (until the 0.9.11).
 cp "$repo_root"/FluxIPTVMac/DockPacks/*.heic "$smoke_app/Contents/Resources/DockPacks/"
+# The translations of the interface, as the application carries them, for a
+# bench in another language (FLUX_CATALOG_UI_LANGUAGE).
+xcrun xcstringstool compile "$repo_root/web/Localizable.xcstrings" --output-directory "$smoke_app/Contents/Resources" > /dev/null
 
 # All real app sources, with only its ordinary @main entry point omitted.
 production_sources=()

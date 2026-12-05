@@ -1,44 +1,58 @@
+// The languages of the App Store, each under its own name, in the order of
+// those names: no language comes first.
 export const interfaceLanguages = [
-  ["fr", "Français"], ["en", "English"], ["es", "Español"], ["pt", "Português"],
-  ["ru", "Русский"], ["zh-Hans", "简体中文"], ["ja", "日本語"], ["ar", "العربية"],
+  ["id", "Bahasa Indonesia"], ["ms", "Bahasa Melayu"], ["ca", "Català"], ["cs", "Čeština"], ["da", "Dansk"],
+  ["de", "Deutsch"], ["en", "English"], ["es", "Español"], ["fr", "Français"], ["hr", "Hrvatski"],
+  ["it", "Italiano"], ["hu", "Magyar"], ["nl", "Nederlands"], ["nb", "Norsk"], ["pl", "Polski"],
+  ["pt", "Português"], ["ro", "Română"], ["sk", "Slovenčina"], ["fi", "Suomi"], ["sv", "Svenska"],
+  ["vi", "Tiếng Việt"], ["tr", "Türkçe"], ["el", "Ελληνικά"], ["ru", "Русский"], ["uk", "Українська"],
+  ["he", "עברית"], ["ar", "العربية"], ["hi", "हिन्दी"], ["th", "ไทย"], ["ko", "한국어"],
+  ["zh-Hans", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"],
 ];
+export const rightToLeft = new Set(["ar", "he"]);
+const aliases = {no: "nb", nn: "nb", iw: "he", in: "id"};
 
 export function resolveLanguage(preference, preferred = globalThis.navigator?.languages || []) {
   const choices = preference && preference !== "system" ? [preference, ...preferred] : preferred;
   for (const choice of choices) {
-    const primary = String(choice).toLowerCase().split(/[-_]/)[0];
-    if (primary === "zh") return "zh-Hans";
+    const parts = String(choice).toLowerCase().split(/[-_]/);
+    const primary = aliases[parts[0]] ?? parts[0];
+    if (primary === "zh") return parts.some(part => ["hant", "tw", "hk", "mo"].includes(part)) ? "zh-Hant" : "zh-Hans";
     if (interfaceLanguages.some(([code]) => code === primary)) return primary;
   }
   return "en";
 }
 
 export let interfaceLocale = "fr";
-let catalog, loading, revision = 0;
+// One small file per language (web/langues, written from web/Localizable.xcstrings by
+// scripts/web-langues.py): a television only reads the language it shows.
+let catalog, revision = 0;
+const bundles = new Map();
 
 export function t(key, ...values) {
-  const template = catalog?.[key]?.localizations?.[interfaceLocale]?.stringUnit?.value ?? key;
+  const template = catalog?.[key] ?? key;
   if (!values.length) return template;
   let index = 0;
   return template.replace(/%(?:(\d+)\$)?@/g, (_, position) => String(values[position ? Number(position) - 1 : index++]));
 }
 
-export async function setInterfaceLanguage(preference, preferred, load = async () => {
-  const response = await fetch(new URL("./Localizable.xcstrings", import.meta.url));
+export async function setInterfaceLanguage(preference, preferred, load = async locale => {
+  const response = await fetch(new URL(`./langues/${locale}.json`, import.meta.url));
   if (!response.ok) throw new Error("catalog");
-  return (await response.json()).strings;
+  return response.json();
 }) {
   const request = ++revision;
-  let locale = resolveLanguage(preference, preferred);
-  if (locale !== "fr" && !catalog) {
-    loading ??= load().then(strings => { catalog = strings; }).finally(() => { loading = undefined; });
-    try { await loading; } catch { locale = "fr"; }
+  let locale = resolveLanguage(preference, preferred), strings;
+  if (locale !== "fr") {
+    if (!bundles.has(locale)) bundles.set(locale, Promise.resolve().then(() => load(locale)));
+    try { strings = await bundles.get(locale); } catch { bundles.delete(locale); locale = "fr"; strings = undefined; }
   }
   if (request !== revision) return false;
   interfaceLocale = locale;
+  catalog = strings;
   if (globalThis.document) {
     document.documentElement.lang = locale;
-    document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
+    document.documentElement.dir = rightToLeft.has(locale) ? "rtl" : "ltr";
   }
   return true;
 }

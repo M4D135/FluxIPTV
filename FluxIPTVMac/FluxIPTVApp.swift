@@ -38,7 +38,7 @@ struct FluxIPTVApp: App {
                     .modifier(FluxPlatformUpdate())
                     #endif
                     .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))
-                    .environment(\.layoutDirection, InterfaceLanguage.resolve(language) == "ar" ? .rightToLeft : .leftToRight)
+                    .environment(\.layoutDirection, InterfaceLanguage.rightToLeft.contains(InterfaceLanguage.resolve(language)) ? .rightToLeft : .leftToRight)
                     .environment(\.fluxSelectionColor, selectionColor)
                     .environmentObject(library)
                     .environmentObject(playback)
@@ -50,7 +50,7 @@ struct FluxIPTVApp: App {
                 .modifier(FluxPlatformUpdate())
                 #endif
                 .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))
-                .environment(\.layoutDirection, InterfaceLanguage.resolve(language) == "ar" ? .rightToLeft : .leftToRight)
+                .environment(\.layoutDirection, InterfaceLanguage.rightToLeft.contains(InterfaceLanguage.resolve(language)) ? .rightToLeft : .leftToRight)
                 .environment(\.fluxSelectionColor, selectionColor)
                 .environmentObject(library)
                 .environmentObject(playback)
