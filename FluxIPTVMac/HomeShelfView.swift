@@ -74,9 +74,10 @@ struct HomeTileFocus: Equatable {
             show(.live, HomeShelf.channels(recent: recent, favorites: favorites, category: category.items, name: category.name))
         }
         show(.favorites, HomeShelf.lists(library.presets.lists.map { list in
-            // Under « Favoris », the list of each kind is named by its kind.
+            // Under « Favoris », the list of each kind is named by its kind,
+            // which the shelf writes in the language of the interface.
             let name = list.id == FavoritePresets.defaultID(for: list.kind)
-                ? InterfaceLanguage.text(list.kind == .live ? "Chaînes" : list.kind == .movie ? "Films" : "Séries") : list.name
+                ? (list.kind == .live ? "Chaînes" : list.kind == .movie ? "Films" : "Séries") : list.name
             return (list.id, name, list.kind, contents(of: list, library, limit: HomeShelf.listTitles))
         }))
         let films = picks[.movie] ?? picks[.series]
@@ -277,13 +278,18 @@ struct HomeShelfView: View {
         switch group.part {
         case .resume: Text("À reprendre")
         case .channels: Text("Vos chaînes")
-        case .live: group.name.map { Text(verbatim: $0) } ?? Text("En direct")
+        case .live: group.name.map { Text(verbatim: InterfaceLanguage.text($0)) } ?? Text("En direct")
         case .newest: Text("Derniers ajouts")
         case .discover: Text("À découvrir")
-        case .list: Text(verbatim: group.name ?? "")
+        case .list: Self.namedByKind(group) ? Text(LocalizedStringKey(group.name ?? "")) : Text(verbatim: group.name ?? "")
         case .queries: Text("Recherches récentes")
         case .pages: Text("Toutes les pages")
         }
+    }
+
+    /// The list of each kind, named by its kind; the user names the others.
+    private static func namedByKind(_ group: HomeShelf.Group) -> Bool {
+        [IPTVMediaKind.live, .movie, .series].contains { FavoritePresets.defaultID(for: $0) == group.key }
     }
 
     // MARK: A tile
@@ -339,7 +345,8 @@ struct HomeShelfView: View {
                 if let progress = tile.progress {
                     VStack(alignment: .leading, spacing: 8 * metrics.unit) {
                         if let badge = tile.resume?.badge {
-                            Text(verbatim: badge).font(.system(size: 18 * metrics.unit, weight: .semibold)).foregroundStyle(.white)
+                            // « ÉP. », the badge of an episode without a number, is a key.
+                            Text(LocalizedStringKey(badge)).font(.system(size: 18 * metrics.unit, weight: .semibold)).foregroundStyle(.white)
                         }
                         bar(progress)
                     }
@@ -457,7 +464,8 @@ private struct HomeChannelTile: View {
                 .shadow(color: .black.opacity(0.7), radius: 4 * unit, y: 1)
                 .frame(height: Self.name(unit, text) * 1.25, alignment: .leading)
                 .padding(.top, Self.gap(unit)).padding(.horizontal, 4 * unit)
-            Text(verbatim: programme?.title ?? item.group)
+            // A channel without a category has « Sans catégorie », a key.
+            Text(verbatim: programme?.title ?? InterfaceLanguage.text(item.group))
                 .font(.system(size: Self.line(unit, text)))
                 .foregroundStyle(.white.opacity(0.76))
                 .lineLimit(1)
@@ -493,14 +501,14 @@ struct HomeHeadlineView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * unit) {
-            Text(headline.title)
+            text(headline.title)
                 .font(.system(size: (headline.tile == nil ? 58 : 46) * unit, weight: .bold)).tracking(-1.1 * unit)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .accessibilityAddTraits(.isHeader)
             if let item = headline.tile?.item {
                 details(item)
             } else if !headline.line.isEmpty {
-                Text(headline.line).font(.system(size: 23 * unit, weight: .medium)).foregroundStyle(.white.opacity(0.88)).lineLimit(1)
+                text(headline.line).font(.system(size: 23 * unit, weight: .medium)).foregroundStyle(.white.opacity(0.88)).lineLimit(1)
                     .opacity(loading ? 0 : 1)
             }
         }
@@ -510,11 +518,18 @@ struct HomeHeadlineView: View {
         .accessibilityIdentifier("home-headline")
     }
 
+    /// A place of the bar is named in the words of the interface; a tile by
+    /// its source, or already in the language of the interface.
+    private func text(_ value: String) -> Text {
+        headline.tile == nil ? Text(LocalizedStringKey(value)) : Text(verbatim: value)
+    }
+
     @ViewBuilder private func details(_ item: IPTVItem) -> some View {
         let known = stage.info(for: item).details
         let line = headline.line.isEmpty ? facts(known, group: item.group) : headline.line
         HStack(spacing: 14 * unit) {
-            Text(line).lineLimit(1)
+            // The line may be the category of a title without one: « Sans catégorie », a key.
+            Text(InterfaceLanguage.text(line)).lineLimit(1)
             if item.kind != .live, let rating = TitleFacts.rating(known.rating) {
                 Text("Note \(rating)").font(.system(size: 19 * unit, weight: .semibold))
                     .padding(.horizontal, 10 * unit).padding(.vertical, 3 * unit)

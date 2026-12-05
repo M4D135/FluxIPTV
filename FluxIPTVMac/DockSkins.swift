@@ -722,6 +722,10 @@ struct DockSkinLabel: View {
     let size: CGFloat
     var shrinks = true
 
+    /// The name of a destination is a key of the catalogue; that of a title
+    /// is not, and shows as it is.
+    private var key: LocalizedStringKey { LocalizedStringKey(text) }
+
     var body: some View {
         styled
             .lineLimit(1).minimumScaleFactor(shrinks ? 0.8 : 1).truncationMode(.tail)
@@ -730,34 +734,34 @@ struct DockSkinLabel: View {
     @ViewBuilder private var styled: some View {
         switch theme {
         case .pebbles:
-            Text(text).font(.system(size: size, weight: selected ? .bold : .medium))
+            Text(key).font(.system(size: size, weight: selected ? .bold : .medium))
                 .foregroundStyle(Color(white: selected ? 1 : 0.86))
         case .frost:
-            Text(text).font(.system(size: size, weight: .regular)).foregroundStyle(.white.opacity(selected ? 1 : 0.84))
+            Text(key).font(.system(size: size, weight: .regular)).foregroundStyle(.white.opacity(selected ? 1 : 0.84))
                 .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
         case .gel:
-            Text(text).font(.system(size: size, weight: .semibold)).foregroundStyle(Color(white: 0.1))
+            Text(key).font(.system(size: size, weight: .semibold)).foregroundStyle(Color(white: 0.1))
                 .shadow(color: .white.opacity(0.8), radius: 0, y: 1)
         case .hills:
-            Text(text).font(.system(size: size, weight: .bold)).foregroundStyle(.white)
+            Text(key).font(.system(size: size, weight: .bold)).foregroundStyle(.white)
                 .shadow(color: Color(red: 0, green: 0.1, blue: 0.4), radius: 0, x: 1, y: 1)
         case .bevel, .eightColor:
-            Text(text).font(.system(size: size * 0.94, weight: .regular)).foregroundStyle(.black)
+            Text(key).font(.system(size: size * 0.94, weight: .regular)).foregroundStyle(.black)
         case .fourColor:
-            Text(text).font(.system(size: size * 0.94, weight: .bold, design: .monospaced))
+            Text(key).font(.system(size: size * 0.94, weight: .bold, design: .monospaced))
                 .foregroundStyle(selected ? DockSkin.fourOrange.color : .white)
         case .greenDesk:
-            Text(text).font(.system(size: size * 0.9, weight: .regular, design: .monospaced))
+            Text(key).font(.system(size: size * 0.9, weight: .regular, design: .monospaced))
                 .foregroundStyle(selected ? .white : .black)
                 .padding(.horizontal, size * 0.22)
                 .background(selected ? Color.black : Color.white)
         case .phosphor:
-            Text(text.uppercased()).font(.system(size: size * 0.9, weight: .bold, design: .monospaced))
+            Text(key).font(.system(size: size * 0.9, weight: .bold, design: .monospaced)).textCase(.uppercase)
                 .foregroundStyle(selected ? Color.black : DockSkin.phosphorInk.color)
                 .padding(.horizontal, size * 0.22)
                 .background(selected ? DockSkin.phosphorInk.color : Color.clear)
         default:
-            Text(text).font(.system(size: size, weight: .semibold)).foregroundStyle(.white)
+            Text(key).font(.system(size: size, weight: .semibold)).foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
         }
     }

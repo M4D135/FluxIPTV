@@ -116,4 +116,168 @@ final class ProgrammeGuideTests: XCTestCase {
         XCTAssertThrowsError(try XMLTVGuide.parse(Data(payload.dropLast(4))))
     }
     #endif
+
+    func testXtreamGuideParsesBase64PlainTextTimestampsDateFallbackMalformedAndDedupe() throws {
+        func b64(_ text: String) -> String { Data(text.utf8).base64EncodedString() }
+        let response: [String: Any] = [
+            "epg_listings": [
+                // Out of order, base64 UTF-8 with accents, numeric string timestamps
+                [
+                    "title": b64("Édition spéciale"),
+                    "description": b64("Les dernières nouvelles d’été."),
+                    "start_timestamp": "1796418000", // 2026-12-04 21:00:00 UTC
+                    "stop_timestamp": "1796421600",  // 2026-12-04 22:00:00 UTC
+                    "start": "2099-01-01 00:00:00",  // ignored because timestamp wins
+                    "end": "2099-01-01 01:00:00"
+                ],
+                // Plain text title (including 4-letter ASCII word "Film" that must NOT be garbled as base64)
+                [
+                    "title": "Film",
+                    "description": "Un classique restauré.",
+                    "start_timestamp": 1796414400, // 2026-12-04 20:00:00 UTC
+                    "stop_timestamp": 1796418000
+                ],
+                // Duplicate start second without summary: must be deduplicated, keeping the richer "Film" entry
+                [
+                    "title": "Doublon sans résumé",
+                    "start_timestamp": 1796414400,
+                    "stop_timestamp": 1796416200
+                ],
+                // Missing timestamps -> fallback to start/stop strings (UTC default), crossing midnight
+                [
+                    "title": b64("Nuit étoilée"),
+                    "description": b64("   "), // whitespace-only base64 -> nil summary
+                    "start": "2026-12-04 23:15:00",
+                    "stop": "2026-12-05 01:05:00"
+                ],
+                // Explicit offset in fallback string
+                [
+                    "title": "News",
+                    "start": "2026-12-05T03:00:00+01:00",
+                    "end": "2026-12-05T03:30:00+01:00"
+                ],
+                // Malformed entries that must be dropped:
+                ["title": "", "start_timestamp": "1796414400", "stop_timestamp": "1796418000"],
+                ["title": b64("Fin avant début"), "start_timestamp": "1796418000", "stop_timestamp": "1796414400"],
+                ["title": b64("Durée nulle"), "start_timestamp": "1796418000", "stop_timestamp": "1796418000"],
+                ["title": "Booléen", "start_timestamp": true, "stop_timestamp": 1796418000],
+                ["title": "Date invalide", "start": "2025-02-30 10:00:00", "end": "2025-02-30 11:00:00"],
+                ["title": "Sans fin", "start_timestamp": "1796425200"]
+            ]
+        ]
+        let programmes = XtreamGuide.parse(response, channelID: "ch.1")
+        XCTAssertEqual(programmes.map(\.title), ["Film", "Édition spéciale", "Nuit étoilée", "News"])
+        XCTAssertEqual(programmes[0].summary, "Un classique restauré.")
+        XCTAssertEqual(programmes[0].start, Date(timeIntervalSince1970: 1796414400))
+        XCTAssertEqual(programmes[1].summary, "Les dernières nouvelles d’été.")
+        XCTAssertEqual(programmes[1].start, Date(timeIntervalSince1970: 1796418000))
+        XCTAssertNil(programmes[2].summary)
+        XCTAssertEqual(programmes[2].start, try utc("20261204231500 +0000"))
+        XCTAssertEqual(programmes[2].end, try utc("20261205010500 +0000"))
+        XCTAssertEqual(programmes[3].start, try utc("20261205020000 +0000"))
+        XCTAssertEqual(programmes[3].end, try utc("20261205023000 +0000"))
+
+        // Empty and invalid responses
+        XCTAssertTrue(XtreamGuide.parse(["epg_listings": []], channelID: "ch.1").isEmpty)
+        XCTAssertTrue(XtreamGuide.parse(["epg_listings": NSNull()], channelID: "ch.1").isEmpty)
+        XCTAssertTrue(XtreamGuide.isValidResponse(["epg_listings": []]))
+        XCTAssertFalse(XtreamGuide.isValidResponse(["error": "forbidden"]))
+        XCTAssertFalse(XtreamGuide.isValidResponse(false))
+    }
+
+    func testXtreamClientFetchesSimpleTableAndFallsBackToShortEPG() async throws {
+        let server = URL(string: "http://epg-xtream.invalid")!
+        let client = XtreamClient(session: XtreamEPGProtocol.session())
+
+        // 1. Simple data table succeeds -> does NOT call get_short_epg
+        XtreamEPGProtocol.reset()
+        let full = try await client.fetchChannelProgrammes(
+            server: server, username: "secret-user", password: "secret-pass",
+            streamID: "101", channelID: "101"
+        )
+        XCTAssertEqual(full.map(\.title), ["Table complète"])
+        XCTAssertEqual(XtreamEPGProtocol.recordedActions(), ["get_simple_data_table"])
+
+        // 2. Simple data table refused (HTTP 404) -> falls back to get_short_epg
+        XtreamEPGProtocol.reset()
+        let fallbackOnRefusal = try await client.fetchChannelProgrammes(
+            server: server, username: "secret-user", password: "secret-pass",
+            streamID: "102", channelID: "102", shortLimit: 8
+        )
+        XCTAssertEqual(fallbackOnRefusal.map(\.title), ["Court EPG"])
+        XCTAssertEqual(XtreamEPGProtocol.recordedActions(), ["get_simple_data_table", "get_short_epg"])
+
+        // 3. Simple data table empty -> falls back to get_short_epg
+        XtreamEPGProtocol.reset()
+        let fallbackOnEmpty = try await client.fetchChannelProgrammes(
+            server: server, username: "secret-user", password: "secret-pass",
+            streamID: "103", channelID: "103"
+        )
+        XCTAssertEqual(fallbackOnEmpty.map(\.title), ["Court après vide"])
+        XCTAssertEqual(XtreamEPGProtocol.recordedActions(), ["get_simple_data_table", "get_short_epg"])
+
+        // 4. Both refused -> throws error without leaking credentials
+        XtreamEPGProtocol.reset()
+        do {
+            _ = try await client.fetchChannelProgrammes(
+                server: server, username: "secret-user", password: "secret-pass",
+                streamID: "104", channelID: "104"
+            )
+            XCTFail("Expected error when both EPG endpoints fail")
+        } catch {
+            let text = String(describing: error) + " " + error.localizedDescription
+            XCTAssertFalse(text.contains("secret-user"))
+            XCTAssertFalse(text.contains("secret-pass"))
+        }
+    }
+}
+
+private final class XtreamEPGProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var actions: [String] = []
+
+    static func reset() { lock.withLock { actions.removeAll() } }
+    static func recordedActions() -> [String] { lock.withLock { actions } }
+
+    static func session() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [XtreamEPGProtocol.self]
+        return URLSession(configuration: config)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "epg-xtream.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let action = items.first(where: { $0.name == "action" })?.value ?? ""
+        let stream = items.first(where: { $0.name == "stream_id" })?.value ?? ""
+        Self.lock.withLock { Self.actions.append(action) }
+        func b64(_ s: String) -> String { Data(s.utf8).base64EncodedString() }
+        let code: Int
+        let body: String
+        switch (stream, action) {
+        case ("101", "get_simple_data_table"):
+            code = 200
+            body = #"{"epg_listings":[{"title":"\#(b64("Table complète"))","start_timestamp":"1796414400","stop_timestamp":"1796418000"}]}"#
+        case ("102", "get_simple_data_table"):
+            code = 404; body = ""
+        case ("102", "get_short_epg"):
+            code = 200
+            body = #"{"epg_listings":[{"title":"\#(b64("Court EPG"))","start_timestamp":"1796414400","stop_timestamp":"1796418000"}]}"#
+        case ("103", "get_simple_data_table"):
+            code = 200; body = #"{"epg_listings":[]}"#
+        case ("103", "get_short_epg"):
+            code = 200
+            body = #"{"epg_listings":[{"title":"\#(b64("Court après vide"))","start_timestamp":"1796414400","stop_timestamp":"1796418000"}]}"#
+        default:
+            code = 500; body = ""
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

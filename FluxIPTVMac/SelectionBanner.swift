@@ -551,7 +551,8 @@ struct SelectionBanner: View {
         VStack(alignment: .leading, spacing: Self.gap) {
             if let item {
                 let details = stage.info(for: item).details
-                Text(item.group.uppercased())
+                // A title without a category has « Sans catégorie », a key.
+                Text(InterfaceLanguage.text(item.group).uppercased())
                     .font(Desk.font(.caption2, .semibold)).tracking(1.6).foregroundStyle(accent).lineLimit(1)
                 Text(item.name)
                     .font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
@@ -567,14 +568,14 @@ struct SelectionBanner: View {
                     Text(credits).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                 }
             } else {
-                Text(placeholder.title).font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
-                Text(placeholder.line).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.72)).lineLimit(2)
+                Text(LocalizedStringKey(placeholder.title)).font(.system(size: Self.nameSize, weight: .bold)).lineLimit(1).minimumScaleFactor(0.55)
+                Text(LocalizedStringKey(placeholder.line)).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.72)).lineLimit(2)
             }
         }
         .frame(maxWidth: textWidth, alignment: .leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: low ? .bottomLeading : .topLeading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(item?.name ?? placeholder.title)
+        .accessibilityLabel(item.map { Text(verbatim: $0.name) } ?? Text(LocalizedStringKey(placeholder.title)))
         .accessibilityIdentifier("selection-banner")
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background {
@@ -610,9 +611,9 @@ struct SelectionBanner: View {
     private func credits(_ details: IPTVDetails) -> String? {
         var parts: [String] = []
         let cast = TitleFacts.people(details.cast)
-        if !cast.isEmpty { parts.append("Avec " + cast.joined(separator: ", ")) }
+        if !cast.isEmpty { parts.append(InterfaceLanguage.format("Avec %@", cast.joined(separator: ", "))) }
         let direction = TitleFacts.people(details.director, limit: 2)
-        if !direction.isEmpty { parts.append("Réalisation : " + direction.joined(separator: ", ")) }
+        if !direction.isEmpty { parts.append(InterfaceLanguage.text("Réalisation :") + " " + direction.joined(separator: ", ")) }
         return parts.isEmpty ? nil : parts.joined(separator: "   ·   ")
     }
 }

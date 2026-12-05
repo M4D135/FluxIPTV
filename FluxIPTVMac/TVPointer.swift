@@ -830,8 +830,8 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// contraire", David, 27/11). The pointer on top speaks for all.
     private func announce(_ mode: FluxRemoteMode) {
         guard FluxPointerState.shared.controller.map({ $0 === self }) ?? true else { return }
-        toast.show(mode == .pointer ? "Mode souris" : "Mode classique", symbol: mode.symbol,
-                   hint: settings.toggles ? "Maintenez Lecture/Pause pour changer" : "Réglages › Télécommande pour changer")
+        toast.show(InterfaceLanguage.text(mode == .pointer ? "Mode souris" : "Mode classique"), symbol: mode.symbol,
+                   hint: InterfaceLanguage.text(settings.toggles ? "Maintenez Lecture/Pause pour changer" : "Réglages › Télécommande pour changer"))
         #if FLUX_CATALOG_UI_TESTING
         FluxPointerState.shared.toasts += 1
         FluxPointerState.shared.report()
@@ -1668,7 +1668,9 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         case "settings-graphics":
             // A theme other than the one kept, so that the click changes it.
             let theme = FluxDockTheme.Family.allCases.flatMap(\.themes).first { $0 != FluxDockTheme.defaultValue } ?? .defaultValue
-            return [SweepStep(via: ["preset-*", below + "toggle-*", "settings-page-appearance"], rests: "studio-dock"),
+            // The key of the studio sits under the languages, below the
+            // bottom of Apparence: the pointer pushes the page down to it.
+            return [SweepStep(via: ["preset-*", below + "toggle-*", "settings-page-appearance"], rests: below + "studio-dock"),
                     SweepStep(via: ["studio-scope-live"], rests: "studio-theme-" + theme.rawValue)]
         // Sources, without the dock: Home and Back at the top of the
         // column, which the pointer could not reach up to the 0.9.12 ("mode

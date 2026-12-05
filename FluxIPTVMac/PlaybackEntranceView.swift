@@ -5,7 +5,7 @@ import SwiftUI
 struct PlaybackEntranceView: View {
     let kind: IPTVMediaKind
     let expanded: Bool
-    private var title: String {
+    private var title: LocalizedStringKey {
         switch kind {
         case .movie: "La séance commence"
         case .series: "Votre épisode"

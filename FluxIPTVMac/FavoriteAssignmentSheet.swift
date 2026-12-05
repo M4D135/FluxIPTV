@@ -117,9 +117,11 @@ struct FavoriteAssignmentSheet: View {
         focus = "dock-0"
     }
 
-    /// A folder is named with those above it: « Films › Action ».
+    /// A folder is named with those above it: « Films › Action ». The first
+    /// section bears the name the app gave it, in French, until it is renamed.
     private func sectionTitle(_ section: DockSection) -> String {
-        section.isFolder ? library.dockShelf.path(to: section.id).map(\.name).joined(separator: " › ") : section.name
+        if section.isFolder { return library.dockShelf.path(to: section.id).map(\.name).joined(separator: " › ") }
+        return section.isDefault ? InterfaceLanguage.text(section.name) : section.name
     }
     private func sectionMark(_ section: DockSection) -> String? {
         section.isDefault ? "dock.rectangle" : section.isFolder ? (section.symbol ?? "folder.fill") : nil
@@ -129,7 +131,7 @@ struct FavoriteAssignmentSheet: View {
         [nil] + library.dockShelf.tree.filter { $0.section.isFolder && $0.depth + 1 < DockShelf.folderDepth }.map { Optional($0.section.id) }
     }
     private var folderParentTitle: String {
-        folderParent.flatMap { library.dockShelf.section(id: $0) }.map(sectionTitle) ?? "Le dock"
+        folderParent.flatMap { library.dockShelf.section(id: $0) }.map(sectionTitle) ?? InterfaceLanguage.text("Le dock")
     }
     private func cycleFolderParent() {
         let options = folderParents
@@ -169,7 +171,7 @@ struct FavoriteAssignmentSheet: View {
                 Text(dockChoices.isEmpty ? "Favoris et listes" : "Favoris, listes et dock").font(Desk.font(.title2, .bold))
                 Text(item.name).font(Desk.font(.headline)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
                 if !savedSectionNames.isEmpty {
-                    Label("En favori dans le dock · " + savedSectionNames, systemImage: "star.fill")
+                    Label("En favori dans le dock · \(savedSectionNames)", systemImage: "star.fill")
                         .font(Desk.font(.callout, .semibold)).foregroundStyle(.yellow)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -212,7 +214,7 @@ struct FavoriteAssignmentSheet: View {
                 #endif
             }
             if let validationError {
-                Text(validationError).font(Desk.font(.callout)).foregroundStyle(.orange)
+                Text(LocalizedStringKey(validationError)).font(Desk.font(.callout)).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -272,7 +274,7 @@ struct FavoriteAssignmentSheet: View {
             if folder && folderParents.count > 1 {
                 // In the bar, or in a folder: OK goes from one to the next.
                 row("dock-parent", symbol: "arrow.turn.down.right", tint: .secondary,
-                    title: "Dans : \(folderParentTitle)", mark: folderParent == nil ? "dock.rectangle" : "folder.fill") {
+                    title: InterfaceLanguage.format("Dans : %@", folderParentTitle), mark: folderParent == nil ? "dock.rectangle" : "folder.fill") {
                     cycleFolderParent()
                 }
             }
@@ -289,18 +291,18 @@ struct FavoriteAssignmentSheet: View {
         }
     }
 
-    private func chipTitle(_ option: DockShortcut) -> String {
+    private func chipTitle(_ option: DockShortcut) -> LocalizedStringKey {
         switch option.target {
         case .channel: "La chaîne"
         case .film: "Le film"
         case .series: "La série"
         case .season: option.season.map { "Saison \($0)" } ?? "La saison"
-        case .episode: option.badge.map { $0.replacingOccurrences(of: "·", with: " ") } ?? "L’épisode"
+        case .episode: option.badge.map { LocalizedStringKey($0.replacingOccurrences(of: "·", with: " ")) } ?? "L’épisode"
         }
     }
 
     private func heading(_ title: String) -> some View {
-        Text(title).font(Desk.font(.caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
+        Text(LocalizedStringKey(title)).font(Desk.font(.caption2, .semibold)).tracking(1.5).foregroundStyle(.secondary)
             .padding(.horizontal, Desk.pt(4))
     }
 
@@ -318,13 +320,13 @@ struct FavoriteAssignmentSheet: View {
             #if os(tvOS)
             // Under the remote the system draws the field light: its prompt
             // then needs a dark ink to stay readable.
-            TextField(prompt, text: text,
-                      prompt: Text(prompt).foregroundStyle(focused.wrappedValue ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
+            TextField(LocalizedStringKey(prompt), text: text,
+                      prompt: Text(LocalizedStringKey(prompt)).foregroundStyle(focused.wrappedValue ? Color.black.opacity(0.55) : Color.white.opacity(0.55)))
                 .textFieldStyle(.plain).font(Desk.font(.body)).focused(focused)
                 .fluxPointerTarget(identifier, focused)
                 .onSubmit(submit)
             #else
-            TextField(prompt, text: text, prompt: Text(prompt).foregroundStyle(Color.white.opacity(0.55)))
+            TextField(LocalizedStringKey(prompt), text: text, prompt: Text(LocalizedStringKey(prompt)).foregroundStyle(Color.white.opacity(0.55)))
                 .textFieldStyle(.plain).font(Desk.font(.body)).focused(focused)
                 .onSubmit(submit)
                 .padding(.vertical, Desk.pt(8))
@@ -342,7 +344,7 @@ struct FavoriteAssignmentSheet: View {
         return Button(action: action) {
             HStack(spacing: Desk.pt(12)) {
                 Image(systemName: symbol).font(Desk.font(.title3)).foregroundStyle(tint)
-                Text(title).font(Desk.font(.body, .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text(LocalizedStringKey(title)).font(Desk.font(.body, .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if let mark { Image(systemName: mark).font(Desk.font(.callout)).foregroundStyle(.yellow) }
             }
             .padding(.horizontal, Desk.pt(14)).padding(.vertical, Desk.pt(11))
@@ -364,7 +366,7 @@ struct FavoriteAssignmentSheet: View {
 
     /// One of the things the dock can keep of a series. A dot marks the
     /// ones that a section already keeps.
-    private func chip(_ id: String, title: String, chosen: Bool, kept: Bool, action: @escaping () -> Void) -> some View {
+    private func chip(_ id: String, title: LocalizedStringKey, chosen: Bool, kept: Bool, action: @escaping () -> Void) -> some View {
         let focused = lit(id)
         let shape = Capsule()
         return Button(action: action) {
@@ -450,7 +452,7 @@ struct FavoriteAssignmentSheet: View {
                             HStack(spacing: 12) {
                                 Image(systemName: preset.itemIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(preset.itemIDs.contains(item.id) ? Color.cyan : Color.secondary)
-                                Text(preset.name).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(LocalizedStringKey(preset.name)).frame(maxWidth: .infinity, alignment: .leading)
                                 if preset.isDefault { Image(systemName: "star.fill").foregroundStyle(.yellow) }
                             }.padding(12)
                         }.buttonStyle(.bordered)
@@ -471,7 +473,7 @@ struct FavoriteAssignmentSheet: View {
                     }
                 }.padding(.vertical, 4)
             }
-            if let validationError { Text(validationError).font(.callout).foregroundStyle(.orange) }
+            if let validationError { Text(LocalizedStringKey(validationError)).font(.callout).foregroundStyle(.orange) }
         }.padding(20)
             .onAppear { initialize() }
     }

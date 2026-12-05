@@ -416,4 +416,14 @@ public struct TrailerPlan: Equatable, Sendable {
         for candidate in ranked.sorted(by: { $0.rank < $1.rank }) where !routes.contains(candidate.route) { routes.append(candidate.route) }
         return routes
     }
+
+    /// On a device that opens applications, the last resort when nothing else
+    /// is playable: the YouTube link of the provider, for the app installed on
+    /// the machine to read it, as before the preview in the fiche (« pk
+    /// youtube etait ok avant ? » (David, 5/12)). A direct video always stays
+    /// first; this is only offered when the video cannot play inside.
+    public func appRoute(openingApps: Bool) -> TrailerPreviewRoute? {
+        guard openingApps, case .youtube(let named) = provider, let known = providerVideo, !known.unusable else { return nil }
+        return .youtube(named)
+    }
 }

@@ -28,9 +28,9 @@ public struct FluxNavigationHistory<Place: Equatable & Sendable>: Equatable, Sen
     }
 
     /// Leaves `current`, recorded or not, and returns the screen to show
-    /// again; nil is the home screen.
+    /// again; nil is the home screen. Never returns `current`.
     @discardableResult public mutating func leave(_ current: Place) -> Place? {
-        if places.last == current { places.removeLast() }
+        while places.last == current { places.removeLast() }
         return places.last
     }
 

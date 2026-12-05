@@ -79,11 +79,13 @@ private enum TVCatalogUIFailure: Error, CustomStringConvertible {
 struct TVCatalogControlFrameProbe: UIViewRepresentable {
     let identifier: String
     var reportsGeometry = false
+    var disabled = false
 
     func makeUIView(context: Context) -> TVCatalogControlProbeView {
         let view = TVCatalogControlProbeView()
         view.controlIdentifier = identifier
         view.reportsGeometry = reportsGeometry
+        view.disabledControl = disabled
         view.backgroundColor = .clear
         view.isOpaque = false
         view.isUserInteractionEnabled = false
@@ -97,6 +99,7 @@ struct TVCatalogControlFrameProbe: UIViewRepresentable {
     func updateUIView(_ view: TVCatalogControlProbeView, context: Context) {
         view.controlIdentifier = identifier
         view.reportsGeometry = reportsGeometry
+        view.disabledControl = disabled
         view.isAccessibilityElement = reportsGeometry
         view.accessibilityElementsHidden = !reportsGeometry
         view.accessibilityIdentifier = reportsGeometry ? "\(identifier)-native-frame" : nil
@@ -112,6 +115,7 @@ struct TVCatalogControlFrameProbe: UIViewRepresentable {
 final class TVCatalogControlProbeView: UIView {
     var controlIdentifier = ""
     var reportsGeometry = false
+    var disabledControl = false
     override var canBecomeFocused: Bool { false }
 
     /// A SwiftUI accessibility container can union descendants beyond a
@@ -330,6 +334,15 @@ enum MainStackWatermark {
                 try TVCatalogCapture.require(!library.isLoading &&
                                              library.catalogItem(id: fixture.selection?.id) != nil,
                                              "The restored library did not install its complete local catalogue.")
+            } else if fixture.scenario == "live-guide-xtream" {
+                library = IPTVLibrary(xtreamGuideFixture: fixture.source, items: fixture.items, kind: fixture.kind)
+                let now = Date()
+                library.installOnDemandGuideFixture(sourceID: fixture.source.id) { item in
+                    await MainActor.run { TVCatalogFixture.onDemandGuideProgrammes(for: item, now: now) }
+                }
+                try TVCatalogCapture.require(!library.isLoading && !library.isFiltering &&
+                                             library.catalogItem(id: fixture.selection?.id) != nil,
+                                             "The on-demand Xtream catalogue was not installed synchronously.")
             } else {
                 library = IPTVLibrary(catalogFixture: fixture.source, items: fixture.items, kind: fixture.kind)
                 try TVCatalogCapture.require(!library.isLoading && !library.isFiltering &&
@@ -385,7 +398,7 @@ enum MainStackWatermark {
             if fixture.showsPlayer, let item = fixture.selection {
                 // A media that plays, without any connection: the commands
                 // hide and the remote behaves as during a stream.
-                if fixture.scenario == "live-guide", let url = item.directURL {
+                if fixture.scenario == "live-guide" || fixture.scenario == "live-guide-xtream", let url = item.directURL {
                     playback.bundledFixtureMovie = url
                     playback.play(item, urls: [url])
                 } else if fixture.playsFilm {
@@ -437,15 +450,17 @@ enum MainStackWatermark {
                         fixtureSettingsPage: fixture.settingsPage,
                         fixtureHome: fixture.scenario == "home" || fixture.scenario == "dock-home" || fixture.furnishesHome || fixture.loading != nil,
                         fixturePlayerSettings: fixture.scenario == "player-settings",
+                        fixtureActions: (ProcessInfo.processInfo.environment["FLUX_UI_KEYS"] ?? "").split(separator: ",").compactMap { RemoteAction(rawValue: $0.trimmingCharacters(in: .whitespaces)) },
                         fixtureZapList: fixture.scenario == "zapping",
                         fixtureAddSource: fixture.scenario == "add-source",
                         fixtureLists: fixture.scenario == "lists" || fixture.scenario == "dock-lists",
                         fixturePlayer: fixture.showsPlayer,
                         fixtureHoldsControls: fixture.holdsPlayerControls,
                         fixtureTracksPanel: fixture.scenario == "player-tracks",
-                        fixtureBanner: fixture.showsBanner, fixtureUsesRealVideo: fixture.scenario == "live-guide")
+                        fixtureBanner: fixture.showsBanner, fixtureUsesRealVideo: fixture.scenario == "live-guide" || fixture.scenario == "live-guide-xtream",
+                        fixtureLiveGuide: ProcessInfo.processInfo.environment["FLUX_UI_LIVE_GUIDE"] == "1")
                 .overlay(alignment: .topLeading) {
-                    if (fixture.scenario == "live-guide" || fixture.measuresDock) && !fixture.measuresPerformance {
+                    if (fixture.scenario == "live-guide" || fixture.scenario == "live-guide-xtream" || fixture.measuresDock) && !fixture.measuresPerformance {
                         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                             let nativeItem = playback.player.currentItem
                             let seconds = nativeItem?.currentTime().seconds ?? 0
@@ -467,7 +482,8 @@ enum MainStackWatermark {
                         }
                     }
                 }
-                .environment(\.locale, Locale(identifier: TVCatalogCapture.language))
+                .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(TVCatalogCapture.language)))
+                .environment(\.layoutDirection, InterfaceLanguage.rightToLeft.contains(InterfaceLanguage.resolve(TVCatalogCapture.language)) ? .rightToLeft : .leftToRight)
                 .environmentObject(library)
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)
@@ -566,13 +582,13 @@ enum MainStackWatermark {
         // on the audio in use.
         case "player", "player-film", "player-flow", "player-film-flow", "player-deep": return "player-playpause"
         // Under the banner of a channel the picture itself holds the remote.
-        case "player-banner", "player-banner-opening", "live-guide": return "player-catcher"
+        case "player-banner", "player-banner-opening", "live-guide", "live-guide-xtream": return "player-catcher"
         case "player-tracks": return "track-audio-a1"
         // The desk: the bar of the home screen, the destination of the
         // settings, the channel on screen in the list of the player.
         case "home", "home-full", "home-full-dock": return "navigation-tab-live"
         // The list is being asked of its provider: the panel over the home screen.
-        case "loading", "loading-guide", "loading-off": return ListLoadingPanel.guideID
+        case "loading", "loading-guide", "loading-ondemand", "loading-off": return ListLoadingPanel.guideID
         // Without a catalogue the remote starts on the first control of the column.
         case "live-error": return "navigation-countries"
         // Réglages opens with the remote on the page it shows.
@@ -595,7 +611,7 @@ enum MainStackWatermark {
         // The channels of the list of the player.
         case "zapping": return CGSize(width: 300, height: 60)
         case "home", "home-full": return CGSize(width: 150, height: 150)
-        case "loading", "loading-guide", "loading-off": return CGSize(width: 400, height: 60)
+        case "loading", "loading-guide", "loading-ondemand", "loading-off": return CGSize(width: 400, height: 60)
         // Its one full bar keeps icons larger than those of the dock.
         case "dock-home", "home-full-dock": return CGSize(width: 100, height: 100)
         // A title of the open folder: the size of an icon of the dock.
@@ -686,12 +702,12 @@ enum MainStackWatermark {
     /// a file: the settings draw that card for this scenario alone.
     static let deskScenarios = ["home", "settings", "settings-list", "settings-appearance", "settings-dock", "settings-graphics", "settings-graphics-light", "settings-remote", "zapping", "player-settings",
                                 "player", "player-flow", "player-deep", "player-banner", "player-banner-opening", "pointer", "pointer-list",
-                                "loading", "loading-guide", "loading-off"]
+                                "loading", "loading-guide", "loading-ondemand", "loading-off"]
     /// What the loading panel shows: in the middle of a list, at its last
-    /// step, and without the guide.
+    /// step, on-demand ("À la demande"), and without the guide.
     var loading: ListLoading? {
         guard scenario.hasPrefix("loading") else { return nil }
-        var list = ListLoading(guide: scenario != "loading-off")
+        var list = ListLoading(guide: scenario != "loading-off", guideOnDemand: scenario == "loading-ondemand")
         func came(_ step: ListLoading.Step, _ count: Int) { list.begin(step); list.end(step, count: count) }
         came(.live, 24_665)
         if scenario == "loading-guide" {
@@ -705,10 +721,10 @@ enum MainStackWatermark {
         return list
     }
     /// The bare picture just after a change of channel, under its banner.
-    var showsBanner: Bool { scenario.hasPrefix("player-banner") || scenario == "live-guide" }
+    var showsBanner: Bool { scenario.hasPrefix("player-banner") || scenario == "live-guide" || scenario == "live-guide-xtream" }
     /// The commands of a film: its timeline, its languages.
     static let filmPlayerScenarios = ["player-film", "player-film-flow", "player-tracks"]
-    var showsPlayer: Bool { scenario.hasPrefix("player") || scenario == "live-guide" }
+    var showsPlayer: Bool { scenario.hasPrefix("player") || scenario == "live-guide" || scenario == "live-guide-xtream" }
     var playsFilm: Bool { Self.filmPlayerScenarios.contains(scenario) }
     /// A capture keeps the commands on a media that plays; a remote flow lets
     /// them hide, as they do during a stream.
@@ -796,17 +812,70 @@ enum MainStackWatermark {
         return Data("<tv>\(channels)\(programmes)</tv>".utf8)
     }
 
+    /// Per-channel programmes for the on-demand Xtream fixture (`live-guide-xtream`):
+    /// current programmes, short & long ones, accented titles, a channel without
+    /// programme, and programmes crossing midnight.
+    static func onDemandGuideProgrammes(for item: IPTVItem, now: Date = Date(), calendar: Calendar = .current) -> [EPGProgramme] {
+        let id = item.xtreamStreamID ?? item.id
+        let dayStart = calendar.startOfDay(for: now)
+        let midnightStart = dayStart.addingTimeInterval(23 * 3600 + 15 * 60)
+        let midnightEnd = dayStart.addingTimeInterval(25 * 3600 + 5 * 60)
+        func show(_ title: String, _ startMin: Double, _ endMin: Double, _ summary: String? = nil, _ category: String? = nil) -> EPGProgramme {
+            EPGProgramme(channelID: id, title: title,
+                         start: now.addingTimeInterval(startMin * 60),
+                         end: now.addingTimeInterval(endMin * 60),
+                         summary: summary, category: category)
+        }
+        switch id {
+        case "100":
+            return []
+        case "101":
+            return [
+                show("Édition spéciale", -45, -10, "Retour sur l’actualité du littoral.", "Information"),
+                show("Fenêtre sur le littoral", -10, 20, "Les gardiens du phare observent la marée.", "Documentaire"),
+                show("Météo côtière", 20, 32, "Bulletin maritime express de douze minutes.", "Météo"),
+                show("Cinéma d’été : L’œil du crépuscule", 32, 165, "Long métrage restauré en version originale sous-titrée.", "Cinéma"),
+                EPGProgramme(channelID: id, title: "Nuit étoilée", start: midnightStart, end: midnightEnd,
+                             summary: "Concert acoustique jusqu’après minuit.", category: "Musique")
+            ]
+        case "102":
+            return [
+                show("Voyages en altitude", -15, 115, "Grand documentaire sur les crêtes alpines.", "Documentaire"),
+                show("Flash météo montagne", 115, 127, "Prévisions des cols.", "Météo"),
+                EPGProgramme(channelID: id, title: "La route de minuit", start: midnightStart.addingTimeInterval(15 * 60),
+                             end: midnightEnd.addingTimeInterval(20 * 60),
+                             summary: "Traversée nocturne à cheval sur minuit.", category: "Documentaire")
+            ]
+        default:
+            let index = (Int(id) ?? 103) - 103
+            guard Self.extraGuideChannels.indices.contains(index) else { return [] }
+            let station = Self.extraGuideChannels[index]
+            var shows: [EPGProgramme] = []
+            var start = Double(-8 - index % 12)
+            for (position, title) in station.titles.enumerated() {
+                let end = start + Double(30 + (index + position) % 4 * 5)
+                shows.append(show(title, start, end, "Un rendez-vous de la rédaction de " + station.name + ".", "Documentaire"))
+                start = end
+            }
+            shows.append(EPGProgramme(channelID: id, title: "Séance nocturne — " + station.name,
+                                      start: midnightStart, end: midnightEnd,
+                                      summary: "Émission tardive franchissant minuit.", category: "Culture"))
+            return shows
+        }
+    }
+
     static func make() throws -> TVCatalogFixture {
         let scenario = ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] ?? ""
         // A screen of the desk reuses the catalogue of the live scenario.
         let content = deskScenarios.contains(scenario) || scenario.hasPrefix("live-many") ? "live" : scenario
         try TVCatalogCapture.require((["movie", "movies", "movies-many", "movies-many-lean", "series-many", "lists", "series", "seasons", "live", "live-many", "live-many-light", "welcome", "add-source", "search-empty", "search-result",
-                                       "live-fr", "live-es", "country-picker", "live-restored", "live-error", "live-guide"] + deskScenarios + filmPlayerScenarios + dockScenarios + homeScenarios).contains(scenario),
+                                       "live-fr", "live-es", "country-picker", "live-restored", "live-error", "live-guide", "live-guide-xtream"] + deskScenarios + filmPlayerScenarios + dockScenarios + homeScenarios).contains(scenario),
                                      "FLUX_UI_SCENARIO must name a supported catalogue, detail, welcome or search scenario.")
         let source = IPTVSource(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
-                                name: "Catalogue local de démonstration", kind: scenario == "live-error" ? .xtream : .m3uFile)
+                                name: scenario == "live-guide-xtream" ? "Fournisseur Xtream de démonstration" : "Catalogue local de démonstration",
+                                kind: scenario == "live-error" || scenario == "live-guide-xtream" ? .xtream : .m3uFile)
         let artworkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("FluxTVUIArtwork", isDirectory: true)
-        if scenario == "live-guide" || homeScenarios.contains(scenario) {
+        if scenario == "live-guide" || scenario == "live-guide-xtream" || homeScenarios.contains(scenario) {
             guard let pattern = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
                 throw TVCatalogUIFailure.assertion("The generated local video pattern is missing.")
             }
@@ -820,8 +889,11 @@ enum MainStackWatermark {
             let channels: [IPTVItem] = try brands.enumerated().map { index, channel in
                 let logo = artworkRoot.appendingPathComponent(channel.key + ".png")
                 try saveGuideLogo(symbol: channel.symbol, color: channel.color, at: logo)
-                return IPTVItem(id: "fixture-guide-\(index)", sourceID: source.id, name: channel.name, group: "Chaînes de démonstration",
-                                logoURL: logo, kind: .live, directURL: pattern, xtreamStreamID: nil, fileExtension: nil,
+                let guideGroup: String = (scenario == "live-guide" || scenario == "live-guide-xtream") && index >= 3
+                    ? (index % 2 == 0 ? "Cinéma" : "Documentaires") : "Chaînes de démonstration"
+                return IPTVItem(id: "fixture-guide-\(index)", sourceID: source.id, name: channel.name, group: guideGroup,
+                                logoURL: logo, kind: .live, directURL: pattern,
+                                xtreamStreamID: scenario == "live-guide-xtream" ? String(100 + index) : nil, fileExtension: nil,
                                 epgChannelID: channel.key)
             }
             return TVCatalogFixture(scenario: scenario, source: source, items: channels + (homeScenarios.contains(scenario) ? try homeTitles(source: source, root: artworkRoot) : []),
@@ -1468,7 +1540,10 @@ enum MainStackWatermark {
             && !(ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] ?? "").hasSuffix("-light")
     }
 
-    static let language = "fr"
+    static var language: String {
+        let env = ProcessInfo.processInfo.environment["FLUX_UI_LANGUAGE"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return env.isEmpty ? "fr" : env
+    }
 
     static func configureDefaults() {
         // A separate bundle in a newly created simulator has no user profiles.
@@ -1643,7 +1718,7 @@ enum MainStackWatermark {
                 try Task.checkCancellation()
                 let precedingFocus = previousFocus
                 previousFocus = ""
-                if fixture.scenario == "live-guide" {
+                if fixture.scenario == "live-guide" || fixture.scenario == "live-guide-xtream" {
                     try require(playback.playingItem?.id == fixture.selection?.id,
                                 "The guide did not open on its fixture channel.")
                 } else {
@@ -1991,7 +2066,7 @@ enum MainStackWatermark {
             .map { $0.convert($0.bounds, to: window) }.filter { $0.width > 1 && $0.height > 1 }
         let safe = appSafeFrame(in: window).insetBy(dx: -1, dy: -1)
         let frame = frames.first ?? .null
-        let guide = fixture.scenario == "live-guide"
+        let guide = fixture.scenario == "live-guide" || fixture.scenario == "live-guide-xtream"
         let maximumHeight = window.bounds.height * (guide ? 0.25 : 0.16)
         let placed = frames.count == 1 && safe.contains(frame)
             && frame.width >= window.bounds.width * 0.5 && frame.height <= maximumHeight
@@ -2023,7 +2098,12 @@ enum MainStackWatermark {
         let viewport = boxes.count == 1 ? visibleViewport(from: boxes[0].superview, in: window) : CGRect.null
         let large = valid(frame) && frame.width >= 200 && frame.height >= 280 && frame.width < frame.height
         let visible = valid(frame) && valid(viewport) && viewport.insetBy(dx: -1, dy: -1).contains(frame)
-        let forbidden = probes.map(\.controlIdentifier).filter { $0 == "media-detail-trailer" || $0 == "media-detail-mute" }
+        // The trailer key of a film keeps its place in the row, dimmed and
+        // disabled when the film has none to play (David, 4/12); a series
+        // fiche holds no such key, and no sheet ever mounts a player here.
+        let trailers = probes.filter { $0.controlIdentifier == "media-detail-trailer" }
+        let muting = probes.filter { $0.controlIdentifier == "media-detail-mute" }
+        let trailerKeyWell = fixture.scenario == "movie" ? trailers.count == 1 && trailers[0].disabledControl : trailers.isEmpty
         func playerLayers(_ layer: CALayer) -> Int {
             (layer is AVPlayerLayer ? 1 : 0) + (layer.sublayers ?? []).reduce(0) { $0 + playerLayers($1) }
         }
@@ -2038,10 +2118,14 @@ enum MainStackWatermark {
         let screenLarge = valid(screenFrame) && screenFrame.width >= safe.width * 0.9 && screenFrame.height >= safe.height * 0.8
         let screenVisible = valid(screenFrame) && valid(screenViewport) && screenViewport.insetBy(dx: -1, dy: -1).contains(screenFrame)
         let fullscreen = fixture.scenario != "movie" || (screens.count == 1 && screenLarge && screenVisible)
-        return (boxes.count == 1 && large && visible && forbidden.isEmpty && players == 0 && web == 0 && fullscreen, [
+        return (boxes.count == 1 && large && visible && trailerKeyWell && muting.isEmpty && players == 0 && web == 0 && fullscreen, [
             "detailBoxTested": true, "detailBoxProbeCount": boxes.count,
             "detailBoxFrame": coordinates(frame), "detailBoxLargeEnough": large, "detailBoxFullyVisible": visible,
-            "detailTrailerControlIDs": forbidden, "detailPlayerLayerCount": players, "detailWebViewCount": web,
+            "detailTrailerKeyExpected": fixture.scenario == "movie", "detailTrailerKeyWell": trailerKeyWell,
+            "detailTrailerControlIDs": trailers.map(\.controlIdentifier),
+            "detailTrailerControlDisabled": trailers.first?.disabledControl ?? false,
+            "detailMuteControlIDs": muting.map(\.controlIdentifier),
+            "detailPlayerLayerCount": players, "detailWebViewCount": web,
             "detailFullScreenProbeCount": screens.count, "detailFullScreenLargeEnough": screenLarge,
             "detailFullScreenFullyVisible": screenVisible, "detailFullScreenFrame": coordinates(screenFrame)
         ])

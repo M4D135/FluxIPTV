@@ -153,7 +153,7 @@ struct AddSourceSheet: View {
             }
             if existing == nil {
                 Picker("Type", selection: $mode) {
-                    ForEach(NewSourceMode.allCases) { kind in Text(kind.rawValue).tag(kind) }
+                    ForEach(NewSourceMode.allCases) { kind in Text(LocalizedStringKey(kind.rawValue)).tag(kind) }
                 }
                 #if os(macOS)
                 // In the window, the three kinds stay visible side by side.
@@ -222,7 +222,7 @@ struct AddSourceSheet: View {
                 case .file:
                     field("Playlist locale") {
                         HStack(spacing: 12) {
-                            Text(chosenFile?.lastPathComponent ?? existing?.name ?? "Aucun fichier sélectionné").lineLimit(1)
+                            Text(chosenFile?.lastPathComponent ?? existing?.name ?? InterfaceLanguage.text("Aucun fichier sélectionné")).lineLimit(1)
                             Spacer()
                             if existing == nil { Button("Parcourir…") { importingFile = true } }
                         }
@@ -238,7 +238,7 @@ struct AddSourceSheet: View {
             }.disabled(saving)
             #endif
             if let errorText {
-                Label(errorText, systemImage: "exclamationmark.circle.fill")
+                Label(LocalizedStringKey(errorText), systemImage: "exclamationmark.circle.fill")
                     .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10).background(.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
@@ -302,7 +302,7 @@ struct AddSourceSheet: View {
                     Text("TYPE DE SOURCE").font(.system(size: 21, weight: .semibold)).tracking(2)
                         .foregroundStyle(.secondary).padding(.top, 18)
                     Picker("Type", selection: $mode) {
-                        ForEach(NewSourceMode.allCases) { kind in Text(kind.rawValue).tag(kind) }
+                        ForEach(NewSourceMode.allCases) { kind in Text(LocalizedStringKey(kind.rawValue)).tag(kind) }
                     }
                     .pickerStyle(.segmented).labelsHidden().disabled(saving)
                 }
@@ -333,7 +333,7 @@ struct AddSourceSheet: View {
                 Group { televisionFields }.disabled(saving)
                 Spacer(minLength: 0)
                 if let errorText {
-                    Label(errorText, systemImage: "exclamationmark.circle.fill")
+                    Label(LocalizedStringKey(errorText), systemImage: "exclamationmark.circle.fill")
                         .font(.system(size: 23)).foregroundStyle(.orange).lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -418,10 +418,10 @@ struct AddSourceSheet: View {
     private func televisionField<Content: View>(_ title: String, hint: String? = nil,
                                                 @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title).font(.system(size: 23, weight: .semibold)).foregroundStyle(.secondary)
+            Text(LocalizedStringKey(title)).font(.system(size: 23, weight: .semibold)).foregroundStyle(.secondary)
             content()
             if let hint {
-                Text(hint).font(.system(size: 20)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                Text(LocalizedStringKey(hint)).font(.system(size: 20)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
     }
@@ -444,7 +444,7 @@ struct AddSourceSheet: View {
 
     private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.callout.weight(.medium))
+            Text(LocalizedStringKey(title)).font(.callout.weight(.medium))
             content()
         }
     }

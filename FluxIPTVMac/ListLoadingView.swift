@@ -108,7 +108,7 @@ struct ListLoadingPanel: View {
     var body: some View {
         let u = unit
         VStack(spacing: 24 * u) {
-            Text("Chargement de la liste…").font(.system(size: 29 * u, weight: .semibold))
+            Text(InterfaceLanguage.text("Chargement de la liste…")).font(.system(size: 29 * u, weight: .semibold))
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
             if listed {
@@ -195,7 +195,7 @@ struct ListLoadingPanel: View {
     private func column(_ step: ListLoading.Step, _ u: CGFloat) -> some View {
         VStack(spacing: 0) {
             tile(step, side: 74 * u)
-            Text(LocalizedStringKey(step.frenchTitle)).font(.system(size: 23 * u, weight: .semibold))
+            Text(InterfaceLanguage.text(step.frenchTitle)).font(.system(size: 23 * u, weight: .semibold))
                 .lineLimit(1).padding(.top, 11 * u)
             status(step, u).padding(.top, 2 * u)
         }
@@ -206,7 +206,7 @@ struct ListLoadingPanel: View {
     private func row(_ step: ListLoading.Step, _ u: CGFloat) -> some View {
         HStack(spacing: 16 * u) {
             tile(step, side: 52 * u)
-            Text(LocalizedStringKey(step.frenchTitle)).font(.system(size: 25 * u, weight: .semibold)).lineLimit(1)
+            Text(InterfaceLanguage.text(step.frenchTitle)).font(.system(size: 25 * u, weight: .semibold)).lineLimit(1)
             Spacer(minLength: 8 * u)
             status(step, u)
         }
@@ -232,18 +232,20 @@ struct ListLoadingPanel: View {
         HStack(spacing: 7 * u) {
             switch state.value[step] {
             case .waiting:
-                Text("En attente").foregroundStyle(.white.opacity(0.62))
+                Text(InterfaceLanguage.text("En attente")).foregroundStyle(.white.opacity(0.62))
             case .loading:
                 spinner(u)
-                Text("Chargement…")
+                Text(InterfaceLanguage.text("Chargement…"))
             case .received(let count):
                 Image(systemName: "checkmark").font(.system(size: 16 * u, weight: .bold)).foregroundStyle(step.tint)
                     .accessibilityHidden(true)
                 Text(count, format: .number).monospacedDigit()
             case .unavailable:
-                Text("Indisponible").foregroundStyle(Color(red: 1, green: 0.74, blue: 0.40))
+                Text(InterfaceLanguage.text("Indisponible")).foregroundStyle(Color(red: 1, green: 0.74, blue: 0.40))
             case .off:
-                Text("Sans guide").foregroundStyle(.white.opacity(0.62))
+                Text(InterfaceLanguage.text("Sans guide")).foregroundStyle(.white.opacity(0.62))
+            case .onDemand:
+                Text(InterfaceLanguage.text("À la demande")).foregroundStyle(.white.opacity(0.78))
             }
         }
         .font(.system(size: 20 * u, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
@@ -278,7 +280,7 @@ struct ListLoadingPanel: View {
         }
         .frame(height: 6 * u)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Chargement de la liste…")
+        .accessibilityLabel(InterfaceLanguage.text("Chargement de la liste…"))
         .accessibilityValue(Text(fraction.formatted(.percent.precision(.fractionLength(0)))))
         .accessibilityIdentifier("list-loading-bar")
     }
@@ -300,9 +302,9 @@ struct ListLoadingPanel: View {
                     }
                     .frame(width: 32 * u, height: 32 * u)
                 VStack(alignment: .leading, spacing: 1 * u) {
-                    Text("Charger le guide des programmes").font(.system(size: 23 * u, weight: .semibold))
+                    Text(InterfaceLanguage.text("Charger le guide des programmes")).font(.system(size: 23 * u, weight: .semibold))
                         .lineLimit(1).minimumScaleFactor(0.75)
-                    Text("Sans guide, la liste s’ouvre plus vite.").font(.system(size: 19 * u))
+                    Text(InterfaceLanguage.text("Sans guide, la liste s’ouvre plus vite.")).font(.system(size: 19 * u))
                         .foregroundStyle(.white.opacity(0.72)).lineLimit(1).minimumScaleFactor(0.75)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -312,8 +314,8 @@ struct ListLoadingPanel: View {
             .background(.white.opacity(0.07), in: shape)
             .contentShape(shape)
         }
-        .accessibilityLabel("Charger le guide des programmes")
-        .accessibilityHint("Sans guide, la liste s’ouvre plus vite.")
+        .accessibilityLabel(InterfaceLanguage.text("Charger le guide des programmes"))
+        .accessibilityHint(InterfaceLanguage.text("Sans guide, la liste s’ouvre plus vite."))
         .accessibilityValue(guideEnabled ? "Activé" : "Désactivé")
         .accessibilityAddTraits(.isToggle)
         .accessibilityIdentifier(Self.guideID)
@@ -325,7 +327,7 @@ struct ListLoadingPanel: View {
     private func cancelKey(_ u: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18 * u, style: .continuous)
         return key(Self.cancelID, .cancel, radius: 18 * u, action: cancel) {
-            Text("Annuler").font(.system(size: 23 * u, weight: .semibold)).foregroundStyle(.black)
+            Text(InterfaceLanguage.text("Annuler")).font(.system(size: 23 * u, weight: .semibold)).foregroundStyle(.black)
                 .lineLimit(1).fixedSize()
                 .padding(.horizontal, 30 * u)
                 .frame(maxWidth: listed ? .infinity : nil)

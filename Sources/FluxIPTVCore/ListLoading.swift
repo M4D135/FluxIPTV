@@ -35,26 +35,34 @@ public struct ListLoading: Equatable, Sendable {
         case unavailable
         /// The guide, when its user does not want it.
         case off
+        /// The guide, when programmes are fetched per channel as screens ask for them.
+        case onDemand
 
         public var settled: Bool {
             switch self {
-            case .received, .unavailable, .off: true
+            case .received, .unavailable, .off, .onDemand: true
             case .waiting, .loading: false
             }
         }
     }
 
     private var statuses: [Step: Status] = [:]
+    /// Whether this source fetches its programme guide per channel on demand
+    /// instead of downloading a whole XMLTV at the end of list synchronisation.
+    public let guideOnDemand: Bool
     /// The three sections came and stand in the application: the guide alone is left.
     public private(set) var listInstalled = false
 
-    public init(guide: Bool) {
+    public init(guide: Bool, guideOnDemand: Bool = false) {
+        self.guideOnDemand = guideOnDemand
         if !guide { statuses[.guide] = .off }
+        else if guideOnDemand { statuses[.guide] = .onDemand }
     }
 
     public subscript(step: Step) -> Status { statuses[step] ?? .waiting }
 
-    public var wantsGuide: Bool { self[.guide] != .off }
+    /// Whether this synchronisation still has a whole-guide step to run after the list.
+    public var wantsGuide: Bool { self[.guide] != .off && self[.guide] != .onDemand }
     /// Nothing is left to ask of the provider.
     public var isComplete: Bool { listInstalled && self[.guide].settled }
 
@@ -65,7 +73,7 @@ public struct ListLoading: Equatable, Sendable {
 
     /// `count`: what came; nil when the provider did not give this step.
     public mutating func end(_ step: Step, count: Int?) {
-        guard self[step] != .off else { return }
+        guard self[step] != .off && self[step] != .onDemand else { return }
         statuses[step] = count.map { .received($0) } ?? .unavailable
     }
 
@@ -79,20 +87,20 @@ public struct ListLoading: Equatable, Sendable {
     /// its step goes, with it the step comes back, and nothing else is asked again.
     public mutating func setGuide(_ on: Bool) {
         if !on { statuses[.guide] = .off }
-        else if self[.guide] == .off { statuses[.guide] = .waiting }
+        else if self[.guide] == .off { statuses[.guide] = guideOnDemand ? .onDemand : .waiting }
     }
 
     /// How far the whole has come, between 0 and 1: each section, the guide
-    /// when it is wanted, and for the rest putting the list in place. A step
-    /// on its way counts for a part of itself, since nothing tells how much
-    /// of it came.
+    /// when it is wanted as a whole download, and for the rest putting the list
+    /// in place. A step on its way counts for a part of itself, since nothing
+    /// tells how much of it came.
     public var fraction: Double {
         let placing = 0.4
         var total = placing
         var done = listInstalled ? placing : 0
         for step in Step.allCases {
             let status = self[step]
-            if status == .off { continue }
+            if status == .off || status == .onDemand { continue }
             total += 1
             if status.settled { done += 1 }
             else if status == .loading { done += 0.3 }

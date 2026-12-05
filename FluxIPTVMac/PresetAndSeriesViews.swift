@@ -19,7 +19,7 @@ struct PresetNameSheet: View {
         VStack(alignment: .leading, spacing: 18) {
             Text(editor.existing == nil ? "Nouvelle liste" : "Renommer la liste")
                 .font(.title2.weight(.semibold))
-            Text(editor.kind.frenchTitle).foregroundStyle(.secondary)
+            Text(InterfaceLanguage.text(editor.kind.frenchTitle)).foregroundStyle(.secondary)
             TextField("Nom de la liste", text: $name)
                 .fluxFieldStyle()
                 .focused($nameFocused)

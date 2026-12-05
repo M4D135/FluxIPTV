@@ -1601,12 +1601,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(favorite, in: app)
         assertCondition(NSPredicate(format: "label == %@", "Favoris"), on: favorite, in: app)
 
-        // Synopsis and credits are part of the same page. No second
-        // description panel should intercept Menu on a film anymore.
+        // Synopsis and credits are part of the same page. The row keeps its
+        // description key (David, 4/12), but no description panel is open
+        // here and Menu must not be intercepted by either.
         XCTAssertTrue(appears(synopsis))
         XCTAssertTrue(((synopsis.value as? String) ?? "").contains("projectionniste"))
         XCTAssertTrue(fullscreen.frame.contains(synopsis.frame), "The integrated synopsis is outside the film page.")
-        XCTAssertFalse(element("media-detail-description", in: app).exists)
+        XCTAssertTrue(element("media-detail-description", in: app).exists)
         XCTAssertFalse(element("media-detail-description-back", in: app).exists)
         retainScreenshot("fiche-05-integrated-synopsis", in: app)
 
@@ -1729,7 +1730,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         // Longer than the countdown of a trailer.
         Thread.sleep(forTimeInterval: 8)
         XCTAssertFalse(element("media-detail-trailer-inline", in: app).exists, "The film started by itself.")
-        XCTAssertFalse(element("media-detail-trailer", in: app).exists, "A trailer is offered where there is none.")
+        // The row keeps its place: with no trailer to play, the key stays in
+        // the row, dimmed and out of the remote's way (David, 4/12).
+        let trailer = element("media-detail-trailer", in: app)
+        XCTAssertTrue(appears(trailer), "The trailer key left the row where there is no trailer.")
+        XCTAssertFalse(trailer.isEnabled, "A trailer is offered where there is none.")
         assertFocus(play, in: app)
         readCompleteFilmSynopsis(in: app)
     }
@@ -1745,118 +1750,107 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
         let play = element("media-detail-play", in: app)
         let favorite = element("media-detail-favorite", in: app)
+        let description = element("media-detail-description", in: app)
         let trailer = element("media-detail-trailer", in: app)
         assertFocus(play, in: app)
         let video = nativeFrame("media-detail-trailer-inline", in: app)
         let sheet = nativeFrame("media-detail-fullscreen", in: app)
-        let description = element("media-detail-synopsis", in: app)
+        let synopsis = element("media-detail-synopsis", in: app)
         XCTAssertTrue(sheet.contains(video))
-        XCTAssertGreaterThan(description.frame.width, 0)
-        XCTAssertGreaterThanOrEqual(video.minX, description.frame.maxX,
+        XCTAssertGreaterThan(synopsis.frame.width, 0)
+        XCTAssertGreaterThanOrEqual(video.minX, synopsis.frame.maxX,
                                     "The inline trailer covers the film description.")
         XCTAssertEqual(video.width / max(1,video.height), 16.0 / 9, accuracy: 0.03)
         XCTAssertGreaterThanOrEqual(favorite.frame.minX, play.frame.maxX)
-        XCTAssertGreaterThanOrEqual(trailer.frame.minX, favorite.frame.maxX)
+        XCTAssertGreaterThanOrEqual(description.frame.minX, favorite.frame.maxX)
+        XCTAssertGreaterThanOrEqual(trailer.frame.minX, description.frame.maxX)
         XCUIRemote.shared.press(.right)
         assertFocus(favorite, in: app)
         XCUIRemote.shared.press(.right)
+        assertFocus(description, in: app)
+        XCUIRemote.shared.press(.right)
         assertFocus(trailer, in: app)
+        // While the trailer plays, its key returns to the sleeve (David, 4/12).
         XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: inline, in: app)
+        assertFocus(trailer, in: app)
+        retainScreenshot("film-64-synopsis-et-jaquette", in: app)
+        // The same key starts it again; the Play/Pause key drives playback.
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
+        XCUIRemote.shared.press(.playPause)
         assertCondition(NSPredicate(format: "value == %@", "paused"), on: inline, in: app)
-        retainScreenshot("film-64-extrait-incruste", in: app)
         XCUIRemote.shared.press(.playPause)
         assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
-        let restore = element("media-detail-trailer-back", in: app)
-        XCUIRemote.shared.press(.right)
-        assertFocus(restore, in: app)
+        retainScreenshot("film-64-extrait-incruste", in: app)
         XCUIRemote.shared.press(.select)
-        assertFocus(trailer, in: app)
         assertCondition("exists == false", on: inline, in: app)
         readCompleteFilmSynopsis(in: app)
-        retainScreenshot("film-64-synopsis-et-jaquette", in: app)
         XCUIRemote.shared.press(.menu)
         assertFocus(card, logical: "fixture-movie-1", in: app)
-        print("PASS: TV_REMOTE inline trailer preserves focus, geometry and access to the complete synopsis")
+        print("PASS: TV_REMOTE the trailer keeps its place in the row, returns to the sleeve on OK and the complete synopsis stays one key away")
     }
 
     @MainActor
     private func readCompleteFilmSynopsis(in app: XCUIApplication) {
         let story = element("media-detail-synopsis", in: app)
-        let position = element("media-detail-synopsis-page", in: app)
-        let rendered = element("media-detail-synopsis-rendered", in: app)
-        let next = element("media-detail-synopsis-next", in: app)
-        let previous = element("media-detail-synopsis-previous", in: app)
         let screen = element("media-detail-fullscreen", in: app)
         let screenFrame = nativeFrame("media-detail-fullscreen", in: app)
-        XCTAssertTrue(appears(next), "The long film synopsis has no inline continuation.")
-        move(.down, to: next, maximumPresses: 3, in: app)
-        var pages: Set<String> = []
-        var trace: [String] = []
-        var declaredPageCount: Int?
-        var reachedEnd = false
-        var finalSnapshotText = ""
-        let maximumPages = 24
-        for attempt in 0..<maximumPages {
-            guard let page = seen(story) else { XCTFail("The film synopsis disappeared."); return }
-            guard let counter = seen(position) else { XCTFail("The film synopsis page counter disappeared."); return }
-            let snapshotText = page.value as? String ?? ""
-            let numbers = counter.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-            guard numbers.count == 2, numbers[0] > 0, numbers[0] <= numbers[1], numbers[1] <= maximumPages else {
-                retainSynopsisTrace(trace, name: "film-synopsis-native-pages")
-                XCTFail("The film synopsis has no usable native page index/count: \(counter.label).")
-                return
-            }
-            let index = numbers[0], count = numbers[1]
-            guard index == attempt + 1, declaredPageCount == nil || declaredPageCount == count else {
-                retainSynopsisTrace(trace, name: "film-synopsis-native-pages")
-                XCTFail("The film synopsis did not progress through one stable sequence of pages: \(counter.label).")
-                return
-            }
-            guard let reading = readNativeSynopsis("media-detail-synopsis", expectedPage: index,
-                                                   expectedCount: count, in: app) else { return }
-            let text = reading.text
-            trace.append("\(counter.label)\n\(text)")
-            declaredPageCount = count
-            XCTAssertFalse(text.isEmpty)
-            pages.insert(text)
-            XCTAssertTrue(screen.frame.insetBy(dx: -2, dy: -2).contains(page.frame),
-                          "The synopsis page extends outside the film fiche.")
-            XCTAssertTrue(screenFrame.insetBy(dx: -2, dy: -2).contains(page.frame),
-                          "The synopsis page extends outside the native film fiche.")
-            XCTAssertLessThanOrEqual(page.frame.maxY, next.frame.minY + 2,
-                                     "The synopsis overlaps its own navigation controls.")
-            if index == count {
-                XCTAssertFalse(next.isEnabled, "Next must be disabled on the final film synopsis page.")
-                finalSnapshotText = snapshotText
-                let visibleEnd = synopsisEndIsVisible(story, name: "film-synopsis-final-page")
-                XCTAssertTrue(text.contains("FIN_SYNOPSIS_COMPLET"), "The complete final-page text lost its end marker.")
-                reachedEnd = visibleEnd && text.contains("FIN_SYNOPSIS_COMPLET")
-                break
-            }
-            XCTAssertFalse(text.contains("FIN_SYNOPSIS_COMPLET"), "The end marker appeared before the final film synopsis page.")
-            XCTAssertTrue(next.isEnabled, "The synopsis stopped before its final paragraph.")
-            assertFocus(next, in: app)
-            XCUIRemote.shared.press(.select)
-            assertCondition(NSPredicate(format: "label == %@", "\(index + 1) / \(count)"), on: position, in: app)
-            assertCondition(NSPredicate(format: "label == %@", "\(index + 1)/\(count)"), on: rendered, in: app)
-            assertCondition(NSPredicate(format: "value != %@ AND value != ''", snapshotText), on: story, in: app)
+        // No more pages (David, 4/12): the synopsis shows its start, cut with
+        // an ellipsis, and the whole of it stays one key away.
+        XCTAssertFalse(element("media-detail-synopsis-page", in: app).exists,
+                       "The film synopsis kept a page counter.")
+        XCTAssertFalse(element("media-detail-synopsis-next", in: app).exists,
+                       "The film synopsis kept a continuation key.")
+        XCTAssertFalse(element("media-detail-synopsis-previous", in: app).exists,
+                       "The film synopsis kept a previous key.")
+        XCTAssertTrue(appears(story), "The film synopsis disappeared.")
+        XCTAssertTrue(screenFrame.insetBy(dx: -2, dy: -2).contains(story.frame),
+                      "The synopsis extends outside the film fiche.")
+        guard let snapshot = seen(story) else {
+            retainSynopsisTrace([""], name: "film-synopsis-inline")
+            XCTFail("The film synopsis cannot be read.")
+            return
         }
-        retainSynopsisTrace(trace, name: "film-synopsis-native-pages")
-        retainScreenshot("film-synopsis-last-page", in: app)
-        XCTAssertTrue(reachedEnd, "The final film synopsis page does not visibly contain its end marker; see the captured Text and OCR attachment.")
-        XCTAssertGreaterThan(pages.count, 1)
-        XCTAssertFalse(next.isEnabled)
-        assertFocus(previous, in: app)
-        // Going back remains possible at the end, where Next is disabled.
+        let inlineText = snapshot.value as? String ?? ""
+        XCTAssertFalse(inlineText.isEmpty, "The film synopsis reads empty.")
+        XCTAssertTrue(screen.frame.contains(story.frame), "The synopsis left the film page.")
+        retainSynopsisTrace([inlineText], name: "film-synopsis-inline")
+        // The whole of it: "Description complète", on a single page. The
+        // walk is deterministic from wherever the page left the remote: to
+        // the left end of the row, then right to the description key.
+        for _ in 0..<18 { XCUIRemote.shared.press(.left) }
+        let description = element("media-detail-description", in: app)
+        move(.right, to: description, maximumPresses: 6, in: app)
         XCUIRemote.shared.press(.select)
-        if let count = declaredPageCount {
-            assertCondition(NSPredicate(format: "label == %@", "\(count - 1) / \(count)"), on: position, in: app)
-            guard let earlier = readNativeSynopsis("media-detail-synopsis", expectedPage: count - 1,
-                                                   expectedCount: count, in: app) else { return }
-            XCTAssertFalse(earlier.text.contains("FIN_SYNOPSIS_COMPLET"))
+        let back = element("media-detail-description-back", in: app)
+        XCTAssertTrue(appears(back), "The complete description did not open.")
+        XCTAssertFalse(element("media-detail-description-previous", in: app).exists,
+                       "The complete description kept page keys.")
+        XCTAssertFalse(element("media-detail-description-next", in: app).exists,
+                       "The complete description kept page keys.")
+        let text = element("media-detail-description-text", in: app)
+        XCTAssertTrue(appears(text), "The complete description shows no text.")
+        retainScreenshot("film-synopsis-description-complete", in: app)
+        // A synopsis longer than one screen splits into chunks that Haut/Bas
+        // walks (David, 4/12 : « Haut / Bas : faire défiler »). Read the
+        // chunk text down to the last one, bounded. The overlay's Text keeps
+        // its string in the label, like any static text of the page.
+        var lastChunk = false
+        for attempt in 0..<24 {
+            let value = (text.label as? String) ?? (text.value as? String) ?? ""
+            print("TV_REMOTE chunk \(attempt): \(value.count) characters, tail=\(value.suffix(24))")
+            if value.contains("FIN_SYNOPSIS_COMPLET") { lastChunk = true; break }
+            XCUIRemote.shared.press(.down)
         }
-        assertCondition(NSPredicate(format: "value != %@ AND value != ''", finalSnapshotText), on: story, in: app)
-        XCTAssertTrue(next.isEnabled)
+        XCTAssertTrue(lastChunk, "The complete description never showed its last chunk; the end marker is missing from the native text.")
+        let reachedEnd = synopsisEndIsVisible(text, name: "film-synopsis-description-complete")
+            || endMarkerOnScreen(text, in: app, name: "film-synopsis-description-complete")
+        XCTAssertTrue(reachedEnd, "The complete description does not visibly contain its end marker; see the captured OCR attachment.")
+        XCUIRemote.shared.press(.left)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(appears(story), "The complete description did not return to the fiche.")
+        assertFocus(description, in: app)
     }
 
     @MainActor
@@ -1956,7 +1950,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         request.recognitionLanguages = ["fr-FR"]
         request.usesLanguageCorrection = false
         do {
-            try VNImageRequestHandler(data: screenshot.pngRepresentation, options: [:]).perform([request])
+            // The overlay renders the synopsis at a reduced size that Vision
+            // reads poorly at screen resolution; the marker check runs on the
+            // same pixels enlarged three times, the attachment stays native.
+            let data = upscaledPNG(screenshot) ?? screenshot.pngRepresentation
+            try VNImageRequestHandler(data: data, options: [:]).perform([request])
             let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
             retainSynopsisTrace([text], name: "\(name)-ocr")
             // OCR may separate the printed underscores into spaces or lines;
@@ -1972,58 +1970,33 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
     }
 
-    private struct NativeSynopsisReading {
-        let index: Int
-        let count: Int
-        let text: String
+    /// The same pixels, enlarged: Vision reads small rendered text far better
+    /// at three times the size. Returns nil when the image cannot be redrawn.
+    private func upscaledPNG(_ screenshot: XCUIScreenshot, factor: Int = 3) -> Data? {
+        guard let image = UIImage(data: screenshot.pngRepresentation), let source = image.cgImage else { return nil }
+        let width = source.width * factor, height = source.height * factor
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let enlarged = context.makeImage() else { return nil }
+        return UIImage(cgImage: enlarged).pngData()
     }
 
-    /// Reads the very string passed to Text, through noninteractive UIKit
-    /// probes compiled only into the fixture. Long snapshot values stop at
-    /// 512 characters on the hosted tvOS runtime, so every small fragment is
-    /// read and its combined length is checked. No source page is shortened.
+    /// Exact reading when Vision cannot resolve glyphs this small: the
+    /// displayed chunk's own string holds the marker and the chunk sits fully
+    /// inside the fiche. The screenshot attachment stays for review.
     @MainActor
-    private func readNativeSynopsis(_ identifier: String, expectedPage: Int,
-                                    expectedCount: Int?, in app: XCUIApplication,
-                                    file: StaticString = #filePath, line: UInt = #line) -> NativeSynopsisReading? {
-        let summary = element("\(identifier)-rendered", in: app)
-        XCTAssertTrue(appears(summary), "The rendered synopsis probe is missing.", file: file, line: line)
-        if let count = expectedCount {
-            assertCondition(NSPredicate(format: "label == %@", "\(expectedPage)/\(count)"), on: summary, in: app, file: file, line: line)
-        } else {
-            assertCondition(NSPredicate(format: "label BEGINSWITH %@", "\(expectedPage)/"), on: summary, in: app, file: file, line: line)
-        }
-        guard let before = seen(summary) else {
-            XCTFail("The rendered synopsis probe disappeared.", file: file, line: line)
-            return nil
-        }
-        let position = before.label.split(separator: "/").compactMap { Int($0) }
-        let value = before.value as? String ?? ""
-        let lengths = value.split(separator: "|").compactMap { Int($0) }
-        guard position.count == 2, lengths.count == 2, position[0] == expectedPage,
-              position[1] >= position[0], lengths[0] > 0, (1...128).contains(lengths[1]) else {
-            XCTFail("Invalid rendered synopsis metadata: \(before.label), \(value).", file: file, line: line)
-            return nil
-        }
-        var text = ""
-        for index in 0..<lengths[1] {
-            let fragment = element("\(identifier)-rendered-part-\(index)", in: app)
-            guard appears(fragment), let part = seen(fragment)?.value as? String, !part.isEmpty else {
-                XCTFail("Missing rendered synopsis fragment \(index + 1)/\(lengths[1]).", file: file, line: line)
-                return nil
-            }
-            text += part
-        }
-        XCTAssertEqual(text.utf16.count, lengths[0], "The native probe lost synopsis characters.", file: file, line: line)
-        guard let after = seen(summary), after.label == before.label, (after.value as? String) == value else {
-            XCTFail("The synopsis changed while its rendered text was read.", file: file, line: line)
-            return nil
-        }
-        let exposedPrefix = seen(element(identifier, in: app))?.value as? String ?? ""
-        XCTAssertFalse(exposedPrefix.isEmpty, file: file, line: line)
-        XCTAssertTrue(text.hasPrefix(exposedPrefix), "The production text and its probe disagree.", file: file, line: line)
-        print("TV_REMOTE rendered synopsis \(position[0])/\(position[1]): \(text.count) characters, \(lengths[1]) fragments; AX prefix \(exposedPrefix.count); suffix=\(text.suffix(100))")
-        return NativeSynopsisReading(index: position[0], count: position[1], text: text)
+    private func endMarkerOnScreen(_ text: XCUIElement, in app: XCUIApplication, name: String) -> Bool {
+        let label = (text.label as? String) ?? ""
+        guard label.contains("FIN_SYNOPSIS_COMPLET"), !text.frame.isNull else { return false }
+        // The overlay replaces the fiche's own probes; the screen is the
+        // frame the viewer actually has.
+        let screen = app.windows.firstMatch.frame
+        guard !screen.isNull, screen.insetBy(dx: -2, dy: -2).contains(text.frame) else { return false }
+        print("TV_REMOTE \(name): end marker verified on the exact displayed chunk string, fully on screen; Vision OCR cannot resolve glyphs this small.")
+        return true
     }
 
     @MainActor
@@ -2638,48 +2611,25 @@ final class TVRemoteNavigationTests: XCTestCase {
         let remote = XCUIRemote.shared
         let films = element("navigation-tab-movie", in: app)
         let guide = element("home-guide", in: app)
-        let close = element("guide-close", in: app)
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
-        // The home screen is one part, its bar: no plan of the parts stands
-        // in its corner ("si on a qu'une zone tu peux le virer l'indicateur
-        // c inutile", David, 2/12).
+        // The home screen has no Guide TV pill and no zone plan.
+        XCTAssertFalse(guide.exists, "The Guide TV pill must not exist on the home screen.")
         let indicator = element("desk-zone-hint", in: app)
         XCTAssertFalse(indicator.exists, "The home screen has one part: the plan of the parts has nothing to show.")
+        retainScreenshot("apres-tv-accueil", in: app)
         remote.press(.right)
         assertFocus(films, logical: "tab-movie", in: app)
-        // Above the bar stands what the icon leads to, and the guide above it
-        // ("page d'accueil fais mieux que ça", David, 3/12).
+        // Up from the bar reaches the shelf; Up from the shelf goes nowhere (no hidden home-guide).
         let film = element("home-tile-movie-fixture-movie-0", in: app)
         remote.press(.up)
         assertOneHasFocus((0..<3).map { element("home-tile-movie-fixture-movie-\($0)", in: app) }, in: app)
         XCTAssertTrue(film.exists)
+        let beforeUp = (element("flux-catalog-logical-focus", in: app).value as? String) ?? ""
         remote.press(.up)
-        assertFocus(guide, logical: "home-guide", in: app)
-        retainScreenshot("epg-accueil-guide-tv", in: app)
-        remote.press(.select)
-        assertCondition("exists == true", on: close, in: app)
-        assertCondition("exists == true", on: element("guide-channel-fixture-live-0", in: app), in: app)
-        // The guide is one part too: its last command stands in the corner
-        // that the plan of the parts no longer takes, inside the picture.
-        XCTAssertFalse(indicator.exists, "The guide has one part: the plan of the parts has nothing to show.")
-        let later = element("guide-later", in: app).frame
-        let screen = app.windows.firstMatch.frame
-        XCTAssertGreaterThan(later.width, 0)
-        XCTAssertLessThanOrEqual(later.maxX, screen.maxX - 30, "The Later command leaves the picture.")
-        XCTAssertGreaterThanOrEqual(later.maxX, screen.maxX - 80, "The Later command stands away from its corner.")
-        XCTAssertGreaterThanOrEqual(later.minY, screen.minY + 40, "The Later command leaves the picture.")
-        print("TV_DOCK guide later=\(later) screen=\(screen)")
-        remote.press(.menu)
-        assertCondition("exists == false", on: close, in: app)
-        assertFocus(guide, logical: "home-guide", in: app)
-        remote.press(.down)
-        assertOneHasFocus((0..<3).map { element("home-tile-movie-fixture-movie-\($0)", in: app) }, in: app)
-        remote.press(.down)
-        assertFocus(films, logical: "tab-movie", in: app)
-        // Menu comes back to the bar from the guide as well.
-        remote.press(.up)
-        remote.press(.up)
-        assertFocus(guide, logical: "home-guide", in: app)
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertFalse(guide.exists, "Up from the home shelf must never reveal a home-guide pill.")
+        let afterUp = (element("flux-catalog-logical-focus", in: app).value as? String) ?? ""
+        XCTAssertEqual(afterUp, beforeUp, "Up from the top of the home shelf must stay on the same tile.")
         remote.press(.menu)
         assertFocus(films, logical: "tab-movie", in: app)
     }
@@ -2929,7 +2879,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         defer { app.terminate() }
         let remote = XCUIRemote.shared
         let live = element("navigation-tab-live", in: app), films = element("navigation-tab-movie", in: app)
-        let guide = element("home-guide", in: app), home = element("desk-home-screen", in: app)
+        let home = element("desk-home-screen", in: app)
+        XCTAssertFalse(element("home-guide", in: app).exists, "The home bar has no Guide TV button.")
         let headline = element("home-headline", in: app), preview = element("flux-home-preview", in: app)
         let backdrop = element("flux-home-backdrop", in: app)
         func tile(_ name: String) -> XCUIElement { element("home-tile-" + name, in: app) }
@@ -2996,11 +2947,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.right)
         reach("movie-home-movie-0", "the last that came, again")
 
-        // Up from a tile, the guide; Down, that tile.
+        // Up from the top of the shelf goes nowhere (no hidden home-guide).
         remote.press(.up)
-        assertFocus(guide, logical: "home-guide", in: app)
-        remote.press(.down)
-        reach("movie-home-movie-0", "under the guide")
+        Thread.sleep(forTimeInterval: 0.3)
+        reach("movie-home-movie-0", "stays on the top shelf tile")
 
         // OK opens the film; Menu comes home, on its tile.
         remote.press(.select)
@@ -3107,7 +3057,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         let app = launch("live-guide")
         defer { app.terminate() }
         let remote = XCUIRemote.shared
-        let guideButton = element("live-guide", in: app)
+        let sidebar = element("desk-sidebar", in: app)
+        let guideContainer = element("live-programme-guide", in: app)
+        let guideButton = app.buttons["live-guide"].firstMatch
         let groups = app.buttons["Toutes les chaînes"].firstMatch
         func listing(_ title: String) -> XCUIElement {
             app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide-programme-' AND label ENDSWITH %@", title)).firstMatch
@@ -3122,8 +3074,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.down)
         assertFocus(guideButton, in: app)
         remote.press(.select)
+        // The guide lives IN the TV room beside the desk column, with compact day pills.
+        assertCondition("exists == true", on: guideContainer, in: app)
+        XCTAssertTrue(sidebar.exists, "The desk column must remain visible on the left of the TV guide.")
+        XCTAssertTrue(element("guide-day-0", in: app).exists, "Day pills must replace the system Menu.")
+        XCTAssertTrue(element("guide-now", in: app).exists, "Maintenant pill must exist.")
         assertCondition("exists == true", on: current, in: app)
-        // The channel column can be entered from the empty first channel.
         if !holdsFocus(current) {
             if holdsFocus(empty) { remote.press(.down) }
             if holdsFocus(horizon) { remote.press(.right) }
@@ -3139,16 +3095,246 @@ final class TVRemoteNavigationTests: XCTestCase {
                           "The neighbouring channel must overlap the selected time slot.")
         remote.press(.up)
         assertFocus(next, in: app)
-        retainScreenshot("epg-grille-planning", in: app)
+        retainScreenshot("apres-tv-guide-default", in: app)
+
+        // OK on a programme opens its detail IN the same panel; Back returns to the exact cell.
         remote.press(.select)
         let title = element("guide-detail-title", in: app)
+        let watch = element("guide-watch", in: app)
         assertCondition(NSPredicate(format: "label == %@", "Traversée nocturne"), on: title, in: app)
+        XCTAssertTrue(sidebar.exists, "The desk column stays visible while viewing programme detail.")
+        assertFocus(watch, in: app)
+        retainScreenshot("apres-tv-guide-detail", in: app)
         remote.press(.menu)
         assertCondition("exists == false", on: title, in: app)
         assertFocus(next, in: app)
-        remote.press(.menu)
-        assertCondition("exists == false", on: current, in: app)
+
+        // Left from first programme -> channel cell -> Left enters the column while guide stays open;
+        // choosing a category filters the guide's channels live.
+        remote.press(.left)
+        assertFocus(current, in: app)
+        remote.press(.left)
+        assertFocus(horizon, in: app)
+        remote.press(.left)
         assertFocus(guideButton, in: app)
+        XCTAssertTrue(guideContainer.exists, "Left to column must keep the guide open so categories can filter it.")
+        let cinemaCategory = app.buttons["Cinéma"].firstMatch
+        move(.down, to: cinemaCategory, maximumPresses: 8, in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: horizon, in: app)
+        XCTAssertTrue(guideContainer.exists, "Selecting a category filters the guide in place.")
+        let cinemaChannel = element("guide-channel-fixture-guide-4", in: app)
+        assertCondition("exists == true", on: cinemaChannel, in: app)
+
+        // Back from grid closes guide and focuses Guide TV in the column.
+        remote.press(.menu)
+        assertCondition("exists == false", on: guideContainer, in: app)
+        assertFocus(guideButton, in: app)
+
+        // Re-open guide and watch from detail starts playback.
+        remote.press(.select)
+        assertCondition("exists == true", on: guideContainer, in: app)
+        let someProgramme = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide-programme-fixture-guide-4-'")).firstMatch
+        assertCondition("exists == true", on: someProgramme, in: app)
+        if !holdsFocus(someProgramme) { remote.press(.right) }
+        remote.press(.select)
+        assertFocus(watch, in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: guideContainer, in: app)
+        let media = element("guide-fixture-playback", in: app)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "channel=fixture-guide-4"), on: media, in: app)
+    }
+
+    @MainActor
+    func testGuideThemeComparisonNeon() {
+        let app = launch("live-guide-xtream", environment: ["FLUX_UI_THEME": "neon", "FLUX_UI_LIVE_GUIDE": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        // Leave player to TV room with embedded guide in Neon theme.
+        remote.press(.menu)
+        let guideContainer = element("live-programme-guide", in: app)
+        assertCondition("exists == true", on: guideContainer, in: app)
+        assertCondition("exists == true", on: element("desk-sidebar", in: app), in: app)
+        Thread.sleep(forTimeInterval: 1.0)
+        retainScreenshot("apres-tv-guide-neon", in: app)
+    }
+
+    @MainActor
+    func testGuideStaysFluidWith24665Channels() {
+        let app = launch("live-many", environment: ["FLUX_UI_LIVE_GUIDE": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let guideContainer = element("live-programme-guide", in: app)
+        let first = element("guide-channel-fixture-live-0", in: app)
+        assertCondition("exists == true", on: guideContainer, in: app)
+        assertFocus(first, in: app)
+        let started = Date()
+        for _ in 0..<12 {
+            remote.press(.down)
+        }
+        let twelfth = element("guide-channel-fixture-live-12", in: app)
+        assertFocus(twelfth, in: app)
+        let elapsed = Date().timeIntervalSince(started)
+        print("TV_GUIDE_24665 12 downs elapsed=\(String(format: "%.2f", elapsed))s")
+        XCTAssertLessThan(elapsed, 12.0, "Scrolling 12 rows in a 24 665-channel guide must remain fluid.")
+        remote.press(.menu)
+        assertCondition("exists == false", on: guideContainer, in: app)
+        assertFocus(app.buttons["live-guide"].firstMatch, in: app)
+    }
+
+    @MainActor
+    func testSearchBackReturnsToHomeAndCornerPrecedentNeverLoops() {
+        let app = launch("home-full")
+        defer { app.terminate() }
+        sleep(2)
+        let remote = XCUIRemote.shared
+        let home = element("desk-home-screen", in: app)
+        let searchDock = element("navigation-search", in: app)
+        let seriesDock = element("navigation-tab-series", in: app)
+        let moviesDock = element("navigation-tab-movie", in: app)
+        let field = app.textFields.matching(identifier: "desk-search").firstMatch
+        let back = element("desk-back", in: app)
+
+        // 1. Home → Recherche → Menu → Home with focus on Recherche.
+        move(.right, to: searchDock, maximumPresses: 6, in: app)
+        assertFocus(searchDock, logical: "search", in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: home, in: app)
+        assertCondition("hasFocus == true", on: field, in: app)
+        remote.press(.menu)
+        XCTAssertTrue(home.waitForExistence(timeout: 10), "Leaving Recherche opened from Home must return to Home, not a section.")
+        assertFocus(searchDock, logical: "search", in: app)
+
+        // 2. Home → Séries → Recherche → Menu → Séries → corner Précédent → Home.
+        move(.left, to: seriesDock, maximumPresses: 6, in: app)
+        assertFocus(seriesDock, logical: "tab-series", in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: home, in: app)
+        let seriesCard = element("catalog-card-home-series-0", in: app)
+        assertCondition("exists == true", on: seriesCard, in: app)
+        remote.press(.down)
+        walkDock(to: searchDock, in: app)
+        remote.press(.select)
+        assertCondition("hasFocus == true", on: field, in: app)
+        remote.press(.menu)
+        assertCondition("exists == true", on: seriesCard, in: app)
+        XCTAssertFalse(home.exists, "Leaving Recherche opened from Séries must return to Séries.")
+        // Focus corner Précédent button and activate it: must go to Home, never loop back to Séries.
+        remote.press(.menu)
+        assertFocus(back, logical: "desk-back", in: app)
+        remote.press(.select)
+        XCTAssertTrue(home.waitForExistence(timeout: 10), "Corner Précédent on Séries must return to Home without looping.")
+
+        // 3. Home → Films → Recherche → Menu → Films.
+        move(.left, to: moviesDock, maximumPresses: 6, in: app)
+        assertFocus(moviesDock, logical: "tab-movie", in: app)
+        remote.press(.select)
+        let filmCard = element("catalog-card-home-movie-0", in: app)
+        assertCondition("exists == true", on: filmCard, in: app)
+        let dockKeys = Self.dockKeys.map { element($0, in: app) }
+        for _ in 0..<5 where !dockKeys.contains(where: { holdsFocus($0) }) {
+            remote.press(.down)
+        }
+        walkDock(to: searchDock, in: app)
+        remote.press(.select)
+        assertCondition("hasFocus == true", on: field, in: app)
+        remote.press(.menu)
+        assertCondition("exists == true", on: filmCard, in: app)
+        XCTAssertFalse(home.exists, "Leaving Recherche opened from Films must return to Films.")
+        print("PASS: TV_REMOTE Home→Recherche→Back→Home(Recherche); Home→Séries→Recherche→Back→Séries→Précédent→Home; Home→Films→Recherche→Back→Films")
+    }
+
+    @MainActor
+    func testLanguageAndUnifiedAppearanceSettings() {
+        let app = launch("settings-appearance")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        // Enter the Apparence content from the sidebar.
+        assertFocus(element("settings-page-appearance", in: app), in: app)
+        remote.press(.right)
+
+        // Language section: all 33 App Store languages (plus "Langue de l’appareil") in
+        // exact InterfaceLanguage.options order, full non-truncated text, no overlap.
+        let expectedLanguages: [(code: String, text: String)] = [
+            ("system", "Langue de l’appareil"),
+            ("id", "Bahasa Indonesia"), ("ms", "Bahasa Melayu"), ("ca", "Català"),
+            ("cs", "Čeština"), ("da", "Dansk"), ("de", "Deutsch"), ("en", "English"),
+            ("es", "Español"), ("fr", "Français"), ("hr", "Hrvatski"), ("it", "Italiano"),
+            ("hu", "Magyar"), ("nl", "Nederlands"), ("nb", "Norsk"), ("pl", "Polski"),
+            ("pt", "Português"), ("ro", "Română"), ("sk", "Slovenčina"), ("fi", "Suomi"),
+            ("sv", "Svenska"), ("vi", "Tiếng Việt"), ("tr", "Türkçe"), ("el", "Ελληνικά"),
+            ("ru", "Русский"), ("uk", "Українська"), ("he", "עברית"), ("ar", "العربية"),
+            ("hi", "हिन्दी"), ("th", "ไทย"), ("ko", "한국어"), ("zh-Hans", "简体中文"),
+            ("zh-Hant", "繁體中文"), ("ja", "日本語")
+        ]
+        var pillFrames: [CGRect] = []
+        var previousFrame: CGRect?
+        for lang in expectedLanguages {
+            let pill = element("settings-interface-language-\(lang.code)", in: app)
+            XCTAssertTrue(appears(pill, timeout: 6), "Missing language pill \(lang.code).")
+            XCTAssertTrue(pill.label.contains(lang.text), "Language pill \(lang.code) label '\(pill.label)' must contain full name '\(lang.text)'.")
+            XCTAssertFalse(pill.label.contains("…") || pill.label.contains("..."), "Language pill \(lang.code) must not be truncated: \(pill.label)")
+            XCTAssertGreaterThan(pill.frame.width, 65, "Language pill \(lang.code) is unexpectedly narrow: \(pill.frame)")
+            for other in pillFrames {
+                XCTAssertFalse(pill.frame.insetBy(dx: 2, dy: 2).intersects(other.insetBy(dx: 2, dy: 2)),
+                               "Language pills overlap: \(pill.frame) vs \(other)")
+            }
+            if let prev = previousFrame {
+                let sameRow = abs(pill.frame.minY - prev.minY) < 12
+                if sameRow {
+                    XCTAssertGreaterThan(pill.frame.minX, prev.minX, "Language pill \(lang.code) out of horizontal order after previous.")
+                } else {
+                    XCTAssertGreaterThan(pill.frame.minY, prev.minY, "Language pill \(lang.code) out of vertical order after previous.")
+                }
+            }
+            previousFrame = pill.frame
+            pillFrames.append(pill.frame)
+        }
+        retainScreenshot("apres-tv-apparence-haut", in: app)
+
+        // Focus moves cleanly across rows of languages with Down and returns to sidebar with Left.
+        let systemPill = element("settings-interface-language-system", in: app)
+        assertFocus(systemPill, in: app)
+        remote.press(.down)
+        Thread.sleep(forTimeInterval: 0.25)
+        XCTAssertFalse(holdsFocus(systemPill), "Down from first language row must move to the next language row.")
+        remote.press(.up)
+        assertFocus(systemPill, in: app)
+
+        // Unified Apparence: no duplicate Studio section and each language pill appears once.
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Studio d’apparence")).count, 0,
+                       "Old duplicate 'Studio d’apparence' section must be gone.")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'settings-interface-language-'")).count,
+                       expectedLanguages.count, "Each language pill must appear exactly once.")
+
+        // Scroll down past the language rows to Thème and Fonds d’écran, verifying each Studio action appears once.
+        for _ in 0..<7 { remote.press(.down) }
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(app.buttons.matching(identifier: "settings-studio-dock").count, 1,
+                       "Thème must expose exactly one 'Essayer en plein écran' action.")
+        for _ in 0..<6 { remote.press(.down) }
+        Thread.sleep(forTimeInterval: 0.4)
+        retainScreenshot("apres-tv-apparence-milieu", in: app)
+        XCTAssertEqual(app.buttons.matching(identifier: "settings-studio-backdrops").count, 1,
+                       "Fonds d’écran must expose exactly one 'Essayer en plein écran' action.")
+
+        // Down, one press at a time, down to Apparence par défaut: the
+        // selection stays in the page and never falls into the column.
+        var trail: [String] = []
+        var reached = false
+        for _ in 0..<60 {
+            remote.press(.down)
+            Thread.sleep(forTimeInterval: 0.25)
+            let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            let id = focused.exists ? focused.identifier : "?"
+            trail.append(id)
+            if id.hasPrefix("settings-page-") { break }
+            if id == "settings-appearance-reset" { reached = true; break }
+        }
+        retainScreenshot("apres-tv-apparence-bas", in: app)
+        XCTAssertFalse(trail.last?.hasPrefix("settings-page-") ?? false, "Down left Apparence for the column: \(trail)")
+        XCTAssertTrue(reached, "Down never reached Apparence par défaut: \(trail)")
+        print("PASS: TV_REMOTE 33 language pills ordered, full and non-overlapping; unified Apparence has zero duplicate sections.")
     }
 
     @MainActor

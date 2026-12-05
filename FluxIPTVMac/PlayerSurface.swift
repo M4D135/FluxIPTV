@@ -179,7 +179,7 @@ struct PlayerSurface: View {
                     }
                     // Which engine is trying, and which of its attempts.
                     if !playback.attemptLabel.isEmpty {
-                        Text(playback.attemptLabel).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.7))
+                        Text(LocalizedStringKey(playback.attemptLabel)).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.7))
                     }
                 }
                 .foregroundStyle(.white)
@@ -209,11 +209,11 @@ struct PlayerSurface: View {
                         // What the channel does, then what the engines say of it.
                         Text(LocalizedStringKey(error)).font(Desk.font(.headline))
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                        Text(playback.attemptLabel).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72))
+                        Text(LocalizedStringKey(playback.attemptLabel)).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72))
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text("Impossible de lire ce flux").font(Desk.font(.headline))
-                        Text(error).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72))
+                        Text(LocalizedStringKey(error)).font(Desk.font(.caption)).foregroundStyle(.white.opacity(0.72))
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     }
                     Button("Réessayer") { playback.retry(preferred: playback.preferredEngine) }

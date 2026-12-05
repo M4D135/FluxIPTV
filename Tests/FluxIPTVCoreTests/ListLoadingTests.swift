@@ -121,6 +121,43 @@ final class ListLoadingTests: XCTestCase {
         XCTAssertEqual(ListLoading.Step.allCases.map(\.frenchTitle), ["TV", "Films", "Séries", "Guide"])
     }
 
+    func testOnDemandGuideShowsOnDemandAndFinishesWithSections() {
+        var list = ListLoading(guide: true, guideOnDemand: true)
+        XCTAssertEqual(list[.guide], .onDemand)
+        XCTAssertFalse(list.wantsGuide)
+        XCTAssertEqual(list.fraction, 0, accuracy: 0.0001)
+        var seen = [list.fraction]
+        for step in [ListLoading.Step.live, .movie, .series] {
+            list.begin(step); seen.append(list.fraction)
+            list.end(step, count: 10); seen.append(list.fraction)
+        }
+        XCTAssertFalse(list.isComplete)
+        // Toggling the checkbox off and back on switches between .off and .onDemand without changing fraction.
+        let beforeToggle = list.fraction
+        list.setGuide(false)
+        XCTAssertEqual(list[.guide], .off)
+        XCTAssertEqual(list.fraction, beforeToggle, accuracy: 0.0001)
+        list.setGuide(true)
+        XCTAssertEqual(list[.guide], .onDemand)
+        XCTAssertFalse(list.wantsGuide)
+        XCTAssertEqual(list.fraction, beforeToggle, accuracy: 0.0001)
+
+        list.install(); seen.append(list.fraction)
+        XCTAssertTrue(list.isComplete, "on-demand guide never holds the list back")
+        XCTAssertEqual(list.fraction, 1, accuracy: 0.0001)
+        // Starting or ending the guide step is ignored for on-demand sources.
+        list.begin(.guide)
+        list.end(.guide, count: 42)
+        XCTAssertEqual(list[.guide], .onDemand)
+        XCTAssertEqual(seen, seen.sorted())
+
+        // Disabled from the start on an on-demand source: toggling on returns to .onDemand.
+        var offFirst = ListLoading(guide: false, guideOnDemand: true)
+        XCTAssertEqual(offFirst[.guide], .off)
+        offFirst.setGuide(true)
+        XCTAssertEqual(offFirst[.guide], .onDemand)
+    }
+
     // MARK: What a provider says of its sections
 
     func testAProviderTellsWhatItReadsAndHowMuchCame() async throws {

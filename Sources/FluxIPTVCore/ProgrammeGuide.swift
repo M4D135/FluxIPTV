@@ -7,7 +7,11 @@ import zlib
 #endif
 
 public enum EPGGuideStatus: Equatable, Sendable {
-    /// `disabled`: its user turned the guide off, and nothing of it is asked of the provider.
+    /// - `unavailable`: no guide exists for this source (e.g. M3U without `url-tvg` or manual guide), or no source is active.
+    /// - `loading`: whole-XMLTV download in progress, or an on-demand source has at least one in-flight channel request.
+    /// - `ready`: whole-XMLTV loaded, or an on-demand source is active and idle (per-channel misses show "Programme non communiqué").
+    /// - `failed`: whole-XMLTV download/parse failed (never used for on-demand sources).
+    /// - `disabled`: the user turned the guide off (`fluxiptv.guide.enabled == false`); nothing is requested.
     case unavailable, loading, ready, failed, disabled
 }
 
@@ -20,6 +24,18 @@ public struct EPGProgramme: Identifiable, Hashable, Codable, Sendable {
     public let subtitle: String?
     public let summary: String?
     public let category: String?
+
+    public init(channelID: String, title: String, start: Date, end: Date,
+                subtitle: String? = nil, summary: String? = nil, category: String? = nil) {
+        self.channelID = channelID
+        self.title = title
+        self.start = start
+        self.end = end
+        self.subtitle = subtitle
+        self.summary = summary
+        self.category = category
+    }
+
     /// How much of it has gone by.
     public func fraction(at date: Date) -> Double {
         let length = end.timeIntervalSince(start)
@@ -29,8 +45,70 @@ public struct EPGProgramme: Identifiable, Hashable, Codable, Sendable {
 
 public enum EPGError: Error, Equatable { case invalidDocument, limitExceeded, unsupportedCompression }
 
+/// Sorted, deduplicated programmes of a single channel with binary-search lookup.
+public struct EPGSchedule: Codable, Equatable, Sendable {
+    public let entries: [EPGProgramme]
+    // A provider can publish overlapping events. The largest end up to a row
+    // is monotonic even when an earlier, longer event outlasts the next one.
+    private let latestEnds: [Date]
+
+    public static let empty = EPGSchedule([])
+    public var isEmpty: Bool { entries.isEmpty }
+    public var latestEnd: Date? { latestEnds.last }
+
+    public init(_ entries: [EPGProgramme]) {
+        self.entries = entries
+        var latest = Date.distantPast
+        latestEnds = entries.map { latest = max(latest, $0.end); return latest }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(try decoder.singleValueContainer().decode([EPGProgramme].self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(entries)
+    }
+
+    public static func == (lhs: EPGSchedule, rhs: EPGSchedule) -> Bool {
+        lhs.entries == rhs.entries
+    }
+
+    private func firstUnfinished(at date: Date) -> Int {
+        var lo = 0, hi = latestEnds.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if latestEnds[mid] <= date { lo = mid + 1 } else { hi = mid }
+        }
+        return lo
+    }
+
+    public func programmes(from date: Date, before end: Date? = nil, limit: Int = 24) -> [EPGProgramme] {
+        guard limit > 0, end.map({ date < $0 }) ?? true, !entries.isEmpty else { return [] }
+        var result: [EPGProgramme] = []
+        for entry in entries.dropFirst(firstUnfinished(at: date)) {
+            if let end, entry.start >= end { break }
+            guard entry.end > date else { continue }
+            result.append(entry)
+            if result.count == limit { break }
+        }
+        return result
+    }
+
+    public func currentProgramme(at date: Date) -> EPGProgramme? {
+        guard !entries.isEmpty else { return nil }
+        var current: EPGProgramme?
+        for entry in entries.dropFirst(firstUnfinished(at: date)) {
+            if entry.start > date { break }
+            if entry.end > date { current = entry }
+        }
+        return current
+    }
+}
+
 public struct EPGIndex: Codable, Sendable {
-    fileprivate var schedules: [String: Schedule]
+    fileprivate var schedules: [String: EPGSchedule]
     fileprivate var names: [String: String]
 
     public static let empty = EPGIndex(schedules: [:], names: [:])
@@ -38,38 +116,7 @@ public struct EPGIndex: Codable, Sendable {
     /// How many programmes it holds, all channels together.
     public var programmeCount: Int { schedules.values.reduce(0) { $0 + $1.entries.count } }
 
-    fileprivate struct Schedule: Codable, Sendable {
-        let entries: [EPGProgramme]
-        // A provider can publish overlapping events. The largest end up to a row
-        // is monotonic even when an earlier, longer event outlasts the next one.
-        let latestEnds: [Date]
-
-        init(_ entries: [EPGProgramme]) {
-            self.entries = entries
-            var latest = Date.distantPast
-            latestEnds = entries.map { latest = max(latest, $0.end); return latest }
-        }
-
-        init(from decoder: Decoder) throws {
-            self.init(try decoder.singleValueContainer().decode([EPGProgramme].self))
-        }
-
-        func encode(to encoder: Encoder) throws {
-            var c = encoder.singleValueContainer()
-            try c.encode(entries)
-        }
-
-        func firstUnfinished(at date: Date) -> Int {
-            var lo = 0, hi = latestEnds.count
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2
-                if latestEnds[mid] <= date { lo = mid + 1 } else { hi = mid }
-            }
-            return lo
-        }
-    }
-
-    private func schedule(for item: IPTVItem) -> Schedule? {
+    private func schedule(for item: IPTVItem) -> EPGSchedule? {
         guard item.kind == .live else { return nil }
         if let id = item.epgChannelID { return schedules[id] }
         return names[Self.nameKey(item.name)].flatMap { schedules[$0] }
@@ -81,25 +128,11 @@ public struct EPGIndex: Codable, Sendable {
     }
 
     public func programmes(for item: IPTVItem, from date: Date, before end: Date? = nil, limit: Int = 24) -> [EPGProgramme] {
-        guard limit > 0, end.map({ date < $0 }) ?? true, let schedule = schedule(for: item) else { return [] }
-        var result: [EPGProgramme] = []
-        for entry in schedule.entries.dropFirst(schedule.firstUnfinished(at: date)) {
-            if let end, entry.start >= end { break }
-            guard entry.end > date else { continue }
-            result.append(entry)
-            if result.count == limit { break }
-        }
-        return result
+        schedule(for: item)?.programmes(from: date, before: end, limit: limit) ?? []
     }
 
     public func currentProgramme(for item: IPTVItem, at date: Date) -> EPGProgramme? {
-        guard let schedule = schedule(for: item) else { return nil }
-        var current: EPGProgramme?
-        for entry in schedule.entries.dropFirst(schedule.firstUnfinished(at: date)) {
-            if entry.start > date { break }
-            if entry.end > date { current = entry }
-        }
-        return current
+        schedule(for: item)?.currentProgramme(at: date)
     }
 }
 
@@ -355,8 +388,249 @@ private final class XMLTVReader: NSObject, XMLParserDelegate {
                 entries.append(EPGProgramme(channelID: channel, title: title, start: row.start, end: end,
                                             subtitle: row.subtitle.value, summary: row.summary.value, category: row.category.value))
             }
-            if !entries.isEmpty { index.schedules[channel] = EPGIndex.Schedule(entries) }
+            if !entries.isEmpty { index.schedules[channel] = EPGSchedule(entries) }
         }
         return index
+    }
+}
+
+/// Pure parser for per-channel Xtream Player API EPG responses
+/// (`get_simple_data_table` and `get_short_epg`).
+///
+/// Timestamps (`start_timestamp`, `stop_timestamp`) are Unix seconds (UTC) and
+/// always take precedence. When timestamps are absent, `"yyyy-MM-dd HH:mm:ss"`
+/// strings (`start`, `end`, `stop`) without an explicit offset are interpreted
+/// in UTC by default (matching `XMLTVGuide`, deterministic across time zones);
+/// an explicit `Z` or `±HH:MM` / `±HHMM` suffix is honored when present.
+public enum XtreamGuide {
+    public static let defaultShortLimit = 24
+    public static let utcTimeZone = TimeZone(secondsFromGMT: 0)!
+
+    /// Returns whether a decoded JSON root looks like a valid Xtream EPG reply
+    /// (as opposed to an error object or scalar refusal).
+    public static func isValidResponse(_ response: Any) -> Bool {
+        if response is [[String: Any]] { return true }
+        guard let object = response as? [String: Any] else { return false }
+        if object["error"] != nil { return false }
+        if let message = object["message"], !(message is NSNull) { return false }
+        if object.isEmpty { return true }
+        guard let listings = object["epg_listings"] else { return false }
+        return listings is [[String: Any]] || listings is [String: Any] || listings is NSNull || listings is [Any]
+    }
+
+    public static func parse(_ response: Any, channelID: String,
+                             fallbackTimeZone: TimeZone = utcTimeZone) -> [EPGProgramme] {
+        guard let rows = extractListings(response) else { return [] }
+        var parsed: [EPGProgramme] = []
+        parsed.reserveCapacity(rows.count)
+        for row in rows {
+            guard let title = decodeText(row["title"], maxBytes: 1024),
+                  let start = moment(timestamp: row["start_timestamp"], text: row["start"], fallbackTimeZone: fallbackTimeZone),
+                  let end = moment(timestamp: row["stop_timestamp"] ?? row["end_timestamp"],
+                                   text: row["end"] ?? row["stop"], fallbackTimeZone: fallbackTimeZone),
+                  end > start else { continue }
+            let summary = decodeText(row["description"] ?? row["desc"], maxBytes: 8192)
+            let subtitle = decodeText(row["subtitle"] ?? row["sub_title"], maxBytes: 1024)
+            let category = decodeText(row["category"], maxBytes: 256)
+            parsed.append(EPGProgramme(channelID: channelID, title: title, start: start, end: end,
+                                       subtitle: subtitle, summary: summary, category: category))
+        }
+        return normalize(parsed)
+    }
+
+    public static func parse(data: Data, channelID: String,
+                             fallbackTimeZone: TimeZone = utcTimeZone) throws -> [EPGProgramme] {
+        guard let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+              isValidResponse(json) else {
+            throw IPTVError.invalidResponse
+        }
+        return parse(json, channelID: channelID, fallbackTimeZone: fallbackTimeZone)
+    }
+
+    /// Sorts by start time and deduplicates entries sharing the same start second
+    /// (matching `EPGProgramme.id`), keeping the richer entry.
+    public static func normalize(_ programmes: [EPGProgramme]) -> [EPGProgramme] {
+        let valid = programmes.filter { !$0.title.isEmpty && $0.end > $0.start }
+        let sorted = valid.sorted { a, b in
+            if a.start != b.start { return a.start < b.start }
+            if a.end != b.end { return a.end < b.end }
+            return a.title < b.title
+        }
+        var result: [EPGProgramme] = []
+        result.reserveCapacity(sorted.count)
+        var lastSecond: Int64?
+        for entry in sorted {
+            let second = Int64(entry.start.timeIntervalSince1970)
+            if lastSecond == second, let previous = result.last {
+                // Prefer the entry with a summary, or the longer span.
+                let preferNew = (previous.summary == nil && entry.summary != nil)
+                    || (previous.summary == nil && entry.summary == nil && entry.end > previous.end)
+                if preferNew { result[result.count - 1] = entry }
+            } else {
+                result.append(entry)
+                lastSecond = second
+            }
+        }
+        return result
+    }
+
+    private static func extractListings(_ response: Any) -> [[String: Any]]? {
+        if let rows = response as? [[String: Any]] { return rows }
+        guard let object = response as? [String: Any], object["error"] == nil else { return nil }
+        guard let raw = object["epg_listings"] else { return nil }
+        if let rows = raw as? [[String: Any]] { return rows }
+        if let mixed = raw as? [Any] { return mixed.compactMap { $0 as? [String: Any] } }
+        if let indexed = raw as? [String: Any], !indexed.isEmpty, indexed.keys.allSatisfy({ Int($0) != nil }) {
+            let ordered = indexed.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
+            return ordered.compactMap { indexed[$0] as? [String: Any] }
+        }
+        return nil
+    }
+
+    /// Decodes a provider text field: valid base64 UTF-8 without control characters
+    /// is decoded; otherwise the trimmed plain text is preserved.
+    static func decodeText(_ raw: Any?, maxBytes: Int = 4096) -> String? {
+        guard let raw = raw as? String else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let chosen: String
+        if let decoded = decodeBase64(trimmed) {
+            let cleaned = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else { return nil }
+            chosen = cleaned
+        } else {
+            chosen = trimmed
+        }
+        return capped(chosen, maxBytes: maxBytes)
+    }
+
+    private static func decodeBase64(_ text: String) -> String? {
+        // Strip MIME line breaks only; any space or tab means plain text.
+        var compact = ""
+        compact.reserveCapacity(text.utf8.count)
+        for byte in text.utf8 {
+            if byte == 0x0A || byte == 0x0D { continue }
+            let valid = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
+                || (byte >= 48 && byte <= 57) || byte == 43 || byte == 47 || byte == 61
+            guard valid else { return nil }
+            compact.append(Character(UnicodeScalar(byte)))
+        }
+        guard !compact.isEmpty, compact.count.isMultiple(of: 4),
+              let data = Data(base64Encoded: compact),
+              let decoded = String(data: data, encoding: .utf8) else { return nil }
+        // Reject accidental base64 decodes of short ASCII words (e.g. "Film") that
+        // produce C0/C1 control characters.
+        let hasControl = decoded.unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return (v < 0x20 && v != 0x09 && v != 0x0A && v != 0x0D) || v == 0x7F || (0x80...0x9F).contains(v)
+        }
+        return hasControl ? nil : decoded
+    }
+
+    private static func capped(_ text: String, maxBytes: Int) -> String {
+        guard text.utf8.count > maxBytes else { return XtreamClient.native(text) }
+        var end = text.startIndex
+        var count = 0
+        for index in text.indices {
+            let step = text[index].utf8.count
+            if count + step > maxBytes { break }
+            count += step
+            end = text.index(after: index)
+        }
+        return XtreamClient.native(String(text[..<end]))
+    }
+
+    static func moment(timestamp: Any?, text: Any?, fallbackTimeZone: TimeZone = utcTimeZone) -> Date? {
+        if let seconds = positiveTimestamp(timestamp) {
+            return Date(timeIntervalSince1970: seconds)
+        }
+        if let raw = text as? String {
+            return parseDateString(raw, fallbackTimeZone: fallbackTimeZone)
+        }
+        return nil
+    }
+
+    private static func positiveTimestamp(_ raw: Any?) -> TimeInterval? {
+        switch raw {
+        case let value as String:
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, let number = Double(trimmed), number.isFinite, number > 0 else { return nil }
+            return number
+        case let value as NSNumber:
+            // JSON booleans bridge as NSNumber; reject them.
+            guard type(of: value) !== type(of: NSNumber(value: true)) else { return nil }
+            let number = value.doubleValue
+            guard number.isFinite, number > 0 else { return nil }
+            return number
+        default:
+            return nil
+        }
+    }
+
+    /// Parses `"yyyy-MM-dd HH:mm:ss"` (or ISO-8601 `"yyyy-MM-dd'T'HH:mm:ss"` with
+    /// optional `Z` or `±HH:MM`/`±HHMM` suffix). When no timezone suffix is present,
+    /// interprets the civil date in `fallbackTimeZone` (UTC by default).
+    static func parseDateString(_ raw: String, fallbackTimeZone: TimeZone = utcTimeZone) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bytes = Array(trimmed.utf8)
+        guard bytes.count >= 19,
+              bytes[4] == 45, bytes[7] == 45,
+              (bytes[10] == 32 || bytes[10] == 84 || bytes[10] == 116),
+              bytes[13] == 58, bytes[16] == 58 else { return nil }
+        func digits(_ range: Range<Int>) -> Int? {
+            var value = 0
+            for i in range {
+                let b = bytes[i]
+                guard (48...57).contains(b) else { return nil }
+                value = value * 10 + Int(b - 48)
+            }
+            return value
+        }
+        guard let y = digits(0..<4), let m = digits(5..<7), let d = digits(8..<10),
+              let h = digits(11..<13), let min = digits(14..<16), let sec = digits(17..<19) else { return nil }
+        let leap = y.isMultiple(of: 4) && (!y.isMultiple(of: 100) || y.isMultiple(of: 400))
+        let lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        guard y >= 1970, (1...12).contains(m), (1...lengths[m - 1]).contains(d),
+              h < 24, min < 60, sec < 60 else { return nil }
+        var tail = trimmed.dropFirst(19)
+        // Skip optional fractional seconds (.123)
+        if tail.first == "." {
+            tail = tail.dropFirst()
+            let fracCount = tail.prefix(while: { $0.isASCII && $0.isNumber }).count
+            guard fracCount > 0 else { return nil }
+            tail = tail.dropFirst(fracCount)
+        }
+        let zoneText = tail.trimmingCharacters(in: .whitespaces).uppercased()
+        var explicitOffset: Int?
+        if !zoneText.isEmpty {
+            if zoneText == "Z" || zoneText == "UTC" || zoneText == "GMT" {
+                explicitOffset = 0
+            } else if let sign = zoneText.first, sign == "+" || sign == "-" {
+                let rawZone = zoneText.dropFirst()
+                let zoneDigits = rawZone.filter { $0 != ":" }
+                guard (rawZone.count == 4 || (rawZone.count == 5 && rawZone.dropFirst(2).first == ":")),
+                      zoneDigits.utf8.count == 4, zoneDigits.utf8.allSatisfy({ (48...57).contains($0) }),
+                      let zh = Int(zoneDigits.prefix(2)), let zm = Int(zoneDigits.suffix(2)),
+                      zh < 24, zm < 60 else { return nil }
+                explicitOffset = (zh * 3600 + zm * 60) * (sign == "-" ? -1 : 1)
+            } else {
+                return nil
+            }
+        }
+        if let offset = explicitOffset {
+            let prior = y - 1
+            let days = prior * 365 + prior / 4 - prior / 100 + prior / 400
+                + lengths.prefix(m - 1).reduce(0, +) + d - 1 - 719162
+            return Date(timeIntervalSince1970: TimeInterval(days * 86400 + h * 3600 + min * 60 + sec - offset))
+        }
+        if fallbackTimeZone.secondsFromGMT() == 0 && fallbackTimeZone.nextDaylightSavingTimeTransition == nil {
+            let prior = y - 1
+            let days = prior * 365 + prior / 4 - prior / 100 + prior / 400
+                + lengths.prefix(m - 1).reduce(0, +) + d - 1 - 719162
+            return Date(timeIntervalSince1970: TimeInterval(days * 86400 + h * 3600 + min * 60 + sec))
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = fallbackTimeZone
+        return calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min, second: sec))
     }
 }

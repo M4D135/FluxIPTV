@@ -1,7 +1,8 @@
 import Foundation
 
 /// The whole search for the trailers of one film: which film it is, then what
-/// is kept of it on YouTube and by the Internet Archive. `fetch` is the only
+/// is kept of it on YouTube, in the iTunes Store of the country of the
+/// interface, and by the Internet Archive. `fetch` is the only
 /// way out: it answers the status and the body of an address, or nothing when
 /// the network does not.
 public struct TrailerLookup: Sendable {

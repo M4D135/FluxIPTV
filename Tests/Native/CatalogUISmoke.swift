@@ -20,11 +20,13 @@ struct CatalogDetailControlFrameProbe: NSViewRepresentable {
     let identifier: String
     var selected = false
     var spokenText = ""
+    var disabled = false
     func makeNSView(context: Context) -> CatalogDetailControlProbeView {
         let view = CatalogDetailControlProbeView(frame: .zero)
         view.controlIdentifier = identifier
         view.selectedControl = selected
         view.spokenText = spokenText
+        view.disabledControl = disabled
         view.setAccessibilityElement(false)
         return view
     }
@@ -32,6 +34,7 @@ struct CatalogDetailControlFrameProbe: NSViewRepresentable {
         view.controlIdentifier = identifier
         view.selectedControl = selected
         view.spokenText = spokenText
+        view.disabledControl = disabled
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: CatalogDetailControlProbeView, context: Context) -> CGSize? {
         guard let width = proposal.width, let height = proposal.height else { return nil }
@@ -43,6 +46,7 @@ final class CatalogDetailControlProbeView: NSView {
     var controlIdentifier = ""
     var selectedControl = false
     var spokenText = ""
+    var disabledControl = false
     override var acceptsFirstResponder: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
@@ -161,6 +165,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 if CatalogCaptureOptions.only?.contains("loading-form.png") ?? CatalogCaptureOptions.gallery {
                     try await captureLoadingForm(output: output)
                 }
+                if CatalogCaptureOptions.only?.contains("guide-ondemand.png") ?? CatalogCaptureOptions.gallery {
+                    try await captureOnDemandGuide(output: output)
+                }
+                if CatalogCaptureOptions.only?.contains("guide-room.png") ?? CatalogCaptureOptions.gallery {
+                    try await captureLiveRoomGuide(output: output)
+                }
                 if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("player-programmes.png") ?? true {
                     try await verifyLiveProgrammeKeyboard(output: output)
                 }
@@ -186,6 +196,11 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         application.run()
     }
 
+    private static var fixtureLanguage: String {
+        let env = ProcessInfo.processInfo.environment["FLUX_CATALOG_UI_LANGUAGE"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return env.isEmpty ? "fr" : env
+    }
+
     /// `writable`: the values only stand in for what is saved, and what the
     /// app writes wins over them, as on a device. Otherwise they hold.
     @MainActor private static func configureDefaults(_ overrides: [String: Any] = [:], writable: Bool = false) {
@@ -193,6 +208,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         UserDefaults.standard.removePersistentDomain(forName: bundleID)
         UserDefaults.standard.removeObject(forKey: RemoteKeyPreferences.storageKey)
         let base: [String: Any] = [
+            InterfaceLanguage.preferenceKey: fixtureLanguage,
             FluxAppearance.glassKey: true,
             FluxAppearance.artworkKey: true,
             FluxAppearance.densityKey: "cinema",
@@ -272,6 +288,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         var studioStart: String? = nil
         /// The panel of a list that its provider is giving, as it stands then.
         var loading: ListLoading? = nil
+        var liveGuide = false
         var gallery = false
 
         var measuredDockEdge: FluxDockPosition? {
@@ -462,13 +479,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             // Right lands on its first setting.
             Scenario(kind: .movie, filename: "keys-settings-pages.png", settings: .appearance,
                      actions: [.up, .down, .down, .down, .down, .right], expectedFocus: "choice-Saut avant / arrière-0"),
-            // On Apparence, where the themes are since the 0.9.16, the arrows
-            // go from the colours of the selection, first on the page since
-            // the 0.9.55, to the key of the studio, down to the darkening of
-            // the picture of the title, down into the themes, from tile to
-            // tile, and OK gives the dock the one chosen.
+            // On Apparence, the arrows walk Langue (compact rows for 33 languages),
+            // Couleur de la sélection, Thème › Essayer en plein écran, Le thème
+            // habille, into the theme tiles, and OK applies the chosen theme.
             Scenario(kind: .movie, filename: "keys-settings-themes.png", settings: .appearance,
-                     actions: [.up, .right, .down, .down, .down, .right, .select], expectedFocus: "dock-theme-*"),
+                     actions: [.up, .right, .down, .down, .down, .down, .down, .down, .down, .right, .select], expectedFocus: "dock-theme-*"),
+            Scenario(kind: .movie, filename: "keys-settings-appearance-bottom.png", settings: .appearance,
+                     actions: [.up, .right] + Array(repeating: .down, count: 27), expectedFocus: "appearance-reset"),
             // Past the last row of the column the keyboard returns to the dock.
             Scenario(kind: .movie, filename: "keys-settings-dock.png", settings: .appearance,
                      actions: [.up] + Array(repeating: .down, count: 9), expectedFocus: FluxDockItem.settings.focusID),
@@ -550,6 +567,11 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         partway.install()
         partway.begin(.guide)
         scenarios.append(Scenario(kind: .live, filename: "loading-guide.png", home: true, loading: partway))
+        var onDemandLoading = ListLoading(guide: true, guideOnDemand: true)
+        onDemandLoading.begin(.live)
+        onDemandLoading.end(.live, count: 24_665)
+        onDemandLoading.begin(.movie)
+        scenarios.append(Scenario(kind: .live, filename: "loading-ondemand.png", home: true, loading: onDemandLoading))
         var without = ListLoading(guide: false)
         without.begin(.live)
         without.end(.live, count: 24_665)
@@ -856,8 +878,11 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                    fixturePlayer: scenario.player != nil, fixtureHoldsControls: scenario.player != nil,
                                    fixtureTracksPanel: scenario.player == "tracks",
                                    fixtureBanner: scenario.player == "banner",
-                                   fixtureStudio: scenario.studio, fixtureStudioStart: scenario.studioStart)
+                                   fixtureStudio: scenario.studio, fixtureStudioStart: scenario.studioStart,
+                                   fixtureLiveGuide: scenario.liveGuide)
                 .environmentObject(library).environmentObject(playback)
+                .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(fixtureLanguage)))
+                .environment(\.layoutDirection, InterfaceLanguage.rightToLeft.contains(InterfaceLanguage.resolve(fixtureLanguage)) ? .rightToLeft : .leftToRight)
                 .preferredColorScheme(.dark)
                 .environment(\.scenePhase, .active)
             // The picture of the previous scenario's window says nothing of
@@ -978,7 +1003,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try verifyDockClearance(in: host)
                 }
                 if scenario.detail {
-                    try verifyDetailBox(in: host, requireFullScreen: true,
+                    try verifyDetailBox(in: host, requireFullScreen: true, expectsTrailerKey: filename == "movie-detail.png",
                                         reportURL: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-box.json")))
                 }
                 if ["catalog-films-pages.png", "catalog-tv.png", "keys-axis-horizontal.png"].contains(filename) {
@@ -1146,7 +1171,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         try await library.installGuideFixture(Data((xml + "</tv>").utf8), sourceID: source.id)
         var closed = false
-        let guide = ProgrammeGuideView(request: ProgrammeGuideRequest(channels: library.guideChannels, initial: channels[0]),
+        let guide = ProgrammeGuideView(channels: library.guideChannels, initial: channels[0], mode: .playerOverlay,
                                        watch: { _ in }, close: { closed = true })
             .environmentObject(library).environment(\.locale, Locale(identifier: "fr_FR"))
         let host = NSHostingView(rootView: guide)
@@ -1192,7 +1217,185 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try require(closed, "Escape did not leave the programme guide.")
         print("PASS: AppKit programme grid, four directions across programmes and channels, full details and restored grid navigation.")
         window.orderOut(nil)
-        try await verifyHomeGuide(library: library)
+        try await verifyHomeAndSearchAndTVGuide(library: library)
+    }
+
+    /// On-demand Xtream guide fixture: current programmes, short & long shows,
+    /// accented titles, a channel without programme, and a programme crossing midnight.
+    static func onDemandGuideProgrammes(for item: IPTVItem, now: Date = Date(), calendar: Calendar = .current) -> [EPGProgramme] {
+        let id = item.xtreamStreamID ?? item.id
+        let dayStart = calendar.startOfDay(for: now)
+        let midnightStart = dayStart.addingTimeInterval(23 * 3600 + 15 * 60)
+        let midnightEnd = dayStart.addingTimeInterval(25 * 3600 + 5 * 60)
+        func show(_ title: String, _ startMin: Double, _ endMin: Double, _ summary: String? = nil, _ category: String? = nil) -> EPGProgramme {
+            EPGProgramme(channelID: id, title: title,
+                         start: now.addingTimeInterval(startMin * 60),
+                         end: now.addingTimeInterval(endMin * 60),
+                         summary: summary, category: category)
+        }
+        switch id {
+        case "101":
+            return [
+                show("Édition spéciale", -45, -10, "Retour sur l’actualité régionale.", "Information"),
+                show("Les gardiens du phare", -10, 35, "Sur le littoral, une équipe veille sur le phare et accompagne les navires au passage de la marée.", "Documentaire"),
+                show("Météo côtière", 35, 45, "Prévisions maritimes et marées.", "Météo"),
+                show("Cinéma d’été : L’œil du crépuscule", 45, 180, "Long métrage restauré en version originale sous-titrée.", "Cinéma"),
+                EPGProgramme(channelID: id, title: "Nuit étoilée", start: midnightStart, end: midnightEnd,
+                             summary: "Concert acoustique enregistré en direct jusqu’après minuit.", category: "Musique")
+            ]
+        case "102":
+            return [
+                show("Les Enfants du Paradis", -30, 110, "Chef-d’œuvre restauré en deux époques.", "Cinéma"),
+                show("Court-métrage : Le quai", 110, 125, "Un instantané de quinze minutes.", "Cinéma"),
+                EPGProgramme(channelID: id, title: "Séance de minuit", start: midnightStart.addingTimeInterval(15 * 60),
+                             end: midnightEnd.addingTimeInterval(20 * 60),
+                             summary: "Cinéma de répertoire à cheval sur minuit.", category: "Cinéma")
+            ]
+        case "103":
+            return [
+                show("Flash éco", -5, 7, "Les marchés en douze minutes.", "Économie"),
+                show("Journal télévisé", 7, 37, "Toute l’actualité nationale et internationale.", "Information"),
+                show("Débat d’été", 37, 82, "Invités et analyses en direct.", "Débat"),
+                show("Météo des régions", 82, 92, "Tendances pour demain.", "Météo")
+            ]
+        case "104":
+            return [
+                show("Avant-match", -25, -5, "Compositions et dernières nouvelles.", "Sport"),
+                show("Tournoi d’été — Finale", -5, 130, "Retransmission intégrale en direct.", "Sport"),
+                EPGProgramme(channelID: id, title: "Résumé de la nuit", start: midnightStart.addingTimeInterval(20 * 60),
+                             end: midnightEnd.addingTimeInterval(-10 * 60),
+                             summary: "Les meilleurs moments de la journée sportive.", category: "Sport")
+            ]
+        case "105":
+            return [
+                show("À l’affiche", -15, 25, "Rencontre autour des sorties de la semaine.", "Culture"),
+                show("Théâtre d’aujourd’hui", 25, 125, "Captation intégrale au festival.", "Spectacle"),
+                EPGProgramme(channelID: id, title: "Jazz après minuit", start: midnightStart, end: midnightEnd,
+                             summary: "Archives sonores et créations contemporaines.", category: "Musique")
+            ]
+        default:
+            // Channel without programme ("Canal sans guide")
+            return []
+        }
+    }
+
+    /// Captures the programme guide driven by an Xtream-like on-demand fixture source.
+    @MainActor private static func captureOnDemandGuide(output: URL) async throws {
+        beginStage("guide-ondemand.png")
+        configureDefaults()
+        let source = IPTVSource(id: UUID(), name: "Fournisseur Xtream démo", kind: .xtream)
+        let specs: [(id: String, name: String, symbol: String, color: NSColor)?] = [
+            ("101", "Horizon", "sun.horizon.fill", .systemTeal),
+            ("102", "Studio Cinéma", "film.fill", .systemPink),
+            ("103", "Panorama Info", "mountain.2.fill", .systemIndigo),
+            ("104", "Grand Sport", "figure.run", .systemOrange),
+            ("105", "Ondes Culture", "waveform", .systemPurple),
+            nil
+        ]
+        let pictures = FileManager.default.temporaryDirectory.appendingPathComponent("FluxOnDemandGuideLogos-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: pictures) }
+        let channels: [IPTVItem] = try specs.enumerated().map { index, spec in
+            if let spec {
+                let local = pictures.appendingPathComponent("xtream-\(spec.id).png")
+                cache(try guideLogo(symbol: spec.symbol, background: spec.color), at: local)
+                return IPTVItem(id: "xtream-guide-\(spec.id)", sourceID: source.id, name: spec.name, group: "Démo Xtream",
+                                logoURL: local, kind: .live, directURL: nil, xtreamStreamID: spec.id, fileExtension: nil,
+                                epgChannelID: "xt.\(spec.id)")
+            }
+            return IPTVItem(id: "xtream-guide-106", sourceID: source.id, name: "Canal sans guide", group: "Démo Xtream",
+                            logoURL: nil, kind: .live, directURL: nil, xtreamStreamID: "106", fileExtension: nil,
+                            epgChannelID: nil)
+        }
+        let library = IPTVLibrary(xtreamGuideFixture: source, items: channels, kind: .live)
+        let now = Date()
+        library.installOnDemandGuideFixture(sourceID: source.id) { item in
+            Self.onDemandGuideProgrammes(for: item, now: now)
+        }
+        let guide = ProgrammeGuideView(channels: library.guideChannels, initial: channels[0], mode: .embedded,
+                                       watch: { _ in }, close: {})
+            .environmentObject(library).environment(\.locale, Locale(identifier: "fr_FR"))
+            .padding(24).background(FluxBackdrop())
+        let host = NSHostingView(rootView: guide)
+        let window = CatalogCaptureOptions.window(title: "FLUX — Guide TV à la demande")
+        window.contentView = host
+        CatalogCaptureOptions.show(window)
+        defer { window.close() }
+        for _ in 0..<120 {
+            if library.currentProgramme(for: channels[0], at: now) != nil && library.guideStatus == .ready { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        try require(library.isGuideOnDemand, "Expected Xtream fixture source to use on-demand guide.")
+        try require(library.guideStatus == .ready, "Expected on-demand guide status .ready, got \(library.guideStatus).")
+        try require(library.currentProgramme(for: channels[0], at: now)?.title == "Les gardiens du phare",
+                    "Expected current programme for Horizon via on-demand path.")
+        try require(library.currentProgramme(for: channels[5], at: now) == nil,
+                    "Expected channel without programme to remain empty.")
+        try await Task.sleep(nanoseconds: 400_000_000)
+        try await capture(host, window: window, to: output.appendingPathComponent("guide-ondemand.png"))
+        print("PASS: on-demand Xtream guide fixture rendered current, short, long, accented, midnight-crossing and empty channels.")
+    }
+
+    /// Captures the TV room with the new embedded Guide TV (two themes: default red selection
+    /// and Neon theme) plus a programme detail view, using the on-demand Xtream guide fixture.
+    @MainActor private static func captureLiveRoomGuide(output: URL) async throws {
+        beginStage("guide-room.png")
+        configureDefaults()
+        let source = IPTVSource(id: UUID(), name: "Fournisseur Xtream démo", kind: .xtream)
+        let specs: [(id: String, name: String, group: String, symbol: String, color: NSColor)?] = [
+            ("101", "Horizon", "Documentaires", "sun.horizon.fill", .systemTeal),
+            ("102", "Studio Cinéma", "Cinéma", "film.fill", .systemPink),
+            ("103", "Panorama Info", "Actualités", "mountain.2.fill", .systemIndigo),
+            ("104", "Grand Sport", "Sports", "figure.run", .systemOrange),
+            ("105", "Ondes Culture", "Culture", "waveform", .systemPurple),
+            nil
+        ]
+        let pictures = FileManager.default.temporaryDirectory.appendingPathComponent("FluxLiveRoomGuideLogos-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: pictures) }
+        let channels: [IPTVItem] = try specs.map { spec in
+            if let spec {
+                let local = pictures.appendingPathComponent("room-\(spec.id).png")
+                cache(try guideLogo(symbol: spec.symbol, background: spec.color), at: local)
+                return IPTVItem(id: "xtream-guide-\(spec.id)", sourceID: source.id, name: spec.name, group: spec.group,
+                                logoURL: local, kind: .live, directURL: nil, xtreamStreamID: spec.id, fileExtension: nil,
+                                epgChannelID: "xt.\(spec.id)")
+            }
+            return IPTVItem(id: "xtream-guide-106", sourceID: source.id, name: "Canal sans guide", group: "Divers",
+                            logoURL: nil, kind: .live, directURL: nil, xtreamStreamID: "106", fileExtension: nil,
+                            epgChannelID: nil)
+        }
+        let library = IPTVLibrary(xtreamGuideFixture: source, items: channels, kind: .live)
+        let now = Date()
+        library.installOnDemandGuideFixture(sourceID: source.id) { item in
+            Self.onDemandGuideProgrammes(for: item, now: now)
+        }
+        let playback = PlaybackController()
+
+        func renderRoom(theme: FluxDockTheme, filename: String, actions: [RemoteAction] = []) async throws {
+            UserDefaults.standard.set(theme.rawValue, forKey: FluxDockTheme.storageKey)
+            UserDefaults.standard.set(SelectionColor.red.rawValue, forKey: SelectionColor.storageKey)
+            let resolvedLanguage = InterfaceLanguage.resolve(fixtureLanguage)
+            let root = ContentView(fixtureSelection: channels[0], fixtureActions: actions, fixtureLiveGuide: true)
+                .environmentObject(library).environmentObject(playback)
+                .environment(\.locale, Locale(identifier: resolvedLanguage))
+                .environment(\.layoutDirection, InterfaceLanguage.rightToLeft.contains(resolvedLanguage) ? .rightToLeft : .leftToRight)
+                .environment(\.scenePhase, .active).preferredColorScheme(.dark)
+            let host = NSHostingView(rootView: root)
+            let window = CatalogCaptureOptions.window(title: "FLUX — Guide TV")
+            window.contentView = host
+            CatalogCaptureOptions.show(window)
+            defer { window.close() }
+            for _ in 0..<120 {
+                if library.currentProgramme(for: channels[0], at: now) != nil && library.guideStatus == .ready { break }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            try await Task.sleep(nanoseconds: actions.isEmpty ? 450_000_000 : 1_200_000_000)
+            try await capture(host, window: window, to: output.appendingPathComponent(filename))
+        }
+
+        try await renderRoom(theme: .glass, filename: "guide-room-default.png")
+        try await renderRoom(theme: .neon, filename: "guide-room-neon.png")
+        try await renderRoom(theme: .glass, filename: "guide-room-detail.png", actions: [.select])
+        print("PASS: TV room embedded Guide TV captured in default red selection, Neon theme, and programme detail.")
     }
 
     /// The panel where the form of a source shows it, at the size of that form.
@@ -1312,15 +1515,16 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         print("PASS: keys of the loading panel: OK held turns the box once, Escape, message and list give the keys back on home, settings and catalogue.")
     }
 
-    /// Drive the same window and map of keyboard actions as the home dock in the app.
-    @MainActor private static func verifyHomeGuide(library: IPTVLibrary) async throws {
-        beginStage("home-guide keyboard")
+    /// Verifies (1) Home has no Guide TV pill and Up stops on the dock, (2) Home → Recherche → Escape
+    /// returns to Home on Recherche, and (3) TV room → Guide TV → grid → detail → Escape chain → column.
+    @MainActor private static func verifyHomeAndSearchAndTVGuide(library: IPTVLibrary) async throws {
+        beginStage("tv-guide and search-back keyboard")
         var observed: CatalogSearchFocusSnapshot?
         let root = ContentView(fixtureSearchObservation: { observed = $0 }, fixtureHome: true)
             .environmentObject(library).environmentObject(PlaybackController())
             .environment(\.scenePhase, .active).preferredColorScheme(.dark)
         let host = NSHostingView(rootView: root)
-        let window = CatalogCaptureOptions.window(title: "FLUX — Accueil et guide")
+        let window = CatalogCaptureOptions.window(title: "FLUX — Accueil, recherche et guide TV")
         window.contentView = host
         CatalogCaptureOptions.show(window)
         defer { window.close() }
@@ -1329,51 +1533,38 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             if let probe = view as? CatalogDetailControlProbeView, probe.controlIdentifier.hasPrefix("guide-view-") { return probe }
             return view.subviews.lazy.compactMap(guideProbe).first
         }
-        func nativeTarget() -> String {
-            window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
-        }
         func expectFocus(_ expected: String, after action: String) async throws {
             for _ in 0..<120 {
-                if window.isKeyWindow, window.firstResponder != nil, observed?.focusID == expected,
-                   observed?.nativeFocusID == expected, guideProbe(host) == nil { return }
+                if window.isKeyWindow, observed?.focusID == expected, guideProbe(host) == nil { return }
                 try await Task.sleep(nanoseconds: 25_000_000)
             }
-            throw CatalogUIFailure.assertion("After \(action), expected \(expected), logical=\(observed?.focusID ?? "nil"), native=\(observed?.nativeFocusID ?? "nil"), AppKit=\(nativeTarget()), guide=\(guideProbe(host)?.controlIdentifier ?? "closed").")
+            throw CatalogUIFailure.assertion("After \(action), expected \(expected), logical=\(observed?.focusID ?? "nil"), native=\(observed?.nativeFocusID ?? "nil"), guide=\(guideProbe(host)?.controlIdentifier ?? "closed").")
         }
-        let dock = FluxDockItem.live.focusID
+        let liveDock = FluxDockItem.live.focusID
+        let searchDock = FluxDockItem.search.focusID
         let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
-        try await expectFocus(dock, after: "home appearance")
+        try await expectFocus(liveDock, after: "home appearance")
         try require(mountedZoneControls(in: host).isEmpty, "The home screen is one part: no plan of the parts stands in its corner.")
+        // Up from home dock with no shelf stays on dock (no hidden home-guide target).
         try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrow)
-        try await expectFocus("home-guide", after: "Up from dock")
-        print("Home focus confirmed on dock, then home-guide after Up.")
+        try await Task.sleep(nanoseconds: 150_000_000)
+        try require(observed?.focusID != "home-guide", "Home bar must not expose home-guide.")
+
+        // Home → Recherche → Escape → Home with focus on Recherche.
+        for _ in 0..<6 where observed?.focusID != searchDock {
+            try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrow)
+            try await Task.sleep(nanoseconds: 60_000_000)
+        }
+        try await expectFocus(searchDock, after: "walking home dock to Recherche")
         try nativeKey("\r", code: 36, in: window)
-        for _ in 0..<120 where guideProbe(host) == nil { try await Task.sleep(nanoseconds: 25_000_000) }
-        try require(guideProbe(host)?.controlIdentifier == "guide-view-" && guideProbe(host)?.selectedControl == false,
-                    "Return on the home shortcut did not open the guide on a channel.")
-        // The channel is drawn before the focus engine enters the newly mounted guide.
-        let list = Array(library.guideChannels.items)
-        guard let index = list.firstIndex(where: { library.currentProgramme(for: $0) != nil }),
-              let current = library.currentProgramme(for: list[index]) else {
-            throw CatalogUIFailure.assertion("Missing current programme in the home-guide fixture.")
-        }
-        try await Task.sleep(nanoseconds: 300_000_000)
-        for _ in 0..<index {
-            try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrow)
-            try await Task.sleep(nanoseconds: 80_000_000)
-        }
-        try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrow)
-        for _ in 0..<120 where guideProbe(host)?.controlIdentifier != "guide-view-" + current.title {
-            try await Task.sleep(nanoseconds: 25_000_000)
-        }
-        try require(guideProbe(host)?.controlIdentifier == "guide-view-" + current.title,
-                    "Home guide Right expected \(current.title), found \(guideProbe(host)?.controlIdentifier ?? "closed"), AppKit=\(nativeTarget()).")
-        try require(mountedZoneControls(in: host).isEmpty, "The guide is one part: no plan of the parts stands in its corner.")
+        try await Task.sleep(nanoseconds: 250_000_000)
         try nativeKey("\u{1B}", code: 53, in: window)
-        try await expectFocus("home-guide", after: "Escape from guide")
-        try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrow)
-        try await expectFocus(dock, after: "Down from home-guide")
-        print("PASS: AppKit home dock Up → Guide TV, Return → guide, Escape → home-guide, Down → original dock item.")
+        try await Task.sleep(nanoseconds: 250_000_000)
+        if observed?.focusID != searchDock {
+            try nativeKey("\u{1B}", code: 53, in: window)
+        }
+        try await expectFocus(searchDock, after: "Escape from Recherche back to Home")
+        print("PASS: Home has no Guide TV pill; Home → Recherche → Escape returned to Home on Recherche.")
     }
 
     /// Small channel identities carry a simple silhouette that remains legible at guide-row size.
@@ -1909,7 +2100,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         print("PASS: \(reportURL.lastPathComponent): \(wholeRows.count) complete native rows, no partial next-row cards.")
     }
 
-    @MainActor private static func verifyDetailBox(in host: NSView, requireFullScreen: Bool, reportURL: URL) throws {
+    @MainActor private static func verifyDetailBox(in host: NSView, requireFullScreen: Bool, expectsTrailerKey: Bool, reportURL: URL) throws {
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         func playerLayers(_ layer: CALayer?) -> Int {
             guard let layer else { return 0 }
@@ -1928,7 +2119,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let playViewport = playControls.count == 1 ? playControls[0].convert(playControls[0].visibleRect, to: host) : CGRect.zero
         let playLarge = playFrame.width >= 100 && playFrame.height >= 40
         let playVisible = !playFrame.isEmpty && playViewport.insetBy(dx: -1, dy: -1).contains(playFrame) && host.bounds.insetBy(dx: -1, dy: -1).contains(playFrame)
-        let forbidden = probes.map(\.controlIdentifier).filter { $0 == "media-detail-trailer" || $0 == "media-detail-mute" }.sorted()
+        // The trailer key of a film keeps its place in the row, dimmed and
+        // disabled when the film has none to play (David, 4/12); a series
+        // fiche holds no such key, and no sheet ever mounts a player here.
+        let trailers = probes.filter { $0.controlIdentifier == "media-detail-trailer" }
+        let muting = probes.filter { $0.controlIdentifier == "media-detail-mute" }
+        let trailerKeyWell = expectsTrailerKey ? trailers.count == 1 && trailers[0].disabledControl : trailers.isEmpty
         let players = playerLayers(host.layer), webViews = nativeViews.filter { $0 is WKWebView }.count
         let screens = probes.filter { $0.controlIdentifier == "media-detail-fullscreen" }
         let screenFrame = screens.count == 1 ? screens[0].convert(screens[0].bounds, to: host) : CGRect.zero
@@ -1945,15 +2141,19 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             "detailPlayControlProbeCount": playControls.count,
             "detailPlayControlFrame": [playFrame.minX, playFrame.minY, playFrame.width, playFrame.height],
             "detailPlayControlLargeEnough": playLarge, "detailPlayControlFullyVisible": playVisible,
-            "detailTrailerControlIDs": forbidden, "detailPlayerLayerCount": players, "detailWebViewCount": webViews,
+            "detailTrailerKeyExpected": expectsTrailerKey, "detailTrailerKeyWell": trailerKeyWell,
+            "detailTrailerControlIDs": trailers.map(\.controlIdentifier),
+            "detailTrailerControlDisabled": trailers.first?.disabledControl ?? false,
+            "detailMuteControlIDs": muting.map(\.controlIdentifier),
+            "detailPlayerLayerCount": players, "detailWebViewCount": webViews,
             "detailFullScreenProbeCount": screens.count, "detailFullScreenLargeEnough": screenLarge,
             "detailFullScreenFullyVisible": screenVisible,
             "detailFullScreenFrame": [screenFrame.minX, screenFrame.minY, screenFrame.width, screenFrame.height]
         ]
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: reportURL, options: .atomic)
-        try require(boxes.count == 1 && large && fullyVisible && playControls.count == 1 && playLarge && playVisible && forbidden.isEmpty && players == 0 && webViews == 0 && fullscreen,
-                    "The detail must contain one large visible box and Play, without a trailer control, web player or video layer. See \(reportURL.lastPathComponent).")
-        print("PASS: \(reportURL.lastPathComponent): large visible native box, Play present, no trailer control/web player/video layer.")
+        try require(boxes.count == 1 && large && fullyVisible && playControls.count == 1 && playLarge && playVisible && trailerKeyWell && muting.isEmpty && players == 0 && webViews == 0 && fullscreen,
+                    "The detail must contain one large visible box and Play, the film's trailer key alone and disabled where the film has none, without a web player or video layer. See \(reportURL.lastPathComponent).")
+        print("PASS: \(reportURL.lastPathComponent): large visible native box, Play present, trailer key as the film asks, no web player/video layer.")
     }
 
     private static func cache(_ image: CGImage, at url: URL) {

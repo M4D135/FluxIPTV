@@ -78,9 +78,10 @@ enum ListLoadingSmoke {
         settings.set("1", forKey: CatalogStore.refreshKey)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("FluxLoading-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        func source(_ name: String) -> (IPTVSource, IPTVSecret) {
-            (IPTVSource(id: UUID(), name: name, kind: .xtream),
-             IPTVSecret(endpoint: "http://list-loading.invalid", username: name, password: "fixture", liveExtension: "m3u8"))
+        func source(_ name: String, manualGuide: Bool = true) -> (IPTVSource, IPTVSecret) {
+            (IPTVSource(id: UUID(), name: name, kind: .xtream, hasManualGuide: manualGuide),
+             IPTVSecret(endpoint: "http://list-loading.invalid", username: name, password: "fixture", liveExtension: "m3u8",
+                        guideAddress: manualGuide ? "http://list-loading.invalid/xmltv.xml" : nil))
         }
         let a = source("A"), b = source("B"), first = a.0.id
         let provider = LoadingProvider.state, guide = GuideFixture()
@@ -332,7 +333,51 @@ enum ListLoadingSmoke {
         provider.release("get_live_streams")
         try await Task.sleep(nanoseconds: 200_000_000)
         try require(bare.catalogCount(.live) == nil && bare.synchronization == nil, "nothing arrives after a cancelled first load")
-        print("PASS: load of a list: steps, guide ticked and unticked, Annuler, two refreshes, guide that fails, other source, form, kept list")
+
+        // Xtream without manual guide: on-demand per-channel guide ("À la demande"),
+        // never waits for a whole XMLTV step during list synchronisation.
+        let xtream = source("XtreamOnDemand", manualGuide: false)
+        let onDemand = library([xtream], in: directory.appendingPathComponent("ondemand"))
+        let guideReadsBefore = guide.reads
+        final class StreamLog: @unchecked Sendable {
+            private let lock = NSLock()
+            private var items: [String] = []
+            func append(_ id: String) { lock.withLock { items.append(id) } }
+            func snapshot() -> [String] { lock.withLock { items } }
+        }
+        let streamLog = StreamLog()
+        onDemand.fixtureChannelGuideFetch = { item in
+            let streamID = item.xtreamStreamID ?? item.id
+            streamLog.append(streamID)
+            guard streamID == "1" else { return [] }
+            let now = Date()
+            return [EPGProgramme(channelID: streamID, title: "Journal à la demande",
+                                 start: now.addingTimeInterval(-600), end: now.addingTimeInterval(1800),
+                                 summary: "Édition en direct.")]
+        }
+        provider.hold("get_vod_streams")
+        Task { await onDemand.selectSource(xtream.0.id) }
+        try await until("the channels of the on-demand Xtream load") {
+            onDemand.synchronization != nil && onDemand.listLoading.value[.live] == .received(2)
+        }
+        try require(onDemand.listLoading.value[.guide] == .onDemand, "Xtream without manual guide shows À la demande")
+        provider.release("get_vod_streams")
+        try await until("the end of the on-demand Xtream load") { onDemand.synchronization == nil && !onDemand.isLoading }
+        try require(guide.reads == guideReadsBefore, "on-demand Xtream never downloads a whole XMLTV")
+        try require(onDemand.guideStatus == .ready, "on-demand Xtream guide is ready once idle")
+        let liveChannels = Array(onDemand.guideChannels.items)
+        try require(liveChannels.count == 2, "expected 2 channels in on-demand Xtream fixture")
+        onDemand.wantProgrammes(for: [liveChannels[0]])
+        try await until("on-demand channel programme loaded") {
+            onDemand.currentProgramme(for: liveChannels[0])?.title == "Journal à la demande"
+        }
+        try require(streamLog.snapshot() == ["1"], "only the wished channel was requested")
+        try require(onDemand.currentProgramme(for: liveChannels[1]) == nil, "unwished channel stays empty")
+        onDemand.toggleGuideSetting()
+        try require(onDemand.guideStatus == .disabled && onDemand.currentProgramme(for: liveChannels[0]) == nil,
+                    "turning off the guide clears cached programmes")
+        onDemand.toggleGuideSetting()
+        print("PASS: load of a list: steps, guide ticked and unticked, Annuler, two refreshes, guide that fails, other source, form, kept list, on-demand Xtream")
     }
 }
 

@@ -27,7 +27,9 @@ struct SeriesSeasonShelf: View {
     #endif
 
     static func focusID(_ season: IPTVSeason) -> String { "season-\(season.number)" }
-    static func title(_ season: IPTVSeason) -> String { season.number == 0 ? "Spéciaux" : "Saison \(season.number)" }
+    static func title(_ season: IPTVSeason) -> String {
+        season.number == 0 ? InterfaceLanguage.text("Spéciaux") : InterfaceLanguage.format("Saison %lld", season.number)
+    }
 
     static func sleeve(series: IPTVItem, season: IPTVSeason) -> IPTVItem {
         IPTVItem(id: "\(series.id)::season::\(season.number)", sourceID: series.sourceID,

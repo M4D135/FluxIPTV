@@ -350,12 +350,18 @@ if sys.argv[2] == "seasons":
         print("The first-season fiche must open on its fully visible Play action.", file=sys.stderr)
         sys.exit(1)
 if sys.argv[2] in ("movie", "series", "seasons"):
+    trailer_ids = report.get("detailTrailerControlIDs") or []
+    trailer_disabled = report.get("detailTrailerControlDisabled")
+    trailer_expected = 1 if sys.argv[2] == "movie" else 0
     if (any(report.get(key) is not True for key in ("detailBoxTested", "detailBoxLargeEnough", "detailBoxFullyVisible"))
             or report.get("detailBoxProbeCount") != 1
-            or report.get("detailTrailerControlIDs") != []
+            or report.get("detailTrailerKeyExpected") is not (sys.argv[2] == "movie")
+            or len(trailer_ids) != trailer_expected
+            or (trailer_expected and trailer_disabled is not True)
+            or (report.get("detailMuteControlIDs") or []) != []
             or report.get("detailPlayerLayerCount") != 0
             or report.get("detailWebViewCount") != 0):
-        print("The film/series detail must show one large visible box without trailer controls or a mounted player.", file=sys.stderr)
+        print("The film/series detail must show one large visible box, the film's trailer key dimmed and disabled where the film has none, and no mounted player.", file=sys.stderr)
         sys.exit(1)
 if sys.argv[2] == "movie":
     if (report.get("detailFullScreenProbeCount") != 1

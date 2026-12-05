@@ -44,8 +44,8 @@ struct RemotePad: View {
                     .frame(width: width, height: remoteHeight)
                     .shadow(color: .black.opacity(0.55), radius: 10, y: 7)
                     .accessibilityElement(children: .contain)
-                    .accessibilityLabel(appearance.title)
-                Text((rotatingCase || (trackpadActive && caseSwipe != nil)) ? "Rotation de la pochette" : (caseSwipe != nil ? "Glisser pour tourner" : (lastAction.map(label) ?? "Glisser · cliquer · maintenir")))
+                    .accessibilityLabel(LocalizedStringKey(appearance.title))
+                Text(LocalizedStringKey((rotatingCase || (trackpadActive && caseSwipe != nil)) ? "Rotation de la pochette" : (caseSwipe != nil ? "Glisser pour tourner" : (lastAction.map(label) ?? "Glisser · cliquer · maintenir"))))
                     .font(.caption2).foregroundStyle(.secondary)
                     .lineLimit(1).frame(height: 13)
                 HStack(spacing: 7) {
@@ -187,15 +187,15 @@ struct RemotePad: View {
                 if let symbol { Image(systemName: symbol).font(.system(size: size * 0.38, weight: .semibold)) }
                 if let text { Text(text).font(.system(size: 7, weight: .bold)) }
             }.frame(width: size, height: size)
-        }.buttonStyle(RemotePressStyle()).accessibilityLabel(title).help(title)
+        }.buttonStyle(RemotePressStyle()).accessibilityLabel(LocalizedStringKey(title)).help(LocalizedStringKey(title))
     }
     private func volumeKey(_ action: RemoteAction, _ symbol: String) -> some View {
         Button { trigger(action) } label: { Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).frame(width: 33, height: 38).contentShape(Rectangle()) }
-            .buttonStyle(RemotePressStyle()).accessibilityLabel(label(action)).help(label(action))
+            .buttonStyle(RemotePressStyle()).accessibilityLabel(LocalizedStringKey(label(action))).help(LocalizedStringKey(label(action)))
     }
     private func accessory(_ action: RemoteAction, _ symbol: String) -> some View {
         Button { trigger(action) } label: { Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, minHeight: 29).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9)) }
-            .buttonStyle(.plain).accessibilityLabel(label(action)).help(label(action))
+            .buttonStyle(.plain).accessibilityLabel(LocalizedStringKey(label(action))).help(LocalizedStringKey(label(action)))
     }
     private func trigger(_ action: RemoteAction) { lastAction = action; send(action) }
     private func label(_ action: RemoteAction) -> String {

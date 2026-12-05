@@ -50,7 +50,7 @@ struct PlayerActionLabel: View {
                 .scaleEffect(highlighted && !reduceMotion ? 1.12 : 1)
                 .frame(width: room, height: room)
             if !compact {
-                Text(title)
+                Text(LocalizedStringKey(title))
                     .font(Desk.font(.caption2, highlighted ? .semibold : .regular))
                     .foregroundStyle(.white.opacity(highlighted ? 1 : 0.76))
                     .lineLimit(1).minimumScaleFactor(0.85)
@@ -119,7 +119,7 @@ struct PlayerTimeline: View {
             PlayerProgressTrack(fraction: progress.position)
                 .accessibilityElement()
                 .accessibilityLabel("Progression")
-                .accessibilityValue(progress.liveWindowSeconds > 0 ? "−" + PlaybackController.timeLabel(progress.secondsBehindLive) : progress.elapsed + " sur " + progress.duration)
+                .accessibilityValue(progress.liveWindowSeconds > 0 ? "−" + PlaybackController.timeLabel(progress.secondsBehindLive) : InterfaceLanguage.format("%@ sur %@", progress.elapsed, progress.duration))
             #else
             Slider(value: $scrubPosition, in: 0...1, onEditingChanged: { editing in
                 if editing {
@@ -285,7 +285,7 @@ struct PlayerChannelBanner: View {
         #endif
         .fluxThemedMedia(radius: Desk.pt(compact ? 20 : 30))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(number.map { "Chaîne \($0), \(name)" } ?? name)
+        .accessibilityLabel(number.map { InterfaceLanguage.format("Chaîne %lld, %@", $0, name) } ?? name)
         .accessibilityValue(spoken)
         .accessibilityIdentifier("player-banner")
     }
@@ -293,9 +293,9 @@ struct PlayerChannelBanner: View {
     private var spoken: String {
         let state: String
         switch status {
-        case .live: state = "En direct"
-        case .opening: state = "Ouverture"
-        case .failed: state = "Indisponible"
+        case .live: state = InterfaceLanguage.text("En direct")
+        case .opening: state = InterfaceLanguage.text("Ouverture")
+        case .failed: state = InterfaceLanguage.text("Indisponible")
         }
         var parts = [state, group]
         #if os(macOS) || os(tvOS)
@@ -500,7 +500,7 @@ struct PlayerProgrammeBrowser: View {
                 arrow(.right)
             }
             HStack(spacing: Desk.pt(12)) {
-                action(Self.guide) { Label("Guide TV", systemImage: "calendar") }
+                action(Self.guide) { Label(InterfaceLanguage.text("Guide TV"), systemImage: "calendar") }
                 action(Self.live) { Label("Retour au direct", systemImage: "tv") }
                 Spacer(minLength: 0)
             }
@@ -777,7 +777,7 @@ struct PlayerTracksPanel: View {
                 column("SOUS-TITRES", count: subtitles.isEmpty ? 0 : subtitles.count + (subtitlesCanBeOff ? 1 : 0),
                        note: subtitles.isEmpty ? "Ce flux n’annonce aucun sous-titre." : nil) {
                     if subtitlesCanBeOff && !subtitles.isEmpty {
-                        row(PlayerTracks.subtitleID(nil), title: "Désactivés", selected: !subtitles.contains(where: \.selected)) { selectSubtitle(nil) }
+                        row(PlayerTracks.subtitleID(nil), title: InterfaceLanguage.text("Désactivés"), selected: !subtitles.contains(where: \.selected)) { selectSubtitle(nil) }
                     }
                     ForEach(subtitles) { track in
                         row(PlayerTracks.subtitleID(track.id), title: track.title, selected: track.selected) { selectSubtitle(track.id) }
@@ -816,9 +816,9 @@ struct PlayerTracksPanel: View {
     private func column<Rows: View>(_ title: String, count: Int, note: String?, @ViewBuilder rows: () -> Rows) -> some View {
         let shown = CGFloat(min(max(count, 1), 5))
         return VStack(alignment: .leading, spacing: Desk.pt(8)) {
-            Text(title).font(Desk.system(11, .bold)).tracking(1.6).foregroundStyle(.white.opacity(0.55))
+            Text(LocalizedStringKey(title)).font(Desk.system(11, .bold)).tracking(1.6).foregroundStyle(.white.opacity(0.55))
             if let note {
-                Text(note).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.7))
+                Text(LocalizedStringKey(note)).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
             } else {

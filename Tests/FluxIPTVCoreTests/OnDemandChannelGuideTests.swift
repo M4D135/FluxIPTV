@@ -1,0 +1,227 @@
+import Foundation
+import XCTest
+@testable import FluxIPTVCore
+
+@MainActor
+final class OnDemandChannelGuideTests: XCTestCase {
+    private let sourceA = UUID()
+    private let sourceB = UUID()
+
+    private func channel(_ id: Int, source: UUID? = nil) -> IPTVItem {
+        let sid = source ?? sourceA
+        return IPTVItem(
+            id: "\(sid.uuidString):live:\(id)", sourceID: sid, name: "Chaîne \(id)", group: "TV",
+            logoURL: nil, kind: .live, directURL: nil, xtreamStreamID: "\(id)", fileExtension: nil,
+            epgChannelID: "epg.\(id)"
+        )
+    }
+
+    private func waitUntil(_ description: String, timeout: TimeInterval = 2, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTFail("Timed out waiting for: \(description)")
+    }
+
+    func testFetchesOnlyAskedChannelsAndIsolatesSources() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var fetched: [String] = []
+        let guide = OnDemandChannelGuide(now: { base }) { item in
+            let id = item.xtreamStreamID ?? item.id
+            fetched.append("\(item.sourceID.uuidString):\(id)")
+            return [EPGProgramme(channelID: id, title: "Émission \(id)",
+                                 start: base.addingTimeInterval(-600), end: base.addingTimeInterval(3000))]
+        }
+        let askedA = channel(1, source: sourceA)
+        let unaskedA = channel(2, source: sourceA)
+        let askedB = channel(1, source: sourceB)
+
+        guide.want([askedA])
+        try await waitUntil("askedA loaded") { !guide.hasInFlight && guide.currentProgramme(for: askedA, at: base) != nil }
+        XCTAssertEqual(fetched, ["\(sourceA.uuidString):1"])
+        XCTAssertEqual(guide.currentProgramme(for: askedA, at: base)?.title, "Émission 1")
+        XCTAssertNil(guide.currentProgramme(for: unaskedA, at: base))
+        XCTAssertNil(guide.currentProgramme(for: askedB, at: base), "different source with same streamID stays isolated")
+
+        guide.want([askedB])
+        try await waitUntil("askedB loaded") { !guide.hasInFlight && guide.currentProgramme(for: askedB, at: base) != nil }
+        XCTAssertEqual(fetched.count, 2)
+    }
+
+    func testCapsConcurrencyAtThreePrioritizesNewestWishAndCancelsLeftScreen() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        final class GateBox: @unchecked Sendable {
+            let lock = NSLock()
+            var active = 0
+            var maxActive = 0
+            var gates: [String: CheckedContinuation<[EPGProgramme], Error>] = [:]
+            var cancelled: [String] = []
+        }
+        let box = GateBox()
+        var started: [String] = []
+
+        let guide = OnDemandChannelGuide(policy: .init(maxConcurrent: 3), now: { base }) { item in
+            let id = item.xtreamStreamID!
+            started.append(id)
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    box.lock.withLock {
+                        box.active += 1
+                        box.maxActive = max(box.maxActive, box.active)
+                        box.gates[id] = continuation
+                    }
+                }
+            } onCancel: {
+                let pending = box.lock.withLock { () -> CheckedContinuation<[EPGProgramme], Error>? in
+                    box.cancelled.append(id)
+                    if let cont = box.gates.removeValue(forKey: id) {
+                        box.active -= 1
+                        return cont
+                    }
+                    return nil
+                }
+                pending?.resume(throwing: CancellationError())
+            }
+        }
+
+        func finish(_ id: String, title: String) {
+            let pending = box.lock.withLock { () -> CheckedContinuation<[EPGProgramme], Error>? in
+                if let cont = box.gates.removeValue(forKey: id) {
+                    box.active -= 1
+                    return cont
+                }
+                return nil
+            }
+            pending?.resume(returning: [
+                EPGProgramme(channelID: id, title: title, start: base, end: base.addingTimeInterval(3600))
+            ])
+        }
+
+        let channels = (1...6).map { channel($0) }
+        // Wish 1..4: 1, 2, 3 start immediately; 4 waits in queue.
+        guide.want(Array(channels[0..<4]))
+        try await waitUntil("3 requests started") { started.count == 3 }
+        XCTAssertEqual(box.lock.withLock { box.maxActive }, 3)
+        XCTAssertEqual(guide.activeCount, 3)
+        XCTAssertEqual(guide.pendingCount, 1)
+
+        // New wish adds channel 5 while keeping 1..4: 5 is newer so it must run before 4!
+        guide.want(Array(channels[0..<5]))
+        finish("1", title: "Un")
+        try await waitUntil("newest wish 5 started before older wish 4") { started.contains("5") }
+        XCTAssertEqual(started, ["1", "2", "3", "5"])
+        XCTAssertEqual(box.lock.withLock { box.maxActive }, 3)
+
+        // Screen scrolls away to channel 6 alone: in-flight 2, 3, 5 must be cancelled and 6 starts immediately.
+        guide.want([channels[5]])
+        try await waitUntil("wishes left screen cancelled and 6 started") {
+            let cancelled = box.lock.withLock { box.cancelled }
+            return cancelled.contains("2") && cancelled.contains("3") && cancelled.contains("5") && started.contains("6")
+        }
+        finish("6", title: "Six")
+        try await waitUntil("6 completed") { !guide.hasInFlight && guide.currentProgramme(for: channels[5], at: base)?.title == "Six" }
+        XCTAssertEqual(box.lock.withLock { box.maxActive }, 3)
+    }
+
+    func testFreshnessStalenessEmptyRememberedAndFailureCooldown() async throws {
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        var calls: [String: Int] = [:]
+        var shouldFail = true
+
+        let policy = OnDemandChannelGuide.Policy(
+            maxConcurrent: 3,
+            maxFreshness: 4 * 3600,
+            leadBeforeEnd: 30 * 60,
+            minFreshness: 5 * 60,
+            emptyFreshness: 30 * 60,
+            failureCooldown: 2 * 60
+        )
+        let guide = OnDemandChannelGuide(policy: policy, now: { clock }) { item in
+            let id = item.xtreamStreamID!
+            calls[id, default: 0] += 1
+            switch id {
+            case "1":
+                // Ends in 2 hours -> fresh for 1h30 (leadBeforeEnd = 30m)
+                return [EPGProgramme(channelID: id, title: "Show v\(calls[id]!)",
+                                     start: clock, end: clock.addingTimeInterval(2 * 3600))]
+            case "2":
+                return [] // No programme for this channel
+            case "3":
+                if shouldFail { throw IPTVError.serverError(503) }
+                return [EPGProgramme(channelID: id, title: "Rétabli",
+                                     start: clock, end: clock.addingTimeInterval(3600))]
+            default:
+                return []
+            }
+        }
+
+        let ch1 = channel(1), ch2 = channel(2), ch3 = channel(3)
+        guide.want([ch1, ch2, ch3])
+        try await waitUntil("initial batch done") { !guide.hasInFlight && calls["1"] == 1 && calls["2"] == 1 && calls["3"] == 1 }
+        XCTAssertEqual(guide.currentProgramme(for: ch1, at: clock)?.title, "Show v1")
+        XCTAssertNil(guide.currentProgramme(for: ch2, at: clock))
+        XCTAssertNil(guide.currentProgramme(for: ch3, at: clock))
+
+        // 1 minute later: ch1 fresh, ch2 remembered empty, ch3 still in 2-minute failure cooldown (no retry loop!)
+        clock = clock.addingTimeInterval(60)
+        guide.want([ch1, ch2, ch3])
+        try await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(calls["1"], 1)
+        XCTAssertEqual(calls["2"], 1)
+        XCTAssertEqual(calls["3"], 1, "failed channel must not retry in a loop")
+
+        // 3 minutes later: ch3 failure cooldown passed -> retries and succeeds; ch1 and ch2 still fresh
+        shouldFail = false
+        clock = clock.addingTimeInterval(2 * 60)
+        guide.want([ch1, ch2, ch3])
+        try await waitUntil("ch3 retried after cooldown") { !guide.hasInFlight && calls["3"] == 2 }
+        XCTAssertEqual(guide.currentProgramme(for: ch3, at: clock)?.title, "Rétabli")
+        XCTAssertEqual(calls["1"], 1)
+        XCTAssertEqual(calls["2"], 1)
+
+        // 31 minutes from start: ch2 empty cache expired -> re-asked; ch1 still fresh (ends at 2h -> stale at 1h30)
+        clock = Date(timeIntervalSince1970: 1_800_000_000).addingTimeInterval(31 * 60)
+        guide.want([ch1, ch2])
+        try await waitUntil("ch2 refreshed after emptyFreshness") { !guide.hasInFlight && calls["2"] == 2 }
+        XCTAssertEqual(calls["1"], 1)
+
+        // 1h31 from start: ch1 is within leadBeforeEnd (30m) of last programme's end -> stale, refetched!
+        clock = Date(timeIntervalSince1970: 1_800_000_000).addingTimeInterval(91 * 60)
+        guide.want([ch1])
+        try await waitUntil("ch1 refreshed when stale") { !guide.hasInFlight && calls["1"] == 2 }
+        XCTAssertEqual(guide.currentProgramme(for: ch1, at: clock)?.title, "Show v2")
+    }
+
+    func testDisabledAndLanguageChangeClearCacheAndStopRequests() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var calls = 0
+        let guide = OnDemandChannelGuide(now: { base }) { item in
+            calls += 1
+            return [EPGProgramme(channelID: item.xtreamStreamID!, title: "Journal",
+                                 start: base.addingTimeInterval(-300), end: base.addingTimeInterval(1800))]
+        }
+        guide.setLanguage("fr")
+        let ch1 = channel(1)
+        guide.want([ch1])
+        try await waitUntil("loaded") { !guide.hasInFlight && calls == 1 }
+        XCTAssertNotNil(guide.currentProgramme(for: ch1, at: base))
+
+        // Language change clears cache
+        guide.setLanguage("en")
+        XCTAssertNil(guide.currentProgramme(for: ch1, at: base))
+        guide.want([ch1])
+        try await waitUntil("reloaded after language change") { !guide.hasInFlight && calls == 2 }
+        XCTAssertNotNil(guide.currentProgramme(for: ch1, at: base))
+
+        // Turning guide off clears cache and prevents any further requests
+        guide.setEnabled(false)
+        XCTAssertNil(guide.currentProgramme(for: ch1, at: base))
+        XCTAssertEqual(guide.cachedChannelCount, 0)
+        guide.want([ch1, channel(2), channel(3)])
+        try await Task.sleep(nanoseconds: 25_000_000)
+        XCTAssertEqual(calls, 2, "disabled guide must make zero requests")
+        XCTAssertFalse(guide.hasInFlight)
+    }
+}

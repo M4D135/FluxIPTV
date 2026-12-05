@@ -8,6 +8,58 @@ struct ProgrammeGuideRequest: Identifiable {
     var startsOnChannel = false
 }
 
+/// Bridges focus and keyboard commands between `FluxScreen` (column/player) and
+/// the single `ProgrammeGuideView` component.
+@MainActor @Observable final class ProgrammeGuideController {
+    var active = false
+    var enterNonce = 0
+    @ObservationIgnored var actionHandler: ((RemoteAction) -> Bool)?
+
+    func enterGrid() {
+        active = true
+        enterNonce += 1
+    }
+
+    func leave() {
+        active = false
+    }
+
+    func handle(_ action: RemoteAction) -> Bool {
+        actionHandler?(action) ?? false
+    }
+}
+
+/// Non-reactive viewport tracking so scrolling through 24 665 rows never
+/// invalidates SwiftUI's body on every row appear/disappear event.
+@MainActor private final class GuideViewportState {
+    var visibleIndices: Set<Int> = []
+    var fetchTask: Task<Void, Never>?
+}
+
+/// Fine-grained selection state for macOS keyboard navigation inside a
+/// `FluxStable` timetable so moving across 24 665 rows only redraws the two
+/// affected cells instead of re-diffing the `LazyVStack`.
+@MainActor @Observable private final class GuideSelectionKey {
+    var selectedKey: String?
+}
+
+/// Evaluates focus locally inside each timetable cell so moving across
+/// 24 665 rows never invalidates or re-diffs the `LazyVStack`.
+private struct GuideCellFocus<Content: View>: View {
+    let key: String
+    let selection: GuideSelectionKey
+    @ViewBuilder let content: (Bool) -> Content
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        #if os(tvOS)
+        content(isFocused)
+        #else
+        content(selection.selectedKey == key)
+        #endif
+    }
+}
+
 struct GuideChannelLogo: View {
     let name: String
     let url: URL?
@@ -26,49 +78,90 @@ struct GuideChannelLogo: View {
                 Image(systemName: "tv")
             } else {
                 Text(verbatim: initials)
-                    .font(.system(size: min(height * 0.45, width * 0.31), weight: .bold, design: .rounded))
+                    .font(.system(size: min(height * 0.44, width * 0.30), weight: .bold, design: .rounded))
                     .minimumScaleFactor(0.65).lineLimit(1)
             }
         }
-        .foregroundStyle(.white)
-        .padding(min(height, width) * 0.09)
+        .foregroundStyle(.white.opacity(0.92))
+        .padding(min(height, width) * 0.10)
         .frame(width: width, height: height)
-        .background(Color(red: 0.30, green: 0.34, blue: 0.39),
-                    in: RoundedRectangle(cornerRadius: height * 0.16, style: .continuous))
+        .background(.white.opacity(0.09),
+                    in: RoundedRectangle(cornerRadius: height * 0.22, style: .continuous))
         .accessibilityHidden(true)
     }
 }
 
-/// The channel column stays in place while the two-hour window advances.
+/// Unified TV Programme Guide shared by the TV room (embedded beside the desk
+/// column) and the live player (overlay over the dimmed video). Uses the app's
+/// glass/themed panels, Desk typography, theme accent and `FluxSelection` frame
+/// with no system Menu or tvOS white focus platter.
 struct ProgrammeGuideView: View {
+    enum Mode { case embedded, playerOverlay }
+
     @EnvironmentObject private var library: IPTVLibrary
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
-    let request: ProgrammeGuideRequest
+    @Environment(\.fluxScreenAccent) private var themeAccent
+
+    let channels: CatalogSlice
+    let initial: IPTVItem?
+    var startsOnChannel = false
+    var mode: Mode = .embedded
+    var filterTitle: String? = nil
+    var sliceToken: String = ""
+    var controller: ProgrammeGuideController? = nil
+    var onExitToColumn: (() -> Void)? = nil
     let watch: (IPTVItem) -> Void
     let close: () -> Void
 
     private struct Listing: Hashable {
         let channel: IPTVItem
         let programme: EPGProgramme?
+
+        var selectionKey: String {
+            "\(channel.id)|\(programme?.id ?? "")"
+        }
     }
 
     private enum Target: Hashable {
-        case listing(Listing), close, now, earlier, later, day, back, watch, retry
+        case listing(Listing)
+        case day(Int)
+        case now, earlier, later, close, retry
+        case detailWatch, detailBack
     }
 
     @State private var windowStart = Self.halfHour(containing: Date(), calendar: .current)
+    @State private var anchorWindowStart = Self.halfHour(containing: Date(), calendar: .current)
     @State private var highlighted: Listing?
     @State private var detail: Listing?
     @State private var returnToListing: Listing?
     @FocusState private var focus: Target?
     @State private var cursorTime = Date()
+    @State private var viewport = GuideViewportState()
+    @State private var selectionKey = GuideSelectionKey()
+    @State private var rowWindowStart = 0
+    @State private var windowEdgePreferLast = false
 
     private static let span: TimeInterval = 2 * 60 * 60
+    /// Caps the live `LazyVStack` to a sliding window of 80 rows so 24 665-channel
+    /// playlists never force tvOS `FocusState` to scan tens of thousands of rows.
+    private static let rowWindowSize = 80
+    private var rowWindowRange: Range<Int> {
+        let total = channels.items.count
+        guard total > Self.rowWindowSize else { return 0..<total }
+        let start = max(0, min(rowWindowStart, total - Self.rowWindowSize))
+        return start..<min(total, start + Self.rowWindowSize)
+    }
     private var windowEnd: Date { windowStart.addingTimeInterval(Self.span) }
-    private var lineHeight: CGFloat { Desk.tv(74) }
-    private var channelWidth: CGFloat { Desk.tv(248) }
-    private var accent: Color { Color(red: 0.39, green: 0.89, blue: 0.89) }
+    private var lineHeight: CGFloat { Desk.tv(64) }
+    private var channelWidth: CGFloat { Desk.tv(228) }
+    private var panelRadius: CGFloat { Desk.pt(25) }
+
+    /// Whether the guide owns the keyboard/remote selection right now.
+    private var isActive: Bool {
+        if mode == .playerOverlay { return true }
+        return controller?.active ?? true
+    }
 
     private static func halfHour(containing date: Date, calendar: Calendar) -> Date {
         let hour = calendar.dateInterval(of: .hour, for: date)?.start ?? date
@@ -82,56 +175,180 @@ struct ProgrammeGuideView: View {
     private func dayLabel(_ date: Date) -> String {
         if calendar.isDateInToday(date) { return InterfaceLanguage.text("Aujourd’hui") }
         if calendar.isDateInTomorrow(date) { return InterfaceLanguage.text("Demain") }
-        return date.formatted(Date.FormatStyle(locale: locale, calendar: calendar).weekday(.wide).day().month(.wide))
+        let formatted = date.formatted(Date.FormatStyle(locale: locale, calendar: calendar).weekday(.wide))
+        return formatted.prefix(1).uppercased(with: locale) + formatted.dropFirst()
+    }
+
+    private func detailDayLabel(_ date: Date) -> String {
+        if calendar.isDateInToday(date) { return InterfaceLanguage.text("Aujourd’hui") }
+        if calendar.isDateInTomorrow(date) { return InterfaceLanguage.text("Demain") }
+        let formatted = date.formatted(Date.FormatStyle(locale: locale, calendar: calendar).weekday(.wide).day().month(.wide))
+        return formatted.prefix(1).uppercased(with: locale) + formatted.dropFirst()
+    }
+
+    private var selectedDayOffset: Int {
+        let today = calendar.startOfDay(for: Date())
+        let shown = calendar.startOfDay(for: windowStart)
+        return calendar.dateComponents([.day], from: today, to: shown).day ?? 0
+    }
+
+    /// Computes available day pills strictly from the small visible/highlighted
+    /// sample so 24 665 channels never cause an O(N) scan.
+    private var dayOffsets: [Int] {
+        var days: Set<Int> = [0]
+        let now = Date()
+        let todayStart = calendar.startOfDay(for: now)
+        let horizonEnd = calendar.date(byAdding: .day, value: 7, to: todayStart) ?? todayStart.addingTimeInterval(7 * 86400)
+        var sample: [IPTVItem] = []
+        if let ch = highlighted?.channel ?? initial { sample.append(ch) }
+        for index in viewport.visibleIndices.sorted().prefix(16) where channels.items.indices.contains(index) {
+            let item = channels.items[index]
+            if !sample.contains(where: { $0.id == item.id }) { sample.append(item) }
+        }
+        if sample.isEmpty {
+            sample.append(contentsOf: channels.items.prefix(8))
+        }
+        var foundFuture = false
+        for channel in sample {
+            for show in library.programmes(for: channel, from: todayStart, before: horizonEnd, limit: 64) {
+                let offset = calendar.dateComponents([.day], from: todayStart, to: calendar.startOfDay(for: show.start)).day ?? 0
+                if (0...6).contains(offset) {
+                    days.insert(offset)
+                    if offset > 0 { foundFuture = true }
+                }
+            }
+        }
+        if !foundFuture && (library.guideStatus == .ready || library.isGuideOnDemand) {
+            days.insert(1)
+        }
+        if (0...6).contains(selectedDayOffset) {
+            days.insert(selectedDayOffset)
+        }
+        return days.sorted()
+    }
+
+    private var channelCountText: String {
+        let count = channels.items.count
+        let unit = InterfaceLanguage.text(count == 1 ? "chaîne" : "chaînes")
+        return "\(count.formatted()) \(unit)"
+    }
+
+    private var headerSubtitle: String {
+        var parts: [String] = []
+        if let filterTitle, !filterTitle.isEmpty { parts.append(InterfaceLanguage.text(filterTitle)) }
+        parts.append(dayLabel(windowStart))
+        parts.append(channelCountText)
+        return parts.joined(separator: " · ")
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: Desk.tv(16)) {
-                toolbar
-                if request.channels.items.isEmpty {
-                    Text("Aucune chaîne dans cette sélection.").font(.headline)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    if library.guideStatus != .ready {
-                        sourceStatus
-                    }
-                    TimelineView(.everyMinute) { clock in
-                        VStack(alignment: .leading, spacing: Desk.tv(14)) {
-                            timetable(now: clock.date)
-                            if let highlighted { preview(highlighted, now: clock.date) }
+        let _ = (controller?.actionHandler = { action in handleAction(action) })
+        VStack(alignment: .leading, spacing: Desk.pt(8)) {
+            headerBand
+            ZStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: Desk.tv(10)) {
+                    dayAndTimeBar
+                    if channels.items.isEmpty {
+                        emptyChannelsView
+                    } else {
+                        if showsGlobalStatus {
+                            sourceStatus
+                        }
+                        TimelineView(.everyMinute) { clock in
+                            VStack(alignment: .leading, spacing: Desk.tv(8)) {
+                                timetable(now: clock.date)
+                                Divider().overlay(.white.opacity(0.09))
+                                previewBar(now: clock.date)
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, Desk.tv(18)).padding(.vertical, Desk.tv(14))
+                .opacity(detail == nil ? 1 : 0.22)
+                .disabled(detail != nil)
+                .allowsHitTesting(detail == nil)
+                .accessibilityHidden(detail != nil)
+
+                if let detail {
+                    Color.black.opacity(0.32)
+                        .allowsHitTesting(true)
+                        #if os(macOS)
+                        .onTapGesture { leaveDetail() }
+                        #endif
+                        .accessibilityHidden(true)
+                    detailView(detail)
+                        .padding(.horizontal, Desk.tv(26))
+                        .padding(.top, Desk.tv(26))
+                        .transition(.opacity)
+                }
             }
-            .opacity(detail == nil ? 1 : 0)
-            .disabled(detail != nil)
-            .allowsHitTesting(detail == nil)
-            .accessibilityHidden(detail != nil)
-            if let detail { detailView(detail) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
+            .fluxWindow(radius: panelRadius)
         }
-        .padding(Desk.tv(36))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(red: 0.055, green: 0.064, blue: 0.079))
-        .preferredColorScheme(.dark)
-        #if os(macOS)
-        .frame(minWidth: 620, idealWidth: 1040, minHeight: 420, idealHeight: 660)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("live-programme-guide")
+        #if os(tvOS)
+        .onExitCommand(perform: controller == nil ? {
+            if detail != nil { leaveDetail() } else { close() }
+        } : nil)
+        .onPlayPauseCommand {
+            if let channel = detail?.channel ?? activeListing?.channel {
+                watch(channel)
+            }
+        }
         #endif
-        .accessibilityElement(children: .contain).accessibilityIdentifier("live-programme-guide")
-        .onExitCommand { if detail != nil { leaveDetail() } else { close() } }
-        .onAppear { if request.channels.items.isEmpty { focus = .close } }
-        .onChange(of: focus) { _, target in
-            if detail == nil, returnToListing == nil, case let .listing(value) = target { highlighted = value }
+        .onAppear {
+            syncSelectionKey()
+            if channels.items.isEmpty {
+                if mode == .playerOverlay { focus = .close }
+            }
         }
         #if os(macOS)
-        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .space], phases: [.down, .repeat]) { key in
-            guard detail == nil, let listing = activeListing else { return .ignored }
-            if key.key == .return || key.key == .space {
-                if key.phase == .down { openDetail(listing) }
-            } else {
-                moveInGrid(from: listing, key: key.key)
+        .onChange(of: highlighted) { _, _ in syncSelectionKey() }
+        .onChange(of: focus) { _, _ in syncSelectionKey() }
+        .onChange(of: isActive) { _, _ in syncSelectionKey() }
+        #endif
+        .onDisappear {
+            viewport.fetchTask?.cancel()
+            viewport.fetchTask = nil
+            if controller?.actionHandler != nil { controller?.actionHandler = nil }
+        }
+        .onChange(of: focus) { _, target in
+            if target != nil, mode == .embedded, controller?.active == false {
+                controller?.active = true
             }
-            return .handled
+            if detail == nil, returnToListing == nil, case let .listing(value) = target {
+                highlighted = value
+            }
+        }
+        .onChange(of: controller?.enterNonce ?? 0) { _, _ in
+            guard mode == .embedded else { return }
+            enterInitialFocus(now: Date())
+        }
+        .onChange(of: sliceToken) { _, _ in
+            handleChannelsChanged()
+        }
+        #if os(macOS)
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .space, .escape], phases: [.down, .repeat]) { press in
+            // Only handle directly when running standalone (e.g. Mac fixture host without FluxScreen controller).
+            guard controller == nil else { return .ignored }
+            let action: RemoteAction
+            switch press.key {
+            case .leftArrow: action = .left
+            case .rightArrow: action = .right
+            case .upArrow: action = .up
+            case .downArrow: action = .down
+            case .return: action = .select
+            case .space: action = .playPause
+            case .escape: action = .back
+            default: return .ignored
+            }
+            if press.phase == .repeat && (action == .select || action == .playPause || action == .back) {
+                return .handled
+            }
+            return handleAction(action) ? .handled : .ignored
         }
         #endif
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
@@ -143,10 +360,18 @@ struct ProgrammeGuideView: View {
             await Task.yield()
             guard !Task.isCancelled, detail == nil else { return }
             highlighted = listing
-            focus = .listing(listing)
+            claimFocus(.listing(listing))
             returnToListing = nil
         }
         .task(id: library.selectedSourceID) { await library.monitorGuide() }
+    }
+
+    private var showsGlobalStatus: Bool {
+        switch library.guideStatus {
+        case .ready: return false
+        case .loading: return !library.isGuideOnDemand
+        case .failed, .disabled, .unavailable: return true
+        }
     }
 
     private var activeListing: Listing? {
@@ -154,62 +379,157 @@ struct ProgrammeGuideView: View {
         return focus == nil ? highlighted : nil
     }
 
-    private var toolbar: some View {
-        HStack(spacing: Desk.tv(13)) {
-            icon("xmark", label: "Fermer", id: "guide-close", target: .close, action: close)
-            Text("Guide TV").font(.system(size: Desk.tv(41), weight: .bold)).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: Desk.tv(4))
-            Menu {
-                ForEach(-1..<7, id: \.self) { offset in
-                    if let day = calendar.date(byAdding: .day, value: offset, to: Date()) {
-                        Button(dayLabel(day)) { chooseDay(day) }
-                    }
-                }
-            } label: {
-                Label(dayLabel(windowStart), systemImage: "calendar").lineLimit(1)
+    // MARK: - Header & Controls
+
+    private var headerBand: some View {
+        HStack(alignment: .center, spacing: Desk.pt(12)) {
+            if mode == .playerOverlay {
+                DeskHeaderButton(symbol: "chevron.backward", title: InterfaceLanguage.text("Retour"),
+                                 identifier: "guide-close", focused: isActive && focus == .close, action: close)
+                    .guideFocus($focus, equals: .close)
+                    .guideMove { moveInToolbar(from: .close, key: $0) }
             }
-            .font(Desk.font(.callout, .semibold)).fixedSize().guideFocus($focus, equals: .day)
-            .accessibilityIdentifier("guide-day")
-            Button("Maintenant", action: showNow)
-                .buttonStyle(GuideButtonStyle()).guideFocus($focus, equals: .now).accessibilityIdentifier("guide-now")
-            icon("chevron.left", label: "Plus tôt", id: "guide-earlier", target: .earlier) {
-                windowStart = windowStart.addingTimeInterval(-Self.span)
+            VStack(alignment: .leading, spacing: Desk.tv(3)) {
+                Text(InterfaceLanguage.text("Guide TV"))
+                    .font(LiveTVScopeLabel.font(27, .title2, .bold))
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(0.5), radius: Desk.pt(6), y: 1)
+                    .accessibilityAddTraits(.isHeader)
+                Text(headerSubtitle)
+                    .font(LiveTVScopeLabel.font(17, .caption))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(0.5), radius: Desk.pt(4), y: 1)
             }
-            icon("chevron.right", label: "Plus tard", id: "guide-later", target: .later) {
-                windowStart = windowEnd
+            Spacer(minLength: Desk.tv(12))
+            if mode == .playerOverlay, let channel = initial {
+                Text(channel.name)
+                    .font(Desk.font(.callout, .medium))
+                    .foregroundStyle(themeAccent)
+                    .lineLimit(1)
             }
         }
+        .padding(.horizontal, Desk.pt(DeskTopBandFit.edge))
+    }
+
+    private var dayAndTimeBar: some View {
+        let offsets = dayOffsets
+        let currentDay = selectedDayOffset
+        return HStack(spacing: Desk.tv(8)) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Desk.tv(7)) {
+                    ForEach(offsets, id: \.self) { offset in
+                        let day = calendar.date(byAdding: .day, value: offset, to: Date()) ?? Date()
+                        let selected = offset == currentDay
+                        let target = Target.day(offset)
+                        Button { chooseDayOffset(offset) } label: {
+                            GuidePillLabel(title: dayLabel(day), selected: selected,
+                                           focused: isActive && focus == target, accent: themeAccent)
+                        }
+                        .buttonStyle(FluxBareButtonStyle())
+                        .focusEffectDisabled()
+                        .guideFocus($focus, equals: target)
+                        .guideMove { moveInToolbar(from: target, key: $0) }
+                        .accessibilityIdentifier("guide-day-\(offset)")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, Desk.tv(2))
+            }
+            Spacer(minLength: Desk.tv(8))
+            HStack(spacing: Desk.tv(7)) {
+                Button(action: showNow) {
+                    GuidePillLabel(title: InterfaceLanguage.text("Maintenant"),
+                                   selected: isShowingNow,
+                                   focused: isActive && focus == .now,
+                                   accent: themeAccent)
+                }
+                .buttonStyle(FluxBareButtonStyle())
+                .focusEffectDisabled()
+                .guideFocus($focus, equals: .now)
+                .guideMove { moveInToolbar(from: .now, key: $0) }
+                .accessibilityIdentifier("guide-now")
+                #if os(macOS)
+                Button { shiftWindow(by: -Self.span) } label: {
+                    GuideIconPill(symbol: "chevron.left", focused: isActive && focus == .earlier)
+                }
+                .buttonStyle(FluxBareButtonStyle())
+                .focusEffectDisabled()
+                .guideFocus($focus, equals: .earlier)
+                .accessibilityLabel("Plus tôt")
+                .accessibilityIdentifier("guide-earlier")
+
+                Button { shiftWindow(by: Self.span) } label: {
+                    GuideIconPill(symbol: "chevron.right", focused: isActive && focus == .later)
+                }
+                .buttonStyle(FluxBareButtonStyle())
+                .focusEffectDisabled()
+                .guideFocus($focus, equals: .later)
+                .accessibilityLabel("Plus tard")
+                .accessibilityIdentifier("guide-later")
+                #endif
+            }
+        }
+    }
+
+    private var isShowingNow: Bool {
+        let now = Date()
+        return windowStart <= now && now < windowEnd
+    }
+
+    private var toolbarTargets: [Target] {
+        var items: [Target] = []
+        if mode == .playerOverlay { items.append(.close) }
+        items.append(contentsOf: dayOffsets.map { .day($0) })
+        items.append(.now)
+        #if os(macOS)
+        items.append(.earlier)
+        items.append(.later)
+        #endif
+        if library.guideStatus == .failed { items.append(.retry) }
+        return items
     }
 
     private func showNow() {
         let now = Date()
         cursorTime = now
-        windowStart = Self.halfHour(containing: now, calendar: calendar)
-        guard let channel = highlighted?.channel ?? request.initial ?? request.channels.items.first else { return }
-        let current = library.currentProgramme(for: channel, at: now)
-        let listing = Listing(channel: channel, programme: current)
+        let base = Self.halfHour(containing: now, calendar: calendar)
+        anchorWindowStart = base
+        windowEdgePreferLast = false
+        windowStart = base
+        guard let channel = highlighted?.channel ?? initial ?? channels.items.first else { return }
+        let listing = Listing(channel: channel, programme: programme(on: channel, at: now))
         highlighted = listing
         focus = .listing(listing)
     }
 
-    private func chooseDay(_ date: Date) {
-        windowStart = calendar.date(bySettingHour: calendar.component(.hour, from: windowStart),
-                                    minute: calendar.component(.minute, from: windowStart),
-                                    second: 0, of: date) ?? calendar.startOfDay(for: date)
+    private func chooseDayOffset(_ offset: Int) {
+        let now = Date()
+        if offset == 0 {
+            let base = Self.halfHour(containing: now, calendar: calendar)
+            anchorWindowStart = base
+            windowEdgePreferLast = false
+            windowStart = base
+            cursorTime = now
+            return
+        }
+        guard let date = calendar.date(byAdding: .day, value: offset, to: now) else { return }
+        let targetStart = calendar.date(bySettingHour: calendar.component(.hour, from: windowStart),
+                                        minute: calendar.component(.minute, from: windowStart),
+                                        second: 0, of: date) ?? calendar.startOfDay(for: date)
+        anchorWindowStart = calendar.startOfDay(for: date)
+        windowEdgePreferLast = false
+        windowStart = targetStart
+        cursorTime = targetStart
     }
 
-    private func icon(_ symbol: String, label: LocalizedStringKey, id: String, target: Target,
-                      action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).frame(minWidth: Desk.tv(22)) }
-            .buttonStyle(GuideButtonStyle()).guideFocus($focus, equals: target)
-            #if os(macOS)
-            .keyboardShortcut(target == .close || target == .back ? .cancelAction : nil)
-            #endif
-            .accessibilityLabel(label).accessibilityIdentifier(id)
+    private func shiftWindow(by delta: TimeInterval, preferLast: Bool = false) {
+        windowEdgePreferLast = preferLast
+        windowStart = windowStart.addingTimeInterval(delta)
     }
 
     @ViewBuilder private var sourceStatus: some View {
-        HStack(spacing: Desk.tv(12)) {
+        HStack(spacing: Desk.tv(10)) {
             if library.guideStatus == .loading {
                 ProgressView().controlSize(.small)
                 Text("Chargement du guide…")
@@ -219,61 +539,671 @@ struct ProgrammeGuideView: View {
                      : library.guideStatus == .disabled ? "Le guide des programmes est désactivé dans les réglages."
                      : "Aucun guide fourni pour cette source.")
                 if library.guideStatus == .failed {
-                    Button("Réessayer") { Task { await library.loadGuide(force: true) } }
-                        .buttonStyle(GuideButtonStyle()).guideFocus($focus, equals: .retry)
-                }
-            }
-        }.font(Desk.font(.callout)).foregroundStyle(.secondary)
-    }
-
-    private func timetable(now: Date) -> some View {
-        VStack(alignment: .leading, spacing: Desk.tv(7)) {
-            HStack(spacing: Desk.tv(12)) {
-                Text("Chaînes").font(Desk.font(.callout, .semibold)).frame(width: channelWidth, alignment: .leading)
-                HStack(spacing: 0) {
-                    ForEach(0..<4) { tick in
-                        Text(time(windowStart.addingTimeInterval(Double(tick) * 1800)))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { Task { await library.loadGuide(force: true) } } label: {
+                        GuidePillLabel(title: InterfaceLanguage.text("Réessayer"), selected: false,
+                                       focused: isActive && focus == .retry, accent: themeAccent)
                     }
-                }.monospacedDigit().font(Desk.font(.caption, .semibold))
-            }.foregroundStyle(.secondary)
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Desk.tv(5)) {
-                        ForEach(request.channels.items) { channel in
-                            channelRow(channel, now: now).id(channel.id)
-                        }
-                    }
-                }
-                .onAppear {
-                    guard let channel = highlighted?.channel ?? request.initial ?? request.channels.items.first else { return }
-                    reader.scrollTo(channel.id, anchor: .center)
-                    if let highlighted { focus = .listing(highlighted) }
-                    else { preferCurrent(on: channel, now: now) }
-                }
-                .onChange(of: library.guideStatus) { _, status in
-                    if status == .ready, !request.startsOnChannel, highlighted?.programme == nil,
-                       let channel = highlighted?.channel ?? request.initial { preferCurrent(on: channel, now: Date()) }
-                }
-                .onChange(of: highlighted?.channel.id) { _, id in
-                    if let id { reader.scrollTo(id) }
-                }
-                .onChange(of: windowStart) { _, _ in
-                    guard let channel = highlighted?.channel ?? request.initial else { return }
-                    cursorTime = max(windowStart, min(cursorTime, windowEnd.addingTimeInterval(-1)))
-                    let staysOnChannel = highlighted?.programme == nil
-                    highlighted = Listing(channel: channel, programme: staysOnChannel ? nil : programme(on: channel, at: cursorTime))
-                    if case .listing = focus { focus = highlighted.map(Target.listing) }
-                    reader.scrollTo(channel.id)
+                    .buttonStyle(FluxBareButtonStyle())
+                    .focusEffectDisabled()
+                    .guideFocus($focus, equals: .retry)
+                    .guideMove { moveInToolbar(from: .retry, key: $0) }
                 }
             }
         }
+        .font(Desk.font(.caption))
+        .foregroundStyle(.secondary)
+    }
+
+    private var emptyChannelsView: some View {
+        VStack(spacing: Desk.pt(12)) {
+            Image(systemName: "tv").font(Desk.system(40, .light)).foregroundStyle(themeAccent)
+            Text("Aucune chaîne dans cette sélection.").font(Desk.font(.headline))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Timetable
+
+    private struct TimetableKey: Equatable {
+        let sliceToken: String
+        let channelCount: Int
+        let rowStart: Int
+        let rowEnd: Int
+        let windowStart: Date
+        let guideRevision: Int
+        let guideStatus: EPGGuideStatus
+        let minuteBucket: Int
+        let favoriteCount: Int
+        let accent: Color
+        let active: Bool
+    }
+
+    private func timetable(now: Date) -> some View {
+        let rows = rowWindowRange
+        let listKey = TimetableKey(
+            sliceToken: sliceToken,
+            channelCount: channels.items.count,
+            rowStart: rows.lowerBound,
+            rowEnd: rows.upperBound,
+            windowStart: windowStart,
+            guideRevision: library.guideRevision,
+            guideStatus: library.guideStatus,
+            minuteBucket: Int(now.timeIntervalSinceReferenceDate / 60),
+            favoriteCount: library.currentPresets.compactMap { library.favoriteCount($0) }.reduce(0, +),
+            accent: themeAccent,
+            active: isActive
+        )
+        return VStack(alignment: .leading, spacing: Desk.tv(6)) {
+            HStack(spacing: Desk.tv(10)) {
+                Text(InterfaceLanguage.text("Chaînes"))
+                    .font(Desk.font(.caption, .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: channelWidth, alignment: .leading)
+                HStack(spacing: 0) {
+                    ForEach(0..<4, id: \.self) { tick in
+                        Text(time(windowStart.addingTimeInterval(Double(tick) * 1800)))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .monospacedDigit()
+                .font(Desk.font(.caption, .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, Desk.tv(5))
+                .overlay(alignment: .bottomLeading) {
+                    if windowStart <= now && now < windowEnd {
+                        GeometryReader { axis in
+                            let progress = max(0, min(1, now.timeIntervalSince(windowStart) / Self.span))
+                            let x = axis.size.width * progress
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(themeAccent.opacity(0.45))
+                                    .frame(width: max(Desk.tv(3), x), height: Desk.tv(2.5))
+                                Circle()
+                                    .fill(themeAccent)
+                                    .frame(width: Desk.tv(7), height: Desk.tv(7))
+                                    .offset(x: max(0, min(axis.size.width - Desk.tv(7), x - Desk.tv(3.5))))
+                            }
+                            .frame(maxHeight: .infinity, alignment: .center)
+                        }
+                        .frame(height: Desk.tv(7))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+            }
+            Divider().overlay(.white.opacity(0.08))
+            ScrollViewReader { reader in
+                FluxStable(listKey) {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: Desk.tv(5)) {
+                            ForEach(rows, id: \.self) { index in
+                                let channel = channels.items[index]
+                                channelRow(channel, now: now)
+                                    .onAppear { channelRowVisibilityChanged(index, visible: true) }
+                                    .onDisappear { channelRowVisibilityChanged(index, visible: false) }
+                            }
+                        }
+                        .padding(.vertical, Desk.tv(2))
+                    }
+                }.equatable()
+                .onAppear {
+                    enterInitialFocus(now: now, reader: reader)
+                }
+                .onChange(of: controller?.enterNonce ?? 0) { _, _ in
+                    guard mode == .embedded else { return }
+                    enterInitialFocus(now: Date(), reader: reader)
+                }
+                .onChange(of: library.guideStatus) { _, status in
+                    if status == .ready, !startsOnChannel, highlighted?.programme == nil,
+                       let channel = highlighted?.channel ?? initial,
+                       channels.item(id: channel.id) != nil {
+                        preferCurrent(on: channel, now: Date(), claimFocus: isActive)
+                    }
+                }
+                .onChange(of: library.guideRevision) { _, _ in
+                    if !startsOnChannel, highlighted?.programme == nil,
+                       let channel = highlighted?.channel ?? initial,
+                       channels.item(id: channel.id) != nil,
+                       library.currentProgramme(for: channel) != nil {
+                        preferCurrent(on: channel, now: Date(), claimFocus: isActive)
+                    }
+                }
+                .onChange(of: highlighted?.channel.id) { _, id in
+                    if let id {
+                        if let idx = channels.index(of: id), !viewport.visibleIndices.contains(idx) {
+                            reader.scrollTo(idx)
+                        }
+                        scheduleVisibleProgrammesFetch(priority: highlighted?.channel, immediate: true)
+                    }
+                }
+                .onChange(of: windowStart) { _, _ in
+                    guard let channel = highlighted?.channel ?? initial ?? channels.items.first else { return }
+                    let shows = visibleProgrammes(channel)
+                    let staysOnChannel = highlighted?.programme == nil
+                    let chosen: EPGProgramme?
+                    if staysOnChannel {
+                        chosen = nil
+                    } else if windowEdgePreferLast {
+                        chosen = shows.last
+                    } else {
+                        cursorTime = max(windowStart, min(cursorTime, windowEnd.addingTimeInterval(-1)))
+                        chosen = programme(on: channel, at: cursorTime)
+                    }
+                    windowEdgePreferLast = false
+                    if let chosen { cursorTime = max(windowStart, chosen.start) }
+                    highlighted = Listing(channel: channel, programme: chosen)
+                    if case .listing = focus { focus = highlighted.map(Target.listing) }
+                    if let idx = channels.index(of: channel.id), !viewport.visibleIndices.contains(idx) {
+                        reader.scrollTo(idx)
+                    }
+                }
+            }
+        }
+    }
+
+    private func ensureRowWindowCovers(_ index: Int) {
+        let total = channels.items.count
+        guard total > Self.rowWindowSize else {
+            if rowWindowStart != 0 { rowWindowStart = 0 }
+            return
+        }
+        let range = rowWindowRange
+        let margin = 12
+        let needsShift = index < range.lowerBound + margin && range.lowerBound > 0
+            || index >= range.upperBound - margin && range.upperBound < total
+            || !range.contains(index)
+        if needsShift {
+            rowWindowStart = max(0, min(total - Self.rowWindowSize, index - 24))
+            viewport.visibleIndices.removeAll()
+        }
+    }
+
+    private func enterInitialFocus(now: Date, reader: ScrollViewProxy? = nil) {
+        guard let channel = (highlighted?.channel).flatMap({ channels.item(id: $0.id) })
+                ?? initial.flatMap({ channels.item(id: $0.id) })
+                ?? channels.items.first else { return }
+        if let idx = channels.index(of: channel.id) {
+            ensureRowWindowCovers(idx)
+            if idx > rowWindowRange.lowerBound && !viewport.visibleIndices.contains(idx) {
+                reader?.scrollTo(idx, anchor: .center)
+            }
+        }
+        scheduleVisibleProgrammesFetch(priority: channel, immediate: true)
+        if let existing = highlighted, channels.item(id: existing.channel.id) != nil {
+            if existing.programme == nil && !startsOnChannel, let found = programme(on: existing.channel, at: cursorTime) {
+                let updated = Listing(channel: existing.channel, programme: found)
+                highlighted = updated
+                if isActive { claimFocus(.listing(updated)) }
+            } else if isActive {
+                claimFocus(.listing(existing))
+            }
+        } else {
+            preferCurrent(on: channel, now: now, claimFocus: isActive)
+        }
+    }
+
+    private func claimFocus(_ target: Target) {
+        focus = target
+        #if os(tvOS)
+        Task { @MainActor in
+            for _ in 0..<4 {
+                await Task.yield()
+                guard isActive else { return }
+                if focus == target { return }
+                focus = target
+                try? await Task.sleep(nanoseconds: 60_000_000)
+            }
+        }
+        #endif
+    }
+
+    private func handleChannelsChanged() {
+        viewport.visibleIndices.removeAll()
+        rowWindowStart = 0
+        detail = nil
+        returnToListing = nil
+        guard let first = channels.items.first else {
+            highlighted = nil
+            return
+        }
+        let target: IPTVItem
+        if let current = highlighted?.channel, channels.item(id: current.id) != nil {
+            target = current
+        } else if let initChannel = initial, channels.item(id: initChannel.id) != nil {
+            target = initChannel
+        } else {
+            target = first
+        }
+        scheduleVisibleProgrammesFetch(priority: target, immediate: true)
+        preferCurrent(on: target, now: Date(), claimFocus: isActive)
+    }
+
+    private func channelRow(_ channel: IPTVItem, now: Date) -> some View {
+        let programmes = visibleProgrammes(channel)
+        let isLoadingRow = library.isGuideOnDemand && library.isLoadingProgrammes(for: channel)
+        let channelListing = Listing(channel: channel, programme: nil)
+        let isFav = library.isFavorite(channel)
+        let cellShape = RoundedRectangle(cornerRadius: Desk.tv(10), style: .continuous)
+
+        return HStack(spacing: Desk.tv(10)) {
+            Button { watch(channel) } label: {
+                GuideCellFocus(key: channelListing.selectionKey, selection: selectionKey) { channelSelected in
+                    HStack(spacing: Desk.tv(8)) {
+                        GuideChannelLogo(name: channel.name, url: channel.logoURL, width: Desk.tv(48), height: Desk.tv(34))
+                        Text(channel.name)
+                            .font(Desk.font(.subheadline, .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if isFav {
+                            Image(systemName: "star.fill")
+                                .font(Desk.font(.caption2))
+                                .foregroundStyle(.yellow)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .padding(.horizontal, Desk.tv(10))
+                    .frame(width: channelWidth, height: lineHeight, alignment: .leading)
+                    .background(channelSelected ? themeAccent.opacity(0.22) : Color.black.opacity(0.28), in: cellShape)
+                    .overlay {
+                        cellShape.strokeBorder(FluxSelection.frame(channelSelected, otherwise: Color.white.opacity(0.09)),
+                                               lineWidth: channelSelected ? FluxSelection.line : 0.8)
+                            .allowsHitTesting(false)
+                    }
+                    .contentShape(cellShape)
+                }
+            }
+            .buttonStyle(FluxBareButtonStyle())
+            .focusEffectDisabled()
+            .guideFocus($focus, equals: .listing(channelListing))
+            .guideMove { moveInGrid(from: channelListing, key: $0) }
+            .accessibilityLabel(channel.name)
+            .accessibilityIdentifier("guide-channel-\(channel.id)")
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    cellShape.fill(.white.opacity(0.035))
+                        .overlay(cellShape.strokeBorder(.white.opacity(0.06), lineWidth: 0.5).allowsHitTesting(false))
+                    if programmes.isEmpty {
+                        Text(InterfaceLanguage.text(isLoadingRow ? "Chargement…" : "Programme non communiqué"))
+                            .lineLimit(1)
+                            .font(Desk.font(.caption))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, Desk.tv(13))
+                    }
+                    ForEach(Array(programmes.enumerated()), id: \.element.id) { index, programme in
+                        let next = index + 1 < programmes.count ? programmes[index + 1].start : windowEnd
+                        let start = max(windowStart, programme.start)
+                        let end = min(windowEnd, programme.end, next)
+                        if end > start {
+                            let left = geo.size.width * start.timeIntervalSince(windowStart) / Self.span
+                            let width = geo.size.width * end.timeIntervalSince(start) / Self.span
+                            let listing = Listing(channel: channel, programme: programme)
+                            let current = programme.start <= now && now < programme.end
+                            let elapsedFraction: CGFloat = current
+                                ? CGFloat(max(0, min(1, now.timeIntervalSince(start) / max(1, end.timeIntervalSince(start)))))
+                                : 0
+                            Button { openDetail(listing) } label: {
+                                GuideCellFocus(key: listing.selectionKey, selection: selectionKey) { selected in
+                                    HStack(spacing: 0) {
+                                        if current {
+                                            Rectangle()
+                                                .fill(themeAccent.opacity(0.9))
+                                                .frame(width: Desk.tv(3))
+                                        }
+                                        if width > Desk.tv(56) {
+                                            VStack(alignment: .leading, spacing: Desk.tv(2)) {
+                                                if width > Desk.tv(96) {
+                                                    Text(time(programme.start))
+                                                        .font(Desk.font(.caption2))
+                                                        .monospacedDigit()
+                                                        .foregroundStyle(current ? themeAccent : .secondary)
+                                                }
+                                                Text(programme.title)
+                                                    .font(Desk.font(.subheadline, current || selected ? .semibold : .medium))
+                                                    .foregroundStyle(.white)
+                                                    .lineLimit(1)
+                                            }
+                                            .padding(.horizontal, min(Desk.tv(10), width * 0.18))
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                                        } else {
+                                            Spacer(minLength: 0)
+                                        }
+                                    }
+                                    .background {
+                                        ZStack(alignment: .leading) {
+                                            programmeBackground(current: current, selected: selected)
+                                            if current && elapsedFraction > 0 {
+                                                GeometryReader { cellGeo in
+                                                    VStack(alignment: .leading, spacing: 0) {
+                                                        themeAccent.opacity(selected ? 0.16 : 0.12)
+                                                            .frame(width: cellGeo.size.width * elapsedFraction)
+                                                        themeAccent.opacity(0.85)
+                                                            .frame(width: cellGeo.size.width * elapsedFraction, height: Desk.tv(2.5))
+                                                    }
+                                                }
+                                                .allowsHitTesting(false)
+                                            }
+                                        }
+                                    }
+                                    .clipShape(cellShape)
+                                    .overlay {
+                                        cellShape.strokeBorder(
+                                            FluxSelection.frame(selected, otherwise: current ? themeAccent.opacity(0.38) : Color.white.opacity(0.10)),
+                                            lineWidth: selected ? FluxSelection.line : 0.8
+                                        )
+                                        .allowsHitTesting(false)
+                                    }
+                                    .contentShape(cellShape)
+                                }
+                            }
+                            .buttonStyle(FluxBareButtonStyle())
+                            .focusEffectDisabled()
+                            .guideFocus($focus, equals: .listing(listing))
+                            .guideMove { moveInGrid(from: listing, key: $0) }
+                            .accessibilityLabel("\(channel.name), \(time(programme.start)) – \(time(programme.end)), \(programme.title)")
+                            .accessibilityIdentifier("guide-programme-\(channel.id)-\(programme.id)")
+                            .frame(width: max(1, width - Desk.tv(3)), height: lineHeight)
+                            .clipped()
+                            .offset(x: left)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(height: lineHeight)
+    }
+
+    private func programmeBackground(current: Bool, selected: Bool) -> Color {
+        if selected { return current ? themeAccent.opacity(0.28) : Color.white.opacity(0.15) }
+        if current { return themeAccent.opacity(0.16) }
+        return Color.white.opacity(0.06)
+    }
+
+    private func syncSelectionKey() {
+        #if os(macOS)
+        let target: String?
+        if isActive {
+            if case let .listing(focused) = focus { target = focused.selectionKey }
+            else if focus == nil { target = highlighted?.selectionKey }
+            else { target = nil }
+        } else {
+            target = nil
+        }
+        if selectionKey.selectedKey != target {
+            selectionKey.selectedKey = target
+        }
+        #endif
+    }
+
+    // MARK: - Preview & Detail
+
+    private func previewBar(now: Date) -> some View {
+        VStack(alignment: .leading, spacing: Desk.tv(3)) {
+            if let listing = highlighted {
+                if let programme = listing.programme {
+                    HStack(spacing: Desk.tv(8)) {
+                        Text(listing.channel.name).foregroundStyle(themeAccent)
+                        Text(verbatim: "·").foregroundStyle(.secondary)
+                        Text("\(time(programme.start)) – \(time(programme.end))").monospacedDigit().foregroundStyle(.secondary)
+                        if programme.start <= now && now < programme.end {
+                            Text("En direct")
+                                .font(Desk.font(.caption2, .semibold))
+                                .foregroundStyle(themeAccent)
+                        }
+                        if let category = programme.category {
+                            Text(verbatim: "·").foregroundStyle(.secondary)
+                            Text(category).foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(Desk.font(.caption, .medium))
+                    .lineLimit(1)
+                    Text(programme.title)
+                        .font(Desk.font(.headline, .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if let summary = programme.summary {
+                        Text(summary)
+                            .font(Desk.font(.caption))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                } else {
+                    Text(listing.channel.name)
+                        .font(Desk.font(.headline, .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(InterfaceLanguage.text("Programme non communiqué"))
+                        .font(Desk.font(.caption))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: Desk.tv(64), alignment: .topLeading)
+    }
+
+    private func detailView(_ listing: Listing) -> some View {
+        let now = Date()
+        let cardRadius = Desk.pt(20)
+        return VStack(alignment: .leading, spacing: Desk.tv(14)) {
+            HStack(spacing: Desk.tv(12)) {
+                GuideChannelLogo(name: listing.channel.name, url: listing.channel.logoURL, width: Desk.tv(58), height: Desk.tv(40))
+                VStack(alignment: .leading, spacing: Desk.tv(2)) {
+                    Text(listing.channel.name)
+                        .font(Desk.font(.headline, .semibold))
+                        .foregroundStyle(themeAccent)
+                        .lineLimit(1)
+                    if !listing.channel.group.isEmpty {
+                        Text(listing.channel.group)
+                            .font(Desk.font(.caption))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            if let programme = listing.programme {
+                VStack(alignment: .leading, spacing: Desk.tv(6)) {
+                    Text(programme.title)
+                        .font(Desk.font(.title2, .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("guide-detail-title")
+                    HStack(spacing: Desk.tv(8)) {
+                        Text(detailDayLabel(programme.start))
+                        Text(verbatim: "·")
+                        Text("\(time(programme.start)) – \(time(programme.end))").monospacedDigit()
+                        if programme.start <= now && now < programme.end {
+                            Text("En direct")
+                                .font(Desk.font(.caption, .semibold))
+                                .foregroundStyle(themeAccent)
+                        }
+                        if let category = programme.category {
+                            Text(verbatim: "·")
+                            Text(category)
+                        }
+                    }
+                    .font(Desk.font(.callout, .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    if let subtitle = programme.subtitle {
+                        Text(subtitle)
+                            .font(Desk.font(.headline))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .lineLimit(2)
+                    }
+                }
+                let summaryText = programme.summary ?? InterfaceLanguage.text("Aucune description disponible.")
+                ViewThatFits(in: .vertical) {
+                    Text(summaryText)
+                        .font(Desk.font(.body))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        Text(summaryText)
+                            .font(Desk.font(.body))
+                            .foregroundStyle(.white.opacity(0.88))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: Desk.tv(220))
+                }
+            } else {
+                Text(InterfaceLanguage.text("Programme non communiqué"))
+                    .font(Desk.font(.title3, .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: Desk.tv(12)) {
+                Button { watch(listing.channel) } label: {
+                    GuideActionPill(title: InterfaceLanguage.text("Regarder la chaîne"), symbol: "play.fill",
+                                    prominent: true, focused: isActive && focus == .detailWatch, accent: themeAccent)
+                }
+                .buttonStyle(FluxBareButtonStyle())
+                .focusEffectDisabled()
+                .guideFocus($focus, equals: .detailWatch)
+                .guideMove { moveInDetail(from: .detailWatch, key: $0) }
+                .accessibilityIdentifier("guide-watch")
+
+                Button(action: leaveDetail) {
+                    GuideActionPill(title: InterfaceLanguage.text("Retour au guide"), symbol: "chevron.backward",
+                                    prominent: false, focused: isActive && focus == .detailBack, accent: themeAccent)
+                }
+                .buttonStyle(FluxBareButtonStyle())
+                .focusEffectDisabled()
+                .guideFocus($focus, equals: .detailBack)
+                .guideMove { moveInDetail(from: .detailBack, key: $0) }
+                .accessibilityIdentifier("guide-detail-back")
+            }
+            .padding(.top, Desk.tv(2))
+        }
+        .padding(.horizontal, Desk.tv(24)).padding(.vertical, Desk.tv(20))
+        .frame(maxWidth: Desk.tv(940), alignment: .leading)
+        .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
+        .fluxWindow(radius: cardRadius)
+        .shadow(color: .black.opacity(0.45), radius: Desk.pt(22), y: Desk.pt(10))
+        .onAppear { claimFocus(.detailWatch) }
+    }
+
+    // MARK: - Navigation
+
+    private func handleAction(_ action: RemoteAction) -> Bool {
+        if action == .back {
+            if detail != nil { leaveDetail() } else { focus = nil; close() }
+            return true
+        }
+        if let detail {
+            switch action {
+            case .left:
+                focus = .detailWatch
+                return true
+            case .right:
+                focus = .detailBack
+                return true
+            case .select:
+                if focus == .detailBack { leaveDetail() } else { watch(detail.channel) }
+                return true
+            case .playPause:
+                watch(detail.channel)
+                return true
+            default:
+                return true
+            }
+        }
+        if action == .playPause, let channel = activeListing?.channel {
+            watch(channel)
+            return true
+        }
+        if let current = focus, isToolbarTarget(current) {
+            switch action {
+            case .left: moveInToolbar(from: current, key: .leftArrow); return true
+            case .right: moveInToolbar(from: current, key: .rightArrow); return true
+            case .down: moveInToolbar(from: current, key: .downArrow); return true
+            case .select: activateToolbar(current); return true
+            default: return true
+            }
+        }
+        guard let listing = activeListing else {
+            if let first = channels.items.first {
+                preferCurrent(on: first, now: Date(), claimFocus: true)
+            }
+            return true
+        }
+        switch action {
+        case .left: moveInGrid(from: listing, key: .leftArrow)
+        case .right: moveInGrid(from: listing, key: .rightArrow)
+        case .up: moveInGrid(from: listing, key: .upArrow)
+        case .down: moveInGrid(from: listing, key: .downArrow)
+        case .select:
+            if listing.programme != nil { openDetail(listing) } else { watch(listing.channel) }
+        default: break
+        }
+        return true
+    }
+
+    private func isToolbarTarget(_ target: Target) -> Bool {
+        switch target {
+        case .day, .now, .earlier, .later, .close, .retry: return true
+        default: return false
+        }
+    }
+
+    private func activateToolbar(_ target: Target) {
+        switch target {
+        case .day(let offset): chooseDayOffset(offset)
+        case .now: showNow()
+        case .earlier: shiftWindow(by: -Self.span)
+        case .later: shiftWindow(by: Self.span)
+        case .close: close()
+        case .retry: Task { await library.loadGuide(force: true) }
+        default: break
+        }
+    }
+
+    private func moveInToolbar(from target: Target, key: KeyEquivalent) {
+        let targets = toolbarTargets
+        if key == .downArrow {
+            if let listing = highlighted {
+                focus = .listing(listing)
+            } else if let first = channels.items.first {
+                preferCurrent(on: first, now: Date(), claimFocus: true)
+            }
+            return
+        }
+        guard let index = targets.firstIndex(of: target) else { return }
+        if key == .leftArrow {
+            if index > 0 {
+                focus = targets[index - 1]
+            } else if mode == .embedded, let exit = onExitToColumn {
+                controller?.leave()
+                focus = nil
+                exit()
+            }
+        } else if key == .rightArrow, index + 1 < targets.count {
+            focus = targets[index + 1]
+        }
+    }
+
+    private func moveInDetail(from target: Target, key: KeyEquivalent) {
+        if key == .leftArrow { focus = .detailWatch }
+        else if key == .rightArrow { focus = .detailBack }
     }
 
     private func moveInGrid(from listing: Listing, key: KeyEquivalent) {
         var destination: Listing
         if key == .leftArrow || key == .rightArrow {
             if listing.programme == nil {
+                if key == .leftArrow {
+                    if mode == .embedded, let exit = onExitToColumn {
+                        controller?.leave()
+                        focus = nil
+                        exit()
+                    }
+                    return
+                }
                 if key == .rightArrow, let next = programme(on: listing.channel, at: cursorTime) {
                     let pick = Listing(channel: listing.channel, programme: next)
                     highlighted = pick
@@ -288,104 +1218,37 @@ struct ProgrammeGuideView: View {
                 let next = programmes[nextIndex]
                 cursorTime = max(windowStart, next.start)
                 destination = Listing(channel: listing.channel, programme: next)
-            } else if nextIndex == -1, listing.programme != nil {
+            } else if key == .leftArrow {
+                if windowStart > anchorWindowStart {
+                    shiftWindow(by: -Self.span, preferLast: true)
+                    return
+                }
                 destination = Listing(channel: listing.channel, programme: nil)
             } else {
-                windowStart = windowStart.addingTimeInterval(key == .leftArrow ? -Self.span : Self.span)
+                shiftWindow(by: Self.span, preferLast: false)
                 return
             }
         } else {
-            guard let index = request.channels.index(of: listing.channel.id) else { return }
+            guard let index = channels.index(of: listing.channel.id) else { return }
             let nextIndex = index + (key == .upArrow ? -1 : 1)
-            guard request.channels.items.indices.contains(nextIndex) else {
-                if nextIndex < 0 { focus = .now }
+            guard channels.items.indices.contains(nextIndex) else {
+                if nextIndex < 0 {
+                    focus = .day(dayOffsets.contains(selectedDayOffset) ? selectedDayOffset : (dayOffsets.first ?? 0))
+                }
                 return
             }
-            let channel = request.channels.items[nextIndex]
+            let channel = channels.items[nextIndex]
+            ensureRowWindowCovers(nextIndex)
             destination = Listing(channel: channel, programme: listing.programme == nil ? nil : programme(on: channel, at: cursorTime))
         }
         highlighted = destination
         focus = .listing(destination)
     }
 
-    private func programme(on channel: IPTVItem, at time: Date) -> EPGProgramme? {
-        let shows = visibleProgrammes(channel)
-        return shows.first { $0.start <= time && time < $0.end } ?? shows.first { $0.start > time } ?? shows.last
-    }
-
-    private func preferCurrent(on channel: IPTVItem, now: Date) {
-        cursorTime = now
-        let listing = Listing(channel: channel, programme: request.startsOnChannel ? nil : programme(on: channel, at: now))
-        highlighted = listing
-        focus = .listing(listing)
-    }
-
-    private func visibleProgrammes(_ item: IPTVItem) -> [EPGProgramme] {
-        library.programmes(for: item, from: windowStart, before: windowEnd, limit: 256)
-    }
-
-    private func channelRow(_ channel: IPTVItem, now: Date) -> some View {
-        let programmes = visibleProgrammes(channel)
-        let channelListing = Listing(channel: channel, programme: nil)
-        return HStack(spacing: Desk.tv(12)) {
-            Button { openDetail(channelListing) } label: {
-                HStack(spacing: Desk.tv(9)) {
-                    GuideChannelLogo(name: channel.name, url: channel.logoURL, width: Desk.tv(62), height: Desk.tv(42))
-                    Text(channel.name).lineLimit(2)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(GuideButtonStyle(selected: highlighted == channelListing && (focus == nil || focus == .listing(channelListing)))).frame(width: channelWidth)
-            .guideFocus($focus, equals: .listing(channelListing))
-            .guideMove { moveInGrid(from: channelListing, key: $0) }
-            .accessibilityIdentifier("guide-channel-\(channel.id)")
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: Desk.tv(10)).fill(.white.opacity(0.035))
-                    if programmes.isEmpty {
-                        Text("Programme non communiqué").lineLimit(1).font(Desk.font(.caption))
-                            .foregroundStyle(.secondary).padding(.leading, Desk.tv(13))
-                    }
-                    ForEach(Array(programmes.enumerated()), id: \.element.id) { index, programme in
-                        let next = index + 1 < programmes.count ? programmes[index + 1].start : windowEnd
-                        let start = max(windowStart, programme.start)
-                        let end = min(windowEnd, programme.end, next)
-                        if end > start {
-                            let left = geo.size.width * start.timeIntervalSince(windowStart) / Self.span
-                            let width = geo.size.width * end.timeIntervalSince(start) / Self.span
-                            let listing = Listing(channel: channel, programme: programme)
-                            Button { openDetail(listing) } label: {
-                                VStack(alignment: .leading, spacing: Desk.tv(3)) {
-                                    if width > Desk.tv(100) {
-                                        Text(time(programme.start)).font(Desk.font(.caption2)).monospacedDigit()
-                                    }
-                                    Text(programme.title).lineLimit(1)
-                                }
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(GuideButtonStyle(current: programme.start <= now && now < programme.end, tile: true,
-                                                          selected: highlighted == listing && (focus == nil || focus == .listing(listing))))
-                            .guideFocus($focus, equals: .listing(listing))
-                            .guideMove { moveInGrid(from: listing, key: $0) }
-                            .accessibilityLabel("\(channel.name), \(time(programme.start)) – \(time(programme.end)), \(programme.title)")
-                            .accessibilityIdentifier("guide-programme-\(channel.id)-\(programme.id)")
-                            .frame(width: max(1, width - Desk.tv(3)), height: lineHeight).clipped()
-                            .offset(x: left)
-                        }
-                    }
-                    if windowStart <= now && now < windowEnd {
-                        Rectangle().fill(accent.opacity(0.82)).frame(width: Desk.tv(2))
-                            .offset(x: geo.size.width * now.timeIntervalSince(windowStart) / Self.span)
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                }
-            }
-        }.frame(height: lineHeight)
-    }
-
     private func openDetail(_ listing: Listing) {
         highlighted = listing
         detail = listing
-        focus = .back
+        claimFocus(.detailWatch)
     }
 
     private func leaveDetail() {
@@ -393,48 +1256,150 @@ struct ProgrammeGuideView: View {
         detail = nil
     }
 
-    private func preview(_ listing: Listing, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: Desk.tv(5)) {
-            if let programme = listing.programme {
-                HStack {
-                    Text(listing.channel.name)
-                    Text(verbatim: "·")
-                    Text("\(time(programme.start)) – \(time(programme.end))").monospacedDigit()
-                    if programme.start <= now && now < programme.end { Text("En direct").foregroundStyle(accent) }
-                }.font(Desk.font(.caption, .medium)).foregroundStyle(.secondary)
-                Text(programme.title).font(Desk.font(.title3, .bold)).lineLimit(1)
-                if let summary = programme.summary { Text(summary).font(Desk.font(.callout)).lineLimit(2).foregroundStyle(.secondary) }
-            } else {
-                Text(listing.channel.name).font(Desk.font(.title3, .semibold)).lineLimit(1)
-            }
-        }.frame(maxWidth: .infinity, minHeight: Desk.tv(95), alignment: .topLeading)
+    // MARK: - On-Demand Window Fetching
+
+    private func programme(on channel: IPTVItem, at time: Date) -> EPGProgramme? {
+        let shows = visibleProgrammes(channel)
+        return shows.first { $0.start <= time && time < $0.end } ?? shows.first { $0.start > time } ?? shows.last
     }
 
-    private func detailView(_ listing: Listing) -> some View {
-        VStack(alignment: .leading, spacing: Desk.tv(23)) {
-            icon("chevron.left", label: "Retour au guide", id: "guide-detail-back", target: .back, action: leaveDetail)
-            Text(listing.channel.name).font(Desk.font(.headline)).foregroundStyle(accent)
-            if let programme = listing.programme {
-                Text(programme.title).font(.system(size: Desk.tv(48), weight: .bold))
-                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("guide-detail-title")
-                HStack {
-                    Text(dayLabel(programme.start))
-                    Text("\(time(programme.start)) – \(time(programme.end))").monospacedDigit()
-                    if let category = programme.category { Text(category) }
-                }.font(Desk.font(.headline)).foregroundStyle(.secondary)
-                if let subtitle = programme.subtitle { Text(subtitle).font(Desk.font(.headline)) }
-                ScrollView {
-                    Text(programme.summary ?? InterfaceLanguage.text("Aucune description disponible."))
-                        .font(Desk.font(.body)).frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else {
-                Text("Programme non communiqué").font(Desk.font(.title2))
-                Spacer()
+    private func preferCurrent(on channel: IPTVItem, now: Date, claimFocus shouldClaim: Bool) {
+        cursorTime = now
+        let listing = Listing(channel: channel, programme: startsOnChannel ? nil : programme(on: channel, at: now))
+        highlighted = listing
+        if shouldClaim { claimFocus(.listing(listing)) }
+    }
+
+    private func visibleProgrammes(_ item: IPTVItem) -> [EPGProgramme] {
+        library.programmes(for: item, from: windowStart, before: windowEnd, limit: 256)
+    }
+
+    private func channelRowVisibilityChanged(_ index: Int, visible: Bool) {
+        if visible { viewport.visibleIndices.insert(index) } else { viewport.visibleIndices.remove(index) }
+        scheduleVisibleProgrammesFetch(priority: highlighted?.channel ?? initial, immediate: false)
+    }
+
+    private func scheduleVisibleProgrammesFetch(priority: IPTVItem? = nil, immediate: Bool) {
+        viewport.fetchTask?.cancel()
+        if immediate {
+            requestVisibleProgrammes(priority: priority)
+            return
+        }
+        viewport.fetchTask = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: 70_000_000) } catch { return }
+            guard !Task.isCancelled else { return }
+            requestVisibleProgrammes(priority: priority)
+        }
+    }
+
+    /// Requests only the rows currently on screen plus a small prefetch buffer
+    /// (4 before, 6 after), capped at 32 channels — never all 24 665 channels.
+    private func requestVisibleProgrammes(priority: IPTVItem? = nil) {
+        let items = channels.items
+        guard !items.isEmpty else { return }
+        var wished: [IPTVItem] = []
+        var seen: Set<String> = []
+        func append(_ item: IPTVItem) {
+            guard wished.count < 32, seen.insert(item.id).inserted else { return }
+            wished.append(item)
+        }
+        if let priority, channels.item(id: priority.id) != nil { append(priority) }
+        if !viewport.visibleIndices.isEmpty {
+            let sorted = viewport.visibleIndices.sorted()
+            for idx in sorted where items.indices.contains(idx) { append(items[idx]) }
+            let low = max(0, (sorted.first ?? 0) - 4)
+            let high = min(items.count - 1, (sorted.last ?? 0) + 6)
+            if low <= high {
+                for idx in low...high { append(items[idx]) }
             }
-            Button { watch(listing.channel) } label: { Label("Regarder la chaîne", systemImage: "play.fill") }
-                .buttonStyle(GuideButtonStyle(current: true)).guideFocus($focus, equals: .watch)
-                .accessibilityIdentifier("guide-watch")
-        }.onAppear { focus = .back }
+        } else {
+            let start = priority.flatMap { channels.index(of: $0.id) } ?? 0
+            let low = max(0, start - 2)
+            let high = min(items.count - 1, start + 14)
+            if low <= high {
+                for idx in low...high { append(items[idx]) }
+            }
+        }
+        library.wantProgrammes(for: wished)
+    }
+}
+
+// MARK: - App-styled Guide Controls
+
+private struct GuidePillLabel: View {
+    let title: String
+    let selected: Bool
+    let focused: Bool
+    let accent: Color
+
+    var body: some View {
+        let fill: Color = selected ? accent.opacity(0.30) : (focused ? Color.white.opacity(0.14) : Color.white.opacity(0.07))
+        Text(verbatim: title)
+            .font(Desk.font(.caption, selected || focused ? .semibold : .medium))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(.white)
+            .padding(.horizontal, Desk.tv(14))
+            .padding(.vertical, Desk.tv(7))
+            .background(fill, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(
+                    FluxSelection.frame(focused, otherwise: selected ? accent.opacity(0.8) : Color.white.opacity(0.14)),
+                    lineWidth: focused ? FluxSelection.line : 1
+                )
+                .allowsHitTesting(false)
+            }
+            .contentShape(Capsule())
+    }
+}
+
+#if os(macOS)
+private struct GuideIconPill: View {
+    let symbol: String
+    let focused: Bool
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(Desk.font(.caption, .semibold))
+            .foregroundStyle(.white)
+            .frame(width: Desk.tv(34), height: Desk.tv(34))
+            .background(focused ? Color.white.opacity(0.16) : Color.white.opacity(0.08), in: Circle())
+            .overlay {
+                Circle().strokeBorder(FluxSelection.frame(focused, otherwise: Color.white.opacity(0.14)),
+                                      lineWidth: focused ? FluxSelection.line : 1)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Circle())
+    }
+}
+#endif
+
+private struct GuideActionPill: View {
+    let title: String
+    let symbol: String
+    let prominent: Bool
+    let focused: Bool
+    let accent: Color
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Desk.tv(14), style: .continuous)
+        let fill: Color = prominent ? accent.opacity(focused ? 0.42 : 0.30) : Color.white.opacity(focused ? 0.16 : 0.08)
+        Label(title, systemImage: symbol)
+            .font(Desk.font(.callout, .semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(.white)
+            .padding(.horizontal, Desk.tv(18))
+            .padding(.vertical, Desk.tv(11))
+            .background(fill, in: shape)
+            .overlay {
+                shape.strokeBorder(
+                    FluxSelection.frame(focused, otherwise: prominent ? accent.opacity(0.8) : Color.white.opacity(0.16)),
+                    lineWidth: focused ? FluxSelection.line : 1
+                )
+                .allowsHitTesting(false)
+            }
+            .contentShape(shape)
     }
 }
 
@@ -461,25 +1426,6 @@ private extension View {
         #else
         focused(binding, equals: value)
         #endif
-    }
-}
-
-private struct GuideButtonStyle: ButtonStyle {
-    var current = false
-    var tile = false
-    var selected = false
-    @Environment(\.isFocused) private var focused
-
-    func makeBody(configuration: Configuration) -> some View {
-        let light = focused || selected || configuration.isPressed
-        configuration.label
-            .font(Desk.font(.callout, .semibold))
-            .foregroundStyle(FluxSelection.ink(light, otherwise: Color.white))
-            .padding(.horizontal, Desk.tv(tile ? 11 : 14)).padding(.vertical, Desk.tv(tile ? 4 : 9))
-            .frame(minHeight: Desk.tv(tile ? 30 : 46))
-            .background(FluxSelection.fill(light, otherwise: current ? Color(red: 0.11, green: 0.32, blue: 0.34) : Color.white.opacity(0.095)),
-                        in: RoundedRectangle(cornerRadius: Desk.tv(10), style: .continuous))
-            .contentShape(Rectangle())
     }
 }
 #endif

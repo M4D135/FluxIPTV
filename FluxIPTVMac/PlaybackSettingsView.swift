@@ -59,7 +59,7 @@ struct PlaybackSettingsView: View {
         var subtitle: String {
             switch self {
             case .sources: "Vos abonnements et vos playlists."
-            case .appearance: "Studio, image du titre, thème, couleurs des écrans et fiches."
+            case .appearance: "Langue, sélection, thème, fonds, couleurs et fiches."
             case .graphics: "Qualité selon l’appareil, comme dans un jeu, et chacun de ses réglages."
             case .dock: "Emplacement, loupe, icônes, raccourcis et dossiers."
             case .remote: Self.remoteSubtitle
@@ -143,6 +143,7 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxDockVisibility.storageKey) private var dockShown = FluxDockVisibility.defaultValue
     @AppStorage(FluxDockTheme.storageKey) private var dockTheme: FluxDockTheme = .defaultValue
     @AppStorage(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
+    @AppStorage(FluxBackdropChoices.storageKey) private var storedBackdrops = ""
     @AppStorage(FluxThemeScope.storageKey) private var themeScope: FluxThemeScope = .defaultValue
     @AppStorage(SelectionShade.storageKey) private var selectionShade: SelectionShade = SelectionShade.defaultValue
     @AppStorage(SelectionColor.storageKey) private var selectionColor: SelectionColor = .defaultValue
@@ -312,7 +313,7 @@ struct PlaybackSettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: Desk.pt(4)) {
                         Text("Réglages").font(Desk.font(.largeTitle, .bold))
-                        Text(versionLabel + "  ·  Centre de contrôle").font(Desk.font(.caption)).foregroundStyle(.secondary)
+                        Text(versionLabel + "  " + InterfaceLanguage.text("·  Centre de contrôle")).font(Desk.font(.caption)).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button("Fermer", action: close).buttonStyle(.bordered)
@@ -552,7 +553,7 @@ struct PlaybackSettingsView: View {
     /// A key of the settings, which the keyboard of a Mac reaches as the pointer does.
     private func settingsKey(_ title: String, role: ButtonRole? = nil, prominent: Bool = false,
                              action: @escaping () -> Void) -> some View {
-        Button(title, role: role, action: action)
+        Button(LocalizedStringKey(title), role: role, action: action)
             .deskKey(prominent: prominent)
             .deskTarget("key-\(title)", perform: action)
     }
@@ -578,7 +579,7 @@ struct PlaybackSettingsView: View {
     private func pageButton(_ destination: Page) -> some View {
         Button { page = destination } label: {
             Label(LocalizedStringKey(destination.title), systemImage: destination.icon)
-                .font(Desk.font(.body, page == destination ? .semibold : .regular)).lineLimit(1)
+                .font(Desk.font(.body, page == destination ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(Desk.pt(12))
                 .background(.white.opacity(page == destination ? 0.20 : 0.035), in: RoundedRectangle(cornerRadius: Desk.pt(14)))
                 .overlay(RoundedRectangle(cornerRadius: Desk.pt(14)).strokeBorder(.white.opacity(page == destination ? 0.30 : 0.06), lineWidth: 1))
@@ -727,8 +728,8 @@ struct PlaybackSettingsView: View {
                 section("État du lecteur", "Aucune adresse de flux ni aucun mot de passe ne sont affichés ici.") {
                     Label("Moteur : \(playback.engine.title)", systemImage: "play.rectangle")
                     Text("Reconnexions : \(playback.reconnectCount)")
-                    Text(playback.attemptLabel.isEmpty ? "Aucun flux en cours" : playback.attemptLabel).foregroundStyle(.secondary)
-                    if let error = playback.playbackError { Text(error).foregroundStyle(.orange) }
+                    Text(LocalizedStringKey(playback.attemptLabel.isEmpty ? "Aucun flux en cours" : playback.attemptLabel)).foregroundStyle(.secondary)
+                    if let error = playback.playbackError { Text(LocalizedStringKey(error)).foregroundStyle(.orange) }
                     if playback.recoveryMode {
                         Label("Session VLC précédente non terminée : AVPlayer uniquement", systemImage: "shield.lefthalf.filled").foregroundStyle(.orange)
                         settingsKey("Effacer le marqueur de récupération") { playback.resumeNormalMode() }
@@ -742,6 +743,7 @@ struct PlaybackSettingsView: View {
                     #endif
                     licenceRow("TVmaze", "Données de l’API · CC BY-SA 4.0", "www.tvmaze.com/api#licensing")
                     licenceRow("Internet Archive", "Bandes-annonces de sa collection de films", "archive.org/details/movie_trailers")
+                    licenceRow("iTunes Store", "Extraits de films de sa boutique en ligne", "itunes.apple.com")
                     licenceRow("Wikidata", "Titre original et langue des films, CC0", "wikidata.org")
                     Text("VLCKit est un composant séparé que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application.")
                         .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -763,7 +765,7 @@ struct PlaybackSettingsView: View {
         "\(count.formatted()) \(InterfaceLanguage.text(count == 1 ? one : many).localizedLowercase)"
     }
     private func summary(_ source: IPTVSource, active: Bool) -> String {
-        var parts = [kindTitle(source.kind)]
+        var parts = [InterfaceLanguage.text(kindTitle(source.kind))]
         if active && library.isLoading { parts.append(InterfaceLanguage.text("Chargement…")) }
         if let counts = source.catalogTotals {
             if let value = counts[IPTVMediaKind.live.rawValue] { parts.append(counted(value, "chaîne", "chaînes")) }
@@ -847,7 +849,7 @@ struct PlaybackSettingsView: View {
     /// "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel. guide des programme
     /// aussi on active ou pas" (David, 2/12). A file has no provider to read again: it keeps the guide alone.
     @ViewBuilder private var listUpdate: some View {
-        let guide = "Le guide est chargé avec la liste, puis tenu à jour quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé et la liste s’ouvre plus vite."
+        let guide = "Le guide est demandé au fournisseur pour les chaînes affichées à l’écran. Désactivé, il n’est jamais demandé."
         let toggle = DeskToggle(title: "Guide des programmes",
                                 isOn: Binding(get: { guideEnabled }, set: { guideEnabled = $0; library.guideSettingChanged() }))
         if !sourceHasProvider {
@@ -893,7 +895,7 @@ struct PlaybackSettingsView: View {
                 }
                 Text(summary(source, active: active)).font(Desk.font(.callout)).foregroundStyle(.secondary).lineLimit(2)
                 if active, let issue = library.credentialIssue {
-                    Label(issue, systemImage: "exclamationmark.triangle.fill").font(Desk.font(.caption)).foregroundStyle(.orange)
+                    Label(LocalizedStringKey(issue), systemImage: "exclamationmark.triangle.fill").font(Desk.font(.caption)).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -945,7 +947,7 @@ struct PlaybackSettingsView: View {
             .background((tint ?? .white).opacity(tint == nil ? 0.09 : 0.18), in: shape)
             .overlay(shape.strokeBorder((tint ?? .white).opacity(0.22), lineWidth: 1).allowsHitTesting(false))
             .contentShape(shape)
-        }.buttonStyle(DeskFocusStyle(radius: Desk.pt(13))).accessibilityLabel(title)
+        }.buttonStyle(DeskFocusStyle(radius: Desk.pt(13))).accessibilityLabel(LocalizedStringKey(title))
         .deskTarget("action-\(key ?? title)", perform: action)
     }
 
@@ -969,7 +971,7 @@ struct PlaybackSettingsView: View {
                 DeskChoice(title: "Agrandissement", options: FluxDockZoom.allCases.map { ($0, $0.title) }, selection: $dockZoom)
                 DeskChoice(title: "Icône sélectionnée", options: FluxDockSelectionLook.allCases.map { ($0, $0.title) },
                            selection: $dockLook)
-                Text(lookCaption(dockLook)).font(Desk.font(.caption)).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(lookCaption(dockLook))).font(Desk.font(.caption)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             section("Icônes", "Glissez une icône dans le dock pour la déplacer, ou utilisez les flèches.") {
@@ -979,12 +981,14 @@ struct PlaybackSettingsView: View {
                         Image(systemName: item.symbol).font(Desk.system(18, .medium))
                             .foregroundStyle(item.tint).frame(width: Desk.pt(38), height: Desk.pt(38))
                             .background(item.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: Desk.pt(11), style: .continuous))
-                        Text(item.title).font(Desk.font(.body, .medium))
+                        Text(LocalizedStringKey(item.title)).font(Desk.font(.body, .medium))
                         Spacer(minLength: Desk.pt(8))
-                        actionButton("Avancer \(item.title)", icon: "chevron.up", iconOnly: true) {
+                        actionButton(InterfaceLanguage.format("Avancer %@", InterfaceLanguage.text(item.title)), icon: "chevron.up", iconOnly: true,
+                                     key: "Avancer \(item.title)") {
                             dockOrder = FluxDockItem.stored(FluxDockItem.moving(item, to: index - 1, in: order))
                         }.disabled(index == 0).opacity(index == 0 ? 0.35 : 1)
-                        actionButton("Reculer \(item.title)", icon: "chevron.down", iconOnly: true) {
+                        actionButton(InterfaceLanguage.format("Reculer %@", InterfaceLanguage.text(item.title)), icon: "chevron.down", iconOnly: true,
+                                     key: "Reculer \(item.title)") {
                             dockOrder = FluxDockItem.stored(FluxDockItem.moving(item, to: index + 1, in: order))
                         }.disabled(index == order.count - 1).opacity(index == order.count - 1 ? 0.35 : 1)
                     }
@@ -1007,11 +1011,13 @@ struct PlaybackSettingsView: View {
                             .background(FluxDockItem.favorites.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: Desk.pt(11), style: .continuous))
                         VStack(alignment: .leading, spacing: Desk.pt(2)) {
                             Text(list.name).font(Desk.font(.body, .semibold)).lineLimit(1)
-                            Text("Dossier · \(list.kind.frenchTitle) · \(list.itemIDs.count) \(list.itemIDs.count == 1 ? "titre" : "titres")")
+                            Text(verbatim: [InterfaceLanguage.text("Dossier"), InterfaceLanguage.text(list.kind.frenchTitle),
+                                            InterfaceLanguage.format(list.itemIDs.count == 1 ? "%lld titre" : "%lld titres", list.itemIDs.count)]
+                                .joined(separator: " · "))
                                 .font(Desk.font(.caption)).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: Desk.pt(8))
-                        actionButton("Retirer le dossier \(list.name) du dock", icon: "minus.circle", iconOnly: true, key: "stack-\(list.id)") {
+                        actionButton(InterfaceLanguage.format("Retirer le dossier %@ du dock", list.name), icon: "minus.circle", iconOnly: true, key: "stack-\(list.id)") {
                             library.setDockStack(list.id, shown: false)
                         }
                     }
@@ -1097,6 +1103,8 @@ struct PlaybackSettingsView: View {
     @ViewBuilder private func dockSectionRows(_ part: DockSection, depth: Int = 0) -> some View {
         let shown = part.shortcuts.filter { $0.sourceID == library.selectedSourceID }
         let inside = library.dockShelf.folders(in: part.id).count
+        // The section kept by default bears the name the app gave it.
+        let name = part.isDefault ? InterfaceLanguage.text(part.name) : part.name
         let tint = part.isFolder ? FluxDockItem.favorites.tint : Color.white.opacity(0.85)
         HStack(spacing: Desk.pt(12)) {
             Image(systemName: part.isFolder ? (part.symbol ?? "folder.fill") : "dock.rectangle").font(Desk.system(16, .medium))
@@ -1123,10 +1131,8 @@ struct PlaybackSettingsView: View {
                 actionButton("Annuler", icon: "xmark", iconOnly: true, key: "rename-cancel-\(part.id)") { endRenaming(part) }
             } else {
                 VStack(alignment: .leading, spacing: Desk.pt(2)) {
-                    Text(part.name).font(Desk.font(.body, .semibold)).lineLimit(1)
-                    Text(part.isFolder
-                         ? "Dossier · \(shown.count) \(shown.count == 1 ? "raccourci" : "raccourcis")" + (inside > 0 ? " · \(inside) \(inside == 1 ? "dossier" : "dossiers")" : "")
-                         : shown.isEmpty ? "Vide : elle n’apparaît pas dans le dock." : "\(shown.count) \(shown.count == 1 ? "raccourci" : "raccourcis")")
+                    Text(name).font(Desk.font(.body, .semibold)).lineLimit(1)
+                    Text(sectionSummary(part, shortcuts: shown.count, folders: inside))
                         .font(Desk.font(.caption)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: Desk.pt(8))
@@ -1138,24 +1144,24 @@ struct PlaybackSettingsView: View {
                     }
                 } else {
                     if part.isFolder {
-                        actionButton("Icône de \(part.name)", icon: "photo.on.rectangle.angled", iconOnly: true, key: "symbol-\(part.id)") {
+                        actionButton(InterfaceLanguage.format("Icône de %@", name), icon: "photo.on.rectangle.angled", iconOnly: true, key: "symbol-\(part.id)") {
                             pickingSymbol = pickingSymbol == part.id ? nil : part.id
                         }
-                        actionButton("Ranger \(part.name) ailleurs", icon: "arrow.turn.down.right", iconOnly: true, key: "move-\(part.id)") { moveDockFolder(part) }
+                        actionButton(InterfaceLanguage.format("Ranger %@ ailleurs", name), icon: "arrow.turn.down.right", iconOnly: true, key: "move-\(part.id)") { moveDockFolder(part) }
                     }
                     if !part.isDefault, part.parentID == nil {
                         // One icon that opens as a fan, or its shortcuts side by side in the bar.
-                        actionButton(part.folded ? "Afficher les raccourcis de \(part.name) dans le dock" : "Faire de \(part.name) un dossier",
+                        actionButton(InterfaceLanguage.format(part.folded ? "Afficher les raccourcis de %@ dans le dock" : "Faire de %@ un dossier", name),
                                      icon: part.folded ? "rectangle.split.3x1" : "folder", iconOnly: true, key: "fold-\(part.id)") {
                             library.setDockFolded(part.id, !part.folded)
                         }
                     }
-                    actionButton("Renommer \(part.name)", icon: "pencil", iconOnly: true, key: "rename-\(part.id)") {
+                    actionButton(InterfaceLanguage.format("Renommer %@", name), icon: "pencil", iconOnly: true, key: "rename-\(part.id)") {
                         sectionName = part.name; sectionNameInvalid = false; confirmingSection = nil; renamingSection = part.id
                     }
                     .focused($folderAction, equals: part.id)
                     if !part.isDefault {
-                        actionButton("Supprimer \(part.name)", icon: "trash", iconOnly: true, key: "ask-\(part.id)") { renamingSection = nil; confirmingSection = part.id }
+                        actionButton(InterfaceLanguage.format("Supprimer %@", name), icon: "trash", iconOnly: true, key: "ask-\(part.id)") { renamingSection = nil; confirmingSection = part.id }
                     }
                 }
             }
@@ -1186,13 +1192,21 @@ struct PlaybackSettingsView: View {
                     .background(FluxDockItem(kind: shortcut.kind).tint.opacity(0.16), in: RoundedRectangle(cornerRadius: Desk.pt(9), style: .continuous))
                 Text(shortcut.title).font(Desk.font(.callout)).lineLimit(1)
                 Spacer(minLength: Desk.pt(8))
-                actionButton("Retirer \(shortcut.title) du dock", icon: "minus.circle", iconOnly: true, key: "unpin-\(part.id)-\(shortcut.id)") {
+                actionButton(InterfaceLanguage.format("Retirer %@ du dock", shortcut.title), icon: "minus.circle", iconOnly: true, key: "unpin-\(part.id)-\(shortcut.id)") {
                     // From this section only: another one may keep it.
                     _ = library.assignDock(shortcut, to: library.dockShelf.sections(holding: shortcut.id).subtracting([part.id]))
                 }
             }
             .padding(.leading, Desk.pt(50) + Desk.pt(26) * CGFloat(depth))
         }
+    }
+
+    /// What a section of the dock holds for the source in use.
+    private func sectionSummary(_ part: DockSection, shortcuts count: Int, folders inside: Int) -> String {
+        let shortcuts = InterfaceLanguage.format(count == 1 ? "%lld raccourci" : "%lld raccourcis", count)
+        guard part.isFolder else { return count == 0 ? InterfaceLanguage.text("Vide : elle n’apparaît pas dans le dock.") : shortcuts }
+        let folders = inside > 0 ? " · " + InterfaceLanguage.format(inside == 1 ? "%lld dossier" : "%lld dossiers", inside) : ""
+        return InterfaceLanguage.text("Dossier") + " · " + shortcuts + folders
     }
 
     private func renameDockSection(_ part: DockSection) {
@@ -1275,7 +1289,7 @@ struct PlaybackSettingsView: View {
                     Spacer(minLength: 0)
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.cyan) }
                 }
-                Text(LocalizedStringKey(choice.title)).font(Desk.font(.callout, .semibold)).lineLimit(1)
+                Text(LocalizedStringKey(choice.title)).font(Desk.font(.callout, .semibold)).lineLimit(1).minimumScaleFactor(0.85)
                 Text(LocalizedStringKey(choice.subtitle)).font(Desk.font(.caption2)).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
             }
             .padding(Desk.pt(12)).frame(maxWidth: .infinity, alignment: .leading)
@@ -1284,7 +1298,7 @@ struct PlaybackSettingsView: View {
             .contentShape(tile)
         }
         .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
-        .accessibilityLabel("Thème \(choice.title)").accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel("Thème \(InterfaceLanguage.text(choice.title))").accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings-dock-theme-\(choice.rawValue)")
         .deskTarget("dock-theme-\(choice.rawValue)") { dockTheme = choice }
     }
@@ -1319,14 +1333,14 @@ struct PlaybackSettingsView: View {
                     Image(systemName: symbol).font(Desk.system(20, .semibold)).foregroundStyle(.cyan)
                     Spacer(minLength: 0)
                     if let badge {
-                        Text(badge).font(Desk.system(10, .bold)).tracking(1.1).lineLimit(1)
+                        Text(LocalizedStringKey(badge)).font(Desk.system(10, .bold)).tracking(1.1).lineLimit(1)
                             .padding(.horizontal, Desk.pt(7)).padding(.vertical, Desk.pt(3))
                             .foregroundStyle(.cyan).background(Color.cyan.opacity(0.18), in: Capsule())
                     }
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.cyan) }
                 }
                 Text(LocalizedStringKey(title)).font(Desk.font(.headline, .semibold)).lineLimit(1)
-                Text(subtitle).font(Desk.font(.caption)).foregroundStyle(.secondary)
+                Text(LocalizedStringKey(subtitle)).font(Desk.font(.caption)).foregroundStyle(.secondary)
                     .lineLimit(4, reservesSpace: true).fixedSize(horizontal: false, vertical: true)
             }
             .padding(Desk.pt(14)).frame(maxWidth: .infinity, alignment: .leading)
@@ -1335,7 +1349,7 @@ struct PlaybackSettingsView: View {
             .contentShape(tile)
         }
         .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
-        .accessibilityLabel("Préréglage \(title)").accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel("Préréglage \(InterfaceLanguage.text(title))").accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings-preset-\(id)")
         .deskTarget("preset-\(id)", perform: action)
     }
@@ -1344,12 +1358,13 @@ struct PlaybackSettingsView: View {
     private var graphicsSettings: some View {
         VStack(alignment: .leading, spacing: Desk.pt(16)) {
             section("Qualité graphique", "Comme dans un jeu : un préréglage règle d’un coup le verre, les mouvements, le repère du panneau actif, les fonds et l’aperçu des chaînes. Automatique suit l’appareil.") {
-                Label("Appareil détecté : \(FluxGraphics.device.title). Conseillé : \(recommended.title).", systemImage: Self.deviceSymbol)
+                Label("Appareil détecté : \(InterfaceLanguage.text(FluxGraphics.device.title)). Conseillé : \(InterfaceLanguage.text(recommended.title)).",
+                      systemImage: Self.deviceSymbol)
                     .font(Desk.font(.callout, .medium)).foregroundStyle(.white.opacity(0.86))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .top, spacing: Desk.pt(12)) {
                     qualityTile(id: "automatic", symbol: "wand.and.stars", title: "Automatique",
-                                subtitle: "Suit l’appareil : \(recommended.title) sur celui-ci.",
+                                subtitle: InterfaceLanguage.format("Suit l’appareil : %@ sur celui-ci.", InterfaceLanguage.text(recommended.title)),
                                 selected: automaticShown, action: applyAutomatic)
                     ForEach(FluxQualityPreset.allCases) { preset in
                         qualityTile(id: preset.rawValue, symbol: preset.symbol, title: preset.title, subtitle: preset.subtitle,
@@ -1396,7 +1411,7 @@ struct PlaybackSettingsView: View {
                 #endif
                 DeskChoice(title: "Repère du panneau actif", options: FluxPanelGlint.allCases.map { ($0, $0.title) },
                            selection: detail($panelGlint))
-                Text(Self.glintCaption).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(LocalizedStringKey(Self.glintCaption)).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 DeskToggle(title: "Afficher les fonds", isOn: detail(Binding(get: { stage != .off }, set: { stage = $0 ? .orbit : .off })))
                 Text("Les images dessinées derrière les écrans, choisies dans le studio. Elles disparaissent pendant la lecture plein écran.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -1496,7 +1511,7 @@ struct PlaybackSettingsView: View {
             .contentShape(tile)
         }
         .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
-        .accessibilityLabel("Mode \(mode.title.lowercased())").accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel("Mode \(InterfaceLanguage.text(mode.title).lowercased())").accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings-remote-mode-\(mode.rawValue)")
         // Without its place the pointer could not press it: from « Souris »,
         // « Classique » could not be chosen (David, 27/11).
@@ -1519,7 +1534,7 @@ struct PlaybackSettingsView: View {
             .contentShape(tile)
         }
         .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
-        .accessibilityLabel("Pointeur \(shape.title.lowercased())").accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel("Pointeur \(InterfaceLanguage.text(shape.title).lowercased())").accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings-pointer-shape-\(shape.rawValue)")
         .deskTarget("pointer-shape-\(shape.rawValue)") { pointerShape = shape }
     }
@@ -1542,7 +1557,7 @@ struct PlaybackSettingsView: View {
             .contentShape(tile)
         }
         .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
-        .accessibilityLabel("Couleur \(color.title.lowercased())").accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel("Couleur \(InterfaceLanguage.text(color.title).lowercased())").accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings-pointer-color-\(color.rawValue)")
         .deskTarget("pointer-color-\(color.rawValue)") { pointerColor = color }
     }
@@ -1588,61 +1603,36 @@ struct PlaybackSettingsView: View {
         openStudio?(shelf)
         #endif
     }
-    private func studioTile(_ shelf: StudioShelf, line: String) -> some View {
-        let tile = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
-        return Button { showStudio(shelf) } label: {
-            HStack(spacing: Desk.pt(14)) {
-                Image(systemName: shelf.symbol).font(Desk.system(26, .semibold)).foregroundStyle(.cyan)
-                    .frame(width: Desk.pt(44))
-                VStack(alignment: .leading, spacing: Desk.pt(4)) {
-                    Text(LocalizedStringKey(shelf.title)).font(Desk.font(.headline, .semibold))
-                    Text(line).font(Desk.font(.caption)).foregroundStyle(.secondary).lineLimit(2)
-                }
-                Spacer(minLength: Desk.pt(8))
-                Image(systemName: "arrow.up.left.and.arrow.down.right").foregroundStyle(.secondary)
-            }
-            .padding(Desk.pt(14)).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.06), in: tile)
-            .overlay(tile.strokeBorder(.white.opacity(0.12), lineWidth: 1).allowsHitTesting(false))
-            .contentShape(tile)
+
+    private func studioAction(_ shelf: StudioShelf) -> some View {
+        Button { showStudio(shelf) } label: {
+            Label("Essayer en plein écran", systemImage: "arrow.up.left.and.arrow.down.right")
         }
-        .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
-        .accessibilityLabel("Studio d’apparence, \(shelf.title.lowercased())")
+        .deskKey(prominent: true)
+        .accessibilityLabel(Text("Essayer en plein écran") + Text(verbatim: " · ") + Text(LocalizedStringKey(shelf.title)))
         .accessibilityIdentifier("settings-studio-\(shelf.rawValue)")
         .deskTarget("studio-\(shelf.rawValue)") { showStudio(shelf) }
     }
     #endif
 
-    /// Up to the 0.9.15 the theme was on the page of the dock, and the three
-    /// screens each had a section of colours: "reorganise les options,
-    /// interface, theme et dock etc les section c mal foutu je trouve"
-    /// (David, 28/11). Apparence holds what is looked at, the dock its own.
+    /// Unified Apparence menu: every setting appears once, in a clear order,
+    /// with no duplicate Studio section and no truncated system Picker.
     private var appearanceSettings: some View {
         VStack(alignment: .leading, spacing: Desk.pt(16)) {
-            Picker("Langue de l’interface", selection: $interfaceLanguage) {
-                Text("Langue de l’appareil").tag("system")
-                ForEach(InterfaceLanguage.options, id: \.0) { code, name in
-                    Text(verbatim: name).tag(code)
-                }
-            }.accessibilityIdentifier("settings-interface-language")
+            languageSection
             selectionColorSection
-            #if os(macOS) || os(tvOS)
-            section("Studio d’apparence", "Les fonds de chaque écran, seuls ou en diaporama, et le thème du dock et des fenêtres, écran par écran. Tout s’essaie en plein écran avant d’être gardé.") {
-                HStack(spacing: Desk.pt(12)) {
-                    studioTile(.backdrops, line: "\(FluxBackdropLibrary.art.count) fonds dessinés, diaporama")
-                    studioTile(.dock, line: "\(FluxDockTheme.allCases.count) thèmes : d’aujourd’hui, rétro et dessinés")
-                }
-            }
-            titlePictureSection
-            #endif
-            // The dock and its theme are drawn by the window, not over the
-            // picture nor in a sheet.
             if inline && !overPlayback { themeSection }
+            #if os(macOS) || os(tvOS)
+            backdropsSection
+            #endif
             section("Couleurs des écrans", "Les repères de chaque écran et son fond uni.") {
                 environmentColours(.cinema, selection: $cinemaTheme)
                 environmentColours(.videoClub, selection: $seriesTheme)
                 environmentColours(.livingRoom, selection: $tvTheme)
             }
+            #if os(macOS) || os(tvOS)
+            titlePictureSection
+            #endif
             section("Fiches et jaquettes", "La fiche des films et séries présente la description, la boîte du titre, la lecture et les favoris.") {
                 ForEach(ClubInterfaceProfile.allCases) { concept in
                     Button { clubProfile = concept } label: {
@@ -1670,15 +1660,6 @@ struct PlaybackSettingsView: View {
                 Text("Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube. Le film lui-même n’est jamais lu à leur place.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 DeskChoice(title: "Taille des cartes", options: [("cinema", "Grand écran"), ("compact", "Compacte")], selection: $density)
-                // The quality of the display has its own page: Graphismes.
-                // Everything this page shows goes back to its default.
-                settingsKey("Apparence par défaut") {
-                    artwork = true; onlineTrailers = true; density = "cinema"; clubProfile = .neoVideoClub
-                    cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
-                    selectionShade = SelectionShade.defaultValue
-                    selectionColor = .defaultValue
-                    if inline && !overPlayback { dockTheme = .defaultValue; spaceThemes = ""; themeScope = .defaultValue }
-                }
             }
             #if !os(tvOS)
             section("Télécommande à l’écran", "La télécommande dessinée sur le catalogue, et son allure.") {
@@ -1687,8 +1668,106 @@ struct PlaybackSettingsView: View {
                            selection: $remoteAppearance)
             }
             #endif
+            section("Apparence par défaut", "Réinitialiser l’apparence de tous les écrans.") {
+                Button {
+                    artwork = true; onlineTrailers = true; density = "cinema"; clubProfile = .neoVideoClub
+                    cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
+                    selectionShade = SelectionShade.defaultValue
+                    selectionColor = .defaultValue
+                    storedBackdrops = ""
+                    if inline && !overPlayback { dockTheme = .defaultValue; spaceThemes = ""; themeScope = .defaultValue }
+                } label: {
+                    Text("Apparence par défaut")
+                }
+                .deskKey()
+                .accessibilityIdentifier("settings-appearance-reset")
+                .deskTarget("appearance-reset") {
+                    artwork = true; onlineTrailers = true; density = "cinema"; clubProfile = .neoVideoClub
+                    cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
+                    selectionShade = SelectionShade.defaultValue
+                    selectionColor = .defaultValue
+                    storedBackdrops = ""
+                    if inline && !overPlayback { dockTheme = .defaultValue; spaceThemes = ""; themeScope = .defaultValue }
+                }
+            }
         }
     }
+
+    /// Full native language pills in the app's own style — compact rows for all
+    /// 33 languages, never truncated on Apple TV or Mac, with `FluxSelection`
+    /// frame and no system Picker/Menu.
+    private var languageSection: some View {
+        let choices: [(code: String, label: String, native: Bool)] =
+            [("system", InterfaceLanguage.text("Langue de l’appareil"), false)]
+            + InterfaceLanguage.options.map { ($0.0, $0.1, true) }
+        return section("Langue", "La langue des menus et des messages.") {
+            DeskFlow(spacing: Desk.pt(6)) {
+                ForEach(choices, id: \.code) { choice in
+                    let selected = interfaceLanguage == choice.code
+                    Button { interfaceLanguage = choice.code } label: {
+                        HStack(spacing: Desk.pt(5)) {
+                            Text(verbatim: choice.label)
+                                .font(Desk.font(.caption, selected ? .semibold : .medium))
+                                .lineLimit(1)
+                                .fixedSize()
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(Desk.font(.caption2, .bold))
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, Desk.pt(11)).padding(.vertical, Desk.pt(6))
+                        .frame(minWidth: Desk.pt(56))
+                        .background(selected ? Color.cyan.opacity(0.34) : Color.white.opacity(0.08), in: Capsule())
+                        .overlay(Capsule().strokeBorder(selected ? Color.cyan.opacity(0.85) : Color.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(DeskFocusStyle(radius: Desk.pt(18), stationary: true))
+                    .accessibilityLabel("\(InterfaceLanguage.text("Langue")) : \(choice.label)")
+                    .accessibilityValue(selected ? "Sélectionné" : "")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("settings-interface-language-\(choice.code)")
+                    .deskTarget("interface-language-\(choice.code)") { interfaceLanguage = choice.code }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings-interface-language")
+        }
+    }
+
+    #if os(macOS) || os(tvOS)
+    private var backdropSummaryLine: String {
+        let choices = FluxBackdropChoices.reading(storedBackdrops)
+        let base: String
+        switch choices.all.mode {
+        case .automatic: base = InterfaceLanguage.text("Automatique")
+        case .plain: base = InterfaceLanguage.text("Fond uni")
+        case .pictures:
+            let count = choices.all.shown.count
+            if count > 1 { base = "\(InterfaceLanguage.text("Diaporama")) (\(count))" }
+            else { base = InterfaceLanguage.text("Image fixe") }
+        }
+        let ownCount = choices.own.count
+        if ownCount > 0 {
+            return "\(base) · \(InterfaceLanguage.text("Écran par écran")) (\(ownCount))"
+        }
+        return "\(base) · \(InterfaceLanguage.text("Tous les écrans"))"
+    }
+
+    private var backdropsSection: some View {
+        section("Fonds d’écran", "Les images derrière chaque écran, seules ou en diaporama.") {
+            HStack(spacing: Desk.pt(12)) {
+                Text(verbatim: backdropSummaryLine)
+                    .font(Desk.font(.callout, .medium))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                studioAction(.backdrops)
+            }
+        }
+    }
+    #endif
 
     /// "les elements selectionné on va faire le faire en rouge en fait, ou
     /// choix de la couleur du cadre des elements selectionné dans le menu
@@ -1713,7 +1792,7 @@ struct PlaybackSettingsView: View {
                     .frame(width: Desk.pt(62), height: Desk.pt(36))
                     .environment(\.fluxSelectionColor, color)
                 HStack(spacing: Desk.pt(5)) {
-                    Text(LocalizedStringKey(color.title)).font(Desk.font(.caption, selected ? .semibold : .regular)).lineLimit(1)
+                    Text(LocalizedStringKey(color.title)).font(Desk.font(.caption, selected ? .semibold : .regular)).lineLimit(1).fixedSize()
                     if selected { Image(systemName: "checkmark").font(Desk.font(.caption2, .bold)) }
                 }
             }
@@ -1722,7 +1801,7 @@ struct PlaybackSettingsView: View {
             .background(.white.opacity(selected ? 0.14 : 0.05), in: tile)
             .contentShape(tile)
         }
-        .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
+        .buttonStyle(DeskFocusStyle(radius: Desk.pt(14), stationary: true))
         .accessibilityLabel(Text("Couleur de la sélection") + Text(verbatim: " : ") + Text(LocalizedStringKey(color.title)))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings-selection-color-\(color.rawValue)")
@@ -1731,27 +1810,30 @@ struct PlaybackSettingsView: View {
 
     /// The theme of the dock and the windows, on every screen or screen by screen.
     private var themeSection: some View {
-        section("Thème", "L’apparence du dock et des fenêtres — la colonne, les panneaux, les fiches, les réglages et les messages —, sur tous les écrans. Un écran peut garder le sien : le studio les essaie en plein écran, écran par écran.") {
-            ForEach(FluxDockTheme.Family.allCases) { family in
-                Text(LocalizedStringKey(family.title)).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
-                // Built at once: the keys reach a theme below the edge of the page.
-                DeskGrid(minimum: 170, spacing: Desk.pt(10)) {
-                    ForEach(family.themes) { choice in themeTile(choice) }
-                }
+        let own = FluxDockThemeChoices.parse(spaceThemes)
+        return section("Thème", "L’apparence du dock et des fenêtres, sur tous les écrans ou écran par écran.") {
+            HStack(spacing: Desk.pt(10)) {
+                #if os(macOS) || os(tvOS)
+                studioAction(.dock)
+                #endif
+                if !own.isEmpty { settingsKey("Le même thème sur tous les écrans") { spaceThemes = "" } }
+            }
+            if !own.isEmpty {
+                Text(InterfaceLanguage.text("Gardent leur propre thème :") + " "
+                     + FluxSpace.allCases.compactMap { space in
+                         own[space].map { "\(InterfaceLanguage.text(space.title)) (\(InterfaceLanguage.text($0.title)))" }
+                     }.joined(separator: ", ") + ".")
+                    .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             // "theme general et on choisit que doc ou le reste" (David, 28/11).
             DeskChoice(title: "Le thème habille", options: FluxThemeScope.allCases.map { ($0, $0.title) }, selection: $themeScope)
             Text(LocalizedStringKey(scopeCaption)).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            let own = FluxDockThemeChoices.parse(spaceThemes)
-            if !own.isEmpty {
-                Text("Gardent leur propre thème : " + FluxSpace.allCases.compactMap { space in own[space].map { "\(space.title) (\($0.title))" } }.joined(separator: ", ") + ".")
-                    .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: Desk.pt(10)) {
-                #if os(macOS) || os(tvOS)
-                settingsKey("Un thème par écran", prominent: true) { showStudio(.dock) }
-                #endif
-                if !own.isEmpty { settingsKey("Le même thème sur tous les écrans") { spaceThemes = "" } }
+            ForEach(FluxDockTheme.Family.allCases) { family in
+                Text(LocalizedStringKey(family.title)).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
+                // Built at once: the keys reach a theme below the edge of the page.
+                DeskGrid(minimum: Desk.pt(170), spacing: Desk.pt(10)) {
+                    ForEach(family.themes) { choice in themeTile(choice) }
+                }
             }
         }
     }
@@ -1765,7 +1847,7 @@ struct PlaybackSettingsView: View {
         section("Image du titre", "Derrière le film ou la série sélectionnés, leur image remplit l’écran. Elle est assombrie là où se lisent la fiche, le haut de l’écran et les titres, davantage sur une image claire.") {
             DeskChoice(title: "Assombrissement", options: SelectionShade.allCases.map { ($0, $0.title) }, selection: $selectionShade)
                 .disabled(!artwork)
-            Text(artwork ? shadeCaption(selectionShade) : "Les jaquettes sont masquées (Fiches et jaquettes) : les écrans gardent leur fond.")
+            Text(LocalizedStringKey(artwork ? shadeCaption(selectionShade) : "Les jaquettes sont masquées (Fiches et jaquettes) : les écrans gardent leur fond."))
                 .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -1782,8 +1864,8 @@ struct PlaybackSettingsView: View {
 
     /// The colours of one screen: its name, then its themes.
     @ViewBuilder private func environmentColours(_ environment: MediaEnvironment, selection: Binding<VideoClubTheme>) -> some View {
-        Text(LocalizedStringKey(environment.kind.frenchTitle)).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
-        DeskGrid(minimum: 160, spacing: Desk.pt(10)) {
+        Text(InterfaceLanguage.text(environment.kind.frenchTitle)).font(Desk.font(.headline, .semibold)).foregroundStyle(.secondary)
+        DeskGrid(minimum: Desk.pt(160), spacing: Desk.pt(10)) {
             ForEach(VideoClubTheme.allCases, id: \.self) { candidate in themeButton(candidate, selection: selection, place: environment.title) }
         }
     }
@@ -1801,13 +1883,13 @@ struct PlaybackSettingsView: View {
                     Spacer(minLength: 0)
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white) }
                 }
-                Text(LocalizedStringKey(candidate.title)).font(Desk.font(.callout, .semibold)).lineLimit(1)
+                Text(LocalizedStringKey(candidate.title)).font(Desk.font(.callout, .semibold)).lineLimit(1).minimumScaleFactor(0.85)
                 Text(LocalizedStringKey(candidate.subtitle)).font(Desk.font(.caption2)).foregroundStyle(.secondary).lineLimit(2)
             }.padding(Desk.pt(12)).frame(maxWidth: .infinity, alignment: .leading)
                 .background(.white.opacity(selected ? 0.15 : 0.05), in: RoundedRectangle(cornerRadius: Desk.pt(14)))
                 .overlay(RoundedRectangle(cornerRadius: Desk.pt(14)).strokeBorder(Color(red: palette.accent.x, green: palette.accent.y, blue: palette.accent.z).opacity(selected ? 0.95 : 0.15), lineWidth: selected ? 2 : 1))
         }.buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
-        .accessibilityLabel(candidate.title + (selected ? ", sélectionné" : ""))
+        .accessibilityLabel(selected ? InterfaceLanguage.format("%@, sélectionné", InterfaceLanguage.text(candidate.title)) : InterfaceLanguage.text(candidate.title))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .deskTarget("theme-\(place)-\(candidate.rawValue)") { selection.wrappedValue = candidate }
     }
@@ -1831,8 +1913,9 @@ struct PlaybackSettingsView: View {
 
     private func choice(_ title: String, value: Binding<Int>, values: [Int], unit: String) -> some View {
         let choices = Array(Set(values + [value.wrappedValue])).sorted()
+        // The units are words of the catalogue too: "%lld s", "%lld ms", "%lld Mbit/s".
         return DeskChoice(title: title,
-                          options: choices.map { ($0, $0 == 0 && unit == "Mbit/s" ? "Automatique" : unit.isEmpty ? "\($0)" : "\($0) \(unit)") },
+                          options: choices.map { ($0, $0 == 0 && unit == "Mbit/s" ? "Automatique" : unit.isEmpty ? "\($0)" : InterfaceLanguage.format("%lld " + unit, $0)) },
                           selection: value)
     }
 
@@ -1856,7 +1939,7 @@ struct PlaybackSettingsView: View {
             HStack(spacing: Desk.pt(10)) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(Desk.font(.body)).foregroundStyle(selected ? Color.cyan : Color.white.opacity(0.5))
-                Text(LocalizedStringKey(title)).font(Desk.font(.body, selected ? .semibold : .regular)).lineLimit(1)
+                Text(LocalizedStringKey(title)).font(Desk.font(.body, selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(9))
@@ -1865,7 +1948,7 @@ struct PlaybackSettingsView: View {
             .contentShape(shape)
         }
         .buttonStyle(DeskFocusStyle(radius: Desk.pt(12)))
-        .accessibilityLabel(title).accessibilityValue(selected ? "Sélectionnée" : "")
+        .accessibilityLabel(LocalizedStringKey(title)).accessibilityValue(selected ? "Sélectionnée" : "")
         .deskTarget("track-\(list)-\(title)", perform: action)
     }
 }

@@ -618,7 +618,7 @@ struct FluxDock: View {
         .scaleEffect(focused && !reduceMotion ? (metrics.hero ? 1.06 : 1.12) : 1, anchor: anchor)
         .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.85), value: focused)
         #endif
-        .accessibilityLabel(tile.full)
+        .accessibilityLabel(LocalizedStringKey(tile.full))
         .accessibilityValue(tile.destination.map(selection.contains) == true ? "Sélectionné" : open ? "Ouvert" : "")
         .accessibilityIdentifier("navigation-\(id)")
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
@@ -632,7 +632,7 @@ struct FluxDock: View {
             if tile.destination == nil { manage?(tile.entry) }
         })
         #else
-        .help(tile.destination == nil ? "" : tile.full)
+        .help(tile.destination == nil ? "" : LocalizedStringKey(tile.full))
         .simultaneousGesture(reorderGesture(tile))
         .contextMenu { tileMenu(tile); menu }
         #endif
@@ -750,7 +750,7 @@ struct FluxDock: View {
                 Button("Images de ses titres") { folderSymbol?(sectionID, nil) }
                 Divider()
                 ForEach(DockSection.symbols, id: \.self) { symbol in
-                    Button { folderSymbol?(sectionID, symbol) } label: { Label(DockSection.symbolTitle(symbol), systemImage: symbol) }
+                    Button { folderSymbol?(sectionID, symbol) } label: { Label(LocalizedStringKey(DockSection.symbolTitle(symbol)), systemImage: symbol) }
                 }
             }
             Button("Gérer le dossier…") { manage?(tile.entry) }
@@ -764,7 +764,7 @@ struct FluxDock: View {
         }
         Picker("Thème", selection: themeChoice) {
             ForEach(FluxDockTheme.Family.allCases) { family in
-                Section(family.title) {
+                Section(LocalizedStringKey(family.title)) {
                     ForEach(family.themes) { choice in Text(LocalizedStringKey(choice.title)).tag(choice) }
                 }
             }
@@ -824,7 +824,7 @@ private struct FluxDockBubble: View {
     let metrics: FluxDockMetrics
 
     var body: some View {
-        Text(text).font(.system(size: metrics.label, weight: .semibold)).lineLimit(1)
+        Text(LocalizedStringKey(text)).font(.system(size: metrics.label, weight: .semibold)).lineLimit(1)
             .foregroundStyle(.white)
             .padding(.horizontal, metrics.label * 0.8).padding(.vertical, metrics.label * 0.38)
             .background(Color(red: 0.06, green: 0.065, blue: 0.08).opacity(0.92), in: Capsule())
@@ -907,7 +907,7 @@ private struct FluxDockFanView: View {
         .focusSection()
         #endif
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(fan.title)
+        .accessibilityLabel(LocalizedStringKey(fan.title))
         .accessibilityIdentifier("dock-fan")
     }
 
@@ -976,7 +976,8 @@ private struct FluxDockFanView: View {
 
     private var listRow: some View {
         line(id: DockEntry.fanAllID,
-             name: fan.listTitle ?? (fan.more > 0 ? "Tout afficher · \(fan.more) de plus" : fan.rows.isEmpty ? "Liste vide · l’ouvrir" : "Ouvrir la liste"),
+             name: fan.listTitle ?? (fan.more > 0 ? InterfaceLanguage.format("Tout afficher · %lld de plus", fan.more)
+                                     : fan.rows.isEmpty ? "Liste vide · l’ouvrir" : "Ouvrir la liste"),
              action: openList) {
             Image(systemName: fan.lastSymbol).font(.system(size: side * 0.5, weight: .medium))
                 .symbolRenderingMode(.hierarchical).foregroundStyle(.white)
@@ -1030,7 +1031,7 @@ private struct FluxDockFanView: View {
         .focusable().focused(systemFocus, equals: id).focusEffectDisabled()
         #endif
         .id(id)
-        .accessibilityLabel(name)
+        .accessibilityLabel(LocalizedStringKey(name))
         .accessibilityIdentifier(id)
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
         .background(TVCatalogControlFrameProbe(identifier: id).allowsHitTesting(false))
@@ -1038,7 +1039,7 @@ private struct FluxDockFanView: View {
     }
 
     private func label(_ name: String, focused: Bool) -> some View {
-        Text(name).font(.system(size: metrics.label, weight: .semibold)).lineLimit(1)
+        Text(LocalizedStringKey(name)).font(.system(size: metrics.label, weight: .semibold)).lineLimit(1)
             .foregroundStyle(FluxSelection.ink(focused, otherwise: Color.white))
             .padding(.horizontal, metrics.label * 0.8).padding(.vertical, metrics.label * 0.42)
             .background(FluxSelection.fill(focused, otherwise: Color(red: 0.06, green: 0.065, blue: 0.08).opacity(0.90)), in: Capsule())
@@ -1225,7 +1226,7 @@ struct FluxDockArt: View {
         }
         .overlay(alignment: .topTrailing) {
             if let badge {
-                Text(badge).font(.system(size: max(9, side * 0.21), weight: .heavy)).lineLimit(1).fixedSize()
+                Text(LocalizedStringKey(badge)).font(.system(size: max(9, side * 0.21), weight: .heavy)).lineLimit(1).fixedSize()
                     .foregroundStyle(.black)
                     .padding(.horizontal, side * 0.09).padding(.vertical, side * 0.03)
                     .background(tint, in: Capsule())
@@ -1262,7 +1263,7 @@ struct FluxDockCell: View {
                                   shrinks: tile.destination != nil)
                         .frame(maxWidth: .infinity)
                 } else {
-                    Text(tile.name)
+                    Text(LocalizedStringKey(tile.name))
                         .font(.system(size: metrics.label, weight: .semibold)).lineLimit(1)
                         .minimumScaleFactor(tile.destination == nil ? 1 : 0.8)
                         .truncationMode(.tail)
@@ -1525,9 +1526,9 @@ struct DeskHeaderButton: View {
         .buttonStyle(FluxBareButtonStyle())
         #if os(macOS)
         .onHover { hovered = $0 }
-        .help(title)
+        .help(LocalizedStringKey(title))
         #endif
-        .accessibilityLabel(title).accessibilityIdentifier(identifier)
+        .accessibilityLabel(LocalizedStringKey(title)).accessibilityIdentifier(identifier)
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
         .background(CatalogDetailControlFrameProbe(identifier: identifier).allowsHitTesting(false))
         #endif
@@ -1576,7 +1577,7 @@ struct DeskRailCaption: View {
     var body: some View {
         Turned {
             // As the name at the top of the column, finer since the 0.9.18.
-            Text(title).font(.system(size: Desk.tv(21), weight: .semibold))
+            Text(LocalizedStringKey(title)).font(.system(size: Desk.tv(21), weight: .semibold))
                 .tracking(1.5).foregroundStyle(DeskColumnInk.title).lineLimit(1).fixedSize()
                 .rotationEffect(.degrees(leading ? -90 : 90))
         }

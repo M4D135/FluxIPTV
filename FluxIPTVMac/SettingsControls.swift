@@ -84,7 +84,7 @@ struct DeskToggle: View {
             .background(.white.opacity(0.06), in: shape)
             .contentShape(shape)
         }
-        .buttonStyle(DeskFocusStyle(radius: Desk.pt(14)))
+        .buttonStyle(DeskFocusStyle(radius: Desk.pt(14), stationary: true))
         .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(Text(LocalizedStringKey(title))).accessibilityValue(isOn ? "Activé" : "Désactivé")
         .deskTarget("toggle-\(title)") { isOn.toggle() }

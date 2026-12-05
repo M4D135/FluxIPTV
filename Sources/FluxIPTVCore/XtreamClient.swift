@@ -159,6 +159,53 @@ public struct XtreamClient: Sendable {
         return Self.titleInfo(object, item: item)
     }
 
+    /// Programme schedule for a single live channel: asks for the full channel
+    /// table (`get_simple_data_table`) first, and falls back to the short schedule
+    /// (`get_short_epg`) when the first call is refused, invalid, or empty.
+    public func fetchChannelProgrammes(
+        server: URL, username: String, password: String,
+        streamID: String, channelID: String, shortLimit: Int = XtreamGuide.defaultShortLimit
+    ) async throws -> [EPGProgramme] {
+        let trimmedStream = streamID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedStream.isEmpty else { return [] }
+        var tableSucceededEmpty = false
+        do {
+            try Task.checkCancellation()
+            let table = try await request(
+                server: server, username: username, password: password,
+                action: "get_simple_data_table",
+                parameters: [URLQueryItem(name: "stream_id", value: trimmedStream)]
+            )
+            guard XtreamGuide.isValidResponse(table) else { throw IPTVError.invalidResponse }
+            let programmes = XtreamGuide.parse(table, channelID: channelID)
+            if !programmes.isEmpty { return programmes }
+            tableSucceededEmpty = true
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+        }
+        try Task.checkCancellation()
+        do {
+            let short = try await request(
+                server: server, username: username, password: password,
+                action: "get_short_epg",
+                parameters: [
+                    URLQueryItem(name: "stream_id", value: trimmedStream),
+                    URLQueryItem(name: "limit", value: String(max(1, shortLimit)))
+                ]
+            )
+            guard XtreamGuide.isValidResponse(short) else { throw IPTVError.invalidResponse }
+            return XtreamGuide.parse(short, channelID: channelID)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            if tableSucceededEmpty { return [] }
+            throw error
+        }
+    }
+
     /// The answer about one title: what it says first, then what the list
     /// said of it. The picture of a film comes from here; a list of films
     /// seldom gives one.

@@ -62,15 +62,16 @@ struct MediaDetailPresentation: View {
     @State private var automaticTrailerCancelled = false
     /// What was learnt on line about the trailer of this title (`TrailerFinder`).
     @State private var trailerPlan: TrailerPlan?
+    /// The YouTube app refused to open its link on this Apple TV (David, 5/12).
+    @State private var youtubeAppMissing = false
     @State private var seasons: [IPTVSeason] = []
     @State private var selectedEpisodeID: String?
     @State private var seasonLoading = false
     @State private var seasonFailed = false
     @State private var seasonReload = UUID()
     @State private var expandedDescription = false
-    @State private var descriptionPage = 0
-    @State private var filmSynopsisPage = 0
-    @State private var filmSynopsisPageCount = 1
+    @State private var descriptionChunk = 0
+    @State private var descriptionChunkCount = 1
     @State private var castPage = 0
     @State private var castPageCount = 1
     @State private var focusedID = "play"
@@ -167,15 +168,9 @@ struct MediaDetailPresentation: View {
     }
     private var focusRows: [[String]] {
         if !item.isSeriesCollection {
-            var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite"]
-                        + (hasTrailer ? ["trailer"] : [])]
-            if trailer.phase == .countdown { rows[1].append("trailer-cancel") }
-            if trailer.isPresented { rows[1].append("trailer-back") }
+            var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite", "description"]
+                        + (trailerFocusable ? ["trailer"] : [])]
             #if os(macOS) || os(tvOS)
-            if filmSynopsisPageCount > 1 {
-                rows.append((filmSynopsisPage > 0 ? ["synopsis-previous"] : [])
-                            + (filmSynopsisPage + 1 < filmSynopsisPageCount ? ["synopsis-next"] : []))
-            }
             if castPageCount > 1 {
                 rows.append((castPage > 0 ? ["cast-previous"] : [])
                             + (castPage + 1 < castPageCount ? ["cast-next"] : []))
@@ -407,7 +402,7 @@ struct MediaDetailPresentation: View {
             }
             Spacer(minLength: 4)
             if !compact, item.isSeriesCollection { descriptionControl }
-            control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
+            control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
         }
     }
 
@@ -425,17 +420,7 @@ struct MediaDetailPresentation: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         playbackControl
-                        if hasTrailer {
-                            trailerControlWithStatus
-                            if trailer.phase == .countdown {
-                                control("trailer-cancel", title: "Rester sur la fiche", icon: "pause", iconOnly: !metrics.wide) {
-                                    cancelAutomaticTrailer(); setFocus("trailer")
-                                }
-                            }
-                            if trailer.isPresented {
-                                control("trailer-back", title: "Revoir la jaquette", icon: "photo", iconOnly: !metrics.wide, action: returnFromTrailer)
-                            }
-                        }
+                        trailerControlWithStatus
                     }
                     .padding(.vertical, 3)
                 }
@@ -470,7 +455,7 @@ struct MediaDetailPresentation: View {
 
     private var descriptionControl: some View {
         control("description", title: "Description complète", icon: "text.alignleft") {
-            descriptionPage = 0; expandedDescription = true; setFocus("description-back")
+            descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
         }
     }
 
@@ -594,7 +579,7 @@ struct MediaDetailPresentation: View {
             .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    private func control(_ id: String, title: String, icon: String, primary: Bool = false, iconOnly: Bool = false, action: @escaping () -> Void) -> some View {
+    private func control(_ id: String, title: String, icon: String, primary: Bool = false, iconOnly: Bool = false, disabled: Bool = false, action: @escaping () -> Void) -> some View {
         FluxHoldButton(hold: id == "favorite" ? quickFavorite : nil, action: { cancelAutomaticTrailer(); setFocus(id); action() }) {
             Group {
                 if iconOnly { Image(systemName: icon).accessibilityLabel(LocalizedStringKey(title)) }
@@ -620,15 +605,16 @@ struct MediaDetailPresentation: View {
             #endif
             .focused($nativeFocus, equals: id)
             .focusEffectDisabled()
+            .disabled(disabled)
             #if os(tvOS)
             .fluxPointerTarget(id, $nativeFocus)
             #endif
             .id(id)
             .accessibilityIdentifier("media-detail-\(id)")
             #if os(tvOS) && FLUX_CATALOG_UI_TESTING
-            .background(TVCatalogControlFrameProbe(identifier: "media-detail-\(id)").allowsHitTesting(false))
+            .background(TVCatalogControlFrameProbe(identifier: "media-detail-\(id)", disabled: disabled).allowsHitTesting(false))
             #elseif os(macOS) && FLUX_CATALOG_UI_TESTING
-            .background(CatalogDetailControlFrameProbe(identifier: "media-detail-\(id)").allowsHitTesting(false))
+            .background(CatalogDetailControlFrameProbe(identifier: "media-detail-\(id)", disabled: disabled).allowsHitTesting(false))
             #endif
             #if !os(tvOS)
             .onHover { inside in
@@ -640,15 +626,21 @@ struct MediaDetailPresentation: View {
             #endif
     }
 
-    private var descriptionPages: [String] {
-        #if os(iOS)
-        let pageLength = 850
-        #else
-        let pageLength = 520
-        #endif
-        // Cut once for each synopsis: the screen reads its pages five times.
-        return SynopsisPages.reading(synopsis, length: pageLength)
+    /// The largest size that still holds the whole text on one screen, or the
+    /// smallest with scrolling when even it overflows (David, 4/12 : « pas de
+    /// multipage »). Measured with the renderer's own metrics.
+    private static func fittedDescriptionSize(_ text: String, width: CGFloat, height: CGFloat,
+                                              textSize: CGFloat, lineSpacing: CGFloat) -> (size: CGFloat, scrollable: Bool) {
+        let smallest = textSize * 0.6
+        var size = textSize
+        while size > smallest + 0.5 {
+            if MediaDetailReading.singlePage(text, width: width, height: height, fontSize: size, lineSpacing: lineSpacing) { return (size, false) }
+            size -= textSize * 0.08
+        }
+        if MediaDetailReading.singlePage(text, width: width, height: height, fontSize: smallest, lineSpacing: lineSpacing) { return (smallest, false) }
+        return (smallest, true)
     }
+
     private var descriptionScreen: some View {
         GeometryReader { geometry in
             #if os(iOS)
@@ -663,37 +655,60 @@ struct MediaDetailPresentation: View {
             let contentWidth = Desk.tv(1500)
             let wide = true
             #endif
+            let padding = wide ? Desk.tv(60) : 24
+            let lineSpacing = Desk.tv(10)
+            let textWidth = min(geometry.size.width, contentWidth) - 2 * padding
+            let room = max(textSize * 2, geometry.size.height - 2 * padding - titleSize * 1.7 - Desk.tv(60))
+            let fitted = Self.fittedDescriptionSize(synopsis, width: textWidth, height: room, textSize: textSize, lineSpacing: lineSpacing)
+            let chunks = fitted.scrollable
+                ? MediaDetailReading.pages(synopsis, width: textWidth, height: room / 3, navigationHeight: 0, fontSize: fitted.size, lineSpacing: lineSpacing)
+                : [synopsis]
+            let chunk = min(descriptionChunk, max(0, chunks.count - 1))
             VStack(alignment: .leading, spacing: Desk.tv(28)) {
                 HStack {
                     control("description-back", title: "Retour à la fiche", icon: "chevron.left", action: closeDescription)
                     Spacer()
-                    Text("\(descriptionPage + 1) / \(descriptionPages.count)").font(.system(size: textSize * 0.72, weight: .medium)).foregroundStyle(.white.opacity(0.7))
                 }
                 Text(item.name).font(.system(size: titleSize, weight: .bold)).lineLimit(2)
-                ScrollView {
-                    Text(descriptionPages[min(descriptionPage, descriptionPages.count - 1)])
-                        .font(.system(size: textSize)).lineSpacing(Desk.tv(10))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .id(descriptionPage).transition(.opacity)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: descriptionPage)
-                }.frame(maxHeight: .infinity)
-                if descriptionPages.count > 1 {
-                    HStack {
-                        control("description-previous", title: "Page −", icon: "arrow.left") { moveDescription(-1) }.disabled(descriptionPage == 0)
-                        Spacer()
-                        control("description-next", title: "Page +", icon: "arrow.right") { moveDescription(1) }.disabled(descriptionPage + 1 >= descriptionPages.count)
+                Group {
+                    if fitted.scrollable {
+                        #if os(iOS)
+                        ScrollView {
+                            Text(synopsis)
+                                .font(.system(size: fitted.size)).lineSpacing(lineSpacing)
+                                .foregroundStyle(.white.opacity(0.94))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("media-detail-description-text")
+                        }
+                        #else
+                        Text(chunks[chunk])
+                            .font(.system(size: fitted.size)).lineSpacing(lineSpacing)
+                            .foregroundStyle(.white.opacity(0.94))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("media-detail-description-text")
+                        #endif
+                    } else {
+                        Text(synopsis)
+                            .font(.system(size: fitted.size)).lineSpacing(lineSpacing)
+                            .foregroundStyle(.white.opacity(0.94))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("media-detail-description-text")
                     }
-                }
-                Text("Haut / Bas : lire la suite  ·  Retour : retrouver la fiche")
+                }.frame(maxHeight: .infinity, alignment: .topLeading)
+                Text(fitted.scrollable ? InterfaceLanguage.text("Haut / Bas : faire défiler  ·  Retour : retrouver la fiche") : InterfaceLanguage.text("Retour : retrouver la fiche"))
                     .font(.system(size: textSize * 0.6)).foregroundStyle(.white.opacity(0.65)).frame(maxWidth: .infinity)
             }
-            .padding(wide ? Desk.tv(60) : 24)
+            .padding(padding)
             #if os(macOS) || os(tvOS)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(fullScreenBackdrop)
             #else
             .frame(maxWidth: contentWidth).frame(maxWidth: .infinity, maxHeight: .infinity)
             #endif
+            .onChange(of: chunks.count, initial: true) { _, value in
+                descriptionChunkCount = value
+                descriptionChunk = min(descriptionChunk, value - 1)
+            }
         }
         #if os(iOS)
         .background(Color(red: 0.025, green: 0.035, blue: 0.055))
@@ -701,8 +716,8 @@ struct MediaDetailPresentation: View {
         #if os(tvOS)
         .onMoveCommand { direction in
             switch direction {
-            case .up: moveDescription(-1)
-            case .down: moveDescription(1)
+            case .up: descriptionChunk = max(0, descriptionChunk - 1)
+            case .down: descriptionChunk = min(descriptionChunkCount - 1, descriptionChunk + 1)
             default: break
             }
         }
@@ -782,9 +797,8 @@ struct MediaDetailPresentation: View {
     #endif
     private func closeDescription() {
         expandedDescription = false
-        setFocus(item.isSeriesCollection ? "description" : openingFocus)
+        setFocus("description")
     }
-    private func moveDescription(_ delta: Int) { descriptionPage = max(0, min(descriptionPages.count - 1, descriptionPage + delta)) }
     private func cancelHandoff() { handoffToken = UUID(); handoffTask?.cancel(); handoffTask = nil; startingPlayback = false }
     private func dismiss() { cancelHandoff(); cancelAutomaticTrailer(); trailer.stop(); close() }
     private func startPlayback() {
@@ -810,14 +824,10 @@ struct MediaDetailPresentation: View {
         if expandedDescription {
             switch action {
             case .back, .home: closeDescription()
-            case .up, .rewind: moveDescription(-1)
-            case .down, .forward: moveDescription(1)
-            case .left: setFocus(descriptionPages.count > 1 ? "description-previous" : "description-back")
-            case .right: setFocus(descriptionPages.count > 1 ? "description-next" : "description-back")
-            case .select:
-                if focusedID == "description-previous" { moveDescription(-1) }
-                else if focusedID == "description-next" { moveDescription(1) }
-                else { closeDescription() }
+            case .up, .rewind: descriptionChunk = max(0, descriptionChunk - 1)
+            case .down, .forward: descriptionChunk = min(descriptionChunkCount - 1, descriptionChunk + 1)
+            case .left, .right: setFocus("description-back")
+            case .select: closeDescription()
             default: break
             }
             return
@@ -841,28 +851,14 @@ struct MediaDetailPresentation: View {
             case "back": dismiss()
             case "favorite": askFavorites()
             case "trailer": operateTrailer()
-            case "trailer-back": returnFromTrailer()
-            case "trailer-cancel": cancelAutomaticTrailer(); setFocus("trailer")
-            case "synopsis-previous": moveFilmSynopsis(-1)
-            case "synopsis-next": moveFilmSynopsis(1)
             case "cast-previous": moveCast(-1)
             case "cast-next": moveCast(1)
-            case "description": descriptionPage = 0; expandedDescription = true; setFocus("description-back")
+            case "description": descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
             case "retry-episodes": seasonReload = UUID()
             default: startPlayback()
             }
         default: break
         }
-    }
-
-    private func moveFilmSynopsis(_ delta: Int) {
-        guard filmSynopsisPageCount > 1 else { setFocus(openingFocus); return }
-        filmSynopsisPage = max(0, min(filmSynopsisPageCount - 1, filmSynopsisPage + delta))
-        if focusedID == "synopsis-next", filmSynopsisPage + 1 >= filmSynopsisPageCount { setFocus("synopsis-previous") }
-        if focusedID == "synopsis-previous", filmSynopsisPage == 0 { setFocus("synopsis-next") }
-        #if os(tvOS)
-        claimFocus()
-        #endif
     }
 
     private func moveCast(_ delta: Int) {
@@ -894,7 +890,22 @@ struct MediaDetailPresentation: View {
         return plan.routes(playsYouTube: TrailerPreviewController.playsYouTube, interface: trailerLanguage)
             .filter(TrailerPreviewController.supports)
     }
-    private var hasTrailer: Bool { !trailerRoutes.isEmpty || trailer.isPresented }
+    private var hasTrailer: Bool { !trailerRoutes.isEmpty || trailer.isPresented || trailerAppRoute != nil }
+
+    /// On an Apple TV, the installed YouTube app is the last resort when the
+    /// only trailer known is the link of the provider (« pk youtube etait ok
+    /// avant ? » (David, 5/12)): no countdown, no preview in the fiche for it,
+    /// and the key opens the app.
+    private var trailerAppRoute: TrailerPreviewRoute? {
+        #if os(tvOS)
+        guard trailerRoutes.isEmpty else { return nil }
+        var plan = trailerPlan ?? TrailerPlan(provider: providerTrailer)
+        plan.provider = providerTrailer
+        return plan.appRoute(openingApps: true)
+        #else
+        return nil
+        #endif
+    }
 
     private var trailerLanguage: String {
         let language = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
@@ -923,7 +934,7 @@ struct MediaDetailPresentation: View {
     }
 
     private func lookUpTrailer() async {
-        if trailerPlan != nil { trailerPlan = nil }
+        if trailerPlan != nil { trailerPlan = nil; youtubeAppMissing = false }
         guard item.kind == .movie, !item.isSeriesCollection, expanded, TrailerFinder.enabled else { return }
         let provider = providerTrailer
         if case .native = provider { return }
@@ -941,7 +952,6 @@ struct MediaDetailPresentation: View {
     private func cancelAutomaticTrailer() {
         if !automaticTrailerCancelled { automaticTrailerCancelled = true }
         trailer.cancelCountdown()
-        if focusedID == "trailer-cancel" { setFocus("trailer") }
     }
 
     private func suspendTrailer() {
@@ -949,22 +959,54 @@ struct MediaDetailPresentation: View {
     }
 
     private func operateTrailer() {
-        if trailer.isPresented && trailer.phase != .failed { trailer.togglePlayback() }
-        else {
-            cancelAutomaticTrailer()
-            trailer.start(trailerRoutes)
+        if trailer.isPresented, trailer.phase != .failed { returnFromTrailer(); return }
+        cancelAutomaticTrailer()
+        #if os(tvOS)
+        if let app = trailerAppRoute, case .youtube(let youtube) = app {
+            // The installed app reads the link; opening it is not a claim that
+            // video played, and a missing app is told plainly (David, 5/12).
+            youtubeAppMissing = false
+            UIApplication.shared.open(youtube.tvOSAppURL, options: [:]) { accepted in
+                if !accepted { youtubeAppMissing = true }
+            }
+            return
         }
+        #endif
+        trailer.start(trailerRoutes)
     }
 
     private func returnFromTrailer() {
         cancelAutomaticTrailer()
         trailer.stop()
-        if focusedID == "trailer-back" { setFocus("trailer") }
     }
 
+    /// The key of the trailer: it plays, it returns to the sleeve, or it
+    /// retries a failure. While the search runs, or when there is none, the
+    /// same key stays in the row, dimmed and out of the remote's way (4/12).
     private var trailerControl: some View {
-        let title = !trailer.isPresented ? "Bande-annonce" : trailer.phase == .failed ? "Réessayer" : trailer.phase == .paused ? "Reprendre" : "Pause"
-        return control("trailer", title: title, icon: trailer.isPresented && trailer.phase == .playing ? "pause.fill" : "play.rectangle", action: operateTrailer)
+        return control("trailer", title: trailerTitle, icon: trailer.isPresented ? "photo" : "play.rectangle", disabled: !trailerFocusable, action: operateTrailer)
+            .opacity(trailerFocusable ? 1 : 0.45)
+    }
+
+    /// The name of the trailer key: it returns to the sleeve while the
+    /// trailer plays, retries a failure, and says plainly that there is none
+    /// once the search is over without a trailer (David, 4/12).
+    private var trailerTitle: String {
+        if trailer.isPresented { return "Revoir la jaquette" }
+        if trailer.phase == .failed { return "Réessayer" }
+        if hasTrailer || trailerSearching { return "Bande-annonce" }
+        return "Pas de bande-annonce"
+    }
+
+    /// The key takes the remote once a trailer exists or plays.
+    private var trailerFocusable: Bool { hasTrailer || trailer.isPresented }
+
+    /// True while the fiche asks the archive for a trailer and knows nothing yet.
+    private var trailerSearching: Bool {
+        guard item.kind == .movie, !item.isSeriesCollection, trailerPlan == nil, !hasTrailer, !trailer.isPresented,
+              TrailerFinder.enabled, expanded, !suspended, scenePhase == .active else { return false }
+        if case .native = providerTrailer { return false }
+        return true
     }
 
     /// The key of the trailer and what it waits for. The countdown runs
@@ -972,7 +1014,7 @@ struct MediaDetailPresentation: View {
     /// took the room of the name of the key, which the Apple TV of David
     /// wrote "Extrai…" (2/12).
     private var trailerControlWithStatus: some View {
-        HStack(spacing: Desk.tv(10)) {
+        return HStack(spacing: Desk.tv(10)) {
             trailerControl
                 .overlay(alignment: .bottom) {
                     if let started = trailer.countdownStartedAt {
@@ -981,6 +1023,14 @@ struct MediaDetailPresentation: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .overlay(alignment: .leading) {
+                    if trailerSearching {
+                        ProgressView().controlSize(.small)
+                            .padding(.leading, Desk.tv(16))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel(LocalizedStringKey(trailerSearching ? "Recherche de la bande-annonce" : trailerTitle))
             if trailer.countdownStartedAt == nil, trailer.phase == .loading {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel("Chargement de l’aperçu")
@@ -1068,7 +1118,7 @@ struct MediaDetailPresentation: View {
         if trailer.phase == .failed {
             VStack(spacing: Desk.tv(20)) {
                 Image(systemName: "play.slash").font(Desk.font(.largeTitle))
-                Text(trailer.errorMessage ?? "Bande-annonce indisponible.")
+                Text(LocalizedStringKey(trailer.errorMessage ?? "Bande-annonce indisponible."))
                     .font(Desk.font(.title3)).multilineTextAlignment(.center)
             }.padding(Desk.tv(40))
         } else if let player = trailer.player {
@@ -1108,6 +1158,29 @@ struct MediaDetailPresentation: View {
         let lineSpacing: CGFloat
     }
     private static var cached: (key: Key, pages: [String])?
+    private static var fitCached: (key: Key, fits: Bool)?
+
+    /// Whether the whole text holds on one screen at this size, with the
+    /// renderer's own metrics: the size search of the description overlay.
+    static func singlePage(_ text: String, width: CGFloat, height: CGFloat, fontSize: CGFloat, lineSpacing: CGFloat) -> Bool {
+        let key = Key(text: text, width: max(fontSize * 2, width - 4), height: max(fontSize * 1.25, height - 3),
+                      navigationHeight: 0, fontSize: fontSize, lineSpacing: lineSpacing)
+        if let fitCached, fitCached.key == key { return fitCached.fits }
+        #if os(macOS)
+        let font = NSFont.systemFont(ofSize: fontSize)
+        #else
+        let font = UIFont.systemFont(ofSize: fontSize)
+        #endif
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = lineSpacing
+        let bounds = (text as NSString).boundingRect(
+            with: CGSize(width: key.width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font, .paragraphStyle: paragraph], context: nil)
+        let fits = ceil(bounds.height) <= key.height
+        fitCached = (key, fits)
+        return fits
+    }
 
     static func pages(_ text: String, width: CGFloat, height: CGFloat, navigationHeight: CGFloat,
                       fontSize: CGFloat, lineSpacing: CGFloat) -> [String] {
@@ -1515,7 +1588,7 @@ extension MediaDetailPresentation {
         let gap = Desk.tv(8)
         let columnWidth = max(1, sheet.width - 2 * padding - gap)
         let mediaWidth = min(columnWidth * 0.63, max(columnWidth * 0.50, columnWidth - Desk.tv(570)))
-        return VStack(alignment: .leading, spacing: Desk.tv(18)) {
+        return VStack(alignment: .leading, spacing: Desk.tv(12)) {
             HStack(spacing: Desk.tv(20)) {
                 control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
                 kindBadge
@@ -1534,7 +1607,7 @@ extension MediaDetailPresentation {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, padding)
-        .padding(.vertical, Desk.tv(20))
+        .padding(.vertical, Desk.tv(14))
         .frame(width: sheet.width, height: sheet.height)
         .background(fullScreenBackdrop)
         .opacity(expanded ? 1 : Self.television ? 0.02 : 0)
@@ -1578,28 +1651,32 @@ extension MediaDetailPresentation {
     }
 
     private var filmInformation: some View {
-        VStack(alignment: .leading, spacing: Desk.tv(10)) {
+        VStack(alignment: .leading, spacing: Desk.tv(8)) {
             Text(item.name)
                 .font(.system(size: Desk.tv(53), weight: .bold)).tracking(-0.7)
-                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1).minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("media-detail-title")
             chips
             HStack(spacing: Desk.tv(12)) {
                 playbackControl
-                control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris",
+                control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"),
                         icon: isFavorite ? "star.fill" : "star", action: askFavorites)
-                if hasTrailer { trailerControlWithStatus }
-                if trailer.phase == .countdown {
-                    control("trailer-cancel", title: "Rester sur la fiche", icon: "xmark", iconOnly: true) {
-                        cancelAutomaticTrailer(); setFocus("trailer")
-                    }
-                } else if trailer.isPresented {
-                    control("trailer-back", title: "Revoir la jaquette", icon: "photo", iconOnly: true, action: returnFromTrailer)
+                control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
+                    descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
                 }
+                trailerControlWithStatus
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .deskFocusSection()
+            #if os(tvOS)
+            if youtubeAppMissing {
+                Text(InterfaceLanguage.text("YouTube n’a pas pu être ouvert sur cette Apple TV. Vérifiez que l’application YouTube est installée."))
+                    .font(.system(size: Desk.tv(24))).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("media-detail-youtube-missing")
+            }
+            #endif
             progressNote(for: item.id)
             Divider().overlay(.white.opacity(0.18))
             filmSynopsisReader.frame(minHeight: Desk.tv(150), maxHeight: .infinity).layoutPriority(1)
@@ -1608,57 +1685,33 @@ extension MediaDetailPresentation {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// Pages use the actual width, font and available height. Short stories
-    /// are shown whole; longer ones continue here without another panel.
+    /// The start of the story that fits its place, ended by "…" when it is
+    /// cut: the whole of it stays one key away, in "Description complète".
     private var filmSynopsisReader: some View {
         GeometryReader { geometry in
             let fontSize = Desk.tv(24)
             let gap = Desk.tv(7)
             let titleHeight = Desk.tv(23)
-            let navigationHeight = Desk.tv(66)
             let room = max(fontSize * 1.25, geometry.size.height - titleHeight - gap * 2)
-            let pages = MediaDetailReading.pages(synopsis, width: geometry.size.width,
-                                                height: room, navigationHeight: navigationHeight + gap,
-                                                fontSize: fontSize, lineSpacing: Desk.tv(5))
-            let current = max(0, min(filmSynopsisPage, pages.count - 1))
+            let lines = max(1, Int(room / (fontSize * 1.25 + Desk.tv(5))))
             VStack(alignment: .leading, spacing: gap) {
                 Text("SYNOPSIS").font(Desk.font(.caption, .bold)).tracking(1.3)
                     .foregroundStyle(.white.opacity(0.82)).frame(height: titleHeight, alignment: .leading)
-                Text(pages[current])
+                Text(synopsis)
                     .font(.system(size: fontSize)).lineSpacing(Desk.tv(5))
                     .foregroundStyle(.white.opacity(0.94))
+                    .lineLimit(lines).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("Synopsis")
-                    .accessibilityValue(pages[current])
+                    .accessibilityValue(synopsis)
                     .accessibilityIdentifier("media-detail-synopsis")
                 Spacer(minLength: 0)
-                if pages.count > 1 {
-                    HStack(spacing: Desk.tv(14)) {
-                        control("synopsis-previous", title: "Page précédente du synopsis", icon: "chevron.left", iconOnly: true) { moveFilmSynopsis(-1) }
-                            .disabled(current == 0)
-                        Text("\(current + 1) / \(pages.count)")
-                            .font(Desk.font(.caption)).monospacedDigit()
-                            .accessibilityIdentifier("media-detail-synopsis-page")
-                        control("synopsis-next", title: "Lire la suite du synopsis", icon: "chevron.right", iconOnly: true) { moveFilmSynopsis(1) }
-                            .disabled(current + 1 >= pages.count)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(height: navigationHeight)
-                    .deskFocusSection()
-                }
             }
             #if os(tvOS) && FLUX_CATALOG_UI_TESTING
-            .background(TVCatalogSynopsisProbe(identifier: "media-detail-synopsis", text: pages[current],
-                                               page: current, count: pages.count).allowsHitTesting(false))
+            .background(TVCatalogSynopsisProbe(identifier: "media-detail-synopsis", text: synopsis,
+                                               page: 0, count: 1).allowsHitTesting(false))
             #endif
-            .onChange(of: pages.count, initial: true) { _, count in
-                filmSynopsisPageCount = count
-                filmSynopsisPage = min(filmSynopsisPage, count - 1)
-                if count == 1, focusedID.hasPrefix("synopsis-") { setFocus(openingFocus) }
-                else if count > 1, focusedID == "synopsis-next", filmSynopsisPage + 1 >= count { setFocus("synopsis-previous") }
-                else if count > 1, focusedID == "synopsis-previous", filmSynopsisPage == 0 { setFocus("synopsis-next") }
-            }
         }
     }
 
@@ -1783,9 +1836,9 @@ extension MediaDetailPresentation {
             seriesChips
             HStack(spacing: Desk.tv(12)) {
                 playbackControl
-                control("favorite", title: isFavorite ? "Dans les favoris" : "Favoris", icon: isFavorite ? "star.fill" : "star", action: askFavorites)
+                control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
-                    descriptionPage = 0; expandedDescription = true; setFocus("description-back")
+                    descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

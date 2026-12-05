@@ -514,10 +514,10 @@ struct LiveTVPreviewScreen: View {
         #endif
         .allowsHitTesting(false).accessibilityHidden(true)
     }
-    private var status: String {
+    private var status: LocalizedStringKey {
         if !automatic { return "Aperçu automatique désactivé" }
         switch displayedPhase {
-        case .idle, .waiting: return "Aperçu après \(delay.title)"
+        case .idle, .waiting: return "Aperçu après \(Text(LocalizedStringKey(delay.title)))"
         case .loading: return "Ouverture de la chaîne…"
         case .playing: return "En direct"
         case .failed: return "Aperçu indisponible. Vous pouvez ouvrir la chaîne."
@@ -607,10 +607,13 @@ struct LiveTVScopeLabel: View {
                 Text("\(count)").font(Self.font(16, .caption).monospacedDigit())
                     .foregroundStyle(FluxSelection.ink(focused, otherwise: own.opacity(0.6)))
             }
-            if selected {
-                Image(systemName: "checkmark").font(Self.font(15, .caption, .bold))
-                    .foregroundStyle(FluxSelection.ink(focused, otherwise: family == .function ? own : accent))
-            }
+        }
+        .padding(.trailing, selected ? Desk.tv(22) : 0)
+        .overlay(alignment: .trailing) {
+            Image(systemName: "checkmark").font(Self.font(15, .caption, .bold))
+                .foregroundStyle(FluxSelection.ink(focused, otherwise: family == .function ? own : accent))
+                .opacity(selected ? 1 : 0)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, Desk.tv(12)).padding(.vertical, Desk.tv(13))
         .background(FluxSelection.fill(focused, otherwise: family == .function ? own.opacity(selected ? 0.30 : 0.11)

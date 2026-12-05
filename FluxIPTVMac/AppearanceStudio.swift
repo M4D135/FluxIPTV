@@ -131,7 +131,7 @@ struct AppearanceStudio: View {
         case .live: tvTheme
         }
     }
-    private var scopeName: String { scope?.title ?? "tous les écrans" }
+    private var scopeName: String { InterfaceLanguage.text(scope?.title ?? "tous les écrans") }
     private func keepsOwn(_ space: FluxSpace) -> Bool {
         switch shelf {
         case .backdrops: choices.keepsOwn(space)
@@ -859,7 +859,7 @@ struct AppearanceStudio: View {
         let caption = switch mode {
         case .automatic: scope == .home ? "Celles de l’écran de l’icône" : "Les images de l’écran"
         case .plain: "La couleur seule"
-        case .pictures: count == 0 ? "Aucune pour l’instant" : "\(count) \(count == 1 ? "image" : "images")"
+        case .pictures: count == 0 ? "Aucune pour l’instant" : InterfaceLanguage.format(count == 1 ? "%lld image" : "%lld images", count)
         }
         return VStack(alignment: .leading, spacing: Desk.pt(8)) {
             StudioGloss(focused: focused, radius: Desk.pt(14)) {
@@ -991,8 +991,8 @@ struct AppearanceStudio: View {
         switch item {
         case .mode(let mode): mode.title
         case .picture(let picture): picture.title
-        case .ordered(let index): plan.shown.indices.contains(index) ? plan.shown[index].title : "Diaporama"
-        case .interval(let interval): "Une image toutes les \(interval.title)"
+        case .ordered(let index): plan.shown.indices.contains(index) ? plan.shown[index].title : InterfaceLanguage.text("Diaporama")
+        case .interval(let interval): InterfaceLanguage.format("Une image toutes les %@", InterfaceLanguage.text(interval.title))
         case .theme(let theme): theme.title
         default: chipTitle(item)
         }
@@ -1010,26 +1010,26 @@ struct AppearanceStudio: View {
             if space == .home, shelf == .backdrops, keepsOwn(space) {
                 return "Accueil garde son propre choix ; une destination sélectionnée montre le fond de son écran."
             }
-            return keepsOwn(space) ? "\(space.title) garde son propre choix." : "\(space.title) suit le choix de tous les écrans."
-        case .follow: return scope.map { "\($0.title) reprend le choix de tous les écrans." }
+            return keepsOwn(space) ? InterfaceLanguage.format("%@ garde son propre choix.", InterfaceLanguage.text(space.title)) : InterfaceLanguage.format("%@ suit le choix de tous les écrans.", InterfaceLanguage.text(space.title))
+        case .follow: return scope.map { InterfaceLanguage.format("%@ reprend le choix de tous les écrans.", InterfaceLanguage.text($0.title)) }
         case .same: return "Chaque écran reprend le choix de tous les écrans."
         case .mode(.automatic):
             switch scope {
             case nil: return "Chaque écran montre les images dessinées pour lui, l’une après l’autre."
             case .home?: return "L’accueil montre les images de l’écran qu’ouvre son icône sélectionnée."
-            case let space?: return "Les images dessinées pour \(space.title), l’une après l’autre."
+            case let space?: return InterfaceLanguage.format("Les images dessinées pour %@, l’une après l’autre.", InterfaceLanguage.text(space.title))
             }
         case .mode(.plain): return "La couleur de l’écran, sans image. Le plus léger à afficher."
         case .mode(.pictures):
             let count = plan.shown.count
             return count == 0 ? "Choisissez une ou plusieurs images plus bas : elles passent l’une après l’autre."
-                : "\(count) \(count == 1 ? "image choisie" : "images choisies"), l’une après l’autre."
+                : InterfaceLanguage.format(count == 1 ? "%lld image choisie, l’une après l’autre." : "%lld images choisies, l’une après l’autre.", count)
         case .picture(.art(let name)):
             return FluxBackdropLibrary.art.first { $0.name == name }.map { art in
-                art.space.map { "Dessiné pour l’écran \($0.title)." } ?? "Dessiné pour la boutique ; tout écran peut le montrer."
+                art.space.map { InterfaceLanguage.format("Dessiné pour l’écran %@.", InterfaceLanguage.text($0.title)) } ?? InterfaceLanguage.text("Dessiné pour la boutique ; tout écran peut le montrer.")
             }
-        case .ordered(let index): return "Image \(index + 1) sur \(plan.shown.count) du diaporama."
-        case .interval(let interval): return "Chaque image reste \(interval.title) avant la suivante."
+        case .ordered(let index): return InterfaceLanguage.format("Image %lld sur %lld du diaporama.", index + 1, plan.shown.count)
+        case .interval(let interval): return InterfaceLanguage.format("Chaque image reste %@ avant la suivante.", InterfaceLanguage.text(interval.title))
         case .order(.listed): return "Les images passent dans l’ordre choisi."
         case .order(.shuffled): return "Un ordre nouveau à chaque tour, sans reprendre l’image qui a fini le tour d’avant."
         case .transition(.fade): return "Les images se fondent l’une dans l’autre."
@@ -1042,8 +1042,8 @@ struct AppearanceStudio: View {
     private func collection(_ item: StudioItem) -> String? {
         switch item {
         case .picture(.art(let name)):
-            return FluxBackdropLibrary.art.first { $0.name == name }.map { "Fonds dessinés · \($0.section)" }
-        case .theme(let theme): return "Docks · \(theme.family.title)"
+            return FluxBackdropLibrary.art.first { $0.name == name }.map { InterfaceLanguage.format("Fonds dessinés · %@", InterfaceLanguage.text($0.section)) }
+        case .theme(let theme): return InterfaceLanguage.format("Docks · %@", InterfaceLanguage.text(theme.family.title))
         default: return nil
         }
     }
@@ -1053,16 +1053,16 @@ struct AppearanceStudio: View {
         switch item {
         case .picture(let picture):
             if plan.mode == .pictures, plan.contains(picture) { return "OK la retire du diaporama" }
-            if plan.mode == .pictures, !plan.shown.isEmpty { return "OK l’ajoute au diaporama de \(scopeName)" }
-            return "OK la garde pour \(scopeName)"
+            if plan.mode == .pictures, !plan.shown.isEmpty { return InterfaceLanguage.format("OK l’ajoute au diaporama de %@", scopeName) }
+            return InterfaceLanguage.format("OK la garde pour %@", scopeName)
         case .theme(let theme):
-            return keptTheme == theme ? "Gardé pour \(scopeName)" : "OK le garde pour \(scopeName)"
+            return keptTheme == theme ? InterfaceLanguage.format("Gardé pour %@", scopeName) : InterfaceLanguage.format("OK le garde pour %@", scopeName)
         case .mode(let mode):
             if mode == .pictures, plan.shown.isEmpty { return "Choisissez d’abord des images" }
-            return plan.mode == mode ? "Choisi pour \(scopeName)" : "OK le choisit pour \(scopeName)"
+            return plan.mode == mode ? InterfaceLanguage.format("Choisi pour %@", scopeName) : InterfaceLanguage.format("OK le choisit pour %@", scopeName)
         case .ordered: return moving == nil ? "OK puis ← → pour la déplacer" : "← → la déplacent, OK la pose"
         case .interval, .order, .transition:
-            return isChosen(item) ? "Choisi pour \(scopeName)" : "OK le choisit pour \(scopeName)"
+            return isChosen(item) ? InterfaceLanguage.format("Choisi pour %@", scopeName) : InterfaceLanguage.format("OK le choisit pour %@", scopeName)
         case .follow, .same: return "OK"
         default: return nil
         }
@@ -1070,7 +1070,7 @@ struct AppearanceStudio: View {
 
     private func railTitle(_ line: StudioRow) -> String {
         switch line {
-        case .modes: "Fond de \(scopeName)"
+        case .modes: InterfaceLanguage.format("Fond de %@", scopeName)
         case .art: "Fonds dessinés"
         case .order: "Ordre du diaporama"
         case .slideshow: "Diaporama"

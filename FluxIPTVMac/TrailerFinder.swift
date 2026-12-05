@@ -2,13 +2,15 @@ import Foundation
 
 /// Asks on line what a fiche needs to know about the trailer of its film when
 /// the provider gives no stream this device plays: what YouTube says of the
-/// video it names, which film it is (Wikidata), and whether the Internet
-/// Archive keeps its trailer as a file. "et que les bandes annonces, si pas sur
+/// video it names, which film it is (Wikidata), whether the iTunes Store of
+/// the country of the interface keeps an excerpt of it, and whether the
+/// Internet Archive keeps its trailer as a file. "et que les bandes annonces, si pas sur
 /// youtube, trouve ailleurs", "si la bande annonce youtube est hs il fallback"
 /// (David, 2/12), "dans la langue du logiciel si possible ou l'originale
-/// sinon" (3/12). The name, the year and the public number of the film go to
-/// wikidata.org and archive.org, the identifier of a video to youtube.com, and
-/// nothing else; Réglages › Apparence turns these questions off. What they
+/// sinon" (3/12), "oui plusieurs fallback si besoin" (4/12). The name, the
+/// year and the public number of the film go to wikidata.org and archive.org,
+/// the title and the country of the store go to itunes.apple.com, the
+/// identifier of a video to youtube.com, and nothing else; Réglages › Apparence turns these questions off. What they
 /// answer is kept, so that a film is asked for once, and a film that has no
 /// trailer there is not asked for again for days.
 @MainActor final class TrailerFinder {
@@ -29,6 +31,7 @@ import Foundation
         var asked: Date
     }
 
+    private let fetch: TrailerLookup.Fetch
     private let lookup: TrailerLookup
     private var entries: [String: Entry] = [:]
     private var videos: [String: (value: YouTubeVideo, asked: Date)] = [:]
@@ -44,11 +47,13 @@ import Foundation
         configuration.httpMaximumConnectionsPerHost = 2
         configuration.httpAdditionalHeaders = ["Accept": "application/json"]
         let session = URLSession(configuration: configuration)
-        lookup = TrailerLookup { url in
+        let fetch: TrailerLookup.Fetch = { url in
             guard let (data, response) = try? await session.data(from: url),
                   let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
             return (status, data)
         }
+        self.fetch = fetch
+        lookup = TrailerLookup(fetch: fetch)
     }
 
     /// Follows what becomes known of the trailer of a film: `update` is
@@ -62,7 +67,9 @@ import Foundation
         let interface = TrailerLanguages.preferred(interface: interfaceLanguage, device: []).first ?? "en"
         var plan = TrailerPlan(provider: provider)
         async let answer = result(film, interface: interface, playsYouTube: playsYouTube)
-        if playsYouTube, case .youtube(let named) = provider, let video = await video(named) {
+        // The video of the provider is asked of YouTube wherever it is named:
+        // an Apple TV reads it through its app, the others inside the fiche.
+        if case .youtube(let named) = provider, let video = await video(named) {
             plan.providerVideo = video
             guard !Task.isCancelled else { return }
             update(plan)
@@ -90,15 +97,71 @@ import Foundation
         }
         if let running = searches[key] { return await running.value }
         let search = Task { [lookup] in await lookup.search(film, interface: interface, playsYouTube: playsYouTube) }
+        // The iTunes Store answers beside the archive, so the whole wait stays short.
+        let store = Task { await storeTrailer(film, interface: interface) }
         searches[key] = search
-        let result = await search.value
+        let answered = await search.value
+        let excerpt = await store.value
         searches[key] = nil
         // Nothing is remembered of a question the network did not answer.
-        if let result {
-            entries[key] = Entry(result: result, asked: Date())
-            save()
+        guard let answered else {
+            return excerpt.isEmpty ? nil : TrailerLookup.Result(found: excerpt)
         }
+        let result = TrailerLookup.Result(originalLanguage: answered.originalLanguage, found: excerpt + answered.found)
+        entries[key] = Entry(result: result, asked: Date())
+        save()
         return result
+    }
+
+    /// The excerpt of the iTunes Store of the country of the interface, then of
+    /// the US store for the original version (« oui plusieurs fallback si
+    /// besoin » (David, 4/12)). Both stores are asked at once, four seconds
+    /// per question at most, and nothing is remembered of a question the
+    /// network did not answer. Only the title and the country go out.
+    private func storeTrailer(_ film: TrailerFilm, interface: String) async -> [TrailerCandidate] {
+        let queries = TrailerStoreSearch.queries(for: film)
+        guard let first = queries.first else { return [] }
+        let country = TrailerStoreSearch.country(interface: interface)
+        let original = queries.count > 1 ? queries[1] : first
+        // The country of the interface first, the US store for the version of
+        // the film beside it; the title without its subtitle, when there is
+        // one, is the last attempt.
+        async let home = excerpt(first, country, queries: queries, year: film.year)
+        async let abroad = original == first && country == "US" ? nil : excerpt(original, "US", queries: queries, year: film.year)
+        let homeAnswer = await home
+        let abroadAnswer = await abroad
+        if let found = homeAnswer ?? abroadAnswer { return [found] }
+        guard queries.count > 2 else { return [] }
+        let last = queries[2]
+        async let retryHome = excerpt(last, country, queries: queries, year: film.year)
+        async let retryAbroad = excerpt(last, "US", queries: queries, year: film.year)
+        let retryHomeAnswer = await retryHome
+        let retryAbroadAnswer = await retryAbroad
+        let retryAnswer = retryHomeAnswer ?? retryAbroadAnswer
+        return retryAnswer.map { [$0] } ?? []
+    }
+
+    private func excerpt(_ term: String, _ country: String, queries: [String], year: Int?) async -> TrailerCandidate? {
+        guard let url = TrailerStoreSearch.searchURL(term: term, country: country),
+              let answer = await capped(url), answer.status == 200,
+              let item = TrailerStoreSearch.excerpt(in: TrailerStoreSearch.items(in: answer.data), titles: queries, year: year)
+        else { return nil }
+        return TrailerCandidate(stream: item.previewURL, speech: .original)
+    }
+
+    /// A short deadline per question: four seconds, then the question is
+    /// dropped and the other sources answer for the film.
+    private func capped(_ url: URL) async -> (status: Int, data: Data)? {
+        await withTaskGroup(of: (status: Int, data: Data)?.self) { group in
+            group.addTask { [fetch] in await fetch(url) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
     }
 
     // MARK: What was answered, kept with the caches of the application
