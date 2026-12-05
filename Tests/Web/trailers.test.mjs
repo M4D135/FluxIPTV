@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 globalThis.document ??= { querySelector() {} };
-const { archiveSearch, archiveStream, choose, filmOf, followTrailers, identifiers, orderTrailers, rankArchive, readSpeech, trailerSearch } =
+const { archiveSearch, archiveStream, choose, filmOf, followTrailers, identifiers, orderTrailers, rankArchive, readSpeech,
+  storeCountry, storeExcerpt, storeItems, storeQueries, storeSearchURL, trailerSearch } =
   await import("../../web/trailers.mjs");
 const { bareTitle, bracketedYear, comparable, readableName } = await import("../../web/film-names.mjs");
 
@@ -49,7 +50,46 @@ test("only the name, the year and the number of the film are asked about", async
   const result = await trailerSearch(async address => { asked.push(address); return { status: 200, data: {} }; })
     .search(filmOf({ title: "FR - Dune (2021)", url: "http://secret.example/user/pass/1.mkv", tmdb: "438631" }), "fr");
   assert.deepEqual(result, { language: undefined, found: [] });
-  assert.ok(asked.every(address => /^https:\/\/(www\.wikidata\.org|archive\.org)\//.test(address) && !/secret|user|pass/.test(address)));
+  assert.ok(asked.every(address => /^https:\/\/(www\.wikidata\.org|archive\.org|itunes\.apple\.com)\//.test(address) && !/secret|user|pass/.test(address)));
+});
+test("the iTunes Store answers beside the archive, and only the film of its name and year is kept", async () => {
+  const store = { resultCount: 2, results: [
+    { kind: "feature-movie", trackName: "Dune", releaseDate: "2021-08-20T00:00:00Z", previewUrl: "https://video-ssl.itunes.apple.com/x.m4v" },
+    { kind: "tv-episode", trackName: "Dune", releaseDate: "2024-01-01T00:00:00Z", previewUrl: "https://video-ssl.itunes.apple.com/y.m4v" }] };
+  const asked = [];
+  const result = await trailerSearch(async address => {
+    asked.push(address);
+    return address.includes("itunes.apple.com") ? { status: 200, data: store } : { status: 200, data: {} };
+  }).search(filmOf({ title: "Dune (2021)" }), "fr");
+  assert.deepEqual(result, { language: undefined, found: [{ url: "https://video-ssl.itunes.apple.com/x.m4v", speech: {} }] });
+  assert.ok(asked.some(address => address.includes("country=FR") && address.includes("term=Dune")));
+  assert.ok(asked.every(address => !/secret|user|pass/.test(address)));
+});
+test("the store of a language, its answers and its strict matching", () => {
+  assert.equal(storeCountry("fr"), "FR");
+  assert.equal(storeCountry("pt-BR"), "BR");
+  assert.equal(storeCountry("zh-Hant"), "TW");
+  assert.equal(storeCountry("zh-Hans"), "US");
+  assert.equal(storeCountry("ru"), "US");
+  assert.equal(storeCountry("en"), "US");
+  const url = storeSearchURL("Dune", "FR");
+  assert.ok(url.startsWith("https://itunes.apple.com/search?") && url.includes("country=FR") && url.includes("term=Dune") && !url.includes("media="));
+  assert.equal(storeSearchURL("D", "FR"), null);
+  const items = storeItems({ results: [
+    { kind: "feature-movie", trackName: "Dune", releaseDate: "2021-08-20T00:00:00Z", previewUrl: "https://v.example/x.m4v" },
+    { kind: "feature-movie", trackName: "Dune", releaseDate: "1984-11-01T00:00:00Z", previewUrl: "https://v.example/w.m4v" },
+    { kind: "feature-movie", trackName: "Dune: Part Two", releaseDate: "2024-02-01T00:00:00Z", previewUrl: "https://v.example/y.m4v" },
+    { kind: "tv-episode", trackName: "Dune", releaseDate: "2024-01-01T00:00:00Z", previewUrl: "https://v.example/z.m4v" },
+    { kind: "feature-movie", trackName: "Dune: The Real Story", releaseDate: "2026-01-01T00:00:00Z" }] });
+  assert.deepEqual(items.map(one => one.title), ["Dune", "Dune", "Dune: Part Two"]);
+  assert.equal(items[0].year, 2021);
+  assert.equal(storeExcerpt(items, ["Dune"], 2021).previewURL, "https://v.example/x.m4v");
+  assert.equal(storeExcerpt(items, ["Dune"], 1999), null);
+  assert.equal(storeExcerpt(items, ["Dune"], 2024), null, "The suite is not the first film.");
+  assert.equal(storeExcerpt(items, ["Dune: Part Two"], 2024).previewURL, "https://v.example/y.m4v");
+  assert.equal(storeExcerpt(items, ["Dune"], null), null, "Two films of the same name: none can be chosen.");
+  assert.deepEqual(storeQueries(filmOf({ title: "Dune : Deuxième Partie", originalTitle: "Dune: Part Two" })),
+    ["Dune : Deuxième Partie", "Dune: Part Two", "Dune"]);
 });
 test("nothing is asked when the provider gives a stream, and what it names plays when the network is silent", async () => {
   const said = [];

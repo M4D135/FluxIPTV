@@ -34,7 +34,7 @@ import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
-import { dockOrder, screenNavigation, onHold } from "./desktop.mjs";
+import { dockOrder, screenNavigation, onHold, transitionRoomHistory, previousRoom } from "./desktop.mjs";
 import { liveMemory } from "./live-opening.mjs";
 import { createPlayer, devicePlayers, devicePlayerGuarded, trustDevicePlayer, warmDevicePlayers } from "./player.mjs";
 import { pages as settingsPages, settings } from "./settings.mjs";
@@ -257,7 +257,7 @@ function sectionName(p) {
   return rooms[p]?.title || uiText("Accueil");
 }
 function backLabel() {
-  return uiText("Retour : %@", sectionName(roomHistory.at(-1) || "accueil"));
+  return uiText("Retour : %@", sectionName(previousRoom(roomHistory, route()) || "accueil"));
 }
 function rememberRoom(path) {
   byRoom.set(path, {
@@ -755,6 +755,16 @@ $("#lists-dialog").addEventListener("click", event => {
   if (event.clientX < rect.left || event.clientX >= rect.right ||
       event.clientY < rect.top || event.clientY >= rect.bottom) dialog.close();
 });
+function leaveScreen() {
+  const current = route();
+  while (roomHistory.length && roomHistory.at(-1) === current) roomHistory.pop();
+  const prior = previousRoom(roomHistory, current);
+  if (prior) {
+    history.back();
+    return;
+  }
+  location.hash = "accueil";
+}
 function goBack() {
   const opened = [...document.querySelectorAll("dialog[open]")].at(-1);
   if (opened?.classList.contains("list-loading")) {
@@ -779,12 +789,7 @@ function goBack() {
     const target = preferredDockItem();
     if (target) { target.focus(); return; }
   }
-  const prior = roomHistory.at(-1);
-  if (prior) {
-    history.back();
-    return;
-  }
-  location.hash = "accueil";
+  leaveScreen();
 }
 function clock() {
   const now = new Date(),
@@ -1700,7 +1705,7 @@ async function browse(path) {
   );
   reveal.className = "reveal";
   reveal.hidden = !folded;
-  if (folded) top.append(screenNavigation(goBack, backLabel()));
+  if (folded) top.append(screenNavigation(leaveScreen, backLabel()));
   top.append(reveal, titles, searchBox);
   if (scope !== "direct")
     top.append(
@@ -1755,7 +1760,7 @@ async function browse(path) {
   main.replaceChildren(frame);
   const sideTop = el("div", null, "side-title");
   sideTop.append(
-    screenNavigation(goBack, backLabel()),
+    screenNavigation(leaveScreen, backLabel()),
     el(
       "h2",
       path === "recherche"
@@ -2253,7 +2258,7 @@ function render(returnToDock = false, entry = undefined) {
           trustVlc() { trustDevicePlayer(); render(); },
           listDate: canSaveSource && listDate ? listDay(listDate) : "",
           guide: typeof source?.programmes === "function",
-          goBack,
+          goBack: leaveScreen,
           backLabel: backLabel(),
           save: savePref,
           open: openSource,
@@ -2282,6 +2287,7 @@ function render(returnToDock = false, entry = undefined) {
   }
   if (p === "reglages") entry?.()?.focus({ preventScroll: true });
   if (tvRemote && p === "reglages" && document.activeElement === document.body) roomEntry()?.focus();
+  if (deskHome && returnToDock && document.activeElement === document.body) preferredDockItem()?.focus();
   if (androidTV && document.activeElement === document.body) {
     if (deskHome || (initial && returnToDock)) preferredDockItem()?.focus();
     else if (initial || p === "reglages") roomEntry()?.focus();
@@ -2387,9 +2393,11 @@ window.addEventListener("hashchange", () => {
     return;
   }
   const p = route();
-  rememberRoom(originRoute);
-  if (roomHistory.at(-1) === p) roomHistory.pop();
-  else if (originRoute !== p) roomHistory.push(originRoute);
+  const left = originRoute;
+  rememberRoom(left);
+  const moved = transitionRoomHistory(roomHistory, left, p);
+  roomHistory = moved.history;
+  if (moved.homeRoom) homeRoom = moved.homeRoom;
   originRoute = p;
   readRoom(p);
   render(p === "accueil");

@@ -1,8 +1,10 @@
 // The trailers of a film, looked for where they are kept: the video a provider names, those
-// Wikidata files under the film, the files of the Internet Archive. The same questions and the
+// Wikidata files under the film, the excerpts of the iTunes Store of the country of the
+// interface, the files of the Internet Archive. The same questions and the
 // same order as TrailerLookup.swift: "bande annonce youtube, fallback autre site de bande
-// annonce, dans la langue du logiciel si possible ou l’originale sinon" (David, 3/12). Never the
-// film itself. Only the name, the year and the public number of the film leave the device.
+// annonce, dans la langue du logiciel si possible ou l’originale sinon" (David, 3/12), "oui
+// plusieurs fallback si besoin" (4/12). Never the film itself. Only the name, the year and the
+// public number of the film leave the device, the title and the country of the store.
 import { bracketedYear, comparable, isMark, nameWords, readableName, split, words, yearIn } from "./film-names.mjs";
 import { trailerRoute } from "./metadata.mjs";
 
@@ -198,6 +200,46 @@ export function archiveStream(answer, identifier) {
   return best ? "https://archive.org/download/" + encodeURIComponent(identifier) + "/" + best.name.split("/").map(encodeURIComponent).join("/") : null;
 }
 
+// ---- The iTunes Store: TrailerStoreSearch.swift. « et parfois aucune bande annonce »
+// (David, 4/12). The bare question answers every kind of content; the films are kept among
+// them, only the title and the country leave the device, and the strict matching decides.
+const storeCountries = { fr: "FR", de: "DE", es: "ES", ca: "ES", it: "IT", pt: "PT", "pt-br": "BR", nl: "NL", sv: "SE", da: "DK",
+  nb: "NO", no: "NO", fi: "FI", pl: "PL", cs: "CZ", sk: "SK", hu: "HU", ro: "RO", hr: "HR", el: "GR", tr: "TR", uk: "UA", he: "IL",
+  ar: "AE", hi: "IN", ja: "JP", ko: "KR", "zh-hant": "TW", th: "TH", vi: "VN", id: "ID", ms: "MY" };
+export function storeCountry(language) {
+  const tag = String(language || "").toLowerCase().replaceAll("_", "-");
+  return storeCountries[tag] || storeCountries[tag.split("-")[0]] || "US";
+}
+export function storeSearchURL(term, country, limit = 10) {
+  if (!term || term.length < 2) return null;
+  return "https://itunes.apple.com/search?" + new URLSearchParams({ country, limit: String(limit), term });
+}
+export function storeItems(answer) {
+  return (Array.isArray(answer?.results) ? answer.results : [])
+    .filter(one => one.kind === "feature-movie" && one.trackName && one.previewUrl)
+    .map(one => ({ title: one.trackName, year: yearIn(one.releaseDate) || null, previewURL: one.previewUrl }));
+}
+/** The questions to ask, best first: the cleaned catalogue title, the original, the head. */
+export function storeQueries(film) {
+  const result = [];
+  const keep = term => { const cleaned = readableName(term); if (cleaned && cleaned.length >= 2 && !result.includes(cleaned)) result.push(cleaned); };
+  keep(film.name);
+  if (film.originalTitle) keep(film.originalTitle);
+  if (result.length) {
+    const head = result[0].split(/[:\-]/)[0].trim();
+    if (head.length >= 2 && !result.includes(head) && result.length < 3) result.push(head);
+  }
+  return result;
+}
+/** The excerpt of this film, or none: the whole title, and the year within one. */
+export function storeExcerpt(items, titles, year) {
+  const wanted = new Set(titles.map(title => comparable(title)).filter(Boolean));
+  if (!wanted.size) return null;
+  const matched = items.filter(one => wanted.has(comparable(one.title)) && (!year || (one.year && Math.abs(one.year - year) <= 1)));
+  if (!year && matched.length > 1) return null;
+  return matched[0] || null;
+}
+
 // ---- The whole search for one film.
 const day = 86400000;
 function kept() {
@@ -269,14 +311,38 @@ export function trailerSearch(fetched) {
     }
     return { found, whole };
   }
+  async function excerptAt(term, country, titles, year) {
+    const address = storeSearchURL(term, country);
+    if (!address) return null;
+    const answer = await body(address);
+    if (answer === undefined) return null;
+    return storeExcerpt(storeItems(answer), titles, year);
+  }
+  /** The store of the country of the interface, then the US store for the version of the
+      film, both at once; the title without its subtitle is the last attempt. */
+  async function stored(film, language) {
+    const queries = storeQueries(film);
+    if (!queries.length) return [];
+    const country = storeCountry(language);
+    const first = queries[0], ownTitle = queries[1] || first;
+    const answers = await Promise.all([excerptAt(first, country, queries, film.year),
+      ownTitle === first && country === "US" ? null : excerptAt(ownTitle, "US", queries, film.year)]);
+    let found = answers.find(Boolean);
+    if (!found && queries.length > 2) {
+      const retry = await Promise.all([excerptAt(queries[2], country, queries, film.year), excerptAt(queries[2], "US", queries, film.year)]);
+      found = retry.find(Boolean);
+    }
+    return found ? [{ url: found.previewURL, speech: original }] : [];
+  }
   /** Nothing when the network did not answer: such a film is asked for again. */
   async function search(film, language) {
     const name = readableName(film.name);
     if (!name) return null;
     const known = await identify(film, name, language), own = known.film?.language;
     const titles = [...new Set([name, film.originalTitle, ...(known.film?.titles || [])].filter(Boolean))];
-    const [videos, archive] = await Promise.all([filed(known.film?.videos || [], language, own), archived(titles, film.year, language, own)]);
-    const found = [...videos, ...archive.found];
+    const [videos, store, archive] = await Promise.all([filed(known.film?.videos || [], language, own), stored(film, language),
+      archived(titles, film.year, language, own)]);
+    const found = [...videos, ...store, ...archive.found];
     return found.length || (known.whole && archive.whole) ? { language: own, found } : null;
   }
   return { search, video };

@@ -40,6 +40,28 @@ export function dockOrder(saved) {
   return [...new Set([...chosen, ...Object.keys(rooms)])];
 }
 
+/** Browser-like room history: never pushes the current room, never loops on itself,
+ *  and resets when returning to the home screen while remembering which room was left. */
+export function transitionRoomHistory(history, from, to) {
+  const next = history.slice();
+  if (to === "accueil") {
+    return { history: [], homeRoom: Object.hasOwn(rooms, from) ? from : null };
+  }
+  if (next.at(-1) === to) {
+    while (next.length && next.at(-1) === to) next.pop();
+    return { history: next, homeRoom: null };
+  }
+  if (from !== to && next.at(-1) !== from) next.push(from);
+  return { history: next, homeRoom: null };
+}
+
+export function previousRoom(history, current) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i] && history[i] !== current) return history[i];
+  }
+  return null;
+}
+
 export function screenNavigation(back, backLabel = uiText("Retour")) {
   const nav = el("div", null, "screen-navigation");
   nav.append(namedButton(backLabel, back, "back"),
