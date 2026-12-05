@@ -48,6 +48,14 @@ Les cinq tests du catalogue hérités de la 0.9.56 restent rouges (section ci-de
 à l'identique sur HEAD `99f4331`, ce ne sont pas des régressions de la 0.9.57 ; leur correction est
 en tête de la 0.9.58 (David, 5/12 8 h 05).
 
+**Publication et installation, le 5 décembre à 13 h 30.** Les six paquets (Mac, Windows, Linux,
+Android, Apple TV, LG) sont déposés sur le site dans `telechargements/0.9.57`, l'arbre web est
+déployé, l'annonce Mac (appcast Sparkle) en place ; le contrôle en production répond juste : version
+0.9.57/99, six paquets conformes en taille et en empreinte, SHA256SUMS identique, soixante-dix
+fichiers du site identiques au dépôt. La version est installée par-dessus la 0.9.56 sur l'Apple TV
+Chambre (données gardées), l'application n'a pas été lancée ; l'Apple TV Séjour n'a pas été touchée.
+Les commits, ce suivi compris, sont poussés sur `work/fluxiptv-web`.
+
 ## 5 décembre, 9 h · 0.9.57 (99) en cours — « Connu, pas corrigé » : cinq tests du catalogue Apple TV, hérités de la 0.9.56
 
 Pendant les portes de la 0.9.57, la suite remote (`TVRemoteNavigationTests`, jouée comme en CI par
