@@ -2,10 +2,11 @@
 
 ## 5 décembre, 13 h · 0.9.57 (99) — le guide TV depuis TV, recherche et retour, Apparence unifiée, 33 langues
 
-**Ses mots** : « refaire l'interface globale proprement… l'ouvrir depuis tv et pas l'accueil » ; à
-propos de la recherche et de « Précédent » ; « partie langue aussi c mal foutu sur appletv » ; « fais
-un menu uni et pratique » ; « ajoute des langues pour ne pas discriminer… traduction fidele en partant
-de la version anglaise ».
+**Ses mots** : « alors le guide, déjà il ne marche pas, momentanément indispo », puis « le guide
+aussi faut le faire remarcher » ; « refaire l'interface globale proprement… l'ouvrir depuis tv et pas
+l'accueil » ; à propos de la recherche et de « Précédent » ; « partie langue aussi c mal foutu sur
+appletv » ; « fais un menu uni et pratique » ; « ajoute des langues pour ne pas discriminer…
+traduction fidele en partant de la version anglaise ».
 
 **Ce qui est fait.**
 
@@ -35,10 +36,11 @@ de lecture droite à gauche vérifié dans le code (pas de reconnaissance hébre
 session). iPhone compilé. Captures gardées pour David : trois en anglais, trois en allemand (accueil,
 guide, réglages Apparence).
 
-**Pas vérifié** : rien sur ses appareils ni avec son fournisseur ; traductions relues par ChatGPT
-mais non relues par des natifs ; appuis très rapides vers le bas dans Apparence sur Apple TV : une
-fois la sélection a fini dans la colonne, pas reproduit pas à pas ; les littéraux d'interface hors
-captures (dialogues de préréglages, pages de réglages non capturées, AddSourceSheet, labels
+**Pas vérifié** : rien sur ses appareils ni avec son fournisseur ; le guide remarché n'a jamais été
+essayé avec son fournisseur, à essayer sur l'Apple TV Chambre après installation ; traductions relues
+par ChatGPT mais non relues par des natifs ; appuis très rapides vers le bas dans Apparence sur Apple
+TV : une fois la sélection a fini dans la colonne, pas reproduit pas à pas ; les littéraux d'interface
+hors captures (dialogues de préréglages, pages de réglages non capturées, AddSourceSheet, labels
 d'accessibilité DeskCues, message construit IPTVLibrary 1291, `DeskZone.title` côté tvOS…) ne sont
 pas câblés — listés pour la 0.9.58 dans le rapport de livraison.
 
