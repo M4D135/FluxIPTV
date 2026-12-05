@@ -28,7 +28,7 @@ import {
   notice,
   sample,
 } from "./desktop.mjs";
-import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading, vaultForgetSource, vaultReadSource } from "./sources.mjs";
+import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading, vaultForgetSource, vaultMirrorSource, vaultReadSource } from "./sources.mjs";
 import { canSaveSource, hasSavedSource, savedSource, savedSourceState, persistStorage, forgetSource, saveSource, saveCatalogue, keptCatalogue, forgetCatalogue } from "./saved-source.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
@@ -529,6 +529,8 @@ async function restoreSource() {
       }
     }
     if (!config) { recordRestoreCause("coffre-vide"); return; }
+    // The vault receives the source the page kept, when no earlier version put one there (David, 5/12).
+    vaultMirrorSource(config);
     // The list kept on the device opens at once; its provider is asked again when it is older
     // than its user chose, and a provider that does not answer leaves the kept list in place.
     let held = await installedRelease().then(release => keptCatalogue(release.build)).catch(() => undefined);

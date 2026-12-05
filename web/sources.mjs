@@ -144,6 +144,12 @@ export function vaultReadSource() {
   if (!androidApp()) return;
   try { const result = androidVault("read"); return result.ok ? result.source : undefined; } catch { return undefined; }
 }
+// The source the page kept alone, from a version before the private file, is mirrored into the
+// application of Android once, so that an eviction cannot lose it twice (David, 5/12).
+export function vaultMirrorSource(config) {
+  if (!config || !androidApp()) return;
+  if (!vaultReadSource()) vaultSaveSource(config);
+}
 
 export async function digest(s) {
   if (!crypto.subtle) {

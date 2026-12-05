@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadXtream } from "../../web/catalogue.mjs";
-import { openPlaylist, vaultSaveSource, vaultReadSource, vaultForgetSource } from "../../web/sources.mjs";
+import { openPlaylist, vaultSaveSource, vaultReadSource, vaultForgetSource, vaultMirrorSource } from "../../web/sources.mjs";
 
 // "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12): the list
 // of a source stays on the device between two updates, and the source opens with it.
@@ -207,4 +207,33 @@ test("on Android the source is also kept by the application, and read back from 
   assert.deepEqual(vaultReadSource(), config);
   vaultForgetSource();
   assert.equal(vaultReadSource(), undefined);
+});
+
+test("a source the page kept alone is mirrored into the application once", async t => {
+  globalThis.location = new URL("https://flux.example/");
+  const vault = new Map();
+  globalThis.window = { prompt: (name, payload) => {
+    if (name !== "flux-android-vault-v1") return "{}";
+    const command = JSON.parse(payload);
+    if (command.action === "save") vault.set("source", command.source);
+    if (command.action === "clear") vault.delete("source");
+    return JSON.stringify(command.action === "read" && vault.has("source") ? { ok: true, source: vault.get("source") } : { ok: true });
+  } };
+  t.after(() => { delete globalThis.location; delete globalThis.window; });
+  const kept = { format: "xtream", server: "http://provider.invalid", username: "user", password: "secret" };
+  // Off Android the mirror never asks, and nothing is written.
+  vaultMirrorSource(kept);
+  assert.equal(vault.size, 0);
+  // On Android a source the vault does not hold yet is given to it.
+  globalThis.location = new URL("https://appassets.androidplatform.net/index.html");
+  vaultMirrorSource(kept);
+  assert.deepEqual(vault.get("source"), kept);
+  // A source already kept is not replaced by the mirror.
+  const other = { ...kept, username: "autre" };
+  vaultMirrorSource(other);
+  assert.deepEqual(vault.get("source"), kept);
+  // After forgetting, the mirror gives the vault its copy again.
+  vaultForgetSource();
+  vaultMirrorSource(kept);
+  assert.deepEqual(vault.get("source"), kept);
 });
