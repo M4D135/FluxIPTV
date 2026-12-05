@@ -1,5 +1,86 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 5 décembre, 13 h · 0.9.57 (99) — le guide TV depuis TV, recherche et retour, Apparence unifiée, 33 langues
+
+**Ses mots** : « refaire l'interface globale proprement… l'ouvrir depuis tv et pas l'accueil » ; à
+propos de la recherche et de « Précédent » ; « partie langue aussi c mal foutu sur appletv » ; « fais
+un menu uni et pratique » ; « ajoute des langues pour ne pas discriminer… traduction fidele en partant
+de la version anglaise ».
+
+**Ce qui est fait.**
+
+- **Le guide vit dans TV** : il s'ouvre depuis TV, pas depuis l'accueil, et l'interface globale est
+  refaite proprement (`OnDemandChannelGuide`, `ProgrammeGuideView`) ; pour une source à la demande le
+  guide de la chaîne est demandé à l'affichage, et « Programme non communiqué » ne dit qu'une chaîne
+  que son fournisseur ne le communique pas.
+- **Recherche et retour** : champs de recherche et « Précédent »/retour qui remonte écran par écran
+  sans boucler dans les coins (`NavigationHistory`, web `navigation-history`).
+- **Apparence unifiée** : un menu uni et pratique — plus de section Studio en double ; langue,
+  sélection, thème, fonds, couleurs et fiches détaillées au même endroit.
+- **33 langues** : les langues de l'App Store plus « Langue de l'appareil », traduction fidèle en
+  partant de la version anglaise, relue par ChatGPT. **Les textes de l'interface suivent la langue** :
+  44 édits câblent des littéraux français jusqu'alors codés en dur (guide, recherche, panneau de
+  chargement, favoris, titres de zone, en-têtes de type) par `InterfaceLanguage.text` ; le banc de
+  captures en anglais ne liste plus aucun oubli d'interface.
+- **Web et Android** : recherche et retour.
+- **Version 0.9.57 (99)**.
+
+**Vérifié** : 406 tests du cœur (1 laissé de côté comme avant), 108 tests web, build web-tv, 192
+fichiers Swift sans déclaration invalide. Banc visuel du catalogue Mac en français et en anglais :
+« fini 0 », 156 captures chacun, sans échec ; contrôle anglais (`francais-restants`) : 15 textes
+listés, tous données de démonstration, endonymes ou faux positifs « Films »/« FILMS » — aucun oubli
+d'interface. Apple TV : construction, onze parcours à la télécommande sur le simulateur, aucun échec
+(499,9 s) ; accueil et réglages Apparence capturés en en/de/he/hi — en et de lus OCR, he/hi au sens
+de lecture droite à gauche vérifié dans le code (pas de reconnaissance hébreu/devanagari dans cette
+session). iPhone compilé. Captures gardées pour David : trois en anglais, trois en allemand (accueil,
+guide, réglages Apparence).
+
+**Pas vérifié** : rien sur ses appareils ni avec son fournisseur ; traductions relues par ChatGPT
+mais non relues par des natifs ; appuis très rapides vers le bas dans Apparence sur Apple TV : une
+fois la sélection a fini dans la colonne, pas reproduit pas à pas ; les littéraux d'interface hors
+captures (dialogues de préréglages, pages de réglages non capturées, AddSourceSheet, labels
+d'accessibilité DeskCues, message construit IPTVLibrary 1291, `DeskZone.title` côté tvOS…) ne sont
+pas câblés — listés pour la 0.9.58 dans le rapport de livraison.
+
+Les cinq tests du catalogue hérités de la 0.9.56 restent rouges (section ci-dessous) : ils échouent
+à l'identique sur HEAD `99f4331`, ce ne sont pas des régressions de la 0.9.57 ; leur correction est
+en tête de la 0.9.58 (David, 5/12 8 h 05).
+
+## 5 décembre, 9 h · 0.9.57 (99) en cours — « Connu, pas corrigé » : cinq tests du catalogue Apple TV, hérités de la 0.9.56
+
+Pendant les portes de la 0.9.57, la suite remote (`TVRemoteNavigationTests`, jouée comme en CI par
+`scripts/test-tvos-catalog-ui.sh`) a montré sept échecs. Rejoués sur une copie propre de HEAD
+`99f4331` (le code publié de la 0.9.56, `git archive`, même banc, même simulateur) : **cinq échouent
+à l'identique, deux passent**. Ces cinq ne sont donc pas des régressions de la 0.9.57 ; ils ont été
+écrits le 2/12 (21ce2f6) et le 4/12 (b283721), après le dernier succès de CI, et n'ont jamais été
+verts nulle part. Ils restent à corriger, **en tête de la 0.9.58** ; la publication de la 0.9.57 n'est
+pas bloquée par eux (décision de David, 5/12 8 h 05). Détail complet et causes dans le rapport de
+la livraison (`work/claude-qa/release-0.9.57/spark/RAPPORT.md`, sections « Expérience HEAD et
+décision » et « Connu, pas corrigé »).
+
+1. **Le film garde le catalogue sous sa fiche** (`testFilmPreservesTheCatalogueUnderItsFicheAndAfterPlayback`) :
+   à la fermeture de la fiche, le défilement revient 25 pt court (616 au lieu de 641). Cause établie :
+   `reveal()` plafonne au cadre élargi par le bleed (683) au lieu de la place de repos (658) ; le
+   correctif changerait le défilement déjà publié, il se fait en 0.9.58, avec son propre bail.
+2. **Chaque rangée de jaquettes tient entière où que la télécommande s'arrête**
+   (`testEveryRowOfSleevesStandsWholeWhereverTheRemoteStops`) : après deux « bas », une rangée reste
+   coupée dans le cadre. Cause pas établie.
+3. **Un Haut tenu montre le dock caché sans perdre la recherche**
+   (`testHeldDirectionRevealsHiddenDockWithoutLosingSearch`) : après le relâchement, le focus ne
+   revient pas à la jaquette. Cause pas établie.
+4. **Les catalogues horizontaux traversent les anciennes pages dans les deux sens**
+   (`testHorizontalCataloguesCrossFormerPagesInBothDirections`) : en traversée, une carte n'est
+   jamais matérialisée (la liste paresseuse n'atteint pas la bande visée). Cause pas établie.
+5. **Le catalogue de films vertical traverse ses anciennes pages dans les deux sens**
+   (`testVerticalFilmCatalogueCrossesFormerPagesInBothDirections`) : même blocage, plus profond selon
+   l'environnement. Cause pas établie.
+
+Les deux autres échecs de la suite (`testAChannelOfTheHomeScreenPlaysAndComesHome`,
+`testMenuRetracesTheScreensLikeTheBackOfABrowser`) passent en banc sur HEAD comme sur 0.9.57 : ils
+viennent de l'environnement du script de captures (42 scénarios joués avant la suite sur le même
+simulateur), pas de l'application. Les onze parcours de la porte de la mission (banc télécommande)
+sont verts sur le code 0.9.57.
+
 ## 4 décembre, 4 h 43 · 0.9.56 (98) — les étapes du chargement de la liste, le guide à cocher, l’accueil tenu
 
 **Ses mots** : « case a cocher pendant load de liste, charger guide des programmes qui fait raccourci avec l'option dans reglages. si on coche on restart la synchro du coup pour cherger la liste avec ou sans guide et beneficier si c sans , du chargement rapide, si on desactive pensant chargement guide pas la peine du coup. je veux voir les etapes, logo tv film serie guide et status de chacun en live pendant loading liste. aussi si on charge liste on reste fond accueil et pas d'acces a la barre pensant refresh liste ».

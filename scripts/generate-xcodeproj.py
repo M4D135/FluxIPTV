@@ -179,7 +179,7 @@ def generate(platforms, project_name):
             settings = f"""
             ASSETCATALOG_COMPILER_APPICON_NAME = {icon};
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 98;
+            CURRENT_PROJECT_VERSION = 99;
             GENERATE_INFOPLIST_FILE = NO;
             INFOPLIST_FILE = {info_path};
             SDKROOT = {p['sdk']};
@@ -188,7 +188,7 @@ def generate(platforms, project_name):
             {p['extra']}
             LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/{'../Frameworks' if p['suffix'] == 'mac' else 'Frameworks'}";
             {'ENABLE_DEBUG_DYLIB = NO; ENABLE_USER_SCRIPT_SANDBOXING = NO; FRAMEWORK_SEARCH_PATHS = "$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)"; OTHER_SWIFT_FLAGS = "$(inherited) -D FLUX_MAC_VLC";' if p['suffix'] == 'mac' else ''}
-            MARKETING_VERSION = 0.9.56;
+            MARKETING_VERSION = 0.9.57;
             PRODUCT_BUNDLE_IDENTIFIER = {p['bundle']};
             PRODUCT_NAME = "$(TARGET_NAME)";
             SWIFT_VERSION = 5.0;
@@ -201,7 +201,7 @@ def generate(platforms, project_name):
         objects.append(item(k(p,'target-configs'), 'XCConfigurationList', f'buildConfigurations = ({u("target-Debug")}, {u("target-Release")},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release'))
 
     attrs=' '.join(f'{uid(k(p,"target"))} = {{CreatedOnToolsVersion = 16.0;}};' for p in platforms)
-    objects.append(item('project', 'PBXProject', f'attributes = {{BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {{{attrs}}}; }}; buildConfigurationList = {uid("project-configs")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = fr; hasScannedForEncodings = 0; knownRegions = (fr, en, es, pt, ru, "zh-Hans", ja, ar, Base,); mainGroup = {uid("root")}; productRefGroup = {uid("products")}; projectDirPath = ""; projectRoot = ""; packageReferences = ({ref_list(package_keys)}); targets = ({ref_list([k(p,"target") for p in platforms])})'))
+    objects.append(item('project', 'PBXProject', f'attributes = {{BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {{{attrs}}}; }}; buildConfigurationList = {uid("project-configs")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = fr; hasScannedForEncodings = 0; knownRegions = (fr, en, es, pt, ru, "zh-Hans", ja, ar, de, it, nl, pl, tr, uk, ko, "zh-Hant", hi, he, el, sv, da, nb, fi, cs, sk, hu, ro, hr, ca, id, ms, th, vi, Base,); mainGroup = {uid("root")}; productRefGroup = {uid("products")}; projectDirPath = ""; projectRoot = ""; packageReferences = ({ref_list(package_keys)}); targets = ({ref_list([k(p,"target") for p in platforms])})'))
     for config in ['Debug','Release']:
         opt = '"-Onone"' if config == 'Debug' else '"-O"'
         # Release compiles the module whole, as SwiftPM does: a generic of one
