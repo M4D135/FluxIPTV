@@ -138,9 +138,17 @@ private struct FluxStripRest: ScrollTargetBehavior {
         guard pitch > 0, let view, view.window != nil else { return nil }
         return view
     }
+    /// The place the list can show: its bounds less what the insets keep out
+    /// of sight, the same measure `ScrollTargetBehavior` rests on
+    /// (`context.containerSize`). With the bounds alone, `reveal` stopped a
+    /// whole inset short of the rest the system had reached (616 instead of
+    /// 641, measured on the simulator).
     private var frame: CGFloat {
         guard let view = known else { return 0 }
-        return axis == .vertical ? view.bounds.height : view.bounds.width
+        let inset = view.adjustedContentInset
+        return max(0, axis == .vertical
+            ? view.bounds.height - inset.top - inset.bottom
+            : view.bounds.width - inset.left - inset.right)
     }
 
     /// Where of the frame `strip` stands when the list opens on it.
