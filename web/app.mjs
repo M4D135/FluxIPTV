@@ -636,6 +636,9 @@ function pinnedKeys() {
   return readSections().flatMap((section) => section.keys);
 }
 function savedKeys(name) {
+  if (name.startsWith("dock:")) {
+    return readSections().find((section) => section.id === name.slice(5))?.keys ?? [];
+  }
   return name === "Favoris"
     ? [...new Set([...favorites.Favoris, ...pinnedKeys()])]
     : favorites[name] || [];
@@ -972,10 +975,15 @@ async function drawDock() {
   const roomButtons = [...dock.children];
   function install(sections, items) {
     disposeDockLayout?.();
-    disposeDockLayout = renderSections(dock, roomButtons, sections, items, openItem, openCollection, () => {
-      section = "Dock";
-      if (route() === "reglages") render();
-      else location.hash = "reglages";
+    disposeDockLayout = renderSections(dock, roomButtons, sections, items, openItem, openCollection, (folder) => {
+      // "Voir dans Favoris": the folder among the favourites, on the detail
+      // of what it keeps (David, 6/12: no more « Gérer le dossier » there).
+      const kind = folder.keys.map(key => items.get(key)).find(Boolean)?.kind;
+      activeScope = Object.keys(rooms).find(key => rooms[key].kind === kind) ?? activeScope;
+      sublist = "dock:" + folder.id;
+      subgroup = "";
+      if (route() === "favoris") void browse("favoris");
+      else location.hash = "favoris";
     }, () => prefs.magnify);
     highlightDock();
   }
@@ -1991,6 +1999,28 @@ async function browse(path) {
             "function",
           ),
         );
+        // What the dock keeps, section by section: a folder opened from
+        // its fan stays here, selected, even when it holds none of the
+        // kind (David, 6/12).
+        for (const dockSection of readSections()) {
+          const dockID = "dock:" + dockSection.id;
+          const dockCount = listCount(dockSection.keys, which.kind, regionPreferences[k]);
+          if (!dockCount && sublist !== dockID) continue;
+          listRows.append(
+            sideRow(
+              "Dock · " + dockSection.name,
+              () =>
+                choose(() => {
+                  activeScope = k;
+                  sublist = dockID;
+                  subgroup = "";
+                }),
+              dockSection.folder ? "folder" : "layout",
+              k === scope && sublist === dockID,
+              dockCount,
+            ),
+          );
+        }
       }
     }
     if (path === "recherche")

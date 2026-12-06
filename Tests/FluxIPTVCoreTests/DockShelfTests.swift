@@ -353,6 +353,40 @@ final class DockShelfTests: XCTestCase {
         XCTAssertTrue(bar.entries.contains { if case .recent(let recent) = $0 { recent.id == "f1" } else { false } })
     }
 
+    /// What the favourites keep of a dock folder: all of its titles, at any
+    /// depth and of every kind, each catalogue title once — a season stands
+    /// for its series —, and an empty folder that holds none (David, 6/12:
+    /// a folder opened from its fan never disappears from the column).
+    func testAFolderShowsEverythingItKeepsAtAnyDepthForEveryKind() throws {
+        var shelf = DockShelf()
+        let film = DockShortcut(item: item("f1", .movie))
+        let channel = DockShortcut(item: item("c1", .live))
+        let series = item("s1", .series, collection: true)
+        XCTAssertTrue(shelf.assign(film, to: [], creating: "Soirée", folded: true))
+        let evening = try XCTUnwrap(shelf.topFolders.first)
+        XCTAssertTrue(shelf.assign(channel, to: [], creating: "Années 80", in: evening.id))
+        let eighties = try XCTUnwrap(shelf.folders(in: evening.id).first { $0.name == "Années 80" })
+        XCTAssertTrue(shelf.assign(DockShortcut(item: series), to: [eighties.id]))
+        XCTAssertTrue(shelf.assign(DockShortcut(series: series, season: 12), to: [eighties.id]))
+        XCTAssertNotNil(shelf.createSection(name: "Vide", in: evening.id))
+        // What the folder keeps, at any depth, of every kind.
+        let kept = shelf.titles(under: evening.id, sourceID: source)
+        XCTAssertEqual(Set(kept.map(\.id)), ["f1", "c1", "s1", "s1#s12"])
+        // What its favourites keep: every catalogue title it holds, once.
+        XCTAssertEqual(Set(kept.map(\.itemID)), ["f1", "c1", "s1"])
+        let kindByID = Dictionary(uniqueKeysWithValues: kept.map { ($0.id, $0.kind) })
+        XCTAssertEqual(kindByID["f1"], .movie)
+        XCTAssertEqual(kindByID["c1"], .live)
+        XCTAssertEqual(kindByID["s1#s12"], .series)
+        // Another source keeps nothing of it; an empty folder holds none.
+        XCTAssertTrue(shelf.titles(under: evening.id, sourceID: other).isEmpty)
+        let vide = try XCTUnwrap(shelf.folders(in: evening.id).first { $0.name == "Vide" })
+        XCTAssertTrue(shelf.titles(under: vide.id, sourceID: source).isEmpty)
+        // The tree still shows the empty folder, so the column of the
+        // favourites can keep the one it shows.
+        XCTAssertTrue(shelf.tree.contains { $0.section.id == vide.id })
+    }
+
     func testFoldersMoveUnfoldAndLeaveWithWhatTheyHold() throws {
         var shelf = DockShelf()
         let a = try XCTUnwrap(shelf.createSection(name: "A", folded: true))

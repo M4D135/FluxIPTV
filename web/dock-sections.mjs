@@ -101,24 +101,32 @@ function fan(dock, anchor, title, actions) {
   dialog.addEventListener("close", () => window.removeEventListener("resize", place), { once: true });
 }
 
-export function renderSections(dock, roomButtons, sections, items, open, manage, editFolder, magnification) {
+export function shortcutAction(item, open, manage) {
+  return { label: item.title, art: item.art, icon: item.kind === "movie" ? "movie" : item.kind === "series" ? "series" : "live",
+    run: () => open(item), edit: () => manage(item) };
+}
+
+/// The rows of the fan of a folder: its shortcuts, then the top row that
+/// opens the folder among the favourites, on the detail of what it keeps
+/// (David, 6/12: no more « Gérer le dossier » there).
+export function folderFanActions(section, items, open, manage, openFavorites) {
+  const actions = section.keys.map(key => items.get(key)).filter(Boolean).map(item => shortcutAction(item, open, manage));
+  actions.push({ label: t("Voir dans Favoris"), icon: "star", run: () => openFavorites(section) });
+  return actions;
+}
+
+export function renderSections(dock, roomButtons, sections, items, open, manage, openFolder, magnification) {
   const entries = roomButtons.map(node => ({
     label: node.getAttribute("aria-label"), icon: rooms[node.dataset.room].icon,
     node, run: () => node.click(),
   }));
   function shortcut(item) {
-    return { label: item.title, art: item.art, icon: item.kind === "movie" ? "movie" : item.kind === "series" ? "series" : "live",
-      run: () => open(item), edit: () => manage(item) };
+    return shortcutAction(item, open, manage);
   }
   for (const section of sections) {
     if (section.folder) {
       entries.push({ label: section.name, icon: "folder", run: anchor => {
-        const actions = section.keys.map(key => items.get(key)).filter(Boolean).map(shortcut);
-        actions.push({ label: t("Gérer le dossier"), icon: "gear", run: () => {
-          pendingFolder = section.id;
-          editFolder();
-        } });
-        fan(dock, anchor, section.name, actions);
+        fan(dock, anchor, section.name, folderFanActions(section, items, open, manage, openFolder));
       } });
     } else {
       for (const key of section.keys) {

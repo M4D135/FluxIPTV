@@ -1593,12 +1593,13 @@ final class IPTVLibrary: ObservableObject {
         } else if selectedPreset?.isDefault == true { updateResults() }
     }
 
-    /// Titles of the catalogue that the section of the dock shown among
-    /// the favourites keeps, for the kind on screen: a season and an
-    /// episode stand for their series.
+    /// Titles of the catalogue that the section of the dock shown among the
+    /// favourites keeps, at any depth and of every kind, for the source in
+    /// use: a season and an episode stand for their series. The kind on
+    /// screen narrows what is shown, never what the folder keeps (David, 6/12).
     private var dockMembership: Set<String>? {
-        guard let id = favoriteDockSectionID, let section = dockShelf.section(id: id) else { return nil }
-        return Set(section.shortcuts.filter { $0.sourceID == selectedSourceID && $0.kind == contentKind }.map(\.itemID))
+        guard let id = favoriteDockSectionID, dockShelf.section(id: id) != nil else { return nil }
+        return Set(dockShelf.titles(under: id, sourceID: selectedSourceID).map(\.itemID))
     }
 
     private func persistPresets() {

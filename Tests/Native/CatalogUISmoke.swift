@@ -676,6 +676,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         scenarios.append(Scenario(kind: .movie, filename: "keys-dossier-back.png",
                                   actions: [.down, .down, .down] + Array(repeating: .right, count: 9) + [.select, .select, .back],
                                   expectedFocus: DockEntry.fanFolderPrefix + "*", dock: "folders", gallery: true))
+        // The top row of a folder fan: the folder opens among the favourites,
+        // on the detail of all that it keeps at any depth, and the remote
+        // rests on the favourites of the bar (David, 6/12).
+        scenarios.append(Scenario(kind: .movie, filename: "dock-dossier-favoris.png",
+                                  actions: [.up, .up, .select],
+                                  expectedFocus: FluxDockItem.favorites.focusID, dock: "folders",
+                                  defaults: ["fluxiptv.fixture.dockFan": "dock-folder-first"]))
         // All eighteen folders are usable even when just a few fit beside the
         // destinations. Select from Autres, then Back restores that hidden row.
         let overflowStart = ["fluxiptv.fixture.dockFan": DockEntry.moreID]
@@ -990,6 +997,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 }
                 if filename.hasPrefix("catalog-navigation-") {
                     try verifyCatalogNavigation(in: host)
+                }
+                if filename == "dock-dossier-favoris.png" {
+                    try await verifyFolderFanFavorites(library: library)
                 }
                 if filename == "dock-overflow.png" || filename == "dock-full.png" {
                     try verifyDockClearance(in: host)
@@ -2005,6 +2015,28 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         print("PASS: \(report.lastPathComponent), \(before.fullRows) complete catalogue rows.")
         return panel
+    }
+
+    /// The top row of the fan of a folder opened the folder among the
+    /// favourites: the column keeps it, selected, and its detail shows all
+    /// that the folder holds at any depth — its own film and the films of
+    /// the folder inside it, and never the settings (David, 6/12).
+    @MainActor private static func verifyFolderFanFavorites(library: IPTVLibrary) async throws {
+        guard let evening = library.dockShelf.sections.first(where: { $0.name == "Soirée" }) else {
+            throw CatalogUIFailure.assertion("The folder fixture is gone.")
+        }
+        var items: [IPTVItem] = []
+        for _ in 0..<100 {
+            items = Array(library.catalogResults.all.items)
+            if library.favoriteDockSectionID == evening.id,
+               Set(items.map(\.id)).isSuperset(of: ["fixture-movie-6", "fixture-movie-7", "fixture-movie-9"]) { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        try require(library.favoriteDockSectionID == evening.id,
+                    "The favourites do not show the folder of the fan: \(library.favoriteDockSectionID ?? "nothing").")
+        try require(Set(items.map(\.id)) == Set(["fixture-movie-6", "fixture-movie-7", "fixture-movie-9"]),
+                    "The detail of the folder shows \(items.map(\.id).sorted()), not all of what Soirée keeps at any depth.")
+        print("PASS: the folder of the fan opened among the favourites, on the detail of all that it keeps")
     }
 
     @MainActor private static func verifyDockClearance(in host: NSView) throws {

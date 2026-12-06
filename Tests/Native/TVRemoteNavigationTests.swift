@@ -4115,8 +4115,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE a folder of the dock opened the folder it holds, Menu and its first row led back, and a film opened from two folders deep")
     }
 
+    /// The top row of the fan of a folder: no more « Gérer le dossier » —
+    /// the folder opens among the favourites, on the detail of all that it
+    /// keeps at any depth, its own film and the one its inner folder keeps,
+    /// and never in the settings (David, 6/12). Back returns to the screen
+    /// the fan was opened from, as the Back of a web browser does.
     @MainActor
-    func testManageNestedDockFolderFocusesItsOwnControls() {
+    func testTheTopRowOfAFolderFanOpensTheFolderAmongTheFavourites() {
         let app = launch("dock-folders")
         defer { app.terminate() }
         let folder = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "navigation-dock-folder-", "Soirée")).firstMatch
@@ -4125,16 +4130,27 @@ final class TVRemoteNavigationTests: XCTestCase {
         walkDock(to: folder, in: app)
         XCUIRemote.shared.press(.select)
         assertFocus(inner, in: app)
+        let top = element("dock-fan-all", in: app)
+        move(.up, to: top, maximumPresses: 5, in: app)
         XCUIRemote.shared.press(.select)
-        let manage = element("dock-fan-all", in: app)
-        move(.up, to: manage, maximumPresses: 5, in: app)
-        XCUIRemote.shared.press(.select)
-        let rename = app.buttons["Renommer Classiques"]
-        assertCondition("hasFocus == true", on: rename, in: app)
-        XCTAssertTrue(rename.isHittable)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(element("settings-dock-section-name", in: app).waitForExistence(timeout: 8))
-        retainScreenshot("folder-settings-directly-at-classiques", in: app)
+        // In the favourites, on the detail of the folder: what it keeps of
+        // its own and of the folder inside it, the row selected in the column.
+        let own = element("catalog-card-fixture-movie-0", in: app)
+        XCTAssertTrue(own.waitForExistence(timeout: 10))
+        let deep = element("catalog-card-fixture-movie-2", in: app)
+        XCTAssertTrue(deep.waitForExistence(timeout: 5), "What the folder inside keeps shows with its own.")
+        let shelf = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND value == %@", "favorite-shelf-", "Sélectionné")).firstMatch
+        XCTAssertTrue(shelf.waitForExistence(timeout: 5), "The folder shown is selected in the column of the favourites.")
+        retainScreenshot("folder-fan-top-row-to-favourites", in: app)
+        // Never in the settings.
+        XCTAssertFalse(element("settings-dock-section-name", in: app).exists)
+        XCTAssertFalse(app.buttons["Renommer Classiques"].exists)
+        // Back returns to the screen the fan was opened from.
+        XCUIRemote.shared.press(.back)
+        XCTAssertTrue(folder.waitForExistence(timeout: 8))
+        XCTAssertTrue(element("catalog-card-fixture-movie-1", in: app).waitForExistence(timeout: 8))
+        XCTAssertFalse(shelf.exists)
+        print("PASS: TV_REMOTE the top row of a folder fan opened the folder among the favourites, on the detail of what it keeps, and Back returned to the bar")
     }
 
     @MainActor

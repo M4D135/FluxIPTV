@@ -7176,8 +7176,9 @@ extension FluxScreen {
                                   covers: folder.symbol == nil ? titles.prefix(1).compactMap { dockItem($0) } : [])
             }
             all += content.shortcuts.map { DockFanRow(shortcut: $0, item: dockItem($0)) }
-            // Inside another folder, or past its first titles, the first
-            // row leads back; a long folder shows its titles a fan at a time.
+            // Inside another folder, the first row leads back; the titles
+            // the fan has no room for open on their detail among the
+            // favourites (David, 6/12: no more « Gérer le dossier »).
             let paged = shown.id != top || all.count > fanRoom
             let room = max(2, fanRoom - (paged ? 1 : 0))
             let page = min(dockFanPage, max(0, (all.count - 1) / room))
@@ -7188,8 +7189,8 @@ extension FluxScreen {
             else if shown.id != top { rows.append(DockFanRow(up: shown.parentID.flatMap { shelf.section(id: $0)?.name } ?? "Retour")) }
             rows += slice
             return DockFan(anchorID: id, title: shelf.path(to: shown.id).map(\.name).joined(separator: " › "), rows: rows, more: rest,
-                           listTitle: rest > 0 ? InterfaceLanguage.format("Suite · %lld de plus", rest) : all.isEmpty ? InterfaceLanguage.text("Dossier vide · le gérer") : InterfaceLanguage.text("Gérer le dossier"),
-                           lastSymbol: rest > 0 ? "chevron.up.circle.fill" : "slider.horizontal.3")
+                           listTitle: rest > 0 ? InterfaceLanguage.format("Tout afficher · %lld de plus", rest) : InterfaceLanguage.text("Voir dans Favoris"),
+                           lastSymbol: "star.square.fill")
         case .more:
             let hidden = plan.arrangement.hidden
             let room = max(1, fanRoom - 1)
@@ -7215,7 +7216,9 @@ extension FluxScreen {
                 rows.append(row)
             }
             let rest = max(0, hidden.count - start - room)
-            let opensFavorites = rest == 0 && hidden.contains { if case .shortcut = $0 { true } else { false } }
+            let opensFavorites = rest == 0 && hidden.contains { entry in
+                if case .shortcut = entry { true } else if case .folder = entry { true } else { false }
+            }
             return DockFan(anchorID: id, title: "Autres raccourcis", rows: rows, more: rest,
                            listTitle: rest > 0 ? "Suite · \(rest) de plus" : opensFavorites ? "Voir dans Favoris" : "Raccourcis et dossiers",
                            lastSymbol: rest > 0 ? "chevron.up.circle.fill" : opensFavorites ? "star.square.fill" : "slider.horizontal.3")
@@ -7397,18 +7400,25 @@ extension FluxScreen {
         guard let physical = dockFan else { return }
         let id = physical == DockEntry.moreID ? overflowChild?.id ?? physical : physical
         if id.hasPrefix(DockEntry.folderPrefix) {
-            // The titles that follow, or the folder among the settings of the dock.
-            if let fan = dockFanModel(dockPlan(hero: showsHome)), fan.more > 0 { dockFanPage += 1; focusFan(nil); return }
+            // The folder opens among the favourites, on the detail of all
+            // that it keeps at any depth, never in the settings (David, 6/12).
             let folderID = dockFanFolder ?? String(id.dropFirst(DockEntry.folderPrefix.count))
             dockFan = nil
-            openSettings(.dock, folderID: folderID)
+            guard let folder = library.dockShelf.section(id: folderID) else { return }
+            let kept = library.dockShelf.titles(under: folderID, sourceID: library.selectedSourceID)
+            enterFavorites()
+            selectFavoriteShelf(folder, kind: kept.first?.kind ?? library.contentKind)
+            #if os(tvOS)
+            restoreBrowsingContext()
+            #endif
             return
         }
         if id == DockEntry.moreID {
             if let fan = dockFanModel(dockPlan(hero: showsHome)), fan.more > 0 { dockFanPage += 1; focusFan(nil); return }
             // The shortcuts the bar has no room for: Favoris, on the section
             // of the dock that keeps the first of them, as a folder opens on
-            // its titles. The settings of the dock when none has a section.
+            // its titles. A folder the bar hides opens on its detail too.
+            // The settings of the dock when it hides neither.
             let hidden = dockPlan(hero: showsHome).arrangement.hidden
             let kept = hidden.lazy.compactMap { entry -> (shortcut: DockShortcut, section: String)? in
                 if case .shortcut(let shortcut, let section) = entry { return (shortcut, section) }
@@ -7420,7 +7430,16 @@ extension FluxScreen {
                     if case .folder(let id) = entry { return id }
                     return nil
                 }.first
-                openSettings(.dock, folderID: folderID); return
+                guard let folderID, let folder = library.dockShelf.section(id: folderID) else {
+                    openSettings(.dock, folderID: nil); return
+                }
+                let keptTitles = library.dockShelf.titles(under: folderID, sourceID: library.selectedSourceID)
+                enterFavorites()
+                selectFavoriteShelf(folder, kind: keptTitles.first?.kind ?? library.contentKind)
+                #if os(tvOS)
+                restoreBrowsingContext()
+                #endif
+                return
             }
             enterFavorites()
             selectFavoriteShelf(section, kind: kept.shortcut.kind)
@@ -8025,11 +8044,15 @@ extension FluxScreen {
         sectionID.map { "\(Self.favoriteShelfPrefix)\(kind.rawValue)-\($0)" }
     }
     /// The sections and folders of the dock with titles of a kind, for the
-    /// source in use, and how many.
+    /// source in use, counted at any depth, and how many. The one shown
+    /// among the favourites stays in the column even when it holds none of
+    /// the kind, so a folder opened from its fan never disappears (David, 6/12).
     func favoriteShelves(_ kind: IPTVMediaKind) -> [(section: DockSection, count: Int)] {
-        library.dockShelf.tree.compactMap { node in
-            let count = node.section.shortcuts.filter { $0.sourceID == library.selectedSourceID && $0.kind == kind }.count
-            return count > 0 ? (node.section, count) : nil
+        let shown = library.favoriteDockSectionID
+        return library.dockShelf.tree.compactMap { node in
+            let count = library.dockShelf.titles(under: node.section.id, sourceID: library.selectedSourceID)
+                .filter { $0.kind == kind }.count
+            return count > 0 || node.section.id == shown ? (node.section, count) : nil
         }
     }
     private func selectFavoriteShelf(_ section: DockSection, kind: IPTVMediaKind) {
@@ -9391,7 +9414,7 @@ extension FluxScreen {
                         ForEach(favoriteShelves(kind).map { (id: favoriteShelfID(kind, $0.section.id) ?? "", shelf: $0) }, id: \.id) { row in
                             liveScopeButton("Dock · " + library.dockShelf.path(to: row.shelf.section.id).map(\.name).joined(separator: " › "),
                                             symbol: row.shelf.section.isFolder ? (row.shelf.section.symbol ?? "folder.fill") : "dock.rectangle",
-                                            id: row.id, count: row.shelf.count) {
+                                            id: row.id, count: row.shelf.count, identified: true) {
                                 selectFavoriteShelf(row.shelf.section, kind: kind)
                             }
                         }
