@@ -2171,7 +2171,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         // (cacheDisplay(in:to:) ou ImageRenderer) ». The PNG is written before
         // any assertion reads it: evidence is never discarded.
         var image: CGImage?
-        let method = "NSView cacheDisplay"
+        var method = "NSView cacheDisplay"
         if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: bitmap)
             image = bitmap.cgImage
@@ -2180,15 +2180,28 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 try png.write(to: url, options: .atomic)
             }
         }
-        // The composited window stays beside the capture where the system
-        // already gives the permission: evidence for a comparison, never its
-        // replacement, and never a reason to ask for anything.
-        if image != nil, CGPreflightScreenCaptureAccess(),
-           FileManager.default.isExecutableFile(atPath: "/usr/sbin/screencapture") {
-            let sidecar = url.deletingLastPathComponent()
-                .appendingPathComponent(url.deletingPathExtension().lastPathComponent + "-windowserver.png")
-            let status = try await captureWindow(window.windowNumber, to: sidecar)
-            print("WindowServer diagnostic: status \(status), \(sidecar.lastPathComponent)")
+        // The floating theme draws its selected tile with the system's tinted
+        // interactive glass, which empties the whole view-cache pass (measured
+        // 6/12: a 99.8 % transparent bitmap, reproduced in a probe; the 0.9.57
+        // cache diagnostic stood empty the same way). The process may still
+        // read its own window from the WindowServer: no permission is asked,
+        // and the glass draws — faithful when the session is awake and
+        // unlocked, black otherwise, and the assertion then says so.
+        func stands(_ candidate: CGImage?) -> Bool {
+            guard let candidate else { return false }
+            let header = hasDetail(candidate, region: CGRect(x: 0, y: 0, width: candidate.width, height: max(100, candidate.height / 6)))
+            let catalogue = hasDetail(candidate, region: CGRect(x: 0, y: candidate.height / 3, width: candidate.width, height: candidate.height / 2))
+            return header && catalogue
+        }
+        if !stands(image), let own = CatalogCaptureOptions.ownWindowImage(window) {
+            image = own
+            method = "own-window WindowServer image"
+            try? FileManager.default.removeItem(at: url)
+            if let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) {
+                CGImageDestinationAddImage(destination, own, nil)
+                CGImageDestinationFinalize(destination)
+            }
+            print("View cache stood empty; the own-window WindowServer image drew the stage instead.")
         }
         guard let image else { throw CatalogUIFailure.assertion("Native ContentView capture is missing.") }
         print("Capture: \(url.path) (\(image.width)×\(image.height), \(method))")
@@ -2199,21 +2212,6 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         print("Capture detail: header=\(headerHasDetail), catalogue=\(catalogueHasDetail). PNG retained regardless of result.")
         try require(headerHasDetail, "Native header capture is empty or uniform.")
         try require(catalogueHasDetail, "Native catalogue capture is empty or uniform.")
-    }
-
-    @MainActor private static func captureWindow(_ windowNumber: Int, to url: URL) async throws -> Int32 {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l", String(windowNumber), url.path]
-        let timeout = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
-            if process.isRunning { process.terminate() }
-        }
-        defer { timeout.cancel() }
-        return try await withCheckedThrowingContinuation { continuation in
-            process.terminationHandler = { completed in continuation.resume(returning: completed.terminationStatus) }
-            do { try process.run() } catch { continuation.resume(throwing: error) }
-        }
     }
 
     private static func hasDetail(_ image: CGImage, region: CGRect) -> Bool {
