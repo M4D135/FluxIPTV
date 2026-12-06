@@ -402,6 +402,11 @@ private struct LiveTVTilePreviewPicture: View {
             if mine, let player = preview.player {
                 LiveTVNativePreview(player: player).opacity(playing ? 1 : 0)
             }
+            #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+            if mine, preview.engine == .vlc {
+                LiveTVPreviewVLCRepresentable(controller: preview).opacity(playing ? 1 : 0)
+            }
+            #endif
             if mine && preview.phase == .loading {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(Desk.tv(8))
@@ -485,6 +490,13 @@ struct LiveTVPreviewScreen: View {
                     .opacity(displayedPhase == .playing ? 1 : 0)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: displayedPhase == .playing)
             }
+            #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+            if preview.previewedItemID == item.id, preview.engine == .vlc {
+                LiveTVPreviewVLCRepresentable(controller: preview)
+                    .opacity(displayedPhase == .playing ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: displayedPhase == .playing)
+            }
+            #endif
             #if os(tvOS)
             if displayedPhase == .playing {
                 VStack {
@@ -564,6 +576,101 @@ private struct LiveTVNativePreview: UIViewRepresentable {
     func updateUIView(_ view: LiveTVLayerView, context: Context) { view.setPlayer(player) }
     static func dismantleUIView(_ view: LiveTVLayerView, coordinator: ()) { view.setPlayer(nil) }
 }
+#endif
+
+#if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+#if os(macOS)
+import VLCKit
+
+/// The picture of the preview when VLCKit reads the channel: the same hosting
+/// as the main player, VLCKit draws into its output view, and the view tells
+/// the preview controller when it is on screen and large enough.
+@MainActor private final class LiveTVPreviewVLCHost: NSView {
+    weak var controller: LiveTVPreviewController?
+    private var output: VLCVideoView?
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        prepareOutput()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+    private func prepareOutput() {
+        output?.removeFromSuperview()
+        let view = VLCVideoView(frame: bounds)
+        view.autoresizingMask = [.width, .height]
+        addSubview(view)
+        output = view
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        connect()
+    }
+    override func layout() {
+        super.layout()
+        connect()
+    }
+    func connect() {
+        guard let output, window != nil, bounds.width >= 32, bounds.height >= 32 else { return }
+        DispatchQueue.main.async { [weak self] in self?.controller?.attachVLCSurface(output) }
+    }
+}
+private struct LiveTVPreviewVLCRepresentable: NSViewRepresentable {
+    let controller: LiveTVPreviewController
+    func makeNSView(context: Context) -> LiveTVPreviewVLCHost {
+        let view = LiveTVPreviewVLCHost(frame: .zero)
+        view.controller = controller
+        return view
+    }
+    func updateNSView(_ view: LiveTVPreviewVLCHost, context: Context) {
+        view.controller = controller
+        view.connect()
+    }
+}
+#else
+/// The picture of the preview when VLCKit reads the channel: the same hosting
+/// as the main player's window view, VLCKit draws into its output view, and
+/// the view tells the preview controller when it is on screen and large enough.
+@MainActor private final class LiveTVPreviewVLCHost: UIView {
+    weak var controller: LiveTVPreviewController?
+    private var output: UIView?
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        prepareOutput()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+    private func prepareOutput() {
+        output?.removeFromSuperview()
+        let view = UIView(frame: bounds)
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(view)
+        output = view
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        connect()
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        connect()
+    }
+    func connect() {
+        guard let output, window != nil, bounds.width >= 32, bounds.height >= 32 else { return }
+        DispatchQueue.main.async { [weak self] in self?.controller?.attachVLCSurface(output) }
+    }
+}
+private struct LiveTVPreviewVLCRepresentable: UIViewRepresentable {
+    let controller: LiveTVPreviewController
+    func makeUIView(context: Context) -> LiveTVPreviewVLCHost {
+        let view = LiveTVPreviewVLCHost(frame: .zero)
+        view.controller = controller
+        return view
+    }
+    func updateUIView(_ view: LiveTVPreviewVLCHost, context: Context) {
+        view.controller = controller
+        view.connect()
+    }
+}
+#endif
 #endif
 
 /// The colours of the column: "les filtres favoris etc jusqu'à categories,

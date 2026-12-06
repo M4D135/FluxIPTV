@@ -1304,7 +1304,10 @@ function previewItem(i, cover) {
     v.dataset.kind = i.kind;
     v.playsInline = true;
     cover.append(v);
-    const c = createPlayer(v, () => {});
+    // A channel <video> cannot read falls back to the sleeve's own logo: the
+    // empty player is removed once it has given up, never left as a dark plate
+    // nor a spinner that never ends.
+    const c = createPlayer(v, () => { if (v.dataset.failed === "true") stopPreview(); });
     preview = { controller: c, video: v };
     c.play(i.url, true, i.alternatives, 0, false);
   }, 1000 * ([1, 3, 5, 10].includes(Number(prefs.previewDelay)) ? Number(prefs.previewDelay) : 1));

@@ -3852,7 +3852,7 @@ struct FluxScreen: View, Equatable {
                 navButton(InterfaceLanguage.text("Favoris"), icon: library.isFavorite(item) ? "star.fill" : "star", id: "live-favorite", iconOnly: true, hold: { quickFavorite(item) }) { chooseFavorites(item) }
                 }
                 LiveTVPreviewObserver(preview: livePreview) { preview in
-                    if preview.player != nil {
+                    if preview.hasActiveDecoder {
                         Button { preview.toggleMuted() } label: {
                             Image(systemName: preview.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                 .font(.caption).padding(compactNavigation ? 7 : 10)
@@ -6084,7 +6084,7 @@ struct FluxScreen: View, Equatable {
             if library.sources.isEmpty { rows.append(["add-source"]) }
             else if !visible.isEmpty {
                 if !televisionLayout, library.contentKind == .live, let item = previewItem, visibleSlice.index(of: item.id) != nil {
-                    rows.append(["live-watch"] + (!compactNavigation && browserHeight >= 580 ? ["live-favorite"] : []) + (livePreview.player == nil ? [] : ["live-preview-mute"]))
+                    rows.append(["live-watch"] + (!compactNavigation && browserHeight >= 580 ? ["live-favorite"] : []) + (!livePreview.hasActiveDecoder ? [] : ["live-preview-mute"]))
                 }
             }
         case .series:

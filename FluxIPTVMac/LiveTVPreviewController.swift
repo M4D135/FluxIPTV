@@ -1,11 +1,63 @@
 import AVFoundation
 import Combine
 import Foundation
+#if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+import VLCKit
+#if os(macOS)
+import AppKit
+// The platform view type of the preview surface. Internal, because the tile
+// and the column (LiveTVComponents.swift) hand their output view to
+// attachVLCSurface(_:); named apart from the main player's PlatformVideoView
+// so both files can be compiled apart by the preview smokes.
+typealias PreviewVideoView = NSView
+#else
+import UIKit
+typealias PreviewVideoView = UIView
+#endif
+
+/// Owns one retired preview decoder, on the pattern of the main player's
+/// retired VLC sessions: access moves from the main actor to the release
+/// queue after polling has finished; a stopped preview never blocks the UI
+/// thread, and VLCKit's asynchronous stop cannot outlive its decoder.
+private final class RetiredPreviewVLCSession: @unchecked Sendable {
+    private var decoder: VLCMediaPlayer?
+    @MainActor private var output: PreviewVideoView?
+
+    @MainActor init(_ decoder: VLCMediaPlayer, output: PreviewVideoView?) {
+        self.decoder = decoder
+        self.output = output
+    }
+
+    @MainActor func releaseWhenStopped() {
+        Task { @MainActor in
+            repeat { try? await Task.sleep(nanoseconds: 100_000_000) }
+            while decoder?.state != .stopped || decoder?.hasVideoOut == true
+            // VLC 3 reports stopped before its input worker finishes. The last
+            // release waits for that worker; it must not block the UI thread.
+            DispatchQueue.global(qos: .utility).async { [self] in
+                decoder = nil
+                // The old drawable stays alive through the decoder's actual
+                // destruction, then AppKit/UIKit releases it on the main thread.
+                DispatchQueue.main.async { [self] in output = nil }
+            }
+        }
+    }
+}
+#endif
 
 /// One decoder for the selected TV channel, owned by the catalogue rather than
 /// by its cells. Selection changes cancel both the delay and the previous item.
 @MainActor final class LiveTVPreviewController: ObservableObject {
     enum Phase: Equatable { case idle, waiting, loading, playing, failed }
+    #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+    /// Which decoder reads the selected channel. The native reader comes
+    /// first; VLCKit takes an address it cannot read, or one it fails to open.
+    enum Engine: Equatable { case none, native, vlc }
+    @Published private(set) var engine: Engine = .none
+    /// Not published: no view watches the decoder itself, they watch `engine`.
+    /// Plain storage, because deinit cannot touch a published wrapper.
+    private(set) var vlcPlayer: VLCMediaPlayer?
+    #endif
     @Published private(set) var player: AVPlayer?
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var isMuted = true
@@ -34,13 +86,31 @@ import Foundation
     private var failureObserver: NSObjectProtocol?
     private var endObserver: NSObjectProtocol?
     private var playerCleanup: (@MainActor @Sendable () -> Void)?
+    #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+    /// The view VLCKit draws into, offered by the tile or the column once the
+    /// decoder is VLCKit. Weak: the view outlives neither the preview nor the
+    /// decoder that was asked to draw into it.
+    private weak var vlcSurface: PreviewVideoView?
+    /// The media of a decoder that waits for its picture's view: no surface,
+    /// no video output, and a preview would wait in the dark.
+    private var vlcPending: VLCMedia?
+    private var vlcPendingIndex = 0
+    private var vlcPendingTask: Task<Void, Never>?
+    private var vlcWatchTask: Task<Void, Never>?
+    #endif
 
     func schedule(id: String, urls: [URL], delay: LiveTVPreviewDelay, enabled: Bool = true) {
         guard !Task.isCancelled else { return }
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        // VLCKit reads a bare transport stream that AVPlayer cannot: its
+        // address is kept and handed to VLCKit when the tile asks for it.
+        let next = Request(id: id, urls: Array(urls.prefix(3)), delay: delay, enabled: enabled)
+        #else
         // AVPlayer reads a transport stream inside HLS only: its bare address
         // would cost the provider a connection for nothing.
         let readable = urls.filter { $0.pathExtension.lowercased() != "ts" }
         let next = Request(id: id, urls: Array((readable.isEmpty ? urls : readable).prefix(3)), delay: delay, enabled: enabled)
+        #endif
         guard request != next else { return }
         stop()
         request = next
@@ -71,8 +141,22 @@ import Foundation
         if phase != .idle { phase = .idle }
     }
 
+    /// The mute command belongs to the preview while any decoder reads it,
+    /// the native reader or VLCKit.
+    var hasActiveDecoder: Bool {
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        if engine != .none { return true }
+        #endif
+        return player != nil
+    }
+
     /// Transfer ownership of the open connection from the tile to the full-size player.
     func takePlayingPlayer(for id: String) -> AVPlayer? {
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        // A VLCKit preview cannot transfer its decoder: the full player opens
+        // its own session over the addresses, and this preview is stopped.
+        if engine == .vlc { return nil }
+        #endif
         guard previewedItemID == id, phase == .playing, let active = player,
               active.currentItem?.status == .readyToPlay else { return nil }
         playerCleanup = nil
@@ -94,6 +178,9 @@ import Foundation
     func toggleMuted() {
         isMuted.toggle()
         player?.isMuted = isMuted
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        vlcPlayer?.audio?.isMuted = isMuted
+        #endif
     }
 
     private func start(index: Int, generation token: UUID) {
@@ -102,7 +189,23 @@ import Foundation
         let attemptToken = UUID()
         attempt = attemptToken
         phase = .loading
-        let item = AVPlayerItem(url: request.urls[index])
+        let url = request.urls[index]
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        // A bare transport stream, or an address the native reader has already
+        // read without a picture, goes to VLCKit from the start.
+        if url.pathExtension.lowercased() == "ts" || blind.contains(url) {
+            startVLC(index: index, url: url, generation: token)
+            return
+        }
+        #endif
+        startNative(index: index, url: url, generation: token, attempt: attemptToken)
+    }
+
+    private func startNative(index: Int, url: URL, generation token: UUID, attempt attemptToken: UUID) {
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        engine = .native
+        #endif
+        let item = AVPlayerItem(url: url)
         item.preferredPeakBitRate = 2_000_000
         item.preferredForwardBufferDuration = 2
         // A tile does not need a 4K adaptive rendition. This is an AVPlayer
@@ -122,7 +225,7 @@ import Foundation
             Task { @MainActor [weak self, weak item] in
                 guard let self, let item, self.generation == token, self.attempt == attemptToken,
                       self.player?.currentItem === item, item.status == .failed else { return }
-                self.advance(after: index, generation: token)
+                self.nativeFailed(after: index, generation: token, attempt: attemptToken)
             }
         }
         transportObservation = candidate.observe(\.timeControlStatus, options: [.new]) { [weak self, weak candidate] _, _ in
@@ -149,7 +252,7 @@ import Foundation
             Task { @MainActor [weak self, weak item] in
                 guard let self, let item, self.generation == token, self.attempt == attemptToken,
                       self.player?.currentItem === item else { return }
-                self.advance(after: index, generation: token)
+                self.nativeFailed(after: index, generation: token, attempt: attemptToken)
             }
         }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self, weak item] _ in
@@ -158,7 +261,13 @@ import Foundation
                       self.player?.currentItem === item else { return }
                 // A live preview that ends must not keep advertising a frozen
                 // final frame as live. Try its remaining URL, then show failure.
-                self.advance(after: index, generation: token)
+                // A stream that ended without ever showing a picture is one the
+                // native reader cannot read at all: VLCKit takes it.
+                if item.presentationSize.width == 0 {
+                    self.nativeFailed(after: index, generation: token, attempt: attemptToken)
+                } else {
+                    self.advance(after: index, generation: token)
+                }
             }
         }
         candidate.replaceCurrentItem(with: item)
@@ -168,11 +277,22 @@ import Foundation
 
     private func armTimeout(index: Int, generation token: UUID, attempt attemptToken: UUID) {
         guard timeoutTask == nil else { return }
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        // VLCKit is given three seconds, not eight: the fallback is quick and
+        // the tile is never left dark for the whole wait in the void.
+        let wait: UInt64 = 3_000_000_000
+        #else
+        let wait: UInt64 = 8_000_000_000
+        #endif
         timeoutTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(nanoseconds: 8_000_000_000) } catch { return }
+            do { try await Task.sleep(nanoseconds: wait) } catch { return }
             guard let self, !Task.isCancelled, self.generation == token, self.attempt == attemptToken,
                   self.phase == .loading else { return }
+            #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+            self.nativeFailed(after: index, generation: token, attempt: attemptToken)
+            #else
             self.advance(after: index, generation: token)
+            #endif
         }
     }
 
@@ -190,9 +310,131 @@ import Foundation
             do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
             guard let self, !Task.isCancelled, self.generation == token, self.attempt == attemptToken else { return }
             self.pictureTask = nil
-            self.advance(after: index, generation: token)
+            self.nativeFailed(after: index, generation: token, attempt: attemptToken)
         }
     }
+
+    /// The native reader failed, or showed no picture on this address: with
+    /// VLCKit linked, the same address goes to VLCKit, the AVPlayer fully
+    /// closed first; elsewhere the next address is tried.
+    private func nativeFailed(after index: Int, generation token: UUID, attempt attemptToken: UUID) {
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        guard generation == token, let request, request.urls.indices.contains(index) else { return }
+        let url = request.urls[index]
+        // The address was read without a picture by the native reader: the
+        // main player will avoid the native reader for it too.
+        blind.insert(url)
+        // A callback that outlived the handover belongs to a decoder that is
+        // already gone: only the native reader's own failures hand over. The
+        // VLCKit attempt reports its own failure to the next address.
+        guard engine == .native else { return }
+        startVLC(index: index, url: url, generation: token)
+        #else
+        advance(after: index, generation: token)
+        #endif
+    }
+
+    #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+    /// VLCKit reads what AVPlayer cannot: a bare transport stream, or a stream
+    /// whose codecs the native reader refuses. The AVPlayer is fully closed
+    /// before VLCKit opens: one connection at a time, as the main player keeps
+    /// it. The decoder plays once its picture has a view on screen.
+    private func startVLC(index: Int, url: URL, generation token: UUID) {
+        guard generation == token, let request, request.enabled else { return }
+        closeNativePlayer()
+        // Every callback of the native reader that just failed is stale: a new
+        // attempt token retires them, so its timeout can no longer advance
+        // past the decoder that replaced it.
+        attempt = UUID()
+        let vlcAttempt = attempt
+        engine = .vlc
+        phase = .loading
+        // VLCKit 3 creates the media object without failing; a refused address
+        // surfaces as the decoder's error state, which the watch reads.
+        let media = VLCMedia(url: url)
+        let candidate = VLCMediaPlayer()
+        vlcPlayer = candidate
+        candidate.audio?.isMuted = isMuted
+        vlcPending = media
+        vlcPendingIndex = index
+        vlcPendingTask?.cancel()
+        vlcPendingTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+            guard let self, !Task.isCancelled, self.generation == token, self.attempt == vlcAttempt,
+                  self.vlcPending != nil else { return }
+            self.vlcPending = nil
+            self.advance(after: index, generation: token)
+        }
+        openPendingVLC()
+    }
+
+    private func openPendingVLC() {
+        guard engine == .vlc, let media = vlcPending, let player = vlcPlayer, let surface = vlcSurface,
+              surface.window != nil, surface.bounds.width >= 32, surface.bounds.height >= 32 else { return }
+        vlcPending = nil
+        vlcPendingTask?.cancel(); vlcPendingTask = nil
+        player.drawable = surface
+        player.media = media
+        player.play()
+        vlcWatch(index: vlcPendingIndex, media: media, generation: generation, attempt: attempt)
+    }
+
+    /// The view the tile or the column offers for the picture of VLCKit.
+    func attachVLCSurface(_ view: PreviewVideoView) {
+        guard vlcSurface !== view else { openPendingVLC(); return }
+        vlcSurface = view
+        guard engine == .vlc else { return }
+        if let player = vlcPlayer { player.drawable = view }
+        openPendingVLC()
+    }
+
+    /// "EN DIRECT" over a real picture only: VLCKit says whether it has a
+    /// video output and how many pictures it displayed, never on sound alone
+    /// or a black rectangle. A preview that ends must not keep advertising a
+    /// frozen final frame as live.
+    private func vlcWatch(index: Int, media: VLCMedia, generation token: UUID, attempt attemptToken: UUID) {
+        vlcWatchTask?.cancel()
+        vlcWatchTask = Task { @MainActor [weak self] in
+            let deadline = Date().addingTimeInterval(4.5)
+            var shown = false
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                guard let self, self.generation == token, self.attempt == attemptToken, let player = self.vlcPlayer else { return }
+                if player.state == .error { self.advance(after: index, generation: token); return }
+                // The retired decoder is gone before it can be seen stopped;
+                // a stopped decoder here ended by itself.
+                if shown, player.state == .stopped { self.advance(after: index, generation: token); return }
+                player.audio?.isMuted = self.isMuted
+                if !shown {
+                    if player.hasVideoOut, media.statistics.displayedPictures > 0 {
+                        if self.phase != .playing { self.phase = .playing }
+                        shown = true
+                    } else if Date() >= deadline {
+                        self.advance(after: index, generation: token)
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    /// stop() is asynchronous in VLCKit and a queued play must never outlive
+    /// the selection that replaced it: the decoder is stopped at once and
+    /// released only when its input worker has finished, off the UI thread.
+    private func retireVLC() {
+        guard let retiring = vlcPlayer else { return }
+        vlcPlayer = nil
+        vlcPending = nil
+        vlcPendingTask?.cancel(); vlcPendingTask = nil
+        vlcWatchTask?.cancel(); vlcWatchTask = nil
+        let output = retiring.drawable as? PreviewVideoView
+        // VLCKit 3 queues play(). The drawable setter synchronizes that queue,
+        // so a queued play cannot run after this stop request.
+        retiring.drawable = output
+        retiring.stop()
+        RetiredPreviewVLCSession(retiring, output: output).releaseWhenStopped()
+    }
+    #endif
 
     private func advance(after index: Int, generation token: UUID) {
         guard generation == token, let request else { return }
@@ -201,10 +443,9 @@ import Foundation
         else { releasePlayer(); phase = .failed }
     }
 
-    private func releasePlayer() {
-        attempt = UUID()
-        timeoutTask?.cancel(); timeoutTask = nil
-        pictureTask?.cancel(); pictureTask = nil
+    /// Closes the native reader completely: pause, item released, every
+    /// observation and notification removed. Zero double connection.
+    private func closeNativePlayer() {
         itemObservation?.invalidate(); itemObservation = nil
         sizeObservation?.invalidate(); sizeObservation = nil
         transportObservation?.invalidate(); transportObservation = nil
@@ -218,11 +459,34 @@ import Foundation
         if player != nil { player = nil }
     }
 
+    private func releasePlayer() {
+        attempt = UUID()
+        timeoutTask?.cancel(); timeoutTask = nil
+        pictureTask?.cancel(); pictureTask = nil
+        closeNativePlayer()
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        retireVLC()
+        engine = .none
+        // The surface belongs to the view, not to the session: it is weak, and
+        // a view that goes away clears itself. Clearing it here would leave a
+        // decoder waiting for a view that never re-attaches.
+        #endif
+    }
+
     deinit {
         delayTask?.cancel(); timeoutTask?.cancel(); pictureTask?.cancel()
         itemObservation?.invalidate(); sizeObservation?.invalidate(); transportObservation?.invalidate()
         if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+        vlcPendingTask?.cancel(); vlcWatchTask?.cancel()
+        if let decoder = vlcPlayer {
+            Task { @MainActor [decoder] in
+                decoder.stop()
+                RetiredPreviewVLCSession(decoder, output: decoder.drawable as? PreviewVideoView).releaseWhenStopped()
+            }
+        }
+        #endif
         if let cleanup = playerCleanup { Task { @MainActor [cleanup] in cleanup() } }
     }
 }
