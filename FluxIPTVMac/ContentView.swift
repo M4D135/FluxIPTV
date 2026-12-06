@@ -9805,7 +9805,9 @@ extension FluxScreen {
             FluxStable(key) { deskTopBandBody }.equatable()
             // The plan of the parts closes this row, at the height of its keys
             // and on the edge of the panel under it. The grid keeps the full width.
-            if !zoneMapStandsByDock { catalogueZoneMap.padding(.leading, Desk.pt(8)) }
+            // The player is one part (David, 2/12): a film keeps its catalogue
+            // mounted behind it, out of sight, and the plan leaves the row with it.
+            if !zoneMapStandsByDock && page != .player { catalogueZoneMap.padding(.leading, Desk.pt(8)) }
         }
         .padding(.leading, alignsDockToCatalogue && columnFolded
                  ? max(0, FluxDockMetrics(.aboveColumn).length(count: FluxDockItem.allCases.count, vertical: false) - deskColumnWidth) : 0)
