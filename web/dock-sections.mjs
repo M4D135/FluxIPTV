@@ -47,7 +47,7 @@ function fan(dock, anchor, title, actions) {
   const dialog = el("dialog", null, "dock-fan");
   dialog.setAttribute("aria-label", title);
   const side = dockSide();
-  const upward = side === "bottom" || side === "corner";
+  const upward = side === "bottom";
   const visible = upward ? [...actions].reverse() : actions;
   const rows = visible.map(action => {
     const row = button("", () => {
@@ -158,8 +158,7 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
       if (vertical && r.left < box.right + pad && r.right > box.left - pad)
         length = Math.min(length, 2 * Math.max(0, r.top - pad - h / 2));
       if (!vertical && r.top < box.bottom + pad && r.bottom > box.top - pad) {
-        if (side === "corner") length = Math.min(length, r.left - box.left - pad);
-        else length = Math.min(length, 2 * Math.max(0, Math.max(r.left - w / 2, w / 2 - r.right) - pad));
+        length = Math.min(length, 2 * Math.max(0, Math.max(r.left - w / 2, w / 2 - r.right) - pad));
       }
     }
     const probe = roomButtons[0].cloneNode(true);
@@ -171,15 +170,14 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
       : parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
     const strength = ({off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7}[magnification()] ?? 1.55)
       * (document.body.matches(".room-home,.is-welcome") ? .36 : .42);
-    const available = side === "corner" ? entries.slice(0, roomButtons.length) : entries;
-    const count = Math.min(available.length, vertical ? 9 : 12, dockSlotCount(length, cell, parseFloat(vertical ? css.rowGap : css.columnGap) || 0, padding + 2, vertical ? 0 : strength));
+    const count = Math.min(entries.length, vertical ? 9 : 12, dockSlotCount(length, cell, parseFloat(vertical ? css.rowGap : css.columnGap) || 0, padding + 2, vertical ? 0 : strength));
     const signature = side + "-" + count;
     if (signature === lastLayout) return;
     lastLayout = signature;
-    const overflow = count < available.length, limit = overflow ? count - 1 : count;
-    const nodes = available.slice(0, limit).map(tile);
+    const overflow = count < entries.length, limit = overflow ? count - 1 : count;
+    const nodes = entries.slice(0, limit).map(tile);
     if (overflow) nodes.push(tile({ label: t("Autres"), icon: "list",
-      run: anchor => fan(dock, anchor, t("Autres"), available.slice(limit)) }));
+      run: anchor => fan(dock, anchor, t("Autres"), entries.slice(limit)) }));
     const focused = document.activeElement;
     const hadFocus = dock.contains(focused);
     dock.replaceChildren(...nodes);

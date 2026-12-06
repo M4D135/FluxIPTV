@@ -93,9 +93,6 @@ struct DeskMiniMap: View, Equatable {
             barRect = CGRect(x: area.minX + area.width * 0.25, y: area.minY, width: area.width * 0.5, height: bar)
             area.origin.y += bar + gap
             area.size.height -= bar + gap
-        case .corner, .aboveColumn:
-            let y = dock == .corner ? area.maxY - bar : area.minY
-            barRect = CGRect(x: area.minX, y: y, width: area.width * 0.22, height: bar)
         case .leading:
             barRect = CGRect(x: area.minX, y: area.minY + area.height * 0.2, width: bar, height: area.height * 0.6)
             area.origin.x += bar + gap
@@ -106,14 +103,10 @@ struct DeskMiniMap: View, Equatable {
         }
 
         let columnWidth = area.width * 0.22
-        let headerX = dock.isCompact ? area.minX + columnWidth + gap : area.minX
+        let headerX = area.minX
         let top = CGRect(x: headerX, y: area.minY, width: area.maxX - headerX, height: 2.5 * scale)
-        let columnTop = switch dock {
-        case .aboveColumn: barRect.maxY + gap
-        case .corner: area.minY
-        default: top.maxY + gap
-        }
-        let columnBottom = dock == .corner ? barRect.minY - gap : area.maxY
+        let columnTop = top.maxY + gap
+        let columnBottom = area.maxY
         let column = CGRect(x: area.minX, y: columnTop, width: columnWidth, height: columnBottom - columnTop)
         let rest = CGRect(x: column.maxX + gap, y: top.maxY + gap, width: area.maxX - column.maxX - gap,
                           height: area.maxY - top.maxY - gap)

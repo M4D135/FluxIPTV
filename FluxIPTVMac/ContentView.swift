@@ -308,8 +308,6 @@ struct FluxScreen: View, Equatable {
     @State private var catalogDockReturnID: String?
     @State private var shortcutDockVisible = false
     @State private var measuredSideDockWidth: CGFloat?
-    @State private var catalogSearchCenterY: CGFloat?
-    @State private var catalogTopBandHeight: CGFloat?
     /// Height of the banner and the sleeves of the films and the series, as
     /// laid out: the sleeves are sized so that two whole rows stand there.
     @State private var catalogueAreaHeight: CGFloat = 0
@@ -483,12 +481,6 @@ struct FluxScreen: View, Equatable {
     @StateObject private var remoteInput = RemoteInputBridge()
     // Desk layout: dock, navigation column and panels drawn inside the window.
     @AppStorage(FluxDockPosition.storageKey) private var dockPosition: FluxDockPosition = .defaultValue
-    private var navigationDockPosition: FluxDockPosition {
-        #if os(macOS) || os(tvOS)
-        if verticalCornerDock { return .leading }
-        #endif
-        return dockPosition
-    }
     /// The bar under the screens; the home screen always shows its own.
     @AppStorage(FluxDockVisibility.storageKey) private var dockShown = FluxDockVisibility.defaultValue
     /// The loupe of the dock: the name above the home bar clears its largest icon.
@@ -1136,10 +1128,10 @@ struct FluxScreen: View, Equatable {
                 }
                 #if os(iOS)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if touchDockVisible && (dockPosition == .bottom || dockPosition == .corner) { touchDock }
+                    if touchDockVisible && dockPosition == .bottom { touchDock }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    if touchDockVisible && (dockPosition == .top || dockPosition == .aboveColumn) { touchDock }
+                    if touchDockVisible && dockPosition == .top { touchDock }
                 }
                 .safeAreaInset(edge: .leading, spacing: 0) {
                     if touchDockVisible && dockPosition == .leading { touchDock }
@@ -1573,7 +1565,7 @@ struct FluxScreen: View, Equatable {
         let bar = dockVisible ? dockEntryIDs() : []
         // From the bar away from the screen, the settings take the remote on
         // the row of their page, as the keys of a Mac enter them.
-        if page == .settings, let previous, bar.contains(previous), action == navigationDockPosition.outward {
+        if page == .settings, let previous, bar.contains(previous), action == dockPosition.outward {
             settingsPagesRequest &+= 1
             return
         }
@@ -1582,7 +1574,7 @@ struct FluxScreen: View, Equatable {
             if focusID != previous { focusID = previous }
             target = deskMove(action, fresh: true)
         } else {
-            target = FluxDockNavigation.beyond(nil, action: action, position: navigationDockPosition, dockIDs: bar,
+            target = FluxDockNavigation.beyond(nil, action: action, position: dockPosition, dockIDs: bar,
                                                preferredDockID: currentDockID, backID: nil, topID: nil)
         }
         // "au lieu d'aller dans la barre dock, on repart à gauche à même
@@ -1977,7 +1969,7 @@ struct FluxScreen: View, Equatable {
             // While a lazy row mounts, UIKit may briefly focus its search field during
             // an Up hold begun on a poster. Keep that physical press and its return poster.
             if phase == .hold, page == .catalogue, heldItem == nil,
-               action.rawValue == navigationDockPosition.outward.rawValue,
+               action.rawValue == dockPosition.outward.rawValue,
                let origin = catalogDirectionOriginID, visibleSlice.item(id: focusID) != nil,
                visibleSlice.item(id: origin) != nil { return focusMappedDock(origin: origin) }
             #endif
@@ -2004,7 +1996,7 @@ struct FluxScreen: View, Equatable {
             }
             if phase == .nativePress { return false }
             if phase == .hold {
-                guard page == .catalogue, heldItem == nil, direction == navigationDockPosition.outward else { return false }
+                guard page == .catalogue, heldItem == nil, direction == dockPosition.outward else { return false }
                 return focusMappedDock(origin: catalogDirectionOriginID)
             }
             #if os(tvOS)
@@ -2100,7 +2092,7 @@ struct FluxScreen: View, Equatable {
         return true
     }
     private func returnFromHeldDock(_ direction: RemoteAction) -> Bool {
-        guard direction == navigationDockPosition.inward, let id = catalogDockReturnID,
+        guard direction == dockPosition.inward, let id = catalogDockReturnID,
               visibleSlice.item(id: id) != nil else { return false }
         #if os(macOS) || os(tvOS)
         guard focusID.map({ dockEntryIDs(hero: showsHome).contains($0) }) ?? false else { return false }
@@ -3136,7 +3128,7 @@ struct FluxScreen: View, Equatable {
             .padding(.horizontal, metrics.platePadding * fit)
             .padding(.vertical, 2)
             .background { FluxDockPlate(theme: theme, accent: themeAccent, second: .purple, radius: 16) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: placement == .corner ? .bottomLeading : placement == .aboveColumn ? .topLeading : .center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: vertical ? 75 : nil, height: vertical ? nil : (page == .home ? 96 : compactChrome ? 74 : 82))
     }
@@ -3265,7 +3257,7 @@ struct FluxScreen: View, Equatable {
             .accessibilityIdentifier("navigation-\(id)")
     }
 
-    /// The navigation column of the desk is as wide as the bar under it.
+    /// The navigation column of the desk, on every screen that shows it.
     private var liveSidebarWidth: CGFloat {
         #if os(iOS)
         254
@@ -3274,7 +3266,7 @@ struct FluxScreen: View, Equatable {
         // in the finer rows of the 0.9.18 (`LiveTVScopeLabel`): 330 points
         // of a television instead of 410, which leaves the rest to the
         // sleeves, the tiles and the picture behind them.
-        max(FluxDockMetrics(.corner).length(count: FluxDockItem.allCases.count, vertical: false), Desk.tv(330))
+        Desk.tv(330)
         #endif
     }
     private var liveGroups: [String] {
@@ -6202,7 +6194,7 @@ struct FluxScreen: View, Equatable {
             #else
             if let item = FluxDockItem(focusID: focusID ?? ""), touchDockVisible || page == .home {
                 let ids = FluxDockItem.order(from: dockOrder).map(\.focusID)
-                if action == navigationDockPosition.inward, let target = previewID, visibleSlice.item(id: target) != nil {
+                if action == dockPosition.inward, let target = previewID, visibleSlice.item(id: target) != nil {
                     focusID = target
                 } else {
                     focusID = FluxDockNavigation.move(from: item.focusID, action: action, position: dockPosition,
@@ -6466,8 +6458,6 @@ extension FluxScreen {
     private var dockAlignment: Alignment {
         switch dockPosition {
         case .bottom: .bottom
-        case .corner: .bottomLeading
-        case .aboveColumn: .topLeading
         case .top: .top
         case .leading: .leading
         case .trailing: .trailing
@@ -6475,52 +6465,20 @@ extension FluxScreen {
     }
     private var dockEdge: Edge.Set {
         switch dockPosition {
-        case .bottom, .corner: .bottom
-        case .top, .aboveColumn: .top
+        case .bottom: .bottom
+        case .top: .top
         case .leading: .leading
         case .trailing: .trailing
         }
     }
     // A detail sheet can take the remote without changing the catalogue below it.
     private var deskReservesDock: Bool { dockShown || shortcutDockVisible }
-    private var sideOrCornerDock: Bool { deskReservesDock && (dockPosition.isVertical || dockPosition.isCompact) }
-    private var verticalCornerDock: Bool {
-        dockPosition == .corner && (page == .catalogue || (page == .player && keepFilmCatalogue)) && columnFolded && !library.sources.isEmpty
-    }
-    private var alignsDockToCatalogue: Bool {
-        deskReservesDock && dockPosition == .aboveColumn && !library.sources.isEmpty
-            && (page == .catalogue || (page == .player && keepFilmCatalogue))
-    }
-    private var searchHeight: CGFloat { Self.searchFieldHeight + Desk.tv(8) }
-    private var aboveColumnDockHeight: CGFloat {
-        let metrics = FluxDockMetrics(.aboveColumn)
-        return metrics.cell.height + 2 * metrics.platePadding
-    }
-    private var aboveColumnDockTop: CGFloat {
-        guard alignsDockToCatalogue else { return FluxDockMetrics.edgeMargin }
-        return max(0, (catalogSearchCenterY ?? searchHeight / 2) - aboveColumnDockHeight / 2)
-    }
-    private var columnDockInsets: EdgeInsets {
-        guard deskReservesDock, dockPosition.isCompact, deskHasColumns else { return EdgeInsets() }
-        if alignsDockToCatalogue {
-            let band = max(catalogTopBandHeight ?? searchHeight, aboveColumnDockTop + aboveColumnDockHeight)
-            return EdgeInsets(top: band + deskColumnGap, leading: 0, bottom: 0, trailing: 0)
-        }
-        let metrics = FluxDockMetrics(dockPosition)
-        let height = verticalCornerDock ? metrics.length(count: FluxDockItem.allCases.count, vertical: true)
-            : metrics.cell.height + 2 * metrics.platePadding
-        let room = FluxDockMetrics.edgeMargin + height + deskColumnGap
-        return EdgeInsets(top: dockPosition == .aboveColumn ? room : 0, leading: 0,
-                          bottom: dockPosition == .corner ? room : 0, trailing: 0)
-    }
+    private var sideDock: Bool { deskReservesDock && dockPosition.isVertical }
     private var catalogueSideInsets: EdgeInsets {
-        guard sideOrCornerDock else { return EdgeInsets(top: 0, leading: Desk.pt(6), bottom: 0, trailing: Desk.pt(6)) }
-        return EdgeInsets(top: 0, leading: dockPosition.isCompact ? Desk.pt(6) : 0, bottom: 0, trailing: 0)
+        guard sideDock else { return EdgeInsets(top: 0, leading: Desk.pt(6), bottom: 0, trailing: Desk.pt(6)) }
+        return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     }
 
-    private var deskHasColumns: Bool {
-        page == .settings || ((page == .catalogue || (page == .player && keepFilmCatalogue)) && !library.sources.isEmpty)
-    }
     /// The film or the series whose banner and picture the screen shows:
     /// the title selected in a catalogue of films or series, or the series
     /// whose seasons are shown.
@@ -6541,11 +6499,6 @@ extension FluxScreen {
         switch dockPosition {
         case .bottom: return EdgeInsets(top: Desk.tv(6), leading: 0, bottom: FluxDockMetrics.thickness(.bottom), trailing: 0)
         case .top: return EdgeInsets(top: FluxDockMetrics.thickness(.top), leading: 0, bottom: Desk.tv(8), trailing: 0)
-        case .aboveColumn, .corner:
-            // Standalone screens have no column; keep the compact plate clear there too.
-            let room = deskHasColumns ? 0 : FluxDockMetrics.thickness(dockPosition)
-            return EdgeInsets(top: dockPosition == .aboveColumn ? room : 0, leading: 0,
-                              bottom: dockPosition == .corner ? room : 0, trailing: 0)
         case .leading: return EdgeInsets(top: 0, leading: deskDockInset, bottom: 0, trailing: 0)
         case .trailing: return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: deskDockInset)
         }
@@ -6748,8 +6701,7 @@ extension FluxScreen {
         Group {
             if dockPosition == .bottom { deskBar } else {
                 dockItself
-                    .padding(dockEdge, dockPosition == .aboveColumn ? aboveColumnDockTop : FluxDockMetrics.edgeMargin)
-                    .padding(.leading, dockPosition.isCompact ? Desk.pt(6) : 0)
+                    .padding(dockEdge, FluxDockMetrics.edgeMargin)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dockAlignment)
@@ -6765,7 +6717,6 @@ extension FluxScreen {
         FluxDock(tiles: dockTiles(plan), breaks: plan.arrangement.breaks, shrink: plan.shrink,
                  selection: hero == nil ? dockSelection : [], focusedID: shownFocusID, showsFocus: focusShown,
                  accent: themeAccent, second: themeSecond, hero: hero, crowded: crowded,
-                 verticalCorner: hero == nil && verticalCornerDock,
                  interactive: hero != nil || (!deskCovered && !caseReleasing),
                  measurePlate: hero == nil && dockPosition.isVertical ? { size in
                      if size.width > 0, measuredSideDockWidth != size.width { measuredSideDockWidth = size.width }
@@ -6859,14 +6810,14 @@ extension FluxScreen {
     /// does not require resolving the focus target or enumerating its categories.
     private var catalogueZoneMap: some View {
         let parts: [DeskZone] = [.top, .column] + (visibleSlice.items.isEmpty ? [] : [.content]) + (deskReservesDock ? [.dock] : [])
-        let model = DeskMapModel(parts: parts, active: zoneMode ? zoneFocus : focusShown ? litPart : nil, dock: navigationDockPosition)
+        let model = DeskMapModel(parts: parts, active: zoneMode ? zoneFocus : focusShown ? litPart : nil, dock: dockPosition)
         return DeskMiniMap(model: model, canChangeZone: true).equatable().allowsHitTesting(false)
     }
 
     /// The parts of the settings: their column, their page, and the bar.
     private var settingsZoneMap: some View {
         let model = DeskMapModel(parts: deskReservesDock ? [.column, .content, .dock] : [.column, .content],
-                                 active: deskZone(of: focusID) ?? .content, dock: navigationDockPosition)
+                                 active: deskZone(of: focusID) ?? .content, dock: dockPosition)
         return DeskMiniMap(model: model, canChangeZone: false).equatable().allowsHitTesting(false)
     }
 
@@ -6908,7 +6859,7 @@ extension FluxScreen {
     private var deskSettings: some View {
         PlaybackSettingsView(playback: playback, inline: true, initialPage: settingsRequest.page,
                              initialSourceEditor: settingsRequest.sourceEditor, initialFolderID: settingsRequest.folderID, remoteVisible: $showRemote,
-                             columnDockInsets: columnDockInsets, expandsBesideDock: sideOrCornerDock,
+                             expandsBesideDock: sideDock,
                              backTitle: deskBackTitle,
                              goBack: { back() }, goHome: { showHome() },
                              navigationFocus: focusShown ? shownFocusID : nil,
@@ -7029,7 +6980,7 @@ extension FluxScreen {
         switch position {
         // Between Back and the plan of the screen, which keep the same width on each side.
         case .bottom: return max(0, deskWidth - 2 * (Desk.pt(Self.barFlank) + FluxDockMetrics(position).growth))
-        case .top, .aboveColumn, .corner: return max(0, deskWidth - Desk.pt(48) - 2 * FluxDockMetrics(position).growth)
+        case .top: return max(0, deskWidth - Desk.pt(48) - 2 * FluxDockMetrics(position).growth)
         case .leading, .trailing: return max(0, browserHeight - 2 * (Desk.pt(75) + FluxDockMetrics(position).growth))
         }
     }
@@ -7093,8 +7044,9 @@ extension FluxScreen {
     private func dockLayout(hero: Bool) -> DockLayout {
         let destinations = FluxDockItem.order(from: dockOrder)
         let position: FluxDockPosition = hero ? .bottom : dockPosition
-        // The compact bar under the column has the room of its destinations.
-        guard !position.isCompact, !library.sources.isEmpty else {
+        // Without a source the bar has nothing to stack: its destinations,
+        // as they are.
+        guard !library.sources.isEmpty else {
             return DockLayout(arrangement: DockArrangement(groups: [destinations.map(DockEntry.destination)]), compact: true)
         }
         let shelf = library.dockShelf
@@ -7728,7 +7680,7 @@ extension FluxScreen {
     func handleZones(_ action: RemoteAction) {
         switch action {
         case .up, .down, .left, .right:
-            let target = DeskZoneMap.move(from: zoneFocus, action: action, available: deskZones, dock: navigationDockPosition)
+            let target = DeskZoneMap.move(from: zoneFocus, action: action, available: deskZones, dock: dockPosition)
             if target != zoneFocus { enterZone(target) }
         case .select, .playPause: closeZones()
         case .back: deskLeaveScreen()
@@ -7762,7 +7714,7 @@ extension FluxScreen {
         if page == .settings, heldItem == nil, !modalOpen, dockFan == nil {
             let keys = settingsKeys
             remoteNavigationActive = true
-            if action == navigationDockPosition.outward, dockVisible { keys.leave(); focusID = FluxDockItem.settings.focusID; return true }
+            if action == dockPosition.outward, dockVisible { keys.leave(); focusID = FluxDockItem.settings.focusID; return true }
             if action == .left { keys.enterPages(); if keys.focus != nil { focusID = nil }; return keys.focus != nil }
             if action == .right, keys.enterContent() { focusID = nil; return true }
             return false
@@ -7806,7 +7758,7 @@ extension FluxScreen {
         guard keys.focus != nil else {
             // From the bar, the way into the screen enters the column, and
             // so does a fresh press away from it: the top of these pages.
-            let entering = action == navigationDockPosition.inward || (fresh && action == navigationDockPosition.outward)
+            let entering = action == dockPosition.inward || (fresh && action == dockPosition.outward)
             guard entering, dockVisible, dockFan == nil,
                   let id = focusID, dockEntryIDs().contains(id) else { return false }
             keys.enterPages()
@@ -7820,7 +7772,7 @@ extension FluxScreen {
             else if keys.onPages, action == .up || (action == .left && fresh) {
                 keys.leave(); focusID = DeskZone.backID
             }
-            else if action == navigationDockPosition.outward, dockVisible { keys.leave(); focusID = FluxDockItem.settings.focusID }
+            else if action == dockPosition.outward, dockVisible { keys.leave(); focusID = FluxDockItem.settings.focusID }
             // No key without effect: a fresh press at an edge goes to Back
             // when it leads left, and to the dock any other way.
             else if fresh, dockVisible,
@@ -7903,7 +7855,7 @@ extension FluxScreen {
         let zones = deskZones
         let moves: [(RemoteAction, String)] = [(.up, "arrow.up"), (.left, "arrow.left"), (.right, "arrow.right"), (.down, "arrow.down")]
         let reachable = moves.compactMap { action, symbol -> (String, String)? in
-            let target = DeskZoneMap.move(from: zoneFocus, action: action, available: zones, dock: navigationDockPosition)
+            let target = DeskZoneMap.move(from: zoneFocus, action: action, available: zones, dock: dockPosition)
             return target == zoneFocus ? nil : (symbol, target.title)
         }
         return HStack(spacing: Desk.pt(18)) {
@@ -8272,7 +8224,7 @@ extension FluxScreen {
 
     /// `fresh`: a press after a pause, which may cross an edge (`FluxPressCadence`).
     func deskMove(_ action: RemoteAction, fresh: Bool = false) -> String? {
-        if page == .catalogue, fresh, action == .left, navigationDockPosition != .leading,
+        if page == .catalogue, fresh, action == .left, dockPosition != .leading,
            let id = focusID, isDeskSidebarID(id) { return DeskZone.backID }
         if page == .catalogue, heldItem == nil, !modalOpen, !deskCovered {
             if action == .right, let from = focusID, isDeskSidebarID(from), columnFoldable, !columnFolded {
@@ -8289,7 +8241,7 @@ extension FluxScreen {
         if let anchor = dockFan {
             // An open folder: the arrows walk its titles, from the
             // nearest to the bar; across them it closes and the bar goes on.
-            let position: FluxDockPosition = showsHome ? .bottom : navigationDockPosition
+            let position: FluxDockPosition = showsHome ? .bottom : dockPosition
             let ids = dockFanModel(dockPlan(hero: showsHome))?.ids ?? []
             let further: RemoteAction = position.outward == .up ? .down : .up
             let nearer: RemoteAction = position.outward == .up ? .up : .down
@@ -8345,7 +8297,7 @@ extension FluxScreen {
         // "ne pas laisser de fonctionnalité vide": at an edge of the screen a
         // fresh press goes to Back on the left and to the dock otherwise;
         // the bar goes round, and away from the screen leads to its top.
-        let target = FluxDockNavigation.move(from: focusID, action: action, position: navigationDockPosition, dockIDs: dockIDs,
+        let target = FluxDockNavigation.move(from: focusID, action: action, position: dockPosition, dockIDs: dockIDs,
                                              preferredDockID: currentDockID, entryID: remembered,
                                              backID: nil, topID: deskTopID, fresh: fresh) { current, direction in
             deskContentMove(from: current, direction)
@@ -8693,8 +8645,6 @@ extension FluxScreen {
     private var dockUnitPoint: UnitPoint {
         switch dockPosition {
         case .bottom: .bottom
-        case .corner: .bottomLeading
-        case .aboveColumn: .topLeading
         case .top: .top
         case .leading: .leading
         case .trailing: .trailing
@@ -9758,12 +9708,8 @@ extension FluxScreen {
     }
 
     private func measuredCatalogSearch(short: Bool = false) -> some View {
-        let aligned = alignsDockToCatalogue
-        return deskSearchField(short: short)
+        deskSearchField(short: short)
             .deskLayoutProbe("catalog-search-field")
-            .onGeometryChange(for: CGFloat?.self) { aligned ? $0.frame(in: .named("flux-desk-surface")).midY : nil } action: { center in
-                if let center, center > 0, catalogSearchCenterY != center { catalogSearchCenterY = center }
-            }
     }
 
     /// The text of the search field of the line above the catalogue, and
@@ -9779,12 +9725,11 @@ extension FluxScreen {
     /// catalogue starts as high as it can: with what the screen holds under
     /// its name, then without it, and on two lines only in a narrow column.
     private var deskTopBand: some View {
-        let aligned = alignsDockToCatalogue
         let preset = favoritesMode ? library.selectedPreset : nil
         let bandIDs: Set<String> = [DeskZone.searchID,
                                     "catalog-axis", "reload", "favorite-dock", "favorite-rename", "favorite-rename-save",
                                     "favorite-rename-cancel", "favorite-delete", "favorite-delete-cancel", "favorite-delete-confirm"]
-        let key = TopBandKey(alignsDock: aligned, title: deskTitle, subtitle: deskSubtitle, search: library.search, searching: searchFocus,
+        let key = TopBandKey(title: deskTitle, subtitle: deskSubtitle, search: library.search, searching: searchFocus,
                              kind: library.contentKind,
                              axis: catalogScrollAxis,
                              reloadable: !(library.selectedSourceID == nil || library.isLoading),
@@ -9809,17 +9754,11 @@ extension FluxScreen {
             // mounted behind it, out of sight, and the plan leaves the row with it.
             if !zoneMapStandsByDock && page != .player { catalogueZoneMap.padding(.leading, Desk.pt(8)) }
         }
-        .padding(.leading, alignsDockToCatalogue && columnFolded
-                 ? max(0, FluxDockMetrics(.aboveColumn).length(count: FluxDockItem.allCases.count, vertical: false) - deskColumnWidth) : 0)
         .deskLayoutProbe("catalog-top-band")
-        .onGeometryChange(for: CGFloat?.self) { aligned ? $0.size.height : nil } action: { height in
-            if let height, height > 0, catalogTopBandHeight != height { catalogTopBandHeight = height }
-        }
     }
 
     /// What the line above the catalogue is drawn from.
     private struct TopBandKey: Equatable {
-        let alignsDock: Bool
         let title: String
         let subtitle: String
         let search: String
@@ -9905,7 +9844,6 @@ extension FluxScreen {
             HStack(alignment: .top, spacing: deskColumnGap) {
                 deskColumn
                     .deskLayoutProbe("catalog-sidebar")
-                    .padding(columnDockInsets)
                 if showsGuide {
                     ProgrammeGuideView(
                         channels: visibleSlice,
@@ -10268,7 +10206,6 @@ extension FluxScreen {
             HStack(alignment: .top, spacing: deskColumnGap) {
                 deskColumn
                     .deskLayoutProbe("catalog-sidebar")
-                    .padding(columnDockInsets)
                 VStack(alignment: .leading, spacing: Desk.pt(8)) {
                     deskTopBand
                     Group { liveNotices }.deskFocusSection()

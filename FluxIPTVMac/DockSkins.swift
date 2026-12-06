@@ -793,8 +793,8 @@ struct DockSkinIndicator: View {
     /// The triangle points to its icon, whatever edge holds the bar.
     private var rotation: Double {
         switch position {
-        case .bottom, .corner: 0
-        case .top, .aboveColumn: 180
+        case .bottom: 0
+        case .top: 180
         case .leading: 90
         case .trailing: -90
         }

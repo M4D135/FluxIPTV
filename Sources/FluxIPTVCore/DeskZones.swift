@@ -70,15 +70,15 @@ public enum DeskZoneMap {
     /// The top band spans the window; the column, the content and the actions
     /// stand side by side under it; the bar is on the edge the user chose.
     private static func candidates(_ zone: DeskZone, _ action: RemoteAction, _ dock: FluxDockPosition) -> [DeskZone] {
-        let below = dock == .corner || dock == .bottom
-        let above = dock == .aboveColumn || dock == .top
+        let below = dock == .bottom
+        let above = dock == .top
         switch (zone, action) {
         case (.top, .down): return [.content, .column, .actions] + (below ? [.dock] : [])
         case (.top, .up): return above ? [.dock] : []
         case (.top, .left): return dock == .leading ? [.dock] : []
         case (.top, .right): return dock == .trailing ? [.dock] : []
 
-        case (.column, .up): return dock == .aboveColumn ? [.dock, .top] : [.top] + (above ? [.dock] : [])
+        case (.column, .up): return [.top] + (above ? [.dock] : [])
         case (.column, .right): return [.content, .actions] + (dock == .trailing ? [.dock] : [])
         case (.column, .down): return below ? [.dock] : []
         case (.column, .left): return dock == .leading ? [.dock] : []
@@ -95,9 +95,6 @@ public enum DeskZoneMap {
 
         case (.dock, _):
             switch dock {
-            case .corner, .aboveColumn:
-                if action == dock.inward { return [.column, .content, .actions, .top] }
-                return action == .right ? [.content, .actions, .column, .top] : []
             case .bottom: return action == .up ? [.content, .column, .actions, .top] : []
             case .top: return action == .down ? [.top, .content, .column, .actions] : []
             case .leading: return action == .right ? [.column, .content, .actions, .top] : []

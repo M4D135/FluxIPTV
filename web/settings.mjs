@@ -238,7 +238,7 @@ export function settings(ctx, section, change) {
       for (const tile of positions.children)
         tile.setAttribute("aria-pressed", String(tile.dataset.position === prefs.dockPosition));
     }
-    for (const [key, title] of [["bottom",uiText("En bas")], ["corner",uiText("Sous la colonne")], ["top",uiText("En haut")], ["leading",uiText("À gauche")], ["trailing",uiText("À droite")]]) {
+    for (const [key, title] of [["bottom",uiText("En bas")], ["top",uiText("En haut")], ["leading",uiText("À gauche")], ["trailing",uiText("À droite")]]) {
       const tile = button("", () => { save("dockPosition", key); syncPositions(); });
       tile.dataset.position = key;
       tile.setAttribute("aria-label", uiText("Dock · %@", title));

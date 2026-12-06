@@ -1,29 +1,16 @@
 import Foundation
 
-/// Edge of the window that carries the destination bar. The leading and
-/// trailing edges present the same destinations as a column.
+/// Edge of the window that carries the destination bar. The four positions
+/// only (David, 6/12): top, bottom, left, right, everywhere.
 public enum FluxDockPosition: String, CaseIterable, Identifiable, Sendable {
-    /// `corner` is a compact bar under the navigation column: the rest of the
-    /// window, to its bottom edge, belongs to the content.
-    case bottom, corner, aboveColumn, top, leading, trailing
-    #if os(iOS)
-    public static let allCases: [Self] = [.bottom, .corner, .top, .leading, .trailing]
-    #endif
+    case bottom, top, leading, trailing
     public static let storageKey = "fluxiptv.dock.position.v1"
-    #if os(macOS) || os(tvOS)
-    public static let defaultValue: Self = .corner
-    #else
     public static let defaultValue: Self = .bottom
-    #endif
     public var id: String { rawValue }
     public var isVertical: Bool { self == .leading || self == .trailing }
-    /// Icons without labels, sized to the navigation column.
-    public var isCompact: Bool { self == .corner || self == .aboveColumn }
     public var title: String {
         switch self {
         case .bottom: "En bas"
-        case .corner: "Sous la colonne"
-        case .aboveColumn: "Au-dessus de la colonne"
         case .top: "En haut"
         case .leading: "À gauche"
         case .trailing: "À droite"
@@ -32,8 +19,8 @@ public enum FluxDockPosition: String, CaseIterable, Identifiable, Sendable {
     /// Direction that leaves the bar toward the screen it serves.
     public var inward: RemoteAction {
         switch self {
-        case .bottom, .corner: .up
-        case .top, .aboveColumn: .down
+        case .bottom: .up
+        case .top: .down
         case .leading: .right
         case .trailing: .left
         }
@@ -41,11 +28,21 @@ public enum FluxDockPosition: String, CaseIterable, Identifiable, Sendable {
     /// Direction that reaches the bar from the matching edge of the screen.
     public var outward: RemoteAction {
         switch self {
-        case .bottom, .corner: .down
-        case .top, .aboveColumn: .up
+        case .bottom: .down
+        case .top: .up
         case .leading: .left
         case .trailing: .right
         }
+    }
+    /// Transparent migration of the positions that no longer exist: the
+    /// compact bar under the navigation column is read as the bottom bar, and
+    /// the bar above the column as the top bar. The saved preference is
+    /// rewritten once, so nothing is asked of the user (« corner » et
+    /// « aboveColumn » migrés, David 6/12).
+    public static func migrate(_ defaults: UserDefaults = .standard) {
+        guard let raw = defaults.string(forKey: storageKey), Self(rawValue: raw) == nil else { return }
+        let migrated: Self = raw == "corner" ? .bottom : raw == "aboveColumn" ? .top : defaultValue
+        defaults.set(migrated.rawValue, forKey: storageKey)
     }
 }
 

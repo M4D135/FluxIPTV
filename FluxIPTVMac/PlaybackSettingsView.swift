@@ -95,8 +95,6 @@ struct PlaybackSettingsView: View {
     @FocusState private var folderAction: String?
     /// Shows or hides the on-screen remote of the catalogue.
     var remoteVisible: Binding<Bool>? = nil
-    /// Space occupied by a compact dock at either end of the navigation column.
-    var columnDockInsets = EdgeInsets()
     var expandsBesideDock = false
     /// Back and the home screen, at the top of the navigation column.
     var backTitle = "Retour"
@@ -390,8 +388,6 @@ struct PlaybackSettingsView: View {
                 #if os(tvOS)
                 .focusSection()
                 #endif
-
-                .padding(columnDockInsets)
 
                 VStack(alignment: .leading, spacing: 0) {
                     pageHeading
@@ -785,7 +781,7 @@ struct PlaybackSettingsView: View {
         #if os(iOS)
         254
         #else
-        max(FluxDockMetrics(.corner).length(count: FluxDockItem.allCases.count, vertical: false), Desk.tv(330))
+        Desk.tv(330)
         #endif
     }
     /// On a television the form of a source is a screen of its own.
@@ -1228,8 +1224,6 @@ struct PlaybackSettingsView: View {
         let selected = dockPosition == choice
         let alignment: Alignment = switch choice {
         case .bottom: .bottom
-        case .corner: .bottomLeading
-        case .aboveColumn: .topLeading
         case .top: .top
         case .leading: .leading
         case .trailing: .trailing
@@ -1243,7 +1237,7 @@ struct PlaybackSettingsView: View {
                     .frame(width: Desk.pt(96), height: Desk.pt(60))
                     .overlay(alignment: alignment) {
                         Capsule().fill(selected ? Color.cyan : .white.opacity(0.75))
-                            .frame(width: choice.isVertical ? 7 : choice.isCompact ? 24 : 44, height: choice.isVertical ? 30 : 7)
+                            .frame(width: choice.isVertical ? 7 : 44, height: choice.isVertical ? 30 : 7)
                             .padding(Desk.pt(6))
                     }
                 Text(LocalizedStringKey(choice.title)).font(Desk.font(.callout, selected ? .semibold : .regular))

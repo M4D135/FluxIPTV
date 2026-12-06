@@ -2465,8 +2465,7 @@ body[data-dock="off"] .workbench { bottom: var(--pad); }
 .screen-navigation button { padding: .35em; border-radius: 50%; }
 body[data-dock="on"]:not(.room-home)[data-dock-position="top"] #dock { position: fixed; top: var(--pad); bottom: auto; }
 body[data-dock="on"]:not(.room-home)[data-dock-position="top"] .workbench { top: calc(var(--dock-height, var(--foot)) + 2 * var(--pad)); bottom: var(--pad); }
-body[data-dock="on"]:not(.room-home):is([data-dock-position="bottom"],[data-dock-position="corner"]) .workbench { bottom: calc(var(--dock-height, var(--foot)) + 2 * var(--pad)); }
-body[data-dock="on"]:not(.room-home)[data-dock-position="corner"] #dock { position: fixed; bottom: var(--pad); left: var(--pad); }
+body[data-dock="on"]:not(.room-home)[data-dock-position="bottom"] .workbench { bottom: calc(var(--dock-height, var(--foot)) + 2 * var(--pad)); }
 body[data-dock="on"]:not(.room-home):is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock {
   position: fixed; top: 50%; transform: translateY(-50%); flex-direction: column;
   max-height: 80dvh; overflow: auto; gap: .4em; padding: .45em; align-items: center;
@@ -2502,14 +2501,13 @@ body[data-dock="on"]:not(.room-home)[data-dock-position="trailing"] .workbench {
 .prefs-switch:checked {background:var(--cyan)}
 .prefs-switch::before {content:""; position:absolute; top:10%; left:6%; width:1.18em; height:80%; border-radius:50%; background:white; box-shadow:0 1px 3px #0005}
 .prefs-switch:checked::before {left:auto; right:6%}
-.dock-positions {display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:calc(12 * var(--desk-pt)); margin:0; padding:0; border:0}
+.dock-positions {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:calc(12 * var(--desk-pt)); margin:0; padding:0; border:0}
 .dock-positions:disabled {opacity:.4}
 .dock-positions button {display:grid; justify-items:center; align-content:center; gap:calc(10 * var(--desk-pt)); border-radius:calc(16 * var(--desk-pt)); padding:calc(12 * var(--desk-pt)) 2px; background:#ffffff0d; font-size:max(12px, calc(22 * var(--desk-scale))); font-weight:400; border:2px solid transparent}
 .dock-positions button[aria-pressed=true] {background:#ffffff23; border-color:var(--cyan); font-weight:600}
 .position-screen {position:relative; display:block; width:calc(96 * var(--desk-pt)); max-width:100%; aspect-ratio:96/60; border:1.5px solid #ffffff73; border-radius:calc(9 * var(--desk-pt)); background:#0004}
 .position-screen::after {content:""; position:absolute; left:26%; bottom:9%; width:48%; height:11%; background:#fffc; border-radius:10px}
 [aria-pressed=true] > .position-screen::after {background:var(--cyan)}
-[data-position=corner] .position-screen::after {left:6%;width:25%}
 [data-position=top] .position-screen::after {bottom:auto;top:9%}
 [data-position=leading] .position-screen::after, [data-position=trailing] .position-screen::after {height:50%;width:7%;left:6%;bottom:25%}
 [data-position=trailing] .position-screen::after {left:auto;right:6%}
@@ -2561,7 +2559,6 @@ body[data-dock="off"] .settings-symbol {display:none}
     gap:calc(4 * var(--unit)); padding:calc(7 * var(--unit)) calc(9 * var(--unit)); border-radius:calc(28 * var(--unit));
   }
   body:not(.room-home):not(.is-welcome) #dock .dock-item {--tile:calc(50 * var(--unit));--cell:calc(74 * var(--unit))}
-  body[data-dock-position="corner"]:not(.room-home):not(.is-welcome) #dock .dock-item {--tile:calc(34 * var(--unit));--cell:calc(38 * var(--unit))}
 }
 
 #details[data-layout="episodes"] {

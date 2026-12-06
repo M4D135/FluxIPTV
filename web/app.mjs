@@ -87,6 +87,10 @@ const prefs = Object.assign(
   },
   storeGet("preferences", {}),
 );
+// « corner » and « aboveColumn » no longer exist (David, 6/12): the bar under
+// the column is read as the bottom bar, the bar above the column as the top.
+if (prefs.dockPosition === "corner") prefs.dockPosition = "bottom";
+else if (prefs.dockPosition === "aboveColumn") prefs.dockPosition = "top";
 const remoteControls = installRemoteControls({
   read: () => storeGet("remote-controls", null),
   write: state => storePut("remote-controls", state),
@@ -977,7 +981,7 @@ async function drawDock() {
   }
   install([], new Map());
   const sections = readSections();
-  const activity = prefs.dockPosition !== "corner" && recent.length && (prefs.dockResume === "on" || prefs.dockRecents === "on");
+  const activity = recent.length && (prefs.dockResume === "on" || prefs.dockRecents === "on");
   if (source && (activity || sections.some(s => s.folder || s.keys.length))) {
     const token = source;
     const items = activity || sections.some(s => s.keys.length) ? await indexItems() : new Map();

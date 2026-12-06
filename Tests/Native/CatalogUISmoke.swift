@@ -618,7 +618,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let folder = DockEntry.stack(listID: FavoritePresets.defaultID(for: .movie)).id
         scenarios.append(Scenario(kind: .movie, filename: "dock-shortcuts.png", dock: "light",
                                   defaults: ["fluxiptv.fixture.dockPointer": 7]))
-        for position in [FluxDockPosition.corner, .aboveColumn, .leading, .trailing, .top, .bottom] {
+        for position in FluxDockPosition.allCases {
             scenarios.append(Scenario(kind: .live, filename: "catalog-navigation-\(position.rawValue).png",
                                       defaults: [FluxDockPosition.storageKey: position.rawValue]))
         }
@@ -703,7 +703,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         for position in FluxDockPosition.allCases {
             scenarios.append(Scenario(kind: .movie, filename: "dock-\(position.rawValue).png", manyFilms: position != .top,
-                                      defaults: [FluxDockPosition.storageKey: position.rawValue], gallery: position != .corner))
+                                      defaults: [FluxDockPosition.storageKey: position.rawValue], gallery: true))
         }
         // Titles that carry their language and their year, categories by
         // language, and no jacket: only the first films have one.
@@ -723,7 +723,6 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                      directURL: nil, xtreamStreamID: nil, fileExtension: nil)
         }
         var captureFailures: [String] = []
-        var columnDockPanels: [IPTVMediaKind: CGRect] = [:]
         for scenario in scenarios where CatalogCaptureOptions.only?.contains(scenario.filename) ?? (!scenario.gallery || CatalogCaptureOptions.gallery) {
             beginStage(scenario.filename)
             let start = ProcessInfo.processInfo.systemUptime
@@ -985,19 +984,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try encoder.encode(zones).write(to: path, options: .atomic)
                 }
                 if let edge = scenario.measuredDockEdge, let selected {
-                    let panel = try await verifyDockLayout(in: host, window: window, edge: edge, selected: selected,
-                                                           filmPlayback: exerciseFilmRoute ? playback : nil,
-                                                           report: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-layout.json")))
-                    if edge == .corner || edge == .aboveColumn {
-                        if let other = columnDockPanels[kind] {
-                            try require(abs(panel.minY - other.minY) <= 1 && abs(panel.height - other.height) <= 1,
-                                        "The catalogue changed height when the dock moved from below to above the column.")
-                        }
-                        columnDockPanels[kind] = panel
-                    }
+                    _ = try await verifyDockLayout(in: host, window: window, edge: edge, selected: selected,
+                                                   filmPlayback: exerciseFilmRoute ? playback : nil,
+                                                   report: output.appendingPathComponent(filename.replacingOccurrences(of: ".png", with: "-layout.json")))
                 }
                 if filename.hasPrefix("catalog-navigation-") {
-                    try verifyCatalogNavigation(in: host, aboveColumn: scenario.measuredDockEdge == .aboveColumn)
+                    try verifyCatalogNavigation(in: host)
                 }
                 if filename == "dock-overflow.png" || filename == "dock-full.png" {
                     try verifyDockClearance(in: host)
@@ -1759,7 +1751,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         print("PASS: two fixed AppKit hit areas selected their \(live ? "TV" : "film") tiles and leaving the grid cleared the zoom.")
     }
 
-    @MainActor private static func verifyCatalogNavigation(in host: NSView, aboveColumn: Bool) throws {
+    @MainActor private static func verifyCatalogNavigation(in host: NSView) throws {
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         let probes = views(host).compactMap { $0 as? CatalogDetailControlProbeView }
             .filter { !$0.isHiddenOrHasHiddenAncestor && $0.window === host.window }
@@ -1771,11 +1763,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let back = try frame(DeskZone.backID), home = try frame(DeskZone.homeID)
         let map = try frame("desk-zone-hint"), grid = try frame("catalog-grid-viewport")
         func above(_ a: CGRect, _ b: CGRect) -> Bool { host.isFlipped ? a.maxY <= b.minY : a.minY >= b.maxY }
-        let headerContainsBack: Bool
-        if aboveColumn {
-            let column = try frame("catalog-sidebar"), rail = try frame("catalog-dock")
-            headerContainsBack = above(rail, back) && column.insetBy(dx: -1, dy: -1).contains(back)
-        } else { headerContainsBack = above(back, grid) }
+        let headerContainsBack = above(back, grid)
         try require(headerContainsBack && abs(back.midY - home.midY) < 1
                     && home.minX >= back.maxX && home.minX - back.maxX < back.width,
                     "Back and Home must be adjacent in the header.")
@@ -1975,15 +1963,6 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     && (overlap.isNull || overlap.width <= tolerance || overlap.height <= tolerance),
                     "The catalogue, dock and last row must fit separately in the window. See " + report.lastPathComponent)
         switch edge {
-        case .corner:
-            try require(rail.maxX <= panel.minX + tolerance && rail.minY >= column.maxY - tolerance,
-                        "The corner dock must sit below the column and beside the catalogue.")
-        case .aboveColumn:
-            guard let search = before.search, let band = before.topBand else { throw CatalogUIFailure.assertion("Missing search field or top band.") }
-            try require(abs(rail.midY-search.midY) <= 1 && rail.height <= band.height + 1,
-                        "The upper dock must align with the search field and fit the catalogue header: dock=\(rail), search=\(search), band=\(band)")
-            try require(rail.maxX <= panel.minX + tolerance && rail.maxY <= column.minY + tolerance,
-                        "The upper compact dock must sit above the column and beside the catalogue.")
         case .leading:
             try require(rail.maxX <= panel.minX + tolerance && rail.maxX <= column.minX + tolerance,
                         "The leading dock must sit left of the column and the catalogue.")

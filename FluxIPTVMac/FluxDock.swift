@@ -36,13 +36,12 @@ extension FluxDockItem {
 }
 
 /// Sizes shared by the bar and by the screen that leaves room for it. The
-/// compact form holds the same destinations in the width of the navigation
-/// column, without labels. The hero form is the bar of the home screen, in
-/// the middle of the window and scaled to its width.
+/// regular form holds the destinations with their labels; the hero form is
+/// the bar of the home screen, in the middle of the window and scaled to
+/// its width.
 struct FluxDockMetrics: Equatable {
-    enum Form: Equatable { case compact, regular, hero(CGFloat) }
+    enum Form: Equatable { case regular, hero(CGFloat) }
     let form: Form
-    let alignsWithSearch: Bool
     /// The icons of a long bar shrink a little to hold in the window, never
     /// below `floor`: a television is read from the sofa.
     let shrink: CGFloat
@@ -51,13 +50,11 @@ struct FluxDockMetrics: Equatable {
     let crowded: Bool
     static let floor: CGFloat = 0.82
     init(_ position: FluxDockPosition, shrink: CGFloat = 1) {
-        form = position.isCompact ? .compact : .regular
-        alignsWithSearch = position == .aboveColumn
+        form = .regular
         self.shrink = max(Self.floor, min(1, shrink))
         crowded = false
     }
     init(hero scale: CGFloat, crowded: Bool = false) {
-        alignsWithSearch = false
         form = .hero(max(Self.heroFloor, min(Self.heroLimit, scale))); shrink = 1
         self.crowded = crowded
     }
@@ -70,7 +67,6 @@ struct FluxDockMetrics: Equatable {
     /// the bar of the other screens.
     static var heroFloor: CGFloat { 0.6 * Desk.scale }
 
-    var compact: Bool { form == .compact }
     var hero: Bool { unit != nil }
     private var unit: CGFloat? {
         if case .hero(let scale) = form { return scale }
@@ -81,36 +77,35 @@ struct FluxDockMetrics: Equatable {
     var cell: CGSize {
         if let unit { return CGSize(width: 138 * unit, height: 150 * unit) }
         // The larger names of a television need their own height.
-        return compact ? CGSize(width: 38 * k, height: alignsWithSearch ? Desk.tv(52) - 2 * platePadding : 38 * k)
-            : CGSize(width: 74 * k, height: 72 * k + Desk.tv(8))
+        return CGSize(width: 74 * k, height: 72 * k + Desk.tv(8))
     }
-    var spacing: CGFloat { unit.map { 10 * $0 } ?? (compact ? 2 : 4) * k }
-    var platePadding: CGFloat { unit.map { 20 * $0 } ?? (compact ? 8 : 9) * k }
-    var tile: CGFloat { unit.map { 96 * $0 } ?? (alignsWithSearch ? 23 : compact ? 34 : 50) * k }
-    var glyph: CGFloat { unit.map { 44 * $0 } ?? (alignsWithSearch ? 14 : compact ? 18 : 25) * k }
-    var tileRadius: CGFloat { unit.map { 27 * $0 } ?? (compact ? 11 : 15) * k }
+    var spacing: CGFloat { unit.map { 10 * $0 } ?? 4 * k }
+    var platePadding: CGFloat { unit.map { 20 * $0 } ?? 9 * k }
+    var tile: CGFloat { unit.map { 96 * $0 } ?? 50 * k }
+    var glyph: CGFloat { unit.map { 44 * $0 } ?? 25 * k }
+    var tileRadius: CGFloat { unit.map { 27 * $0 } ?? 15 * k }
     /// Names stay readable from a sofa, whatever the size of the icons.
     var label: CGFloat { max(unit.map { 15.5 * $0 } ?? 11 * k, Desk.tv(18)) }
     var fanSide: CGFloat { tile * 0.82 }
     var fanGap: CGFloat { max(label * 0.72, fanSide * 0.17) }
     var fanClearance: CGFloat { platePadding + max(label, tile * 0.16) }
     var labelSpacing: CGFloat { unit.map { 11 * $0 } ?? 5 * k }
-    var radius: CGFloat { unit.map { 46 * $0 } ?? (compact ? 20 : 28) * k }
+    var radius: CGFloat { unit.map { 46 * $0 } ?? 28 * k }
     /// The icons of the home screen grow as much as those of the bar: the
     /// same wave under the same selection.
-    var maximumScale: Double { hero ? (crowded ? 1.22 : 1.36) : compact ? 1.34 : 1.42 }
+    var maximumScale: Double { hero ? (crowded ? 1.22 : 1.36) : 1.42 }
     /// Room of the divider between two parts of the bar, and its line.
-    var gap: CGFloat { unit.map { 22 * $0 } ?? (compact ? 6 : 12) * k }
+    var gap: CGFloat { unit.map { 22 * $0 } ?? 12 * k }
     var rule: CGFloat { max(1.5, (unit ?? k) * 1.5) }
     /// Middle of the icons across the bar, from the top of a cell: the
     /// name under them moves it off the middle of the cell.
     var tileCenter: CGFloat {
-        let content = tile + (compact ? 0 : labelSpacing + label * 1.2)
+        let content = tile + labelSpacing + label * 1.2
         return (cell.height - content) / 2 + tile / 2
     }
     /// Transparent room around the plate for magnified icons. It tracks the
     /// pointer but never receives a click.
-    var growth: CGFloat { unit.map { 62 * $0 } ?? (compact ? 18 : 40) * k }
+    var growth: CGFloat { unit.map { 62 * $0 } ?? 40 * k }
     static var edgeMargin: CGFloat { Desk.tv(10) }
 
     /// Where the name above the bar of the home screen ends, from the top
@@ -292,7 +287,6 @@ struct FluxDock: View {
     var hero: CGFloat?
     /// One of several rows of the home screen.
     var crowded = false
-    var verticalCorner = false
     var interactive = true
     var measurePlate: ((CGSize) -> Void)?
     /// Icon under the pointer, for a screen that describes it.
@@ -381,7 +375,7 @@ struct FluxDock: View {
 
     /// The home screen lays its bar out as a bar at the bottom, whatever edge
     /// the user chose for the other screens.
-    private var placement: FluxDockPosition { hero == nil ? (verticalCorner ? .leading : position) : .bottom }
+    private var placement: FluxDockPosition { hero == nil ? position : .bottom }
     private var vertical: Bool { placement.isVertical }
     private var metrics: FluxDockMetrics { hero.map { FluxDockMetrics(hero: $0, crowded: crowded) } ?? FluxDockMetrics(position, shrink: shrink) }
     private var magnifier: FluxDockMagnifier {
@@ -394,22 +388,15 @@ struct FluxDock: View {
     /// Icons grow away from the edge that holds the bar.
     private var anchor: UnitPoint {
         switch placement {
-        case .bottom, .corner: .bottom
-        case .top, .aboveColumn: .top
+        case .bottom: .bottom
+        case .top: .top
         case .leading: .leading
         case .trailing: .trailing
         }
     }
     private var growthInsets: EdgeInsets {
         let room = metrics.growth
-        if verticalCorner {
-            return EdgeInsets(top: position == .corner ? room : 0, leading: 0,
-                              bottom: position == .aboveColumn ? room : 0, trailing: room)
-        }
         switch placement {
-        // Under the navigation column the plate keeps the column's own edges.
-        case .corner: return EdgeInsets(top: room, leading: 0, bottom: 0, trailing: room)
-        case .aboveColumn: return EdgeInsets(top: 0, leading: 0, bottom: room, trailing: room)
         case .bottom: return EdgeInsets(top: room, leading: room, bottom: 0, trailing: room)
         case .top: return EdgeInsets(top: 0, leading: room, bottom: room, trailing: room)
         case .leading: return EdgeInsets(top: room, leading: 0, bottom: room, trailing: room)
@@ -797,10 +784,10 @@ private struct FluxDockAnchored: ViewModifier {
         let alignment: Alignment
         let point: CGPoint
         switch placement {
-        case .bottom, .corner:
+        case .bottom:
             alignment = centred ? .bottom : .bottomTrailing
             point = CGPoint(x: along + (centred ? 0 : size.width / 2), y: pad - rise)
-        case .top, .aboveColumn:
+        case .top:
             alignment = centred ? .top : .topTrailing
             point = CGPoint(x: along + (centred ? 0 : size.width / 2), y: pad + size.height + rise)
         case .leading:
@@ -922,10 +909,10 @@ private struct FluxDockFanView: View {
         let pitch = side + metrics.fanGap
         let back = CGFloat(index) * pitch + side * 0.75
         switch placement {
-        case .top, .aboveColumn: return CGSize(width: 0, height: -back)
+        case .top: return CGSize(width: 0, height: -back)
         case .leading: return CGSize(width: -side, height: CGFloat(index) * pitch)
         case .trailing: return CGSize(width: side, height: CGFloat(index) * pitch)
-        case .bottom, .corner: return CGSize(width: 0, height: back)
+        case .bottom: return CGSize(width: 0, height: back)
         }
     }
 
@@ -1257,20 +1244,18 @@ struct FluxDockCell: View {
         VStack(spacing: metrics.labelSpacing) {
             focusedFace
                 .modifier(DockFocusLook(look: look, focused: focused, tint: tint, side: metrics.tile, position: position))
-            if !metrics.compact {
-                if theme.skinned {
-                    DockSkinLabel(text: tile.name, theme: theme, selected: selected, size: metrics.label,
-                                  shrinks: tile.destination != nil)
-                        .frame(maxWidth: .infinity)
-                } else {
-                    Text(LocalizedStringKey(tile.name))
-                        .font(.system(size: metrics.label, weight: .semibold)).lineLimit(1)
-                        .minimumScaleFactor(tile.destination == nil ? 1 : 0.8)
-                        .truncationMode(.tail)
-                        .foregroundStyle(selected && theme != .vivid ? tint : .white.opacity(0.88))
-                        .shadow(color: .black.opacity(theme == .floating ? 0.8 : 0.35), radius: 3, y: 1)
-                        .frame(maxWidth: .infinity)
-                }
+            if theme.skinned {
+                DockSkinLabel(text: tile.name, theme: theme, selected: selected, size: metrics.label,
+                              shrinks: tile.destination != nil)
+                    .frame(maxWidth: .infinity)
+            } else {
+                Text(LocalizedStringKey(tile.name))
+                    .font(.system(size: metrics.label, weight: .semibold)).lineLimit(1)
+                    .minimumScaleFactor(tile.destination == nil ? 1 : 0.8)
+                    .truncationMode(.tail)
+                    .foregroundStyle(selected && theme != .vivid ? tint : .white.opacity(0.88))
+                    .shadow(color: .black.opacity(theme == .floating ? 0.8 : 0.35), radius: 3, y: 1)
+                    .frame(maxWidth: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1281,8 +1266,8 @@ struct FluxDockCell: View {
                         .offset(x: Desk.tv(indicatorOffset.width), y: Desk.tv(indicatorOffset.height))
                 } else {
                     Capsule().fill(theme == .vivid ? Color.white : tint)
-                        .frame(width: Desk.tv(position.isVertical ? 3.5 : metrics.compact ? 12 : 16),
-                               height: Desk.tv(position.isVertical ? 16 : metrics.compact ? 3 : 3.5))
+                        .frame(width: Desk.tv(position.isVertical ? 3.5 : 16),
+                               height: Desk.tv(position.isVertical ? 16 : 3.5))
                         .offset(x: Desk.tv(indicatorOffset.width), y: Desk.tv(indicatorOffset.height))
                         .shadow(color: tint.opacity(theme == .neon ? 0.9 : 0), radius: theme == .neon ? 5 : 0)
                 }
@@ -1305,16 +1290,14 @@ struct FluxDockCell: View {
 
     private var indicatorAlignment: Alignment {
         switch position {
-        case .bottom, .corner: .bottom
-        case .top, .aboveColumn: .top
+        case .bottom: .bottom
+        case .top: .top
         case .leading: .leading
         case .trailing: .trailing
         }
     }
     private var indicatorOffset: CGSize {
         switch position {
-        case .corner: CGSize(width: 0, height: 5.5)
-        case .aboveColumn: CGSize(width: 0, height: -5.5)
         case .bottom: CGSize(width: 0, height: 6.5)
         case .top: CGSize(width: 0, height: -6.5)
         case .leading: CGSize(width: -6.5, height: 0)
@@ -1491,8 +1474,8 @@ private struct DockFocusLook: ViewModifier {
     /// Away from the edge that holds the bar.
     private var lift: CGSize {
         switch position {
-        case .bottom, .corner: CGSize(width: 0, height: -1)
-        case .top, .aboveColumn: CGSize(width: 0, height: 1)
+        case .bottom: CGSize(width: 0, height: -1)
+        case .top: CGSize(width: 0, height: 1)
         case .leading: CGSize(width: 1, height: 0)
         case .trailing: CGSize(width: -1, height: 0)
         }

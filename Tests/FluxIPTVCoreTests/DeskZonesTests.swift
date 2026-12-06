@@ -30,10 +30,10 @@ final class DeskZonesTests: XCTestCase {
         }
     }
 
-    func testZonesFollowTheLayoutOfTheDeskWithTheBarUnderTheColumn() {
+    func testZonesFollowTheLayoutOfTheDeskWithTheBarAtTheBottom() {
         let all = DeskZone.allCases
         func move(_ zone: DeskZone, _ action: RemoteAction, _ available: [DeskZone] = DeskZone.allCases) -> DeskZone {
-            DeskZoneMap.move(from: zone, action: action, available: available, dock: .corner)
+            DeskZoneMap.move(from: zone, action: action, available: available, dock: .bottom)
         }
         XCTAssertEqual(move(.content, .up), .top)
         XCTAssertEqual(move(.content, .left), .column)
@@ -44,9 +44,9 @@ final class DeskZonesTests: XCTestCase {
         XCTAssertEqual(move(.column, .right), .content)
         XCTAssertEqual(move(.actions, .left), .content)
         XCTAssertEqual(move(.top, .down), .content)
-        XCTAssertEqual(move(.dock, .up), .column)
-        XCTAssertEqual(move(.dock, .right), .content)
+        XCTAssertEqual(move(.dock, .up), .content)
         // Nothing lies that way: the zone keeps the selection.
+        XCTAssertEqual(move(.dock, .right), .dock)
         XCTAssertEqual(move(.dock, .down), .dock)
         XCTAssertEqual(move(.dock, .left), .dock)
         XCTAssertEqual(move(.column, .left), .column)
@@ -60,13 +60,15 @@ final class DeskZonesTests: XCTestCase {
         XCTAssertEqual(all.count, 5)
     }
 
-    func testDockAboveTheColumnFollowsItsVisibleEdges() {
+    func testTheBarAtTheTopFollowsItsVisibleEdges() {
         let zones = DeskZone.allCases
-        let dock = FluxDockPosition.aboveColumn
-        XCTAssertTrue(dock.isCompact)
-        XCTAssertEqual(DeskZoneMap.move(from: .column, action: .up, available: zones, dock: dock), .dock)
-        XCTAssertEqual(DeskZoneMap.move(from: .dock, action: .down, available: zones, dock: dock), .column)
-        XCTAssertEqual(DeskZoneMap.move(from: .dock, action: .right, available: zones, dock: dock), .content)
+        let dock = FluxDockPosition.top
+        XCTAssertFalse(dock.isVertical)
+        XCTAssertEqual(DeskZoneMap.move(from: .column, action: .up, available: zones, dock: dock), .top)
+        XCTAssertEqual(DeskZoneMap.move(from: .top, action: .up, available: zones, dock: dock), .dock)
+        XCTAssertEqual(DeskZoneMap.move(from: .dock, action: .down, available: zones, dock: dock), .top)
+        // Nothing lies that way: the zone keeps the selection.
+        XCTAssertEqual(DeskZoneMap.move(from: .dock, action: .right, available: zones, dock: dock), .dock)
     }
 
     func testTheBarIsReachedFromTheEdgeThatCarriesIt() {

@@ -305,16 +305,32 @@ final class DockModelTests: XCTestCase {
     }
 
     func testPointerBrowsingStartsThePreviewSooner() {
-        #if os(macOS) || os(tvOS)
-        XCTAssertEqual(FluxDockPosition.defaultValue, .corner)
-        #else
         XCTAssertEqual(FluxDockPosition.defaultValue, .bottom)
-        #endif
         XCTAssertEqual(FluxDockTheme.defaultValue, .glass)
         for position in FluxDockPosition.allCases {
             XCTAssertNotEqual(position.inward, position.outward)
             XCTAssertEqual(position.isVertical, position.inward == .left || position.inward == .right)
         }
+    }
+
+    /// « corner » and « aboveColumn » no longer exist (David, 6/12): the
+    /// saved position is read once as the bottom or the top bar, and any
+    /// other unknown value falls back to the default. A known position and
+    /// no saved position are left as they are.
+    func testTheSavedDockPositionIsReadOnce() {
+        let suite = "flux.dock.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let expected: [String: FluxDockPosition] = ["corner": .bottom, "aboveColumn": .top, "sideways": .bottom,
+                                                    "bottom": .bottom, "top": .top, "leading": .leading, "trailing": .trailing]
+        for (saved, position) in expected {
+            defaults.set(saved, forKey: FluxDockPosition.storageKey)
+            FluxDockPosition.migrate(defaults)
+            XCTAssertEqual(defaults.string(forKey: FluxDockPosition.storageKey), position.rawValue, saved)
+        }
+        defaults.removePersistentDomain(forName: suite)
+        FluxDockPosition.migrate(defaults)
+        XCTAssertNil(defaults.string(forKey: FluxDockPosition.storageKey))
     }
 
     /// The first titles of a list by name, read once, are those that a sort

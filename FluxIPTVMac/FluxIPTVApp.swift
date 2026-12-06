@@ -17,6 +17,9 @@ struct FluxIPTVApp: App {
         // The keys the 0.9.17 retired: the dock and the preview of a channel
         // start from their defaults after the update.
         FluxRetiredPreferences.forget()
+        // The compact dock positions are gone: the bar under the column is
+        // read as the bottom bar, the bar above the column as the top bar.
+        FluxDockPosition.migrate()
         DeskBackBehavior.migrate()
         FluxDockZoom.migrate()
         let defaults = UserDefaults.standard

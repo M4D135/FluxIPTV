@@ -2308,7 +2308,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         let connection = UUID().uuidString
         var environment = [
             "FLUX_UI_PERFORMANCE": connection, "FLUX_UI_EFFECTS": "full",
-            "FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_DOCK_POSITION": "corner"
+            "FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_DOCK_POSITION": "bottom"
         ]
         // A separate diagnostic pass: the stacks of the main thread while the display waits.
         if ProcessInfo.processInfo.environment["FLUX_UI_PERFORMANCE_STACKS"] == "1" {
@@ -2377,7 +2377,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         #if !targetEnvironment(simulator)
         XCUIRemote.shared.press(.home)
         #endif
-        let app = launch("movies", environment: ["FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_DOCK_POSITION": "aboveColumn"])
+        let app = launch("movies", environment: ["FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_DOCK_POSITION": "top"])
         defer { app.terminate() }
         assertFocus(element("catalog-card-fixture-movie-1", in: app), in: app)
         let before = try XCTUnwrap(app.screenshot().image.cgImage)
@@ -2389,7 +2389,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         let search = try XCTUnwrap(frames["catalog-search-field"])
         let dock = try XCTUnwrap(frames["catalog-dock"])
         try checkZoneHint(frames)
-        XCTAssertEqual(search.midY, dock.midY, accuracy: 2)
+        XCTAssertLessThanOrEqual(dock.maxY, search.minY + 2)
         XCTAssertEqual(safe.minY, 48, accuracy: 1)
         XCTAssertGreaterThanOrEqual(search.minY, safe.minY)
         let shot = app.screenshot()
@@ -2429,9 +2429,8 @@ final class TVRemoteNavigationTests: XCTestCase {
     @MainActor
     func testDockPositionsGiveTheCatalogueItsFullHeight() throws {
         var bottomEdge: CGFloat = 0
-        var underColumn: CGRect?
         var indicator: [String: CGRect]?
-        for position in ["bottom", "corner", "aboveColumn", "leading", "trailing"] {
+        for position in ["bottom", "top", "leading", "trailing"] {
             let (app, columns, firstCover, lastCover) = try openLastMovie(dock: position)
             defer { app.terminate() }
             let frames = try dockFrames(app)
@@ -2453,19 +2452,8 @@ final class TVRemoteNavigationTests: XCTestCase {
             case "bottom":
                 bottomEdge = panel.maxY
                 XCTAssertLessThanOrEqual(panel.maxY, dock.minY + 2)
-            case "corner":
-                XCTAssertLessThanOrEqual(dock.maxX, panel.minX + 2)
-                XCTAssertLessThanOrEqual(sidebar.maxY, dock.minY + 2)
-                underColumn = panel
-            case "aboveColumn":
-                XCTAssertLessThanOrEqual(dock.maxX, panel.minX + 2)
-                XCTAssertLessThanOrEqual(dock.maxY, sidebar.minY + 2)
-                XCTAssertEqual(panel, try XCTUnwrap(underColumn), "Changing ends of the column must leave the entire main panel still.")
-                let search = try XCTUnwrap(frames["catalog-search-field"])
-                let band = try XCTUnwrap(frames["catalog-top-band"])
-                XCTAssertEqual(dock.midY, search.midY, accuracy: 2)
-                XCTAssertLessThanOrEqual(dock.height, band.height + 2)
-                print("TV_DOCK alignment dock=\(dock) search=\(search) band=\(band)")
+            case "top":
+                XCTAssertGreaterThanOrEqual(panel.minY, dock.maxY - 2)
             case "leading":
                 XCTAssertLessThanOrEqual(dock.maxX, sidebar.minX + 2)
             default:
@@ -2494,7 +2482,7 @@ final class TVRemoteNavigationTests: XCTestCase {
             assertFocus(originCard, logical: originID, in: app)
             let directions: (toward: XCUIRemote.Button, away: XCUIRemote.Button)
             switch position {
-            case "aboveColumn": directions = (.up, .down)
+            case "top": directions = (.up, .down)
             case "leading": directions = (.left, .right)
             case "trailing": directions = (.right, .left)
             default: directions = (.down, .up)
@@ -2508,7 +2496,7 @@ final class TVRemoteNavigationTests: XCTestCase {
 
     @MainActor
     func testFilmPreservesTheCatalogueUnderItsFicheAndAfterPlayback() throws {
-        let app = try openLastMovie(dock: "corner").app
+        let app = try openLastMovie(dock: "bottom").app
         defer { app.terminate() }
         let remote = XCUIRemote.shared
         let card = element("catalog-card-fixture-movie-23", in: app)
@@ -2572,7 +2560,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertEqual(card.frame.minY, originalCard.minY, accuracy: 2)
         app.terminate()
         for (scenario, opening) in [("home", "navigation-tab-live"), ("settings", "settings-page-sources")] {
-            let screen = launch(scenario, environment: ["FLUX_UI_DOCK_POSITION": "corner"])
+            let screen = launch(scenario, environment: ["FLUX_UI_DOCK_POSITION": "bottom"])
             defer { screen.terminate() }
             assertCondition("exists == true", on: element(opening, in: screen), in: screen)
             let frames = try dockFrames(screen)
