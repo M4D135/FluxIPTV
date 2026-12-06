@@ -5726,8 +5726,10 @@ struct FluxScreen: View, Equatable {
             cinemaControls = false
             focusPicture()
         } else {
-            #if os(tvOS)
-            // Its commands come with this update: they take the remote after it.
+            #if os(macOS) || os(tvOS)
+            // Its commands come with this update: they take the remote after it,
+            // on the Mac as on Apple TV — without the hand-off, the first Escape
+            // of a film opened from its fiche was swallowed.
             revealPlayerControls(focus: entering)
             #else
             revealPlayerControls()
