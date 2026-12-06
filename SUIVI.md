@@ -1,5 +1,39 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 6 décembre, 10 h 50 · 0.9.58 (100) — Porte de performance tvOS : le recolage des chaînes attend le repos stabilisé
+
+**Ce qui est fait.** Le recul bloquant de la longue liste TV (instructions +7,7 % avec
+`040ad4d`, au-dessus de la porte de 5 %) est levé : sur la liste des chaînes, un repos coupé
+n'est recollé qu'après un battement de quiet de 400 ms sans aucun move plus récent ; sur les
+pages de films et de séries, le recolage immédiat est conservé (c'est son gain, −18 à −34 %).
+Mesures simulateur tvOS 27.2, même protocole (banc standard, dock visible, trois passes,
+`TEST_RUNNER_FLUX_UI_MEASURE=1`), dossiers parcours-103146 et 103709, tableau complet dans
+`release-0.9.58/fluidite/mesures.md` (§ « Après 2 ») :
+
+- longue liste TV : instructions **19 125 Mio (+2,9 % contre l'avant, sous la porte ; −6,7 %
+  contre `040ad4d`)**, moteur silencieux rendu à sa course (screen 140→0, démontages 47→0) ;
+- gros catalogue films : **6 242 Mio (−18,4 %)**, manches 288 — le gain `040ad4d`, intact ;
+- sélection sur films : **3 472 Mio (−33,7 %)** ;
+- les cinq hérités et les huit parcours mesurés : **13/13 PASSÉS**, le correctif de `040ad4d`
+  tient (le repos coupé entre deux manches reste recollé — le banc des manches attend 0,9 s, le
+  battement n'en dure que 0,4).
+
+**Connu, pas corrigé.**
+
+- La marche de la longue liste TV dépasse encore l'avant de 0.9.57 de +2,9 % en instructions
+  (en contrepartie, le recolage en pleine marche qui coûtait +7,7 % a disparu) : le reste est
+  l'assujettissement du contrôle de repos à chaque move directionnel. Sous la porte de 5 %,
+  accepté en l'état.
+- Les relevés de CPU du 6/12 ne se comparent pas à ceux du 5/12 : les tests au repos lisent
+  +4 à +33 % au-dessus des deux courses du 5/12 sans toucher au code mesuré (état de la
+  machine). En appliquant ce facteur, la longue liste (2,66-2,95 s sur trois courses) entre dans
+  la bande attendue (2,76-3,12 s). Une course `040ad4d` le même jour trancherait ; elle n'a pas
+  été faite. Les images ratées et la pire image (banc physique) ne sont pas mesurables : l'accord
+  du 5/12 est échu, plus aucune séance.
+- Un battement uniforme (toutes listes) avait été essuyé et écarté : il levait le recul des
+  chaînes mais rendait la marche films à sa course d'avant (instructions +6 à +15 %) — parcours
+  100418, 101310, 101735.
+
 ## 6 décembre, 9 h 46 · 0.9.58 (100) — Android TV : décodage hors fil principal et verre aplat automatiquement
 
 **Ce qui est fait.** Mesures dans la WebView de l'émulateur Android 15 (débogage distant, même protocole avant/après : défilement de 23 400 px dans les 24 665 chaînes, cinq transitions d'écran, dock après rechargement) :

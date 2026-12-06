@@ -1270,6 +1270,9 @@ struct FluxScreen: View, Equatable {
         if id != nil, windowHoldsKeys { windowHoldsKeys = false }
         #endif
         #if os(tvOS)
+        // Every move the screen sees counts: the quiet beat of the channel
+        // list only lands while no newer move has come (0.9.58, the gate).
+        focusMovesSeen = focusMovesSeen &+ 1
         if let destination = deskReturnTarget, heldItem == nil, !pendingBrowseRestore {
             // Removing the fiche remounts its dock as well as its catalogue.
             // Keep the intended poster while UIKit settles on a dock icon.
@@ -1417,6 +1420,12 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     #if os(tvOS)
+    /// The quiet beat of the channel list: a rest waits it alone before the
+    /// list is recollapsed, and any newer move cancels it (0.9.58, the gate).
+    @State private var catalogueSettleBeat: Task<Void, Never>?
+    /// How many moves the screen has seen: the beat of a rest only lands
+    /// while no newer move has come.
+    @State private var focusMovesSeen: UInt = 0
     /// A native focus animation may leave its list between two strips
     /// (measured 0.9.58: an interruption of 280→9 pt inside a focus
     /// animation, then a rest settled off the strips, a row cut by 27 pt).
@@ -1425,6 +1434,11 @@ struct FluxScreen: View, Equatable {
     /// the screen, without writing the selection epoch. A rest that stands
     /// the card whole is left to the engine — correcting those measured
     /// dearer than they cost on the channel list (0.9.58).
+    /// On the channel list a mid-walk recollage interrupts the quiet engine
+    /// of the page (+7.7 % instructions measured, 0.9.58): there the rest
+    /// waits a quiet beat, cancelled by any newer move. On a film or a
+    /// series page the immediate correction is the gain (−21 % on the walk
+    /// of the large catalogue), kept as it was measured.
     private func settleCatalogueStrips() {
         guard page == .catalogue, heldItem == nil, !deskCovered, !modalOpen,
               remoteHold == nil, !searchFocus, !liveGroupSearchFocus,
@@ -1432,6 +1446,31 @@ struct FluxScreen: View, Equatable {
               id == focusID, let index = visibleSlice.index(of: id) else { return }
         let strip = index / catalogStripSpan
         guard !scrolls.strips.standsWhole(strip) else { return }
+        guard visibleSlice.item(id: id)?.kind == .live else {
+            recollCatalogue(strip: strip)
+            return
+        }
+        catalogueSettleBeat?.cancel()
+        let seen = focusMovesSeen
+        catalogueSettleBeat = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, focusMovesSeen == seen else { return }
+            catalogueSettleBeat = nil
+            recollCatalogueSettled(id: id)
+        }
+    }
+    /// The recollage of a settled rest: the guards of the screen are read
+    /// again, once the quiet beat has passed alone.
+    private func recollCatalogueSettled(id: String) {
+        guard page == .catalogue, heldItem == nil, !deskCovered, !modalOpen,
+              remoteHold == nil, !searchFocus, !liveGroupSearchFocus,
+              !voiceOverEnabled, FluxFocusLedger.shared.real == id,
+              id == focusID, let index = visibleSlice.index(of: id) else { return }
+        let strip = index / catalogStripSpan
+        guard !scrolls.strips.standsWhole(strip) else { return }
+        recollCatalogue(strip: strip)
+    }
+    private func recollCatalogue(strip: Int) {
         let shown = max(1, catalogScrollAxis == .vertical ? catalogHorizontalRows : columns)
         _ = scrolls.strips.reveal(strip, shown: shown, animated: false)
     }
