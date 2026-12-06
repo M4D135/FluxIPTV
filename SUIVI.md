@@ -1,5 +1,16 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 6 décembre, 15 h 10 · 0.9.58 (100) —Publiée sur le site, six paquets déposés, vérification claire
+
+**La 0.9.58 (100) est publiée.** Les six paquets (Mac, Windows, Linux, Android, LG, Apple TV)
+sont déposés dans `telechargements/0.9.58` sur le serveur, empreintes vérisées sur place ; le
+site est publié depuis le commit `0c886b3`. `verifier.sh` est clair : `version.json` à
+0.9.58 (100), `/tv` renvoie vers l’APK 0.9.58, 6 paquets sur 6 conformes (taille et
+empreinte), SHA256SUMS identique, APK téléchargé en entier identique, annonce Mac à 3
+mentions, 71 fichiers du site identiques au dépôt sans écart, serveur sur
+`releases/0c886b37`. La branche `work/fluxiptv-web` est poussée (`339db0e..0c886b3`).
+L’installation sur les Apple TV (Chambre puis Séjour) suit, consignée au rapport.
+
 ## 6 décembre, 14 h 55 · 0.9.58 (100) — Les six portes passent : TV 11/11 sur l’appareil sain, prêt à publier
 
 **Toutes les portes de la 0.9.58 sont vertes.** Cœur Swift : 409 tests, 1 ignoré, 0 échec.
