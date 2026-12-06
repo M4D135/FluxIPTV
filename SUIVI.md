@@ -1,5 +1,20 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 6 décembre, 9 h 46 · 0.9.58 (100) — Android TV : décodage hors fil principal et verre aplat automatiquement
+
+**Ce qui est fait.** Mesures dans la WebView de l'émulateur Android 15 (débogage distant, même protocole avant/après : défilement de 23 400 px dans les 24 665 chaînes, cinq transitions d'écran, dock après rechargement) :
+
+- défilement : 15,4 puis 14,7 images/s (image moyenne 65-68 ms, ~115 frames au-dessus de 50 ms) → **24,2 et 25,4 images/s** (39-41 ms, 21-28 frames longues) ;
+- zoom du dock : 44,6 images/s, pire image 83 ms → **60,5 images/s, pire image 17 ms** ;
+- transitions d'écran à chaud et prêt du dock inchangés (0-6 ms ; 1 304 → 1 279 ms).
+
+**Les deux allègements.**
+
+- Toutes les images web sont décodées hors du fil principal (`decoding="async"` dans le helper d'image, toutes plateformes) : un profil pendant le défilement montre ~700 images par passe, décodées sur le fil principal — c'est ce qui porte le défilement. Attribution honnête : le test d'injection (flou coupé seul) ne changeait rien au défilement de l'émulateur.
+- Sous Android TV seulement, le verre des docks, pastilles et fiches est aplat automatiquement (les 23 `backdrop-filter` coupés) : l'aspect ne peut pas rester identique là-bas, c'est dit ici. Sur l'émulateur le flou ne coûtait rien au défilement mais au zoom du dock ; les boîtiers réels à GPU faible sont visés, leur gain n'est pas mesurable ici.
+
+**Ce qui a été écarté en mesurant.** Containment des tuiles et coupure de leurs transitions d'opacité (aucun gain : 13,8-14,2 images/s) ; la grille est déjà virtualisée (24 tuiles montées pour 24 665 chaînes), les tuiles n'ont ni ombre ni flou, le relais d'images sert du 128×128. Le plafond de l'émulateur est la rastérisation logicielle, pas l'application.
+
 ## 5 décembre, 13 h · 0.9.57 (99) — le guide TV depuis TV, recherche et retour, Apparence unifiée, 33 langues
 
 **Ses mots** : « alors le guide, déjà il ne marche pas, momentanément indispo », puis « le guide

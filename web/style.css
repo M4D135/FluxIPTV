@@ -1677,6 +1677,20 @@ body[data-glass="off"] :is(.glass, #dock, .pill) {
   backdrop-filter: none;
   background: #27272c;
 }
+/* The boxes of Android TV work every blurred frame: the glass goes flat there — the same
+   colors, the same borders, no worked blur. Automatic, and only there: the other platforms
+   keep their glass (David, 5/12 : « android … il est assez lent »). */
+body.android-tv :is(.glass, .pill, #dock, .sheet.compact),
+body.android-tv[data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill),
+body.android-tv[data-glass="on"] .player-head button:hover,
+body.android-tv[data-glass="on"] .player-head button:focus {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body.android-tv dialog::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 body[data-dock="off"]:not(.room-home) #dock { display: none; }
 @media (max-width: 720px) {
   :root {

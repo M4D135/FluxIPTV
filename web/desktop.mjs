@@ -208,6 +208,8 @@ export function image(src, cls) {
   e.alt = "";
   e.referrerPolicy = "no-referrer";
   e.loading = "lazy";
+  // Decoding happens off the main thread: on the boxes, a scroll does not wait for a logo.
+  e.decoding = "async";
   e.onerror = () => e.remove();
   e.src = src;
   return e;
