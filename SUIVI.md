@@ -1,5 +1,22 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 6 décembre, 16 h 20 · 0.9.58 (100) — Mesure physique « après » faite sur l'Apple TV Chambre, comparatif consigné
+
+**La séance unique « après » de la 0.9.58 (100) a été faite sur l'appareil réel** (accord
+explicite de David, 6/12 à 16 h 00, « go » ; Chambre seulement, jamais le Séjour).
+16 h 08–16 h 12, code 0, 1 échantillon, même protocole que la référence 0.9.57 (5/12,
+17 h 57). Écran `off` vérifié avant le lancement, `off` de nouveau après la séance ; bundle
+de qualification `…PacingQualification` désinstallé (revérifié : `com.m4d135.FluxIPTV.tv`
+seul sur l'appareil) ; l'application de David n'a jamais été lancée (`processus FLUX : []`).
+Le comparatif est consigné dans `fluidite/mesures.md` (§1 « Après ») : repos et stabilisé
+parfaits des deux côtés (0 raté, pire image 20,0 ms), pics de mémoire identiques ; les écarts
+de la grille, de la fiche, de la lecture et du retour sont dans la bande de variabilité d'une
+course physique unique — ni gain ni recul mesuré sur l'appareil, la porte structurelle reste
+les instructions au simulateur. Identifiant d'appareil et équipe de signature trouvés en clair
+dans deux journaux de séance ont été masqués sur place (rescann : 0 restant). Observation :
+processus `FluxIPTVTV` sur le Séjour à 16 h 13 — lancement hors de notre séance (Chambre
+seule), le Séjour n'a pas été touché, noté au rapport.
+
 ## 6 décembre, 15 h 40 · 0.9.58 (100) — Installée sur les deux Apple TV, sans jamais être lancée
 
 **Les deux Apple TV de David sont en 0.9.58 (100).** Le Séjour a été installée à 15 h 14
