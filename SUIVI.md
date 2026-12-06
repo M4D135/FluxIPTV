@@ -7,10 +7,19 @@
 règle : écran allumé = quelqu'un regarde, on n'installe pas — puis a été installée à 15 h 38,
 écran éteint revérifié juste avant. Les deux `appletv-etat.py` après installation : processus
 FLUX vides, l'application n'a jamais été lancée, aucune 0.9.57 n'est restée sur un appareil.
-Détails et sorties au rapport (`release-0.9.58/spark/RAPPORT.md`, entrées d'Antigravity de
+Détails et sorties au rapport (`release-0.9.58/spark/RAPPORT.md`, entrées du Spark de
 15 h 15 et 15 h 40).
 
-## 6 décembre, 15 h 10 · 0.9.58 (100) —Publiée sur le site, six paquets déposés, vérification claire
+**Synthèse des correctifs de la 0.9.58 (100) — photos de David du 5 décembre et fluidité :**
+
+- **Liste oubliée sous Android (priorité absolue)** : coffre natif chiffré (`SourceVault`, clé scellée via Keystore Android quand l'appareil refuse l'AES-GCM direct), distinction « aucune liste » / « stockage illisible » avec bouton « Réessayer », reprise différée si une boîte de dialogue est ouverte, catalogue gardé isolé dans `flux.kept-list` (64 Mio max) avec `navigator.storage.persist()`, diagnostic sans identifiant dans Réglages (`81f6de9`, `b4e7756`, `9667c05`). Validé sur émulateur Android 15 (mise à jour depuis 0.9.57, arrêt forcé + relance, effacement de l'IndexedDB seule).
+- **Images et aperçus sous Android TV** : relais natif d'images (`/__flux-image/…`, `GET`/`HEAD` seuls, `image/*` plafonné à 8 Mio, aucun cookie/identifiant, blocage des adresses privées sauf fournisseur LAN) pour les logos, affiches et vignettes en `http://` servis par une autre origine que l'API ; repli propre sans cadre vide quand une image échoue (`002ec2a`, validé sur émulateur Android 15 TV).
+- **Filtre Pays et langues (web et Android)** : table statique `web/locale-names.mjs` indépendante des données `Intl` de la WebView (257 régions, parité 151/151 avec `LiveCountry.detectCode(in:)`), redemande des catégories si elles échouent et refus de garder en cache une liste dont tous les groupes sont vides (`9d52d94`).
+- **Boutons coupés et fiche film web alignée sur le Mac** : rangée d'actions rétractable sans débordement (`3a14d3e`, test géométrique 12/12 en 960×540, 1280×720 et 1920×1080) ; fiche film reprise sur celle du Mac (`8d47346` : titre sur une ligne réduit jusqu'à 60 % puis « … », ordre fixe Lire · Favoris · Description complète · Bande-annonce dès l'ouverture sans bouton ✕ ni pastille sur l'affiche, synopsis tronqué avec « … »).
+- **Fautes de saisie « http// » et limite LG** : normalisation identique web et Mac des fautes de protocole (`http//`, `http:/`, `http;//`, espaces) et explication claire sur le site et dans `applications.html` pour les téléviseurs LG webOS (`3cfbd64`).
+- **Fluidité et 5 tests tvOS hérités** : correction des 5 tests tvOS hérités de la 0.9.56/0.9.57 (`e2d47ae`, `8ad903e`, `040ad4d`) et recolage différé sur repos stabilisé pour les chaînes (`34dc858` : −18,4 % à −33,7 % d'instructions sur les catalogues films, +2,9 % sur la longue liste TV, 13/13 passés).
+
+## 6 décembre, 15 h 10 · 0.9.58 (100) — Publiée sur le site, six paquets déposés, vérification claire
 
 **La 0.9.58 (100) est publiée.** Les six paquets (Mac, Windows, Linux, Android, LG, Apple TV)
 sont déposés dans `telechargements/0.9.58` sur le serveur, empreintes vérisées sur place ; le
@@ -104,6 +113,10 @@ Mesures simulateur tvOS 27.2, même protocole (banc standard, dock visible, troi
 - Sous Android TV seulement, le verre des docks, pastilles et fiches est aplat automatiquement (les 23 `backdrop-filter` coupés) : l'aspect ne peut pas rester identique là-bas, c'est dit ici. Sur l'émulateur le flou ne coûtait rien au défilement mais au zoom du dock ; les boîtiers réels à GPU faible sont visés, leur gain n'est pas mesurable ici.
 
 **Ce qui a été écarté en mesurant.** Containment des tuiles et coupure de leurs transitions d'opacité (aucun gain : 13,8-14,2 images/s) ; la grille est déjà virtualisée (24 tuiles montées pour 24 665 chaînes), les tuiles n'ont ni ombre ni flou, le relais d'images sert du 128×128. Le plafond de l'émulateur est la rastérisation logicielle, pas l'application.
+
+## 5 décembre, 14 h 50 · 0.9.57 (99) — Installée aussi sur l'Apple TV Séjour
+
+La 0.9.57 (99) a été installée sans lancement sur l'Apple TV Séjour (même binaire Release que la Chambre), vérifiée par `appletv-etat.py` (`processus FLUX : []`), avant le démarrage des travaux de la 0.9.58.
 
 ## 5 décembre, 13 h · 0.9.57 (99) — le guide TV depuis TV, recherche et retour, Apparence unifiée, 33 langues
 
