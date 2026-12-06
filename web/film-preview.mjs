@@ -8,26 +8,47 @@ import { followTrailers } from "./trailers.mjs";
 export function filmPreview(item, dialog, signal, { online = () => true, language = () => "fr" } = {}) {
   // Five seconds, as on the Apple TV: "mets pas 3s extrait film serie, plutot 5s" (David, 2/12).
   const delay = 5000;
-  let timer, frame, cancelled = false, overlay, player, mediaSlot, host, routes = [], followed = false;
+  let timer, frame, cancelled = false, overlay, player, mediaSlot, host, routes = [], followed = false, searched = false;
   let releaseEmbed;
   // A trailer that does not answer is not tried again in this sheet.
   const failed = new Set(), keyOf = route => route.youtube || route.url;
   const left = () => routes.filter(route => !failed.has(keyOf(route)));
   const nav = el("div", null, "preview-toolbar");
   const controls = el("div", null, "preview-actions");
-  const trigger = button(uiText("Bande-annonce"), () => start(false), "play");
-  trigger.title = uiText("Regarder la bande-annonce");
+  // The key of the trailer holds its place from the opening of the sheet, as on the Mac: dimmed
+  // while the search runs, plain when there is none, and the countdown runs along its foot (David,
+  // 4/12 and 6/12). No ✕ key to stay on the sheet: any gesture cancels the countdown.
+  const trigger = button("", () => activate(), "play", "trailer-key");
+  const triggerText = document.createTextNode(uiText("Bande-annonce"));
+  trigger.append(triggerText);
   const indicator = el("span", null, "preview-progress");
   const label = el("span"), bar = el("progress");
   bar.max = delay;
   indicator.hidden = true;
   indicator.append(bar, label);
-  // A key of one sign, as on the Apple TV: spelled out, it ran past the row of the sheet and was
-  // cut by it ("bouton coupé", David's box, 2/12). Its name stays what a screen reader says.
-  const stay = namedButton(uiText("Rester sur la fiche"), cancel, "close");
-  stay.classList.add("preview-stay");
-  stay.hidden = true;
-  controls.append(trigger, stay, nav);
+  trigger.append(indicator);
+  controls.append(trigger, nav);
+
+  function name() {
+    if (overlay) return uiText("Revoir la jaquette");
+    if (left().length) return uiText("Bande-annonce");
+    if (routes.length) return uiText("Réessayer");
+    if (!searched) return uiText("Bande-annonce");
+    return uiText("Pas de bande-annonce");
+  }
+  function setName() {
+    const text = name();
+    triggerText.textContent = text;
+    trigger.title = text;
+    trigger.setAttribute("aria-label", text);
+    trigger.disabled = !(overlay || left().length || routes.length);
+    trigger.classList.toggle("is-searching", !searched && !routes.length && !overlay);
+  }
+  function activate() {
+    if (overlay) { close(true); return; }
+    start(false);
+  }
+  setName();
 
   function progress(text, value) {
     label.textContent = text;
@@ -40,8 +61,6 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     cancelled = true;
     clearTimeout(timer);
     cancelAnimationFrame(frame);
-    if (document.activeElement === stay) trigger.focus();
-    stay.hidden = true;
     if (!overlay) progress("");
   }
   function close(restore) {
@@ -55,7 +74,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     mediaSlot?.classList.remove("is-previewing");
     progress("");
     nav.replaceChildren();
-    trigger.hidden = false;
+    setName();
     if (restore && dialog.open && trigger.isConnected) trigger.focus();
   }
   function start(automatic, retry = false) {
@@ -73,12 +92,11 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       if (left().length) { close(false); start(automatic, true); return true; }
       return false;
     };
-    const back = namedButton(uiText("Revoir la jaquette"), () => close(true), "image");
     const screen = el("div", null, "preview-screen");
     current.append(screen);
     mediaSlot.classList.add("is-previewing");
     mediaSlot.append(current);
-    trigger.hidden = true;
+    setName();
     progress(uiText("Chargement…"));
     if (trailer?.youtube) {
       const embed = el("iframe");
@@ -128,7 +146,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       embed.onerror = fallback;
       embed.src = "https://www.youtube-nocookie.com/embed/" + trailer.youtube +
         "?enablejsapi=1&origin=" + encodeURIComponent(location.origin) + "&autoplay=1&playsinline=1&mute=" + (automatic ? "1" : "0");
-      nav.append(play, sound, back);
+      nav.append(play, sound);
       screen.append(embed);
       if (!automatic) play.focus({preventScroll:true});
       return;
@@ -157,7 +175,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     video.onplaying = () => { play.textContent = uiText("Pause"); progress(""); status.textContent = ""; };
     video.onpause = () => { if (!video.dataset.failed) play.textContent = uiText("Lecture"); };
     video.onended = finish;
-    nav.append(play, sound, back);
+    nav.append(play, sound);
     screen.append(video);
     current.append(status);
     if (!automatic) play.focus({preventScroll:true});
@@ -176,21 +194,26 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
   function update(info, controlHost, slot, ready) {
     mediaSlot = slot;
     host = controlHost;
-    if (indicator.parentNode !== slot) slot.append(indicator);
     if (controls.parentNode !== host) host.append(controls);
-    controls.hidden = !left().length && !overlay;
+    setName();
     // What the provider names is known once its details are: nothing is asked elsewhere before.
     if (!ready || followed) return;
     followed = true;
     void followTrailers(info, language(), signal, found => {
       if (signal.aborted) return;
       routes = found;
-      controls.hidden = !left().length && !overlay;
+      // What was promised is gone: the countdown stops with it, and the key says so.
+      if (!left().length && timer) { clearTimeout(timer); cancelAnimationFrame(frame); timer = undefined; progress(""); }
+      setName();
       countDown();
-    }, online() ? undefined : async () => null);
+    }, online() ? undefined : async () => null).then(() => {
+      if (signal.aborted) return;
+      searched = true;
+      setName();
+    });
   }
   function countDown() {
-    if (cancelled || controls.hidden || timer || overlay) return;
+    if (cancelled || timer || overlay || !left().length) return;
     const startTime = performance.now();
     function tick() {
       const elapsed = Math.min(delay, performance.now() - startTime);
@@ -198,7 +221,6 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       progress(remaining + " s", elapsed);
       if (elapsed < delay) frame = requestAnimationFrame(tick);
     }
-    stay.hidden = false;
     tick();
     timer = setTimeout(() => start(true), delay);
   }

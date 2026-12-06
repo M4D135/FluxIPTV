@@ -2309,8 +2309,9 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
   grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas: "head head" "copy media" "credits credits";
-  grid-gap: 1.4vh 1vw;
-  padding: 2.4vh 3.65vw;
+  /* The sheet of the Mac is closer to its content: the web one tightens with it (David, 6/12). */
+  grid-gap: 1vh .8vw;
+  padding: 1.8vh 3.2vw;
   font-size: 1.22vw;
 }
 #details[data-layout="film"]::before {
@@ -2323,9 +2324,11 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 #details .detail-copy {
   grid-area: copy; display: flex; flex-direction: column; min-width: 0; min-height: 0; width: auto; margin: 0;
 }
+/* The title of the Mac: one line, reduced by the sheet to sixty per cent of its size, then « … »
+   (David, 6/12). The reduction itself is done by the page, which measures the name. */
 #details .detail-copy h1 {
-  margin: 0; font-size: 2.04em; line-height: 1.1; overflow-wrap: break-word; flex-shrink: 0;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  margin: 0; font-size: 2.04em; line-height: 1.1; flex-shrink: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #details .tags { display: flex; flex-wrap: wrap; }
 #details .film-actions, #details .preview-actions, #details .preview-toolbar {
@@ -2364,16 +2367,33 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
 .preview-screen > video, .preview-screen > iframe {
   position: absolute; top: 0; left: 0; display: block; border: 0; width: 100%; height: 100%; object-fit: contain;
 }
-.detail-poster .preview-progress, .preview-message {
+.preview-message {
   position: absolute; bottom: .45em; left: 50%; transform: translateX(-50%); z-index: 1;
   width: auto; padding: .25em .6em; border-radius: .4em; font-size: 1em;
   color: #fff; background: #16191ee8; text-align: center;
 }
-.detail-poster .preview-progress progress { display: block; width: 3em; height: .3em; }
+/* The countdown runs along the foot of the trailer key itself, as on the Mac: next to it, with
+   its seconds, it took the room of the name of the key (David, 2/12 and 6/12). No badge on the
+   poster any more. While the search runs the key is dimmed and its sign turns (David, 4/12). */
+#details .film-actions .trailer-key { position: relative; }
+#details .film-actions .preview-progress {
+  position: absolute; bottom: .1em; left: 50%; transform: translateX(-50%);
+  width: 86%; font-size: .6em; justify-items: stretch;
+}
+#details .film-actions .preview-progress progress { width: 100%; height: .22em; }
+#details .film-actions .trailer-key.is-searching > .symbol { visibility: hidden; }
+#details .film-actions .trailer-key.is-searching::before {
+  content: ""; position: absolute; left: .55em; top: 50%; width: .9em; height: .9em; margin-top: -.55em;
+  border-radius: 50%; border: .14em solid #ffffff59; border-top-color: var(--cyan);
+  animation: list-turn .9s linear infinite;
+}
 .preview-message { margin: 0; }
 .preview-message:empty { display: none; }
-.film-synopsis { display: flex; flex-direction: column; min-height: 0; margin-top: .8em; padding-top: .6em; border-top: 1px solid #ffffff40; }
-.film-synopsis p { margin: .25em 0; min-height: 0; overflow: auto; white-space: pre-line; line-height: 1.4; overflow-wrap: break-word; }
+/* The synopsis takes the room the sheet leaves it and shows as much of the story as fits, ended
+   by « … »: the whole of it stays one key away, in "Description complète" (David, 6/12). */
+.film-synopsis { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; margin-top: .6em; padding-top: .45em; border-top: 1px solid #ffffff40; }
+.film-synopsis p { margin: .25em 0; min-height: 0; overflow: hidden; white-space: pre-line; line-height: 1.4; overflow-wrap: break-word;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
 #details .credits { grid-area: credits; position: static; min-width: 0; max-width: none; margin: 0; font-size: .92em; }
 #details .credits p { display: inline-block; margin: .12em 1.2em .25em 0; }
 .film-cast-heading { display: flex; justify-content: space-between; align-items: center; min-height: 1.8em; }

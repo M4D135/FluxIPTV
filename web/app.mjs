@@ -1475,7 +1475,12 @@ function filmSheet(i) {
   const actions = el("div", null, "inline");
   const primaryActions = el("div", null, "detail-primary-actions");
   primaryActions.append(button(i.kind === "series" ? uiText("Regarder") : uiText("Voir le film"), () => { preview?.stop(); openPlayer(playable); }, "play", "accent"), filmFavorite(i));
-  actions.append(primaryActions);
+  // The order of the Mac: read, favour, then the whole description as one icon key, then the
+  // trailer (David, 6/12). The description waits for the synopsis it has to show.
+  let synopsisText = "";
+  const describe = namedButton(uiText("Description complète"), () => notice(i.title, synopsisText), "list");
+  describe.disabled = true;
+  actions.append(primaryActions, describe);
   const previewControls = el("div", null, "film-action-slot");
   actions.classList.add("film-actions");
   actions.append(previewControls);
@@ -1495,6 +1500,34 @@ function filmSheet(i) {
     observers.length = 0;
   }
   job.signal.addEventListener("abort", disconnectReaders, {once:true});
+  // The title of the Mac: one line, reduced to sixty per cent of its size, then « … » (David, 6/12).
+  function fitTitle() {
+    const base = 2.04;
+    let size = base;
+    title.style.fontSize = "";
+    while (title.scrollWidth > title.clientWidth + 1 && size > base * 0.6 + 0.001) {
+      size = Math.max(base * 0.6, size * 0.94);
+      title.style.fontSize = size.toFixed(3) + "em";
+    }
+  }
+  const titleObserver = new ResizeObserver(fitTitle);
+  titleObserver.observe(title);
+  fitTitle();
+  // The synopsis of the Mac: as much of the story as its place holds, ended by « … »; the whole
+  // of it stays one key away, in "Description complète".
+  function fitSynopsis() {
+    const story = synopsis.querySelector("p"), head = synopsis.querySelector("h3");
+    if (!story) return;
+    const style = getComputedStyle(synopsis);
+    const room = synopsis.clientHeight - parseFloat(style.paddingTop || 0) - (head?.offsetHeight || 0);
+    const line = parseFloat(getComputedStyle(story).lineHeight) || 20;
+    story.style.webkitLineClamp = String(Math.max(1, Math.floor(room / line)));
+  }
+  const synopsisObserver = new ResizeObserver(fitSynopsis);
+  synopsisObserver.observe(synopsis);
+  // These two live for the whole sheet: the readers of the cast are put away and taken again at
+  // every rendering, the title and the synopsis are measured once and kept.
+  job.signal.addEventListener("abort", () => { titleObserver.disconnect(); synopsisObserver.disconnect(); }, {once:true});
   function pageControls(scroller, horizontal) {
     const nav = el("div", null, "film-pages");
     const keys = [-1, 1].map(step => namedButton(uiText(step < 0 ? "Page précédente" : "Page suivante"), () => {
@@ -1533,9 +1566,11 @@ function filmSheet(i) {
       if (String(tag || "").trim()) tags.append(badge(String(tag).trim()));
     keyFor(i).then(key => { if (!job.signal.aborted && !tags.querySelector(".watch-marker")) markItem(tags, key); });
     preview?.update(info, previewControls, media, ready);
+    synopsisText = String(info.synopsis || "");
+    describe.disabled = !synopsisText.trim();
     if (info.synopsis) {
-      const story = el("p", info.synopsis);
-      synopsis.replaceChildren(el("h3", uiText("Synopsis"), "eyebrow"), story, pageControls(story, false));
+      synopsis.replaceChildren(el("h3", uiText("Synopsis"), "eyebrow"), el("p", info.synopsis));
+      fitSynopsis();
     }
     credits.replaceChildren();
     for (const [label, val] of [["Réalisation", info.director], ["Production", info.producer]]) {
