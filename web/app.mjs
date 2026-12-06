@@ -334,6 +334,9 @@ const listAge = () => prefs.listRefresh === "manual" ? Infinity : (Number(prefs.
 async function keepList(read) {
   // A catalogue of which a part failed is asked for again the next time.
   if (!canSaveSource || read.partial || !await hasSavedSource()) return;
+  // A list whose every group came back empty has lost its countries (« ils sont ou les pays ? »,
+  // 5/12) : it is not kept either, so the next opening asks the provider again.
+  if (read.items?.length && read.items.every(item => !item.group)) return;
   try {
     const { build } = await installedRelease();
     const savedAt = await saveCatalogue({ items: read.items, account: read.account, transportOrigin: read.transportOrigin }, build);

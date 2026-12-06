@@ -339,10 +339,22 @@ export async function loadXtream(
     return playback(candidates);
   }
   async function loadType(type) {
+    // « ils sont ou les pays ? » (5/12) : une liste de catégories que le fournisseur refuse
+    // prend tous les pays de la liste sans un son, et une liste gardée sur l'appareil ne la
+    // redemanderait jamais. Elle est demandée deux fois ; si elle échoue encore, la partie en
+    // est avisée et le catalogue est partiel : il est montré, et redemandé à l'ouverture
+    // suivante.
+    let degraded = false;
+    const askedCategories = () => request(type.categories)
+      .then(providerRows)
+      .catch(async () => {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        return request(type.categories)
+          .then(providerRows)
+          .catch(() => { degraded = true; return []; });
+      });
     const [categories, streams] = await Promise.all([
-      request(type.categories)
-        .then(providerRows)
-        .catch(() => []),
+      askedCategories(),
       request(type.streams).then(providerRows),
     ]);
     const groups = new Map(
@@ -393,15 +405,16 @@ export async function loadXtream(
       if (typeof stream.plot === "string") item.synopsis = stream.plot;
       rows.push(item);
     }
-    return rows;
+    return { rows, degraded };
   }
   const tell = event => { if (!signal?.aborted) report?.(event); };
   tell({ type: "signed" });
   const outcomes = await Promise.allSettled(catalogTypes.map(type => {
     tell({ type: "part", kind: type.kind, state: "loading" });
-    return loadType(type).then(rows => {
-      tell({ type: "part", kind: type.kind, state: "done", count: rows.length });
-      return rows;
+    return loadType(type).then(part => {
+      tell({ type: "part", kind: type.kind, state: "done", count: part.rows.length });
+      if (part.degraded) tell({ type: "part", kind: type.kind, state: "failed" });
+      return part;
     }, error => {
       tell({ type: "part", kind: type.kind, state: "failed" });
       throw error;
@@ -410,12 +423,14 @@ export async function loadXtream(
   if (signal?.aborted)
     throw new DOMException(uiText("Chargement annulé."), "AbortError");
   const items = outcomes.flatMap((part) =>
-    part.status === "fulfilled" ? part.value : [],
+    part.status === "fulfilled" ? part.value.rows : [],
   );
   if (!items.length && outcomes.some((p) => p.status === "rejected"))
     throw new Error(uiText("Catalogue Xtream indisponible."));
-  // A catalogue of which a part failed is shown, and asked for again the next time.
-  return { ...catalogue(items), partial: outcomes.some(part => part.status === "rejected") };
+  // A catalogue of which a part failed, or whose categories the provider refused, is shown, and
+  // asked for again the next time.
+  return { ...catalogue(items), partial: outcomes.some(part =>
+    part.status === "rejected" || (part.status === "fulfilled" && part.value.degraded)) };
   // What a provider writes of a programme: text in base64, most often.
   function said(value) {
     if (typeof value !== "string" || !value.trim()) return "";

@@ -1,6 +1,7 @@
 import { isPackagedAsset } from "./desktop.mjs";
 import { choiceOf, formOf, isRadio, liveFailure, liveOrder, picturePatience, silencePatience, soundOnlyNote, startPatience,
   toldAfter, waitingNote } from "./live-opening.mjs";
+import { languageDisplay } from "./locale-names.mjs";
 
 const libraries = new Map();
 function loadLibrary(name, file) {
@@ -76,11 +77,15 @@ export function warmDevicePlayers(wanted) {
   if (wanted.includes("vlc") && devicePlayers().includes("vlc")) deviceCommand({ action: "warm" });
 }
 
+// The language of an audio track, from the static table and never from the Intl data of the
+// device: French, English and German, English then French for the other interface languages,
+// and the code itself for what the table does not know.
 function languageName(code) {
   if (!code) return "";
-  try {
-    return new Intl.DisplayNames([globalThis.document?.documentElement?.lang || "fr"], { type: "language" }).of(code) || code;
-  } catch { return code; }
+  const names = languageDisplay[code];
+  const lang = globalThis.document?.documentElement?.lang || "fr";
+  const shown = names?.[{ fr: 0, de: 2 }[lang] ?? 1] || names?.[1] || names?.[0];
+  return shown || code;
 }
 
 // What the commands of the page ask of a video, and read on it, is answered by the player of

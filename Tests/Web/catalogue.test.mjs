@@ -312,3 +312,29 @@ test("an image of another http origin goes through the relay, a trailer never th
   // A trailer is a video: it keeps its own rule, and never goes through the image relay.
   assert.equal(details.trailer, "http://media.example.org/trailer.mp4");
 });
+
+test("des catégories refusées laissent la liste visible, partielle, et redemandée", async (t) => {
+  // « ils sont ou les pays ? » (5/12) : les catégories que le fournisseur refuse sont redemandées,
+  // la partie en est avisée, et le catalogue partiel ne sera jamais gardé sur l'appareil.
+  const login = { server: "http://fixture.invalid:8080/", username: "essai", password: "essai" };
+  let categories = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const action = new URL(url).searchParams.get("action");
+    if (!action) return Response.json({ user_info: { auth: 1, status: "Active" } });
+    if (action === "get_live_categories") { categories++; return new Response(null, { status: 500 }); }
+    if (action.endsWith("_categories")) return Response.json({ data: [] });
+    return Response.json({ data: action === "get_live_streams"
+      ? [{ stream_id: 12, name: "Chaîne", category_id: "2" }] : [] });
+  });
+  const told = [];
+  const catalog = await loadXtream(login, new AbortController().signal, event => told.push(event));
+  assert.ok(catalog.partial, "un catalogue dont les catégories manquent est partielle");
+  assert.equal(catalog.items.length, 1);
+  assert.equal(catalog.items[0].kind, "live");
+  assert.equal(catalog.items[0].group, "", "sans catégories, aucun groupe");
+  assert.equal(categories, 2, "la liste de catégories refusée a été redemandée une fois");
+  assert.ok(told.some(event => event.type === "part" && event.kind === "live" && event.state === "failed"),
+    "la partie dont les catégories manquent est avisée");
+  assert.ok(!told.some(event => event.type === "part" && event.kind === "movie" && event.state === "failed"),
+    "les parties qui répondent ne le sont pas");
+});
