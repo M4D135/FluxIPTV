@@ -281,7 +281,6 @@ struct PlayerChannelBanner: View {
         .frame(maxWidth: Desk.pt(900))
         #if os(macOS) || os(tvOS)
         .frame(height: Desk.tv(166))
-        .background(.black.opacity(0.48), in: RoundedRectangle(cornerRadius: Desk.pt(compact ? 20 : 30)))
         #endif
         .fluxThemedMedia(radius: Desk.pt(compact ? 20 : 30))
         .accessibilityElement(children: .ignore)
