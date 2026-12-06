@@ -1,5 +1,15 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 6 décembre, 15 h 40 · 0.9.58 (100) — Installée sur les deux Apple TV, sans jamais être lancée
+
+**Les deux Apple TV de David sont en 0.9.58 (100).** Le Séjour a été installée à 15 h 14
+(écran éteint vérifié avant, données gardées) ; la Chambre a attendu de 15 h 12 à 15 h 37 —
+règle : écran allumé = quelqu'un regarde, on n'installe pas — puis a été installée à 15 h 38,
+écran éteint revérifié juste avant. Les deux `appletv-etat.py` après installation : processus
+FLUX vides, l'application n'a jamais été lancée, aucune 0.9.57 n'est restée sur un appareil.
+Détails et sorties au rapport (`release-0.9.58/spark/RAPPORT.md`, entrées d'Antigravity de
+15 h 15 et 15 h 40).
+
 ## 6 décembre, 15 h 10 · 0.9.58 (100) —Publiée sur le site, six paquets déposés, vérification claire
 
 **La 0.9.58 (100) est publiée.** Les six paquets (Mac, Windows, Linux, Android, LG, Apple TV)
