@@ -29,6 +29,17 @@ public enum TrailerStoreSearch {
         return countries[base] ?? "US"
     }
 
+    /// Whether the store a language asks keeps the trailer of that language:
+    /// its own country, or English, whose store is the US one. A language
+    /// without its own store asks the US store, which keeps the version of
+    /// the film, not one of the interface (« dans la langue du logiciel si
+    /// possible ou l'originale sinon », David 3/12).
+    public static func speaksTheInterface(interface: String) -> Bool {
+        let tag = interface.lowercased().replacingOccurrences(of: "_", with: "-")
+        let base = String(tag.split(separator: "-").first ?? Substring(tag))
+        return countries[tag] != nil || countries[base] != nil || base == "en"
+    }
+
     /// The questions to ask, best first: the cleaned catalogue title, then the
     /// original title, then the title without its subtitle, before « : » or
     /// « - » (David, 4/12).

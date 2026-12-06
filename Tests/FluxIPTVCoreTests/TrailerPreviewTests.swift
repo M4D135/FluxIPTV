@@ -41,7 +41,7 @@ final class TrailerPreviewTests: XCTestCase {
             "https://www.youtube.com/preview.mp4;token=fixture"
         ] {
             let url = URL(string: address)!
-            XCTAssertEqual(TrailerPreviewRoute.resolve(url), .external(url))
+            XCTAssertEqual(TrailerPreviewRoute.resolve(url), .unavailable)
         }
     }
 
@@ -54,8 +54,9 @@ final class TrailerPreviewTests: XCTestCase {
             XCTAssertEqual(TrailerPreviewRoute.preferredURL(from: candidates), native)
         }
         XCTAssertEqual(TrailerPreviewRoute.preferredURL(from: [youtube, native, another]), native)
+        // A page that is not a video is never kept: nothing is opened outside.
         XCTAssertEqual(TrailerPreviewRoute.preferredURL(from: [external, youtube]), YouTubeTrailer(url: youtube)?.watchURL)
-        XCTAssertEqual(TrailerPreviewRoute.preferredURL(from: [external]), external)
+        XCTAssertNil(TrailerPreviewRoute.preferredURL(from: [external]))
         XCTAssertNil(TrailerPreviewRoute.preferredURL(from: [URL(string: "javascript:alert(1)")!]))
     }
 
@@ -77,9 +78,6 @@ final class TrailerPreviewTests: XCTestCase {
             XCTAssertEqual(TrailerPreviewRoute.resolve(URL(string: address)), .youtube(expected), address)
         }
         XCTAssertEqual(expected.watchURL.absoluteString, "https://www.youtube.com/watch?v=M7lc1UVf-VE")
-        XCTAssertEqual(expected.tvOSAppURL.absoluteString, "youtube://watch/M7lc1UVf-VE")
-        XCTAssertEqual(expected.tvOSAppURL.host, "watch")
-        XCTAssertEqual(expected.tvOSAppURL.path, "/M7lc1UVf-VE")
         XCTAssertEqual(expected.thumbnailURL.absoluteString, "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg")
     }
 
@@ -101,11 +99,11 @@ final class TrailerPreviewTests: XCTestCase {
         ] {
             let url = URL(string: address)!
             XCTAssertNil(YouTubeTrailer(url: url), address)
-            XCTAssertEqual(TrailerPreviewRoute.resolve(url), .external(url), address)
+            XCTAssertEqual(TrailerPreviewRoute.resolve(url), .unavailable, address)
         }
     }
 
-    func testUnsupportedWebPagesStayExternalWithoutHandingHTMLToPlayer() {
+    func testUnsupportedWebPagesStayUnavailableWithoutHandingHTMLToPlayer() {
         for address in [
             "https://www.youtube.com/watch?v=123",
             "https://youtu.be/123",
@@ -116,7 +114,7 @@ final class TrailerPreviewTests: XCTestCase {
             "https://youtube.com/preview.mp4"
         ] {
             let url = URL(string: address)!
-            XCTAssertEqual(TrailerPreviewRoute.resolve(url), .external(url))
+            XCTAssertEqual(TrailerPreviewRoute.resolve(url), .unavailable)
         }
     }
 

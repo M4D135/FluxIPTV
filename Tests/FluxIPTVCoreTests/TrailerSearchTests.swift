@@ -178,8 +178,12 @@ final class TrailerSearchTests: XCTestCase {
         let english = TrailerCandidate(stream: found, speech: .spoken("en"))
         let french = TrailerCandidate(stream: other, speech: .spoken("fr"))
         let subtitled = TrailerCandidate(video: filed, speech: .subtitled("fr"))
-        // A stream of the provider is never replaced.
-        XCTAssertEqual(routes(plan(.native(stream), [french])).first, .native(stream))
+        // A provider stream carries no language: it never comes before a
+        // trailer that speaks the interface, and stays first when nothing
+        // better is known.
+        XCTAssertEqual(routes(plan(.native(stream), [french])), [.native(other), .native(stream)])
+        XCTAssertEqual(routes(plan(.native(stream), [english])).first, .native(stream))
+        XCTAssertEqual(routes(plan(.native(stream))).first, .native(stream))
         // A television does not play YouTube inside the application: what was found, and nothing else.
         XCTAssertEqual(routes(plan(.youtube(video), says: "Le Film VF", [english, subtitled]), youtube: false), [.native(found)])
         XCTAssertEqual(routes(plan(.youtube(video)), youtube: false), [])

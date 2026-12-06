@@ -115,7 +115,9 @@ final class XtreamClientTests: XCTestCase {
         XCTAssertEqual(XtreamClient.details(["trailer_url": native, "youtube_trailer": "M7lc1UVf-VE"]).trailerURL?.absoluteString, native)
         XCTAssertEqual(XtreamClient.details(["trailer_url": external, "youtube_trailer": "M7lc1UVf-VE"]).trailerURL?.absoluteString, "https://www.youtube.com/watch?v=M7lc1UVf-VE")
         XCTAssertEqual(XtreamClient.details(["trailer_url": external, "trailer": native]).trailerURL?.absoluteString, native)
-        XCTAssertEqual(XtreamClient.details(["trailer_url": external]).trailerURL?.absoluteString, external)
+        // A page that is not a video is never kept: nothing is opened outside
+        // the application, and the fiche looks the trailer up elsewhere.
+        XCTAssertNil(XtreamClient.details(["trailer_url": external]).trailerURL)
     }
 
     func testNativeTrailerInAnyMetadataFieldWinsOverAnEarlierYouTubeVideo() {

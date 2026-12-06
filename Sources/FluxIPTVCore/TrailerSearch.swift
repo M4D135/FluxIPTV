@@ -388,19 +388,17 @@ public struct TrailerPlan: Equatable, Sendable {
     }
 
     /// Everything this device can play, the best first: the next one is tried
-    /// when one does not answer. A stream of the provider comes first. Then
-    /// what speaks the language of the interface, or is subtitled in it, then
-    /// the version of the film; YouTube, where it plays inside the
-    /// application, comes before the other sites. Never the film itself.
+    /// when one does not answer. A stream of the provider carries no language:
+    /// it never comes before a trailer that speaks the language of the
+    /// interface (« un flux fournisseur sans langue connue … ne doit pas
+    //  écraser une VF incrustable disponible », David 6/12), and stays first
+    /// when nothing better is known. Then what speaks the language of the
+    /// interface, or is subtitled in it, then the version of the film;
+    /// YouTube, where it plays inside the application, comes before the other
+    /// sites. Never the film itself, and never a page opened outside.
     public func routes(playsYouTube: Bool, interface: String) -> [TrailerPreviewRoute] {
         var ranked: [(route: TrailerPreviewRoute, rank: Int)] = []
-        switch provider {
-        case .native: ranked.append((provider, -1))
-        case .youtube where playsYouTube && providerVideo?.unusable != true:
-            let speech = providerVideo?.speech ?? .original
-            ranked.append((provider, speech.rank(interface: interface, original: originalLanguage) * 1_000))
-        default: break
-        }
+        var speaksTheInterface = false
         for (position, candidate) in found.enumerated() {
             guard let route = candidate.route else { continue }
             let distance = candidate.speech.rank(interface: interface, original: originalLanguage)
@@ -410,20 +408,18 @@ public struct TrailerPlan: Equatable, Sendable {
                 guard playsYouTube else { continue }
                 elsewhere = 100
             }
+            speaksTheInterface = speaksTheInterface || distance <= 1
             ranked.append((route, distance * 1_000 + elsewhere + min(position, 99)))
+        }
+        switch provider {
+        case .native: ranked.append((provider, speaksTheInterface ? 1_700 : -1))
+        case .youtube where playsYouTube && providerVideo?.unusable != true:
+            let speech = providerVideo?.speech ?? .original
+            ranked.append((provider, speech.rank(interface: interface, original: originalLanguage) * 1_000))
+        default: break
         }
         var routes: [TrailerPreviewRoute] = []
         for candidate in ranked.sorted(by: { $0.rank < $1.rank }) where !routes.contains(candidate.route) { routes.append(candidate.route) }
         return routes
-    }
-
-    /// On a device that opens applications, the last resort when nothing else
-    /// is playable: the YouTube link of the provider, for the app installed on
-    /// the machine to read it, as before the preview in the fiche (« pk
-    /// youtube etait ok avant ? » (David, 5/12)). A direct video always stays
-    /// first; this is only offered when the video cannot play inside.
-    public func appRoute(openingApps: Bool) -> TrailerPreviewRoute? {
-        guard openingApps, case .youtube(let named) = provider, let known = providerVideo, !known.unusable else { return nil }
-        return .youtube(named)
     }
 }

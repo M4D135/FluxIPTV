@@ -29,6 +29,7 @@ public struct TrailerLookup: Sendable {
     public func search(_ film: TrailerFilm, interface: String, playsYouTube: Bool) async -> Result? {
         let name = TrailerTitleMatch.readableName(ofCatalogueName: film.name)
         guard !name.isEmpty else { return nil }
+        async let store = storeExcerpts(film, interface: interface)
         let identity = await identify(film, name: name, interface: interface)
         let original = identity.value?.originalLanguage
         var titles = [name]
@@ -36,12 +37,14 @@ public struct TrailerLookup: Sendable {
         let names = titles
         async let streams = archived(titles: names, year: film.year, interface: interface, original: original)
         var found: [TrailerCandidate] = []
+        let storeAnswer = await store
+        found += storeAnswer.value
         if playsYouTube, let filed = identity.value?.videos {
-            found = await filedVideos(filed, interface: interface, original: original)
+            found += await filedVideos(filed, interface: interface, original: original)
         }
         let archive = await streams
         found += archive.value
-        guard !found.isEmpty || (identity.whole && archive.whole) else { return nil }
+        guard !found.isEmpty || (identity.whole && archive.whole && storeAnswer.whole) else { return nil }
         return Result(originalLanguage: original, found: found)
     }
 
@@ -104,6 +107,54 @@ public struct TrailerLookup: Sendable {
             for await candidate in group { if let candidate { kept.append(candidate) } }
             return kept.sorted { $0.0 < $1.0 }.map(\.1)
         }
+    }
+
+    // MARK: iTunes Store
+
+    /// The excerpt of the iTunes Store of the country of the interface, then
+    /// of the US store for the version of the film (« oui plusieurs fallback
+    /// si besoin » (David, 4/12)). The store of the country of the interface
+    /// keeps the trailer of that country, and its excerpt speaks the
+    /// language of the interface; the US store answers the version of the
+    /// film, and only when the local one keeps none. The title without its
+    /// subtitle is the last attempt. Only the title and the country leave the
+    /// device.
+    private func storeExcerpts(_ film: TrailerFilm, interface: String) async -> Answer<[TrailerCandidate]> {
+        let queries = TrailerStoreSearch.queries(for: film)
+        guard let first = queries.first else { return Answer(value: [], whole: false) }
+        let country = TrailerStoreSearch.country(interface: interface)
+        let own = queries.count > 1 ? queries[1] : first
+        let speech: TrailerSpeech = TrailerStoreSearch.speaksTheInterface(interface: interface) ? .spoken(interface) : .original
+        async let home = storeExcerpt(first, country, queries: queries, year: film.year)
+        async let abroad = own == first && country == "US" ? nil : storeExcerpt(own, "US", queries: queries, year: film.year)
+        let homeAnswer = await home
+        let abroadAnswer = await abroad
+        var whole = homeAnswer.whole && (abroadAnswer?.whole ?? true)
+        if let item = homeAnswer.value {
+            return Answer(value: [TrailerCandidate(stream: item.previewURL, speech: speech)], whole: whole)
+        }
+        if let item = abroadAnswer?.value {
+            return Answer(value: [TrailerCandidate(stream: item.previewURL, speech: .original)], whole: whole)
+        }
+        guard queries.count > 2 else { return Answer(value: [], whole: whole) }
+        async let retryHome = storeExcerpt(queries[2], country, queries: queries, year: film.year)
+        async let retryAbroad = storeExcerpt(queries[2], "US", queries: queries, year: film.year)
+        let retryHomeAnswer = await retryHome
+        let retryAbroadAnswer = await retryAbroad
+        whole = whole && retryHomeAnswer.whole && retryAbroadAnswer.whole
+        if let item = retryHomeAnswer.value {
+            return Answer(value: [TrailerCandidate(stream: item.previewURL, speech: speech)], whole: whole)
+        }
+        if let item = retryAbroadAnswer.value {
+            return Answer(value: [TrailerCandidate(stream: item.previewURL, speech: .original)], whole: whole)
+        }
+        return Answer(value: [], whole: whole)
+    }
+
+    private func storeExcerpt(_ term: String, _ country: String, queries: [String], year: Int?) async -> Answer<TrailerStoreSearch.Item?> {
+        guard let url = TrailerStoreSearch.searchURL(term: term, country: country) else { return Answer(value: nil, whole: false) }
+        guard let data = await body(url) else { return Answer(value: nil, whole: false) }
+        return Answer(value: TrailerStoreSearch.excerpt(in: TrailerStoreSearch.items(in: data), titles: queries, year: year), whole: true)
     }
 
     // MARK: Internet Archive

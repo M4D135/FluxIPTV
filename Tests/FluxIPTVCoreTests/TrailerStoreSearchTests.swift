@@ -22,6 +22,18 @@ final class TrailerStoreSearchTests: XCTestCase {
         XCTAssertEqual(TrailerStoreSearch.country(interface: "en"), "US")
     }
 
+    func testOnlyAStoreOfItsOwnLanguageKeepsTheTrailerOfThatLanguage() {
+        // The store of the country of the interface keeps its trailer; a
+        // language without its own store asks the US store, the version of
+        // the film, and claims no language of the interface.
+        XCTAssertTrue(TrailerStoreSearch.speaksTheInterface(interface: "fr"))
+        XCTAssertTrue(TrailerStoreSearch.speaksTheInterface(interface: "de-DE"))
+        XCTAssertTrue(TrailerStoreSearch.speaksTheInterface(interface: "en"))
+        XCTAssertTrue(TrailerStoreSearch.speaksTheInterface(interface: "en-US"))
+        XCTAssertFalse(TrailerStoreSearch.speaksTheInterface(interface: "ru"))
+        XCTAssertFalse(TrailerStoreSearch.speaksTheInterface(interface: "zh-Hans"))
+    }
+
     func testTheQuestionCarriesOnlyTheTitleAndTheCountry() throws {
         let url = try XCTUnwrap(TrailerStoreSearch.searchURL(term: "Dune", country: "FR"))
         let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
@@ -81,18 +93,17 @@ final class TrailerStoreSearchTests: XCTestCase {
         XCTAssertEqual(TrailerStoreSearch.queries(for: TrailerFilm(name: "FR - Dune (2021) 4K MULTI")), ["Dune"])
     }
 
-    func testTheYouTubeAppIsTheLastResortOnADeviceThatOpensApps() throws {
+    func testNoRouteIsEverOfferedOutsideTheApplication() throws {
         let video = try XCTUnwrap(YouTubeTrailer(videoID: "M7lc1UVf-VE"))
         let stream = try XCTUnwrap(URL(string: "https://archive.org/download/a/a.mp4"))
         let plan = TrailerPlan(provider: .youtube(video), providerVideo: YouTubeVideo(availability: .available))
-        XCTAssertEqual(plan.appRoute(openingApps: true), .youtube(video))
-        XCTAssertNil(plan.appRoute(openingApps: false))
-        let gone = TrailerPlan(provider: .youtube(video), providerVideo: YouTubeVideo(availability: .unavailable))
-        XCTAssertNil(gone.appRoute(openingApps: true), "A video that is gone is not offered by the app.")
+        // A television never opens the YouTube app: with nothing it can play
+        // inside, the fiche offers none (« jamais d'ouverture externe », David 6/12).
+        XCTAssertEqual(plan.routes(playsYouTube: false, interface: "fr"), [])
         let withStream = TrailerPlan(provider: .youtube(video), providerVideo: YouTubeVideo(availability: .available),
                                      found: [TrailerCandidate(stream: stream, speech: .original)])
-        // A direct video stays first; the app is only the last resort.
+        // A direct video stays first; nothing is opened outside.
         XCTAssertEqual(withStream.routes(playsYouTube: false, interface: "fr"), [.native(stream)])
-        XCTAssertEqual(plan.routes(playsYouTube: false, interface: "fr"), [])
+        XCTAssertEqual(TrailerPreviewRoute.resolve(URL(string: "youtube://watch/M7lc1UVf-VE")!), .unavailable)
     }
 }

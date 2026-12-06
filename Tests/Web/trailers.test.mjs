@@ -20,12 +20,22 @@ test("what a trailer speaks is read in its name", () => {
   assert.deepEqual(readSpeech("Dune Trailer German Deutsch"), { spoken: "de" });
   assert.deepEqual(readSpeech("Dune | Official Trailer"), {});
 });
-test("the language of the interface comes first, then that of the film; the provider’s stream before all", () => {
+test("the language of the interface comes first, then that of the film", () => {
   const result = { language: "en", found: [{ url: "https://archive.org/download/a/a.mp4", speech: {} }, { youtube: "aaaaaaaaaaa", speech: { spoken: "fr" } }, { youtube: "bbbbbbbbbbb", speech: { spoken: "de" } }] };
   assert.deepEqual(orderTrailers({ youtube: "ccccccccccc" }, { speech: {} }, result, "fr"),
     [{ youtube: "aaaaaaaaaaa" }, { youtube: "ccccccccccc" }, { url: "https://archive.org/download/a/a.mp4" }]);
   assert.deepEqual(orderTrailers({ youtube: "ccccccccccc" }, { gone: true }, null, "fr"), []);
   assert.deepEqual(orderTrailers({ url: "https://p.example/t.mp4" }, null, null, "fr"), [{ url: "https://p.example/t.mp4" }]);
+});
+test("a provider stream of unknown language comes after a trailer of the interface", () => {
+  const result = { language: "en", found: [{ url: "https://archive.org/download/a/a.mp4", speech: { spoken: "fr" } },
+    { url: "https://archive.org/download/b/b.mp4", speech: {} }] };
+  assert.deepEqual(orderTrailers({ url: "https://p.example/t.mp4" }, null, result, "fr"),
+    [{ url: "https://archive.org/download/a/a.mp4" }, { url: "https://p.example/t.mp4" }, { url: "https://archive.org/download/b/b.mp4" }]);
+  // Nothing speaks the interface: the provider stream stays first.
+  const english = { language: "en", found: [{ url: "https://archive.org/download/a/a.mp4", speech: { spoken: "en" } }] };
+  assert.deepEqual(orderTrailers({ url: "https://p.example/t.mp4" }, null, english, "fr"),
+    [{ url: "https://p.example/t.mp4" }, { url: "https://archive.org/download/a/a.mp4" }]);
 });
 test("the trailer of another film is refused", () => {
   const candidates = [{ identifier: "a", title: "Dune: Part Two Trailer (2024)", year: 2024 }, { identifier: "b", title: "Dune Official Trailer (1984)", year: 1984 },
@@ -61,9 +71,20 @@ test("the iTunes Store answers beside the archive, and only the film of its name
     asked.push(address);
     return address.includes("itunes.apple.com") ? { status: 200, data: store } : { status: 200, data: {} };
   }).search(filmOf({ title: "Dune (2021)" }), "fr");
-  assert.deepEqual(result, { language: undefined, found: [{ url: "https://video-ssl.itunes.apple.com/x.m4v", speech: {} }] });
+  // The store of the country of the interface keeps the trailer of that
+  // country: its excerpt is ranked as spoken in the language of the interface.
+  assert.deepEqual(result, { language: undefined, found: [{ url: "https://video-ssl.itunes.apple.com/x.m4v", speech: { spoken: "fr" } }] });
   assert.ok(asked.some(address => address.includes("country=FR") && address.includes("term=Dune")));
   assert.ok(asked.every(address => !/secret|user|pass/.test(address)));
+});
+test("the US store answers the version of the film when the local store keeps none", async () => {
+  const result = await trailerSearch(async address => address.includes("country=FR")
+    ? { status: 200, data: { results: [] } }
+    : address.includes("itunes.apple.com")
+      ? { status: 200, data: { results: [{ kind: "feature-movie", trackName: "Dune", releaseDate: "2021-08-20T00:00:00Z", previewUrl: "https://video-ssl.itunes.apple.com/us.m4v" }] } }
+      : { status: 200, data: {} }).search(filmOf({ title: "Dune (2021)" }), "fr");
+  // No language of the interface is claimed for the version of the film.
+  assert.deepEqual(result, { language: undefined, found: [{ url: "https://video-ssl.itunes.apple.com/us.m4v", speech: {} }] });
 });
 test("the store of a language, its answers and its strict matching", () => {
   assert.equal(storeCountry("fr"), "FR");

@@ -319,20 +319,26 @@ export function trailerSearch(fetched) {
     return storeExcerpt(storeItems(answer), titles, year);
   }
   /** The store of the country of the interface, then the US store for the version of the
-      film, both at once; the title without its subtitle is the last attempt. */
+      film, both at once; the title without its subtitle is the last attempt. The store of
+      the interface keeps the trailer of its country and its excerpt speaks that language;
+      the US store answers the version of the film, and only when the local one keeps none. */
   async function stored(film, language) {
     const queries = storeQueries(film);
     if (!queries.length) return [];
     const country = storeCountry(language);
+    const base = String(language || "").split("-")[0].toLowerCase();
+    const local = country !== "US" || base === "en";
     const first = queries[0], ownTitle = queries[1] || first;
     const answers = await Promise.all([excerptAt(first, country, queries, film.year),
       ownTitle === first && country === "US" ? null : excerptAt(ownTitle, "US", queries, film.year)]);
-    let found = answers.find(Boolean);
-    if (!found && queries.length > 2) {
+    if (answers[0]) return [{ url: answers[0].previewURL, speech: local ? spoken(base) : original }];
+    if (answers[1]) return [{ url: answers[1].previewURL, speech: original }];
+    if (queries.length > 2) {
       const retry = await Promise.all([excerptAt(queries[2], country, queries, film.year), excerptAt(queries[2], "US", queries, film.year)]);
-      found = retry.find(Boolean);
+      if (retry[0]) return [{ url: retry[0].previewURL, speech: local ? spoken(base) : original }];
+      if (retry[1]) return [{ url: retry[1].previewURL, speech: original }];
     }
-    return found ? [{ url: found.previewURL, speech: original }] : [];
+    return [];
   }
   /** Nothing when the network did not answer: such a film is asked for again. */
   async function search(film, language) {
@@ -347,16 +353,22 @@ export function trailerSearch(fetched) {
   }
   return { search, video };
 }
-/** Everything that can be played, the best first. Never the film itself. */
+/** Everything that can be played, the best first. Never the film itself, never a page opened
+    outside. A provider stream carries no language: it never comes before a trailer that speaks
+    the interface (« un flux fournisseur sans langue connue … ne doit pas écraser une VF
+    incrustable disponible », David 6/12), and stays first when nothing better is known. */
 export function orderTrailers(provider, video, result, language) {
   const ranked = [];
-  if (provider?.url) ranked.push([{ url: provider.url }, -1]);
-  else if (provider?.youtube && !video?.gone)
-    ranked.push([{ youtube: provider.youtube }, rankSpeech(video?.speech || original, language, result?.language) * 1000]);
+  let speaksTheInterface = false;
   for (const [position, one] of (result?.found || []).entries()) {
     const distance = rankSpeech(one.speech, language, result.language);
-    if (distance <= farthest) ranked.push([one.youtube ? { youtube: one.youtube } : { url: one.url }, distance * 1000 + (one.youtube ? 100 : 500) + Math.min(position, 99)]);
+    if (distance > farthest) continue;
+    if (distance <= 1) speaksTheInterface = true;
+    ranked.push([one.youtube ? { youtube: one.youtube } : { url: one.url }, distance * 1000 + (one.youtube ? 100 : 500) + Math.min(position, 99)]);
   }
+  if (provider?.url) ranked.push([{ url: provider.url }, speaksTheInterface ? 1700 : -1]);
+  else if (provider?.youtube && !video?.gone)
+    ranked.push([{ youtube: provider.youtube }, rankSpeech(video?.speech || original, language, result?.language) * 1000]);
   const seen = new Set();
   return ranked.sort((a, b) => a[1] - b[1]).map(([route]) => route)
     .filter(route => { const key = route.youtube || route.url; return !seen.has(key) && seen.add(key); });

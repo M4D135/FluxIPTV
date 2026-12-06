@@ -31,7 +31,6 @@ import Foundation
         var asked: Date
     }
 
-    private let fetch: TrailerLookup.Fetch
     private let lookup: TrailerLookup
     private var entries: [String: Entry] = [:]
     private var videos: [String: (value: YouTubeVideo, asked: Date)] = [:]
@@ -52,7 +51,6 @@ import Foundation
                   let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
             return (status, data)
         }
-        self.fetch = fetch
         lookup = TrailerLookup(fetch: fetch)
     }
 
@@ -97,71 +95,14 @@ import Foundation
         }
         if let running = searches[key] { return await running.value }
         let search = Task { [lookup] in await lookup.search(film, interface: interface, playsYouTube: playsYouTube) }
-        // The iTunes Store answers beside the archive, so the whole wait stays short.
-        let store = Task { await storeTrailer(film, interface: interface) }
         searches[key] = search
         let answered = await search.value
-        let excerpt = await store.value
         searches[key] = nil
         // Nothing is remembered of a question the network did not answer.
-        guard let answered else {
-            return excerpt.isEmpty ? nil : TrailerLookup.Result(found: excerpt)
-        }
-        let result = TrailerLookup.Result(originalLanguage: answered.originalLanguage, found: excerpt + answered.found)
-        entries[key] = Entry(result: result, asked: Date())
+        guard let answered else { return nil }
+        entries[key] = Entry(result: answered, asked: Date())
         save()
-        return result
-    }
-
-    /// The excerpt of the iTunes Store of the country of the interface, then of
-    /// the US store for the original version (« oui plusieurs fallback si
-    /// besoin » (David, 4/12)). Both stores are asked at once, four seconds
-    /// per question at most, and nothing is remembered of a question the
-    /// network did not answer. Only the title and the country go out.
-    private func storeTrailer(_ film: TrailerFilm, interface: String) async -> [TrailerCandidate] {
-        let queries = TrailerStoreSearch.queries(for: film)
-        guard let first = queries.first else { return [] }
-        let country = TrailerStoreSearch.country(interface: interface)
-        let original = queries.count > 1 ? queries[1] : first
-        // The country of the interface first, the US store for the version of
-        // the film beside it; the title without its subtitle, when there is
-        // one, is the last attempt.
-        async let home = excerpt(first, country, queries: queries, year: film.year)
-        async let abroad = original == first && country == "US" ? nil : excerpt(original, "US", queries: queries, year: film.year)
-        let homeAnswer = await home
-        let abroadAnswer = await abroad
-        if let found = homeAnswer ?? abroadAnswer { return [found] }
-        guard queries.count > 2 else { return [] }
-        let last = queries[2]
-        async let retryHome = excerpt(last, country, queries: queries, year: film.year)
-        async let retryAbroad = excerpt(last, "US", queries: queries, year: film.year)
-        let retryHomeAnswer = await retryHome
-        let retryAbroadAnswer = await retryAbroad
-        let retryAnswer = retryHomeAnswer ?? retryAbroadAnswer
-        return retryAnswer.map { [$0] } ?? []
-    }
-
-    private func excerpt(_ term: String, _ country: String, queries: [String], year: Int?) async -> TrailerCandidate? {
-        guard let url = TrailerStoreSearch.searchURL(term: term, country: country),
-              let answer = await capped(url), answer.status == 200,
-              let item = TrailerStoreSearch.excerpt(in: TrailerStoreSearch.items(in: answer.data), titles: queries, year: year)
-        else { return nil }
-        return TrailerCandidate(stream: item.previewURL, speech: .original)
-    }
-
-    /// A short deadline per question: four seconds, then the question is
-    /// dropped and the other sources answer for the film.
-    private func capped(_ url: URL) async -> (status: Int, data: Data)? {
-        await withTaskGroup(of: (status: Int, data: Data)?.self) { group in
-            group.addTask { [fetch] in await fetch(url) }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
+        return answered
     }
 
     // MARK: What was answered, kept with the caches of the application

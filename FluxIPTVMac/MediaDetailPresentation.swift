@@ -62,8 +62,6 @@ struct MediaDetailPresentation: View {
     @State private var automaticTrailerCancelled = false
     /// What was learnt on line about the trailer of this title (`TrailerFinder`).
     @State private var trailerPlan: TrailerPlan?
-    /// The YouTube app refused to open its link on this Apple TV (David, 5/12).
-    @State private var youtubeAppMissing = false
     @State private var seasons: [IPTVSeason] = []
     @State private var selectedEpisodeID: String?
     @State private var seasonLoading = false
@@ -890,22 +888,7 @@ struct MediaDetailPresentation: View {
         return plan.routes(playsYouTube: TrailerPreviewController.playsYouTube, interface: trailerLanguage)
             .filter(TrailerPreviewController.supports)
     }
-    private var hasTrailer: Bool { !trailerRoutes.isEmpty || trailer.isPresented || trailerAppRoute != nil }
-
-    /// On an Apple TV, the installed YouTube app is the last resort when the
-    /// only trailer known is the link of the provider (« pk youtube etait ok
-    /// avant ? » (David, 5/12)): no countdown, no preview in the fiche for it,
-    /// and the key opens the app.
-    private var trailerAppRoute: TrailerPreviewRoute? {
-        #if os(tvOS)
-        guard trailerRoutes.isEmpty else { return nil }
-        var plan = trailerPlan ?? TrailerPlan(provider: providerTrailer)
-        plan.provider = providerTrailer
-        return plan.appRoute(openingApps: true)
-        #else
-        return nil
-        #endif
-    }
+    private var hasTrailer: Bool { !trailerRoutes.isEmpty || trailer.isPresented }
 
     private var trailerLanguage: String {
         let language = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
@@ -934,7 +917,7 @@ struct MediaDetailPresentation: View {
     }
 
     private func lookUpTrailer() async {
-        if trailerPlan != nil { trailerPlan = nil; youtubeAppMissing = false }
+        if trailerPlan != nil { trailerPlan = nil }
         guard item.kind == .movie, !item.isSeriesCollection, expanded, TrailerFinder.enabled else { return }
         let provider = providerTrailer
         if case .native = provider { return }
@@ -961,17 +944,9 @@ struct MediaDetailPresentation: View {
     private func operateTrailer() {
         if trailer.isPresented, trailer.phase != .failed { returnFromTrailer(); return }
         cancelAutomaticTrailer()
-        #if os(tvOS)
-        if let app = trailerAppRoute, case .youtube(let youtube) = app {
-            // The installed app reads the link; opening it is not a claim that
-            // video played, and a missing app is told plainly (David, 5/12).
-            youtubeAppMissing = false
-            UIApplication.shared.open(youtube.tvOSAppURL, options: [:]) { accepted in
-                if !accepted { youtubeAppMissing = true }
-            }
-            return
-        }
-        #endif
+        // Every trailer plays inside the fiche, never in an application opened
+        // outside (« jamais d'ouverture YouTube externe », David 6/12): with no
+        // playable route the key stays dimmed and says there is none.
         trailer.start(trailerRoutes)
     }
 
@@ -1669,14 +1644,6 @@ extension MediaDetailPresentation {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .deskFocusSection()
-            #if os(tvOS)
-            if youtubeAppMissing {
-                Text(InterfaceLanguage.text("YouTube n’a pas pu être ouvert sur cette Apple TV. Vérifiez que l’application YouTube est installée."))
-                    .font(.system(size: Desk.tv(24))).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("media-detail-youtube-missing")
-            }
-            #endif
             progressNote(for: item.id)
             Divider().overlay(.white.opacity(0.18))
             filmSynopsisReader.frame(minHeight: Desk.tv(150), maxHeight: .infinity).layoutPriority(1)
