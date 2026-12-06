@@ -1,5 +1,40 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 6 décembre, 14 h 55 · 0.9.58 (100) — Les six portes passent : TV 11/11 sur l’appareil sain, prêt à publier
+
+**Toutes les portes de la 0.9.58 sont vertes.** Cœur Swift : 409 tests, 1 ignoré, 0 échec.
+Web : 120/120. JVM Android : 6/6. iOS : BUILD SUCCEEDED, 0 erreur. Bancs Mac fr, en et de :
+`fini 0`, 156 PNG chacun, textes d’interface identiques (TELEVISION / FERNSEHEN,
+Q Filter categories / Q Kategorien filtern). Télévision : les 11 parcours, 11/11 PASS.
+
+**Le thème flottant est capté fidèlement, et sa cause est trouvée.** Le verre teinté de la
+tuile sélectionnée (`glassEffect(.regular.tint(...).interactive())`) vide toute la passe
+`cacheDisplay` : la capture de vue revient 99,8 % transparente, alors que le rendu dessine
+bien le verre (sonde, 6841 couleurs). Le banc se replie donc sur la propre fenêtre du
+processus (`CGWindowListCreateImage`, sans permission) : la capture flottante est fidèle à
+la référence 0.9.57 — 6841 couleurs contre 6842, mêmes trois premières, même OCR. Le repli
+`ImageRenderer` est révoqué : son résultat est menteur (59 % de `#ffcc00`, absent de
+l’écran). Commit `a73a97e` ; avant lui dans la matinée, la capture autonome (`08d6ec4`) et
+la garde de zone (`a1bfb4c`).
+
+**Le simulateur du banc TV était malade.** « Dock mini » (`D0DBA152`, créé le 5 décembre à
+14 h 47) échoue en déterministe sur `testMenuRetracesTheScreensLikeTheBackOfABrowser` :
+`live-channel-fixture-live-16` ne revient jamais après l’aller-retour film. Bissection
+arbre par arbre (`git archive`) : tous les arbres échouent, y compris `339db0e`, le code
+publié en 0.9.57 et vert le 5 décembre à 12 h 47. Conteneur d’appli frais : sans effet. La
+course verte du 5 décembre tournait sur `480EA87A`, depuis supprimé. Sur « Apple TV 4K
+(4th generation) » (`BF7E76D1`), tous les mêmes arbres passent, compris la tête : le
+`sim.txt` du banc pointe désormais sur `BF7E76D1`, « Dock mini » est documenté et éteint.
+Différence de géométrie : `live-0` à y=169,0 sur « Dock mini », 167,5 sur les deux autres.
+
+**Un flakes, consigné.** La première course de la tête sur `BF7E76D1` a échoué une fois sur
+le handoff `desk-back` (ligne 639) ; elle a passé à la relance, puis 11/11 sur la série
+complète (`parcours-143715`).
+
+**Version passée à 0.9.58 (100).** `web/version.json`, les deux projets Xcode régénérés,
+`AndroidManifest.xml`, les packages desktop, l’`appinfo.json` webOS, `web/applications.html`,
+le Caddyfile (`/tv`), `docs/CI.md`. Les paquets et la publication suivent dans la séance.
+
 ## 6 décembre, 10 h 50 · 0.9.58 (100) — Porte de performance tvOS : le recolage des chaînes attend le repos stabilisé
 
 **Ce qui est fait.** Le recul bloquant de la longue liste TV (instructions +7,7 % avec
