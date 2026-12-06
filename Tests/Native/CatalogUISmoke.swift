@@ -2162,58 +2162,33 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     }
 
     @MainActor private static func capture(_ view: NSView, window: NSWindow, to url: URL) async throws {
-        // Keep the view-cache diagnostic even if a compositor-dependent effect
-        // cannot draw into this bitmap. Assertions must never discard evidence.
-        var cachedImage: CGImage?
-        var cachedPNG: Data?
+        // The application draws its own window: no Screen Recording permission
+        // is asked for, and the materials render into the cache. Measured 6/12:
+        // a regularMaterial plate keeps the blur of the content behind it —
+        // smooth variation, five times smoother than the sharp control beside
+        // it, never a flat or empty plate. David, 5/12 23 h 40: « remplacer la
+        // capture par WindowServer par une capture faite par l'appli elle-même
+        // (cacheDisplay(in:to:) ou ImageRenderer) ». The PNG is written before
+        // any assertion reads it: evidence is never discarded.
+        var image: CGImage?
+        let method = "NSView cacheDisplay"
         if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: bitmap)
-            cachedImage = bitmap.cgImage
-            cachedPNG = bitmap.representation(using: .png, properties: [:])
-            if let cachedPNG {
-                let cacheURL = url.deletingLastPathComponent().appendingPathComponent(url.deletingPathExtension().lastPathComponent + "-cache.png")
-                try cachedPNG.write(to: cacheURL, options: .atomic)
-                print("View-cache diagnostic: \(cacheURL.path)")
+            image = bitmap.cgImage
+            if let png = bitmap.representation(using: .png, properties: [:]) {
+                try? FileManager.default.removeItem(at: url)
+                try png.write(to: url, options: .atomic)
             }
         }
-
-        try? FileManager.default.removeItem(at: url)
-        let canCaptureWindow = CGPreflightScreenCaptureAccess()
-        print("Existing WindowServer capture permission: \(canCaptureWindow)")
-        var image: CGImage?
-        var method = "NSView cacheDisplay"
-        // A busy machine may not have composited a window that was just
-        // ordered in: ask again before falling back to a lesser capture.
-        var ownImage = CatalogCaptureOptions.ownWindowImage(window)
-        for _ in 0..<4 where ownImage == nil {
-            try await Task.sleep(nanoseconds: 500_000_000)
-            window.displayIfNeeded()
-            CATransaction.flush()
-            ownImage = CatalogCaptureOptions.ownWindowImage(window)
-        }
-        if let own = ownImage,
-           let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) {
-            CGImageDestinationAddImage(destination, own, nil)
-            if CGImageDestinationFinalize(destination) {
-                image = own
-                method = "own-window WindowServer image"
-            }
-        }
-        if image != nil {
-            // The composited window is the reference; nothing else to try.
-        } else if canCaptureWindow, FileManager.default.isExecutableFile(atPath: "/usr/sbin/screencapture") {
-            let status = try await captureWindow(window.windowNumber, to: url)
-            if status == 0, let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
-                image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-                method = "WindowServer screencapture"
-            } else { print("WindowServer capture returned status \(status); retaining the view-cache diagnostic.") }
-        } else {
-            // Never request permission, alter TCC, or capture another window.
-            print("WindowServer capture is unavailable with existing permissions; retaining the view-cache diagnostic.")
-        }
-        if image == nil, let cachedImage, let cachedPNG {
-            image = cachedImage
-            try cachedPNG.write(to: url, options: .atomic)
+        // The composited window stays beside the capture where the system
+        // already gives the permission: evidence for a comparison, never its
+        // replacement, and never a reason to ask for anything.
+        if image != nil, CGPreflightScreenCaptureAccess(),
+           FileManager.default.isExecutableFile(atPath: "/usr/sbin/screencapture") {
+            let sidecar = url.deletingLastPathComponent()
+                .appendingPathComponent(url.deletingPathExtension().lastPathComponent + "-windowserver.png")
+            let status = try await captureWindow(window.windowNumber, to: sidecar)
+            print("WindowServer diagnostic: status \(status), \(sidecar.lastPathComponent)")
         }
         guard let image else { throw CatalogUIFailure.assertion("Native ContentView capture is missing.") }
         print("Capture: \(url.path) (\(image.width)×\(image.height), \(method))")
