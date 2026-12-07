@@ -108,9 +108,10 @@ export async function saveCatalogue(list, build, signal) {
   return savedAt;
 }
 
-// The list kept by this very application: another build may read a provider otherwise. Its date
-// is known before it is opened, which is what takes time: { savedAt, read() }. A list kept by an
-// earlier edition, in the base of the identifiers, is moved to its own base on the first read.
+// « Garder la liste d'un build précédent quand le format (Stored.version) n'a pas changé »
+// (David, 7/12) : the build is written inside the list, and read() refuses another format. Its
+// date is known before it is opened, which is what takes time: { savedAt, read() }. A list kept
+// by an earlier edition, in the base of the identifiers, is moved to its own base on the first read.
 export async function keptCatalogue(build) {
   if (!canSaveSource) return;
   let stored;
@@ -124,7 +125,7 @@ export async function keptCatalogue(build) {
       } catch {}
     }
   }
-  if (!stored || stored.build !== (build ?? null)) return;
+  if (!stored) return;
   return { savedAt: stored.savedAt, async read() {
     const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, stored.key, stored.ciphertext));
     const [first, ...lines] = text.split("\n");

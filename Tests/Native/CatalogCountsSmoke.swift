@@ -229,26 +229,30 @@ enum ListLoadingSmoke {
         try require(guide.reads == reads && provider.asked("get_live_streams") == lists, "a kept list asks its provider nothing")
         watch.cancel()
 
-        // Kept by another build, it is not opened at all: its provider is asked
-        // from the first picture on, and nothing stands behind a first load.
+        // « Garder la liste d'un build précédent quand le format (Stored.version) n'a pas
+        // changé » (David, 7/12) : the build is written inside the list, not in the name of its
+        // file, and the list of the build before opens at once.
         let updated = library([a, b], in: directory, build: "later")
-        provider.hold("get_live_streams")
-        Task { await updated.selectSource(first) }
-        for _ in 0..<3 { await Task.yield() }
-        try require(updated.synchronization?.hasList == false && updated.isLoading, "a new build asks its provider at once")
-        try await until("the films of the new build") { updated.listLoading.value[.movie] == .received(1) }
-        updated.cancelLoading()
-        try require(updated.synchronization == nil && !updated.isLoading && updated.catalogCount(.live) == nil, "nothing is opened again after Annuler")
-        provider.release("get_live_streams")
+        let buildLists = provider.asked("get_live_streams")
+        var buildPanels = 0
+        let buildWatch = updated.$synchronization.sink { if $0 != nil { buildPanels += 1 } }
+        await updated.selectSource(first)
+        buildWatch.cancel()
+        try require(updated.catalogCount(.live) == 2 && !updated.isLoading && buildPanels == 0
+                    && provider.asked("get_live_streams") == buildLists, "the list of the build before opens at once")
 
-        // Due, its provider is asked behind the panel; Annuler opens what was kept.
-        let path = directory.appendingPathComponent("lists/\(first.uuidString).fixture.flux").path
-        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -2 * 86400)], ofItemAtPath: path)
+        // Due, its provider is asked behind the panel; Annuler opens what was kept. While the
+        // panel is up, nothing else asks the provider: one request per section (David, 7/12).
+        settings.set(Date(timeIntervalSinceNow: -2 * 86400), forKey: CatalogStore.fetchedKey(first))
         let due = library([a, b], in: directory)
         provider.hold("get_live_streams")
         Task { await due.selectSource(first) }
         try await until("the list that is due") { due.synchronization != nil && due.listLoading.value[.movie] == .received(1) }
         try require(due.synchronization?.hasList == true && due.catalogCount(.live) == nil, "what is kept stands behind the panel")
+        let duringPanel = provider.asked("get_live_streams")
+        due.listRefreshCheck()
+        try require(provider.asked("get_live_streams") == duringPanel && due.listRefreshQueued,
+                    "a list being read asks nothing behind its panel")
         due.cancelLoading()
         try await until("the kept list") { due.synchronization == nil && !due.isLoading && due.catalogCount(.live) == 2 }
         try require(due.alertMessage == nil && due.listFetched != nil, "the kept list is back with its date")
@@ -260,10 +264,12 @@ enum ListLoadingSmoke {
         try require(refused.synchronization == nil && refused.catalogCount(.live) == 2 && refused.alertMessage != nil, "a refused update keeps the kept list")
         provider.refuses = false
 
-        // A first load given up: no list, no message, and nothing on its way.
-        let bare = library([a], in: directory.appendingPathComponent("bare"))
+        // A first load given up: no list, no message, and nothing on its way. Its own source, in
+        // its own folder: nothing of another folder's kept list is known here.
+        let bareSource = source("Bare")
+        let bare = library([bareSource], in: directory.appendingPathComponent("bare"))
         provider.hold("get_live_streams")
-        Task { await bare.selectSource(first) }
+        Task { await bare.selectSource(bareSource.0.id) }
         try await until("the first load to cancel") { bare.synchronization != nil && bare.listLoading.value[.movie] == .received(1) }
         bare.cancelLoading()
         try require(bare.synchronization == nil && !bare.isLoading && bare.catalogCount(.live) == nil
@@ -311,7 +317,61 @@ enum ListLoadingSmoke {
         }
         try require(streamLog.snapshot() == ["1"], "only the wished channel was requested")
         try require(onDemand.currentProgramme(for: liveChannels[1]) == nil, "unwished channel stays empty")
-        print("PASS: load of a list: steps, guide always read, Annuler, two refreshes, guide that fails, other source, form, kept list, on-demand Xtream")
+
+        // « une fois par jour ou une fois tous les 3 jours ... ça doit fonctionner » (David,
+        // 7/12) : two days went by while the application stayed open. The list on screen stays
+        // usable, its provider is asked behind it, one request per section and never a panel.
+        settings.set(Date(), forKey: CatalogStore.fetchedKey(first))
+        let back = library([a, b], in: directory)
+        await back.selectSource(first)
+        try require(back.catalogCount(.live) == 2 && back.synchronization == nil && !back.isLoading, "the kept list is open on screen")
+        let askedLists = provider.asked("get_live_streams"), movies = provider.asked("get_vod_streams")
+        let fetchedBefore = back.listFetched
+        var screenPanels = 0
+        let screenWatch = back.$synchronization.sink { if $0 != nil { screenPanels += 1 } }
+        settings.set(Date(timeIntervalSinceNow: -2 * 86400), forKey: CatalogStore.fetchedKey(first))
+        back.listRefreshCheck()
+        try await until("the list asked behind the screen") { provider.asked("get_live_streams") > askedLists && back.listFetched != fetchedBefore }
+        screenWatch.cancel()
+        try require(screenPanels == 0 && back.catalogCount(.live) == 2 && !back.isLoading && back.alertMessage == nil
+                    && provider.asked("get_live_streams") == askedLists + 1 && provider.asked("get_vod_streams") == movies + 1,
+                    "one request per section, behind the list on screen")
+        // The kept list of the screen is the one its provider gave: a check right after asks nothing.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let settled = provider.asked("get_live_streams")
+        back.listRefreshCheck()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try require(provider.asked("get_live_streams") == settled, "a list at its date asks nothing at its return to the front")
+
+        // A video on screen is never interrupted: the check waits for its end (David, 7/12).
+        settings.set(Date(timeIntervalSinceNow: -2 * 86400), forKey: CatalogStore.fetchedKey(first))
+        let queuedLists = provider.asked("get_live_streams")
+        back.listRefreshCheck(playing: true)
+        try require(back.listRefreshQueued && provider.asked("get_live_streams") == queuedLists, "a video on screen queues the check")
+        back.listRefreshCheck()
+        try await until("the check queued behind the video") { provider.asked("get_live_streams") > queuedLists }
+        try require(!back.listRefreshQueued && screenPanels == 0, "the check ran after the video, behind the list on screen")
+
+        // « à chaque demarage ... ça doit fonctionner » (David, 7/12) : at a cold launch the kept
+        // list opens at once, and its provider is asked after it, in the background.
+        settings.set("launch", forKey: CatalogStore.refreshKey)
+        let launched = library([a, b], in: directory)
+        var launchPanels = 0
+        let launchWatch = launched.$synchronization.sink { if $0 != nil { launchPanels += 1 } }
+        let launchLists = provider.asked("get_live_streams"), launchMovies = provider.asked("get_vod_streams")
+        await launched.selectSource(first)
+        try require(launched.catalogCount(.live) == 2 && !launched.isLoading && launchPanels == 0, "the kept list opens at once at a launch")
+        let launchFetched = launched.listFetched
+        launchWatch.cancel()
+        try await until("the provider asked after the launch") { provider.asked("get_live_streams") > launchLists && launched.listFetched != launchFetched }
+        try require(launchPanels == 0 && launched.catalogCount(.live) == 2
+                    && provider.asked("get_live_streams") == launchLists + 1 && provider.asked("get_vod_streams") == launchMovies + 1,
+                    "one request per section after the launch, never a panel")
+        settings.set("1", forKey: CatalogStore.refreshKey)
+        settings.removeObject(forKey: CatalogStore.fetchedKey(first))
+        settings.removeObject(forKey: CatalogStore.fetchedKey(b.0.id))
+        settings.removeObject(forKey: CatalogStore.fetchedKey(xtream.0.id))
+        print("PASS: load of a list: steps, guide always read, Annuler, two refreshes, guide that fails, other source, form, kept list, build before, due behind the screen, video that queues, launch, on-demand Xtream")
     }
 }
 

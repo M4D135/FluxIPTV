@@ -30,6 +30,7 @@ import {
 } from "./desktop.mjs";
 import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading, vaultForgetSource, vaultMirrorSource, vaultReadSource } from "./sources.mjs";
 import { canSaveSource, hasSavedSource, savedSource, savedSourceState, persistStorage, forgetSource, saveSource, saveCatalogue, keptCatalogue, forgetCatalogue } from "./saved-source.mjs";
+import { isDue, isDueWhileOpen, listAge as frequencyAge } from "./list-frequency.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
@@ -159,10 +160,17 @@ if (prefs.dockResume == null) {
 const translateTemplate = staticTranslations(document.body);
 translateTemplate();
 void checkPlatformUpdate().catch(() => {});
-// A television leaves its applications open: coming back to Dock IPTV looks for a release again.
+// A television leaves its applications open: coming back to Dock IPTV looks for a release again,
+// and checks the kept list of its source (« une fois par jour ou une fois tous les 3 jours ...
+// ça doit fonctionner », David, 7/12).
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") void checkPlatformUpdate().catch(() => {});
+  if (document.visibilityState === "visible") {
+    void checkPlatformUpdate().catch(() => {});
+    void silentListRefresh().catch(() => {});
+  }
 });
+// The page left open checks the kept list of its source every hour (David, 7/12).
+setInterval(() => { void silentListRefresh().catch(() => {}); }, 3600000);
 
 if (prefs.magnify === "on") prefs.magnify = "normal";
 
@@ -331,7 +339,7 @@ function setSource(next, key, destination = "accueil") {
 // pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12). `listDate` is when it was last read
 // at its provider.
 let listDate = 0;
-const listAge = () => prefs.listRefresh === "manual" ? Infinity : (Number(prefs.listRefresh) === 3 ? 3 : 1) * 86400000;
+const listAge = () => frequencyAge(prefs.listRefresh);
 async function keepList(read) {
   // A catalogue of which a part failed is asked for again the next time.
   if (!canSaveSource || read.partial || !await hasSavedSource()) return;
@@ -539,7 +547,10 @@ async function restoreSource() {
     const ask = () => { if (!due && !job.signal.aborted) { due = true; sync.show(false); } };
     // A kept list that cannot be used here is read again: it has its steps too.
     const report = event => { if (event.type === "account" || event.type === "list") ask(); sync.report(event); };
-    if (!held || Date.now() - held.savedAt >= listAge() || held.savedAt > Date.now() + 60000) ask();
+    const launch = prefs.listRefresh === "launch";
+    // « À chaque démarrage » (David, 7/12) : the kept list opens at once, and its provider is
+    // asked after it, in the background — never steps at a launch.
+    if (!launch && (!held || Date.now() - held.savedAt >= listAge() || held.savedAt > Date.now() + 60000)) ask();
     const kept = await held?.read().catch(() => undefined);
     held = undefined;
     if (!kept) ask();
@@ -568,6 +579,7 @@ async function restoreSource() {
     clearRestoreCause();
     if (!opened.kept) void keepList(opened.source);
     else if (missed) notice(uiText("Mise à jour de la liste"), uiText("La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.", missed.message, listDay(kept.savedAt)));
+    if (launch && opened.kept) void silentListRefresh(true);
   } catch (error) {
     sync.end();
     if (!job.signal.aborted) {
@@ -626,6 +638,39 @@ async function refresh() {
         uiText("Impossible de mettre à jour le catalogue. La source précédente reste disponible."),
       );
   } finally { sync.end(); }
+}
+// « la liste doit se lancer une fois par jour ou une fois tous les 3 jours ou à chaque demarage,
+// on doit pouvoir choisir ça et ça doit fonctionner » (David, 7/12) : the provider of the source
+// on screen is asked again in the background when its kept list is due — at a launch, at a return
+// to the front, every hour. The list on screen stays usable; the new one replaces it when it is
+// ready, without losing the place, the focus, a video or a screen. A video on screen is never
+// interrupted: the check waits for its end.
+let listRefreshing = false;
+async function silentListRefresh(atLaunch = false) {
+  if (!source || loading || restoring || listRefreshing || !source.refresh || !listDate) return;
+  // Never while the page is hidden or a video plays: the next check comes back to it.
+  if (!atLaunch && (document.visibilityState !== "visible" || nowPlaying)) return;
+  const due = atLaunch ? isDue(listDate, prefs.listRefresh) : isDueWhileOpen(listDate, prefs.listRefresh);
+  if (!due) return;
+  const old = source;
+  const tileKey = document.activeElement?.closest?.(".media-item")?.dataset.favoriteKey;
+  listRefreshing = true;
+  const job = new AbortController();
+  try {
+    const data = await old.refresh(job.signal, undefined);
+    if (source !== old || job.signal.aborted) return;
+    if (!data.items?.length) return;
+    Object.assign(old, data);
+    indexed = null;
+    itemKeys.clear();
+    listDate = Date.now();
+    void keepList(old);
+    render(false, tileKey ? () => main.querySelector('.media-item[data-favorite-key="' + CSS.escape(tileKey) + '"]') : undefined);
+  } catch {
+    // In the background: the list on screen stays usable, and its provider answers at the next check.
+  } finally {
+    listRefreshing = false;
+  }
 }
 function pinnedKeys() {
   return readSections().flatMap((section) => section.keys);

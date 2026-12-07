@@ -847,12 +847,16 @@ struct PlaybackSettingsView: View {
     @ViewBuilder private var listUpdate: some View {
         if sourceHasProvider {
             section("Mise à jour de la liste", "La liste reste sur l’appareil et s’ouvre sans attendre. Dock IPTV la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.") {
-                DeskChoice(title: "Fréquence", options: [("1", "1 jour"), ("3", "3 jours"), ("manual", "Manuelle")],
+                DeskChoice(title: "Fréquence", options: [("launch", "À chaque démarrage"), ("1", "1 jour"), ("3", "3 jours"), ("manual", "Manuelle")],
                            selection: Binding(get: { CatalogStore.choice(listRefresh) }, set: { listRefresh = $0 }))
                 if let fetched = library.listFetched {
-                    Text(verbatim: InterfaceLanguage.format("Liste lue chez le fournisseur le %@.", IPTVLibrary.listDay(fetched)))
+                    Text(verbatim: InterfaceLanguage.format("Dernière mise à jour : %@.", IPTVLibrary.listDay(fetched)))
                         .font(Desk.font(.caption)).foregroundStyle(.secondary)
                 }
+                // « même chemin que Actualiser » (David, 7/12) : the list of the source on screen
+                // is asked again at its provider, whatever is kept of it on the device.
+                actionButton("Mettre à jour maintenant", icon: "arrow.clockwise", key: "refresh-list") { library.reloadSelected() }
+                    .disabled(library.isLoading)
             }
         }
     }

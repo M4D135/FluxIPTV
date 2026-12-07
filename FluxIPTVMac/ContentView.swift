@@ -2321,6 +2321,12 @@ struct FluxScreen: View, Equatable {
                 livePreview.stop()
                 library.flushBrowsingPreferences()
             }
+            // « une fois par jour ou une fois tous les 3 jours ou à chaque demarage ... ça doit
+            // fonctionner » (David, 7/12) : coming back to the front checks the kept list of the
+            // source on screen. A video on screen waits for its end.
+            if phase == .active {
+                library.listRefreshCheck(playing: playback.playingItem != nil)
+            }
             #if os(tvOS)
             // Left for the home screen of the television, the application
             // comes back on its own: "pourquoi quand je le démarre sur
@@ -2332,6 +2338,13 @@ struct FluxScreen: View, Equatable {
                 if (page == .catalogue || page == .series) && !panelOpen { showHome() }
             }
             #endif
+        }
+        // The application left open checks the kept list of its source every hour (David, 7/12).
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_600_000_000_000)
+                library.listRefreshCheck(playing: playback.playingItem != nil)
+            }
         }
         .onDisappear { caseDetailTask?.cancel(); caseTransitionTask?.cancel(); seriesTask?.cancel(); entranceTask?.cancel(); favoriteFeedbackTask?.cancel(); playerControlsTask?.cancel(); browseRestoreTask?.cancel(); livePreview.stop(); library.flushBrowsingPreferences() }
     }
@@ -4365,11 +4378,13 @@ struct FluxScreen: View, Equatable {
             revealPlayerControls()
         }
         .onChange(of: playback.playbackError) { _, _ in revealPlayerControls() }
-        .onChange(of: playback.playingItem?.id) { _, _ in
+        .onChange(of: playback.playingItem?.id) { _, item in
             #if os(macOS) || os(tvOS)
             programmePanel = false; programmeDetails = nil; programmeSelection = nil
             #endif
             scrubbing = false; revealPlayerControls()
+            // The video ended: the list check that waited for it runs (David, 7/12).
+            library.listRefreshCheck(playing: item != nil)
         }
         .onChange(of: modalOpen) { _, _ in if page == .player { revealPlayerControls() } }
         .onChange(of: voiceOverEnabled) { _, _ in if page == .player { revealPlayerControls() } }

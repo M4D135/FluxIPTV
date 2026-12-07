@@ -1049,7 +1049,11 @@ final class IPTVLibrary: ObservableObject {
         if refresh { return true }
         guard source.kind != .m3uFile else { return false }
         guard let kept = catalogStore.keptDate(source.id) else { return true }
-        return CatalogStore.isDue(kept, choice: UserDefaults.standard.string(forKey: CatalogStore.refreshKey))
+        let choice = UserDefaults.standard.string(forKey: CatalogStore.refreshKey)
+        // « À chaque démarrage » (David, 7/12) : the kept list opens at once, and its provider is
+        // asked after it, in the background — never a panel at a launch.
+        if CatalogStore.choice(choice) == "launch" { return false }
+        return CatalogStore.isDue(kept, choice: choice)
     }
 
     private func beginSynchronization(of sourceID: UUID, id: UUID, inForm: Bool = false, guideOnDemand: Bool? = nil) {
@@ -1131,7 +1135,12 @@ final class IPTVLibrary: ObservableObject {
             var kept: CatalogStore.Kept?
             if !asked, let seal { kept = await catalogStore.read(id, secret: seal) }
             guard loadID == token else { return }
-            let due = asked || kept.map { CatalogStore.isDue($0.fetched, choice: UserDefaults.standard.string(forKey: CatalogStore.refreshKey)) } ?? true
+            let choice = UserDefaults.standard.string(forKey: CatalogStore.refreshKey)
+            // « À chaque démarrage » (David, 7/12) : the kept list opens at once, and its provider
+            // is asked after it, in the background — never a panel at a launch.
+            let silentLaunch = !asked && !refresh && kept != nil && source.kind != .m3uFile
+                && CatalogStore.choice(choice) == "launch"
+            let due = asked || (!silentLaunch && (kept.map { CatalogStore.isDue($0.fetched, choice: choice) } ?? true))
             var read: IndexedLoad?
             var missed: Error?
             if due {
@@ -1169,6 +1178,7 @@ final class IPTVLibrary: ObservableObject {
             }
             // A list of which a part failed is asked for again the next time.
             if fromProvider { keep(loaded, of: id, secret: secret) }
+            if silentLaunch { askProviderBehindList(source, secret: secret, id: id, token: token) }
             if synchronization?.id == token { await loadGuideStep(token, force: refresh) }
         } catch {
             guard loadID == token else { return }
@@ -1261,6 +1271,57 @@ final class IPTVLibrary: ObservableObject {
         forgetSeasons()
         installCatalog(list.index, unavailable: Set(IPTVMediaKind.allCases).subtracting(list.kinds))
         listFetched = list.fetched
+    }
+
+    // MARK: Behind the list on screen
+
+    /// « la liste doit se lancer une fois par jour ou une fois tous les 3 jours ou à chaque
+    /// démarrage, on doit pouvoir choisir ça et ça doit fonctionner » (David, 7/12) : the
+    /// provider of the source on screen is asked again in the background when its kept list is
+    /// due — when the application comes back to the front, and every hour while it is open. The
+    /// list on screen stays usable; the new one replaces it when it is ready, without losing the
+    /// selection, the focus, a video or a screen.
+    private(set) var listRefreshQueued = false
+    private var listRefreshRunning = false
+
+    /// Called when the application comes back to the front and every hour while it is open.
+    /// `playing`: a video is on screen — it is never interrupted, the check waits for its end
+    /// ("attendre la fin ou la mettre en file", David, 7/12).
+    func listRefreshCheck(playing: Bool = false) {
+        guard !listRefreshRunning else { return }
+        guard !playing, !isLoading, synchronization == nil else { listRefreshQueued = true; return }
+        listRefreshQueued = false
+        guard listIsDue() else { return }
+        guard let id = selectedSourceID, let source = sources.first(where: { $0.id == id }),
+              let secret = try? unlockSource(id) else { return }
+        askProviderBehindList(source, secret: secret, id: id, token: loadID)
+    }
+
+    /// Whether the kept list of the source on screen is older than its user chose. "À chaque
+    /// démarrage" is asked of a launch, not of a return to the front (David, 7/12).
+    private func listIsDue() -> Bool {
+        guard let id = selectedSourceID, loadedCatalogSourceID == id,
+              let source = sources.first(where: { $0.id == id }), source.kind != .m3uFile,
+              let kept = catalogStore.keptDate(id) else { return false }
+        return CatalogStore.isDueWhileOpen(kept, choice: UserDefaults.standard.string(forKey: CatalogStore.refreshKey))
+    }
+
+    /// Asks the provider of `source` behind the list on screen: its answer replaces it when it is
+    /// ready and whole, and never while the screen moved on or a load stands in its way.
+    private func askProviderBehindList(_ source: IPTVSource, secret: IPTVSecret?, id: UUID, token: UUID) {
+        guard !listRefreshRunning else { return }
+        listRefreshRunning = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.listRefreshRunning = false }
+            let previous = self.loadedCatalogSourceID == id ? self.catalogIndex.items : []
+            guard let loaded = try? await Self.indexedLoad(source: source, secret: secret, previous: previous) else { return }
+            guard self.loadID == token, self.selectedSourceID == id, !self.isLoading, self.synchronization == nil,
+                  loaded.unavailable.isEmpty else { return }
+            self.installCatalog(loaded.index)
+            self.listFetched = Date()
+            self.keep(loaded, of: id, secret: secret)
+        }
     }
 
     private typealias IndexedLoad = (index: CatalogIndex, unavailable: Set<IPTVMediaKind>, warning: String?, guideURL: URL?)

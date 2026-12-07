@@ -57,9 +57,11 @@ test("the list of a source is kept on the device, closed to whoever reads its st
   assert.equal((await keptCatalogue(91)).savedAt, savedAt);
   assert.equal(opened.mock.callCount(), 0);
   opened.mock.restore();
-  // Another build of the application reads its provider itself: it may not read it the same way.
-  assert.equal(await savedCatalogue(92), undefined);
-  assert.equal(await savedCatalogue(), undefined);
+  // « Garder la liste d'un build précédent quand le format (Stored.version) n'a pas changé »
+  // (David, 7/12) : the build is written inside the list, and read() refuses another format.
+  const whole = { savedAt, items, account: { endpoints: ["http://provider.invalid:8080/"] }, transportOrigin: "https://abcd.flux-source.invalid" };
+  assert.deepEqual(await savedCatalogue(92), whole);
+  assert.deepEqual(await savedCatalogue(), whole);
   // An empty list is not worth keeping, and a source that is left takes its list with it.
   assert.equal(await saveCatalogue({ items: [] }, 91), undefined);
   assert.notEqual(await savedCatalogue(91), undefined);

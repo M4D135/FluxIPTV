@@ -150,8 +150,11 @@ export function settings(ctx, section, change) {
       // is not kept shows no card.
       if (ctx.listDate) {
         card("Mise à jour de la liste", "La liste reste sur l’appareil et s’ouvre sans attendre. Dock IPTV la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.");
-        choice("Fréquence", "listRefresh", [["1", "1 jour"], ["3", "3 jours"], ["manual", "Manuelle"]]);
-        info(uiText("Liste lue chez le fournisseur le %@.", ctx.listDate));
+        choice("Fréquence", "listRefresh", [["launch", "À chaque démarrage"], ["1", "1 jour"], ["3", "3 jours"], ["manual", "Manuelle"]]);
+        info(uiText("Dernière mise à jour : %@.", ctx.listDate));
+        // « même chemin que Actualiser » (David, 7/12) : the list of the source on screen is
+        // asked again at its provider, whatever is kept of it on the device.
+        group.append(button(uiText("Mettre à jour maintenant"), ctx.refresh, "refresh"));
       }
       group = panel;
     }

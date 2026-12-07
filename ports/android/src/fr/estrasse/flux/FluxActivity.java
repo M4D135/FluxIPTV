@@ -229,7 +229,14 @@ public final class FluxActivity extends Activity {
         }
     }
     @Override protected void onPause() { super.onPause(); nativePlayer.leave(); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() {
+        super.onResume();
+        web.onResume();
+        // A television leaves its applications open: coming back to Dock IPTV checks the kept
+        // list of its source, as the page does for a return to the front (David, 7/12).
+        if (localIndex(web.getUrl()))
+            web.evaluateJavascript("document.dispatchEvent(new Event('visibilitychange'))", null);
+    }
     @Override protected void onDestroy() {
         nativePlayer.close();
         media.close();
