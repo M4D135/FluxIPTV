@@ -1,5 +1,15 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 7 décembre, 8 h 45 · 0.9.59 (101) — Séjour installée à son tour : les deux Apple TV en 0.9.59, jamais lancées
+
+**Séjour est en 0.9.59 (101).** `FluxIPTVTV` restait présent en arrière-plan, écran éteint à
+chaque relevé de 7 h 53 à 8 h 38 (dix relevés, toutes les 5 minutes). Sur le « go » de David
+(« terminer à fond tout », 7/12 vers 8 h 40), construite pour l'appareil (`chambre-perso.py app`,
+0.9.59 101), écran éteint revérifié à 8 h 43, puis installée par-dessus (données gardées, exit 0) ;
+l'application n'a pas été lancée. État après : `Chambre | processus FLUX : [] | installée :
+[('Dock IPTV', '0.9.59', '101')]` et `Séjour | processus FLUX : [] | installée : [('Dock IPTV',
+'0.9.59', '101')]`. Mission 0.9.59 close. Aucun identifiant d'appareil ni d'équipe affiché.
+
 ## 7 décembre, 4 h 25 · 0.9.59 (101) — Installée sur Chambre sans jamais être lancée ; Séjour laissé pour plus tard (en usage)
 
 **Chambre est en 0.9.59 (101).** Écran éteint vérifié avant l'installation (`backlightState`
