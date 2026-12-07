@@ -127,7 +127,6 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxAppearance.artworkKey) private var artwork = true
     @AppStorage(TrailerFinder.enabledKey) private var onlineTrailers = true
     @AppStorage(CatalogStore.refreshKey) private var listRefresh = "1"
-    @AppStorage(IPTVLibrary.guideEnabledKey) private var guideEnabled = IPTVLibrary.guideEnabledDefault
     @AppStorage(FluxAppearance.densityKey) private var density = "cinema"
     @AppStorage(LiveTVPreviewDelay.storageKey) private var livePreviewDelay: LiveTVPreviewDelay = LiveTVPreviewDelay.platformDefault
     @AppStorage(LiveTVPreviewDelay.automaticKey) private var automaticLivePreview = true
@@ -842,15 +841,11 @@ struct PlaybackSettingsView: View {
         .task(id: library.selectedSourceID) { await library.backfillSourceCounts() }
     }
 
-    /// "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel. guide des programme
-    /// aussi on active ou pas" (David, 2/12). A file has no provider to read again: it keeps the guide alone.
+    /// "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12).
+    /// The guide has no setting any more (David, 7/12) : it is always read. A file has no
+    /// provider to read again: no card.
     @ViewBuilder private var listUpdate: some View {
-        let guide = "Le guide est demandé au fournisseur pour les chaînes affichées à l’écran. Désactivé, il n’est jamais demandé."
-        let toggle = DeskToggle(title: "Guide des programmes",
-                                isOn: Binding(get: { guideEnabled }, set: { guideEnabled = $0; library.guideSettingChanged() }))
-        if !sourceHasProvider {
-            section("Guide des programmes", guide) { toggle }
-        } else {
+        if sourceHasProvider {
             section("Mise à jour de la liste", "La liste reste sur l’appareil et s’ouvre sans attendre. Dock IPTV la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.") {
                 DeskChoice(title: "Fréquence", options: [("1", "1 jour"), ("3", "3 jours"), ("manual", "Manuelle")],
                            selection: Binding(get: { CatalogStore.choice(listRefresh) }, set: { listRefresh = $0 }))
@@ -858,8 +853,6 @@ struct PlaybackSettingsView: View {
                     Text(verbatim: InterfaceLanguage.format("Liste lue chez le fournisseur le %@.", IPTVLibrary.listDay(fetched)))
                         .font(Desk.font(.caption)).foregroundStyle(.secondary)
                 }
-                toggle
-                Text(LocalizedStringKey(guide)).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

@@ -27,15 +27,13 @@ test("the steps of an account are told one by one", () => {
   assert.deepEqual(told(run([{ type: "installed" }], list)), [24665, 0, "Indisponible", "À la demande"]);
 });
 
-test("the guide follows its setting at any moment, and nothing received is lost with it", () => {
-  let list = run([{ type: "account" }, { type: "signed" }, { type: "part", kind: "live", state: "done", count: 12 }], beginList({ guide: false }));
-  assert.equal(say(list, "guide"), "Sans guide");
-  list = advanceList(list, { type: "guide", on: true });
-  assert.equal(say(list, "guide"), "En attente");
+test("the guide step is always there: asked per channel, never holding the list back", () => {
+  let list = run([{ type: "account" }, { type: "signed" }, { type: "part", kind: "live", state: "done", count: 12 }]);
+  assert.equal(say(list, "guide"), "En attente", "the guide waits for the list, and nothing turns it off");
   assert.equal(say(list, "live"), 12);
-  list = run([{ type: "guide", on: false }, { type: "installed" }], list);
-  assert.equal(say(list, "guide"), "Sans guide");
-  assert.equal(say(advanceList(list, { type: "guide", on: true }), "guide"), "À la demande");
+  list = advanceList(list, { type: "installed" });
+  assert.equal(say(list, "guide"), "À la demande");
+  assert.equal(listFraction(list), 1);
 });
 
 test("a playlist comes in one piece, its kinds are known once it is read and it has no guide", () => {
@@ -45,12 +43,7 @@ test("a playlist comes in one piece, its kinds are known once it is read and it 
   list = run(["live", "movie", "series"].map((kind, n) => ({ type: "part", kind, state: "done", count: n })), list);
   assert.deepEqual(told(list), [0, 1, 2, "Indisponible"]);
   assert.equal(listFraction(list), 1);
-  // The box answers here too: without the guide, the step says so whatever the source.
-  list = advanceList(list, { type: "guide", on: false });
-  assert.equal(say(list, "guide"), "Sans guide");
-  assert.equal(say(advanceList(list, { type: "installed" }), "guide"), "Sans guide");
-  list = advanceList(list, { type: "guide", on: true });
-  assert.equal(say(list, "guide"), "Indisponible");
+  // A playlist has no guide to ask for: its step says so whatever happens next.
   assert.equal(say(advanceList(list, { type: "installed" }), "guide"), "Indisponible");
 });
 

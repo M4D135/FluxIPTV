@@ -146,18 +146,12 @@ export function settings(ctx, section, change) {
       );
       panel.append(row);
       // "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12).
-      // "guide des programme aussi on active ou pas" (David, 2/12) : the same card as in the
-      // applications of Apple. A source whose list is not kept, or that has no guide, shows
-      // what it has.
-      const guide = "Le guide est lu chez le fournisseur quand vous regardez une chaîne ou ouvrez le guide. Désactivé, il n’est jamais chargé.";
+      // The guide has no setting any more (David, 7/12): it is always read. A source whose list
+      // is not kept shows no card.
       if (ctx.listDate) {
         card("Mise à jour de la liste", "La liste reste sur l’appareil et s’ouvre sans attendre. Dock IPTV la relit chez le fournisseur à son ouverture, quand ce délai est passé, ou avec Actualiser.");
         choice("Fréquence", "listRefresh", [["1", "1 jour"], ["3", "3 jours"], ["manual", "Manuelle"]]);
         info(uiText("Liste lue chez le fournisseur le %@.", ctx.listDate));
-      } else if (ctx.guide) card("Guide des programmes", guide);
-      if (ctx.guide) {
-        toggle("Guide des programmes", "guide");
-        if (ctx.listDate) info(uiText(guide));
       }
       group = panel;
     }

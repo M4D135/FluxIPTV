@@ -370,7 +370,6 @@ struct PlayerProgrammeSchedule {
         switch status {
         case .loading: return InterfaceLanguage.text("Chargement des programmes…")
         case .failed: return InterfaceLanguage.text("Le guide est momentanément indisponible")
-        case .disabled: return InterfaceLanguage.text("Guide des programmes désactivé")
         default: return InterfaceLanguage.text("Programme en cours non communiqué")
         }
     }

@@ -1,8 +1,8 @@
 // The loading panel of a list in a real browser, with a provider of its own on this machine:
 //   FLUX_CHROMIUM=<browser> FLUX_PLAYWRIGHT_MODULE=<playwright-core> node Tests/Web/list-loading-browser-smoke.mjs
-// « case a cocher pendant load de liste […] si on charge liste on reste fond accueil et pas d’accès
-// à la barre » (David, 4/12): the form, « Actualiser », a list that is due, what stops each of
-// them, and the guide shared with the settings.
+// « si on charge liste on reste fond accueil et pas d’accès à la barre » (David, 4/12): the form,
+// « Actualiser », a list that is due, what stops each of them. The guide has no box any more
+// (David, 7/12): it is always read, and only « Annuler » stops a load.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { fixtureBrowser, localFixtureServer } from "./remote-browser-smoke.mjs";
@@ -42,7 +42,7 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   const films = ms => provider.settle({ get_vod_streams: ms });
   const panel = page.locator("dialog.list-loading[open]");
   const steps = panel.locator(".list-steps:not([hidden])");
-  const box = panel.locator(".guide-choice");
+  const cancelKey = panel.locator(".action-cancel");
   const again = page.locator("#main [data-refresh]");
   const shown = () => panel.waitFor();
   const gone = async () => {
@@ -50,7 +50,6 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   };
   const text = step => panel.locator(".list-steps li").nth(step).locator(".step-status").innerText();
   const focused = locator => locator.evaluate(node => node === document.activeElement);
-  const guide = () => page.evaluate(() => JSON.parse(localStorage.getItem("flux.web.preferences") || "{}").guide ?? "on");
   const record = (change = 0, forget = false) => page.evaluate(({ change, forget }) => new Promise(resolve => {
     const open = indexedDB.open("flux.sources", 1);
     open.onsuccess = () => {
@@ -96,7 +95,7 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
     () => panel.locator(".action-cancel").click()]) {
     await page.keyboard.press("Enter");
     await shown();
-    assert(await focused(box), "the box has the focus");
+    assert(await focused(cancelKey), "the cancel key has the focus");
     assert.equal(await page.locator("#source-form").evaluate(node => getComputedStyle(node).visibility), "hidden");
     await alone();
     await stop();
@@ -144,11 +143,11 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   assert.equal(await page.evaluate(() => location.href), place);
   assert(await panel.isVisible());
   await alone();
-  await box.focus();
-  for (const [key, node] of [["ArrowDown", ".action-cancel"], ["ArrowUp", ".guide-choice"], ["ArrowRight", ".action-cancel"],
-    ["ArrowRight", ".action-cancel"], ["ArrowLeft", ".guide-choice"], ["ArrowUp", ".guide-choice"]]) {
+  await cancelKey.focus();
+  // The panel holds its one key: every arrow stays on « Annuler ».
+  for (const key of ["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "ArrowDown", "ArrowRight"]) {
     await page.keyboard.press(key);
-    assert(await focused(panel.locator(node)), key + " leads to " + node);
+    assert(await focused(cancelKey), key + " stays on the cancel key");
   }
   await page.keyboard.press("Escape");
   await backOn("#films");
@@ -191,36 +190,6 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   await shown();
   await gone();
 
-  // ---- The guide: one setting, two boxes.
-  await page.evaluate(() => { location.hash = "reglages"; });
-  await again.waitFor();
-  const inSettings = page.locator('.prefs-switch[data-pref="guide"]');
-  assert.equal(await inSettings.isChecked(), true);
-  const kept = await record();
-  films(4000);
-  await again.focus();
-  await page.keyboard.press("Enter");
-  await shown();
-  await page.keyboard.press("Enter");
-  assert.equal(await box.getAttribute("aria-checked"), "false");
-  assert.equal(await text(3), "Sans guide");
-  assert.equal(await guide(), "off");
-  assert.equal(await inSettings.isChecked(), false);
-  await alone();
-  await page.keyboard.press("Escape");
-  await backOn("#reglages");
-  assert.equal(await record(), kept, "a list that was stopped keeps its date");
-  await page.keyboard.press("Enter");
-  await shown();
-  assert.equal(await text(3), "Sans guide", "the panel opens with the setting");
-  films(300);
-  await page.keyboard.press("Enter");
-  assert.equal(await text(3), "En attente");
-  await page.keyboard.press("Escape");
-  await backOn("#reglages");
-  assert.equal(await guide(), "on");
-  assert.equal(await inSettings.isChecked(), true);
-
   // ---- A list that is not due opens without its provider, and one that is has its steps.
   await page.evaluate(() => { location.hash = "accueil"; });
   await home();
@@ -233,9 +202,8 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   films(5000);
   await page.reload();
   await steps.waitFor();
-  assert(await focused(box));
+  assert(await focused(cancelKey));
   await alone();
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await home();
   await gone();
@@ -309,7 +277,7 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   for (let n = 0; n < 50 && !await record(); n++) await page.waitForTimeout(50);
   assert(Date.now() - await record() < 30000);
 
-  // ---- A playlist comes in one piece, and the box answers though it has no guide.
+  // ---- A playlist comes in one piece, and its guide step says it is unavailable.
   await page.evaluate(() => { location.hash = "reglages"; });
   await page.locator(".add-source").waitFor();
   await page.evaluate(url => {
@@ -322,10 +290,6 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   await page.keyboard.press("Enter");
   await shown();
   await page.waitForFunction(() => document.querySelectorAll('.list-steps li[data-state="loading"]').length === 3);
-  assert.equal(await text(3), "Indisponible");
-  await page.keyboard.press("Enter");
-  assert.equal(await text(3), "Sans guide");
-  await page.keyboard.press("Enter");
   assert.equal(await text(3), "Indisponible");
   await home();
   await gone();
@@ -353,7 +317,7 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   await page.setViewportSize(size);
   await page.keyboard.press("Escape");
   await backOn("#reglages");
-  console.log(platform + ": formulaire, Actualiser, lancement dû, arrêt précoce, lecteur, guide partagé, M3U et tailles OK");
+  console.log(platform + ": formulaire, Actualiser, lancement dû, arrêt précoce, lecteur, M3U et tailles OK");
 }
 
 const browser = await fixtureBrowser(), server = await localFixtureServer(), provider = await fakeProvider();

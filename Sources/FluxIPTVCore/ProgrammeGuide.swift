@@ -11,8 +11,7 @@ public enum EPGGuideStatus: Equatable, Sendable {
     /// - `loading`: whole-XMLTV download in progress, or an on-demand source has at least one in-flight channel request.
     /// - `ready`: whole-XMLTV loaded, or an on-demand source is active and idle (per-channel misses show "Programme non communiqué").
     /// - `failed`: whole-XMLTV download/parse failed (never used for on-demand sources).
-    /// - `disabled`: the user turned the guide off (`fluxiptv.guide.enabled == false`); nothing is requested.
-    case unavailable, loading, ready, failed, disabled
+    case unavailable, loading, ready, failed
 }
 
 public struct EPGProgramme: Identifiable, Hashable, Codable, Sendable {

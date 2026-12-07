@@ -174,13 +174,13 @@ export async function digest(s) {
 }
 
 const stepRooms = { live: "direct", movie: "films", series: "series", guide: "guide" };
-// The panel of a list that is being loaded: its four steps, how far the whole has come, the guide
-// to load or not and the key that stops it. « case a cocher pendant load de liste, charger guide
-// des programmes qui fait raccourci avec l’option dans reglages » (David, 4/12). `guide` is the
-// setting; `chooseGuide(on)` changes it. Plain, it shows neither the steps nor the box: a list
-// kept on the device opens without asking its provider anything.
-export function sourceLoading({ cancel, guide = true, chooseGuide = () => {}, plain = false }) {
-  let list = beginList({ guide });
+// The panel of a list that is being loaded: its four steps, how far the whole has come and the
+// key that stops it. « case a cocher pendant load de liste, charger guide des programmes qui fait
+// raccourci avec l’option dans reglages » (David, 4/12). The box is gone (David, 7/12) : the
+// guide is always read. Plain, it shows neither the steps nor the key: a list kept on the device
+// opens without asking its provider anything.
+export function sourceLoading({ cancel, plain = false }) {
+  let list = beginList();
   const panel = el("section", null, "list-panel");
   // It takes the keys when nothing is left to press in it.
   panel.tabIndex = -1;
@@ -207,16 +207,9 @@ export function sourceLoading({ cancel, guide = true, chooseGuide = () => {}, pl
   bar.append(done);
   // A key rather than a field: the remote and the keys that were set for it act on it as they do
   // on every other key.
-  const choice = button("", () => chooseGuide(!list.wanted), null, "guide-choice");
-  choice.setAttribute("role", "checkbox");
-  const box = el("span", null, "guide-box"), words = el("span", null, "guide-words");
-  box.append(icon("check"));
-  words.append(el("strong", uiText("Charger le guide des programmes")),
-    el("small", uiText("Sans guide, la liste s’ouvre plus vite.")));
-  choice.append(box, words);
   const stop = button(uiText("Annuler"), () => cancel(), null, "action-cancel");
   const keys = el("div", null, "list-keys");
-  keys.append(choice, stop);
+  keys.append(stop);
   panel.append(title, row, bar, keys);
   panel.addEventListener("keydown", event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -226,7 +219,7 @@ export function sourceLoading({ cancel, guide = true, chooseGuide = () => {}, pl
     if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    (["ArrowDown", onward].includes(event.key) || choice.hidden ? stop : choice).focus();
+    stop.focus();
   });
   function write(node, text) { if (node.textContent !== text) node.textContent = text; }
   function draw() {
@@ -243,14 +236,13 @@ export function sourceLoading({ cancel, guide = true, chooseGuide = () => {}, pl
     if (fraction === null) bar.removeAttribute("aria-valuenow");
     else bar.setAttribute("aria-valuenow", String(Math.round(fraction * 100)));
     done.style.transform = fraction === null ? "" : "scaleX(" + fraction + ")";
-    choice.setAttribute("aria-checked", String(list.wanted));
   }
   function show(simple, stopped = false) {
     panel.classList.toggle("plain", simple);
-    row.hidden = choice.hidden = simple;
+    row.hidden = simple;
     keys.hidden = stopped;
   }
-  const entry = () => keys.hidden ? panel : choice.hidden ? stop : choice;
+  const entry = () => keys.hidden ? panel : stop;
   show(plain);
   draw();
   return {

@@ -362,7 +362,6 @@ enum MainStackWatermark {
                     }
                 }
             }
-            UserDefaults.standard.set(fixture.scenario != "loading-off", forKey: IPTVLibrary.guideEnabledKey)
             // « Actualiser » asks nothing of anybody: its load stays where it starts.
             library.fixtureHoldsLoading = ProcessInfo.processInfo.environment["FLUX_UI_HOLD_LOADING"] == "1"
             library.fixtureLoadMessage = ProcessInfo.processInfo.environment["FLUX_UI_LOAD_MESSAGE"]
@@ -588,7 +587,7 @@ enum MainStackWatermark {
         // settings, the channel on screen in the list of the player.
         case "home", "home-full", "home-full-dock": return "navigation-tab-live"
         // The list is being asked of its provider: the panel over the home screen.
-        case "loading", "loading-guide", "loading-ondemand", "loading-off": return ListLoadingPanel.guideID
+        case "loading", "loading-guide", "loading-ondemand": return ListLoadingPanel.cancelID
         // Without a catalogue the remote starts on the first control of the column.
         case "live-error": return "navigation-countries"
         // Réglages opens with the remote on the page it shows.
@@ -611,7 +610,7 @@ enum MainStackWatermark {
         // The channels of the list of the player.
         case "zapping": return CGSize(width: 300, height: 60)
         case "home", "home-full": return CGSize(width: 150, height: 150)
-        case "loading", "loading-guide", "loading-ondemand", "loading-off": return CGSize(width: 400, height: 60)
+        case "loading", "loading-guide", "loading-ondemand": return CGSize(width: 400, height: 60)
         // Its one full bar keeps icons larger than those of the dock.
         case "dock-home", "home-full-dock": return CGSize(width: 100, height: 100)
         // A title of the open folder: the size of an icon of the dock.
@@ -702,12 +701,12 @@ enum MainStackWatermark {
     /// a file: the settings draw that card for this scenario alone.
     static let deskScenarios = ["home", "settings", "settings-list", "settings-appearance", "settings-dock", "settings-graphics", "settings-graphics-light", "settings-remote", "zapping", "player-settings",
                                 "player", "player-flow", "player-deep", "player-banner", "player-banner-opening", "pointer", "pointer-list",
-                                "loading", "loading-guide", "loading-ondemand", "loading-off"]
+                                "loading", "loading-guide", "loading-ondemand"]
     /// What the loading panel shows: in the middle of a list, at its last
-    /// step, on-demand ("À la demande"), and without the guide.
+    /// step, and on-demand ("À la demande").
     var loading: ListLoading? {
         guard scenario.hasPrefix("loading") else { return nil }
-        var list = ListLoading(guide: scenario != "loading-off", guideOnDemand: scenario == "loading-ondemand")
+        var list = ListLoading(guideOnDemand: scenario == "loading-ondemand")
         func came(_ step: ListLoading.Step, _ count: Int) { list.begin(step); list.end(step, count: count) }
         came(.live, 24_665)
         if scenario == "loading-guide" {

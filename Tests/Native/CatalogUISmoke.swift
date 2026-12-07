@@ -543,21 +543,19 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                      expectedFocus: DeskZone.backID, defaults: [Self.keyGap: 0.6])
         ]
         // A list that loads: the home screen and its panel, without the bar.
-        // The channels came and the films are on their way; then the guide
-        // alone is left; then a guide that its user does not want, under a
-        // section its provider did not give.
-        var partway = ListLoading(guide: true)
+        // The channels came and the films are on their way; then the guide,
+        // its last step, is on its way.
+        var partway = ListLoading()
         partway.begin(.live)
         partway.end(.live, count: 24_665)
         partway.begin(.movie)
         scenarios.append(Scenario(kind: .live, filename: "loading.png", home: true, loading: partway))
         // Asked for from the films, the same screen: the arrows stay on the
-        // panel, its box is the setting of the guide, and Back gives the films
-        // back as they were.
+        // panel, its one key is « Annuler », and Back gives the films back as
+        // they were. OK gives the load up too.
         scenarios.append(Scenario(kind: .movie, filename: "loading-catalog.png", loading: partway))
-        scenarios.append(Scenario(kind: .movie, filename: "keys-loading-guide.png", actions: [.right, .down, .left, .select],
-                                  expectedDefaults: [IPTVLibrary.guideEnabledKey: false],
-                                  defaults: [IPTVLibrary.guideEnabledKey: true], loading: partway))
+        scenarios.append(Scenario(kind: .movie, filename: "keys-loading-ok.png", actions: [.select],
+                                  expectedFocus: "fixture-movie-0", loading: partway))
         scenarios.append(Scenario(kind: .movie, filename: "keys-loading-cancel.png", actions: [.down, .right, .back],
                                   expectedFocus: "fixture-movie-0", loading: partway))
         scenarios.append(Scenario(kind: .live, filename: "loading-settings.png", settings: .sources, loading: partway, gallery: true))
@@ -567,19 +565,11 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         partway.install()
         partway.begin(.guide)
         scenarios.append(Scenario(kind: .live, filename: "loading-guide.png", home: true, loading: partway))
-        var onDemandLoading = ListLoading(guide: true, guideOnDemand: true)
+        var onDemandLoading = ListLoading(guideOnDemand: true)
         onDemandLoading.begin(.live)
         onDemandLoading.end(.live, count: 24_665)
         onDemandLoading.begin(.movie)
         scenarios.append(Scenario(kind: .live, filename: "loading-ondemand.png", home: true, loading: onDemandLoading))
-        var without = ListLoading(guide: false)
-        without.begin(.live)
-        without.end(.live, count: 24_665)
-        without.begin(.movie)
-        without.end(.movie, count: nil)
-        without.begin(.series)
-        scenarios.append(Scenario(kind: .live, filename: "loading-off.png", home: true,
-                                  defaults: [IPTVLibrary.guideEnabledKey: false], loading: without))
         // The colours its user chose, without a theme on the windows.
         scenarios.append(Scenario(kind: .live, filename: "loading-colours.png", home: true,
                                   defaults: [MediaThemePreferences.tvKey: VideoClubTheme.vintage70.rawValue,
@@ -954,8 +944,11 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                             "\(filename): the keys \(scenario.actions) left \(playback.playingItem?.id ?? "nothing") on screen, not \(expected).")
             }
             if scenario.loading != nil {
-                try require((library.synchronization == nil) == scenario.actions.contains(.back),
-                            "\(filename): only Back gives the screen back, the keys were \(scenario.actions).")
+                // The panel has the one control « Annuler »: OK on it, or Back,
+                // gives the load up; no other key touches the screen behind.
+                let givesUp = scenario.actions.contains(.back) || scenario.actions.contains(.select)
+                try require((library.synchronization == nil) == givesUp,
+                            "\(filename): only OK on « Annuler » or Back gives the screen back, the keys were \(scenario.actions).")
             }
             for (key, expected) in scenario.expectedDefaults.sorted(by: { $0.key < $1.key }) {
                 let saved = UserDefaults.standard.object(forKey: key)
@@ -1405,7 +1398,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         beginStage("loading-form.png")
         configureDefaults()
         let library = IPTVLibrary(unavailableCatalogFixture: IPTVSource(id: UUID(), name: "Source", kind: .xtream), kind: .live)
-        var loading = ListLoading(guide: true)
+        var loading = ListLoading()
         loading.begin(.live)
         library.showLoadingFixture(loading, hasList: false)
         let window = CatalogCaptureOptions.window(title: "FLUX — Source")
@@ -1437,13 +1430,11 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 window.sendEvent(event)
             }
         }
-        func guideOn() -> Bool { IPTVLibrary.guideEnabled }
-        var partway = ListLoading(guide: true)
+        var partway = ListLoading()
         partway.begin(.live)
         for place in ["home", "settings", "catalogue"] {
             beginStage("loading keys, " + place)
             configureDefaults()
-            UserDefaults.standard.set(true, forKey: IPTVLibrary.guideEnabledKey)
             let library = IPTVLibrary(catalogFixture: source, items: items, kind: .movie)
             let playback = PlaybackController()
             defer { playback.stop() }
@@ -1474,17 +1465,17 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 let before = seen?.focusID
                 library.showLoadingFixture(partway)
                 try await pause()
-                // Held, OK turns the box once.
-                try key("\r", code: 36, in: window, repeats: 6)
-                try await pause(0.3)
-                try require(!guideOn(), "Loading keys, \(place): OK held left the box ticked.")
-                try key(" ", code: 49, in: window, repeats: 3)
+                // The arrows do nothing on the panel: its one key keeps them,
+                // and no key goes past it.
+                let arrows: [UInt16: String] = [123: "\u{F702}", 124: "\u{F703}", 125: "\u{F701}", 126: "\u{F700}"]
+                for code in [UInt16(123), 124, 125, 126] {
+                    try key(arrows[code]!, code: code, in: window, arrow: true)
+                }
                 try await pause(0.2)
-                try require(guideOn(), "Loading keys, \(place): a key held turned the box over more than once.")
-                try require(library.synchronization != nil && seen?.focusID == before, "Loading keys, \(place): a key went past the panel; \(at()).")
+                try require(library.synchronization != nil && seen?.focusID == before, "Loading keys, \(place): an arrow went past the panel; \(at()).")
                 switch ending {
                 case "Escape":
-                    // Held, it gives the load up and goes no further.
+                    // Held, it gives the load up once and goes no further.
                     try key("\u{1B}", code: 53, in: window, repeats: 4)
                     try await until("Escape did not give the load up") { library.synchronization == nil }
                     try await pause()
@@ -1505,16 +1496,15 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 try require(seen?.focusID == before, "Loading keys, \(place): the selection was on \(before ?? "nil") before the load (\(ending)); \(at()).")
                 // The next arrow moves the selection again, and the next one brings it back.
                 let (away, back): (UInt16, UInt16) = place == "settings" ? (125, 126) : (124, 123)
-                let characters: [UInt16: String] = [123: "\u{F702}", 124: "\u{F703}", 125: "\u{F701}", 126: "\u{F700}"]
-                try key(characters[away]!, code: away, in: window, arrow: true)
+                try key(arrows[away]!, code: away, in: window, arrow: true)
                 try await until("no arrow is heard after the load (\(ending))") { seen?.focusID != before }
-                try key(characters[back]!, code: back, in: window, arrow: true)
+                try key(arrows[back]!, code: back, in: window, arrow: true)
                 try await until("the arrow back is not heard after the load (\(ending))") { seen?.focusID == before }
                 try await pause(0.3)
             }
             print("Loading keys, \(place): \(at()).")
         }
-        print("PASS: keys of the loading panel: OK held turns the box once, Escape, message and list give the keys back on home, settings and catalogue.")
+        print("PASS: keys of the loading panel: arrows stay on it, Escape held gives the load up once, message and list give the keys back on home, settings and catalogue.")
     }
 
     /// Verifies (1) Home has no Guide TV pill and Up stops on the dock, (2) Home → Recherche → Escape

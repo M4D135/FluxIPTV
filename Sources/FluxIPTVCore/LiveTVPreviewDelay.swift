@@ -23,8 +23,11 @@ public enum LiveTVPreviewDelay: Int, CaseIterable, Identifiable, Sendable {
 /// of the migration of the three seconds of the 0.9.3. Nothing reads them any
 /// more; the launch removes them where they are left.
 public enum FluxRetiredPreferences {
+    /// The 0.9.60 retired the setting of the guide: it is always read (David,
+    /// 7/12). The saved "guide désactivé" is dropped where it is left.
     public static let keys = ["fluxiptv.dock.shown.v1", "fluxiptv.liveTV.automaticPreview.v1",
-                              "fluxiptv.liveTV.previewDelay.v1", "fluxiptv.liveTV.previewDelay.migrated.v2"]
+                              "fluxiptv.liveTV.previewDelay.v1", "fluxiptv.liveTV.previewDelay.migrated.v2",
+                              "fluxiptv.guide.enabled"]
 
     public static func forget(_ defaults: UserDefaults = .standard) {
         for key in keys where defaults.object(forKey: key) != nil { defaults.removeObject(forKey: key) }

@@ -370,7 +370,7 @@ struct ProgrammeGuideView: View {
         switch library.guideStatus {
         case .ready: return false
         case .loading: return !library.isGuideOnDemand
-        case .failed, .disabled, .unavailable: return true
+        case .failed, .unavailable: return true
         }
     }
 
@@ -536,7 +536,6 @@ struct ProgrammeGuideView: View {
             } else {
                 Image(systemName: "calendar")
                 Text(library.guideStatus == .failed ? "Le guide est momentanément indisponible."
-                     : library.guideStatus == .disabled ? "Le guide des programmes est désactivé dans les réglages."
                      : "Aucun guide fourni pour cette source.")
                 if library.guideStatus == .failed {
                     Button { Task { await library.loadGuide(force: true) } } label: {

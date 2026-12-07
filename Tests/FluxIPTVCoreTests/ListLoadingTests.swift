@@ -3,7 +3,7 @@ import XCTest
 
 final class ListLoadingTests: XCTestCase {
     func testEveryStepWaitsThenLoadsThenSaysWhatCame() {
-        var list = ListLoading(guide: true)
+        var list = ListLoading()
         XCTAssertEqual(ListLoading.Step.allCases.map { list[$0] }, [.waiting, .waiting, .waiting, .waiting])
         list.begin(.live)
         XCTAssertEqual(list[.live], .loading)
@@ -22,7 +22,7 @@ final class ListLoadingTests: XCTestCase {
     }
 
     func testTheGuideIsTheLastStepAndWaitsForTheList() {
-        var list = ListLoading(guide: true)
+        var list = ListLoading()
         list.begin(.guide)
         XCTAssertEqual(list[.guide], .waiting, "the guide starts once the list is there")
         list.install()
@@ -37,7 +37,7 @@ final class ListLoadingTests: XCTestCase {
     }
 
     func testAGuideThatDoesNotComeEndsItsStepAndNothingElse() {
-        var list = ListLoading(guide: true)
+        var list = ListLoading()
         for step in [ListLoading.Step.live, .movie, .series] { list.begin(step); list.end(step, count: 3) }
         list.install()
         list.begin(.guide)
@@ -47,47 +47,28 @@ final class ListLoadingTests: XCTestCase {
         XCTAssertTrue(list.isComplete)
     }
 
-    func testTheSettingOfTheGuideAddsAndRemovesItsStepWithoutTouchingTheOthers() {
-        var list = ListLoading(guide: true)
+    /// The guide has no setting any more (David, 7/12): its step is always
+    /// there, and nothing turns it off.
+    func testTheGuideIsAlwaysThereAndNothingTurnsItOff() {
+        var list = ListLoading()
+        XCTAssertEqual(list[.guide], .waiting)
+        XCTAssertTrue(list.wantsGuide)
         list.begin(.live)
         list.end(.live, count: 10)
         list.begin(.movie)
-        list.setGuide(false)
-        XCTAssertEqual(list[.guide], .off)
-        XCTAssertFalse(list.wantsGuide)
+        list.install()
+        XCTAssertEqual(list[.guide], .waiting, "the guide waits for its turn and stays")
         XCTAssertEqual(list[.live], .received(10))
-        XCTAssertEqual(list[.movie], .loading)
-        list.setGuide(true)
-        XCTAssertEqual(list[.guide], .waiting)
-        XCTAssertTrue(list.wantsGuide)
-
-        // Ticked again while it waits, or given back while it loads: it keeps its place.
-        list.install()
-        list.begin(.guide)
-        list.setGuide(true)
-        XCTAssertEqual(list[.guide], .loading)
-        list.setGuide(false)
-        XCTAssertEqual(list[.guide], .off)
-        XCTAssertTrue(list.isComplete, "without the guide the installed list is all there is")
-        // A transfer let go of says nothing any more.
-        list.end(.guide, count: 5)
-        XCTAssertEqual(list[.guide], .off)
-    }
-
-    func testAListWithoutItsGuideIsCompleteOnceInstalled() {
-        var list = ListLoading(guide: false)
-        XCTAssertEqual(list[.guide], .off)
-        for step in [ListLoading.Step.live, .movie, .series] { list.begin(step); list.end(step, count: 1) }
+        XCTAssertEqual(list[.movie], .unavailable, "what the provider never said a word of is not on its way")
         XCTAssertFalse(list.isComplete)
-        list.install()
         list.begin(.guide)
-        XCTAssertEqual(list[.guide], .off)
+        list.end(.guide, count: 5)
+        XCTAssertEqual(list[.guide], .received(5))
         XCTAssertTrue(list.isComplete)
-        XCTAssertEqual(list.fraction, 1, accuracy: 0.0001)
     }
 
     func testWhatWasNeverSaidOfASectionIsNotOnItsWayOnceTheListIsInstalled() {
-        var list = ListLoading(guide: true)
+        var list = ListLoading()
         list.begin(.live)
         list.end(.live, count: 4)
         list.begin(.movie)
@@ -98,22 +79,20 @@ final class ListLoadingTests: XCTestCase {
     }
 
     func testTheBarOnlyAdvancesThroughALoadAndEndsFull() {
-        for guide in [true, false] {
-            var list = ListLoading(guide: guide)
-            var seen = [list.fraction]
-            func note() { seen.append(list.fraction) }
-            for step in [ListLoading.Step.live, .movie, .series] {
-                list.begin(step); note()
-                list.end(step, count: 1); note()
-            }
-            list.install(); note()
-            list.begin(.guide); note()
-            list.end(.guide, count: 1); note()
-            XCTAssertEqual(seen.first ?? 1, 0, accuracy: 0.0001)
-            XCTAssertEqual(seen, seen.sorted())
-            XCTAssertEqual(seen.last ?? 0, 1, accuracy: 0.0001)
-            XCTAssertTrue(seen.allSatisfy { (0...1).contains($0) })
+        var list = ListLoading()
+        var seen = [list.fraction]
+        func note() { seen.append(list.fraction) }
+        for step in [ListLoading.Step.live, .movie, .series] {
+            list.begin(step); note()
+            list.end(step, count: 1); note()
         }
+        list.install(); note()
+        list.begin(.guide); note()
+        list.end(.guide, count: 1); note()
+        XCTAssertEqual(seen.first ?? 1, 0, accuracy: 0.0001)
+        XCTAssertEqual(seen, seen.sorted())
+        XCTAssertEqual(seen.last ?? 0, 1, accuracy: 0.0001)
+        XCTAssertTrue(seen.allSatisfy { (0...1).contains($0) })
     }
 
     func testAStepIsFoundFromTheKindOfItsTitles() {
@@ -122,7 +101,7 @@ final class ListLoadingTests: XCTestCase {
     }
 
     func testOnDemandGuideShowsOnDemandAndFinishesWithSections() {
-        var list = ListLoading(guide: true, guideOnDemand: true)
+        var list = ListLoading(guideOnDemand: true)
         XCTAssertEqual(list[.guide], .onDemand)
         XCTAssertFalse(list.wantsGuide)
         XCTAssertEqual(list.fraction, 0, accuracy: 0.0001)
@@ -132,30 +111,14 @@ final class ListLoadingTests: XCTestCase {
             list.end(step, count: 10); seen.append(list.fraction)
         }
         XCTAssertFalse(list.isComplete)
-        // Toggling the checkbox off and back on switches between .off and .onDemand without changing fraction.
-        let beforeToggle = list.fraction
-        list.setGuide(false)
-        XCTAssertEqual(list[.guide], .off)
-        XCTAssertEqual(list.fraction, beforeToggle, accuracy: 0.0001)
-        list.setGuide(true)
-        XCTAssertEqual(list[.guide], .onDemand)
-        XCTAssertFalse(list.wantsGuide)
-        XCTAssertEqual(list.fraction, beforeToggle, accuracy: 0.0001)
-
         list.install(); seen.append(list.fraction)
-        XCTAssertTrue(list.isComplete, "on-demand guide never holds the list back")
+        XCTAssertTrue(list.isComplete, "the on-demand guide never holds the list back")
         XCTAssertEqual(list.fraction, 1, accuracy: 0.0001)
         // Starting or ending the guide step is ignored for on-demand sources.
         list.begin(.guide)
         list.end(.guide, count: 42)
         XCTAssertEqual(list[.guide], .onDemand)
         XCTAssertEqual(seen, seen.sorted())
-
-        // Disabled from the start on an on-demand source: toggling on returns to .onDemand.
-        var offFirst = ListLoading(guide: false, guideOnDemand: true)
-        XCTAssertEqual(offFirst[.guide], .off)
-        offFirst.setGuide(true)
-        XCTAssertEqual(offFirst[.guide], .onDemand)
     }
 
     // MARK: What a provider says of its sections

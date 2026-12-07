@@ -76,7 +76,6 @@ const prefs = Object.assign(
     resume: "on",
     autoplay: "on",
     devicePlayer: "on",
-    guide: "on",
     listRefresh: "1",
     muted: "off",
     subs: "off",
@@ -91,6 +90,9 @@ const prefs = Object.assign(
 // the column is read as the bottom bar, the bar above the column as the top.
 if (prefs.dockPosition === "corner") prefs.dockPosition = "bottom";
 else if (prefs.dockPosition === "aboveColumn") prefs.dockPosition = "top";
+// The guide has no setting any more (David, 7/12): it is always read, per channel
+// when one is watched. The saved "off" is dropped.
+if (prefs.guide !== undefined) { delete prefs.guide; storePut("preferences", prefs); }
 const remoteControls = installRemoteControls({
   read: () => storeGet("remote-controls", null),
   write: state => storePut("remote-controls", state),
@@ -236,11 +238,6 @@ function savePref(k, v) {
     return;
   }
   applyPrefs();
-  // The guide has two boxes, in the settings and on the panel of a list: they say the same.
-  if (k === "guide") {
-    loading?.guide(v !== "off");
-    for (const box of document.querySelectorAll('.prefs-switch[data-pref="guide"]')) box.checked = v === "on";
-  }
   if (k === "dockOrder" || k === "dockRecents" || k === "dockResume") drawDock();
   if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
   if (route() === "reglages") dress("reglages");
@@ -417,8 +414,7 @@ function openLoading(stop, { plain = false, history: keepsBack = true } = {}) {
     asked = true;
     stop();
   };
-  const panel = sourceLoading({ cancel: askStop, plain, guide: prefs.guide !== "off",
-    chooseGuide: on => savePref("guide", on ? "on" : "off") });
+  const panel = sourceLoading({ cancel: askStop, plain });
   dialog.setAttribute("aria-label", uiText("Chargement de la liste…"));
   dialog.append(panel.panel);
   dialog.addEventListener("cancel", event => { event.preventDefault(); askStop(); });
@@ -448,7 +444,6 @@ function openLoading(stop, { plain = false, history: keepsBack = true } = {}) {
     shown: false,
     stop: askStop,
     report: panel.update,
-    guide: on => panel.update({ type: "guide", on }),
     show: panel.show,
     finish() {
       return finishing ||= (async () => {
@@ -1247,7 +1242,7 @@ function restOnTile(tile, node) {
     const origin = source;
     const stays = () => !job.signal.aborted && source === origin && route() === "accueil" && node.isConnected;
     if (item.kind === "live") {
-      if (prefs.guide === "off" || typeof origin?.programmes !== "function") return;
+      if (typeof origin?.programmes !== "function") return;
       if (!programme || programme.until < Date.now()) {
         const list = await origin.programmes(item.id, job.signal).catch(() => null);
         if (!list) return;
@@ -1355,8 +1350,7 @@ function recordPosition() {
   }
 }
 // The programme of the channel on screen, and what follows it. It is asked of the provider when
-// the channel is watched, never with the list, and not at all when its user turned the guide off:
-// "guide des programme aussi on active ou pas" (David, 2/12).
+// the channel is watched, never with the list: the guide is always read (David, 7/12).
 let guideJob, guideTimer;
 function showProgramme(item) {
   guideJob?.abort();
@@ -1364,7 +1358,7 @@ function showProgramme(item) {
   const line = $("#play-programme");
   line.replaceChildren();
   line.hidden = true;
-  if (item?.kind !== "live" || prefs.guide === "off" || typeof source?.programmes !== "function") return;
+  if (item?.kind !== "live" || typeof source?.programmes !== "function") return;
   const job = (guideJob = new AbortController());
   source.programmes(item.id, job.signal).then(list => {
     if (job.signal.aborted || nowPlaying !== item) return;
@@ -2391,7 +2385,6 @@ function render(returnToDock = false, entry = undefined) {
           trustVlc() { trustDevicePlayer(); render(); },
           listDate: canSaveSource && listDate ? listDay(listDate) : "",
           restoreCause: restoreCause(),
-          guide: typeof source?.programmes === "function",
           goBack: leaveScreen,
           backLabel: backLabel(),
           save: savePref,

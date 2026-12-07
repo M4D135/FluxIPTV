@@ -70,11 +70,7 @@ enum ListLoadingSmoke {
         URLProtocol.registerClass(LoadingProvider.self)
         defer { URLProtocol.unregisterClass(LoadingProvider.self) }
         let settings = UserDefaults.standard
-        defer {
-            settings.removeObject(forKey: IPTVLibrary.guideEnabledKey)
-            settings.removeObject(forKey: CatalogStore.refreshKey)
-        }
-        settings.set(true, forKey: IPTVLibrary.guideEnabledKey)
+        defer { settings.removeObject(forKey: CatalogStore.refreshKey) }
         settings.set("1", forKey: CatalogStore.refreshKey)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("FluxLoading-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -106,11 +102,6 @@ enum ListLoadingSmoke {
         // The home shelf asks for the guide meanwhile: it is the last step that reads it.
         await shown.loadGuide()
         try require(shown.guideStatus == .loading && guide.reads == 0, "the guide waits for the list")
-        // The box takes its step away and gives it back, and nothing is read again.
-        shown.toggleGuideSetting()
-        try require(panel.value[.guide] == .off && shown.guideStatus == .disabled && panel.value[.movie] == .loading, "unticked: no guide step")
-        shown.toggleGuideSetting()
-        try require(panel.value[.guide] == .waiting && shown.synchronization != nil, "ticked: the guide step is back")
         provider.release("get_vod_streams")
         try await until("the guide of the first load") { shown.synchronization != nil && panel.value[.guide] == .loading }
         try require(channels() == 2 && shown.isLoading && panel.value[.movie] == .received(1) && panel.value[.series] == .received(0),
@@ -123,27 +114,6 @@ enum ListLoadingSmoke {
         let store = CatalogStore(directory: directory.appendingPathComponent("lists"), build: "fixture")
         try await until("the list kept on the device") { store.keptDate(first) != nil }
 
-        // Unticked while the guide loads: the transfer stops and the panel goes at once.
-        guide.hold(true)
-        Task { await shown.selectSource(first, refresh: true) }
-        try await until("the guide of the refresh") { shown.synchronization != nil && panel.value[.guide] == .loading && guide.reads == 2 }
-        shown.toggleGuideSetting()
-        try require(idle() && shown.guideStatus == .disabled && channels() == 2, "unticked during the guide: the load is over")
-        try await until("the transfer to be given up") { guide.cancelled == 1 }
-        guide.hold(false)
-
-        // Without its guide a list ends with its three sections, and asks nothing more.
-        await shown.selectSource(first, refresh: true)
-        try require(idle() && guide.reads == 2 && panel.value[.guide] == .off && shown.guideStatus == .disabled, "no guide was asked for")
-        // Ticked during the sections: the guide is added, and read once.
-        provider.hold("get_live_streams")
-        Task { await shown.selectSource(first, refresh: true) }
-        try await until("the films of the refresh") { shown.synchronization != nil && panel.value[.movie] == .received(1) }
-        shown.toggleGuideSetting()
-        provider.release("get_live_streams")
-        try await until("the end of the refresh with its guide") { idle() && shown.guideStatus == .ready && guide.reads > 2 }
-        try require(guide.reads == 3, "ticked: the guide was read \(guide.reads - 2) times")
-
         // Annuler during a refresh: the list, its date and its guide stay as they were.
         let fetched = shown.listFetched, kept = store.keptDate(first)
         provider.hold("get_live_streams")
@@ -155,47 +125,15 @@ enum ListLoadingSmoke {
                     && shown.alertMessage == nil && shown.credentialIssue == nil, "a cancelled refresh changes nothing")
         provider.release("get_live_streams")
         try await Task.sleep(nanoseconds: 200_000_000)
-        try require(idle() && shown.listFetched == fetched && store.keptDate(first) == kept && guide.reads == 3, "nothing arrives after Annuler")
+        try require(idle() && shown.listFetched == fetched && store.keptDate(first) == kept && guide.reads == 1, "nothing arrives after Annuler")
 
         // Annuler during the guide alone: the new list stays, with the guide that was there.
         guide.hold(true)
         Task { await shown.selectSource(first, refresh: true) }
-        try await until("the guide to cancel") { shown.synchronization != nil && panel.value[.guide] == .loading && guide.reads == 4 }
+        try await until("the guide to cancel") { shown.synchronization != nil && panel.value[.guide] == .loading && guide.reads == 2 }
         shown.cancelLoading()
         try require(idle() && channels() == 2 && shown.guideStatus == .ready && shown.alertMessage == nil, "a cancelled guide leaves the list")
         guide.hold(false)
-
-        // Unticked, then ticked again, the box let the guide go: a load that
-        // is given up, or that fails, gives it back to who was reading it.
-        provider.hold("get_live_streams")
-        Task { await shown.selectSource(first, refresh: true) }
-        try await until("the refresh of which the guide is let go") { shown.synchronization != nil && panel.value[.movie] == .received(1) }
-        shown.toggleGuideSetting()
-        shown.toggleGuideSetting()
-        shown.cancelLoading()
-        try require(idle() && channels() == 2, "the refresh is given up")
-        try await until("the guide after Annuler") { shown.guideStatus == .ready }
-        try require(guide.reads == 4, "the guide kept on the device is enough, \(guide.reads - 4) more were asked for")
-        provider.release("get_live_streams")
-        provider.refuses = true
-        shown.toggleGuideSetting()
-        let refusal = Task { await shown.selectSource(first, refresh: true) }
-        shown.toggleGuideSetting()
-        await refusal.value
-        try await until("the guide after a refusal") { idle() && shown.guideStatus == .ready }
-        try require(channels() == 2 && guide.reads == 4, "a refused refresh keeps its list and its guide")
-        provider.refuses = false
-        // Left without its box it stays off.
-        provider.hold("get_live_streams")
-        Task { await shown.selectSource(first, refresh: true) }
-        try await until("the refresh without its guide") { shown.synchronization != nil && panel.value[.movie] == .received(1) }
-        shown.toggleGuideSetting()
-        shown.cancelLoading()
-        provider.release("get_live_streams")
-        try await Task.sleep(nanoseconds: 100_000_000)
-        try require(shown.guideStatus == .disabled && guide.reads == 4, "without its box the guide is not read")
-        shown.toggleGuideSetting()
-        try await until("the guide that the setting gives back") { shown.guideStatus == .ready && guide.reads == 5 }
 
         // Two refreshes in a row: the second one is the one that ends.
         provider.hold("get_live_streams")
@@ -373,11 +311,7 @@ enum ListLoadingSmoke {
         }
         try require(streamLog.snapshot() == ["1"], "only the wished channel was requested")
         try require(onDemand.currentProgramme(for: liveChannels[1]) == nil, "unwished channel stays empty")
-        onDemand.toggleGuideSetting()
-        try require(onDemand.guideStatus == .disabled && onDemand.currentProgramme(for: liveChannels[0]) == nil,
-                    "turning off the guide clears cached programmes")
-        onDemand.toggleGuideSetting()
-        print("PASS: load of a list: steps, guide ticked and unticked, Annuler, two refreshes, guide that fails, other source, form, kept list, on-demand Xtream")
+        print("PASS: load of a list: steps, guide always read, Annuler, two refreshes, guide that fails, other source, form, kept list, on-demand Xtream")
     }
 }
 

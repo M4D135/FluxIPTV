@@ -913,7 +913,7 @@ struct FluxScreen: View, Equatable {
         return page != .player && entranceItem == nil && !addingSource && editingSource == nil
     }
     private var loadingPanel: some View {
-        ListLoadingPanel(state: library.listLoading, toggleGuide: { library.toggleGuideSetting() }, cancel: { library.cancelLoading() })
+        ListLoadingPanel(state: library.listLoading, cancel: { library.cancelLoading() })
             .transition(.opacity)
             .deskBoxed()
     }

@@ -7,7 +7,8 @@ import AppKit
 // live pendant loading liste. aussi si on charge liste on reste fond accueil
 // et pas d'acces a la barre" (David, 4/12): the panel that stands in the
 // middle of the home screen while a list is asked of its provider, and in the
-// form of a source being added.
+// form of a source being added. The guide has no box any more (David, 7/12):
+// it is always read, and only « Annuler » gives the load up.
 
 extension ListLoading.Step {
     /// The symbol and the colour of its icon in the dock.
@@ -30,54 +31,39 @@ extension ListLoading.Step {
 }
 
 extension IPTVLibrary {
-    /// The setting of the guide, turned over where the panel shows it.
-    func toggleGuideSetting() {
-        UserDefaults.standard.set(!Self.guideEnabled, forKey: Self.guideEnabledKey)
-        guideSettingChanged()
-    }
-
     /// The keys of a keyboard or of a gamepad while the panel stands: they
-    /// reach its two controls and nothing else.
+    /// reach its one control and nothing else.
     func loadingPanel(_ action: RemoteAction) {
-        listLoading.press(action, toggleGuide: toggleGuideSetting, cancel: cancelLoading)
+        listLoading.press(action, cancel: cancelLoading)
     }
     #if os(macOS)
     func loadingPanel(_ press: KeyPress) {
-        listLoading.press(press, toggleGuide: toggleGuideSetting, cancel: cancelLoading)
+        listLoading.press(press, cancel: cancelLoading)
     }
     #endif
 }
 
 extension ListLoadingState {
-    func press(_ action: RemoteAction, toggleGuide: () -> Void, cancel: () -> Void) {
+    func press(_ action: RemoteAction, cancel: () -> Void) {
         switch action {
-        case .up, .left: selected = .guide
-        case .down, .right: selected = .cancel
-        case .select: if selected == .cancel { cancel() } else { toggleGuide() }
-        case .back: cancel()
+        case .select, .back: cancel()
         default: break
         }
     }
 
     #if os(macOS)
-    /// A key held down goes on moving and never presses again: the setting of
-    /// the guide was turned over at each of its repeats.
-    func press(_ press: KeyPress, toggleGuide: () -> Void, cancel: () -> Void) {
+    /// A key held down goes on moving and never presses again: « Annuler » was
+    /// pressed at each of its repeats otherwise.
+    func press(_ press: KeyPress, cancel: () -> Void) {
         let action: RemoteAction
         switch press.key {
-        case .upArrow: action = .up
-        case .downArrow: action = .down
-        case .leftArrow: action = .left
-        case .rightArrow: action = .right
-        case .tab, "\u{19}": action = selected == .guide ? .down : .up
         case .return, .space: action = .select
         case .escape: action = .back
         default: return
         }
-        let presses = action == .select || action == .back
-        guard press.phase == .down || (press.phase == .repeat && !presses) else { return }
-        if presses { dropsRepeats = true }
-        self.press(action, toggleGuide: toggleGuide, cancel: cancel)
+        guard press.phase == .down else { return }
+        dropsRepeats = true
+        self.press(action, cancel: cancel)
     }
     #endif
 }
@@ -85,12 +71,10 @@ extension ListLoadingState {
 struct ListLoadingPanel: View {
     @ObservedObject var state: ListLoadingState
     /// Written where it was: the same in the form of a source and in the window.
-    let toggleGuide: () -> Void
     let cancel: () -> Void
     /// The window hears the keys of a Mac for its panel, as it does for its
     /// messages; over the form of a source the panel hears them itself.
     var hearsKeys = false
-    @AppStorage(IPTVLibrary.guideEnabledKey) private var guideEnabled = IPTVLibrary.guideEnabledDefault
     @Environment(\.fluxWindowLook) private var look
     @Environment(\.fluxScreenAccent) private var screenAccent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -103,7 +87,7 @@ struct ListLoadingPanel: View {
     #elseif os(macOS)
     @FocusState private var hasKeys: Bool
     #endif
-    static let guideID = "list-loading-guide", cancelID = "list-loading-cancel"
+    static let cancelID = "list-loading-cancel"
 
     var body: some View {
         let u = unit
@@ -117,14 +101,7 @@ struct ListLoadingPanel: View {
                 HStack(alignment: .top, spacing: 8 * u) { ForEach(ListLoading.Step.allCases) { column($0, u) } }
             }
             bar(u)
-            if listed {
-                VStack(spacing: 14 * u) { guideKey(u); cancelKey(u) }
-            } else {
-                HStack(spacing: 20 * u) { guideKey(u); cancelKey(u) }
-                    #if os(tvOS)
-                    .focusSection()
-                    #endif
-            }
+            cancelKey(u)
         }
         .padding(.horizontal, 34 * u).padding(.vertical, 28 * u)
         .frame(maxWidth: (listed ? 560 : 1000) * u)
@@ -135,18 +112,17 @@ struct ListLoadingPanel: View {
         .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("list-loading")
         #if os(tvOS)
-        .defaultFocus($focus, Self.guideID)
+        .defaultFocus($focus, Self.cancelID)
         // What the panel covers is only put out of reach: the focus stays
         // there until the panel asks for it, and a cover that is closing
         // keeps it a moment longer.
         .task {
             for _ in 0..<40 {
                 await Task.yield()
-                guard !Task.isCancelled, FluxFocusLedger.shared.real != Self.guideID,
-                      FluxFocusLedger.shared.real != Self.cancelID else { return }
+                guard !Task.isCancelled, FluxFocusLedger.shared.real != Self.cancelID else { return }
                 focus = nil
                 await Task.yield()
-                focus = Self.guideID
+                focus = Self.cancelID
                 do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
             }
         }
@@ -154,12 +130,12 @@ struct ListLoadingPanel: View {
         .focusable().focusEffectDisabled().focused($hasKeys)
         .onKeyPress(phases: [.down, .repeat]) { press in
             guard hearsKeys else { return .ignored }
-            state.press(press, toggleGuide: toggleGuide, cancel: cancel)
+            state.press(press, cancel: cancel)
             // No key goes past the panel.
             return .handled
         }
         .task {
-            state.selected = .guide
+            state.selected = .cancel
             // What was being typed under the panel is not typed in it.
             if NSApp.keyWindow?.firstResponder is NSText { NSApp.keyWindow?.makeFirstResponder(nil) }
             for _ in 0..<10 where !hasKeys {
@@ -222,8 +198,7 @@ struct ListLoadingPanel: View {
             .frame(width: side, height: side)
             .background(shape.fill(LinearGradient(colors: [step.tint.opacity(0.74), step.tint.opacity(0.36)], startPoint: .top, endPoint: .bottom)))
             .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.60), step.tint.opacity(0.28)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            .saturation(status == .off ? 0.2 : 1)
-            .opacity(status == .waiting ? 0.55 : status == .off ? 0.40 : 1)
+            .opacity(status == .waiting ? 0.55 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: status)
             .accessibilityHidden(true)
     }
@@ -242,8 +217,6 @@ struct ListLoadingPanel: View {
                 Text(count, format: .number).monospacedDigit()
             case .unavailable:
                 Text(InterfaceLanguage.text("Indisponible")).foregroundStyle(Color(red: 1, green: 0.74, blue: 0.40))
-            case .off:
-                Text(InterfaceLanguage.text("Sans guide")).foregroundStyle(.white.opacity(0.62))
             case .onDemand:
                 Text(InterfaceLanguage.text("À la demande")).foregroundStyle(.white.opacity(0.78))
             }
@@ -285,44 +258,7 @@ struct ListLoadingPanel: View {
         .accessibilityIdentifier("list-loading-bar")
     }
 
-    // MARK: The two controls
-
-    private func guideKey(_ u: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18 * u, style: .continuous)
-        let box = RoundedRectangle(cornerRadius: 9 * u, style: .continuous)
-        return key(Self.guideID, .guide, radius: 18 * u, action: toggleGuide) {
-            HStack(spacing: 16 * u) {
-                box.fill(guideEnabled ? AnyShapeStyle(accents[0]) : AnyShapeStyle(.white.opacity(0.08)))
-                    .overlay(box.strokeBorder(.white.opacity(guideEnabled ? 0.30 : 0.62), lineWidth: max(1, 2 * u)))
-                    .overlay {
-                        if guideEnabled {
-                            Image(systemName: "checkmark").font(.system(size: 18 * u, weight: .heavy)).foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.75), radius: 1.5 * u)
-                        }
-                    }
-                    .frame(width: 32 * u, height: 32 * u)
-                VStack(alignment: .leading, spacing: 1 * u) {
-                    Text(InterfaceLanguage.text("Charger le guide des programmes")).font(.system(size: 23 * u, weight: .semibold))
-                        .lineLimit(1).minimumScaleFactor(0.75)
-                    Text(InterfaceLanguage.text("Sans guide, la liste s’ouvre plus vite.")).font(.system(size: 19 * u))
-                        .foregroundStyle(.white.opacity(0.72)).lineLimit(1).minimumScaleFactor(0.75)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 18 * u)
-            .frame(height: 70 * u)
-            .background(.white.opacity(0.07), in: shape)
-            .contentShape(shape)
-        }
-        .accessibilityLabel(InterfaceLanguage.text("Charger le guide des programmes"))
-        .accessibilityHint(InterfaceLanguage.text("Sans guide, la liste s’ouvre plus vite."))
-        .accessibilityValue(guideEnabled ? "Activé" : "Désactivé")
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityIdentifier(Self.guideID)
-        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
-        .background(TVCatalogControlFrameProbe(identifier: Self.guideID).allowsHitTesting(false))
-        #endif
-    }
+    // MARK: The one control
 
     private func cancelKey(_ u: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18 * u, style: .continuous)
@@ -337,6 +273,9 @@ struct ListLoadingPanel: View {
         }
         .fluxShortcut(cancel: true)
         .accessibilityIdentifier(Self.cancelID)
+        #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+        .background(TVCatalogControlFrameProbe(identifier: Self.cancelID).allowsHitTesting(false))
+        #endif
     }
 
     private func key<Label: View>(_ id: String, _ control: ListLoadingState.Control, radius: CGFloat,
@@ -369,7 +308,7 @@ struct ListLoadingScreen: View {
         ZStack {
             FluxBackdrop()
             FluxSpaceStage(space: .home, kind: library.contentKind)
-            ListLoadingPanel(state: library.listLoading, toggleGuide: { library.toggleGuideSetting() }, cancel: cancel, hearsKeys: true)
+            ListLoadingPanel(state: library.listLoading, cancel: cancel, hearsKeys: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

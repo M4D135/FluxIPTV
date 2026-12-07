@@ -15,10 +15,10 @@ struct ListSynchronization: Equatable {
 /// changes redraws the panel, and no screen of the library with it.
 @MainActor
 final class ListLoadingState: ObservableObject {
-    enum Control { case guide, cancel }
-    @Published private(set) var value = ListLoading(guide: true)
+    enum Control { case cancel }
+    @Published private(set) var value = ListLoading()
     /// The control that the keys of a Mac are on.
-    @Published var selected = Control.guide
+    @Published var selected = Control.cancel
     /// The panel came, or went, under a key that may still be held: it does
     /// nothing more before it is pressed again.
     var dropsRepeats = false
@@ -48,16 +48,11 @@ final class IPTVLibrary: ObservableObject {
     private var catalogStore = CatalogStore()
     /// When the list on screen was read at its provider; nil for a file, which has no provider.
     @Published private(set) var listFetched: Date?
-    /// "guide des programme aussi on active ou pas" (David, 2/12).
-    static let guideEnabledKey = "fluxiptv.guide.enabled"
-    /// No screen of an iPhone or of an iPad shows a programme: their lists do
-    /// not wait for a guide that nobody asked for.
-    #if os(iOS)
-    nonisolated static let guideEnabledDefault = false
-    #else
-    nonisolated static let guideEnabledDefault = true
-    #endif
-    static var guideEnabled: Bool { UserDefaults.standard.object(forKey: guideEnabledKey) as? Bool ?? guideEnabledDefault }
+    // The guide has no setting any more (David, 7/12 : « la case a cocher au
+    // chargement de la liste des programe et la desactivation de celui ci c
+    // inutile »). It is always read: per channel on demand for Xtream without a
+    // manual XMLTV, whole otherwise. The retired key is dropped by
+    // `FluxRetiredPreferences` at the launch.
     private var guideIndex = EPGIndex.empty
     private var guideEndpoints: [UUID: URL] = [:]
     private var guideRequestedFor: UUID?
@@ -361,7 +356,7 @@ final class IPTVLibrary: ObservableObject {
         loadedCatalogSourceID = source.id
         contentKind = kind
         guideModeForSelected = .onDemand
-        guideStatus = Self.guideEnabled ? .ready : .disabled
+        guideStatus = .ready
         restoreBrowsingContext()
         updateResults(clear: true)
     }
@@ -1060,7 +1055,7 @@ final class IPTVLibrary: ObservableObject {
     private func beginSynchronization(of sourceID: UUID, id: UUID, inForm: Bool = false, guideOnDemand: Bool? = nil) {
         let onDemand = guideOnDemand ?? isOnDemandSource(sourceID)
         let hasList = loadedCatalogSourceID != nil || listBefore != nil || catalogStore.keptDate(sourceID) != nil
-        listLoading.restart(ListLoading(guide: Self.guideEnabled, guideOnDemand: onDemand))
+        listLoading.restart(ListLoading(guideOnDemand: onDemand))
         synchronization = ListSynchronization(id: id, sourceID: sourceID, hasList: hasList, inForm: inForm)
     }
 
@@ -1070,7 +1065,7 @@ final class IPTVLibrary: ObservableObject {
         guard let id = selectedSourceID else { return }
         if isOnDemandSource(id) {
             updateOnDemandGuideStatus()
-            if Self.guideEnabled && !wantedGuideChannels.isEmpty {
+            if !wantedGuideChannels.isEmpty {
                 channelGuide.want(wantedGuideChannels)
                 updateOnDemandGuideStatus()
             }
@@ -1723,10 +1718,10 @@ extension IPTVLibrary {
             guard let self else { return }
             if scheduleChanged { self.guideRevision &+= 1 }
             if let id = self.selectedSourceID, self.isOnDemandSource(id) {
-                self.guideStatus = Self.guideEnabled ? (isLoading ? .loading : .ready) : .disabled
+                self.guideStatus = isLoading ? .loading : .ready
             }
         }
-        guide.setEnabled(Self.guideEnabled)
+        guide.setEnabled(true)
         let language = Self.currentGuideLanguage()
         guide.setLanguage(language)
         if guideLanguage == nil { guideLanguage = language }
@@ -1737,7 +1732,7 @@ extension IPTVLibrary {
     }
 
     private func fetchOnDemandChannelProgrammes(for item: IPTVItem) async throws -> [EPGProgramme] {
-        guard Self.guideEnabled, item.kind == .live else { return [] }
+        guard item.kind == .live else { return [] }
         #if FLUX_CATALOG_UI_TESTING
         if let fixtureFetch = fixtureChannelGuideFetch {
             return try await fixtureFetch(item)
@@ -1756,11 +1751,7 @@ extension IPTVLibrary {
 
     private func updateOnDemandGuideStatus() {
         guard let id = selectedSourceID, isOnDemandSource(id) else { return }
-        if !Self.guideEnabled {
-            guideStatus = .disabled
-        } else {
-            guideStatus = (_channelGuide?.hasInFlight == true) ? .loading : .ready
-        }
+        guideStatus = (_channelGuide?.hasInFlight == true) ? .loading : .ready
     }
 
     private func syncGuideLanguageIfNeeded() {
@@ -1771,7 +1762,7 @@ extension IPTVLibrary {
         guideLanguage = language
         guard hadPrevious else { return }
         _channelGuide?.setLanguage(language)
-        if Self.guideEnabled && !wantedGuideChannels.isEmpty {
+        if !wantedGuideChannels.isEmpty {
             channelGuide.want(wantedGuideChannels)
             updateOnDemandGuideStatus()
         }
@@ -1780,7 +1771,7 @@ extension IPTVLibrary {
     /// Declares the live channels currently visible (or focused / playing) on
     /// screen. For on-demand sources, fetches only missing or stale channels
     /// (at most 3 at once, newest wish first, cancelling wishes that left the
-    /// screen). Whole-XMLTV sources ignore this call; turned off, nothing is asked.
+    /// screen). Whole-XMLTV sources ignore this call.
     func wantProgrammes(for channels: [IPTVItem]) {
         guard let id = selectedSourceID else { return }
         var filtered: [IPTVItem] = []
@@ -1793,11 +1784,6 @@ extension IPTVLibrary {
         }
         wantedGuideChannels = filtered
         syncGuideLanguageIfNeeded()
-        guard Self.guideEnabled else {
-            _channelGuide?.setEnabled(false)
-            guideStatus = .disabled
-            return
-        }
         guard isOnDemandSource(id) else { return }
         channelGuide.setEnabled(true)
         if synchronization?.sourceID == id, !listLoading.value.listInstalled {
@@ -1809,13 +1795,13 @@ extension IPTVLibrary {
 
     /// True while programmes for `item` are currently queued or being fetched.
     func isLoadingProgrammes(for item: IPTVItem) -> Bool {
-        guard Self.guideEnabled, let id = selectedSourceID, item.sourceID == id else { return false }
+        guard let id = selectedSourceID, item.sourceID == id else { return false }
         if isOnDemandSource(id) { return _channelGuide?.isLoading(item) ?? false }
         return guideStatus == .loading
     }
 
     func programmes(for item: IPTVItem, from date: Date = Date(), before end: Date? = nil, limit: Int = 24) -> [EPGProgramme] {
-        guard Self.guideEnabled, let id = selectedSourceID, item.sourceID == id else { return [] }
+        guard let id = selectedSourceID, item.sourceID == id else { return [] }
         if isOnDemandSource(id) {
             return _channelGuide?.programmes(for: item, from: date, before: end, limit: limit) ?? []
         }
@@ -1823,7 +1809,7 @@ extension IPTVLibrary {
     }
 
     func currentProgramme(for item: IPTVItem, at date: Date = Date()) -> EPGProgramme? {
-        guard Self.guideEnabled, let id = selectedSourceID, item.sourceID == id else { return nil }
+        guard let id = selectedSourceID, item.sourceID == id else { return nil }
         if isOnDemandSource(id) {
             return _channelGuide?.currentProgramme(for: item, at: date)
         }
@@ -1903,10 +1889,10 @@ extension IPTVLibrary {
             guideModeForSelected = targetMode
         }
         if onDemand {
-            channelGuide.setEnabled(Self.guideEnabled)
+            channelGuide.setEnabled(true)
             syncGuideLanguageIfNeeded()
             updateOnDemandGuideStatus()
-            if Self.guideEnabled && !wantedGuideChannels.isEmpty && (synchronization?.sourceID != id || listLoading.value.listInstalled) {
+            if !wantedGuideChannels.isEmpty && (synchronization?.sourceID != id || listLoading.value.listInstalled) {
                 channelGuide.want(wantedGuideChannels)
                 updateOnDemandGuideStatus()
             }
@@ -1927,15 +1913,6 @@ extension IPTVLibrary {
         #if FLUX_CATALOG_UI_TESTING
         if fixtureGuideSource == id { return }
         #endif
-        // Turned off, the guide is not asked of the provider, and what was read of it is let go.
-        guard Self.guideEnabled else {
-            if guideTask != nil || guideFetched != nil || (_channelGuide?.cachedChannelCount ?? 0) > 0 {
-                resetGuide(keepWishes: true)
-            }
-            _channelGuide?.setEnabled(false)
-            guideStatus = .disabled
-            return
-        }
         if isOnDemandSource(id) {
             channelGuide.setEnabled(true)
             syncGuideLanguageIfNeeded()
@@ -2007,40 +1984,6 @@ extension IPTVLibrary {
         return try await ProgrammeGuideStore.fetch(url, preferredLanguages: preferredLanguages)
     }
 
-    /// The setting of the guide has changed: turned on, the guide is read for whoever was waiting
-    /// for it ("à l'activation … pour récup guide", David, 2/12); turned off, it is let go. While a
-    /// list loads its last step comes or goes, and nothing else is asked again (David, 4/12).
-    func guideSettingChanged() {
-        if synchronization != nil { listLoading.update { $0.setGuide(Self.guideEnabled) } }
-        guard let id = selectedSourceID else { return }
-        if Self.guideEnabled {
-            if isOnDemandSource(id) {
-                channelGuide.setEnabled(true)
-                syncGuideLanguageIfNeeded()
-                if !wantedGuideChannels.isEmpty && (synchronization?.sourceID != id || listLoading.value.listInstalled) {
-                    channelGuide.want(wantedGuideChannels)
-                }
-                updateOnDemandGuideStatus()
-                return
-            }
-            if guideStatus == .disabled { guideStatus = .unavailable }
-            guard guideRequestedFor == id else { return }
-            if synchronization == nil { Task { await self.loadGuide(force: true) } }
-            // The load reads it as its last step, or gives it back when it is
-            // given up or when it fails (`endSynchronization`).
-            else if guideFetched == nil, guideTask == nil { guideStatus = .loading }
-        } else {
-            resetGuide(keepWishes: true)
-            _channelGuide?.setEnabled(false)
-            guideStatus = .disabled
-            // Nothing was left but the guide.
-            if let running = synchronization, running.id == loadID, listLoading.value.isComplete {
-                loadTask?.cancel()
-                finishLoading(running.id)
-            }
-        }
-    }
-
     /// Gives up the guide being read, and keeps the one that was there.
     private func stopGuide() {
         guard guideTask != nil || guideStatus == .loading else { return }
@@ -2072,15 +2015,11 @@ extension IPTVLibrary {
         guard let id = selectedSourceID else { return }
         while !Task.isCancelled, selectedSourceID == id {
             if isOnDemandSource(id) {
-                if Self.guideEnabled {
-                    syncGuideLanguageIfNeeded()
-                    if !wantedGuideChannels.isEmpty && (synchronization?.sourceID != id || listLoading.value.listInstalled) {
-                        channelGuide.want(wantedGuideChannels)
-                    }
-                    updateOnDemandGuideStatus()
-                } else {
-                    guideStatus = .disabled
+                syncGuideLanguageIfNeeded()
+                if !wantedGuideChannels.isEmpty && (synchronization?.sourceID != id || listLoading.value.listInstalled) {
+                    channelGuide.want(wantedGuideChannels)
                 }
+                updateOnDemandGuideStatus()
                 #if FLUX_CATALOG_UI_TESTING
                 if fixtureOnDemandSource == id { return }
                 #endif
@@ -2131,7 +2070,7 @@ extension IPTVLibrary {
         fixtureOnDemandSource = sourceID
         fixtureChannelGuideFetch = fetch
         guideModeForSelected = .onDemand
-        channelGuide.setEnabled(Self.guideEnabled)
+        channelGuide.setEnabled(true)
         updateOnDemandGuideStatus()
         guideRevision &+= 1
     }
