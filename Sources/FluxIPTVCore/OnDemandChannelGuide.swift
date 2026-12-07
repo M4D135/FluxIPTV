@@ -24,6 +24,9 @@ public final class OnDemandChannelGuide {
         public var maxCachedChannels: Int
         /// Cap on a single wish call so callers stay bounded by screen size.
         public var maxWishedChannels: Int
+        /// Cap on the warming of channels a screen will likely ask for, at a
+        /// time (« Plus de tampon pour la fluidité », chantier 3, David 7/12).
+        public var maxWarmConcurrent: Int
 
         public init(
             maxConcurrent: Int = 3,
@@ -33,7 +36,8 @@ public final class OnDemandChannelGuide {
             emptyFreshness: TimeInterval = 30 * 60,
             failureCooldown: TimeInterval = 2 * 60,
             maxCachedChannels: Int = 500,
-            maxWishedChannels: Int = 64
+            maxWishedChannels: Int = 64,
+            maxWarmConcurrent: Int = 4
         ) {
             self.maxConcurrent = max(1, maxConcurrent)
             self.maxFreshness = maxFreshness
@@ -43,6 +47,7 @@ public final class OnDemandChannelGuide {
             self.failureCooldown = failureCooldown
             self.maxCachedChannels = max(1, maxCachedChannels)
             self.maxWishedChannels = max(1, maxWishedChannels)
+            self.maxWarmConcurrent = max(1, maxWarmConcurrent)
         }
     }
 
@@ -76,6 +81,9 @@ public final class OnDemandChannelGuide {
         let item: IPTVItem
         let generation: UInt64
         let order: Int
+        /// A wish of the warming of channels a screen will likely ask for:
+        /// it waits behind every wish of the screen (chantier 3, David 7/12).
+        let warm: Bool
     }
 
     public let policy: Policy
@@ -96,6 +104,9 @@ public final class OnDemandChannelGuide {
     private var wishGeneration: UInt64 = 0
     private var accessCounter: UInt64 = 0
     private var wishedKeys = Set<ChannelKey>()
+    /// The keys of the fetches in flight for the warming (chantier 3): a wish
+    /// of the screen never cancels them, and a video starting drops them.
+    private var warmKeys = Set<ChannelKey>()
     private var pending: [PendingWish] = []
     private var inFlight: [ChannelKey: (id: UUID, task: Task<Void, Never>)] = [:]
     private var cache: [ChannelKey: Entry] = [:]
@@ -144,8 +155,9 @@ public final class OnDemandChannelGuide {
             unique.append((key, item))
         }
         let wasLoading = hasInFlight
-        // Cancel wishes that left the screen.
-        for (key, running) in inFlight where !seen.contains(key) {
+        // Cancel wishes that left the screen. The warming of channels a screen
+        // will likely ask for is left alone: it waits behind this wish (David, 7/12).
+        for (key, running) in inFlight where !seen.contains(key) && !warmKeys.contains(key) {
             running.task.cancel()
             inFlight.removeValue(forKey: key)
         }
@@ -153,7 +165,10 @@ public final class OnDemandChannelGuide {
         for wish in pending where seen.contains(wish.key) {
             priorPending[wish.key] = wish
         }
+        // The waiting of the warming survives a wish of the screen.
+        let keptWarm = pending.filter { $0.warm }
         pending.removeAll(keepingCapacity: true)
+        pending = keptWarm
         wishedKeys = seen
         wishGeneration &+= 1
         let currentGen = wishGeneration
@@ -167,16 +182,57 @@ public final class OnDemandChannelGuide {
             // Newly wished channels get the newer generation so they jump ahead
             // of older pending wishes ("newest wish first").
             let generation = priorPending[key]?.generation ?? currentGen
-            pending.append(PendingWish(key: key, item: item, generation: generation, order: index))
+            pending.append(PendingWish(key: key, item: item, generation: generation, order: index, warm: false))
         }
         pending.sort { a, b in
             if a.generation != b.generation { return a.generation > b.generation }
             return a.order < b.order
         }
+        // A wish of the screen never waits behind a warming channel: the warm
+        // fetches give their place up (chantier 3, David 7/12).
+        while inFlight.count >= policy.maxConcurrent, pending.contains(where: { !$0.warm }) {
+            guard let victim = inFlight.keys.first(where: { warmKeys.contains($0) }) else { break }
+            let running = inFlight.removeValue(forKey: victim)
+            warmKeys.remove(victim)
+            running?.task.cancel()
+        }
         pump()
         if wasLoading != hasInFlight {
             onChange?(false, hasInFlight)
         }
+    }
+
+    /// « Plus de tampon pour la fluidité » (chantier 3, David 7/12) : channels
+    /// a screen will likely ask for, warmed in the background. They wait behind
+    /// every wish of the screen — they never jump ahead of it, and never more
+    /// than `policy.maxWarmConcurrent` fetches at once. Channels already fresh
+    /// are left alone; `cancelWarm()`, a video starting, drops them all.
+    public func warm(_ channels: [IPTVItem]) {
+        guard isEnabled else { return }
+        let currentNow = now()
+        for (index, item) in channels.enumerated() {
+            guard let key = ChannelKey(item: item), inFlight[key] == nil,
+                  !pending.contains(where: { $0.key == key }),
+                  !(cache[key].map { isFresh($0, at: currentNow) } ?? false) else { continue }
+            pending.append(PendingWish(key: key, item: item, generation: 0, order: index, warm: true))
+        }
+        pump()
+    }
+
+    /// « arrêt si l'utilisateur lance une lecture » (chantier 3, David 7/12):
+    /// a video starting drops every warming channel, in flight and waiting.
+    /// The wishes of the screen and what the cache holds are untouched.
+    public func cancelWarm() {
+        let victims = inFlight.keys.filter { warmKeys.contains($0) }
+        let waiting = pending.contains(where: { $0.warm })
+        guard !victims.isEmpty || waiting else { return }
+        for key in victims {
+            let running = inFlight.removeValue(forKey: key)
+            warmKeys.remove(key)
+            running?.task.cancel()
+        }
+        pending.removeAll { $0.warm }
+        pump()
     }
 
     public func setEnabled(_ enabled: Bool) {
@@ -202,6 +258,7 @@ public final class OnDemandChannelGuide {
         inFlight.removeAll()
         pending.removeAll()
         wishedKeys.removeAll()
+        warmKeys.removeAll()
         cache.removeAll()
         accessStamp.removeAll()
         if hadData || wasLoading {
@@ -215,6 +272,7 @@ public final class OnDemandChannelGuide {
         inFlight.removeAll()
         pending.removeAll()
         wishedKeys.removeAll()
+        warmKeys.removeAll()
         if wasLoading { onChange?(false, false) }
     }
 
@@ -234,9 +292,17 @@ public final class OnDemandChannelGuide {
 
     private func pump() {
         guard isEnabled else { return }
-        while inFlight.count < policy.maxConcurrent, !pending.isEmpty {
-            let wish = pending.removeFirst()
+        while inFlight.count < policy.maxConcurrent, let index = pending.firstIndex(where: { !$0.warm }) {
+            let wish = pending.remove(at: index)
             guard wishedKeys.contains(wish.key), inFlight[wish.key] == nil else { continue }
+            if let cached = cache[wish.key], isFresh(cached, at: now()) { continue }
+            startFetch(wish)
+        }
+        // The warming waits behind every wish of the screen, and never more
+        // than `policy.maxWarmConcurrent` fetches at once (chantier 3, David 7/12).
+        while inFlight.count < policy.maxWarmConcurrent, let index = pending.firstIndex(where: { $0.warm }) {
+            let wish = pending.remove(at: index)
+            guard inFlight[wish.key] == nil else { continue }
             if let cached = cache[wish.key], isFresh(cached, at: now()) { continue }
             startFetch(wish)
         }
@@ -253,6 +319,7 @@ public final class OnDemandChannelGuide {
                 let programmes = try await self.fetch(item)
                 guard self.epoch == runEpoch, self.inFlight[key]?.id == taskID else { return }
                 self.inFlight.removeValue(forKey: key)
+                self.warmKeys.remove(key)
                 guard self.isEnabled, !Task.isCancelled else {
                     self.pump()
                     return
@@ -263,6 +330,7 @@ public final class OnDemandChannelGuide {
             } catch {
                 guard self.epoch == runEpoch, self.inFlight[key]?.id == taskID else { return }
                 self.inFlight.removeValue(forKey: key)
+                self.warmKeys.remove(key)
                 let cancelled = (error is CancellationError) || Task.isCancelled
                 if !cancelled && self.isEnabled {
                     self.recordFailure(for: key, at: self.now())
@@ -272,6 +340,7 @@ public final class OnDemandChannelGuide {
             }
         }
         inFlight[key] = (taskID, task)
+        if wish.warm { warmKeys.insert(key) }
     }
 
     private func recordSuccess(_ programmes: [EPGProgramme], for key: ChannelKey, at currentNow: Date) -> Bool {

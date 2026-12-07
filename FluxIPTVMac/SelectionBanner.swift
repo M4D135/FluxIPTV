@@ -63,9 +63,13 @@ import UIKit
 
     /// Follows the selected title, or none. `pictures`: whether the screen
     /// shows the artwork of its titles at all; `shade`: how dark its picture
-    /// is made, which composes it again when it changes.
+    /// is made, which composes it again when it changes. `warm`: what the
+    /// neighbours of the selection would ask is asked in the background once
+    /// the selection rests (« Plus de tampon pour la fluidité », chantier 3,
+    /// David 7/12) — it waits for nothing the screen shows.
     func follow(_ item: IPTVItem?, pictures: Bool, shade: SelectionShade,
-                resolve: @escaping @MainActor (IPTVItem) async -> IPTVTitleInfo) {
+                resolve: @escaping @MainActor (IPTVItem) async -> IPTVTitleInfo,
+                warm: @escaping @MainActor (IPTVItem) -> Void = { _ in }) {
         guard item?.id != followed || pictures != followedPictures || shade != followedShade else { return }
         followed = item?.id
         followedPictures = pictures
@@ -86,6 +90,7 @@ import UIKit
                 self.infoItemID = item.id
                 self.info = info
             }
+            warm(item)
             guard pictures else { return }
             let bitmap = await SelectionBackdropComposer.picture(for: item, info: info, shade: shade)
             guard !Task.isCancelled, self.followed == item.id else { return }
@@ -114,6 +119,9 @@ struct SelectionFollower: View {
     let stage: SelectionStage
     let pictures: Bool
     let resolve: @MainActor (IPTVItem) async -> IPTVTitleInfo
+    /// Once the selection rests, the background asking for its neighbours
+    /// (chantier 3, David 7/12). It draws nothing either.
+    var warm: @MainActor (IPTVItem) -> Void = { _ in }
     /// Read here rather than by the screen: a change of it redraws nothing
     /// but this, and composes the picture again (Réglages › Apparence).
     @AppStorage(SelectionShade.storageKey) private var shade: SelectionShade = SelectionShade.defaultValue
@@ -128,7 +136,7 @@ struct SelectionFollower: View {
         Color.clear.frame(width: 0, height: 0)
             .allowsHitTesting(false).accessibilityHidden(true)
             .onChange(of: Key(id: item?.id, pictures: pictures, shade: shade), initial: true) { _, _ in
-                stage.follow(item, pictures: pictures, shade: shade, resolve: resolve)
+                stage.follow(item, pictures: pictures, shade: shade, resolve: resolve, warm: warm)
             }
     }
 }

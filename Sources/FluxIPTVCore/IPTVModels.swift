@@ -111,7 +111,7 @@ public struct IPTVDetails: Hashable, Codable, Sendable {
 
 /// One credit explicitly supplied by the source. A missing character, job,
 /// or portrait stays absent; the app never infers a person from a film title.
-public struct IPTVPersonCredit: Identifiable, Hashable, Sendable {
+public struct IPTVPersonCredit: Identifiable, Hashable, Codable, Sendable {
     public let name: String
     public let role: String?
     private let portrait: String?
@@ -127,7 +127,7 @@ public struct IPTVPersonCredit: Identifiable, Hashable, Sendable {
 
 /// Rich credits live on the few fetched title details, not on every item of
 /// a large catalogue. The order within a category is the provider's order.
-public struct IPTVTitleCredits: Hashable, Sendable {
+public struct IPTVTitleCredits: Hashable, Codable, Sendable {
     public var cast: [IPTVPersonCredit]
     public var directors: [IPTVPersonCredit]
     public var producers: [IPTVPersonCredit]
@@ -179,7 +179,7 @@ public struct IPTVTitleCredits: Hashable, Sendable {
 /// details, and the wide picture that a list of titles seldom carries. Kept
 /// for the few titles asked about, never for a whole catalogue: a field more
 /// in `IPTVDetails` would weigh on each of the tens of thousands of titles.
-public struct IPTVTitleInfo: Hashable, Sendable {
+public struct IPTVTitleInfo: Hashable, Codable, Sendable {
     public internal(set) var playbackExtension: String?
     public internal(set) var directMediaURL: URL?
     public var details: IPTVDetails

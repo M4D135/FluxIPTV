@@ -4868,6 +4868,28 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
     }
 
+    /// « Plus de tampon pour la fluidité (mesurer d'abord) » — chantier 3,
+    /// 7/12 : the walk the buffer is measured on, one pass before and after.
+    /// Down a page of 58 093 films, the fiche of the film under it, and back
+    /// to the page: what the application spends on it — its processor time,
+    /// its memory, the parts of the screen it draws again, and the clock of
+    /// the walk, from the first press to the page again.
+    @MainActor
+    func testMeasureScrollingFilmsAndOpeningAFiche() throws {
+        try measureCost("scrolling films and opening a fiche", "movies-many") {
+            let app = XCUIApplication(bundleIdentifier: "com.m4d135.FluxIPTV.TVCatalogUISmoke")
+            let title = app.descendants(matching: .any).matching(identifier: "media-detail-title").firstMatch
+            for _ in 0..<10 { XCUIRemote.shared.press(.down) }
+            XCUIRemote.shared.press(.select)
+            let opened = Date().addingTimeInterval(20 * Self.patience)
+            while !title.exists && Date() < opened { Thread.sleep(forTimeInterval: 0.05) }
+            Thread.sleep(forTimeInterval: 1)
+            XCUIRemote.shared.press(.menu)
+            let closed = Date().addingTimeInterval(20 * Self.patience)
+            while title.exists && Date() < closed { Thread.sleep(forTimeInterval: 0.05) }
+        }
+    }
+
     /// A film playing, its commands shown, for ten seconds.
     @MainActor
     func testMeasureAFilmPlaying() throws {

@@ -4385,6 +4385,9 @@ struct FluxScreen: View, Equatable {
             scrubbing = false; revealPlayerControls()
             // The video ended: the list check that waited for it runs (David, 7/12).
             library.listRefreshCheck(playing: item != nil)
+            // A video started: what was warming in the background is let go
+            // (« arrêt si l'utilisateur lance une lecture », chantier 3, David 7/12).
+            if item != nil { library.cancelGuideWarmUp() }
         }
         .onChange(of: modalOpen) { _, _ in if page == .player { revealPlayerControls() } }
         .onChange(of: voiceOverEnabled) { _, _ in if page == .player { revealPlayerControls() } }
@@ -6550,7 +6553,8 @@ extension FluxScreen {
             // and its picture; it follows the selection without the screen.
             FluxBrowseReader(selection: browse) {
                 SelectionFollower(item: selectionTitle, stage: selectionStage, pictures: artworkEnabled,
-                                  resolve: { [library] item in await library.info(for: item) })
+                                  resolve: { [library] item in await library.info(for: item) },
+                                  warm: { [library] item in library.warmInfoNeighbors(of: item) })
             }
             #if FLUX_CATALOG_UI_TESTING
             SelectionStageProbe(picture: selectionStage.backdrop)

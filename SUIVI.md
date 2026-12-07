@@ -1,5 +1,14 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 7 décembre, 11 h 50 · 0.9.60 (102) en cours — Pourquoi c'est rapide : six requêtes JSON pour la liste, le reste à l'écran
+
+Pourquoi c'est rapide : en Xtream, Dock IPTV ne fait que 6 requêtes JSON (3 listes + 3
+catégories) ; les fiches (`get_vod_info`), les épisodes (`get_series_info`) et le guide
+(`get_short_epg`, chaîne par chaîne) ne sont demandés qu'à l'écran. D'autres lecteurs
+téléchargent tout le XMLTV (souvent des dizaines à centaines de Mo) et toutes les fiches au
+rafraîchissement — d'où leurs 2 minutes. Rien ne manque ; le coût est payé plus tard, à
+l'ouverture d'une fiche ou d'un guide.
+
 ## 7 décembre, 8 h 45 · 0.9.59 (101) — Séjour installée à son tour : les deux Apple TV en 0.9.59, jamais lancées
 
 **Séjour est en 0.9.59 (101).** `FluxIPTVTV` restait présent en arrière-plan, écran éteint à

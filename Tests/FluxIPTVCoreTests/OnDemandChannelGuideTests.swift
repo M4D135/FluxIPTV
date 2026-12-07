@@ -224,4 +224,103 @@ final class OnDemandChannelGuideTests: XCTestCase {
         XCTAssertEqual(calls, 2, "disabled guide must make zero requests")
         XCTAssertFalse(guide.hasInFlight)
     }
+
+    /// « Plus de tampon pour la fluidité » (chantier 3, David 7/12) : the
+    /// warming of channels a screen will likely ask for waits behind every
+    /// wish of the screen, never more than four fetches at once, is dropped
+    /// whole by `cancelWarm()` — a video starting — and leaves a fresh cache
+    /// alone.
+    func testWarmWaitsBehindTheScreenWishesCapsAtFourAndStopsOnCancel() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        final class GateBox: @unchecked Sendable {
+            let lock = NSLock()
+            var active = 0
+            var maxActive = 0
+            var gates: [String: CheckedContinuation<[EPGProgramme], Error>] = [:]
+            var cancelled: [String] = []
+        }
+        let box = GateBox()
+        var started: [String] = []
+        var calls: [String: Int] = [:]
+
+        let guide = OnDemandChannelGuide(policy: .init(maxConcurrent: 3), now: { base }) { item in
+            let id = item.xtreamStreamID!
+            calls[id, default: 0] += 1
+            started.append(id)
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    box.lock.withLock {
+                        box.active += 1
+                        box.maxActive = max(box.maxActive, box.active)
+                        box.gates[id] = continuation
+                    }
+                }
+            } onCancel: {
+                let pending = box.lock.withLock { () -> CheckedContinuation<[EPGProgramme], Error>? in
+                    box.cancelled.append(id)
+                    if let cont = box.gates.removeValue(forKey: id) {
+                        box.active -= 1
+                        return cont
+                    }
+                    return nil
+                }
+                pending?.resume(throwing: CancellationError())
+            }
+        }
+
+        func finish(_ id: String, title: String) {
+            let pending = box.lock.withLock { () -> CheckedContinuation<[EPGProgramme], Error>? in
+                if let cont = box.gates.removeValue(forKey: id) {
+                    box.active -= 1
+                    return cont
+                }
+                return nil
+            }
+            pending?.resume(returning: [
+                EPGProgramme(channelID: id, title: title, start: base, end: base.addingTimeInterval(3600))
+            ])
+        }
+
+        let channels = (1...6).map { channel($0) }
+        // The warming starts at most four at a time; the rest waits.
+        guide.warm(Array(channels[0..<6]))
+        try await waitUntil("4 warming requests started") { started.count == 4 }
+        XCTAssertEqual(started, ["1", "2", "3", "4"])
+        XCTAssertEqual(box.lock.withLock { box.maxActive }, 4)
+        XCTAssertEqual(guide.pendingCount, 2)
+
+        // A wish of the screen on a channel already warming leaves the warming
+        // alone: nothing is cancelled, the waiting of the warming survives.
+        guide.want([channels[1]])
+        try await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(box.lock.withLock { box.cancelled }, [], "the warming of a channel wished again is left alone")
+        XCTAssertEqual(guide.pendingCount, 2, "the waiting of the warming survives the wish")
+
+        // A wish of the screen never waits behind a warming channel: the warm
+        // fetches give their place up, and the wish runs.
+        let screen = channel(7)
+        guide.want([screen])
+        try await waitUntil("the screen wish started and warm fetches gave their place") {
+            started.contains("7") && box.lock.withLock { box.cancelled.count >= 2 }
+        }
+        finish("7", title: "Sept")
+        try await waitUntil("the screen wish completed") { guide.currentProgramme(for: screen, at: base)?.title == "Sept" }
+        XCTAssertNil(guide.currentProgramme(for: channels[0], at: base), "a cancelled warming leaves nothing behind")
+
+        // « arrêt si l'utilisateur lance une lecture » : cancelWarm drops the
+        // warming, in flight and waiting; the screen and its cache stay.
+        guide.cancelWarm()
+        try await waitUntil("the warming cancelled") { box.lock.withLock { box.cancelled.count >= 5 } }
+        XCTAssertEqual(guide.pendingCount, 0, "no warming waits any more")
+        XCTAssertEqual(guide.currentProgramme(for: screen, at: base)?.title, "Sept", "the cache of the screen stays")
+        XCTAssertEqual(calls["7"], 1, "a fresh channel is never asked again")
+
+        // The warming of a channel the cache holds fresh is not asked again.
+        guide.warm([screen, channel(8)])
+        try await waitUntil("the fresh channel is left alone") { started.count == 7 }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(calls["7"], 1)
+        XCTAssertEqual(started.last, "8", "only the channel the cache does not hold is warmed")
+        guide.cancelWarm()
+    }
 }

@@ -46,6 +46,9 @@ final class IPTVLibrary: ObservableObject {
     private var guideLanguageWatcher: AnyCancellable?
     /// The list of each source, kept on the device between two updates.
     private var catalogStore = CatalogStore()
+    /// The details each source gave for a title, kept on the device with its
+    /// list (« ≈ 300 fiches + disque avec la liste », chantier 3, David 7/12).
+    private var titleInfoStore = TitleInfoStore()
     /// When the list on screen was read at its provider; nil for a file, which has no provider.
     @Published private(set) var listFetched: Date?
     // The guide has no setting any more (David, 7/12 : « la case a cocher au
@@ -83,6 +86,11 @@ final class IPTVLibrary: ObservableObject {
     private var filterToken = UUID()
     private var detailCache: [String: IPTVTitleInfo] = [:]
     private var detailOrder: [String] = []
+    /// The details of the neighbours of the selection, asked in the background
+    /// once the selection rests (« Plus de tampon pour la fluidité », chantier 3).
+    private var infoWarmTask: Task<Void, Never>?
+    /// The warming of the guide of the channels a screen will likely ask for.
+    private var guideWarmTask: Task<Void, Never>?
     @Published private(set) var selectedSourceID: UUID?
     @Published var selectedItemID: String?
     @Published var search = "" {
@@ -368,6 +376,7 @@ final class IPTVLibrary: ObservableObject {
         browsingDefaults = nil
         catalogStore = CatalogStore(directory: directory.appendingPathComponent("lists"), build: build)
         guideStore = ProgrammeGuideStore(directory: directory.appendingPathComponent("guides"))
+        titleInfoStore = TitleInfoStore(directory: directory.appendingPathComponent("fiches"))
         self.sources = sources.map(\.0)
         for (source, secret) in sources { sessionCredentials.store(secret, for: source.id) }
     }
@@ -962,6 +971,8 @@ final class IPTVLibrary: ObservableObject {
     private func activate(_ source: IPTVSource, loaded: IndexedLoad, secret: IPTVSecret?, token: UUID) {
         credentialIssue = nil
         loadTask?.cancel()
+        // A list is on its way in: what was warming for the list before is let go.
+        cancelGuideWarmUp()
         loadID = token
         if selectedSourceID != source.id { prepareBrowsingSource(source.id) }
         listLoading.update { $0.install() }
@@ -979,6 +990,9 @@ final class IPTVLibrary: ObservableObject {
         // What was kept of a source that was changed is sealed with what opened it before.
         if loaded.unavailable.isEmpty { keep(loaded, of: source.id, secret: secret) }
         else { Task { [catalogStore] in await catalogStore.remove(source.id) } }
+        // The list is installed: the guide of the channels most opened is
+        // warmed in the background (chantier 3, David 7/12).
+        warmGuides()
         // Its form is done: the window shows the last step itself.
         synchronization?.inForm = false
         isLoading = listLoading.value.wantsGuide
@@ -1459,24 +1473,69 @@ final class IPTVLibrary: ObservableObject {
     func details(for item: IPTVItem) async -> IPTVDetails { await info(for: item).details }
 
     /// The details of a film or a series and its wide picture, asked of its
-    /// source once and kept for the last 96 titles asked about: the fiche,
-    /// the banner of the selection and the picture behind it share them.
+    /// source once and kept for the last 300 titles used, in memory and on
+    /// the disk with the list (« Plus de tampon pour la fluidité », chantier 3,
+    /// David 7/12) : the fiche, the banner of the selection and the picture
+    /// behind it share them.
+    static let maximumDetails = 300
+
     func info(for item: IPTVItem) async -> IPTVTitleInfo {
-        if let cached = detailCache[item.id] { return cached }
+        if let cached = detailCache[item.id] {
+            if let at = detailOrder.firstIndex(of: item.id) { detailOrder.remove(at: at) }
+            detailOrder.append(item.id)
+            return cached
+        }
         let known = IPTVTitleInfo(item: item)
         guard let source = sources.first(where: { $0.id == item.sourceID }), source.kind == .xtream,
               let secret = try? unlockedSecret(for: item.sourceID), let server = try? IPTVURL.validated(secret.endpoint) else { return known }
+        // What the device kept of this title opens from its disk, not from its provider.
+        if let kept = await titleInfoStore.read(item), !Task.isCancelled {
+            keepDetail(kept, for: item)
+            return kept
+        }
         let token = loadID
         guard let result = try? await XtreamClient().fetchTitleInfo(server: server, username: secret.username, password: secret.password, item: item),
               !Task.isCancelled, token == loadID else { return known }
-        if detailCache[item.id] == nil { detailOrder.append(item.id) }
-        detailCache[item.id] = result
-        if detailOrder.count > 96 { detailCache.removeValue(forKey: detailOrder.removeFirst()) }
+        keepDetail(result, for: item)
+        Task.detached(priority: .utility) { [titleInfoStore] in await titleInfoStore.write(result, for: item) }
         return result
+    }
+
+    private func keepDetail(_ info: IPTVTitleInfo, for item: IPTVItem) {
+        if let at = detailOrder.firstIndex(of: item.id) { detailOrder.remove(at: at) }
+        detailOrder.append(item.id)
+        detailCache[item.id] = info
+        while detailOrder.count > Self.maximumDetails { detailCache.removeValue(forKey: detailOrder.removeFirst()) }
     }
 
     /// What has already been asked of a title's source, without asking it.
     func knownInfo(for item: IPTVItem) -> IPTVTitleInfo? { detailCache[item.id] }
+
+    /// « Plus de tampon pour la fluidité » (chantier 3, David 7/12) : once the
+    /// selection rests, the details its neighbours in the list on screen would
+    /// ask are asked in the background — the fiche of a title then opens from
+    /// the cache instead of from the provider. ±3 in the order the list shows,
+    /// never a channel, never what is already known.
+    func warmInfoNeighbors(of item: IPTVItem) {
+        infoWarmTask?.cancel()
+        guard item.kind != .live else { return }
+        let slice = catalogResults.slice(group: searchScreen ? nil : group)
+        guard let index = slice.index(of: item.id) else { return }
+        var wanted: [IPTVItem] = []
+        for position in max(0, index - 3)..<min(slice.items.count, index + 4) where position != index {
+            let candidate = slice.items[position]
+            guard candidate.kind != .live, detailCache[candidate.id] == nil else { continue }
+            wanted.append(candidate)
+        }
+        guard !wanted.isEmpty else { return }
+        infoWarmTask = Task(priority: .utility) { [weak self] in
+            guard let self else { return }
+            for candidate in wanted {
+                guard !Task.isCancelled else { return }
+                _ = await self.info(for: candidate)
+            }
+        }
+    }
 
     func seasons(for series: IPTVItem) async throws -> [IPTVSeason] {
         guard series.isSeriesCollection else { throw IPTVError.invalidResponse }
@@ -1852,6 +1911,61 @@ extension IPTVLibrary {
         }
         channelGuide.want(filtered)
         updateOnDemandGuideStatus()
+    }
+
+    /// « Plus de tampon pour la fluidité » (chantier 3, David 7/12) : après
+    /// l'installation d'une liste, le guide des chaînes les plus ouvertes est
+    /// redemandé en tâche basse priorité — les Favoris, ce que l'accueil
+    /// propose de reprendre, et les 2 premières rangées de la télévision. Au
+    /// plus ~200 chaînes, au plus 4 requêtes à la fois (politique du guide),
+    /// et il s'arrête dès qu'une vidéo démarre. La liste à l'écran n'attend
+    /// jamais rien d'eux.
+    private func warmGuides() {
+        #if FLUX_CATALOG_UI_TESTING
+        // Le banc compte ce que ses fixtures demandent : le réchauffement du
+        // guide, couvert par les tests du cœur, reste hors de lui (chantier 3).
+        return
+        #else
+        guard let id = selectedSourceID, isOnDemandSource(id), let guide = _channelGuide else { return }
+        var wanted: [IPTVItem] = []
+        var seen = Set<String>()
+        func add(_ items: some Collection<IPTVItem>) {
+            for item in items where wanted.count < 200 {
+                guard item.kind == .live, item.sourceID == id, seen.insert(item.id).inserted else { continue }
+                wanted.append(item)
+            }
+        }
+        // Les Favoris de chaînes…
+        for preset in presets.lists where preset.kind == .live {
+            add(preset.itemIDs.compactMap { catalogIndex.item(id: $0) })
+        }
+        // …ce que l'accueil propose de reprendre : les dernières chaînes vues…
+        if let data = UserDefaults.standard.data(forKey: "fluxiptv.history.v1"),
+           let history = try? JSONDecoder().decode(ViewingHistory.self, from: data) {
+            add(history.entries.values.sorted { $0.updated > $1.updated }.prefix(64).compactMap { catalogIndex.item(id: $0.id) })
+        }
+        // …et les 2 premières rangées de la télévision, dans l'ordre où la
+        // liste les montre (une rangée tient une dizaine de vignettes).
+        add(catalogIndex.items.filter { $0.kind == .live }.prefix(24))
+        guard !wanted.isEmpty else { return }
+        guideWarmTask?.cancel()
+        guideWarmTask = Task(priority: .utility) { [guide] in
+            // Les demandes partent de cette tâche et héritent de sa priorité
+            // basse ; une demande de l'écran passe toujours devant (guide).
+            guide.warm(wanted)
+        }
+        #endif
+    }
+
+    /// « arrêt si l'utilisateur lance une lecture » (chantier 3, David 7/12) :
+    /// une vidéo qui démarre lâche le réchauffement du guide et celui des
+    /// fiches voisines.
+    func cancelGuideWarmUp() {
+        guideWarmTask?.cancel()
+        guideWarmTask = nil
+        infoWarmTask?.cancel()
+        infoWarmTask = nil
+        _channelGuide?.cancelWarm()
     }
 
     /// True while programmes for `item` are currently queued or being fetched.
