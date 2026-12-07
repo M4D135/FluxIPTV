@@ -163,6 +163,10 @@ struct PlaybackSettingsView: View {
     /// The folder whose icon is being chosen.
     @State private var pickingSymbol: String?
     @State private var creatingDockFolder = false
+    /// The free key of The Movie Database: typed once, kept privately, never
+    /// shown back in full. Without it the source stays off (David, 7/12).
+    @State private var tmdbKeyDraft = ""
+    @State private var tmdbKeyStored = false
     @State private var newFolderName = ""
     @State private var newFolderInvalid = false
     @AppStorage(DeskBackBehavior.storageKey) private var backBehavior: DeskBackBehavior = .defaultValue
@@ -235,6 +239,9 @@ struct PlaybackSettingsView: View {
         }
         .onAppear {
             draft = playback.settings
+            // The key is never shown back: only whether one is kept.
+            tmdbKeyStored = TMDBKeyStore.read() != nil
+            tmdbKeyDraft = ""
             if startAtDiagnostic { page = .diagnostic }
             else if let initialPage, pages.contains(initialPage) { page = initialPage }
             else if overPlayback { page = .video }
@@ -1078,6 +1085,50 @@ struct PlaybackSettingsView: View {
         #endif
     }
 
+    /// The free key of The Movie Database, kept in the private storage of the
+    /// application and never shown back. Without it the source stays off; with
+    /// it, the trailers a film files under its number are asked of TMDB, in
+    /// the language of the application first, then that of the film (David,
+    /// 7/12: « je veux les bandes annonces dans leur version originale si pas
+    /// disponible en version de la langue configurée »).
+    @ViewBuilder private var tmdbKeyRow: some View {
+        HStack(spacing: Desk.pt(10)) {
+            Image(systemName: "key.fill").font(Desk.system(14, .medium))
+                .foregroundStyle(tmdbKeyStored ? Color.cyan : Color.secondary).frame(width: Desk.pt(26))
+            TextField("Clé API The Movie Database (TMDB)", text: $tmdbKeyDraft)
+                .textFieldStyle(.plain).font(Desk.font(.body))
+                .onSubmit { saveTMDBKey() }
+                .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(8))
+                .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: Desk.pt(12), style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Desk.pt(12), style: .continuous)
+                        .strokeBorder(tmdbKeyStored ? Color.cyan.opacity(0.45) : .white.opacity(0.12), lineWidth: 1)
+                }
+                .accessibilityIdentifier("settings-tmdb-key")
+                .accessibilityLabel(LocalizedStringKey(tmdbKeyStored ? "Clé TMDB enregistrée" : "Clé API The Movie Database"))
+                #if os(macOS)
+                .focused($typing, equals: "tmdb-key")
+                #endif
+                .deskTarget("field-tmdb-key") { typeIn("tmdb-key") }
+            actionButton("Enregistrer", icon: "checkmark", iconOnly: true, key: "tmdb-key-save") { saveTMDBKey() }
+            if tmdbKeyStored {
+                actionButton("Effacer", icon: "xmark", iconOnly: true, key: "tmdb-key-clear") { clearTMDBKey() }
+            }
+        }
+    }
+
+    private func saveTMDBKey() {
+        TMDBKeyStore.save(tmdbKeyDraft)
+        tmdbKeyStored = TMDBKeyStore.read() != nil
+        tmdbKeyDraft = ""
+    }
+
+    private func clearTMDBKey() {
+        TMDBKeyStore.delete()
+        tmdbKeyStored = false
+        tmdbKeyDraft = ""
+    }
+
     /// Where a folder may go from where it is: the bar, then each folder
     /// that can take it. OK on its key moves it to the next one.
     private func moveDockFolder(_ part: DockSection) {
@@ -1648,8 +1699,9 @@ struct PlaybackSettingsView: View {
                 }
                 DeskToggle(title: "Afficher les jaquettes", isOn: $artwork)
                 DeskToggle(title: "Chercher les bandes-annonces en ligne", isOn: $onlineTrailers)
-                Text("Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube. Le film lui-même n’est jamais lu à leur place.")
+                Text("Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube, et le numéro du film à The Movie Database quand sa clé est enregistrée ci-dessous. Le film lui-même n’est jamais lu à leur place.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                tmdbKeyRow
                 DeskChoice(title: "Taille des cartes", options: [("cinema", "Grand écran"), ("compact", "Compacte")], selection: $density)
             }
             #if !os(tvOS)

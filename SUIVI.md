@@ -1,5 +1,28 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 7 décembre, 12 h 55 · 0.9.60 (102) en cours — Bandes-annonces : clé The Movie Database dans les réglages ; 20 titres mesurés, 16/20 sur Apple TV, 17/20 sur les autres appareils
+
+« On ne trouve jamais les bandes-annonces, c'est relou » (David, 7/12). IMDb n'a pas d'API
+gratuite et lire ses pages est interdit par leurs conditions — c'est The Movie Database (TMDB)
+qui est prévue à la place : une clé gratuite que David crée lui-même, saisie dans Réglages ›
+Fiches et jaquettes, gardée en privé à côté des identifiants (jamais dans le dépôt ni dans un
+journal, jamais montrée en entier), et la source reste éteinte tant qu'aucune clé n'est
+enregistrée. Quand la clé est là et que le fournisseur a donné le numéro du film, les
+bandes-annonces enregistrées sous ce numéro sont demandées : des vidéos YouTube jouées dans la
+fiche (aucun flux n'est extrait), dans la langue de l'application d'abord, puis dans celle du
+film, jamais une troisième langue.
+
+Mesuré sur 20 titres récents et anciens, français et étrangers, avec les requêtes espacées pour
+respecter les limites d'Apple (jamais plus de 15 par minute) : Apple TV (magasin iTunes et
+Internet Archive seulement) a trouvé une bande-annonce pour 16 films sur 20, les autres
+appareils (avec YouTube) pour 17 sur 20. La recherche de films du magasin **répond** — les zéro
+résultat d'avant venaient de rafales de requêtes (« Rate limit has been exceeded », constat du
+7/12 à 9 h) ; l'application, elle, ne rafale jamais : chaque film n'est demandé qu'une fois
+(une bande-annonce trouvée est gardée un mois, une non trouvée redemandée après trois jours).
+Restes à vide : *Joker* (2019), *Le Roi Lion* (2019), *Le Comte de Monte-Cristo* (2024) —
+rien nulle part ; *F1* (2025) — YouTube seul, rien sur Apple TV. Journal complet :
+`release-0.9.60/spark/mesures-chantier-4.log`.
+
 ## 7 décembre, 11 h 50 · 0.9.60 (102) en cours — Pourquoi c'est rapide : six requêtes JSON pour la liste, le reste à l'écran
 
 Pourquoi c'est rapide : en Xtream, Dock IPTV ne fait que 6 requêtes JSON (3 listes + 3

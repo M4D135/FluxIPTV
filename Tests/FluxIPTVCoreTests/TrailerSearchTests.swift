@@ -138,6 +138,35 @@ final class TrailerSearchTests: XCTestCase {
         XCTAssertEqual(first(Array(candidates.prefix(2)), "Le Film", year: 2020, interface: "ja", original: "en"), "teaser-en")
     }
 
+    /// The rule of the language of a fiche, as David wrote it (7/12): « je
+    /// veux les bandes annonces dans leur version originale si pas disponible
+    /// en version de la langue configurée » — the language of the interface
+    /// first, then the version of the film, never a third language.
+    func testTheLanguageRuleOfAFiche() throws {
+        let stream = try XCTUnwrap(URL(string: "https://archive.org/download/item/a.mp4"))
+        let other = try XCTUnwrap(URL(string: "https://archive.org/download/item/b.mp4"))
+        let third = try XCTUnwrap(URL(string: "https://archive.org/download/item/c.mp4"))
+        func plan(_ original: String?, _ found: [TrailerCandidate]) -> TrailerPlan {
+            TrailerPlan(provider: .unavailable, originalLanguage: original, found: found)
+        }
+        let french = TrailerCandidate(stream: stream, speech: .spoken("fr"))
+        let english = TrailerCandidate(stream: other, speech: .spoken("en"))
+        let german = TrailerCandidate(stream: third, speech: .spoken("de"))
+        let subtitled = TrailerCandidate(stream: third, speech: .subtitled("fr"))
+        // A French film, interface fr: its own version is the one of the interface.
+        XCTAssertEqual(plan("fr", [english, french]).routes(playsYouTube: true, interface: "fr"),
+                       [.native(stream), .native(other)])
+        // An American film, interface fr, no French trailer found: the English
+        // version of the film answers.
+        XCTAssertEqual(plan("en", [german, english]).routes(playsYouTube: true, interface: "fr"), [.native(other)])
+        // Never one dubbed in a third language, alone or among others.
+        XCTAssertEqual(plan("en", [german]).routes(playsYouTube: true, interface: "fr"), [])
+        XCTAssertEqual(plan("fr", [german]).routes(playsYouTube: true, interface: "fr"), [])
+        // Subtitled in the language of the interface comes after what speaks it.
+        XCTAssertEqual(plan("en", [subtitled, english]).routes(playsYouTube: true, interface: "fr"),
+                       [.native(third), .native(other)])
+    }
+
     func testTheFilePlayedIsTheDerivativeEveryDevicePlays() throws {
         let files = """
         {"result":[

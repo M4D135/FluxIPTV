@@ -26,7 +26,10 @@ public struct TrailerLookup: Sendable {
     }
 
     /// Nil when the network did not answer: such a film is asked for again.
-    public func search(_ film: TrailerFilm, interface: String, playsYouTube: Bool) async -> Result? {
+    /// `tmdbKey` is the free key of The Movie Database the user keeps in the
+    /// private storage; without it, and without the number of the film, that
+    /// source is not asked (David, 7/12).
+    public func search(_ film: TrailerFilm, interface: String, playsYouTube: Bool, tmdbKey: String? = nil) async -> Result? {
         let name = TrailerTitleMatch.readableName(ofCatalogueName: film.name)
         guard !name.isEmpty else { return nil }
         async let store = storeExcerpts(film, interface: interface)
@@ -36,7 +39,11 @@ public struct TrailerLookup: Sendable {
         for title in [film.originalTitle].compactMap({ $0 }) + (identity.value?.titles ?? []) where !titles.contains(title) { titles.append(title) }
         let names = titles
         async let streams = archived(titles: names, year: film.year, interface: interface, original: original)
+        async let tmdb = tmdbTrailers(film, key: tmdbKey, interface: interface, original: original, playsYouTube: playsYouTube)
         var found: [TrailerCandidate] = []
+        // TMDB first: it files the trailers under the number of the film, in
+        // the language the fiche asks for.
+        found += await tmdb
         let storeAnswer = await store
         found += storeAnswer.value
         if playsYouTube, let filed = identity.value?.videos {
@@ -46,6 +53,18 @@ public struct TrailerLookup: Sendable {
         found += archive.value
         guard !found.isEmpty || (identity.whole && archive.whole && storeAnswer.whole) else { return nil }
         return Result(originalLanguage: original, found: found)
+    }
+
+    /// The trailers TMDB files under the film, when the user gave its key and
+    /// the provider gave its number. Its videos are keys of YouTube: a
+    /// television that plays none is not asked. A question that fails changes
+    /// nothing: the other sources answer as before.
+    private func tmdbTrailers(_ film: TrailerFilm, key: String?, interface: String, original: String?,
+                              playsYouTube: Bool) async -> [TrailerCandidate] {
+        guard playsYouTube, let key, let number = film.tmdbID,
+              let url = TMDBTrailers.searchURL(movieID: number, key: key) else { return [] }
+        guard let data = await body(url) else { return [] }
+        return Array(TMDBTrailers.candidates(TMDBTrailers.videos(in: data), interface: interface, original: original).prefix(4))
     }
 
     /// What YouTube says of a video. Nil when nothing can be concluded.

@@ -64,7 +64,10 @@ import Foundation
         if case .native = provider { return }
         let interface = TrailerLanguages.preferred(interface: interfaceLanguage, device: []).first ?? "en"
         var plan = TrailerPlan(provider: provider)
-        async let answer = result(film, interface: interface, playsYouTube: playsYouTube)
+        // The key of TMDB is read once per search: without it, that source is
+        // not asked, and an answer found without it is not kept as one with it.
+        let tmdbKey = TMDBKeyStore.read()
+        async let answer = result(film, interface: interface, playsYouTube: playsYouTube, tmdbKey: tmdbKey)
         // The video of the provider is asked of YouTube wherever it is named:
         // an Apple TV reads it through its app, the others inside the fiche.
         if case .youtube(let named) = provider, let video = await video(named) {
@@ -85,8 +88,10 @@ import Foundation
         return answer
     }
 
-    private func result(_ film: TrailerFilm, interface: String, playsYouTube: Bool) async -> TrailerLookup.Result? {
-        let key = film.key(interface: interface)
+    private func result(_ film: TrailerFilm, interface: String, playsYouTube: Bool, tmdbKey: String?) async -> TrailerLookup.Result? {
+        // An answer found without the key of TMDB is not kept as one with it:
+        // the key only adds a source, it never takes one away.
+        let key = film.key(interface: interface) + (tmdbKey == nil ? "" : "|tmdb")
         load()
         if let known = entries[key] {
             // A trailer found is kept a month; a film without one is asked for again after three days.
@@ -94,7 +99,7 @@ import Foundation
             if age >= 0, age < (known.result.found.isEmpty ? 3 : 30) * 86_400 { return known.result }
         }
         if let running = searches[key] { return await running.value }
-        let search = Task { [lookup] in await lookup.search(film, interface: interface, playsYouTube: playsYouTube) }
+        let search = Task { [lookup] in await lookup.search(film, interface: interface, playsYouTube: playsYouTube, tmdbKey: tmdbKey) }
         searches[key] = search
         let answered = await search.value
         searches[key] = nil

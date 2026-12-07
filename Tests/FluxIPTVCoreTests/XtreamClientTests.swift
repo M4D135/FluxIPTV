@@ -109,6 +109,19 @@ final class XtreamClientTests: XCTestCase {
         XCTAssertEqual(XtreamClient.details(["youtube_trailer": "bad identifier", "trailer": "M7lc1UVf-VE"]).trailerURL?.absoluteString, expected)
     }
 
+    func testTheNumberOfAFilmIsReadFromWhatTheProviderWrites() {
+        // « get_vod_info renvoie souvent tmdb_id et youtube_trailer — les lire
+        // et les passer à TrailerFilm » (David, 7/12) : the number is what TMDB
+        // is asked with, the video what the provider names itself.
+        XCTAssertEqual(XtreamClient.details(["tmdb_id": "693134"]).tmdbID, "693134")
+        XCTAssertEqual(XtreamClient.details(["tmdb": " 1022789 \n"]).tmdbID, "1022789")
+        XCTAssertEqual(XtreamClient.details(["tmdb_id": "0"]).tmdbID, nil, "A provider that writes zero has no number.")
+        XCTAssertEqual(XtreamClient.details(["tmdb_id": NSNull()]).tmdbID, nil)
+        XCTAssertEqual(XtreamClient.details(["tmdb_id": "abc"]).tmdbID, nil)
+        XCTAssertEqual(XtreamClient.details(["tmdb_id": "6931340000"]).tmdbID, nil, "More than nine digits is not a film number.")
+        XCTAssertEqual(XtreamClient.details(["tmdb_id": "693134", "tmdb": "1022789"]).tmdbID, "693134", "The first field the provider fills wins.")
+    }
+
     func testPlayableTrailerHasPriorityOverExternalFallbackWithoutLosingDirectStream() {
         let native = "https://cdn.example.test/trailer.mp4?token=example"
         let external = "https://example.test/film/trailer"
