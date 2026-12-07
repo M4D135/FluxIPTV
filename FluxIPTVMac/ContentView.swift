@@ -1890,7 +1890,24 @@ struct FluxScreen: View, Equatable {
             }
             #endif
             if searchFocus {
-                if press.key == .escape { showingSearch = false; searchFocus = false; return .handled }
+                if press.key == .escape {
+                    showingSearch = false; searchFocus = false
+                    #if os(macOS)
+                    // The field took the keys of the window with it: without a
+                    // control that holds them, none of the keys is heard. The
+                    // window holds them until a control takes them back, so the
+                    // Escape that follows — Back, which closes the search on the
+                    // icon of the bar — is heard at once.
+                    windowHoldsKeys = true
+                    let keysToken = caseToken
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard caseToken == keysToken else { return }
+                        if systemFocus != Self.windowKeysID { systemFocus = Self.windowKeysID }
+                    }
+                    #endif
+                    return .handled
+                }
                 return .ignored
             }
             if liveGroupSearchFocus {
