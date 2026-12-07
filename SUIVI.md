@@ -1,5 +1,16 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 7 décembre, 4 h 25 · 0.9.59 (101) — Installée sur Chambre sans jamais être lancée ; Séjour laissé pour plus tard (en usage)
+
+**Chambre est en 0.9.59 (101).** Écran éteint vérifié avant l'installation (`backlightState`
+« off »), installée à 4 h 00 (données gardées), l'application n'a jamais été lancée
+(`processus FLUX : []` avant et après). **Séjour laissé pour plus tard** : `FluxIPTVTV` était en
+usage pendant toute la fenêtre de surveillance de 20 minutes (3 h 53 à 4 h 15, huit relevés) —
+on ne coupe pas l'utilisation en cours ; il reste en 0.9.58 (100) et s'installera dès qu'il sera
+libre, même marche, jamais lancée. Sorties d'état exactes au rapport
+(`release-0.9.59/spark/RAPPORT.md`). Aucun identifiant d'appareil ni d'équipe affiché ni laissé
+dans un journal.
+
 ## 7 décembre, 3 h 55 · 0.9.59 (101) — Les six portes vertes, publiée sur le site, six paquets déposés
 
 **La 0.9.59 (101) est publiée.** Les cinq demandes de David du 6 décembre sont tenues (branche
