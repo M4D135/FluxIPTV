@@ -1547,10 +1547,16 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
         try await expectFocus(liveDock, after: "home appearance")
         try require(mountedZoneControls(in: host).isEmpty, "The home screen is one part: no plan of the parts stands in its corner.")
-        // Up from home dock with no shelf stays on dock (no hidden home-guide target).
+        // Up from the home dock: no hidden home-guide target stands behind it.
+        // The live shelf of this fixture stands above the bar: Up reaches its
+        // first tile, and Back brings the remote down to the bar before the walk.
         try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrow)
         try await Task.sleep(nanoseconds: 150_000_000)
         try require(observed?.focusID != "home-guide", "Home bar must not expose home-guide.")
+        if observed?.focusID?.hasPrefix("home-tile-") == true {
+            try nativeKey("\u{1B}", code: 53, in: window)
+            try await Task.sleep(nanoseconds: 150_000_000)
+        }
 
         // Home → Recherche → Escape → Home with focus on Recherche.
         for _ in 0..<6 where observed?.focusID != searchDock {
@@ -1562,8 +1568,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try await Task.sleep(nanoseconds: 250_000_000)
         try nativeKey("\u{1B}", code: 53, in: window)
         try await Task.sleep(nanoseconds: 250_000_000)
-        if observed?.focusID != searchDock {
+        // The first Escape releases the field and gives the keys back; the
+        // next one is Back, which closes the search on the icon of the bar.
+        // A key sent while the field still holds the window is not heard, so
+        // Back is offered again until the focus stands on Recherche.
+        for _ in 0..<3 where observed?.focusID != searchDock {
             try nativeKey("\u{1B}", code: 53, in: window)
+            try await Task.sleep(nanoseconds: 300_000_000)
         }
         try await expectFocus(searchDock, after: "Escape from Recherche back to Home")
         print("PASS: Home has no Guide TV pill; Home → Recherche → Escape returned to Home on Recherche.")
