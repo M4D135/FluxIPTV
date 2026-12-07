@@ -1,5 +1,36 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 7 décembre, 13 h 27 · 0.9.60 (102) publiée — six portes raccourcies vertes, six paquets déposés et vérifiés, site publié
+
+**Six portes** (TESTS RACCOURCIS, une seule passe) : `swift test` complet 421 tests, 0 échec
+(1 saut, le live par design) ; `node --test` web complet 128/128 (banc géométrie navigateur
+écarté — aucune fiche n'a changé de mise en page) ; JVM Android, 6 classes OK ; compilations
+iOS et tvOS BUILD SUCCEEDED ; banc Mac `fr`, seulement les écrans touchés (panneau de
+chargement, Réglages ×2, fiche film avec sa clé bande-annonce — cinq captures, sortie 0) ;
+simulateur tvOS, seulement 3 parcours (chargement de la liste, Réglages, fiche film — les
+trois passés). Aucune porte rouge.
+
+**Bump** — commit `bfcbeae` : `web/version.json` 0.9.60/102, liens de téléchargements (15),
+projets Xcode et générateur, manifeste Android (102/0.9.60), webOS, bureau, document CI,
+redirection Android du Caddyfile. Web après bump : 128/128.
+
+**Paquets** — `mac.sh` : Mac **0.9.60 102**, signature vérifiée, appcast Sparkle régénéré
+(commit `f66d5be`, sum `70905613` octets) ; `paquets.sh android` : APK **certificat
+`346b9f4537a1f60884852b273d44dc303cea8e5f4d13d016ac91c0980a40d074` = empreinte attendue** ;
+`paquets.sh lg` et `bureau` ; `paquets.sh tv` : IPA **0.9.60 102**. `preparer-mise-a-jour.py`
+complet : 6 `.sha256` + SHA256SUMS — **13 fichiers**.
+
+**Déposé** — `deposer.sh` : empreintes vérifiées sur le serveur (`sha256sum --strict`, tout
+« Réussi »), 13 fichiers placés sous verrou dans `telechargements/0.9.60`.
+
+**Publié** — `publier.sh` : arbre web de `f66d5be` + Caddyfile déposés, `current` →
+`releases/f66d5be9c31e8a65b9de42073395c46a543e17fd`, vhost appliqué.
+
+**Vérifié** — `verifier.sh` clair : `version.json` `{"version":"0.9.60","build":102}` ; `/tv`
+→ `/telechargements/0.9.60/FLUX-Android.apk` ; **6 paquets sur 6 conformes** (taille et
+empreinte), 0 écart ; SHA256SUMS identique ; APK téléchargé en entier identique ; annonce Mac
+à 3 mentions de 0.9.60 ; **72 fichiers du site identiques au dépôt, 0 écart**.
+
 ## 7 décembre, 12 h 55 · 0.9.60 (102) en cours — Bandes-annonces : clé The Movie Database dans les réglages ; 20 titres mesurés, 16/20 sur Apple TV, 17/20 sur les autres appareils
 
 « On ne trouve jamais les bandes-annonces, c'est relou » (David, 7/12). IMDb n'a pas d'API
@@ -23,6 +54,19 @@ Restes à vide : *Joker* (2019), *Le Roi Lion* (2019), *Le Comte de Monte-Cristo
 rien nulle part ; *F1* (2025) — YouTube seul, rien sur Apple TV. Journal complet :
 `release-0.9.60/spark/mesures-chantier-4.log`.
 
+## 7 décembre, 12 h 27 · 0.9.60 (102) — Plus de tampon pour la fluidité : guide réchauffé, fiches voisines préchargées, 300 fiches gardées
+
+« Plus de tampon pour la fluidité (mesurer d'abord) » (David, 7/12). Après l'installation
+d'une liste, les chaînes les plus ouvertes sont réchauffées (Favoris, dernières vues, 2
+premières rangées TV — environ 200, au plus 4 requêtes à la fois, toutes lâchées dès qu'une
+vidéo démarre) ; une fois le repos de la sélection passé (300 ms), les ±3 fiches voisines de
+l'ordre affiché sont préchargées ; le cache mémoire garde 300 fiches en LRU et les fiches
+sont gardées sur le disque avec la liste — une fiche vue hier s'ouvre du disque. Jaquettes
+vérifiées, pas ajoutées : le préchargement ±2 rangées à l'apparition y était déjà, et le
+cache d'images avait déjà été agrandi après mesure. Mesuré avant/après sur un parcours tvOS
+(défilement Films + ouverture d'une fiche) : tout dans les variations propres (0,3 à 1,8 %) —
+le tampon ne coûte rien, et son mécanisme est testé au cœur.
+
 ## 7 décembre, 11 h 50 · 0.9.60 (102) en cours — Pourquoi c'est rapide : six requêtes JSON pour la liste, le reste à l'écran
 
 Pourquoi c'est rapide : en Xtream, Dock IPTV ne fait que 6 requêtes JSON (3 listes + 3
@@ -31,6 +75,25 @@ catégories) ; les fiches (`get_vod_info`), les épisodes (`get_series_info`) et
 téléchargent tout le XMLTV (souvent des dizaines à centaines de Mo) et toutes les fiches au
 rafraîchissement — d'où leurs 2 minutes. Rien ne manque ; le coût est payé plus tard, à
 l'ouverture d'une fiche ou d'un guide.
+
+## 7 décembre, 11 h 43 · 0.9.60 (102) — La liste se met à jour à la fréquence choisie
+
+« la liste doit se lancer une fois par jour ou une fois tous les 3 jours ou à chaque
+demarage, on doit pouvoir choisir ça et ça doit fonctionner » (David, 7/12). On choisit
+« À chaque démarrage », « 1 jour », « 3 jours » ou « Manuelle » dans les réglages. La mise à
+jour se fait en silence derrière la liste, jamais pendant une vidéo (file d'attente), et
+elle est vérifiée au lancement, au retour au premier plan et toutes les heures ; « Dernière
+mise à jour : … » et « Mettre à jour maintenant » apparaissent dans les réglages. Une liste
+gardée d'un build précédent est relue une fois tant que le format n'a pas changé. Même
+chemin sur Mac, Apple TV, iPhone, iPad, web et Android.
+
+## 7 décembre, 10 h 25 · 0.9.60 (102) — Le guide est toujours lu ; le panneau de chargement n'a plus qu'« Annuler »
+
+« la case a cocher au chargement de la liste des programe et la desactivation de celui ci
+c inutile » (David, 7/12) : plus de case ni de réglage — le guide est toujours lu, à la
+demande par chaîne pour Xtream sans XMLTV manuel et en XMLTV complet sinon. Le panneau de
+chargement n'a plus qu'un contrôle, « Annuler » : les flèches restent sur le panneau,
+Retour rend la liste d'avant telle qu'elle était, et OK rend la charge aussi.
 
 ## 7 décembre, 8 h 45 · 0.9.59 (101) — Séjour installée à son tour : les deux Apple TV en 0.9.59, jamais lancées
 
