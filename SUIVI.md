@@ -1,5 +1,18 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 7 décembre, 13 h 32 · 0.9.60 (102) installée sur les deux Apple TV, jamais lancées
+
+**Chambre et Séjour sont en 0.9.60 (102).** État avant (vers 13 h 31) : `Chambre | processus
+FLUX : [] | installée : [('Dock IPTV', '0.9.59', '101')]`, idem Séjour. Pour chaque appareil,
+écran éteint (`backlightState` « off ») revérifié juste avant, application de production
+construite pour l'appareil (`FluxIPTVTV.app com.m4d135.FluxIPTV.tv 0.9.60 102`), puis
+installée par-dessus (données gardées, sortie 0) ; l'application n'a jamais été lancée
+(`processus FLUX : []` avant et après). État après (vers 13 h 32) : `Chambre | processus
+FLUX : [] | installée : [('Dock IPTV', '0.9.60', '102')]` et `Séjour | processus FLUX : [] |
+installée : [('Dock IPTV', '0.9.60', '102')]`. Sorties exactes au rapport
+(`release-0.9.60/spark/RAPPORT.md`). Aucun identifiant d'appareil ni d'équipe affiché ni
+laissé. Mission 0.9.60 close.
+
 ## 7 décembre, 13 h 27 · 0.9.60 (102) publiée — six portes raccourcies vertes, six paquets déposés et vérifiés, site publié
 
 **Six portes** (TESTS RACCOURCIS, une seule passe) : `swift test` complet 421 tests, 0 échec
