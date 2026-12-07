@@ -1,5 +1,45 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 7 décembre, 3 h 55 · 0.9.59 (101) — Les six portes vertes, publiée sur le site, six paquets déposés
+
+**La 0.9.59 (101) est publiée.** Les cinq demandes de David du 6 décembre sont tenues (branche
+`work/fluxiptv-web`, depuis `ec34e03`) :
+
+- **Bandeau TV en Liquid Glass** (`6fef58d`) : le bandeau de la télévision prend le verre sur
+  tvOS et Mac, sondes de capture à l'appui.
+- **Aperçu TV avec repli VLCKit** (`fc8009e`) : quand AVPlayer échoue, l'aperçu bascule tout
+  seul sur VLCKit.
+- **Bandes-annonces incrustées partout** (`ca2abac`) : zéro ouverture externe, flux directs
+  iTunes, la voix d'origine en dernier recours seulement.
+- **Dock en quatre positions** (`5312f04`) : haut, bas, gauche, droite ; les formes compactes
+  « corner » et « aboveColumn » sont retirées.
+- **Éventail d'un dossier du dock vers les Favoris** (`f5f56a3`) : « Voir dans Favoris » remplace
+  « Gérer le dossier » ; le dossier s'ouvre parmi les Favoris, sur le détail de tout ce qu'il
+  garde à toute profondeur, jamais dans les Réglages.
+
+Sont aussi tenus les correctifs trouvés en chemin : le premier Échap avalé pendant la lecture
+(le Mac rend la télécommande aux commandes du lecteur à l'ouverture, `c3ffef5`), Échap dans la
+recherche Mac qui laissait le clavier mort (la fenêtre garde les touches, `6df5cff`), le banc
+guide TV (`f1ede3e`) et le test tvOS de l'éventail (`dc0b9a9` : Menu est le Retour que connaît
+XCUIRemote, et le retour suit le motif du bureau en deux appuis).
+
+**Les six portes sont vertes.** Cœur Swift : 415 tests, 1 ignoré, 0 échec. Web : 124/124,
+géométrie des fiches 12/12, tv-compat à jour. JVM Android : 6/6. iOS, macOS et tvOS : BUILD
+SUCCEEDED, 0 erreur. Bancs Mac fr, en et de : rc=0, 156 captures chacun. Banc tvOS (simulateur
+`BF7E76D1`) : 11/11 parcours passés, les 5 catalogues hérités passés (sleeves aux relances —
+flake d'état à froid du simulateur), l'éventail passé, le guide 24 665 chaînes dans le seuil de
+12 s, et les 7 mesures sans recul d'instructions > 5 % — six mieux, la longue liste TV à
++1,2 %. Détails au rapport (`release-0.9.59/spark/RAPPORT.md`).
+
+**Le site est publié depuis le commit `db45ca4`.** Les six paquets (Mac, Windows, Linux,
+Android, LG, Apple TV) sont déposés dans `telechargements/0.9.59`, empreintes vérifiées sur le
+serveur ; `verifier.sh` est clair : `version.json` à 0.9.59 (101), `/tv` renvoie vers l'APK
+0.9.59, 6 paquets sur 6 conformes (taille et empreinte), SHA256SUMS identique, APK téléchargé
+en entier identique, annonce Mac à 3 mentions, 71 fichiers du site identiques au dépôt sans
+écart, certificat de l'APK `346b9f45…0d074` comme attendu. La branche `work/fluxiptv-web` est
+poussée (`ec34e03..db45ca4`). L'installation sur les Apple TV (Chambre puis Séjour) suit,
+consignée au rapport.
+
 ## 6 décembre, 16 h 20 · 0.9.58 (100) — Mesure physique « après » faite sur l'Apple TV Chambre, comparatif consigné
 
 **La séance unique « après » de la 0.9.58 (100) a été faite sur l'appareil réel** (accord
