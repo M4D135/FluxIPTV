@@ -4145,10 +4145,18 @@ final class TVRemoteNavigationTests: XCTestCase {
         // Never in the settings.
         XCTAssertFalse(element("settings-dock-section-name", in: app).exists)
         XCTAssertFalse(app.buttons["Renommer Classiques"].exists)
-        // Back returns to the screen the fan was opened from.
-        XCUIRemote.shared.press(.back)
+        // Back returns to the screen the fan was opened from; on the remote
+        // the Menu button is Back, and it is the only one XCUIRemote knows.
+        // The first Back hands the remote to the Back of the bar, as from any
+        // grid of a section (David, 26/11); the second shows the home again,
+        // pointing at the destination the fan led to, as the Back of a browser.
+        XCUIRemote.shared.press(.menu)
         XCTAssertTrue(folder.waitForExistence(timeout: 8))
-        XCTAssertTrue(element("catalog-card-fixture-movie-1", in: app).waitForExistence(timeout: 8))
+        XCTAssertTrue(shelf.waitForExistence(timeout: 2),
+                      "The first Back hands the remote to the Back of the bar; the favourites still stand.")
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(folder.waitForExistence(timeout: 8))
+        assertFocus(element("navigation-tab-favorites", in: app), in: app)
         XCTAssertFalse(shelf.exists)
         print("PASS: TV_REMOTE the top row of a folder fan opened the folder among the favourites, on the detail of what it keeps, and Back returned to the bar")
     }
