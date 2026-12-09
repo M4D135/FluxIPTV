@@ -1587,6 +1587,66 @@ html.device-video #play-dialog * {
 .next-episode span {
   opacity: 0.75;
 }
+.episode-offer {
+  bottom: auto;
+  top: 14%;
+}
+/* The episodes of the series beside the picture, as the list of the channels (David, 9/12). */
+.episode-panel {
+  position: absolute;
+  left: 2%;
+  top: 4%;
+  bottom: 4%;
+  z-index: 4;
+  width: min(30em, 46vw);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  padding: 1em;
+  border-radius: 1.2em;
+  background: rgb(14 14 18 / 0.92);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 0.5);
+}
+.episode-panel[hidden] {
+  display: none;
+}
+.episode-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.episode-panel-head strong {
+  flex: 1;
+  text-align: center;
+}
+.episode-panel-list {
+  overflow-y: auto;
+  display: grid;
+  gap: 0.4em;
+  align-content: start;
+}
+.episode-panel-row {
+  display: flex;
+  gap: 0.4em;
+  align-items: stretch;
+}
+.episode-panel-row > button:first-child {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+  text-align: start;
+}
+.episode-panel-row button[aria-current="true"] {
+  outline: 2px solid var(--accent, #e50914);
+}
+.episode-panel-mark {
+  opacity: 0.55;
+}
+.episode-panel-mark.is-watched {
+  opacity: 1;
+}
 .player-head {
   position: absolute;
   top: 4%;

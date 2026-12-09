@@ -12,7 +12,7 @@ export function mountControls(
   dialog,
   video,
   controller,
-  { favorites, quickFavorite, settings, channels, changeChannel, skipSeconds, remote = false },
+  { favorites, quickFavorite, settings, channels, changeChannel, skipSeconds, episodes, hasEpisodes = () => false, remote = false },
 ) {
   const head = dialog.querySelector(".player-head");
   head.querySelector("#player-fav").remove();
@@ -67,6 +67,7 @@ export function mountControls(
     const shown = dragRange ? dragRange[0] + Number(scrub.value) * (dragRange[1] - dragRange[0]) / 1000 : clock();
     progress.hidden = live && !range;
     channelList.hidden = !live;
+    episodeList.hidden = live || !hasEpisodes();
     previous.hidden = next.hidden = !live;
     rewind.hidden = forward.hidden = live && !range;
     direct.hidden = !live || !range;
@@ -149,6 +150,7 @@ export function mountControls(
     return key;
   }
   const channelList = control("Chaînes", icon("list"), channels);
+  const episodeList = control("Épisodes", icon("list"), () => episodes?.());
   const previous = control("Précédente", "◀", () => changeChannel(-1));
   const rewind = seekButton("−15 s", "↶", -1);
   const playback = control("Lecture", "▶", toggle);
