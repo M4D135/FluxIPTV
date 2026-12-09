@@ -178,12 +178,14 @@ struct MediaDetailPresentation: View {
         }
         #if os(macOS)
         if !expandedDescription {
-            let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite", "description"]
+            let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite"]
+                + (canMarkWatched ? ["watched"] : []) + ["description"]
             return [["back"], actions]
         }
         #endif
         var playbackActions: [String] = []
         if !startingPlayback && (!item.isSeriesCollection || selectedEpisode != nil) { playbackActions.append("play") }
+        if canMarkWatched { playbackActions.append("watched") }
         var rows = [["back", "description", "favorite"], playbackActions]
         if seasonFailed { rows.append(["retry-episodes"]) }
         if !episodes.isEmpty { rows.append(episodes.map { "episode:\($0.id)" }) }
@@ -433,7 +435,7 @@ struct MediaDetailPresentation: View {
                 .accessibilityIdentifier("media-detail-synopsis")
             if !metrics.wide, item.isSeriesCollection { descriptionControl }
             if metrics.wide { Spacer(minLength: 0) }
-            if item.isSeriesCollection { playbackControl }
+            if item.isSeriesCollection { HStack(spacing: 8) { playbackControl; watchedControl } }
             if !item.isSeriesCollection {
                 filmCrew
                 if !titleCredits.cast.isEmpty {
@@ -457,6 +459,19 @@ struct MediaDetailPresentation: View {
         }
     }
 
+    /// The selected episode, marked by hand as watched or not (David, 9/12).
+    @ViewBuilder private var watchedControl: some View {
+        if item.isSeriesCollection, let episode = selectedEpisode {
+            let seen = playback.history.entries[episode.id]?.completed == true
+            control("watched", title: seen ? "Marquer comme non vu" : "Marquer comme vu",
+                    icon: seen ? "checkmark.circle.fill" : "checkmark.circle", iconOnly: true) { toggleWatched() }
+        }
+    }
+    private var canMarkWatched: Bool { item.isSeriesCollection && selectedEpisode != nil }
+    private func toggleWatched() {
+        guard let episode = selectedEpisode else { return }
+        playback.setWatched(episode.id, playback.history.entries[episode.id]?.completed != true)
+    }
     private var playbackControl: some View {
         control("play", title: startingPlayback ? "Ouverture…" : playbackTitle, icon: "play.fill", primary: true, action: startPlayback)
             .disabled(startingPlayback || (item.isSeriesCollection && selectedEpisode == nil))
@@ -848,6 +863,7 @@ struct MediaDetailPresentation: View {
             switch focusedID {
             case "back": dismiss()
             case "favorite": askFavorites()
+            case "watched": toggleWatched()
             case "trailer": operateTrailer()
             case "cast-previous": moveCast(-1)
             case "cast-next": moveCast(1)
@@ -1804,6 +1820,7 @@ extension MediaDetailPresentation {
             HStack(spacing: Desk.tv(12)) {
                 playbackControl
                 control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
+                watchedControl
                 control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
                 }
@@ -2139,7 +2156,7 @@ extension MediaDetailPresentation {
             selected = selectedEpisode.map { "episode:\($0.id)" }
         } else if value.hasPrefix("season:"), old?.hasPrefix("season:") != true {
             selected = selectedSeason.map { "season:\($0.number)" }
-        } else if ["favorite", "description"].contains(value), old?.hasPrefix("season:") == true,
+        } else if ["favorite", "watched", "description"].contains(value), old?.hasPrefix("season:") == true,
                   selectedEpisode != nil, !startingPlayback {
             selected = "play"
         } else { return nil }
@@ -2151,7 +2168,8 @@ extension MediaDetailPresentation {
     func deskSeriesMove(_ action: RemoteAction) {
         let seasonIDs = seasons.map { "season:\($0.number)" }
         let episodeIDs = episodes.map { "episode:\($0.id)" }
-        let actions = (startingPlayback || selectedEpisode == nil ? [] : ["play"]) + ["favorite", "description"]
+        let actions = (startingPlayback || selectedEpisode == nil ? [] : ["play"]) + ["favorite"]
+            + (selectedEpisode == nil ? [] : ["watched"]) + ["description"]
         let season = selectedSeason.map { "season:\($0.number)" } ?? seasonIDs.first
         let episode = selectedEpisodeID.map { "episode:\($0)" }.flatMap { episodeIDs.contains($0) ? $0 : nil } ?? episodeIDs.first
         var target = focusedID

@@ -581,6 +581,13 @@ struct FluxScreen: View, Equatable {
     // Channel list over the picture, to change channel without leaving it.
     @State private var zapListVisible = false
     @State private var zapFocusID: String?
+    /// The season the list of the episodes shows (David, 9/12).
+    @State private var zapSeason: Int?
+    /// Started in the middle of a season: the episodes before it, offered to be marked as watched.
+    @State private var earlierOffer: EarlierEpisodesOffer?
+    @State private var earlierOfferTask: Task<Void, Never>?
+    /// The episode opened by « Suivant », « Précédent » or the countdown: it follows, nothing is offered.
+    @State private var followingEpisode = false
     @State private var zapKeyboard = false
     @State private var zapListTask: Task<Void, Never>?
     /// Channel of the list whose row is asked to take the remote.
@@ -4341,6 +4348,12 @@ struct FluxScreen: View, Equatable {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
+                if let offer = earlierOffer {
+                    earlierOfferCard(offer)
+                        .padding(playerChromeInset)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .transition(.opacity)
+                }
                 if let seconds = nextEpisodeCountdown, let next = nextEpisodeTarget {
                     nextEpisodeCard(seconds: seconds, next: next)
                         .padding(playerChromeInset)
@@ -4394,6 +4407,10 @@ struct FluxScreen: View, Equatable {
         }
         .onChange(of: playback.playingItem?.id) { _, item in
             cancelNextEpisode()
+            dismissEarlierOffer()
+            if item != nil {
+                if followingEpisode { followingEpisode = false } else { offerEarlierEpisodes() }
+            } else { followingEpisode = false }
             #if os(macOS) || os(tvOS)
             programmePanel = false; programmeDetails = nil; programmeSelection = nil
             #endif
@@ -4432,7 +4449,21 @@ struct FluxScreen: View, Equatable {
         #if FLUX_CATALOG_UI_TESTING
         if fixtureZapList { return page == .player }
         #endif
-        return page == .player && playback.playingItem?.kind == .live && series == nil
+        return page == .player && ((playback.playingItem?.kind == .live && series == nil) || zapEpisodes)
+    }
+    /// The episode on screen belongs to the series of the page: the list beside the picture shows
+    /// its episodes, as it shows the channels of the television (David, 9/12).
+    private var zapEpisodes: Bool {
+        guard page == .player, series != nil, let id = playback.playingItem?.id else { return false }
+        return seasons.contains { $0.episodes.contains { $0.id == id } }
+    }
+    private var playingSeasonNumber: Int? {
+        guard let id = playback.playingItem?.id else { return nil }
+        return seasons.first { $0.episodes.contains { $0.id == id } }?.number
+    }
+    private var zapSeasonEpisodes: [IPTVItem] {
+        let number = zapSeason ?? playingSeasonNumber
+        return seasons.first { $0.number == number }?.episodes ?? seasons.first?.episodes ?? []
     }
     private var zapPlayingID: String? {
         #if FLUX_CATALOG_UI_TESTING
@@ -4445,7 +4476,12 @@ struct FluxScreen: View, Equatable {
         guard zapListAvailable else { return }
         zapKeyboard = keyboard
         zapOpenedFromKey = fromKey
-        zapFocusID = visibleSlice.item(id: playback.playingItem?.id)?.id ?? visible.first?.id
+        if zapEpisodes {
+            zapSeason = playingSeasonNumber
+            zapFocusID = playback.playingItem?.id
+        } else {
+            zapFocusID = visibleSlice.item(id: playback.playingItem?.id)?.id ?? visible.first?.id
+        }
         playerControlsTask?.cancel(); playerControlsTask = nil
         zapListVisible = true
         armZapListTimer()
@@ -4566,6 +4602,26 @@ struct FluxScreen: View, Equatable {
     }
     private func handleZapList(_ action: RemoteAction) {
         zapKeyboard = true
+        if zapEpisodes {
+            let episodes = zapSeasonEpisodes
+            switch action {
+            case .up, .down:
+                let index = episodes.firstIndex { $0.id == zapFocusID } ?? episodes.firstIndex { $0.id == playback.playingItem?.id } ?? 0
+                let next = min(max(0, index + (action == .down ? 1 : -1)), max(0, episodes.count - 1))
+                zapFocusID = episodes.indices.contains(next) ? episodes[next].id : nil
+                #if os(tvOS)
+                requestZapFocus(zapFocusID)
+                #endif
+            case .left: cycleZapSeason(-1)
+            case .right: cycleZapSeason(1)
+            case .select, .playPause:
+                if let episode = episodes.first(where: { $0.id == zapFocusID }) { zapEpisode(episode) }
+            case .back, .home: closeZapList(); return
+            default: break
+            }
+            armZapListTimer()
+            return
+        }
         switch action {
         case .up, .down:
             let current = zapFocusID ?? playback.playingItem?.id
@@ -4582,7 +4638,145 @@ struct FluxScreen: View, Equatable {
         armZapListTimer()
     }
 
-    private var zapList: some View {
+    @ViewBuilder private var zapList: some View {
+        if zapEpisodes { episodeDrawer } else { channelDrawer }
+    }
+    private func cycleZapSeason(_ delta: Int) {
+        let numbers = seasons.map(\.number)
+        guard numbers.count > 1 else { return }
+        let current = numbers.firstIndex(of: zapSeason ?? playingSeasonNumber ?? numbers[0]) ?? 0
+        zapSeason = numbers[(current + delta + numbers.count) % numbers.count]
+        let episodes = zapSeasonEpisodes
+        zapFocusID = episodes.first { $0.id == playback.playingItem?.id }?.id ?? episodes.first?.id
+        #if os(tvOS)
+        requestZapFocus(zapFocusID)
+        #endif
+        armZapListTimer()
+    }
+    private func zapEpisode(_ episode: IPTVItem) {
+        closeZapList()
+        guard episode.id != playback.playingItem?.id else { return }
+        if let season = seasons.first(where: { $0.episodes.contains { $0.id == episode.id } }) { seasonNumber = season.number }
+        playItem(episode)
+    }
+    private func seasonTitle(_ number: Int) -> String {
+        number == 0 ? InterfaceLanguage.text("Spéciaux") : InterfaceLanguage.format("Saison %@", String(number))
+    }
+    /// The episodes of a season, beside the picture, as the channels of the television.
+    private var episodeDrawer: some View {
+        let playingID = playback.playingItem?.id
+        let episodes = zapSeasonEpisodes
+        let number = zapSeason ?? playingSeasonNumber ?? seasons.first?.number ?? 1
+        return VStack(alignment: .leading, spacing: Desk.pt(10)) {
+            HStack(spacing: Desk.pt(6)) {
+                if seasons.count > 1 {
+                    zapHeaderButton("chevron.left", title: seasonTitle(seasons[((seasons.firstIndex { $0.number == number } ?? 0) - 1 + seasons.count) % seasons.count].number)) { cycleZapSeason(-1) }
+                }
+                VStack(spacing: 2) {
+                    Text(verbatim: seasonTitle(number)).font(Desk.font(.headline)).lineLimit(1)
+                    Text(verbatim: series?.name ?? "").font(Desk.font(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                }.frame(maxWidth: .infinity)
+                if seasons.count > 1 {
+                    zapHeaderButton("chevron.right", title: seasonTitle(seasons[((seasons.firstIndex { $0.number == number } ?? 0) + 1) % seasons.count].number)) { cycleZapSeason(1) }
+                }
+                #if !os(tvOS)
+                zapHeaderButton("xmark", title: "Fermer la liste des épisodes") { closeZapList() }
+                #endif
+            }
+            ScrollViewReader { reader in
+                let _ = (scrolls.channels = reader)
+                ScrollView {
+                    LazyVStack(spacing: Desk.pt(6)) {
+                        ForEach(episodes) { episode in
+                            episodeRow(episode, playing: episode.id == playingID,
+                                       first: episode.id == episodes.first?.id, last: episode.id == episodes.last?.id)
+                        }
+                    }.padding(.horizontal, Desk.pt(18)).padding(.vertical, Desk.pt(6))
+                }
+                .id("season-\(number)")
+                .onAppear { if let anchor = zapFocusID ?? playingID { reader.scrollTo("zap-\(anchor)", anchor: .center) } }
+                #if !os(tvOS)
+                .onChange(of: zapFocusID) { _, id in
+                    guard zapKeyboard, let id else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { reader.scrollTo("zap-\(id)", anchor: .center) }
+                }
+                #endif
+            }
+        }
+        .padding(Desk.pt(12)).frame(width: Desk.pt(460))
+        .frame(maxHeight: .infinity)
+        .fluxThemedMedia(radius: Desk.pt(28))
+        .padding(playerChromeInset)
+        #if !os(tvOS)
+        .onHover { inside in armZapListTimer(seconds: inside ? 12 : 2) }
+        #endif
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(InterfaceLanguage.text("Liste des épisodes"))
+    }
+    private func episodeRow(_ episode: IPTVItem, playing: Bool, first: Bool, last: Bool) -> some View {
+        let highlighted = zapFocusID == episode.id
+        let entry = playback.history.entries[episode.id]
+        let seen = entry?.completed == true
+        let number = episode.episodeNumber ?? ((zapSeasonEpisodes.firstIndex { $0.id == episode.id } ?? 0) + 1)
+        return Button { zapEpisode(episode) } label: {
+            HStack(spacing: Desk.pt(10)) {
+                Text(verbatim: "E\(number)").font(Desk.font(.callout, .bold).monospacedDigit())
+                    .foregroundStyle(themeAccent).frame(minWidth: Desk.pt(38), alignment: .leading)
+                VStack(alignment: .leading, spacing: Desk.pt(4)) {
+                    Text(verbatim: episode.name).font(Desk.font(.callout, .semibold)).lineLimit(1)
+                    if let entry, entry.resumable { ProgressView(value: entry.fraction).tint(themeAccent).frame(height: 3) }
+                }
+                Spacer(minLength: Desk.pt(4))
+                if playing { Image(systemName: "play.fill").font(Desk.font(.caption2)).foregroundStyle(themeAccent) }
+                if seen {
+                    Text(verbatim: "✓ " + InterfaceLanguage.text("Vu")).font(Desk.font(.caption, .bold))
+                        .padding(.horizontal, Desk.pt(7)).padding(.vertical, Desk.pt(3))
+                        .background(.green.opacity(0.28), in: Capsule())
+                }
+            }
+            .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(10))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(highlighted ? AnyShapeStyle(.white.opacity(0.22)) : AnyShapeStyle(.white.opacity(0.07)),
+                        in: RoundedRectangle(cornerRadius: Desk.pt(12), style: .continuous))
+            .overlay {
+                if highlighted { RoundedRectangle(cornerRadius: Desk.pt(12), style: .continuous).stroke(themeAccent, lineWidth: 2) }
+            }
+            .scaleEffect(highlighted ? 1.02 : 1)
+            #if os(tvOS)
+            .background(DeskFocusReport { zapRowFocused(episode.id, $0) })
+            #endif
+        }
+        .buttonStyle(FluxBareButtonStyle())
+        .id("zap-\(episode.id)")
+        .zIndex(highlighted ? 1 : 0)
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.82), value: highlighted)
+        // « Marquer comme vu » / « Marquer comme non vu » (David, 9/12): held OK, right click, long press.
+        .contextMenu {
+            Button { playback.setWatched(episode.id, !seen) } label: {
+                Label(InterfaceLanguage.text(seen ? "Marquer comme non vu" : "Marquer comme vu"),
+                      systemImage: seen ? "checkmark.circle" : "checkmark.circle.fill")
+            }
+        }
+        #if os(tvOS)
+        .focused(nativeFocus, equals: "zap-\(episode.id)")
+        .onAppear { if zapFocusRequest == episode.id { Task { @MainActor in await claimZapFocus(episode.id) } } }
+        .onMoveCommand { direction in
+            if FluxRemoteKeys.shared.receiveMove(direction) { return }
+            switch direction {
+            case .left: cycleZapSeason(-1)
+            case .right: cycleZapSeason(1)
+            default: armZapListTimer()
+            }
+        }
+        #else
+        .onHover { inside in
+            if inside { zapKeyboard = false; zapFocusID = episode.id; armZapListTimer() }
+        }
+        #endif
+        .accessibilityLabel(Text(verbatim: "E\(number), \(episode.name)"))
+        .accessibilityValue(Text(verbatim: [playing ? InterfaceLanguage.text("En cours") : nil, seen ? InterfaceLanguage.text("Vu") : nil].compactMap { $0 }.joined(separator: ", ")))
+    }
+    private var channelDrawer: some View {
         let playingID = zapPlayingID
         let anchor = zapFocusID ?? playingID
         let size = 60
@@ -4776,6 +4970,7 @@ struct FluxScreen: View, Equatable {
                 groups.append(["previous", "playpause", "next"])
             }
         } else if series != nil && !narrowPlayer {
+            if zapEpisodes { groups.append(["zap-list"]) }
             groups.append(["previous", "rewind", "playpause", "forward", "next"])
         } else {
             // A film has no neighbour worth a key: the catalogue is one Back away.
@@ -5058,7 +5253,7 @@ struct FluxScreen: View, Equatable {
         case "live-edge": label = ("Revenir au direct", "dot.radiowaves.left.and.right", "Direct")
         case "playpause": label = playback.isPlaying ? ("Pause", "pause.fill", "Pause") : ("Lecture", "play.fill", "Lecture")
         case "mute": label = playback.muted ? ("Rétablir le son", "speaker.slash.fill", "Son") : ("Couper le son", "speaker.wave.2.fill", "Son")
-        case "zap-list": label = ("Liste des chaînes", "list.bullet", "Chaînes")
+        case "zap-list": label = zapEpisodes ? ("Liste des épisodes", "list.bullet", "Épisodes") : ("Liste des chaînes", "list.bullet", "Chaînes")
         case "favorite-toggle":
             let favorite = playback.playingItem.map { library.isFavorite($0) } ?? false
             label = favorite ? ("Retirer des favoris", "star.fill", "Favori") : ("Ajouter aux favoris", "star", "Favori")
@@ -5978,13 +6173,71 @@ struct FluxScreen: View, Equatable {
         cancelNextEpisode()
         adjacent(1)
     }
+    /// Started in the middle of a season (David, 9/12): the episodes before it that were never
+    /// marked are offered to be marked as watched; once answered, not again for that season.
+    private func offerEarlierEpisodes() {
+        guard let series, let item = playback.playingItem, item.kind != .live,
+              let season = seasons.first(where: { $0.episodes.contains { $0.id == item.id } }),
+              let index = season.episodes.firstIndex(where: { $0.id == item.id }), index > 0 else { return }
+        let key = "fluxiptv.earlierEpisodes.\(series.id).\(season.number)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let unseen = season.episodes[..<index].filter { playback.history.entries[$0.id]?.completed != true }.map(\.id)
+        guard !unseen.isEmpty else { return }
+        earlierOffer = EarlierEpisodesOffer(ids: unseen, key: key)
+        earlierOfferTask?.cancel()
+        earlierOfferTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if !Task.isCancelled { earlierOffer = nil }
+        }
+    }
+    private func acceptEarlierOffer() {
+        guard let offer = earlierOffer else { return }
+        for id in offer.ids { playback.setWatched(id, true) }
+        UserDefaults.standard.set(true, forKey: offer.key)
+        dismissEarlierOffer()
+    }
+    private func ignoreEarlierOffer() {
+        if let offer = earlierOffer { UserDefaults.standard.set(true, forKey: offer.key) }
+        dismissEarlierOffer()
+    }
+    private func dismissEarlierOffer() {
+        earlierOfferTask?.cancel(); earlierOfferTask = nil
+        if earlierOffer != nil { earlierOffer = nil }
+    }
+    /// What OK does on the bare picture of a television, written on the key it does it with.
+    @ViewBuilder private var okSign: some View {
+        #if os(tvOS)
+        Text(verbatim: "OK").font(Desk.font(.caption2, .bold))
+            .padding(.horizontal, Desk.pt(6)).padding(.vertical, Desk.pt(2))
+            .overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 1))
+        #endif
+    }
+    private func earlierOfferCard(_ offer: EarlierEpisodesOffer) -> some View {
+        VStack(alignment: .leading, spacing: Desk.pt(10)) {
+            Text(verbatim: InterfaceLanguage.text("Marquer les épisodes précédents comme vus ?"))
+                .font(Desk.font(.headline, .semibold))
+            Text(verbatim: InterfaceLanguage.format("Épisodes précédents non vus : %@", String(offer.ids.count)))
+                .font(Desk.font(.callout)).foregroundStyle(.secondary)
+            HStack(spacing: Desk.pt(10)) {
+                Button { acceptEarlierOffer() } label: {
+                    HStack(spacing: Desk.pt(6)) { okSign; Label(InterfaceLanguage.text("Marquer comme vus"), systemImage: "checkmark.circle.fill") }
+                }
+                Button(role: .cancel) { ignoreEarlierOffer() } label: { Label(InterfaceLanguage.text("Ignorer"), systemImage: "xmark") }
+            }
+        }
+        .padding(Desk.pt(16))
+        .frame(maxWidth: Desk.pt(440), alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Desk.pt(16), style: .continuous))
+    }
     private func nextEpisodeCard(seconds: Int, next: IPTVItem) -> some View {
         VStack(alignment: .leading, spacing: Desk.pt(10)) {
             Text(verbatim: String(format: InterfaceLanguage.text("Épisode suivant dans %@ s"), "\(seconds)"))
                 .font(Desk.font(.headline, .semibold))
             Text(verbatim: next.name).font(Desk.font(.callout)).foregroundStyle(.secondary).lineLimit(2)
             HStack(spacing: Desk.pt(10)) {
-                Button { playNextEpisode() } label: { Label(InterfaceLanguage.text("Lire maintenant"), systemImage: "forward.end.fill") }
+                Button { playNextEpisode() } label: {
+                    HStack(spacing: Desk.pt(6)) { okSign; Label(InterfaceLanguage.text("Lire maintenant"), systemImage: "forward.end.fill") }
+                }
                 Button(role: .cancel) { cancelNextEpisode() } label: { Label(InterfaceLanguage.text("Annuler"), systemImage: "xmark") }
             }
         }
@@ -5997,6 +6250,8 @@ struct FluxScreen: View, Equatable {
     }
     private func adjacent(_ delta: Int) {
         guard let item = playback.playingItem else { return }
+        // The episode next to this one follows it: nothing is offered about the season.
+        if series != nil { followingEpisode = true }
         let target: IPTVItem
         if series != nil {
             let candidates=seasons.flatMap(\.episodes)
@@ -6013,6 +6268,7 @@ struct FluxScreen: View, Equatable {
     private func back() {
         if entranceItem != nil { cancelEntrance(); return }
         if nextEpisodeCountdown != nil { cancelNextEpisode(); return }
+        if page == .player, earlierOffer != nil { ignoreEarlierOffer(); return }
         #if os(macOS) || os(tvOS)
         // An open folder of the dock closes first.
         // In a folder opened inside another, Back first returns to that one.
@@ -6245,7 +6501,7 @@ struct FluxScreen: View, Equatable {
         }
         #if os(macOS) || os(tvOS)
         if page == .player, programmePanel { moveInProgrammes(action); return }
-        if page == .player, !playerControlsVisible, !playerCovered, zapListAvailable {
+        if page == .player, !playerControlsVisible, !playerCovered, zapListAvailable, !zapEpisodes {
             if action == .right { openProgrammes(); return }
             if action == .select && openCurrentProgrammeDetails() { return }
         }
@@ -6253,7 +6509,12 @@ struct FluxScreen: View, Equatable {
         if page == .player, zapListVisible { handleZapList(action); return }
         // In live television a jump back has no meaning: Left and OK bring the
         // channel list, Up and Down keep changing channel directly.
-        if page == .player, !playerControlsVisible, zapListAvailable, action == .left || action == .select {
+        // The cards over the end of an episode answer OK on the bare picture (David, 9/12).
+        if page == .player, !playerControlsVisible, !playerCovered, action == .select {
+            if nextEpisodeCountdown != nil { playNextEpisode(); return }
+            if earlierOffer != nil { acceptEarlierOffer(); return }
+        }
+        if page == .player, !playerControlsVisible, zapListAvailable, !zapEpisodes, action == .left || action == .select {
             openZapList(keyboard: true); return
         }
         if page == .player && !playerControlsVisible {
@@ -10496,4 +10757,10 @@ struct FluxHoldButton<Label: View>: View {
             Button(action: action, label: label)
         }
     }
+}
+
+/// The episodes before the one started, not yet watched, and where the answer is kept.
+private struct EarlierEpisodesOffer: Equatable {
+    let ids: [String]
+    let key: String
 }

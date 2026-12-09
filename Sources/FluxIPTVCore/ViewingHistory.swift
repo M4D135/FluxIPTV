@@ -44,6 +44,15 @@ public struct ViewingHistory: Codable, Sendable {
         if index + 1 < ids.count { return ids[index + 1] }
         return ids.first { entries[$0]?.completed != true } ?? first
     }
+    /// Marked by hand (David, 9/12): seen to its end, nothing to resume.
+    public mutating func markWatched(id: String, now: Date = Date()) {
+        guard !id.isEmpty else { return }
+        let duration = entries[id].map { $0.duration > 0 ? $0.duration : 1 } ?? 1
+        entries[id] = Entry(id: id, seconds: duration, duration: duration, updated: entries[id]?.updated ?? now,
+                            previouslyCompleted: true)
+    }
+    /// Neither seen nor to resume.
+    public mutating func markUnwatched(id: String) { entries.removeValue(forKey: id) }
     public mutating func remove(id: String) { entries.removeValue(forKey: id) }
     public mutating func clear() { entries.removeAll() }
 }

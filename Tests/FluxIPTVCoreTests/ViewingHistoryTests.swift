@@ -58,4 +58,25 @@ final class ViewingHistoryTests: XCTestCase {
         // The episodes of another season say nothing here.
         XCTAssertEqual(h.episodeToResume(among: ["x1", "x2"]), "x1")
     }
+    /// « Marquer comme vu » / « Marquer comme non vu » (David, 9/12).
+    func testMarkedByHand() {
+        var h = ViewingHistory()
+        h.markWatched(id: "never")
+        XCTAssertEqual(h.entries["never"]?.completed, true)
+        XCTAssertNil(h.resumeSeconds(for: "never"))
+        h.record(id: "half", seconds: 300, duration: 600)
+        XCTAssertEqual(h.resumeSeconds(for: "half"), 300)
+        h.markWatched(id: "half")
+        XCTAssertEqual(h.entries["half"]?.completed, true)
+        XCTAssertNil(h.resumeSeconds(for: "half"), "a watched episode has nothing to resume")
+        // Watched again from its start, it stays watched, as one seen to its end.
+        h.record(id: "half", seconds: 40, duration: 600)
+        XCTAssertEqual(h.entries["half"]?.completed, true)
+        h.markUnwatched(id: "half")
+        XCTAssertNil(h.entries["half"])
+        XCTAssertNil(h.resumeSeconds(for: "half"))
+        // The order of the season follows: the one after the last watched is offered.
+        h.markWatched(id: "e1"); h.markWatched(id: "e2", now: Date().addingTimeInterval(1))
+        XCTAssertEqual(h.episodeToResume(among: ["e1", "e2", "e3"]), "e3")
+    }
 }

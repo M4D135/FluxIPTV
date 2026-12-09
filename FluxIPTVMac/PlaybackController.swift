@@ -172,6 +172,12 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var endedItemID: String?
     func clearHistory() { history.clear(); pendingResume = nil; persistHistory() }
     func forgetProgress(_ id: String) { history.remove(id: id); persistHistory() }
+    /// « Marquer comme vu » / « Marquer comme non vu » (David, 9/12).
+    func setWatched(_ id: String, _ watched: Bool) {
+        if watched { history.markWatched(id: id) } else { history.markUnwatched(id: id) }
+        if playingItem?.id == id, !watched { pendingResume = nil }
+        persistHistory()
+    }
     private func persistHistory() { if let data = try? JSONEncoder().encode(history) { UserDefaults.standard.set(data, forKey: "fluxiptv.history.v1") } }
     private func rewindHistory(_ id: String) {
         if let entry = history.entries[id] { history.record(id: id, seconds: 0, duration: entry.duration) }
