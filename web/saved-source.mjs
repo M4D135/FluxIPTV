@@ -80,7 +80,10 @@ export async function forgetSource(signal) {
 // pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12). It was read again at its provider each
 // time the application opened. Its addresses carry the identifiers of the account: it is kept
 // as the source is, under a key that does not leave the device.
-const keptList = "catalogue", listFormat = 1, slice = 4000;
+// Format 2 (9/12): a list kept by an edition before the image relay of Android (0.9.58) holds
+// image addresses its https page cannot show, and since 0.9.60 a list of an earlier build is
+// reopened as it is — the box of David showed no sleeve at all. Such a list is read again once.
+const keptList = "catalogue", listFormat = 2, slice = 4000;
 // The kept list lives in a base of its own (David, 5/12: the whole origin data was evicted at
 // once on a small box) and its size is measured and capped, so a list can never fill the device.
 const keptDB = "flux.kept-list", keptStore = "kept", keptCap = 64 * 1024 * 1024;

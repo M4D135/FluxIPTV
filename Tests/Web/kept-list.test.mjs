@@ -156,7 +156,7 @@ test("a list kept by an earlier edition is moved to the base of its own", async 
   // The record as an earlier edition left it: in the base of the identifiers, encrypted as ever.
   const items = [{ id: "live-1", kind: "live", title: "Ancienne", url: "https://provider.invalid/live/1.ts", alternatives: [] }];
   const account = { endpoints: ["https://provider.invalid/"] };
-  const text = [JSON.stringify({ format: 1, account, transportOrigin: "" }), JSON.stringify(items)].join("\n");
+  const text = [JSON.stringify({ format: 2, account, transportOrigin: "" }), JSON.stringify(items)].join("\n");
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text));
@@ -168,6 +168,21 @@ test("a list kept by an earlier edition is moved to the base of its own", async 
   assert.equal(store.bases.get("flux.sources").has("catalogue"), false, "the old record is gone");
   // An edition that reads it again finds it where the application keeps it now.
   assert.equal((await keptCatalogue(90)).savedAt, savedAt);
+});
+
+test("a list kept before the image relay of Android is read again", async t => {
+  const store = privateStore();
+  globalThis.indexedDB = store;
+  t.after(() => { delete globalThis.indexedDB; });
+  const { keptCatalogue } = await import("../../web/saved-source.mjs?format1");
+  // Its sleeves point at http images the https page of Android cannot show (box of David, 9/12).
+  const items = [{ id: "movie-1", kind: "movie", title: "Sans jaquette", art: "http://images.invalid/1.jpg" }];
+  const text = [JSON.stringify({ format: 1, account: null, transportOrigin: "" }), JSON.stringify(items)].join("\n");
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text));
+  store.bases.set("flux.kept-list", new Map([["catalogue", { key, iv, ciphertext, savedAt: Date.now(), build: 99 }]]));
+  assert.equal(await (await keptCatalogue(102)).read(), undefined);
 });
 
 test("the page tells an empty storage, a kept source and an unreadable one apart", async t => {
