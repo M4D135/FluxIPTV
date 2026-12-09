@@ -75,6 +75,7 @@ const prefs = Object.assign(
     skipSeconds: "15",
     liveBufferMinutes: 15,
     resume: "on",
+    nextEpisode: "on",
     autoplay: "on",
     devicePlayer: "on",
     listRefresh: "1",
@@ -1247,6 +1248,51 @@ function openTile(tile, node) {
   else if (tile.item.kind === "movie") openPlayer(tile.item);
   else void resumeEpisode(tile);
 }
+/** The episodes of a series in the order of its seasons, as its page shows them. */
+function episodeOrder(entries) {
+  const seasons = new Map();
+  for (const ep of entries) {
+    const n = String(ep.season ?? 1);
+    if (!seasons.has(n)) seasons.set(n, []);
+    seasons.get(n).push(ep);
+  }
+  return [...seasons.keys()].sort((a, b) => Number(a) - Number(b)).flatMap(n => seasons.get(n));
+}
+/** The episode after the one on screen, in its series; none outside a series or at its end. */
+function nextEpisode(item = nowPlaying) {
+  if (item?.kind !== "episode" || !Array.isArray(item.sequence)) return null;
+  const index = item.sequence.findIndex(ep => ep.id === item.id);
+  const next = index >= 0 ? item.sequence[index + 1] : null;
+  return next ? { ...next, kind: "episode", seriesKey: item.seriesKey, sequence: item.sequence } : null;
+}
+// « Enchaîner les épisodes » (David, 9/12): at the end of an episode the next one is told, then
+// opened after ten seconds unless it is played at once or cancelled.
+let nextEpisodeTimer = 0;
+function cancelNextEpisode() {
+  clearInterval(nextEpisodeTimer);
+  nextEpisodeTimer = 0;
+  $("#next-episode").hidden = true;
+}
+function offerNextEpisode() {
+  const next = nextEpisode();
+  // The end may be told twice (the device player, then the page): one countdown is enough.
+  if (!next || prefs.nextEpisode !== "on" || !playDialog.open || nextEpisodeTimer) return;
+  let left = 10;
+  const card = $("#next-episode"), time = $("#next-episode-time");
+  const tell = () => { time.textContent = uiText("Épisode suivant dans %@ s", left); };
+  $("#next-episode-title").textContent = next.title;
+  const play = button(uiText("Lire maintenant"), () => { cancelNextEpisode(); openPlayer(next); }, "play", "accent");
+  $("#next-episode-actions").replaceChildren(play, button(uiText("Annuler"), cancelNextEpisode, "close", "action-cancel"));
+  tell();
+  card.hidden = false;
+  if (tvRemote) play.focus();
+  nextEpisodeTimer = setInterval(() => {
+    left -= 1;
+    if (left > 0) { tell(); return; }
+    cancelNextEpisode();
+    if (playDialog.open && nowPlaying?.id !== next.id) openPlayer(next);
+  }, 1000);
+}
 /** The episode left unfinished, found in its series. */
 async function resumeEpisode(tile) {
   const origin = source, series = tile.item;
@@ -1254,9 +1300,10 @@ async function resumeEpisode(tile) {
   const job = new AbortController(), timeout = setTimeout(() => job.abort(), 8000);
   try {
     const seriesKey = await keyFor(series);
-    for (const episode of await origin.episodes(series.id, job.signal)) {
+    const sequence = episodeOrder(await origin.episodes(series.id, job.signal));
+    for (const episode of sequence) {
       if (source !== origin || route() !== "accueil" || document.querySelector("dialog[open]")) return;
-      if (await keyFor(episode) === tile.resume) { openPlayer({ ...episode, kind: "episode", seriesKey }); return; }
+      if (await keyFor(episode) === tile.resume) { openPlayer({ ...episode, kind: "episode", seriesKey, sequence }); return; }
     }
   } catch {} finally { clearTimeout(timeout); }
   if (source === origin && route() === "accueil" && !document.querySelector("dialog[open]")) openItem(series);
@@ -1452,6 +1499,7 @@ async function openPlayer(i) {
 }
 
 function startPlayer(i, key, seconds) {
+  cancelNextEpisode();
   recordPosition();
   resumeKey = i.kind === "live" ? "" : key;
   requestedStart = seconds;
@@ -1461,6 +1509,7 @@ function startPlayer(i, key, seconds) {
   $("#play-title").textContent = i.title;
   $("#play-status").textContent = "";
   showProgramme(i);
+  $("#player-next").hidden = !nextEpisode(i);
   showDialog(playDialog);
   const v = $("#player");
   v.muted = prefs.muted === "on";
@@ -1705,6 +1754,7 @@ async function seriesScreen(i) {
   const legacy = storeGet("progress", {});
   const state = ep => viewed[keys.get(ep.id)] || { resumable: Number(legacy[keys.get(ep.id)]) >= 30 };
   const ordered = numbers.flatMap(number => seasons.get(number));
+  const episodeItem = ep => ({ ...ep, kind: "episode", seriesKey, sequence: ordered });
   const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
   const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
   box.replaceChildren();
@@ -1746,7 +1796,7 @@ async function seriesScreen(i) {
     }
     const actions = el("div", null, "inline");
     const primaryActions = el("div", null, "detail-primary-actions");
-    primaryActions.append(button(uiText("Regarder") + " " + code, () => openPlayer({ ...ep, kind: "episode", seriesKey }), "play", "accent"), filmFavorite(i));
+    primaryActions.append(button(uiText("Regarder") + " " + code, () => openPlayer(episodeItem(ep)), "play", "accent"), filmFavorite(i));
     actions.append(primaryActions);
     const synopsis = ep.synopsis || i.synopsis;
     if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
@@ -1760,7 +1810,7 @@ async function seriesScreen(i) {
     grid.replaceChildren();
     let target;
     for (const ep of list) {
-      const row = button("", () => openPlayer({ ...ep, kind: "episode", seriesKey }));
+      const row = button("", () => openPlayer(episodeItem(ep)));
       const photo = safeImage(ep.art || i.art);
       if (photo) row.append(image(photo, "episode-art"));
       const title = el("span", null, "episode-name");
@@ -2491,6 +2541,7 @@ detail.addEventListener("close", () => {
 });
 playDialog.addEventListener("close", () => {
   if (playDialog.open) return;
+  cancelNextEpisode();
   recordPosition();
   resumeKey = "";
   // The page comes back from under the picture of the device before the remote is given its place.
@@ -2504,6 +2555,28 @@ playDialog.addEventListener("close", () => {
 });
 const video = $("#player");
 video.addEventListener("ended", recordPosition);
+video.addEventListener("ended", offerNextEpisode);
+// Back while the next episode is told cancels it and leaves the player as it is: the key is
+// taken before the player, the remote or the dialog sees it.
+window.addEventListener("keydown", event => {
+  if ($("#next-episode").hidden || !playDialog.open) return;
+  if (!(event.key === "Escape" || event.key === "BrowserBack" || event.key === "GoBack" || event.keyCode === 461)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  cancelNextEpisode();
+}, true);
+// The Back of the Android application asks the page first, with an event it may refuse.
+document.addEventListener("flux-remote-back", event => {
+  if ($("#next-episode").hidden || !playDialog.open) return;
+  event.preventDefault();
+  cancelNextEpisode();
+});
+playDialog.addEventListener("cancel", event => {
+  if ($("#next-episode").hidden) return;
+  event.preventDefault();
+  cancelNextEpisode();
+}, true);
+$("#player-next").onclick = () => { const next = nextEpisode(); if (next) { cancelNextEpisode(); openPlayer(next); } };
 
 video.addEventListener("timeupdate", () => {
   if (Date.now() - lastProgressWrite > 15000) {

@@ -164,6 +164,12 @@ final class PlaybackController: ObservableObject {
     private var currentSeconds = 0.0
     private var hasPlayed = false
     func setResumeEnabled(_ value: Bool) { resumeEnabled = value; UserDefaults.standard.set(value, forKey: "fluxiptv.resumeEnabled") }
+    /// « Enchaîner les épisodes » (David, 9/12) : at the end of an episode the next one is offered,
+    /// then opened after a short countdown.
+    @Published var nextEpisodeEnabled = UserDefaults.standard.object(forKey: "fluxiptv.nextEpisode") as? Bool ?? true
+    func setNextEpisodeEnabled(_ value: Bool) { nextEpisodeEnabled = value; UserDefaults.standard.set(value, forKey: "fluxiptv.nextEpisode") }
+    /// The film or episode that was read to its end, once; cleared when another one opens.
+    @Published private(set) var endedItemID: String?
     func clearHistory() { history.clear(); pendingResume = nil; persistHistory() }
     func forgetProgress(_ id: String) { history.remove(id: id); persistHistory() }
     private func persistHistory() { if let data = try? JSONEncoder().encode(history) { UserDefaults.standard.set(data, forKey: "fluxiptv.history.v1") } }
@@ -533,6 +539,7 @@ final class PlaybackController: ObservableObject {
     /// `collection`: the series of an episode, whose choice of sound is kept apart from the films'.
     /// `preview`: the player of the tile, which goes on as it is. `blind`: what that tile has read without a picture.
     func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil, blind: Set<URL> = [], fromBeginning: Bool = false, collection: String? = nil) {
+        endedItemID = nil
         #if FLUX_CATALOG_UI_TESTING
         // The fixture changes channel as an engine would, without a connection:
         // the stream opens for a moment, then plays.
@@ -959,6 +966,7 @@ final class PlaybackController: ObservableObject {
             var lastPlaying = startedAt
             var round = 0, playedRounds = 0
             var audioWithoutPictureSince: Date?
+            var vlcEnded = false, nearEnd = false
             while !Task.isCancelled {
                 guard let self, self.generation == token else { return }
                 #if os(macOS) && !FLUX_MAC_VLC
@@ -975,6 +983,8 @@ final class PlaybackController: ObservableObject {
                 } else if let vlcPlayer = self.vlcPlayer {
                     let state = vlcPlayer.state
                     playing = vlcPlayer.isPlaying
+                    // VLC may forget its time once it stops: the end is the stop that came near it.
+                    if self.vlcActive && started && Self.hasStopped(state) && nearEnd { vlcEnded = true }
                     if self.vlcActive && state == .error && !self.openingTransportReader {
                         self.fail(token: token, reason: "VLC : ouverture ou décodage impossible."); return
                     }
@@ -993,6 +1003,13 @@ final class PlaybackController: ObservableObject {
                 }
                 #endif
                 let live = self.playsLive
+                if self.durationSeconds > 30 && self.currentSeconds > 0 { nearEnd = self.currentSeconds >= self.durationSeconds - 10 }
+                // A film or an episode read to its end: told once, the position saved as complete.
+                if !live, started, !playing, !self.userPaused, let item = self.playingItem, self.endedItemID != item.id,
+                   vlcEnded || (self.durationSeconds > 30 && self.currentSeconds >= self.durationSeconds - 2) {
+                    self.saveProgress()
+                    self.endedItemID = item.id
+                }
                 if live {
                     if self.opening && !self.usingAudioOnlyFallback { self.tellOpening() }
                     if !heard {
@@ -1590,6 +1607,7 @@ final class PlaybackController: ObservableObject {
         #endif
         saveProgress()
         pendingResume = nil
+        endedItemID = nil
         cancelEngine()
         liveWindow = LivePlaybackWindow()
         playingItem = nil; playbackError = nil; attemptLabel = ""

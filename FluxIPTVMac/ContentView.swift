@@ -381,6 +381,9 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     @State private var resumeChoice: ResumeChoice?
+    /// The seconds left before the next episode opens by itself (David, 9/12), nil when none waits.
+    @State private var nextEpisodeCountdown: Int?
+    @State private var nextEpisodeTask: Task<Void, Never>?
     @State private var heldItem: IPTVItem?
     @State private var heldDetails = IPTVDetails()
     @State private var heldCredits = IPTVTitleCredits()
@@ -4338,6 +4341,12 @@ struct FluxScreen: View, Equatable {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
+                if let seconds = nextEpisodeCountdown, let next = nextEpisodeTarget {
+                    nextEpisodeCard(seconds: seconds, next: next)
+                        .padding(playerChromeInset)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .transition(.opacity)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.black)
@@ -4378,7 +4387,13 @@ struct FluxScreen: View, Equatable {
             revealPlayerControls()
         }
         .onChange(of: playback.playbackError) { _, _ in revealPlayerControls() }
+        .onChange(of: playback.endedItemID) { _, ended in
+            // An episode read to its end: the next one of the series follows (« Enchaîner les épisodes »).
+            guard ended != nil, playback.nextEpisodeEnabled, nextEpisodeTarget != nil else { return }
+            startNextEpisodeCountdown()
+        }
         .onChange(of: playback.playingItem?.id) { _, item in
+            cancelNextEpisode()
             #if os(macOS) || os(tvOS)
             programmePanel = false; programmeDetails = nil; programmeSelection = nil
             #endif
@@ -5936,6 +5951,50 @@ struct FluxScreen: View, Equatable {
         []
         #endif
     }
+    /// The episode after the one on screen, in the order of its seasons; nil outside a series.
+    private var nextEpisodeTarget: IPTVItem? {
+        guard series != nil, let item = playback.playingItem else { return nil }
+        let episodes = seasons.flatMap(\.episodes)
+        guard let i = episodes.firstIndex(where: { $0.id == item.id }), episodes.indices.contains(i + 1) else { return nil }
+        return episodes[i + 1]
+    }
+    private func startNextEpisodeCountdown() {
+        nextEpisodeTask?.cancel()
+        nextEpisodeCountdown = 10
+        nextEpisodeTask = Task { @MainActor in
+            while let left = nextEpisodeCountdown, left > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                nextEpisodeCountdown = left - 1
+            }
+            if !Task.isCancelled { playNextEpisode() }
+        }
+    }
+    private func cancelNextEpisode() {
+        nextEpisodeTask?.cancel(); nextEpisodeTask = nil
+        if nextEpisodeCountdown != nil { nextEpisodeCountdown = nil }
+    }
+    private func playNextEpisode() {
+        cancelNextEpisode()
+        adjacent(1)
+    }
+    private func nextEpisodeCard(seconds: Int, next: IPTVItem) -> some View {
+        VStack(alignment: .leading, spacing: Desk.pt(10)) {
+            Text(verbatim: String(format: InterfaceLanguage.text("Épisode suivant dans %@ s"), "\(seconds)"))
+                .font(Desk.font(.headline, .semibold))
+            Text(verbatim: next.name).font(Desk.font(.callout)).foregroundStyle(.secondary).lineLimit(2)
+            HStack(spacing: Desk.pt(10)) {
+                Button { playNextEpisode() } label: { Label(InterfaceLanguage.text("Lire maintenant"), systemImage: "forward.end.fill") }
+                Button(role: .cancel) { cancelNextEpisode() } label: { Label(InterfaceLanguage.text("Annuler"), systemImage: "xmark") }
+            }
+        }
+        .padding(Desk.pt(16))
+        .frame(maxWidth: Desk.pt(420), alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Desk.pt(16), style: .continuous))
+        #if os(tvOS)
+        .focusSection()
+        #endif
+    }
     private func adjacent(_ delta: Int) {
         guard let item = playback.playingItem else { return }
         let target: IPTVItem
@@ -5953,6 +6012,7 @@ struct FluxScreen: View, Equatable {
     private func home() { playerControlsTask?.cancel(); seriesTask?.cancel(); seriesTask=nil; cancelEntrance(); dismissCaseImmediately(); if cinema { toggleCinema(restoringPreviousWindow: true) }; playback.stop(); page = .catalogue; series = nil; seasons = []; seasonNumber=nil; episodesLoading=false; episodesFailed=false; seriesRequest = UUID(); focusID = "tab-\(library.contentKind.rawValue)" }
     private func back() {
         if entranceItem != nil { cancelEntrance(); return }
+        if nextEpisodeCountdown != nil { cancelNextEpisode(); return }
         #if os(macOS) || os(tvOS)
         // An open folder of the dock closes first.
         // In a folder opened inside another, Back first returns to that one.

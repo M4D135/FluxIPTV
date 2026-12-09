@@ -1567,6 +1567,26 @@ html.device-video #play-dialog * {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+/* « Épisode suivant dans 10 s » over the end of an episode (David, 9/12). */
+.next-episode {
+  position: absolute;
+  right: 3%;
+  bottom: 14%;
+  z-index: 3;
+  display: grid;
+  gap: 0.45em;
+  max-width: min(28em, 80vw);
+  padding: 1em 1.2em;
+  border-radius: 1em;
+  background: rgb(18 18 22 / 0.86);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+}
+.next-episode[hidden] {
+  display: none;
+}
+.next-episode span {
+  opacity: 0.75;
+}
 .player-head {
   position: absolute;
   top: 4%;

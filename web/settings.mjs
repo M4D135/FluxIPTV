@@ -382,6 +382,7 @@ export function settings(ctx, section, change) {
     ]);
     info(uiText("La durée disponible dépend du flux et de l’espace disponible sur l’appareil."));
     toggle("Proposer de reprendre les films et les épisodes", "resume");
+    toggle("Enchaîner les épisodes", "nextEpisode");
     choice("Lecture automatique", "autoplay", [
       ["on", "Activée"],
       ["off", "Attendre Lecture"],
