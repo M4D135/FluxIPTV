@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPlayer } from "../../web/player.mjs";
+import { createPlayer, deviceFailure } from "../../web/player.mjs";
+
+test("le refus du lecteur de l’appareil dit la vérité : aucune demande n’est possible pour une liste importée (audit 0.9.61, constat 10)", () => {
+  assert.equal(deviceFailure({ refused: true }), "Le lecteur de l’appareil ne lit pas les adresses du réseau local d’une liste importée.");
+  assert.equal(deviceFailure({ state: "silent" }), "Le serveur vidéo ne fournit aucune image.");
+  assert.equal(deviceFailure({ state: "stalled" }), "Le serveur vidéo ne fournit plus d’image.");
+  assert.equal(deviceFailure({}), "Le lecteur de l’appareil ne peut pas lire ce flux.");
+});
 
 test("le lecteur Android utilise le transport du média choisi et le libère au changement de chaîne", (t) => {
   const commands = [];

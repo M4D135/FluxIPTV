@@ -139,10 +139,7 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
       again = setTimeout(() => { again = null; open(live ? 0 : position); }, delay);
       return;
     }
-    failed(next.refused ? "Cette adresse du réseau local demande votre accord." :
-      next.state === "silent" ? "Le serveur vidéo ne fournit aucune image." :
-      next.state === "stalled" ? "Le serveur vidéo ne fournit plus d’image." :
-      "Le lecteur de l’appareil ne peut pas lire ce flux.", live ? 0 : position,
+    failed(deviceFailure(next), live ? 0 : position,
       { silent: !received && next.state === "silent", pictureless: received && !seen, seen,
         unanswered: next.state === "silent" && report.received === false });
   }
@@ -311,6 +308,18 @@ function attempts(video, addresses, devices = []) {
     if (hls || ts) list.push({ url, method: hls ? "hls" : "ts" });
   }
   return [...first.flat(), ...list];
+}
+
+/** What the page says of a stream the player of the device could not hold. A refusal is the
+    device player's own: it does not read the local network addresses of a list its user did not
+    type as a provider, and no consent asked here could change that — the page used to promise
+    one (« Cette adresse du réseau local demande votre accord. », audit of 0.9.61, finding 10).
+    Pure, for the tests. */
+export function deviceFailure(next) {
+  if (next.refused) return "Le lecteur de l’appareil ne lit pas les adresses du réseau local d’une liste importée.";
+  if (next.state === "silent") return "Le serveur vidéo ne fournit aucune image.";
+  if (next.state === "stalled") return "Le serveur vidéo ne fournit plus d’image.";
+  return "Le lecteur de l’appareil ne peut pas lire ce flux.";
 }
 
 // `devicePlayer` is for the player that fills the screen: the picture of the device is under

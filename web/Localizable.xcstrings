@@ -23632,6 +23632,70 @@
      }
     }
    }
+  },
+  "Le lecteur de l’appareil ne lit pas les adresses du réseau local d’une liste importée.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le lecteur de l’appareil ne lit pas les adresses du réseau local d’une liste importée."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The device player does not read the local network addresses of an imported list."
+     }
+    }
+   }
+  },
+  "Le serveur vidéo ne fournit plus d’image.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le serveur vidéo ne fournit plus d’image."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Video server provides no more image."
+     }
+    }
+   }
+  },
+  "Le lecteur de l’appareil ne peut pas lire ce flux.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le lecteur de l’appareil ne peut pas lire ce flux."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The device player cannot read this stream."
+     }
+    }
+   }
+  },
+  "Android n’a pas pu ouvrir cette source vidéo.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android n’a pas pu ouvrir cette source vidéo."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android could not open this video source."
+     }
+    }
+   }
   }
  },
  "version": "1.0"
