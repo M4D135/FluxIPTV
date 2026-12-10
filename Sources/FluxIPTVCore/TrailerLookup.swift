@@ -32,6 +32,18 @@ public struct TrailerLookup: Sendable {
     public func search(_ film: TrailerFilm, interface: String, playsYouTube: Bool, tmdbKey: String? = nil) async -> Result? {
         let name = TrailerTitleMatch.readableName(ofCatalogueName: film.name)
         guard !name.isEmpty else { return nil }
+        // A series is asked of TMDB only, by the number its provider gives: the
+        // identity of Wikidata, the store and the archive keep films, and a film
+        // of the same name is not its trailer (10/12).
+        if film.series {
+            guard playsYouTube, let key = tmdbKey, let number = film.tmdbID,
+                  let url = TMDBTrailers.seriesURL(id: number, key: key), let data = await body(url) else {
+                return Result(originalLanguage: nil, found: [])
+            }
+            let original = TMDBTrailers.originalLanguage(in: data)
+            return Result(originalLanguage: original, found: Array(TMDBTrailers.candidates(TMDBTrailers.videos(in: data),
+                                                                                            interface: interface, original: original).prefix(4)))
+        }
         async let store = storeExcerpts(film, interface: interface)
         let identity = await identify(film, name: name, interface: interface)
         let original = identity.value?.originalLanguage
@@ -62,7 +74,7 @@ public struct TrailerLookup: Sendable {
     private func tmdbTrailers(_ film: TrailerFilm, key: String?, interface: String, original: String?,
                               playsYouTube: Bool) async -> [TrailerCandidate] {
         guard playsYouTube, let key, let number = film.tmdbID,
-              let url = TMDBTrailers.searchURL(movieID: number, key: key) else { return [] }
+              let url = TMDBTrailers.searchURL(id: number, key: key, series: film.series) else { return [] }
         guard let data = await body(url) else { return [] }
         return Array(TMDBTrailers.candidates(TMDBTrailers.videos(in: data), interface: interface, original: original).prefix(4))
     }

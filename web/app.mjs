@@ -33,6 +33,7 @@ import { canSaveSource, hasSavedSource, savedSource, savedSourceState, persistSt
 import { isDue, isDueWhileOpen, listAge as frequencyAge } from "./list-frequency.mjs";
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
+import { tmdbKey } from "./tmdb.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
 import { dockOrder, screenNavigation, onHold, transitionRoomHistory, previousRoom } from "./desktop.mjs";
@@ -219,7 +220,7 @@ let source = null,
   sublist = "",
   page = 0,
   folded = false,
-  sortAZ = false,
+  sortOrder = "",
   selectedRegions = [],
   shownItem = null,
   detailJob,
@@ -1768,6 +1769,13 @@ function sleeve(i, cls = "") {
 // precedent… ça fait des boutons supplementaire a gerer c pas pratique telecommande" (David,
 // 2/12), then, asked whether they stay where they were left, "vire" (3/12). Every version is
 // the one of the Mac, which has none.
+// The search of trailers: online unless the setting is off or the demo plays, in the language of the
+// interface, and at TMDB with the key of the user when there is one (Réglages › Apparence › Fiches).
+const trailerOptions = () => ({
+  online: () => prefs.trailers !== "off" && sourceKey !== "demo",
+  language: () => interfaceLocale.slice(0, 2),
+  tmdb: () => tmdbKey(storeGet("tmdb-key", "")),
+});
 function filmSheet(i) {
   let playable = i;
   shownItem = i;
@@ -1775,9 +1783,7 @@ function filmSheet(i) {
   const job = (detailJob = new AbortController());
   const box = $("#details");
   showDialog(detail);
-  const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal, {
-    online: () => prefs.trailers !== "off" && sourceKey !== "demo", language: () => interfaceLocale.slice(0, 2),
-  }) : null;
+  const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal, trailerOptions()) : null;
   const top = el("div", null, "detail-top");
   const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
   top.append(back, badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
@@ -1874,8 +1880,10 @@ function filmSheet(i) {
       box.prepend(image(bg, "detail-bg"));
     }
     tags.replaceChildren();
-    for (const tag of [info.year, info.duration, info.rating, ...String(info.genre || "").split(/[,·]/)])
+    for (const tag of [info.year, info.duration, info.rating && "★ " + info.rating, info.country, ...String(info.genre || "").split(/[,·]/)])
       if (String(tag || "").trim()) tags.append(badge(String(tag).trim()));
+    // What the stream holds, as its provider says it: definition, HDR, codec, sound (10/12).
+    for (const tag of Array.isArray(info.technical) ? info.technical : []) tags.append(badge(tag, "tech"));
     keyFor(i).then(key => { if (!job.signal.aborted && !tags.querySelector(".watch-marker")) markItem(tags, key); });
     preview?.update(info, previewControls, media, ready);
     synopsisText = String(info.synopsis || "");
@@ -1950,6 +1958,10 @@ async function seriesScreen(i) {
     return;
   }
   if (job.signal.aborted || !detail.open) return;
+  // The sheet of the series came with its episodes: its summary, its trailer, its seasons.
+  const details = source.seriesDetails ? await source.seriesDetails(i.id, job.signal).catch(() => null) : null;
+  if (job.signal.aborted || !detail.open) return;
+  const series = details ? { ...details, ...Object.fromEntries(Object.entries(i).filter(([, value]) => value)) } : i;
   const seasons = new Map();
   for (const ep of entries) {
     const n = String(ep.season ?? 1);
@@ -1967,7 +1979,7 @@ async function seriesScreen(i) {
   const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
   const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
   box.replaceChildren();
-  const art = safeImage(i.backdrop || i.art);
+  const art = safeImage(series.backdrop || i.art);
   if (art) box.append(image(art, "detail-bg season-bg"));
   const rail = el("aside", null, "series-rail");
   const back = button(uiText("Retour"), () => detail.close(), "back");
@@ -1977,10 +1989,17 @@ async function seriesScreen(i) {
   const column = el("section", null, "series-episodes");
   const heading = el("div", null, "series-count");
   const grid = el("div", null, "episode-list");
-  column.append(badge(uiText("Série"), "kind-series"), el("h1", i.title), heading, grid);
+  // One trailer for the whole series, with the key and the player of a film's sheet, never one per
+  // episode (« je veux les bandes anonces dans la fiche série aussi comme pour les films, pas pour
+  // chaque episode, juste pour chaque serie », David, 10/12). It plays over the panel of the episode.
+  const trailerSlot = el("div", null, "film-action-slot series-trailer");
+  column.append(badge(uiText("Série"), "kind-series"), el("h1", i.title), trailerSlot, heading, grid);
   const panel = el("aside", null, "series-preview");
+  const side = el("div", null, "series-side");
+  side.append(panel);
   box.dataset.layout = "episodes";
-  box.append(rail, column, panel);
+  box.append(rail, column, side);
+  filmPreview(series, detail, job.signal, trailerOptions()).update(series, trailerSlot, side, true);
   const seasonName = n => n === "0" ? uiText("Spéciaux") : uiText("Saison %@", n);
   let selectedRow;
   for (const number of numbers) {
@@ -2000,14 +2019,15 @@ async function seriesScreen(i) {
     const code = "S" + ep.season + " · E" + ep.episode;
     still.append(badge(code));
     const tags = el("div", null, "tags");
-    for (const tag of [ep.duration, i.year, ...String(i.genre || "").split(/[,·]/)]) {
+    for (const tag of [ep.duration, ep.released || series.year, (ep.rating || series.rating) && "★ " + (ep.rating || series.rating), ...String(series.genre || "").split(/[,·]/)]) {
       if (tag?.trim()) tags.append(badge(tag.trim()));
     }
+    for (const tag of Array.isArray(ep.technical) ? ep.technical : []) tags.append(badge(tag, "tech"));
     const actions = el("div", null, "inline");
     const primaryActions = el("div", null, "detail-primary-actions");
     primaryActions.append(button(uiText("Regarder") + " " + code, () => openPlayer(episodeItem(ep)), "play", "accent"), filmFavorite(i));
     actions.append(primaryActions, watchedButton({ ...ep, seriesKey }, keys.get(ep.id)));
-    const synopsis = ep.synopsis || i.synopsis;
+    const synopsis = ep.synopsis || series.synopsis;
     if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
     panel.replaceChildren(still, el("h2", ep.title), tags, actions);
     if (synopsis) panel.append(el("p", synopsis));
@@ -2116,18 +2136,23 @@ async function browse(path) {
   reveal.hidden = !folded;
   if (folded) top.append(screenNavigation(leaveScreen, backLabel()));
   top.append(reveal, titles, searchBox);
-  if (scope !== "direct")
-    top.append(
-      namedButton(
-        uiText("Changer l’ordre des titres"),
-        () => {
-          sortAZ = !sortAZ;
-          page = 0;
-          draw();
-        },
-        "list",
-      ),
-    );
+  if (scope !== "direct") {
+    // The list of the provider, A to Z, then the latest added first when the provider dates its
+    // titles (« recupere le max d'informations depuis le flux iptv », David, 10/12).
+    const dated = source.items.some(item => item.kind === kind && item.added);
+    const orders = ["", "az", ...(dated ? ["recent"] : [])];
+    if (!orders.includes(sortOrder)) sortOrder = "";
+    const orderNames = { "": "liste du fournisseur", az: "A à Z", recent: "les plus récents" };
+    const order = namedButton(uiText("Changer l’ordre des titres"), () => {
+      sortOrder = orders[(orders.indexOf(sortOrder) + 1) % orders.length];
+      page = 0;
+      named();
+      draw();
+    }, "list");
+    const named = () => order.title = uiText("Ordre des titres : %@", uiText(orderNames[sortOrder]));
+    named();
+    top.append(order);
+  }
   const again = namedButton(uiText("Actualiser"), refresh, "refresh");
   again.dataset.refresh = "";
   top.append(again);
@@ -2552,8 +2577,10 @@ async function browse(path) {
         (!needle ||
           normalized(i.title + " " + (i.group || "")).includes(needle)),
     );
-    if (sortAZ)
+    if (sortOrder === "az")
       rows = [...rows].sort((a, b) => a.title.localeCompare(b.title, interfaceLocale));
+    else if (sortOrder === "recent")
+      rows = [...rows].sort((a, b) => (b.added || 0) - (a.added || 0));
     currentRows = rows;
     // Read a legacy in-memory page only once, then keep the title by stable ID.
     const active = rows.find(i => i.id === lastFocus) ||
@@ -2599,7 +2626,10 @@ async function browse(path) {
         b.classList.toggle("is-favorite", kept.has(key));
       });
       if (kind === "live") {
-        cover.append(el("span", String(j + 1), "channel-no"));
+        // The number the provider gives the channel, else its place in the list; and the days it
+        // can be watched again.
+        cover.append(el("span", String(i.number ?? j + 1), "channel-no"));
+        if (i.catchup) cover.append(el("span", "⟲ " + uiText("%@ j", String(i.catchup)), "channel-catchup"));
         b.append(el("strong", i.title), el("small", i.group || ""));
       }
       b.onfocus = () => {

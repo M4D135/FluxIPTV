@@ -179,13 +179,15 @@ struct MediaDetailPresentation: View {
         #if os(macOS)
         if !expandedDescription {
             let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite"]
-                + (canMarkWatched ? ["watched"] : []) + ["description"]
+                + (canMarkWatched ? ["watched"] : []) + ["description"] + (trailerFocusable ? ["trailer"] : [])
             return [["back"], actions]
         }
         #endif
         var playbackActions: [String] = []
         if !startingPlayback && (!item.isSeriesCollection || selectedEpisode != nil) { playbackActions.append("play") }
         if canMarkWatched { playbackActions.append("watched") }
+        // One trailer for the whole series, next to what plays its episodes (10/12).
+        if trailerFocusable { playbackActions.append("trailer") }
         var rows = [["back", "description", "favorite"], playbackActions]
         if seasonFailed { rows.append(["retry-episodes"]) }
         if !episodes.isEmpty { rows.append(episodes.map { "episode:\($0.id)" }) }
@@ -920,7 +922,7 @@ struct MediaDetailPresentation: View {
     }
 
     private func scheduleTrailer() {
-        guard item.kind == .movie, !item.isSeriesCollection, expanded, !suspended, scenePhase == .active,
+        guard item.kind == .movie || item.isSeriesCollection, expanded, !suspended, scenePhase == .active,
               !automaticTrailerCancelled, !expandedDescription,
               !trailerRoutes.isEmpty else { trailer.cancelCountdown(); return }
         trailer.schedule { trailerRoutes }
@@ -934,14 +936,14 @@ struct MediaDetailPresentation: View {
 
     private func lookUpTrailer() async {
         if trailerPlan != nil { trailerPlan = nil }
-        guard item.kind == .movie, !item.isSeriesCollection, expanded, TrailerFinder.enabled else { return }
+        guard item.kind == .movie || item.isSeriesCollection, expanded, TrailerFinder.enabled else { return }
         let provider = providerTrailer
         if case .native = provider { return }
         try? await Task.sleep(nanoseconds: 350_000_000)
         guard !Task.isCancelled else { return }
         let film = TrailerFilm(name: item.name, originalTitle: details.originalTitle ?? item.details.originalTitle,
                                year: TrailerTitleMatch.year(in: details.year ?? item.details.year ?? "") ?? TrailerTitleMatch.bracketedYear(ofCatalogueName: item.name),
-                               tmdbID: details.tmdbID ?? item.details.tmdbID)
+                               tmdbID: details.tmdbID ?? item.details.tmdbID, series: item.isSeriesCollection)
         await TrailerFinder.shared.follow(provider: provider, film: film, interfaceLanguage: trailerLanguage,
                                           playsYouTube: TrailerPreviewController.playsYouTube) { plan in
             if trailerPlan != plan { trailerPlan = plan }
@@ -994,7 +996,7 @@ struct MediaDetailPresentation: View {
 
     /// True while the fiche asks the archive for a trailer and knows nothing yet.
     private var trailerSearching: Bool {
-        guard item.kind == .movie, !item.isSeriesCollection, trailerPlan == nil, !hasTrailer, !trailer.isPresented,
+        guard item.kind == .movie || item.isSeriesCollection, trailerPlan == nil, !hasTrailer, !trailer.isPresented,
               TrailerFinder.enabled, expanded, !suspended, scenePhase == .active else { return false }
         if case .native = providerTrailer { return false }
         return true
@@ -1785,8 +1787,20 @@ extension MediaDetailPresentation {
             HStack(alignment: .top, spacing: Desk.tv(26)) {
                 seriesInformation
                     .frame(maxWidth: Desk.tv(900), maxHeight: .infinity, alignment: .topLeading)
-                MediaDetailCaseArtwork(item: item, year: caseYear, expanded: expanded, hero: hero, showsFormat: false, sideMargin: 0)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The trailer of the series plays where its case stands, as a film's does.
+                Group {
+                    if trailer.isPresented {
+                        Color.black.aspectRatio(16 / 9.0, contentMode: .fit)
+                            .overlay { trailerPicture }
+                            .clipShape(RoundedRectangle(cornerRadius: Desk.tv(14)))
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("media-detail-trailer-inline")
+                            .accessibilityValue(trailer.phase.rawValue)
+                    } else {
+                        MediaDetailCaseArtwork(item: item, year: caseYear, expanded: expanded, hero: hero, showsFormat: false, sideMargin: 0)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxHeight: .infinity)
             // One part for the remote, whichever tab it comes up from.
@@ -1824,6 +1838,7 @@ extension MediaDetailPresentation {
                 control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
                 }
+                trailerControlWithStatus
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let episode = selectedEpisode {

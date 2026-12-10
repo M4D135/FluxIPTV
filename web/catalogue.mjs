@@ -1,5 +1,15 @@
 import { t as uiText } from "./interface-language.mjs";
-import { filmMetadata, preferredTrailer } from "./metadata.mjs";
+import { filmMetadata, preferredTrailer, rating, seasonDetails } from "./metadata.mjs";
+
+/** What is kept of a subscription: no name and no password, only its end, its screens, a trial. */
+export function accountOf(value) {
+  const expires = Number(value?.expires), connections = Number(value?.connections);
+  return Object.fromEntries(Object.entries({
+    expires: Number.isFinite(expires) && expires > 946684800000 ? expires : undefined,
+    connections: Number.isInteger(connections) && connections > 0 && connections < 1000 ? connections : undefined,
+    trial: value?.trial === true || undefined,
+  }).filter(([, kept]) => kept !== undefined));
+}
 
 /** Every provider request originates in the visitor's browser. */
 function address(value, base) {
@@ -128,7 +138,7 @@ export function parseM3U(text, base) {
     group = "";
     if (!url || seen.has(url.href)) continue;
     seen.add(url.href);
-    rows.push({
+    const row = {
       id: m3uID(url.href),
       kind: mediaKind(attrs, url),
       title:
@@ -136,7 +146,14 @@ export function parseM3U(text, base) {
       group: category || "",
       art: address(attrs["tvg-logo"], base)?.href || "",
       url: url.href,
-    });
+    };
+    // The number of a channel and the days it can be watched again, when the list gives them
+    // (« ne laisse rien passer », David, 10/12).
+    const number = Number(attrs["tvg-chno"] ?? attrs["channel-number"]);
+    if (row.kind === "live" && Number.isInteger(number) && number > 0 && number < 100000) row.number = number;
+    const days = Number(attrs["catchup-days"] ?? attrs["timeshift"]);
+    if (row.kind === "live" && (attrs.catchup || attrs["catchup-source"] || attrs.timeshift) && days > 0) row.catchup = Math.min(days, 90);
+    rows.push(row);
   }
   return rows;
 }
@@ -274,9 +291,14 @@ export async function loadXtream(
     }
   }
   const seriesIDs = new Map();
+  const seriesAnswers = new Map();
   const movies = new Map();
   const endpoints = [base];
+  // The subscription as the provider tells it at sign-in, kept with the list: until when, and
+  // how many screens at once (Réglages › Sources).
+  let subscription = {};
   if (kept) {
+    subscription = accountOf(kept.account);
     // The other door of the provider, as it said it the day the list was read.
     for (const href of kept.account?.endpoints || []) {
       const endpoint = address(href);
@@ -295,6 +317,8 @@ export async function loadXtream(
     /^(disabled|banned|expired|inactive)$/i.test(info.user_info.status || "")
   )
     throw Object.assign(new Error(uiText("Le fournisseur a refusé cette connexion.")), { refused: true });
+  subscription = accountOf({ expires: Number(info.user_info.exp_date) * 1000, connections: Number(info.user_info.max_connections),
+    trial: [true, 1, "1"].includes(info.user_info.is_trial) });
   const advertised = info.user_info.allowed_output_formats;
   const formats = Array.isArray(advertised)
     ? advertised.map((value) =>
@@ -385,7 +409,30 @@ export async function loadXtream(
           "",
         art: artwork(stream.stream_icon || stream.cover || stream.logo || category?.category_icon || category?.icon),
       };
-      if (type.kind === "series") seriesIDs.set(item.id, id);
+      // What the list itself says of a title, small enough to be kept with it (« recupere le max
+      // d'informations depuis le flux iptv, ne laisse rien passer », David, 10/12): when it came,
+      // its mark, the number of a channel and the days it can be watched again, and for a series
+      // its trailer and its number at TMDB.
+      const added = Number(stream.added ?? stream.last_modified);
+      if (Number.isFinite(added) && added > 946684800) item.added = added * 1000;
+      const mark = rating(stream);
+      if (mark) item.rating = mark;
+      if (type.kind === "live") {
+        const number = Number(stream.num);
+        if (Number.isInteger(number) && number > 0 && number < 100000) item.number = number;
+        const days = Number(stream.tv_archive_duration);
+        if ([true, 1, "1"].includes(stream.tv_archive) && days > 0) item.catchup = Math.min(days, 90);
+      }
+      if (type.kind === "series") {
+        seriesIDs.set(item.id, id);
+        const trailer = routeTrailer(preferredTrailer(stream));
+        if (trailer) item.trailer = trailer;
+        const tmdb = String(stream.tmdb ?? stream.tmdb_id ?? "");
+        if (/^[1-9]\d{0,8}$/.test(tmdb)) item.tmdb = tmdb;
+        if (typeof stream.genre === "string" && stream.genre.trim()) item.genre = stream.genre.trim().slice(0, 80);
+        const year = /^\d{4}/.exec(String(stream.releaseDate || stream.release_date || ""))?.[0];
+        if (year && !stream.year) item.year = year;
+      }
       else {
         if (type.kind === "live") {
           const candidates = [];
@@ -445,9 +492,25 @@ export async function loadXtream(
     const read = typeof text === "string" ? Date.parse(text.trim().replace(" ", "T")) : NaN;
     return Number.isFinite(read) ? read : NaN;
   }
+  // The answer of get_series_info serves the episodes and the sheet of the series: asked once.
+  function seriesInfo(id, activeSignal) {
+    const series = seriesIDs.get(id);
+    if (!series) return Promise.resolve(null);
+    if (!seriesAnswers.has(id)) {
+      if (seriesAnswers.size >= 30) seriesAnswers.delete(seriesAnswers.keys().next().value);
+      seriesAnswers.set(id, request("get_series_info", { series_id: series }, activeSignal)
+        .catch(error => { seriesAnswers.delete(id); throw error; }));
+    }
+    return seriesAnswers.get(id);
+  }
+  // An episode's mark, date, and what its stream holds in picture and sound.
+  function episodeExtras(info) {
+    const details = filmMetadata(info && typeof info === "object" ? info : {});
+    return Object.fromEntries(["rating", "released", "technical"].filter(key => details[key]).map(key => [key, details[key]]));
+  }
   function catalogue(items) { let channels; return {
     items,
-    account: { endpoints: endpoints.map(endpoint => endpoint.href) },
+    account: { endpoints: endpoints.map(endpoint => endpoint.href), ...subscription },
     // The guide of a channel, asked of the provider when the channel is watched and not with
     // the list: "guide des programme aussi on active ou pas car ça fait charger longtemps la
     // playlist" (David, 2/12). What is on, and what follows.
@@ -479,14 +542,21 @@ export async function loadXtream(
         ...vodPlayback("movie", item.streamId, data?.movie_data || {}, item),
       };
     },
+    /** The sheet of a series, from the answer its episodes came with: summary, people, trailer,
+        number at TMDB, wide picture, and each season's name, summary, picture and date. */
+    async seriesDetails(id, detailSignal) {
+      const data = await seriesInfo(id, detailSignal);
+      if (!data) return null;
+      const details = filmMetadata(data.info || {});
+      if (details.backdrop) details.backdrop = artwork(details.backdrop);
+      if (details.trailer) details.trailer = routeTrailer(details.trailer);
+      if (Array.isArray(details.cast)) for (const person of details.cast) if (person?.photo) person.photo = artwork(person.photo);
+      return { ...details, seasons: seasonDetails(data.seasons, artwork) };
+    },
     async episodes(id, episodeSignal) {
       const series = seriesIDs.get(id);
-      if (!series) return [];
-      const data = await request(
-        "get_series_info",
-        { series_id: series },
-        episodeSignal,
-      );
+      const data = await seriesInfo(id, episodeSignal);
+      if (!data) return [];
       const groups = Array.isArray(data) ? data : data?.episodes;
       if (!groups || typeof groups !== "object") return [];
       const episodes = [],
@@ -511,6 +581,7 @@ export async function loadXtream(
           art: artwork(record.info?.movie_image || record.cover || record.info?.cover),
           duration: typeof record.info?.duration === "string" ? record.info.duration : "",
           synopsis: typeof record.info?.plot === "string" ? record.info.plot : "",
+          ...episodeExtras(record.info),
           ...vodPlayback("series", id, record),
         });
       };

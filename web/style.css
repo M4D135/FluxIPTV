@@ -2786,3 +2786,16 @@ body[data-quality="balanced"] dialog::backdrop {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+/* The trailer of a series plays over the panel of the episode; what a stream holds is told soberly;
+   the subscription and the key of TMDB in the settings (lot 4, 10/12). */
+.series-side { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.series-side > .series-preview { flex: 1; min-height: 0; }
+.series-side.is-previewing > .series-preview { visibility: hidden; }
+.series-trailer:empty { display: none; }
+.tags .badge.tech { background: transparent; border: 1px solid #ffffff3d; color: #ffffffd9; font-weight: 500; }
+.source-terms { display: block; margin-top: .2em; color: var(--muted); }
+.tmdb-key { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; }
+.tmdb-key input { flex: 1 1 14em; min-width: 10em; font-family: ui-monospace, Menlo, monospace; }
+.tmdb-key button[hidden] { display: none; }
+.channel-catchup { position: absolute; top: .35em; right: .35em; padding: .2em .45em; border-radius: 1em; background: #000a; font-size: .8em; }

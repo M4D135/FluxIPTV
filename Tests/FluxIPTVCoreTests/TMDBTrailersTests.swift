@@ -82,6 +82,33 @@ final class TMDBTrailersTests: XCTestCase {
                        "Without both the key and a device that plays YouTube, TMDB is not asked.")
     }
 
+    /// A series has one trailer, asked of TMDB under its own number (`tv/`), and of no
+    /// source that keeps films: a film of the same name is not its trailer (10/12).
+    func testASeriesAsksTMDBForTheSeriesOnly() async throws {
+        let asked = Asked()
+        let answer = #"{"original_language":"en","videos":{"results":[{"key":"HhesaQXLuRY","site":"YouTube","type":"Trailer","iso_639_1":"en","name":"Breaking Bad Trailer"},{"key":"zzzzzzzzzzz","site":"YouTube","type":"Trailer","iso_639_1":"de","name":"Deutsch"}]}}"#
+        let lookup = TrailerLookup { url in
+            await asked.add(url)
+            guard url.host == "api.themoviedb.org" else { return (200, Data("{}".utf8)) }
+            return (200, Data(answer.utf8))
+        }
+        let series = TrailerFilm(name: "Breaking Bad", year: 2008, tmdbID: "1396", series: true)
+        XCTAssertNotEqual(series.key(interface: "fr"), TrailerFilm(name: "Breaking Bad", year: 2008, tmdbID: "1396").key(interface: "fr"))
+        let result = await lookup.search(series, interface: "fr", playsYouTube: true, tmdbKey: "cle")
+        XCTAssertEqual(result?.found.count, 1)
+        let urls = await asked.urls
+        XCTAssertEqual(urls.map(\.absoluteString), ["https://api.themoviedb.org/3/tv/1396?api_key=cle&append_to_response=videos"])
+        XCTAssertEqual(result?.originalLanguage, "en", "the original version, never a third language")
+        XCTAssertEqual(TMDBTrailers.searchURL(id: "1396", key: "cle", series: true)?.path, "/3/tv/1396/videos")
+        XCTAssertEqual(TMDBTrailers.searchURL(id: "1396", key: "cle", series: false)?.path, "/3/movie/1396/videos")
+        // Without a key, a series asks nothing at all.
+        await asked.forget()
+        let silent = await lookup.search(series, interface: "fr", playsYouTube: true)
+        XCTAssertEqual(silent?.found, [])
+        let none = await asked.urls
+        XCTAssertTrue(none.isEmpty)
+    }
+
     private actor Asked {
         private(set) var urls: [URL] = []
         func add(_ url: URL) { urls.append(url) }

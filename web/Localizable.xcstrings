@@ -23200,6 +23200,262 @@
      }
     }
    }
+  },
+  "Abonnement jusqu’au %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Abonnement jusqu’au %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Subscription until %@"
+     }
+    }
+   }
+  },
+  "Écrans en même temps : %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Écrans en même temps : %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Screens at once: %@"
+     }
+    }
+   }
+  },
+  "Essai": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Essai"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Trial"
+     }
+    }
+   }
+  },
+  "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait. Le film lui-même n’est jamais lu à leur place.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait. Le film lui-même n’est jamais lu à leur place."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Trailers are looked for in the language of the application, otherwise in the original version: first the provider’s, then Wikidata, TMDB with your key, the iTunes store and the Internet Archive. The name and the year of the title are sent to them, the identifier of a video to YouTube, the name of an actor to TVmaze for a portrait. The film itself is never played in their place."
+     }
+    }
+   }
+  },
+  "Clé de l’API TMDB (32 caractères)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Clé de l’API TMDB (32 caractères)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "TMDB API key (32 characters)"
+     }
+    }
+   }
+  },
+  "Clé TMDB": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Clé TMDB"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "TMDB key"
+     }
+    }
+   }
+  },
+  "Une clé TMDB fait 32 caractères, chiffres et lettres de a à f.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Une clé TMDB fait 32 caractères, chiffres et lettres de a à f."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A TMDB key has 32 characters, digits and letters from a to f."
+     }
+    }
+   }
+  },
+  "Clé enregistrée sur cet appareil.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Clé enregistrée sur cet appareil."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Key saved on this device."
+     }
+    }
+   }
+  },
+  "Retirer la clé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Retirer la clé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Remove the key"
+     }
+    }
+   }
+  },
+  "aucune": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "aucune"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "none"
+     }
+    }
+   }
+  },
+  "Facultative et gratuite, sur themoviedb.org : elle ajoute les bandes-annonces de TMDB. Sans elle, les autres sources suffisent le plus souvent.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Facultative et gratuite, sur themoviedb.org : elle ajoute les bandes-annonces de TMDB. Sans elle, les autres sources suffisent le plus souvent."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Optional and free, at themoviedb.org: it adds the trailers of TMDB. Without it, the other sources are usually enough."
+     }
+    }
+   }
+  },
+  "%@ j": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ j"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ d"
+     }
+    }
+   }
+  },
+  "Ordre des titres : %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ordre des titres : %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Order of titles: %@"
+     }
+    }
+   }
+  },
+  "liste du fournisseur": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "liste du fournisseur"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "provider’s list"
+     }
+    }
+   }
+  },
+  "A à Z": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A à Z"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A to Z"
+     }
+    }
+   }
+  },
+  "les plus récents": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "les plus récents"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "latest added first"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

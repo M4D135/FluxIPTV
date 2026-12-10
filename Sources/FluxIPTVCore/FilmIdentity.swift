@@ -8,14 +8,19 @@ public struct TrailerFilm: Equatable, Sendable {
     public var year: Int?
     /// Its number in The Movie Database, which many providers give.
     public var tmdbID: String?
+    /// A whole series: one trailer for it, never one per episode (« je veux
+    /// les bandes anonces dans la fiche série aussi comme pour les films, pas
+    /// pour chaque episode, juste pour chaque serie », David, 10/12).
+    public var series: Bool
 
-    public init(name: String, originalTitle: String? = nil, year: Int? = nil, tmdbID: String? = nil) {
-        self.name = name; self.originalTitle = originalTitle; self.year = year; self.tmdbID = tmdbID
+    public init(name: String, originalTitle: String? = nil, year: Int? = nil, tmdbID: String? = nil, series: Bool = false) {
+        self.name = name; self.originalTitle = originalTitle; self.year = year; self.tmdbID = tmdbID; self.series = series
     }
 
     /// What the answers are kept under.
     public func key(interface: String) -> String {
-        [TrailerTitleMatch.comparable(TrailerTitleMatch.readableName(ofCatalogueName: name)), year.map(String.init) ?? "", tmdbID ?? "", interface].joined(separator: "|")
+        [TrailerTitleMatch.comparable(TrailerTitleMatch.readableName(ofCatalogueName: name)), year.map(String.init) ?? "", tmdbID ?? "", interface]
+            .joined(separator: "|") + (series ? "|série" : "")
     }
 }
 

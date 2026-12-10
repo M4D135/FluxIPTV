@@ -1,4 +1,4 @@
-import { t as uiText, interfaceLanguages } from "./interface-language.mjs";
+import { t as uiText, interfaceLanguages, interfaceLocale } from "./interface-language.mjs";
 import { readSections, saveSections, focusFolderWhenReady } from "./dock-sections.mjs";
 import { openStudio } from "./appearance.mjs";
 import { checkPlatformUpdate, installedRelease } from "./platform-update.mjs";
@@ -15,7 +15,10 @@ import {
   asset,
   textCount,
   notice,
+  storeGet,
+  storePut,
 } from "./desktop.mjs";
+import { maskedKey, tmdbKey } from "./tmdb.mjs";
 /** The frame of each colour, as in SelectionColor.swift and style.css. */
 const selectionColors = {red: "#ff3338", orange: "#ff8f1f", yellow: "#ffd633", green: "#40e06b", blue: "#5ca8ff", violet: "#b885ff", pink: "#ff75b8", white: "#fff"};
 export const pages = [
@@ -137,6 +140,14 @@ export function settings(ctx, section, change) {
               .join(" · "),
         ),
       );
+      // The subscription as its provider told it at sign-in: until when, and how many screens.
+      const account = source.account || {};
+      const terms = [
+        account.expires ? uiText("Abonnement jusqu’au %@", new Date(account.expires).toLocaleDateString(interfaceLocale, { day: "numeric", month: "long", year: "numeric" })) : "",
+        account.connections ? uiText("Écrans en même temps : %@", String(account.connections)) : "",
+        account.trial ? uiText("Essai") : "",
+      ].filter(Boolean);
+      if (terms.length) name.append(el("small", terms.join(" · "), "source-terms"));
       const again = button(uiText("Actualiser"), ctx.refresh, "refresh");
       again.dataset.refresh = "";
       row.append(
@@ -215,8 +226,36 @@ export function settings(ctx, section, change) {
       colors.append(key);
     }
     group.append(colors);
-    card("Fiches", "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube. Le film lui-même n’est jamais lu à leur place.");
+    card("Fiches", "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait. Le film lui-même n’est jamais lu à leur place.");
     toggle("Chercher les bandes-annonces en ligne", "trailers");
+    // The free key of TMDB (« pour la clé tmdb, on doit pouvoir la saisir dans options au pire »,
+    // David, 10/12): typed with the keyboard of the television or pasted, kept on the device, never
+    // shown again but its last four digits.
+    const keyRow = el("div", null, "setting-row tmdb-key");
+    const keyLabel = el("span");
+    const field = el("input");
+    Object.assign(field, { type: "text", autocomplete: "off", spellcheck: false, maxLength: 64, placeholder: uiText("Clé de l’API TMDB (32 caractères)") });
+    field.setAttribute("autocapitalize", "off");
+    field.setAttribute("aria-label", uiText("Clé TMDB"));
+    const keyNote = el("small", null, "secondary-text");
+    const saveKey = button(uiText("Enregistrer"), () => {
+      const key = tmdbKey(field.value);
+      if (!key) { keyNote.textContent = uiText("Une clé TMDB fait 32 caractères, chiffres et lettres de a à f."); field.focus(); return; }
+      storePut("tmdb-key", key);
+      field.value = "";
+      showKey();
+      keyNote.textContent = uiText("Clé enregistrée sur cet appareil.");
+    }, "check");
+    const forgetKey = button(uiText("Retirer la clé"), () => { storePut("tmdb-key", ""); showKey(); keyNote.textContent = ""; field.focus(); }, "trash");
+    function showKey() {
+      const kept = tmdbKey(storeGet("tmdb-key", ""));
+      keyLabel.textContent = uiText("Clé TMDB") + " · " + (kept ? maskedKey(kept) : uiText("aucune"));
+      forgetKey.hidden = !kept;
+    }
+    showKey();
+    keyRow.append(keyLabel, field, saveKey, forgetKey);
+    group.append(keyRow, keyNote);
+    info(uiText("Facultative et gratuite, sur themoviedb.org : elle ajoute les bandes-annonces de TMDB. Sans elle, les autres sources suffisent le plus souvent."));
   } else if (section === "Graphismes") {
     // The presets of the Apple application, with its names and its texts (David, 10/12 : « on a
     // plusieurs modes de rapide à qualité donc rapide doit etre vraiment rapide »).

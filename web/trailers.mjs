@@ -7,6 +7,7 @@
 // public number of the film leave the device, the title and the country of the store.
 import { bracketedYear, comparable, isMark, nameWords, readableName, split, words, yearIn } from "./film-names.mjs";
 import { trailerRoute } from "./metadata.mjs";
+import { tmdbDetails, tmdbFacts, tmdbKey, tmdbMatch, tmdbSearch, tmdbTrailers } from "./tmdb.mjs";
 
 // ---- What a trailer speaks, as far as the name of its video tells: TrailerSpeech.swift.
 const spoken = code => ({ spoken: code }), subtitled = code => ({ subtitled: code }), original = {};
@@ -66,15 +67,21 @@ const languages = { Q1860: "en", Q150: "fr", Q1321: "es", Q5146: "pt", Q7737: "r
   Q1412: "fi", Q7411: "nl", Q809: "pl", Q9168: "fa", Q9288: "he", Q9217: "th", Q5885: "ta", Q8097: "te", Q36236: "ml", Q33673: "kn", Q9610: "bn",
   Q58635: "pa", Q9129: "el", Q7913: "ro", Q9067: "hu", Q9056: "cs", Q8798: "uk", Q7918: "bg", Q9299: "sr", Q6654: "hr", Q7026: "ca", Q9240: "id",
   Q9199: "vi", Q294: "is", Q1617: "ur" };
+/** What a series is at Wikidata: a television, animated, anime or web series, a miniseries. A series
+    has its trailer too, one for the whole series (« pas pour chaque episode, juste pour chaque serie »,
+    David, 10/12). */
+const seriesKinds = new Set("Q5398426 Q1259759 Q526877 Q63952888 Q581714 Q117467246 Q15416".split(" "));
 /** Sagas, games, series, albums and programmes bear the names of films. */
 const otherKinds = new Set(("Q24856 Q7889 Q5398426 Q1259759 Q482994 Q15416 Q196600 Q7725634 Q8261 Q105543609 Q134556 Q4167410 Q21191270 " +
   "Q1983062 Q3464665").split(" "));
 const ask = params => service + "?" + new URLSearchParams({ ...params, format: "json", origin: "*" });
 const searches = {
-  number: id => /^\d{1,9}$/.test(id || "") ? ask({ action: "query", list: "search", srsearch: "haswbstatement:P4947=" + id, srlimit: "2" }) : null,
+  number: (id, series) => /^\d{1,9}$/.test(id || "")
+    ? ask({ action: "query", list: "search", srsearch: "haswbstatement:" + (series ? "P4983" : "P4947") + "=" + id, srlimit: "2" }) : null,
   name: (name, language) => name && name.length <= 200
     ? ask({ action: "wbsearchentities", search: name, language, uselang: language, type: "item", limit: "15" }) : null,
-  text: name => name && name.length <= 200 ? ask({ action: "query", list: "search", srsearch: name + " haswbstatement:P57", srlimit: "15" }) : null,
+  text: (name, series) => name && name.length <= 200
+    ? ask({ action: "query", list: "search", srsearch: name + " haswbstatement:" + (series ? "P4983" : "P57"), srlimit: "15" }) : null,
 };
 export function identifiers(answer) {
   const found = Array.isArray(answer?.search) ? answer.search.map(item => item.id) : (answer?.query?.search || []).map(item => item.title);
@@ -96,25 +103,28 @@ function identity(entity) {
     const said = (one.qualifiers?.P407 || []).map(snak => languages[value(snak)?.id]).find(Boolean);
     return route?.youtube && { id: route.youtube, language: said };
   }).filter(Boolean);
-  return { titles: [...new Set([own?.text, label("en"), label("mul")].filter(Boolean))], language: language || shortCode(own?.language), videos: videos.slice(0, 12) };
+  const number = property => values(claims[property]).find(one => typeof one === "string" && /^[1-9]\d{0,8}$/.test(one));
+  return { titles: [...new Set([own?.text, label("en"), label("mul")].filter(Boolean))], language: language || shortCode(own?.language), videos: videos.slice(0, 12),
+    tmdbMovie: number("P4947"), tmdbShow: number("P4983") };
 }
 /** Which of these items is the film. A trusted one was found by the number of the film; the others
     must bear one of its names and come out in its year. */
-export function choose(answer, ids, names, year, trusted = false) {
+export function choose(answer, ids, names, year, trusted = false, series = false) {
   const wanted = new Set(names.map(comparable).filter(Boolean));
   let best, rivals = 0;
   for (const [position, id] of ids.entries()) {
     const entity = answer?.entities?.[id], claims = entity?.claims;
     if (!claims) continue;
     if (trusted) { best = { entity, rank: 0 }; break; }
-    if (!claims.P57 || itemIDs(claims.P31).some(kind => otherKinds.has(kind))) continue;
+    if (series ? !itemIDs(claims.P31).some(kind => seriesKinds.has(kind))
+      : !claims.P57 || itemIDs(claims.P31).some(kind => otherKinds.has(kind))) continue;
     const labels = Object.values(entity.labels || {}).map(one => one.value).concat(texts(claims.P1476).map(one => one.text));
     const aliases = Object.values(entity.aliases || {}).flat().map(one => one.value);
     let rank;
     if (labels.some(text => wanted.has(comparable(text)))) rank = 0;
     else if (aliases.some(text => wanted.has(comparable(text)))) rank = 1000;
     else continue;
-    const years = releaseYears(claims.P577);
+    const years = releaseYears(series ? [...(claims.P580 || []), ...(claims.P577 || [])] : claims.P577);
     if (year) {
       if (years.has(year)) rank += 0;
       else if (!years.size) rank += 4000;
@@ -271,16 +281,16 @@ export function trailerSearch(fetched) {
     const items = await body(ask({ action: "wbgetentities", ids: ids.slice(0, 20).join("|"), props: "labels|aliases|claims",
       languages: [...new Set([language, "en", "mul"])].join("|") }));
     if (items === undefined) return { whole: false };
-    return { value: choose(items, ids, [name, film.originalTitle].filter(Boolean), film.year, trusted), whole: true };
+    return { value: choose(items, ids, [name, film.originalTitle].filter(Boolean), film.year, trusted, film.series), whole: true };
   }
   async function identify(film, name, language) {
     if (film.tmdb) {
-      const exact = await pick(searches.number(film.tmdb), film, name, language, true);
+      const exact = await pick(searches.number(film.tmdb, film.series), film, name, language, true);
       if (exact.value) return { film: exact.value.film, whole: true };
     }
     const named = await pick(searches.name(name, language), film, name, language);
     if (named.value?.sure) return { film: named.value.film, whole: true };
-    const worded = await pick(searches.text(name), film, name, language);
+    const worded = await pick(searches.text(name, film.series), film, name, language);
     if (worded.value && (worded.value.sure || !named.value)) return { film: worded.value.film, whole: true };
     return { film: named.value?.film, whole: named.whole && worded.whole };
   }
@@ -340,18 +350,33 @@ export function trailerSearch(fetched) {
     }
     return [];
   }
-  /** Nothing when the network did not answer: such a film is asked for again. */
-  async function search(film, language) {
+  /** TMDB, with the key of the user only: the number the provider or Wikidata gave, else the name
+      and the year; each video it names is checked at YouTube as the others are. */
+  async function fromTMDB(film, titles, language, key, known) {
+    if (!tmdbKey(key)) return { found: [] };
+    let id = film.tmdb || (film.series ? known?.tmdbShow : known?.tmdbMovie);
+    if (!id) id = tmdbMatch(await body(tmdbSearch(film.series, titles[0], film.year, key, language)), titles, film.year);
+    const details = id && await body(tmdbDetails(film.series, id, key, language));
+    if (!details) return { found: [] };
+    const result = tmdbTrailers(details, language);
+    const checked = await Promise.all(result.found.slice(0, 4).map(async one => (await video(one.youtube))?.gone ? null : one));
+    return { language: result.language, found: checked.filter(Boolean), facts: tmdbFacts(details) };
+  }
+  /** Nothing when the network did not answer: such a film is asked for again. A series asks only
+      Wikidata and TMDB: the store and the Internet Archive keep the trailers of films. */
+  async function search(film, language, key) {
     const name = readableName(film.name);
     if (!name) return null;
     const known = await identify(film, name, language), own = known.film?.language;
     const titles = [...new Set([name, film.originalTitle, ...(known.film?.titles || [])].filter(Boolean))];
-    const [videos, store, archive] = await Promise.all([filed(known.film?.videos || [], language, own), stored(film, language),
-      archived(titles, film.year, language, own)]);
-    const found = [...videos, ...store, ...archive.found];
-    return found.length || (known.whole && archive.whole) ? { language: own, found } : null;
+    const [videos, store, archive, tmdb] = await Promise.all([filed(known.film?.videos || [], language, own),
+      film.series ? [] : stored(film, language),
+      film.series ? { found: [], whole: true } : archived(titles, film.year, language, own),
+      fromTMDB(film, titles, language, key, known.film)]);
+    const found = [...tmdb.found, ...videos, ...store, ...archive.found];
+    return found.length || (known.whole && archive.whole) ? { language: own || tmdb.language, found } : null;
   }
-  return { search, video };
+  return { search, video, fromTMDB };
 }
 /** Everything that can be played, the best first. Never the film itself, never a page opened
     outside. A provider stream carries no language: it never comes before a trailer that speaks
@@ -375,29 +400,30 @@ export function orderTrailers(provider, video, result, language) {
 }
 export function filmOf(item) {
   const year = Number(String(item.year || "").slice(0, 4));
-  return { name: item.title, originalTitle: item.originalTitle, year: year >= 1900 && year < 2100 ? year : bracketedYear(item.title), tmdb: item.tmdb };
+  return { name: item.title, originalTitle: item.originalTitle, year: year >= 1900 && year < 2100 ? year : bracketedYear(item.title), tmdb: item.tmdb,
+    series: item.kind === "series" };
 }
 const running = new Map();
 /** Follows what becomes known of the trailers of a film: `update(routes)` with each better answer. */
-export async function followTrailers(item, language, signal, update, find = fetchJSON) {
+export async function followTrailers(item, language, signal, update, find = fetchJSON, key = null) {
   const provider = trailerRoute(item.trailer);
   update(orderTrailers(provider, null, null, language));
   // A stream of the provider is never replaced.
   if (provider?.url) return;
   const lookup = trailerSearch(find), film = filmOf(item);
-  const key = [comparable(readableName(film.name)), film.year || "", film.tmdb || "", language].join("|");
+  const asked = [comparable(readableName(film.name)), film.year || "", film.tmdb || "", language, film.series ? "série" : "", tmdbKey(key) ? "tmdb" : ""].join("|");
   let video, result;
   const say = () => { if (!signal.aborted) update(orderTrailers(provider, video, result, language)); };
-  const asked = provider?.youtube ? lookup.video(provider.youtube).then(told => { video = told; say(); }) : null;
-  const known = kept()[key];
+  const checked = provider?.youtube ? lookup.video(provider.youtube).then(told => { video = told; say(); }) : null;
+  const known = kept()[asked];
   if (known && Date.now() - known.asked < (known.result.found.length ? 30 : 3) * day) result = known.result;
   else {
-    if (!running.has(key)) running.set(key, lookup.search(film, language).finally(() => running.delete(key)));
-    const answer = await running.get(key).catch(() => null);
-    if (answer) { result = answer; keep(key, { asked: Date.now(), result }); }
+    if (!running.has(asked)) running.set(asked, lookup.search(film, language, key).finally(() => running.delete(asked)));
+    const answer = await running.get(asked).catch(() => null);
+    if (answer) { result = answer; keep(asked, { asked: Date.now(), result }); }
   }
   say();
-  await asked;
+  await checked;
 }
 async function fetchJSON(address) {
   const job = new AbortController(), timer = setTimeout(() => job.abort(), 8000);

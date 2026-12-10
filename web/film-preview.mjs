@@ -5,7 +5,7 @@ import { followTrailers } from "./trailers.mjs";
 
 /** The trailer of a film inside its sheet, never the film itself: "extrait du film tu démarres le
     film c nase, on avait dit bande annonce youtube, fallback autre site" (David, 3/12). */
-export function filmPreview(item, dialog, signal, { online = () => true, language = () => "fr" } = {}) {
+export function filmPreview(item, dialog, signal, { online = () => true, language = () => "fr", tmdb = () => null } = {}) {
   // Five seconds, as on the Apple TV: "mets pas 3s extrait film serie, plutot 5s" (David, 2/12).
   const delay = 5000;
   let timer, frame, cancelled = false, overlay, player, mediaSlot, host, routes = [], followed = false, searched = false;
@@ -206,7 +206,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       if (!left().length && timer) { clearTimeout(timer); cancelAnimationFrame(frame); timer = undefined; progress(""); }
       setName();
       countDown();
-    }, online() ? undefined : async () => null).then(() => {
+    }, online() ? undefined : async () => null, online() ? tmdb() : null).then(() => {
       if (signal.aborted) return;
       searched = true;
       setName();
