@@ -23600,6 +23600,38 @@
      }
     }
    }
+  },
+  "Recherche de l’épisode…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Recherche de l’épisode…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Looking for the episode…"
+     }
+    }
+   }
+  },
+  "La série n’a pas pu être relue à temps ; ouverture de la fiche.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La série n’a pas pu être relue à temps ; ouverture de la fiche."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The series could not be read again in time; opening its sheet."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

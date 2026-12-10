@@ -35,6 +35,7 @@ import { observeCastPortrait, ownSeasonName } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
 import { episodeCode, keptMarks, unwatchedEntry, watchedEntry } from "./watched.mjs";
+import { READING, resumeCandidates, resumeSaid } from "./resume.mjs";
 import { logoAddress, rememberMiss } from "./channel-logo.mjs";
 import { episodeOf, followFacts } from "./fiche-facts.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
@@ -1489,16 +1490,41 @@ async function offerEarlierEpisodes(item) {
 async function resumeEpisode(tile) {
   const origin = source, series = tile.item;
   if (!origin?.episodes) { openItem(series); return; }
-  const job = new AbortController(), timeout = setTimeout(() => job.abort(), 8000);
+  // The home says the series is being read for its unfinished episode: on a slow box the reading
+  // takes a while, and the key was left without answer (audit of 0.9.61, finding 9). The line of
+  // the room is given back whatever comes of it, unless the selection has moved on.
+  const room = [$("#room-title"), $("#room-line"), $("#room-story")];
+  const before = room.map(node => node.textContent);
+  const searching = uiText("Recherche de l'épisode…");
+  sayHome(series.title, searching, "", true);
+  const stays = () => source === origin && route() === "accueil" && !document.querySelector("dialog[open]");
+  const job = new AbortController(), timeout = setTimeout(() => job.abort(), READING);
+  let stopped = false;
   try {
     const seriesKey = await keyFor(series);
     const sequence = episodeOrder(await origin.episodes(series.id, job.signal));
-    for (const episode of sequence) {
-      if (source !== origin || route() !== "accueil" || document.querySelector("dialog[open]")) return;
-      if (await keyFor(episode) === tile.resume) { openPlayer({ ...episode, kind: "episode", seriesKey, sequence }); return; }
-    }
-  } catch {} finally { clearTimeout(timeout); }
-  if (source === origin && route() === "accueil" && !document.querySelector("dialog[open]")) openItem(series);
+    // The badge « S2 · E5 » the mark keeps names the episode among the others: a whole series
+    // need not be digested key by key on a slow box. A series that does not hold it is read
+    // whole, as before.
+    const read = async list => {
+      for (const episode of list) {
+        if (!stays()) return "left";
+        if (await keyFor(episode) === tile.resume) { openPlayer({ ...episode, kind: "episode", seriesKey, sequence }); return "found"; }
+      }
+      return "none";
+    };
+    const candidates = resumeCandidates(sequence, tile.badge);
+    let outcome = await read(candidates);
+    if (outcome === "none" && candidates !== sequence) outcome = await read(sequence);
+    if (outcome === "none" && stays()) openItem(series);
+  } catch { stopped = true; }
+  finally {
+    clearTimeout(timeout);
+    if (room[1].textContent === searching) room.forEach((node, n) => { node.textContent = before[n]; });
+  }
+  // The reading did not come back in time, or failed: the sheet opens, and says why — landing on
+  // it without knowing why the resume did not happen was the defect (finding 9).
+  if (stopped && stays()) { notice(uiText("À reprendre"), uiText(resumeSaid(true))); openItem(series); }
 }
 function tileFacts(item, info) {
   return [info.year, info.duration, String(info.genre || "").split(/[,·]/).map(word => word.trim()).filter(Boolean).slice(0, 3).join(", ")]
