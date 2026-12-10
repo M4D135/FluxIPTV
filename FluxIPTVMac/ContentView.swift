@@ -387,10 +387,6 @@ struct FluxScreen: View, Equatable {
     @State private var heldItem: IPTVItem?
     @State private var heldDetails = IPTVDetails()
     @State private var heldCredits = IPTVTitleCredits()
-    /// What the source said of the title on screen when asked about it alone:
-    /// held here so that the fiche is drawn again when it arrives, even when
-    /// the details and the credits it brings are those the list already gave.
-    @State private var heldInfo: IPTVTitleInfo?
     @State private var caseExpanded = false
     @State private var returningToCase = false
     #if os(macOS) || os(tvOS)
@@ -2525,7 +2521,6 @@ struct FluxScreen: View, Equatable {
             guard !Task.isCancelled,caseToken==token,heldItem?.id==item.id else{return}
             heldDetails=info.details
             heldCredits=info.credits
-            heldInfo=info
         }
     }
     private func showCase(_ item: IPTVItem, season: Int? = nil, episodeID: String? = nil, returning: Bool = false) {
@@ -2535,7 +2530,6 @@ struct FluxScreen: View, Equatable {
         searchFocus=false
         heldSeasonNumber=season;heldEpisodeID=episodeID
         heldDetails=item.details;heldCredits=library.knownInfo(for: item)?.credits ?? IPTVTitleInfo(item: item).credits
-        heldInfo=library.knownInfo(for: item)
         #if os(tvOS)
         deskReturnTarget = nil
         #endif
@@ -2670,7 +2664,7 @@ struct FluxScreen: View, Equatable {
             initialSeasonNumber:heldSeasonNumber,initialEpisodeID:heldEpisodeID ?? episodeToResume(in: heldSeasonNumber),
             suspended:modalOpen, automaticallyPreview: !returningToCase,
             expanded: usesDesk ? caseExpanded : true, hero: caseHero(item),
-            credits: library.knownInfo(for: item)?.credits ?? heldCredits, info: library.knownInfo(for: item) ?? heldInfo,
+            credits: library.knownInfo(for: item)?.credits ?? heldCredits, info: library.knownInfo(for: item),
             seasonChanged: { number in heldSeasonNumber = number; heldEpisodeID = nil; seasonNumber = number })
         .id(item.id)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
