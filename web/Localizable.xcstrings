@@ -23552,6 +23552,38 @@
      }
     }
    }
+  },
+  "Stockage plein": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Stockage plein"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Storage full"
+     }
+    }
+   }
+  },
+  "Les marques de lecture n’ont pas pu être gardées : le stockage de l’appareil est plein.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les marques de lecture n’ont pas pu être gardées : le stockage de l’appareil est plein."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The watching marks could not be kept: the storage of the device is full."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

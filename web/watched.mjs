@@ -25,3 +25,16 @@ export function unwatchedEntry(before) {
   const { kept, ...rest } = before;
   return { ...rest, completed: false, resumable: true, time: kept.time, fraction: kept.fraction ?? 0 };
 }
+
+/** What the device keeps of the marks (audit of 0.9.61, finding 7): the ones written last, at
+    most `limit` — a map that is never bounded grows for years, and a box that runs out of
+    storage then stops keeping marks without saying so. Under the bound the map itself comes
+    back, so a caller can tell that nothing was let go. */
+export function keptMarks(marks, limit) {
+  const source = marks && typeof marks === "object" ? marks : {};
+  const keys = Object.keys(source);
+  if (keys.length <= limit) return source;
+  const kept = {};
+  for (const key of keys.slice(keys.length - limit)) kept[key] = source[key];
+  return kept;
+}

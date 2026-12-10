@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { episodeCode, unwatchedEntry, watchedEntry } from "../../web/watched.mjs";
+import { episodeCode, keptMarks, unwatchedEntry, watchedEntry } from "../../web/watched.mjs";
 
 test("le badge d’un épisode n’existe que si la liste donne saison et numéro (audit 0.9.61, constat 5)", () => {
   assert.equal(episodeCode({ season: 2, episode: 5 }), "S2 · E5");
@@ -25,4 +25,21 @@ test("« vu » par erreur puis « non vu » : la place reprise revient (audit 0.
   assert.equal(unwatchedEntry(watchedEntry(undefined)), undefined);
   assert.equal(unwatchedEntry(watchedEntry({ resumable: true, time: 12 })), undefined);
   assert.equal(unwatchedEntry(undefined), undefined);
+});
+
+test("les marques gardées sur l’appareil : les dernières écrites, au plus la borne (audit 0.9.61, constat 7)", () => {
+  const marks = {};
+  for (let n = 0; n < 12; n++) marks["k" + n] = n;
+  // Under the bound, the map itself comes back: nothing was let go.
+  assert.equal(keptMarks(marks, 1000), marks);
+  assert.equal(keptMarks(marks, 12), marks);
+  // Over the bound, the ones written last are kept, in their order.
+  const kept = keptMarks(marks, 5);
+  assert.deepEqual(Object.keys(kept), ["k7", "k8", "k9", "k10", "k11"]);
+  assert.deepEqual(Object.values(kept), [7, 8, 9, 10, 11]);
+  assert.equal(Object.keys(marks).length, 12, "the map handed over is not touched");
+  // Nothing, or nothing that is a map: an empty one, never a crash.
+  assert.deepEqual(keptMarks(null, 5), {});
+  assert.deepEqual(keptMarks(undefined, 0), {});
+  assert.deepEqual(keptMarks({ a: 1 }, 0), {});
 });
