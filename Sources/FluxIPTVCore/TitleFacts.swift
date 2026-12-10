@@ -64,6 +64,60 @@ public enum TitleFacts {
             .prefix(limit).map { $0 }
     }
 
+    /// What the provider says of the picture and the sound of a stream (the
+    /// `video` and `audio` of `get_vod_info` and of each episode): its
+    /// definition, its dynamic range, its codec, its sound and its channels,
+    /// in the words of the page (`streamTechnical` of `web/metadata.mjs`).
+    /// Nothing is guessed: a field the provider leaves out gives nothing.
+    public static func technical(video rawVideo: Any?, audio rawAudio: Any?) -> [String] {
+        let video = rawVideo as? [String: Any] ?? [:], audio = rawAudio as? [String: Any] ?? [:]
+        func number(_ value: Any?) -> Double {
+            if let value = value as? NSNumber { return value.doubleValue }
+            if let value = value as? String { return Double(value.trimmingCharacters(in: .whitespaces)) ?? 0 }
+            return 0
+        }
+        func word(_ value: Any?) -> String { (value as? String ?? "").lowercased() }
+        var facts: [String] = []
+        let width = number(video["width"]), height = number(video["height"])
+        if height >= 1600 || width >= 3200 { facts.append("4K") }
+        else if height >= 1000 || width >= 1800 { facts.append("1080p") }
+        else if height >= 700 || width >= 1200 { facts.append("720p") }
+        else if height > 0 { facts.append("SD") }
+        switch word(video["color_transfer"]) {
+        case "smpte2084":
+            let side = video["side_data_list"].map { String(describing: $0) } ?? ""
+            let vision = side.range(of: "dovi|dolby vision", options: [.regularExpression, .caseInsensitive]) != nil
+            facts.append(vision ? "Dolby Vision" : "HDR10")
+        case "arib-std-b67": facts.append("HLG")
+        default: break
+        }
+        let pictures = ["hevc": "HEVC", "h265": "HEVC", "h264": "H.264", "avc": "H.264", "av1": "AV1", "vp9": "VP9", "mpeg2video": "MPEG-2"]
+        if let codec = pictures[word(video["codec_name"])] { facts.append(codec) }
+        let sounds = ["eac3": "Dolby Digital Plus", "ac3": "Dolby Digital", "truehd": "Dolby TrueHD", "dts": "DTS",
+                      "aac": "AAC", "flac": "FLAC", "opus": "Opus", "mp3": "MP3"]
+        let named = word(audio["codec_name"])
+        if let sound = sounds[named] {
+            let said = (audio["profile"] as? String ?? "") + " " + ((audio["tags"] as? [String: Any])?["title"] as? String ?? "")
+            let atmos = (named == "eac3" || named == "truehd")
+                && said.range(of: "atmos|joc", options: [.regularExpression, .caseInsensitive]) != nil
+            facts.append(atmos ? sound + " Atmos" : sound)
+        }
+        let channels = number(audio["channels"])
+        if channels >= 8 { facts.append("7.1") }
+        else if channels >= 6 { facts.append("5.1") }
+        else if channels == 2 { facts.append("2.0") }
+        else if channels == 1 { facts.append("1.0") }
+        return facts
+    }
+
+    /// The day a title came out, "2011-11-02", when its provider writes a
+    /// full date; nothing for a year alone or another wording.
+    public static func day(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              text.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}"#, options: .regularExpression) != nil else { return nil }
+        return String(text.prefix(10))
+    }
+
     /// What the sleeve of a title without a picture prints: its title,
     /// without the label of its language nor its year in brackets, and its
     /// year. No regular expression here: a catalogue whose titles have no

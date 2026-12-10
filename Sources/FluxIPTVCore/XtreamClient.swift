@@ -22,6 +22,8 @@ public struct XtreamClient: Sendable {
         public var items: [IPTVItem]
         public var unavailable: [IPTVMediaKind]
         public var guideURL: URL? = nil
+        /// What the account said of its subscription when the list was read.
+        public var subscription: IPTVSubscription? = nil
     }
 
     /// What is being read of a catalogue, for whoever shows how far its load is.
@@ -49,6 +51,7 @@ public struct XtreamClient: Sendable {
             throw IPTVError.invalidResponse
         }
         guard Self.string(info["auth"]) == "1" else { throw IPTVError.authenticationFailed }
+        let subscription = Self.subscription(info)
 
         @Sendable func load(_ kind: IPTVMediaKind) async -> [IPTVItem]? {
             let actions: (String, String)
@@ -79,6 +82,7 @@ public struct XtreamClient: Sendable {
         #endif
         try Task.checkCancellation()
         var result = CatalogResponse(items: [], unavailable: [])
+        result.subscription = subscription
         result.items.reserveCapacity(parts.reduce(0) { $0 + ($1?.count ?? 0) })
         for (kind, part) in zip(IPTVMediaKind.allCases, parts) {
             if let part { result.items += part }
@@ -216,6 +220,12 @@ public struct XtreamClient: Sendable {
         let backdrop = Self.backdrop(info["backdrop_path"]) ?? Self.backdrop(info["backdrop"]) ?? item.backdropURL
         let credits = Self.credits(info).fillingMissing(from: Self.credits(data)).fillingMissing(from: Self.credits(object))
         var result = IPTVTitleInfo(details: details, backdropURL: backdrop, credits: credits)
+        // What the provider adds of the title asked about alone: the picture and
+        // the sound of its stream, its country, the day it came out.
+        let technical = TitleFacts.technical(video: info["video"], audio: info["audio"])
+        if !technical.isEmpty { result.technical = technical }
+        result.country = Self.fact(info["country"]) ?? Self.fact(data["country"])
+        result.released = ["releasedate", "release_date", "releaseDate", "air_date"].lazy.compactMap { TitleFacts.day(info[$0]) }.first
         if item.kind == .movie {
             result.playbackExtension = sanitizedExtension(data["container_extension"] as? String)
             result.directMediaURL = mediaURL(data["direct_source"])
@@ -366,7 +376,10 @@ public struct XtreamClient: Sendable {
                 xtreamStreamID: streamID,
                 fileExtension: fileExtension, isSeriesCollection: kind == .series,
                 backdropURL: Self.backdrop(stream["backdrop_path"]) ?? Self.backdrop(stream["backdrop"]), details: Self.details(stream),
-                epgChannelID: Self.string(stream["epg_channel_id"])
+                epgChannelID: Self.string(stream["epg_channel_id"]),
+                channelNumber: kind == .live ? Self.string(stream["num"]).flatMap { Int($0) } : nil,
+                catchupDays: kind == .live && Self.string(stream["tv_archive"]) == "1"
+                    ? Self.string(stream["tv_archive_duration"]).flatMap { Int($0) } : nil
             )
         }
     }
@@ -398,6 +411,8 @@ public struct XtreamClient: Sendable {
         // One name per season, shared by its episodes.
         var seasonNames: [Int: String] = [:]
         var seen = Set<String>()
+        // The picture and the sound of each episode the provider describes.
+        var technical: [Int: [String: [String]]] = [:]
         for (season, entry) in entries {
             guard let streamID = string(entry["id"]) ?? string(entry["episode_id"]) ?? string(entry["stream_id"]), !streamID.isEmpty else { continue }
             let id = "\(series.id):episode:\(streamID)"
@@ -410,6 +425,8 @@ public struct XtreamClient: Sendable {
             let title = own.map(native) ?? (number > 0 ? "Épisode \(number)" : "Épisode")
             let name = number > 0 && own != nil ? "E\(number) · \(title)" : title
             let info = entry["info"] as? [String: Any]
+            let facts = TitleFacts.technical(video: info?["video"], audio: info?["audio"])
+            if !facts.isEmpty { technical[season, default: [:]][id] = facts }
             let group = seasonNames[season] ?? series.name + " · Saison \(season)"
             seasonNames[season] = group
             let item = IPTVItem(id: id, sourceID: series.sourceID, name: name,
@@ -421,13 +438,57 @@ public struct XtreamClient: Sendable {
                                 backdropURL: Self.backdrop(info?["backdrop_path"]), details: Self.details(info ?? [:]).fillingMissing(from: Self.details(entry)), seasonNumber: season, episodeNumber: number > 0 ? number : nil)
             groups[season, default: []].append((number, item))
         }
+        let described = seasonDetails(response["seasons"])
         return groups.keys.sorted().map { season in
             let episodes = groups[season, default: []].sorted { a, b in
                 if a.number != b.number { return a.number < b.number }
                 return a.item.id < b.item.id
             }.map(\.item)
-            return IPTVSeason(number: season, episodes: episodes)
+            var result = IPTVSeason(number: season, episodes: episodes)
+            if let known = described[season] {
+                result.name = known.name
+                result.overview = known.overview
+                result.coverURL = known.cover
+            }
+            result.technical = technical[season] ?? [:]
+            return result
         }
+    }
+
+    /// The seasons a provider describes in `get_series_info`: their name,
+    /// their summary, their picture. The first description of a number wins.
+    static func seasonDetails(_ raw: Any?) -> [Int: (name: String?, overview: String?, cover: URL?)] {
+        var known: [Int: (name: String?, overview: String?, cover: URL?)] = [:]
+        for case let season as [String: Any] in raw as? [Any] ?? [] {
+            guard let number = (string(season["season_number"]) ?? string(season["season"])).flatMap({ Int($0) }),
+                  number >= 0, known[number] == nil else { continue }
+            func text(_ key: String) -> String? {
+                guard let value = (season[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !value.isEmpty, !isNull(value) else { return nil }
+                return native(capped(value))
+            }
+            known[number] = (text("name"), text("overview"),
+                             IPTVURL.remoteImage(text("cover_big")) ?? IPTVURL.remoteImage(text("cover")))
+        }
+        return known
+    }
+
+    /// What the account says of its subscription: its end, its screens, a
+    /// trial. Its name and its password are never read here.
+    static func subscription(_ info: [String: Any]) -> IPTVSubscription? {
+        let end = string(info["exp_date"]).flatMap { Double($0) }
+        let subscription = IPTVSubscription(
+            expires: end.flatMap { $0 > 946_684_800 && $0 < 32_503_680_000 ? Date(timeIntervalSince1970: $0) : nil },
+            connections: string(info["max_connections"]).flatMap { Int($0) },
+            isTrial: string(info["is_trial"]) == "1")
+        return subscription.isEmpty ? nil : subscription
+    }
+
+    /// A short fact of a title as its provider writes it: nothing for an
+    /// empty text, "0" or "null".
+    private static func fact(_ raw: Any?) -> String? {
+        guard let text = TitleFacts.clean(raw as? String), !isNull(text) else { return nil }
+        return native(String(text.prefix(80)))
     }
 
     public static func streamURL(
