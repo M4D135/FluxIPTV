@@ -35,6 +35,7 @@ import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
 import { episodeCode, unwatchedEntry, watchedEntry } from "./watched.mjs";
+import { logoAddress, rememberMiss } from "./channel-logo.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
 import { dockOrder, screenNavigation, onHold, transitionRoomHistory, previousRoom } from "./desktop.mjs";
@@ -1753,6 +1754,40 @@ function openItem(i) {
   }
   filmSheet(i);
 }
+// The logo of a channel its provider gave no picture to, computed from its name (channel-logo.mjs,
+// « il faut faire du fiable », David, 10/12): asked for one visible tile at a time, never for the
+// whole list, and never while a Fluide page scrolls; the channels whose logo never came are kept,
+// bounded, so a scroll does not ask again. The provider's picture, when it comes, stays first.
+const logoMisses = new Set(storeGet("logo-misses", []));
+let lastScroll = 0;
+document.addEventListener("scroll", () => { lastScroll = Date.now(); }, { capture: true, passive: true });
+const scrollingNow = () => Date.now() - lastScroll < 500;
+function channelLogoFallback(cover, item, broken = false) {
+  if (item.kind !== "live" || cover.dataset.logoAsked) return;
+  const address = logoAddress(item, localeFor, broken);
+  if (!address || logoMisses.has(address)) return;
+  cover.dataset.logoAsked = "1";
+  const ask = () => {
+    if (!cover.isConnected || cover.dataset.logoShown) return;
+    // In Fluide, a tile that scrolls waits for the page to rest: a box does not ask for pictures
+    // while a finger moves the list (« la fluidité avant tout », David, 10/12).
+    if (fluid() && scrollingNow()) { setTimeout(ask, 450); return; }
+    cover.dataset.logoShown = "1";
+    const picture = image(address);
+    if (picture.complete && picture.naturalWidth) cover.classList.add("pictured");
+    else {
+      picture.addEventListener("load", () => { if (cover.isConnected) cover.classList.add("pictured"); }, { once: true });
+      picture.addEventListener("error", () => {
+        const kept = rememberMiss([...logoMisses], address);
+        logoMisses.clear();
+        for (const entry of kept) logoMisses.add(entry);
+        storePut("logo-misses", kept);
+      }, { once: true });
+    }
+    cover.append(picture);
+  };
+  ask();
+}
 function sleeve(i, cls = "") {
   const cover = el("span", null, "sleeve " + cls);
   // The name of a title holds its place until its picture has come, and stays when none comes:
@@ -1764,8 +1799,10 @@ function sleeve(i, cls = "") {
     const shown = () => cover.classList.add("pictured");
     if (picture.complete && picture.naturalWidth) shown();
     else picture.addEventListener("load", shown, { once: true });
+    // A channel whose provider picture never comes gets the logo computed from its name.
+    if (i.kind === "live") picture.addEventListener("error", () => channelLogoFallback(cover, i, true), { once: true });
     cover.append(picture);
-  }
+  } else if (i.kind === "live") channelLogoFallback(cover, i);
   return cover;
 }
 // The sheet of a title has no key for the title before or after it: "pas de film suivant
