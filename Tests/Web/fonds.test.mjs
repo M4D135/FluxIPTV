@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync, existsSync} from "node:fs";
+import {readFileSync, existsSync, readdirSync} from "node:fs";
 
 const assets = new URL("../../web/assets/", import.meta.url);
 const source = readFileSync(new URL("../../web/appearance.mjs", import.meta.url), "utf8");
@@ -20,7 +20,11 @@ function size(url) {
 }
 
 test("chaque fond a sa petite et sa grande version, à la largeur que la page annonce", () => {
-  assert.ok(pictures.length >= 30);
+  assert.ok(pictures.length >= 20);
+  // A background David left out (10/12) leaves the folders too: no picture weighs without a screen.
+  const files = folder => readdirSync(new URL(folder, assets)).filter(name => name.endsWith(".jpg")).map(name => name.slice(0, -4)).sort();
+  assert.deepEqual(files("walls/"), pictures.map(picture => picture.id).sort());
+  for (const id of files("walls-tv/")) assert.ok(pictures.some(picture => picture.id === id), "walls-tv/" + id);
   for (const {id, width} of pictures) {
     assert.ok(existsSync(new URL(id + ".jpg", assets)), id + " : petite version");
     const large = size(new URL("walls/" + id + ".jpg", assets));

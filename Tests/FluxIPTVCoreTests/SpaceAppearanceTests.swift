@@ -66,7 +66,7 @@ final class SpaceAppearanceTests: XCTestCase {
             XCTAssertFalse(FluxBackdropLibrary.pictures(for: space, holding: .series).isEmpty, space.rawValue)
         }
         for kind in IPTVMediaKind.allCases {
-            XCTAssertEqual(FluxBackdropLibrary.pictures(for: .home, holding: kind), [.art("accueil-flux"), .art("accueil-marquee"), .art("accueil-galerie")])
+            XCTAssertEqual(FluxBackdropLibrary.pictures(for: .home, holding: kind), [.art("favoris-festival")], "Palmarès, David 10/12")
         }
         XCTAssertEqual(FluxBackdropPicture(id: "art:reglages-1")?.title, "Cabine de projection")
         XCTAssertEqual(FluxBackdropLibrary.pictures(for: .search, holding: .live).map(\.id), ["art:recherche-1", "art:recherche-2", "art:recherche-3"])
@@ -91,7 +91,7 @@ final class SpaceAppearanceTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent)
         }
         let shipped = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".jpg") }
-        XCTAssertEqual(Set(shipped), Set(FluxBackdropLibrary.art.map { $0.name + ".jpg" } + ["accueil-flux-portrait.jpg"]), "a picture of the folder that no screen offers")
+        XCTAssertEqual(Set(shipped), Set(FluxBackdropLibrary.art.map { $0.name + ".jpg" }), "a picture of the folder that no screen offers")
     }
 
     /// The Apple TV has the same pictures at the size it decodes them,
@@ -107,9 +107,8 @@ final class SpaceAppearanceTests: XCTestCase {
         for name in names {
             let source = try XCTUnwrap(CGImageSourceCreateWithURL(tv.appendingPathComponent(name) as CFURL, nil), name)
             let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], name)
-            let portrait = name == "accueil-flux-portrait.jpg"
-            XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, portrait ? 1080 : 1920, name)
-            XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, portrait ? 1920 : 1080, name)
+            XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 1920, name)
+            XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 1080, name)
         }
         #endif
     }

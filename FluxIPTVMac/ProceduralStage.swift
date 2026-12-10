@@ -85,14 +85,6 @@ private enum StageRaster {
     }
 }
 
-// Both compositions are one Studio choice. Only their rendering and bitmap cache keys differ.
-private extension FluxBackdropPicture {
-    static let homeWall = Self.art("accueil-flux")
-    static let portraitHomeWall = Self.art("accueil-flux-portrait")
-
-    var showsCompleteWall: Bool { self == .homeWall || self == .portraitHomeWall }
-}
-
 /// One picture, decoded off the main thread at the size it is shown.
 private struct StagePictureImage: View {
     let picture: FluxBackdropPicture
@@ -114,16 +106,9 @@ private struct StagePictureImage: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if picture.showsCompleteWall {
-                Color(.sRGB, red: 16.0 / 255, green: 20.0 / 255, blue: 25.0 / 255)
-            }
             if let bitmap, displayedKey == key {
                 Image(decorative: bitmap.image, scale: 1, orientation: .up)
-                    .resizable().aspectRatio(contentMode: picture.showsCompleteWall ? .fit : .fill)
-                    #if os(iOS)
-                    // On a 16:9 phone, leave room for the status bar above the first row.
-                    .padding(.vertical, picture == .portraitHomeWall ? 12 : 0)
-                    #endif
+                    .resizable().aspectRatio(contentMode: .fill)
                     .frame(width: geometry.size.width, height: geometry.size.height).clipped()
             }
         }
@@ -180,8 +165,7 @@ struct BackdropSlideshow: View {
     var body: some View {
         GeometryReader { geometry in
             let pixels = stagePixels(geometry.size, scale: displayScale, limit: pixelLimit)
-            let frames = geometry.size.height > geometry.size.width
-                ? pictures.map { $0 == .homeWall ? .portraitHomeWall : $0 } : pictures
+            let frames = pictures
             ZStack {
                 if let shown {
                     StagePictureImage(picture: shown, maxPixels: pixels)

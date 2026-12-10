@@ -16,8 +16,10 @@ const spaces = {
   accueil: "Accueil",
   ...Object.fromEntries(Object.entries(rooms).map(([k, r]) => [k, r.label])),
 };
+// The backgrounds David kept (10/12 : « Palmarès favoris-festival met pour accueil et vire toutes les
+// autres dans accueil. vire western, etalonage, banc optique, atelier costumes, films-argentiques »).
+// A screen set on a background no longer here goes back to its own (`defaultArt`).
 const pictures = [
-  ["accueil-flux", "Dock IPTV", 1920],
   ["direct", "Salon néon 90"],
   ["tv-2", "Loft panoramique"],
   ["tv-3", "Régie de diffusion"],
@@ -31,22 +33,15 @@ const pictures = [
   ["reglages-1", "Cabine de projection"],
   ["reglages-2", "Salle des machines"],
   ["reglages-3", "Studio aux boutons"],
-  ["accueil-marquee", "Cinéma sous la pluie", 1920],
-  ["accueil-galerie", "Galerie de l’après-midi", 1920],
   ["direct-stade", "Soir de match à Marseille", 1920],
   ["direct-regie", "Car de régie", 1920],
   ["direct-studio", "En studio", 1920],
-  ["films-argentique", "Cinémathèque", 1920],
-  ["films-desert", "Western au crépuscule", 1920],
   ["films-nocturne", "Tokyo sous la pluie", 1920],
   ["series-enquete", "Le bureau de l’enquêteur", 1920],
   ["series-cosmos", "Escale orbitale", 1920],
-  ["series-atelier", "Atelier des costumes", 1920],
   ["favoris-vinyles", "Bandes originales", 1920],
   ["favoris-festival", "Palmarès", 1920],
   ["favoris-bibliotheque", "Bibliothèque du cinéphile", 1920],
-  ["reglages-console", "Étalonnage", 1920],
-  ["reglages-optique", "Banc optique", 1920],
   ["reglages-patch", "Console analogique", 1920],
   ["store-1", "Boutique néon"],
   ["store-2", "Galerie de verre"],
@@ -129,18 +124,14 @@ function setWallpaper(room, id) {
     setBackdrop(room, asset(id + ".jpg"));
     return;
   }
-  const portrait = id === "accueil-flux" ? {
-    small: asset("accueil-flux-portrait.jpg"),
-    full: wallpaper("accueil-flux-portrait"),
-  } : null;
   const fullWidth = pictures.find(([key]) => key === id)?.[2] || 3840;
   // A television draws 1920 pixels across: it takes the 1920 version of the large pictures, the
   // only one the Android package carries (« c lourd comme app , on doit l'alleger », David, 10/12).
   if (fullWidth > 1920 && (document.body.classList.contains("tv-remote") || location.hostname === "appassets.androidplatform.net")) {
-    setBackdrop(room, asset(id + ".jpg"), asset("walls-tv/" + id + ".jpg"), portrait, 1920);
+    setBackdrop(room, asset(id + ".jpg"), asset("walls-tv/" + id + ".jpg"), null, 1920);
     return;
   }
-  setBackdrop(room, asset(id + ".jpg"), wallpaper(id), portrait, fullWidth);
+  setBackdrop(room, asset(id + ".jpg"), wallpaper(id), null, fullWidth);
 }
 function wallpaper(id) {
   return asset("walls/" + id + ".jpg");

@@ -3039,8 +3039,8 @@ struct FluxScreen: View, Equatable {
                                    startRadius: Desk.tv(100), endRadius: Desk.tv(690)).allowsHitTesting(false))
         .deskBoxed()
         #else
-        let homePlan = FluxBackdropChoices.reading(backdropChoices).plan(for: .home)
-        let wall = homePlan.mode == .automatic || homePlan.shown == [.art("accueil-flux")]
+        // The drawn wall of the home is gone (David, 10/12): the welcome is laid out over a picture.
+        let wall = false
         #if os(iOS)
         let short = verticalSizeClass == .compact
         let portraitWall = wall && !short && compactNavigation
