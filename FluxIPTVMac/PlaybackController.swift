@@ -619,14 +619,20 @@ final class PlaybackController: ObservableObject {
         let recovery = PlaybackRecovery(uncleanVLCSession: recoveryMode)
         #if os(macOS) && !FLUX_MAC_VLC
         // Standalone test harnesses can also exercise AVPlayer without the bundled decoder.
-        let wanted: PlaybackEngine? = .native
+        let ordered: PlaybackEngine? = .native
+        let chosen: PlaybackEngine? = nil
         #else
-        let wanted = recovery.preferredEngine(preferredEngine ?? activeSettings.engine.preferred)
+        // An engine asked for this playback and the recovery after an unclean
+        // VLC session are orders; the engine of Réglages › Vidéo is a choice.
+        let ordered = recovery.preferredEngine(preferredEngine)
+        let chosen = activeSettings.engine.preferred
         #endif
         if let item = playingItem, item.kind == .live {
-            attempts = PlaybackPlan.liveAttempts(urls: urls, preferred: wanted, remembered: liveMemory.choice(for: item), blind: blindURLs)
+            // A channel keeps the engine it is given: its opening has its own plan.
+            attempts = PlaybackPlan.liveAttempts(urls: urls, preferred: ordered ?? chosen, remembered: liveMemory.choice(for: item), blind: blindURLs)
         } else {
-            attempts = PlaybackPlan.attempts(urls: urls, preferred: wanted)
+            // The chosen engine opens a film or an episode first; the other one takes over when it fails.
+            attempts = PlaybackPlan.attempts(urls: urls, preferred: ordered, chosen: chosen)
         }
         #if FLUX_CATALOG_UI_TESTING
         if let movie = bundledFixtureMovie, movie.isFileURL, movie == playingItem?.directURL {

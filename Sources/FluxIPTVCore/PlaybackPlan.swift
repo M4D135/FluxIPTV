@@ -50,12 +50,18 @@ public enum PlaybackPlan {
     }
 
     /// Keep native HLS for live TV; prefer VLC for known non-native containers.
-    /// If an engine is requested manually, use that engine for all candidates.
-    public static func attempts(urls: [URL], preferred: PlaybackEngine? = nil) -> [PlaybackAttempt] {
+    /// `preferred` is an order for this playback — a retry asked with one
+    /// engine, the recovery after an unclean VLC session: that engine alone.
+    /// `chosen` is the engine of Réglages › Vidéo: it opens each address
+    /// first, and the other one takes over when it fails. A choice of player
+    /// never leaves a title closed: « Apple AVPlayer », tried alone, read no
+    /// MKV at all (« plus de serie, marche plus », David, 10/12).
+    public static func attempts(urls: [URL], preferred: PlaybackEngine? = nil, chosen: PlaybackEngine? = nil) -> [PlaybackAttempt] {
         candidateURLs(urls).flatMap { url -> [PlaybackAttempt] in
             let ext = url.pathExtension.lowercased()
             let engines: [PlaybackEngine]
             if let preferred { engines = [preferred] }
+            else if let chosen { engines = [chosen, chosen == .native ? .vlc : .native] }
             else if ["mkv", "avi", "ts", "m2ts", "webm", "flv", "wmv", "mpg", "mpeg", "vob", "ac3"].contains(ext) { engines = [.vlc, .native] }
             else { engines = [.native, .vlc] }
             return engines.map { PlaybackAttempt(url: url, engine: $0) }

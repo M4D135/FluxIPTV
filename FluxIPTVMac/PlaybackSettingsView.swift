@@ -644,6 +644,8 @@ struct PlaybackSettingsView: View {
                     #else
                     DeskChoice(title: "Moteur de lecture", options: PlaybackSettings.Engine.allCases.map { ($0, $0.title) },
                                selection: $draft.engine)
+                    Text("Le moteur choisi ouvre chaque film et chaque épisode en premier ; l’autre prend le relais s’il échoue.")
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary)
                     DeskToggle(title: "Décodage matériel VLC (si disponible)", isOn: $draft.hardware)
                     #endif
                     choice("Saut avant / arrière", value: $draft.skipSeconds, values: [5, 10, 15, 30, 60, 120], unit: "s")

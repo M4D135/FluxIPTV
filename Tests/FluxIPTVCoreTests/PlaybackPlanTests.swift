@@ -8,6 +8,24 @@ final class PlaybackPlanTests: XCTestCase {
         XCTAssertEqual(PlaybackPlan.attempts(urls: [url("episode.mkv")]).map(\.engine), [.vlc, .native])
         XCTAssertEqual(PlaybackPlan.attempts(urls: [url("movie.mp4")], preferred: .vlc).map(\.engine), [.vlc])
     }
+    /// « plus de serie, marche plus » (David, 10/12) : with « Apple AVPlayer »
+    /// chosen in Réglages › Vidéo, an episode in MKV was tried with that
+    /// player alone and never opened. The chosen engine opens first and the
+    /// other one takes over; an engine ordered for one playback stays alone.
+    func testTheChosenEngineOpensFirstAndTheOtherTakesOver() {
+        XCTAssertEqual(PlaybackPlan.attempts(urls: [url("episode.mkv")], chosen: .native).map(\.engine), [.native, .vlc])
+        XCTAssertEqual(PlaybackPlan.attempts(urls: [url("movie.mp4")], chosen: .vlc).map(\.engine), [.vlc, .native])
+        XCTAssertEqual(PlaybackPlan.attempts(urls: [url("a.mkv"), url("b.mp4")], chosen: .native),
+                       [PlaybackAttempt(url: url("a.mkv"), engine: .native), PlaybackAttempt(url: url("a.mkv"), engine: .vlc),
+                        PlaybackAttempt(url: url("b.mp4"), engine: .native), PlaybackAttempt(url: url("b.mp4"), engine: .vlc)])
+        // A retry asked with one engine, the recovery after an unclean VLC session: that engine alone.
+        XCTAssertEqual(PlaybackPlan.attempts(urls: [url("episode.mkv")], preferred: .native, chosen: .vlc).map(\.engine), [.native])
+        XCTAssertEqual(PlaybackPlan.attempts(urls: [url("episode.mkv")], preferred: .vlc, chosen: .native).map(\.engine), [.vlc])
+        // Nothing chosen: the container decides, as before.
+        XCTAssertEqual(PlaybackPlan.attempts(urls: [url("episode.mkv")]).map(\.engine), [.vlc, .native])
+        // A channel keeps the engine it is given: its opening has its own plan.
+        XCTAssertEqual(Set(PlaybackPlan.liveAttempts(urls: [url("7.m3u8"), url("7.ts")], preferred: .native).map(\.engine)), [.native])
+    }
     func testDeduplicationAndNoUnsupportedURLs() {
         let stream = url("episode.mkv")
         XCTAssertEqual(PlaybackPlan.attempts(urls: [stream, stream, URL(fileURLWithPath: "/tmp/movie.mkv")]).count, 2)

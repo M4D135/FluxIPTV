@@ -11409,6 +11409,22 @@
     }
    }
   },
+  "Le moteur choisi ouvre chaque film et chaque épisode en premier ; l’autre prend le relais s’il échoue.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le moteur choisi ouvre chaque film et chaque épisode en premier ; l’autre prend le relais s’il échoue."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The chosen engine opens every film and every episode first; the other one takes over if it fails."
+     }
+    }
+   }
+  },
   "Moteur de lecture et déplacements dans la vidéo.": {
    "localizations": {
     "fr": {
