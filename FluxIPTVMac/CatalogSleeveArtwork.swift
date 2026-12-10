@@ -34,7 +34,13 @@ struct CatalogSleeveArtwork: View {
                     .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.22)).frame(width: 0.7) }
                 #endif
                 Group {
-                    if item.logoURL == nil {
+                    if item.logoURL == nil, let logo = ChannelLogo.address(for: item) {
+                        // A channel its provider gave no picture to wears the
+                        // public logo of the repository, computed from its name
+                        // and its country; the printed sleeve stays while it
+                        // comes, and when it never does.
+                        ArtworkView(url: logo, fit: true) { SleevePrint(item: item, titled: titled) }
+                    } else if item.logoURL == nil {
                         // No picture was given for this title: its sleeve is
                         // printed from its name, as a video club labels a
                         // tape that came without its jacket.

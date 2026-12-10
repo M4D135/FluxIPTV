@@ -74,7 +74,7 @@ struct LiveTVChannelLabel: View {
         televisionTile
         #else
         HStack(spacing: 14) {
-            ArtworkView(url: item.logoURL, fit: true) {
+            ArtworkView(url: item.logoURL ?? ChannelLogo.address(for: item), fit: true) {
                 Image(systemName: "tv").font(.title2).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -169,7 +169,7 @@ struct LiveTVChannelLabel: View {
                     ArtworkView(url: backdrop, fit: false) { Color.clear }
                         .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                 } else {
-                    ArtworkView(url: item.logoURL, fit: true) {
+                    ArtworkView(url: item.logoURL ?? ChannelLogo.address(for: item), fit: true) {
                         Image(systemName: "tv.fill").font(.system(size: 64, weight: .light)).foregroundStyle(.white.opacity(0.5))
                     }
                     .frame(width: geometry.size.width * 0.66, height: geometry.size.height * 0.64)
