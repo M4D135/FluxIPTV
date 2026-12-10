@@ -608,6 +608,19 @@ struct PlaybackSettingsView: View {
         }
     }
 
+    /// On a television a plain line takes the remote, and the page scrolls
+    /// down to it: « la section « Licences » est coupée en bas du panneau et
+    /// la page ne défile pas (ses lignes de texte ne prennent pas la
+    /// sélection) » (David, 10/12). On the other screens a line stays what
+    /// it is.
+    private func reachable<T: View>(_ view: T) -> some View {
+        #if os(tvOS)
+        view.focusable()
+        #else
+        view
+        #endif
+    }
+
     #if os(tvOS)
     /// The name the pointer of the remote knows a row of the column by.
     static func pointerID(_ destination: Page) -> String { "settings-page-" + destination.rawValue }
@@ -659,9 +672,12 @@ struct PlaybackSettingsView: View {
                     DeskChoice(title: InterfaceLanguage.text("Tampon du direct"),
                                options: [(15, InterfaceLanguage.text("15 min")), (0, InterfaceLanguage.text("Illimité"))],
                                selection: $draft.liveBufferMinutes)
-                    Text("La durée disponible dépend du flux et de l’espace disponible sur l’appareil.")
-                        .font(Desk.font(.caption)).foregroundStyle(.secondary)
-                    Text("Le format et les codecs du fournisseur déterminent les possibilités de lecture.").font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    // The two last lines of the page take the remote too:
+                    // below the last choice, nothing else could be reached
+                    // (David, 10/12).
+                    reachable(Text("La durée disponible dépend du flux et de l’espace disponible sur l’appareil.")
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary))
+                    reachable(Text("Le format et les codecs du fournisseur déterminent les possibilités de lecture.").font(Desk.font(.caption)).foregroundStyle(.secondary))
                 }
             case .network:
                 section("Profils réseau", "Ajustez le compromis entre zapping et stabilité.") {
@@ -689,7 +705,7 @@ struct PlaybackSettingsView: View {
             case .audio:
                 section("Pistes du flux", "Ces choix s’appliquent tout de suite au média en cours, quel que soit le moteur.") {
                     if playback.playingItem == nil {
-                        Text("Lancez une vidéo pour choisir ses pistes.").font(Desk.font(.body)).foregroundStyle(.secondary)
+                        reachable(Text("Lancez une vidéo pour choisir ses pistes.").font(Desk.font(.body)).foregroundStyle(.secondary))
                     } else {
                         trackList("Audio", tracks: playback.audioTracks, off: false,
                                   empty: "Ce flux n’annonce pas ses pistes audio.") { id in
@@ -737,16 +753,28 @@ struct PlaybackSettingsView: View {
                 FluxManualUpdateButton()
                 #endif
                 section("État du lecteur", "Aucune adresse de flux ni aucun mot de passe ne sont affichés ici.") {
-                    Label("Moteur : \(playback.engine.title)", systemImage: "play.rectangle")
-                    Text("Reconnexions : \(playback.reconnectCount)")
-                    Text(LocalizedStringKey(playback.attemptLabel.isEmpty ? "Aucun flux en cours" : playback.attemptLabel)).foregroundStyle(.secondary)
-                    if let error = playback.playbackError { Text(LocalizedStringKey(error)).foregroundStyle(.orange) }
+                    // Without a stream the chosen setting is told; the engine
+                    // of the player is told only for a stream in course
+                    // (David, 10/12). Every line takes the remote on a
+                    // television, and the page scrolls down to it.
+                    if playback.playingItem == nil {
+                        reachable(Label("Moteur choisi : \(playback.settings.engine.title)", systemImage: "play.rectangle"))
+                            .accessibilityIdentifier("settings-diagnostic-engine")
+                    } else {
+                        reachable(Label("Moteur : \(playback.engine.title)", systemImage: "play.rectangle"))
+                            .accessibilityIdentifier("settings-diagnostic-engine")
+                    }
+                    reachable(Text("Reconnexions : \(playback.reconnectCount)"))
+                    reachable(Text(LocalizedStringKey(playback.attemptLabel.isEmpty ? "Aucun flux en cours" : playback.attemptLabel)).foregroundStyle(.secondary))
+                    if let error = playback.playbackError { reachable(Text(LocalizedStringKey(error)).foregroundStyle(.orange)) }
                     if playback.recoveryMode {
-                        Label("Session VLC précédente non terminée : AVPlayer uniquement", systemImage: "shield.lefthalf.filled").foregroundStyle(.orange)
+                        reachable(Label("Session VLC précédente non terminée : AVPlayer uniquement", systemImage: "shield.lefthalf.filled").foregroundStyle(.orange))
                         settingsKey("Effacer le marqueur de récupération") { playback.resumeNormalMode() }
-                    } else { Label("Mode normal", systemImage: "checkmark.circle") }
+                    } else {
+                        reachable(Label("Mode normal", systemImage: "checkmark.circle"))
+                    }
                     if playback.playingItem != nil { settingsKey("Réessayer le flux") { playback.retry(); close() } }
-                    Text("Si l’app se ferme brutalement, conservez le rapport de crash macOS (.ips) pour identifier la cause exacte.").font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    reachable(Text("Si l’app se ferme brutalement, conservez le rapport de crash macOS (.ips) pour identifier la cause exacte.").font(Desk.font(.caption)).foregroundStyle(.secondary))
                 }
                 section("Licences", "Les composants libres que contient l’application, et l’adresse de leur code.") {
                     #if !os(macOS) || FLUX_MAC_VLC
@@ -756,8 +784,9 @@ struct PlaybackSettingsView: View {
                     licenceRow("Internet Archive", "Bandes-annonces de sa collection de films", "archive.org/details/movie_trailers")
                     licenceRow("iTunes Store", "Extraits de films de sa boutique en ligne", "itunes.apple.com")
                     licenceRow("Wikidata", "Titre original et langue des films, CC0", "wikidata.org")
-                    Text("VLCKit est un composant séparé que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application.")
-                        .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    reachable(Text("VLCKit est un composant séparé que sa licence permet de remplacer. Les icônes, les fonds et les thèmes sont dessinés pour l’application.")
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true))
+                        .accessibilityIdentifier("settings-diagnostic-licences-end")
                 }
             }
         }
@@ -864,8 +893,8 @@ struct PlaybackSettingsView: View {
                     .contentShape(shape)
                 }.buttonStyle(DeskFocusStyle(radius: Desk.pt(20))).accessibilityIdentifier("settings-add-source")
                 .deskTarget("sources-add") { sourceEditor = .new; removingSource = nil }
-                Label("Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.", systemImage: "lock.shield")
-                    .font(Desk.font(.caption)).foregroundStyle(.secondary).padding(.top, Desk.pt(4))
+                reachable(Label("Les identifiants restent sur cet appareil, dans le stockage choisi pour chaque source.", systemImage: "lock.shield")
+                    .font(Desk.font(.caption)).foregroundStyle(.secondary).padding(.top, Desk.pt(4)))
             }
         }
         .task(id: library.selectedSourceID) { await library.backfillSourceCounts() }
@@ -1984,6 +2013,11 @@ struct PlaybackSettingsView: View {
             #endif
         }
         .accessibilityElement(children: .contain)
+        #if os(tvOS)
+        // A licence line takes the remote, as every line of the page does
+        // (David, 10/12 : « ses lignes de texte ne prennent pas la sélection »).
+        .focusable()
+        #endif
     }
 
     private func choice(_ title: String, value: Binding<Int>, values: [Int], unit: String) -> some View {
@@ -2000,7 +2034,7 @@ struct PlaybackSettingsView: View {
         VStack(alignment: .leading, spacing: Desk.pt(6)) {
             Text(LocalizedStringKey(title)).font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.78))
             if tracks.isEmpty {
-                Text(LocalizedStringKey(empty)).font(Desk.font(.body)).foregroundStyle(.secondary)
+                reachable(Text(LocalizedStringKey(empty)).font(Desk.font(.body)).foregroundStyle(.secondary))
             } else {
                 if off { trackRow("Désactivés", list: title, selected: !tracks.contains(where: \.selected)) { select(nil) } }
                 ForEach(tracks) { track in trackRow(track.title, list: title, selected: track.selected) { select(track.id) } }

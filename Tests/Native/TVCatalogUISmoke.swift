@@ -600,6 +600,7 @@ enum MainStackWatermark {
         case "settings-appearance": return "settings-page-appearance"
         case "settings-graphics", "settings-graphics-light": return "settings-page-graphics"
         case "settings-remote": return "settings-page-remote"
+        case "settings-diagnostic": return "settings-page-diagnostic"
         case "pointer", "pointer-list": return "live-channel-fixture-live-0"
         case "player-settings": return "settings-page-video"
         case "zapping": return "zap-channel-fixture-live-0"
@@ -620,7 +621,7 @@ enum MainStackWatermark {
         case "dock-home", "home-full-dock": return CGSize(width: 100, height: 100)
         // A title of the open folder: the size of an icon of the dock.
         case "dock-folder": return CGSize(width: 76, height: 48)
-        case "settings", "settings-list", "settings-appearance", "settings-graphics", "settings-graphics-light", "settings-remote", "player-settings": return CGSize(width: 240, height: 48)
+        case "settings", "settings-list", "settings-appearance", "settings-graphics", "settings-graphics-light", "settings-remote", "settings-diagnostic", "player-settings": return CGSize(width: 240, height: 48)
         case "live-error": return CGSize(width: 150, height: 50)
         // A row of the column, 50 points high since the 0.9.18 ("barre gauche
         // … moins epais", David, 28/11), 56 before.
@@ -704,7 +705,7 @@ enum MainStackWatermark {
     /// "settings-list": the sources of the settings as a source that has a provider shows them,
     /// with the card of the list kept on the device (0.9.51). The catalogue of the bench stays
     /// a file: the settings draw that card for this scenario alone.
-    static let deskScenarios = ["home", "settings", "settings-list", "settings-appearance", "settings-dock", "settings-graphics", "settings-graphics-light", "settings-remote", "zapping", "player-settings",
+    static let deskScenarios = ["home", "settings", "settings-list", "settings-appearance", "settings-dock", "settings-graphics", "settings-graphics-light", "settings-remote", "settings-diagnostic", "zapping", "player-settings",
                                 "player", "player-flow", "player-deep", "player-banner", "player-banner-opening", "pointer", "pointer-list",
                                 "loading", "loading-guide", "loading-ondemand"]
     /// What the loading panel shows: in the middle of a list, at its last
@@ -740,6 +741,7 @@ enum MainStackWatermark {
         case "settings-dock": return .dock
         case "settings-graphics", "settings-graphics-light": return .graphics
         case "settings-remote": return .remote
+        case "settings-diagnostic": return .diagnostic
         default: return nil
         }
     }

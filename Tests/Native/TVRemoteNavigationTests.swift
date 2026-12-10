@@ -781,6 +781,31 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the pointer pushed the settings down to its shapes and chose « Halo », then pressed « Classique », and the remote was classic again, told by a bubble")
     }
 
+    /// « croppé en bas devrait defiler » (David, 10/12): on an Apple TV,
+    /// Réglages › Diagnostic showed « Licences » cut at the foot of the
+    /// panel, and the page did not scroll — its lines of text took no
+    /// selection. Every line takes the remote now: Down walks the page to
+    /// its last licence line, the page scrolling under it, and without a
+    /// stream the engine line tells the chosen setting, not the engine of
+    /// the player.
+    @MainActor
+    func testTheDiagnosticPageScrollsDownToItsLastLine() {
+        let app = launch("settings-diagnostic")
+        defer { app.terminate() }
+        let row = element("settings-page-diagnostic", in: app)
+        assertFocus(row, in: app)
+        retainScreenshot("diagnostic-01-column", in: app)
+        XCUIRemote.shared.press(.right)
+        let engine = element("settings-diagnostic-engine", in: app)
+        move(.down, to: engine, maximumPresses: 3, in: app)
+        assertCondition(NSPredicate(format: "label BEGINSWITH %@", "Moteur choisi"), on: engine, in: app)
+        retainScreenshot("diagnostic-02-engine", in: app)
+        let last = element("settings-diagnostic-licences-end", in: app)
+        move(.down, to: last, maximumPresses: 14, in: app)
+        retainScreenshot("diagnostic-03-last-line", in: app)
+        print("PASS: TV_REMOTE the diagnostic page took the remote on every line, told the chosen engine without a stream, and walked down to its last licence line with the page scrolling to it")
+    }
+
     /// The pointer in the fiche of a film and in the panel of its lists,
     /// whose controls take the focus from the fiche and the panel, not from
     /// the screen: the click presses what the pointer rests on, at once.

@@ -11393,6 +11393,22 @@
     }
    }
   },
+  "Moteur choisi : %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Moteur choisi : %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Chosen player engine: %@"
+     }
+    }
+   }
+  },
   "Moteur de lecture": {
    "localizations": {
     "fr": {
