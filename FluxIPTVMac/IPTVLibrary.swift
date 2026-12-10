@@ -138,6 +138,9 @@ final class IPTVLibrary: ObservableObject {
                 selectedPresetIDs.removeValue(forKey: contentKind)
                 restoringBrowsing = false
                 updateResults(clear: true)
+            } else if !countryCodes.isEmpty {
+                // « À reprendre » leaves the languages aside, and the catalogue takes them back.
+                updateResults(clear: true)
             }
             browsingFilterChanged()
         }
@@ -175,7 +178,7 @@ final class IPTVLibrary: ObservableObject {
         didSet { if oldValue != browseItemID { rememberBrowsingChange() } }
     }
     @Published private(set) var browsingRevision = UUID()
-    private var favoriteCounts: [String: (codes: Set<String>, count: Int)] = [:]
+    private var favoriteCounts: [String: Int] = [:]
     @Published private(set) var presets = FavoritePresets() {
         didSet {
             favoriteCounts.removeAll()
@@ -536,17 +539,18 @@ final class IPTVLibrary: ObservableObject {
         return catalogIndex.facetCount(contentKind, group: group, codes: countryCodes)
     }
 
-    /// The items of this source that selecting the list can actually display.
+    /// The titles of a list that this source holds, whatever the languages or the countries
+    /// kept of its kind: what was kept is shown whole. Until the 0.9.62 the count and the list
+    /// followed that filter: three Spanish series kept, the series filtered on French, and
+    /// every list said 0 while the home screen showed them ("gros souci favoris zero dans
+    /// serie-favoris et dans menu favoris full", David, 10/12).
     func favoriteCount(_ preset: FavoritePreset) -> Int? {
-        guard let sourceID = selectedSourceID, loadedKinds.contains(preset.kind) else { return nil }
-        let codes = contentKind == preset.kind ? countryCodes : browsingPreferences.state(for: sourceID, kind: preset.kind).countryCodes
-        if let cached = favoriteCounts[preset.id], cached.codes == codes { return cached.count }
+        guard selectedSourceID != nil, loadedKinds.contains(preset.kind) else { return nil }
+        if let cached = favoriteCounts[preset.id] { return cached }
         let count = favoriteContents(preset).reduce(into: 0) { count, id in
-            if let item = catalogIndex.item(id: id), item.kind == preset.kind, catalogIndex.includes(item, codes: codes) {
-                count += 1
-            }
+            if let item = catalogIndex.item(id: id), item.kind == preset.kind { count += 1 }
         }
-        favoriteCounts[preset.id] = (codes, count)
+        favoriteCounts[preset.id] = count
         return count
     }
 
@@ -716,7 +720,9 @@ final class IPTVLibrary: ObservableObject {
         // keeps. The search looks through the whole catalogue of the kind.
         let kind = contentKind, term = search
         let membership = searchScreen ? nil : dockMembership ?? selectedPreset.map(favoriteContents)
-        let country = searchScreen ? [] : countryCodes
+        // A list of favourites, a section of the dock and « À reprendre » show all they hold:
+        // the languages kept of a kind sort its catalogue, not what the user kept (David, 10/12).
+        let country = searchScreen || membership != nil || continueOnly ? [] : countryCodes
         let base = catalogIndex.unfiltered(kind)
         if scopeGroupRevision != base.revision || scopeGroupCodes != countryCodes {
             scopeGroups = countryCodes.isEmpty ? base.groups : base.groups.filter { catalogIndex.facetCount(kind, group: $0, codes: countryCodes) > 0 }

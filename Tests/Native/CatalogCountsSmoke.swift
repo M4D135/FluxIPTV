@@ -27,6 +27,12 @@ enum CatalogCountsSmoke {
         library.toggleFavorite(spain, in: list.id)
         let refreshed = library.presets.list(id: list.id)!
         precondition(library.favoriteCount(refreshed) == 1)
+        // A list shows what was kept, whatever the countries kept of the kind: Berlin is neither
+        // French nor Spanish ("gros souci favoris zero dans serie-favoris", David, 10/12).
+        library.toggleFavorite(germany, in: list.id)
+        precondition(library.favoriteCount(library.presets.list(id: list.id)!) == 2)
+        while library.isFiltering { try await Task.sleep(nanoseconds: 1_000_000) }
+        precondition(Set(library.catalogResults.all.items.map(\.id)) == [spain.id, germany.id])
         let filmList = library.presets.lists(for: .movie).first(where: \.isDefault)!
         library.toggleFavorite(film, in: filmList.id)
         precondition(library.favoriteCount(library.presets.list(id: filmList.id)!) == 1)

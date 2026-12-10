@@ -2236,10 +2236,11 @@ async function browse(path) {
   const hasFavorites = [...favoriteKeys.values()].some(keys => keys.length);
   const favoriteIndex = hasFavorites ? await indexItems() : new Map();
   if (gen !== viewGeneration || route() !== path) return;
-  const listCount = (keys, mediaKind, regions = []) => keys.reduce((count, key) => {
-    const item = favoriteIndex.get(key);
-    return count + Number(item?.kind === mediaKind && (!regions.length || regions.includes(localeFor(item))));
-  }, 0);
+  // A list counts all it holds, whatever the languages kept of its kind: three Spanish series
+  // kept, the series filtered on French, and every list said 0 (David, 10/12 : « gros souci
+  // favoris zero dans serie-favoris et dans menu favoris full »).
+  const listCount = (keys, mediaKind) => keys.reduce((count, key) =>
+    count + Number(favoriteIndex.get(key)?.kind === mediaKind), 0);
   if (path === "recherche" || path === "favoris") {
     for (const [k, which] of Object.entries(rooms).filter(([, v]) => v.kind)) {
       if (path === "recherche") {
@@ -2274,7 +2275,7 @@ async function browse(path) {
                 }),
               "star",
               k === scope && (sublist || "Favoris") === name,
-              listCount(ids, which.kind, regionPreferences[k]),
+              listCount(ids, which.kind),
               name === "Favoris" ? "starred" : "",
             ),
           );
@@ -2330,7 +2331,7 @@ async function browse(path) {
         // kind (David, 6/12).
         for (const dockSection of readSections()) {
           const dockID = "dock:" + dockSection.id;
-          const dockCount = listCount(dockSection.keys, which.kind, regionPreferences[k]);
+          const dockCount = listCount(dockSection.keys, which.kind);
           if (!dockCount && sublist !== dockID) continue;
           listRows.append(
             sideRow(
@@ -2443,7 +2444,7 @@ async function browse(path) {
           }),
         "star",
         sublist === "Favoris",
-        listCount(favoriteKeys.get("Favoris"), kind, selectedRegions),
+        listCount(favoriteKeys.get("Favoris"), kind),
         "function starred",
       ),
     );
@@ -2511,8 +2512,8 @@ async function browse(path) {
     // An empty list needs no key: the screen shows at once.
     const map = ids.length ? await indexItems() : new Map();
     if (gen !== viewGeneration || route() !== path) return;
-    const codes = path === "favoris" ? regionPreferences[scope] || [] : selectedRegions;
-    subset = ids.map(k => map.get(k)).filter(i => i && i.kind === kind && (!codes.length || codes.includes(localeFor(i))));
+    // What was kept, or begun, is shown whole: the languages sort the catalogue, not a list.
+    subset = ids.map(k => map.get(k)).filter(i => i && i.kind === kind);
   }
   const bannerEnabled =
     kind !== "live" && path !== "recherche" && path !== "favoris";
