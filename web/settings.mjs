@@ -226,8 +226,9 @@ export function settings(ctx, section, change) {
       colors.append(key);
     }
     group.append(colors);
-    card("Fiches", "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait. Le film lui-même n’est jamais lu à leur place.");
+    card("Fiches", "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait. Le film lui-même n’est jamais lu à leur place. Ce que le fournisseur ne donne pas est combé à l’ouverture d’une fiche, jamais pour les tuiles d’une grille : le résumé de Wikipédia dans la langue de l’interface seulement — par Wikidata, et rien si l’article n’existe pas dans cette langue —, les images d’épisodes de TVmaze dans toutes les langues avec leur résumé en anglais seulement, et avec votre clé TMDB l’affiche, l’image large et le résumé. Le titre et l’année, puis le numéro IMDb pour TVmaze : rien d’autre ne sort de l’appareil.");
     toggle("Chercher les bandes-annonces en ligne", "trailers");
+    toggle("Compléter les fiches avec des sources extérieures", "ficheFacts");
     // The free key of TMDB (« pour la clé tmdb, on doit pouvoir la saisir dans options au pire »,
     // David, 10/12): typed with the keyboard of the television or pasted, kept on the device, never
     // shown again but its last four digits.

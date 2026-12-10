@@ -104,8 +104,9 @@ function identity(entity) {
     return route?.youtube && { id: route.youtube, language: said };
   }).filter(Boolean);
   const number = property => values(claims[property]).find(one => typeof one === "string" && /^[1-9]\d{0,8}$/.test(one));
+  const imdb = values(claims.P345).find(one => typeof one === "string" && /^tt\d{6,9}$/.test(one));
   return { titles: [...new Set([own?.text, label("en"), label("mul")].filter(Boolean))], language: language || shortCode(own?.language), videos: videos.slice(0, 12),
-    tmdbMovie: number("P4947"), tmdbShow: number("P4983") };
+    tmdbMovie: number("P4947"), tmdbShow: number("P4983"), imdb };
 }
 /** Which of these items is the film. A trusted one was found by the number of the film; the others
     must bear one of its names and come out in its year. */
@@ -115,7 +116,7 @@ export function choose(answer, ids, names, year, trusted = false, series = false
   for (const [position, id] of ids.entries()) {
     const entity = answer?.entities?.[id], claims = entity?.claims;
     if (!claims) continue;
-    if (trusted) { best = { entity, rank: 0 }; break; }
+    if (trusted) { best = { entity, rank: 0, id }; break; }
     if (series ? !itemIDs(claims.P31).some(kind => seriesKinds.has(kind))
       : !claims.P57 || itemIDs(claims.P31).some(kind => otherKinds.has(kind))) continue;
     const labels = Object.values(entity.labels || {}).map(one => one.value).concat(texts(claims.P1476).map(one => one.text));
@@ -133,10 +134,41 @@ export function choose(answer, ids, names, year, trusted = false, series = false
     }
     rivals++;
     rank += position;
-    if (!best || rank < best.rank) best = { entity, rank };
+    if (!best || rank < best.rank) best = { entity, rank, id };
   }
   if (!best || (!trusted && !year && rivals > 1)) return null;
-  return { film: identity(best.entity), sure: trusted || best.rank < 1000 };
+  // The number of the entity and its sitelinks travel with it: the sheet of lot 2 reads the
+  // article of the interface language from the very same question (MISSION.md, 10/12).
+  return { film: identity(best.entity), sure: trusted || best.rank < 1000, id: best.id, sitelinks: best.entity.sitelinks };
+}
+/** The question to Wikidata to know which film or series a title is: by the number its provider
+    gave, then by its name, then by its name and its kind — never a film for a series. The trailers
+    and the sheet of lot 2 ask it the same way, so the answer is asked once per title. */
+export async function identifyFilm(fetched, film, name, language) {
+  const body = async address => {
+    const answer = address && await fetched(address);
+    return answer?.status === 200 ? answer.data : undefined;
+  };
+  async function pick(search, trusted) {
+    const found = await body(search);
+    if (found === undefined) return { whole: false };
+    const ids = identifiers(found);
+    if (!ids.length) return { whole: true };
+    const items = await body(ask({ action: "wbgetentities", ids: ids.slice(0, 20).join("|"), props: "labels|aliases|claims|sitelinks",
+      languages: [...new Set([language, "en", "mul"])].join("|") }));
+    if (items === undefined) return { whole: false };
+    return { value: choose(items, ids, [name, film.originalTitle].filter(Boolean), film.year, trusted, film.series), whole: true };
+  }
+  if (film.tmdb) {
+    const exact = await pick(searches.number(film.tmdb, film.series), true);
+    if (exact.value) return { ...exact.value, whole: true };
+  }
+  const named = await pick(searches.name(name, language));
+  if (named.value?.sure) return { ...named.value, whole: true };
+  const worded = await pick(searches.text(name, film.series));
+  if (worded.value && (worded.value.sure || !named.value)) return { ...worded.value, whole: true };
+  const chosen = named.value;
+  return { film: chosen?.film, sitelinks: chosen?.sitelinks, whole: named.whole && worded.whole };
 }
 
 // ---- The Internet Archive: ArchiveTrailers in TrailerSearch.swift.
@@ -273,27 +305,7 @@ export function trailerSearch(fetched) {
     const title = answer.data?.title, sold = comparable(answer.data?.author_name || "") === "youtube movies";
     return { gone: sold, title, speech: readSpeech(title), trailer: !sold && namesATrailer(title) };
   }
-  async function pick(search, film, name, language, trusted) {
-    const found = await body(search);
-    if (found === undefined) return { whole: false };
-    const ids = identifiers(found);
-    if (!ids.length) return { whole: true };
-    const items = await body(ask({ action: "wbgetentities", ids: ids.slice(0, 20).join("|"), props: "labels|aliases|claims",
-      languages: [...new Set([language, "en", "mul"])].join("|") }));
-    if (items === undefined) return { whole: false };
-    return { value: choose(items, ids, [name, film.originalTitle].filter(Boolean), film.year, trusted, film.series), whole: true };
-  }
-  async function identify(film, name, language) {
-    if (film.tmdb) {
-      const exact = await pick(searches.number(film.tmdb, film.series), film, name, language, true);
-      if (exact.value) return { film: exact.value.film, whole: true };
-    }
-    const named = await pick(searches.name(name, language), film, name, language);
-    if (named.value?.sure) return { film: named.value.film, whole: true };
-    const worded = await pick(searches.text(name, film.series), film, name, language);
-    if (worded.value && (worded.value.sure || !named.value)) return { film: worded.value.film, whole: true };
-    return { film: named.value?.film, whole: named.whole && worded.whole };
-  }
+  const identify = (film, name, language) => identifyFilm(fetched, film, name, language);
   async function filed(videos, language, film) {
     const asked = videos.filter(one => !one.language || rankSpeech(spoken(one.language), language, film) <= farthest).slice(0, 4);
     const answers = await Promise.all(asked.map(async one => {
