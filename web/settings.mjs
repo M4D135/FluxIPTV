@@ -218,12 +218,48 @@ export function settings(ctx, section, change) {
     card("Fiches", "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube. Le film lui-même n’est jamais lu à leur place.");
     toggle("Chercher les bandes-annonces en ligne", "trailers");
   } else if (section === "Graphismes") {
-    card("Réglages détaillés", "Ajustez les effets du bureau.");
-    toggle("Liquid Glass", "glass");
-    toggle("Mouvements de la sélection", "motion");
+    // The presets of the Apple application, with its names and its texts (David, 10/12 : « on a
+    // plusieurs modes de rapide à qualité donc rapide doit etre vraiment rapide »).
+    card("Qualité graphique", "Comme dans un jeu : un préréglage règle d’un coup le verre, les mouvements, le repère du panneau actif, les fonds et l’aperçu des chaînes. Automatique suit l’appareil.");
+    const names = {auto: "Automatique", fluid: "Fluide", balanced: "Équilibré", quality: "Qualité"};
+    const symbols = {auto: "wand", fluid: "bolt", balanced: "dial", quality: "sparkle"};
+    const texts = {
+      fluid: ctx.television ? "Ni verre, ni mouvement, ni reflet : le plus léger. Un fond fixe par écran, sans aperçu automatique des chaînes."
+        : "Ni verre, ni mouvement, ni reflet : le plus léger. Les fonds et l’aperçu des chaînes restent.",
+      balanced: "Tout, sauf le reflet qui traverse un panneau quand la télécommande y entre.",
+      quality: "Tout : verre, mouvements et inclinaison de la sélection, reflet du panneau, fonds et aperçus.",
+    };
+    const presets = el("div", null, "quality-presets");
+    const custom = el("p", uiText("Personnalisé : les réglages plus bas ne suivent aucun préréglage."), "secondary-text");
+    const switches = [];
+    function sync() {
+      const state = ctx.quality();
+      for (const tile of presets.children)
+        tile.setAttribute("aria-pressed", String(!state.custom && tile.dataset.qualityChoice === state.chosen));
+      custom.hidden = !state.custom;
+      for (const input of switches) input.checked = prefs[input.dataset.pref] === "on";
+    }
+    const automatic = ctx.quality().automatic;
+    for (const id of ["auto", "fluid", "balanced", "quality"]) {
+      const tile = button("", () => { save("quality", id); sync(); }, symbols[id], "quality-preset");
+      tile.dataset.qualityChoice = id;
+      tile.append(el("strong", uiText(names[id])),
+        el("small", id === "auto" ? uiText("Suit l’appareil : %@ sur celui-ci.", uiText(names[automatic])) : uiText(texts[id])));
+      if (id === automatic) tile.append(el("span", uiText("CONSEILLÉ"), "quality-badge"));
+      tile.setAttribute("aria-label", uiText("Qualité graphique") + " · " + uiText(names[id]));
+      presets.append(tile);
+    }
+    group.append(presets, custom);
+    card("Réglages détaillés", "Chacun se change à part ; en changer un quitte Automatique.");
+    for (const [label, key] of [["Liquid Glass", "glass"], ["Mouvements de la sélection", "motion"]]) {
+      const input = toggle(label, key);
+      input.addEventListener("change", sync);
+      switches.push(input);
+    }
     card("Aperçu des chaînes TV", "La chaîne sélectionnée s’anime dans son écran après un délai.");
-    toggle("Aperçu TV automatique", "preview");
+    switches.push(toggle("Aperçu TV automatique", "preview"));
     numericChoice("Délai avant l’aperçu TV", "previewDelay", [1,3,5,10], "s");
+    sync();
   } else if (section === "Dock") {
     card(uiText("Emplacement"), uiText("Sous la colonne de navigation, le dock est compact. En bas ou en haut, il garde une bande pour lui. À gauche et à droite, il devient une colonne. Sur l’accueil, il se tient en bas, en grand."));
     const visibility = toggle(uiText("Afficher le dock sur les écrans"), "dock");

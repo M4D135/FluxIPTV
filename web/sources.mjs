@@ -162,15 +162,19 @@ export function vaultMirrorSource(config) {
   if (!vaultReadSource()) vaultSaveSource(config);
 }
 
+// The key of every title of a list is made once: 50 000 of them, at a box's pace, are seconds. One
+// encoder and a table of the 256 pairs of hexadecimal digits spare most of the work (10/12).
+const encoder = new TextEncoder();
+const hexPairs = Array.from({ length: 256 }, (_, x) => x.toString(16).padStart(2, "0"));
 export async function digest(s) {
   if (!crypto.subtle) {
     await import("./vendor/js-sha256/sha256-0.11.1.min.js");
     return window.sha256(s);
   }
-  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return Array.from(new Uint8Array(b), (x) =>
-    x.toString(16).padStart(2, "0"),
-  ).join("");
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(s)));
+  let hex = "";
+  for (const x of bytes) hex += hexPairs[x];
+  return hex;
 }
 
 const stepRooms = { live: "direct", movie: "films", series: "series", guide: "guide" };

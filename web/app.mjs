@@ -6,7 +6,7 @@ import {
   renderSections,
   dockSide,
 } from "./dock-sections.mjs";
-import { localeFor, localeName } from "./media-locale.mjs";
+import { forgetLocales, localeFor, localeName } from "./media-locale.mjs";
 import { showAppearance } from "./appearance.mjs";
 import {
   $,
@@ -43,6 +43,8 @@ import * as homeShelves from "./home-shelf.mjs";
 import { mountControls, playbackTime } from "./controls.mjs";
 import { installRemoteControls } from "./remote-controls.mjs";
 import { mountContinuousGrid } from "./continuous-grid.mjs";
+import { automaticPreset, effectivePreset, followsPreset, isTelevision, machinePlatform, measureSpeed, migratedChoice,
+  presetSettings } from "./device-quality.mjs";
 
 const platform = new URLSearchParams(location.search).get("platform");
 const androidTV = platform === "androidtv";
@@ -60,6 +62,7 @@ const main = $("#main"),
   dock = $("#dock"),
   detail = $("#detail-dialog"),
   playDialog = $("#play-dialog");
+const storedPrefs = storeGet("preferences", {});
 const prefs = Object.assign(
   {
     motion: "on",
@@ -86,8 +89,38 @@ const prefs = Object.assign(
     trailers: "on",
     catalogScrollAxis: "vertical",
   },
-  storeGet("preferences", {}),
+  storedPrefs,
 );
+// The graphics preset (Réglages › Graphismes), new in 0.9.62. A version that had only the two
+// switches leaves its choice: both on, the default, becomes « Automatique », which on an old box
+// is Fluide (« rapide doit etre vraiment rapide meme sur les boitier android ancienne gen »,
+// David, 10/12); switches turned off keep their preset, and stay as they were.
+const machine = {
+  platform: machinePlatform(location.search, navigator.userAgent),
+  memory: navigator.deviceMemory,
+  cores: navigator.hardwareConcurrency,
+  speed: storeGet("device-speed", null)?.ms,
+};
+const television = isTelevision(machine.platform);
+if (!("quality" in storedPrefs)) {
+  prefs.quality = migratedChoice(prefs);
+  if (prefs.quality !== "auto") prefs.qualityApplied = prefs.quality;
+}
+const qualityState = () => {
+  const automatic = automaticPreset(machine), effective = effectivePreset(prefs.quality, machine);
+  return { chosen: prefs.quality, automatic, effective, custom: !followsPreset(prefs, effective) };
+};
+/** The preset that applies dresses the page; the switches take its settings when it changes. */
+function applyQuality() {
+  const { effective } = qualityState();
+  if (prefs.qualityApplied !== effective) {
+    Object.assign(prefs, presetSettings(effective, television), { qualityApplied: effective });
+    storePut("preferences", prefs);
+  }
+  document.body.dataset.quality = effective;
+}
+const fluid = () => document.body.dataset.quality === "fluid";
+applyQuality();
 // « corner » and « aboveColumn » no longer exist (David, 6/12): the bar under
 // the column is read as the bottom bar, the bar above the column as the top.
 if (prefs.dockPosition === "corner") prefs.dockPosition = "bottom";
@@ -220,6 +253,18 @@ const player = createPlayer($("#player"), (m, details) => {
 /** What a channel is remembered by, and its category: their names are kept nowhere. */
 const channelOf = item => item?.kind === "live" ? { source: sourceKey, id: item.id, group: item.group || "" } : null;
 setTimeout(() => warmDevicePlayers(wantedPlayers()), 1500);
+// The speed of a television is measured once, at rest, then kept: « Automatique » raises a box above
+// Fluide only on a measure (10/12).
+if (television && !Number.isFinite(machine.speed)) setTimeout(() => {
+  const idle = window.requestIdleCallback || (run => setTimeout(run, 1));
+  idle(() => {
+    machine.speed = measureSpeed();
+    storePut("device-speed", { ms: machine.speed });
+    if (prefs.quality !== "auto") return;
+    applyQuality();
+    applyPrefs();
+  }, { timeout: 10000 });
+}, 5000);
 for (const i of document.querySelectorAll("[data-icon]"))
   i.replaceWith(icon(i.dataset.icon));
 function route() {
@@ -233,8 +278,13 @@ function count(kind) {
   return source?.items.filter((i) => i.kind === kind).length || 0;
 }
 function savePref(k, v) {
+  // A switch of the preset changed by hand leaves « Automatique » for the preset it was in:
+  // « Chacun se change à part ; en changer un quitte Automatique », as on the Apple application.
+  if ((k === "glass" || k === "motion") && prefs.quality === "auto") prefs.quality = qualityState().effective;
   prefs[k] = v;
+  if (k === "quality") delete prefs.qualityApplied;
   storePut("preferences", prefs);
+  if (k === "quality") applyQuality();
   if (k === "interfaceLanguage") {
     void setInterfaceLanguage(v).then(changed => {
       if (!changed) return;
@@ -255,6 +305,7 @@ function applyPrefs() {
   for (const k of ["motion", "glass", "dock", "dockPosition", "magnify", "focusLook"])
     document.body.dataset[k] = prefs[k];
   document.body.dataset.selection = prefs.selectionColor;
+  document.body.dataset.quality = qualityState().effective;
 }
 // The picture and the theme of the screen. While a list loads they are those of the home screen,
 // and what the room asked for is dressed again after.
@@ -296,6 +347,14 @@ function keyFor(i) {
   if (!itemKeys.has(i.id)) itemKeys.set(i.id, digest(sourceKey + "\n" + i.id));
   return itemKeys.get(i.id);
 }
+// The keys of a whole list held a box for seconds in one go (Favoris: 0,9 s at ×6 for 50 000
+// titles, 10/12): they are made by small batches, the page drawing in between, and at rest after a
+// list arrives when favourites or recent titles will ask for them.
+const pause = () => globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise(resolve => {
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => resolve();
+  channel.port2.postMessage(0);
+});
 async function indexItems() {
   if (!source) return new Map();
   if (indexed) return indexed;
@@ -303,15 +362,23 @@ async function indexItems() {
   const version = source;
   indexed = (async () => {
     const m = new Map();
-    for (let n = 0; n < list.length; n += 300) {
+    for (let n = 0; n < list.length; n += 200) {
       if (source !== version) return new Map();
-      const batch = list.slice(n, n + 300);
+      const batch = list.slice(n, n + 200);
       const keys = await Promise.all(batch.map(keyFor));
       batch.forEach((i, j) => m.set(keys[j], i));
+      await pause();
     }
     return m;
   })();
   return indexed;
+}
+function prepareIndex() {
+  const wanted = recent.length || Object.values(favorites).some(keys => keys.length) || pinnedKeys().length ||
+    readSections().some(section => section.keys.length);
+  if (!wanted || !source) return;
+  const idle = window.requestIdleCallback || (run => setTimeout(run, 300));
+  idle(() => { void indexItems(); }, { timeout: 4000 });
 }
 function openSource(destination) {
   const d = $("#source-dialog");
@@ -327,6 +394,7 @@ function setSource(next, key, destination = "accueil") {
   sourceKey = key;
   indexed = null;
   itemKeys.clear();
+  forgetLocales();
   byRoom.clear();
   regionPreferences = next?.filterID ? storeGet("regions." + next.filterID, {}) || {} : {};
   readRoom(destination);
@@ -335,6 +403,7 @@ function setSource(next, key, destination = "accueil") {
   originRoute = destination;
   history.replaceState(null, "", "#" + destination);
   render();
+  prepareIndex();
 }
 // The list of the source stays on the device between two updates: "mise à jour playlist on doit
 // pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12). `listDate` is when it was last read
@@ -628,8 +697,10 @@ async function refresh() {
     Object.assign(old, data);
     indexed = null;
     itemKeys.clear();
+    forgetLocales();
     listDate = Date.now();
     void keepList(old);
+    prepareIndex();
     render(false, asked ? again : undefined);
   } catch {
     sync.end();
@@ -664,8 +735,10 @@ async function silentListRefresh(atLaunch = false) {
     Object.assign(old, data);
     indexed = null;
     itemKeys.clear();
+    forgetLocales();
     listDate = Date.now();
     void keepList(old);
+    prepareIndex();
     render(false, tileKey ? () => main.querySelector('.media-item[data-favorite-key="' + CSS.escape(tileKey) + '"]') : undefined);
   } catch {
     // In the background: the list on screen stays usable, and its provider answers at the next check.
@@ -942,12 +1015,13 @@ function highlightDock(target) {
   const selected = target || items.find(item => item === document.activeElement) ||
     (home && source && !document.querySelector("dialog[open]") && items.find(item => item.dataset.room === homeRoom));
   const index = items.indexOf(selected);
-  const zoom = {off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7}[prefs.magnify] ?? 1.55;
+  // Fluide has no magnifier: the dock keeps its size and the tile under the remote wears a ring.
+  const zoom = fluid() ? 0 : {off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7}[prefs.magnify] ?? 1.55;
   const strength = zoom * (home ? 0.36 : 0.42);
   items.forEach((item, i) => {
     const distance = index < 0 ? 1 : Math.min(Math.abs(i - index) / 2.2, 1);
-    const scale = 1 + strength * (1 + Math.cos(Math.PI * distance)) / 2;
-    item.style.setProperty("--dock-scale", scale.toFixed(4));
+    const scale = (1 + strength * (1 + Math.cos(Math.PI * distance)) / 2).toFixed(4);
+    if (item.style.getPropertyValue("--dock-scale") !== scale) item.style.setProperty("--dock-scale", scale);
     item.classList.toggle("magnified", item === selected);
   });
 }
@@ -1747,9 +1821,10 @@ function filmSheet(i) {
       title.style.fontSize = size.toFixed(3) + "em";
     }
   }
+  // The observer measures the title once the sheet is laid out, before it is drawn: measuring it
+  // here too forced one more layout of the whole sheet at the key that opens it (10/12).
   const titleObserver = new ResizeObserver(fitTitle);
   titleObserver.observe(title);
-  fitTitle();
   // The synopsis of the Mac: as much of the story as its place holds, ended by « … »; the whole
   // of it stays one key away, in "Description complète".
   function fitSynopsis() {
@@ -2403,10 +2478,11 @@ async function browse(path) {
     categories();
   }
   if (keysNeeded) {
-    const map = await indexItems();
-    if (gen !== viewGeneration || route() !== path) return;
     const ids =
       sublist === ":recents" ? recent : savedKeys(sublist || "Favoris");
+    // An empty list needs no key: the screen shows at once.
+    const map = ids.length ? await indexItems() : new Map();
+    if (gen !== viewGeneration || route() !== path) return;
     const codes = path === "favoris" ? regionPreferences[scope] || [] : selectedRegions;
     subset = ids.map(k => map.get(k)).filter(i => i && i.kind === kind && (!codes.length || codes.includes(localeFor(i))));
   }
@@ -2414,10 +2490,14 @@ async function browse(path) {
     kind !== "live" && path !== "recherche" && path !== "favoris";
   banner.hidden = !bannerEnabled;
   let raisedTile;
+  // The place of the lifted tile comes from the geometry of the grid: asking the page for it
+  // forced a layout at every key (24 ms of the 51 ms of JS of 40 keys, 10/12).
   function positionZoom() {
-    if (!raisedTile || !catalogFront) return;
-    const r = raisedTile.getBoundingClientRect(), viewport = grid.getBoundingClientRect();
-    catalogFront.hidden = r.bottom <= viewport.top || r.top >= viewport.bottom || r.right <= viewport.left || r.left >= viewport.right;
+    if (!raisedTile || !catalogFront || !catalogGrid) return;
+    const r = catalogGrid.rectOf(raisedTile.dataset.catalogId), viewport = catalogGrid.frame;
+    if (!r) return;
+    const hidden = r.top + r.height <= viewport.top || r.top >= viewport.bottom || r.left + r.width <= viewport.left || r.left >= viewport.right;
+    if (catalogFront.hidden !== hidden) catalogFront.hidden = hidden;
     Object.assign(catalogFront.style, {
       width: r.width + "px", height: r.height + "px", left: r.left + "px", top: r.top + "px"
     });
@@ -2426,7 +2506,8 @@ async function browse(path) {
     if (tile === raisedTile && catalogFront?.isConnected) return;
     clearCatalogFront();
     raisedTile = tile;
-    if (!tile) return;
+    // Fluide lifts nothing above the grid: the selection is a plain outline (David, 10/12).
+    if (!tile || fluid()) return;
     const layer = el("div", null, "catalog-foreground " + (kind === "live" ? "channels" : "posters"));
     layer.setAttribute("aria-hidden", "true");
     const face = el("div", null, "media-item" + (tile.classList.contains("is-favorite") ? " is-favorite" : ""));
@@ -2455,7 +2536,9 @@ async function browse(path) {
     const meta = [i.year, i.duration, i.genre].filter(Boolean).join(" · ");
     if (meta) banner.append(el("p", meta));
     if (i.synopsis) banner.append(el("p", i.synopsis, "synopsis"));
-    dress(scope, i.backdrop || i.art);
+    // In Fluide the picture of the screen stays still: a new picture behind the whole screen at
+    // every key is most of what a box draws (David, 10/12).
+    if (!fluid()) dress(scope, i.backdrop || i.art);
   }
   const tileMap = new Map();
   let rows = [];
@@ -2608,6 +2691,8 @@ function render(returnToDock = false, entry = undefined) {
         {
           source,
           prefs,
+          quality: qualityState,
+          television,
           remoteControls,
           devicePlayers: devicePlayers(),
           vlcGuarded: devicePlayerGuarded(),

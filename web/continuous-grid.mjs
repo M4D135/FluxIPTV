@@ -80,16 +80,24 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
   const mounted = new Map();
   let rows = [], indices = new Map(), selectedID, lanes = 1, tileWidth = 1, tileHeight = 1, gap = 0, rowGap = 0, shownRows = 1;
   let width = 1, height = 1, totalWidth = 1, totalHeight = 1, disposed = false, pending;
+  // How far the grid is scrolled and where it stands on the screen, kept here rather than asked
+  // of the page: reading them after a key forced a layout at every key of the remote (10/12).
+  let scrolled = 0, ownScroll = false, origin = {left: 0, top: 0}, frame = {left: 0, top: 0, right: 0, bottom: 0}, geometry = 0;
   const rtl = doc.documentElement.dir === "rtl";
   const horizontal = () => axis === "horizontal";
   const selectedIndex = () => indices.get(selectedID) ?? 0;
   function offset() {
-    if (!horizontal()) return grid.scrollTop;
-    return rtl ? Math.max(0, totalWidth - grid.clientWidth - grid.scrollLeft) : grid.scrollLeft;
+    return scrolled;
+  }
+  function readOffset() {
+    scrolled = !horizontal() ? grid.scrollTop : rtl ? Math.max(0, totalWidth - width - grid.scrollLeft) : grid.scrollLeft;
   }
   function setOffset(value) {
-    if (horizontal()) grid.scrollLeft = rtl ? Math.max(0, totalWidth - grid.clientWidth - value) : value;
-    else grid.scrollTop = value;
+    const next = Math.min(Math.max(0, horizontal() ? totalWidth - width : totalHeight - height), Math.max(0, value));
+    if (Math.abs(next - scrolled) < 0.5) return;
+    scrolled = next; ownScroll = true;
+    if (horizontal()) grid.scrollLeft = rtl ? Math.max(0, totalWidth - width - next) : next;
+    else grid.scrollTop = next;
   }
   function position(index) {
     const strip = Math.floor(index / lanes), lane = index % lanes;
@@ -107,23 +115,33 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
       viewport:horizontal() ? width : height, offset:offset(), retained:[selectedIndex(), focusedIndex]});
     const keep = new Set(visible.map(i => rows[i].id));
     for (const [id, tile] of mounted) if (!keep.has(id)) { removeItem(id, tile); tile.remove(); mounted.delete(id); }
+    // A tile already in place is left alone: writing its style and its attributes again at every
+    // key made the page recompute the style of the whole window of tiles (10/12).
     for (const index of visible) {
       const item = rows[index];
       let tile = mounted.get(item.id);
       if (!tile) {
         tile = createItem(item, index);
         tile.setAttribute("role", "option");
+        tile.dataset.catalogId = item.id;
+        tile.setAttribute("aria-setsize", String(rows.length));
         mounted.set(item.id, tile); grid.append(tile);
       }
-      tile.dataset.catalogIndex = String(index);
-      tile.dataset.catalogId = item.id;
-      tile.setAttribute("aria-posinset", String(index + 1));
-      tile.setAttribute("aria-setsize", String(rows.length));
-      tile.setAttribute("aria-selected", String(item.id === selectedID));
-      const pos = position(index);
-      Object.assign(tile.style, {left:pos.x + "px", top:pos.y + "px", width:tileWidth + "px", height:tileHeight + "px"});
+      const at = String(index);
+      if (tile.dataset.catalogIndex !== at) {
+        tile.dataset.catalogIndex = at;
+        tile.setAttribute("aria-posinset", String(index + 1));
+      }
+      const selected = String(item.id === selectedID);
+      if (tile.getAttribute("aria-selected") !== selected) tile.setAttribute("aria-selected", selected);
+      const placed = geometry + ":" + index;
+      if (tile.fluxPlaced !== placed) {
+        tile.fluxPlaced = placed;
+        const pos = position(index);
+        Object.assign(tile.style, {left:pos.x + "px", top:pos.y + "px", width:tileWidth + "px", height:tileHeight + "px"});
+      }
     }
-    grid.dataset.catalogLanes = String(lanes);
+    if (grid.dataset.catalogLanes !== String(lanes)) grid.dataset.catalogLanes = String(lanes);
     onViewport();
   }
   function ensureVisible(index, center = false, from) {
@@ -174,6 +192,11 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
       totalHeight = Math.max(height, rowGap + Math.ceil(rows.length / lanes) * (tileHeight + rowGap));
     }
     extent.style.width = totalWidth + "px"; extent.style.height = totalHeight + "px";
+    geometry++;
+    const box = grid.getBoundingClientRect();
+    origin = {left: box.left + grid.clientLeft, top: box.top + grid.clientTop};
+    frame = {left: box.left, top: box.top, right: box.right, bottom: box.bottom};
+    readOffset();
     renderWindow();
     if (center) ensureVisible(selectedIndex(), true);
   }
@@ -203,7 +226,13 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
   }
   function scroll() {
     if (pending) return;
-    pending = win.requestAnimationFrame(() => { pending = null; renderWindow(); });
+    pending = win.requestAnimationFrame(() => {
+      pending = null;
+      // A scroll of the grid itself is known; one of the wheel, a finger or the bar is read.
+      if (ownScroll) ownScroll = false;
+      else readOffset();
+      renderWindow();
+    });
   }
   function wheel(event) {
     if (!horizontal() || event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY) || totalWidth <= width) return;
@@ -226,6 +255,17 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     setAxis(value) { axis = value === "horizontal" ? value : "vertical"; layout(true); },
     select(id) { if (indices.has(id)) selectedID = id; },
     focusSelected() { return focusIndex(selectedIndex()); },
+    /** Where a title stands on the screen, and the frame of the grid, from the geometry the grid
+        already holds: the tile lifted above the grid follows the keys without a layout read. */
+    rectOf(id) {
+      const index = indices.get(id);
+      if (index === undefined) return null;
+      const pos = position(index);
+      const left = horizontal() ? (rtl ? Math.max(0, totalWidth - width - scrolled) : scrolled) : 0;
+      const top = horizontal() ? 0 : scrolled;
+      return {left: origin.left + pos.x - left, top: origin.top + pos.y - top, width: tileWidth, height: tileHeight};
+    },
+    get frame() { return frame; },
     handleKey,
     get selectedID() { return selectedID; },
     destroy() {

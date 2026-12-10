@@ -121,7 +121,14 @@ function themePreview(theme) {
   }
   return strip;
 }
+// Fluide shows one light picture per screen and nothing else: the small version of the picture,
+// never the large one, and no slideshow (David, 10/12 : « rapide doit etre vraiment rapide »).
+const fluid = () => document.body.dataset.quality === "fluid";
 function setWallpaper(room, id) {
+  if (fluid()) {
+    setBackdrop(room, asset(id + ".jpg"));
+    return;
+  }
   const portrait = id === "accueil-flux" ? {
     small: asset("accueil-flux-portrait.jpg"),
     full: wallpaper("accueil-flux-portrait"),
@@ -203,8 +210,14 @@ function drawAlbum(prefs, room, scope) {
 export function showAppearance(prefs, room, media) {
   const art = preference(prefs, "art", room, "default");
   showLook(preference(prefs, "theme", room, "glass"));
-  if (art === "slides") {
+  if (art === "slides" && !fluid()) {
     drawAlbum(prefs, room, prefs["art_" + room] === "slides" ? room : "all");
+    return;
+  }
+  if (art === "slides") {
+    clearInterval(slideTimer);
+    slideKey = "";
+    setWallpaper(room, slidesFor(prefs, prefs["art_" + room] === "slides" ? room : "all")[0] || defaultArt[room]);
     return;
   }
   clearInterval(slideTimer);

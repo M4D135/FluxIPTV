@@ -112,6 +112,11 @@ const shapes = {
   image:
     '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>',
   check: '<path d="m4 12 5 5L21 5"/>',
+  // The graphics presets: Automatique, Fluide, Équilibré, Qualité (the symbols of the Apple tiles).
+  wand: '<path d="m3 21 12-12M17 3v4m-2-2h4m1 5v2m-1-1h2"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7Z"/>',
+  dial: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
+  sparkle: '<path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4Z"/>',
   keyboard:
     '<rect x="1" y="5" width="22" height="15" rx="2"/><path d="M5 10h2m3 0h2m3 0h2m-10 5h10"/>',
 };
@@ -245,7 +250,9 @@ export function setBackdrop(space, custom, original, portrait, fullWidth = 3840)
     return;
   }
   const src = safeImage(custom);
-  if (src && wall.querySelector("img")?.src !== src) {
+  const current = wall.querySelector("img");
+  // The same picture without its large version (Fluide) replaces one that has it.
+  if (src && (current?.src !== src || Boolean(current?.srcset) !== Boolean(original))) {
     const photo = image(src);
     if (original) {
       photo.sizes = "100vw";

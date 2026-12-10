@@ -611,6 +611,13 @@ body[data-focus-look="ring"] .dock-item.magnified .dock-tile {
 .sidebar button.selected {
   background: #57b5c63b;
 }
+/* A list of categories holds hundreds of rows: those out of sight are neither styled nor laid out.
+   Opening a sheet makes the rest of the page inert and restyled it whole: at ×6, 50 ms of the key
+   that opens it went to rows nobody sees (10/12). */
+.sidebar .side-row:not(.function) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2.6em;
+}
 .side-row .symbol,
 .sidebar > button .symbol {
   color: #fffa;
@@ -2723,3 +2730,59 @@ dialog .action-confirm:focus, dialog .action-cancel:focus, .studio button:focus 
 .selection-colors .check { visibility: hidden; }
 .selection-colors [aria-pressed="true"] { background: #ffffff24; }
 .selection-colors [aria-pressed="true"] .check { visibility: visible; }
+
+/* Réglages › Graphismes : the presets as tiles, as on the Apple application (10/12). */
+.quality-presets {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:calc(12 * var(--desk-pt))}
+.quality-preset {position:relative; display:grid; align-content:start; justify-items:start; gap:calc(6 * var(--desk-pt)); text-align:start; border-radius:calc(16 * var(--desk-pt)); padding:calc(14 * var(--desk-pt)); background:#ffffff0d; border:2px solid transparent; font-size:max(12px, calc(21 * var(--desk-scale))); font-weight:400}
+.quality-preset .symbol {width:1.6em; height:1.6em; color:var(--cyan)}
+.quality-preset strong {font-size:1.12em}
+.quality-preset small {color:var(--muted); line-height:1.25}
+.quality-preset[aria-pressed=true] {background:#ffffff23; border-color:var(--cyan)}
+.quality-badge {position:absolute; top:calc(10 * var(--desk-pt)); right:calc(10 * var(--desk-pt)); padding:.15em .5em; border-radius:99px; background:#39dafa38; color:#bff4ff; font-size:.72em; font-weight:700; letter-spacing:.04em}
+@media(max-width:900px){.quality-presets{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Fluide (« rapide doit etre vraiment rapide meme sur les boitier android ancienne gen », David,
+   10/12): nothing that costs a frame. No glass nor blur, no blurred shadow, no gradient over a
+   surface, no transition nor animation. The selection is a sharp outline and no tile is lifted above
+   the grid (app.mjs); the picture of a screen is its small version, still (appearance.mjs). The
+   rings drawn with an inset shadow stay: they cost nothing and some of them say a state. */
+body[data-quality="fluid"] * {
+  transition: none !important;
+  animation: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  text-shadow: none !important;
+}
+body[data-quality="fluid"] dialog::backdrop { background: #000000b8; }
+body[data-quality="fluid"] #shade { display: none; }
+body[data-quality="fluid"] :is(#dock, .glass, .pill, .list-panel, .next-episode, .episode-offer, .episode-panel, .detail-poster > span, .player-head .play-names) {
+  background-image: none !important;
+  box-shadow: none !important;
+}
+body[data-quality="fluid"] :is(.media-item, .season-grid, .detail-poster, .home-tile) .sleeve { background: #161a21; box-shadow: none; }
+body[data-quality="fluid"] .detail-poster .sleeve { border-left-style: solid; }
+body[data-quality="fluid"] .home-progress { background: #000a; }
+body[data-quality="fluid"]:not(.drawn-pack) :is(.dock-tile, .step-tile) { background: var(--dark); }
+body[data-quality="fluid"] :is(.dock-tile, .step-tile) { box-shadow: inset 0 0 0 1px #ffffff30; transform: none !important; }
+body[data-quality="fluid"] .dock-tile .symbol { filter: none; }
+body[data-quality="fluid"] .dock-item.magnified .dock-tile { outline: var(--selection-line) solid var(--selection); outline-offset: 2px; }
+body[data-quality="fluid"] .dock-item.magnified .dock-tile::before { display: none; }
+body[data-quality="fluid"] .home-tile.selected { transform: none; }
+body[data-quality="fluid"] .media-item[aria-selected="true"] .sleeve { box-shadow: none; }
+/* The ring of the selection lies over the picture of the tile, inside it. */
+body[data-quality="fluid"] .media-grid .media-item:focus .sleeve::after,
+body[data-quality="fluid"] .media-grid .media-item:hover .sleeve::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  border: var(--selection-line) solid var(--selection); border-radius: inherit;
+}
+/* Each tile is drawn on its own, and the grid scrolls over a plain colour. */
+body[data-quality="fluid"] .continuous-grid > .media-item { contain: strict; }
+body[data-quality="fluid"] .media-grid.continuous-grid { background-color: #27272c; }
+
+/* Équilibré: the glass of today without its worked blur, the costly part of each frame; the colours,
+   the edges and the movements stay (10/12). */
+body[data-quality="balanced"] :is(.glass, .pill, #dock, .sheet.compact, .list-panel, .player-head .play-names, .player-head button),
+body[data-quality="balanced"] dialog::backdrop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}

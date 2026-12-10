@@ -23184,6 +23184,22 @@
      }
     }
    }
+  },
+  "Ni verre, ni mouvement, ni reflet : le plus léger. Un fond fixe par écran, sans aperçu automatique des chaînes.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ni verre, ni mouvement, ni reflet : le plus léger. Un fond fixe par écran, sans aperçu automatique des chaînes."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No glass, no motion, no reflection: the lightest. One still background per screen, no automatic channel preview."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

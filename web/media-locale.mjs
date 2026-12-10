@@ -65,12 +65,25 @@ function languageCode(label) {
   return aliases[word] || likely.get(word);
 }
 const cache = new WeakMap();
+// Thousands of titles share a few hundred categories: a text is read once per list. Opening Films
+// read the category of 30 000 titles again (20 ms of the 38 ms of JS on the Mac, ten to twenty
+// times more on an old box; « rapide doit etre vraiment rapide », David, 10/12).
+const countryOf = new Map(), languageOf = new Map();
+function once(table, text, read) {
+  if (!table.has(text)) table.set(text, read(text) || null);
+  return table.get(text);
+}
+/** A new list may name its categories otherwise: the texts already read are dropped. */
+export function forgetLocales() {
+  countryOf.clear();
+  languageOf.clear();
+}
 export function localeFor(item) {
   if (cache.has(item)) return cache.get(item);
   const group = item.group || "";
   const label = /^(.{1,14}?) +[-|:–—] /.exec(item.title || "")?.[1];
-  const code = (item.kind === "live" ? countryCode(group) :
-    (label && languageCode(label)) || languageCode(group)) || "unclassified";
+  const code = (item.kind === "live" ? once(countryOf, group, countryCode) :
+    (label && once(languageOf, label, languageCode)) || once(languageOf, group, languageCode)) || "unclassified";
   cache.set(item, code);
   return code;
 }
