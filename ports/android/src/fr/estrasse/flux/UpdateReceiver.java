@@ -25,13 +25,17 @@ public final class UpdateReceiver extends BroadcastReceiver {
             // Android asks its owner: an application that was never allowed
             // to install packages, or an Android older than the 12.
             Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-            if (confirm == null) { UpdateAccess.report("failed"); return; }
+            if (confirm == null) { UpdateAccess.fail(UpdateFailure.UNKNOWN, "no confirmation to show"); return; }
             UpdateAccess.report("confirming");
             try { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
-            catch (RuntimeException refused) { UpdateAccess.report("failed"); }
+            catch (RuntimeException refused) { UpdateAccess.fail(UpdateFailure.BLOCKED, refused.getClass().getSimpleName()); }
         } else if (status != PackageInstaller.STATUS_SUCCESS) {
             UpdateAccess.wasReplacingItself(context);
-            UpdateAccess.report("failed");
+            // What Android says of its refusal is kept: the page tells it ("maj sur android probleme", David, 9/12).
+            String said = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            String why = UpdateFailure.ofInstaller(status, said);
+            if (UpdateFailure.STORAGE.equals(why)) UpdateAccess.room(context.getCacheDir().getUsableSpace());
+            UpdateAccess.fail(why, said);
         }
     }
 

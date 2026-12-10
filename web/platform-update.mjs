@@ -58,11 +58,51 @@ export function androidUpdater(ask = (name, value) => window.prompt(name, value)
   return call({ action: "status" })?.ok === true ? call : null;
 }
 
+// A size in the way of the language shown; a WebView too old for units still says it.
+function megabytes(bytes) {
+  const value = Math.max(1, Math.round(bytes / (1024 * 1024)));
+  try {
+    return new Intl.NumberFormat(interfaceLocale, { style: "unit", unit: "megabyte", maximumFractionDigits: 0 }).format(value);
+  } catch { return value + " MB"; }
+}
+
+// Why an update did not install, when the application knows it: « maj sur android probleme »
+// (David, 9/12), Android answered « Application non installée » and nothing told why. The
+// application names the reason (UpdateFailure.java) and repeats what Android or the site said.
+export function updateFailureText(status) {
+  if (status?.ok !== true || status.state !== "failed") return "";
+  const detail = typeof status.detail === "string" ? status.detail.replace(/\s+/g, " ").trim().slice(0, 160) : "";
+  const lines = [];
+  switch (status.reason) {
+    case "storage":
+      lines.push(t("Il n’y a pas assez de place sur l’appareil pour installer la mise à jour. Libérez de l’espace dans les paramètres d’Android, puis pressez de nouveau « Mettre à jour »."));
+      if (Number.isFinite(status.free) && Number.isFinite(status.needed) && status.free >= 0 && status.free < status.needed)
+        lines.push(t("Place libre : %1$@. Place nécessaire : environ %2$@.", megabytes(status.free), megabytes(status.needed)));
+      break;
+    case "conflict":
+      lines.push(t("Android refuse de remplacer la version installée par celle-ci. Désinstallez Dock IPTV, puis installez-le de nouveau depuis flux.estrasse.fr/tv : la liste et les réglages seront à saisir de nouveau."));
+      break;
+    case "network": case "proof":
+      lines.push(t("Le téléchargement de la mise à jour a échoué. Vérifiez la connexion à Internet, puis pressez de nouveau « Mettre à jour »."));
+      break;
+    case "incompatible": case "blocked": case "invalid": case "package": case "unknown":
+      lines.push(t("La mise à jour n’a pas pu être installée."));
+      break;
+    // Given up, or no reason named: the caller says what it knows of the question Android asked.
+    default: return "";
+  }
+  if (detail) lines.push(t("Détail : %@", detail));
+  return lines.join(" ");
+}
+
 // What the page says while the application updates itself. `asked` tells that Android put a
 // question in between: the first time, whether Dock IPTV may install applications, and answering it
 // ends that installation whatever the answer. The same key starts it again.
 export function updateStatusText(status, asked = false) {
   const state = status?.ok === true ? status.state : "failed";
+  // A reason that the application names is said first: a full device is not helped by the same key.
+  const why = updateFailureText(status);
+  if (why && !(asked && ["unknown", "blocked"].includes(status.reason))) return why;
   if (asked && !["downloading", "installing", "confirming", "idle"].includes(state))
     return t("La mise à jour n’est pas installée. Si Android vient de vous demander d’autoriser Dock IPTV à installer des applications, pressez de nouveau « Mettre à jour ».");
   switch (state) {
@@ -153,9 +193,9 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
         update.hidden = later.hidden = waiting;
         address.hidden = download.hidden = waiting || !status.textContent;
       };
-      const failed = () => {
+      const failed = last => {
         clearInterval(watch);
-        status.textContent = updateStatusText(null, asked);
+        status.textContent = updateStatusText(last?.state === "failed" ? last : null, asked);
         asked = false;
         show(false);
         // Android asks once to let the application install packages, and
@@ -169,7 +209,7 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
         show(true);
         watch = setInterval(() => {
           const now = direct({ action: "status" });
-          if (now?.ok !== true || now.state === "failed" || now.state === "idle") failed();
+          if (now?.ok !== true || now.state === "failed" || now.state === "idle") failed(now);
           else {
             if (now.state === "confirming") asked = true;
             status.textContent = updateStatusText(now);

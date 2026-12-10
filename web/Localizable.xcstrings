@@ -291688,6 +291688,1016 @@
      }
     }
    }
+  },
+  "Il n’y a pas assez de place sur l’appareil pour installer la mise à jour. Libérez de l’espace dans les paramètres d’Android, puis pressez de nouveau « Mettre à jour ».": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Il n’y a pas assez de place sur l’appareil pour installer la mise à jour. Libérez de l’espace dans les paramètres d’Android, puis pressez de nouveau « Mettre à jour »."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "There is not enough space on the device to install the update. Free up space in the Android settings, then press “Update” again."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No hay suficiente espacio en el dispositivo para instalar la actualización. Libera espacio en los ajustes de Android y pulsa de nuevo «Actualizar»."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Não há espaço suficiente no dispositivo para instalar a atualização. Liberte espaço nas definições do Android e prima novamente «Atualizar»."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "На устройстве недостаточно места для установки обновления. Освободите место в настройках Android, затем снова нажмите «Обновить»."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "设备上的空间不足，无法安装更新。请在 Android 设置中释放空间，然后再次按“更新”。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "アップデートをインストールするための空き容量がデバイスに足りません。Androidの設定で空き容量を増やしてから、もう一度「アップデート」を押してください。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "لا توجد مساحة كافية على الجهاز لتثبيت التحديث. أفرغ بعض المساحة من إعدادات Android، ثم اضغط مجددًا على «تحديث»."
+     }
+    },
+    "de": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Auf dem Gerät ist nicht genug Speicherplatz, um das Update zu installieren. Gib in den Android-Einstellungen Speicherplatz frei und drücke dann erneut „Aktualisieren“."
+     }
+    },
+    "it": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Non c’è abbastanza spazio sul dispositivo per installare l’aggiornamento. Libera spazio nelle impostazioni di Android, poi premi di nuovo «Aggiorna»."
+     }
+    },
+    "nl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Er is niet genoeg ruimte op het apparaat om de update te installeren. Maak ruimte vrij in de Android-instellingen en druk daarna opnieuw op ‘Bijwerken’."
+     }
+    },
+    "pl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Na urządzeniu jest za mało miejsca, aby zainstalować aktualizację. Zwolnij miejsce w ustawieniach Androida, a potem ponownie naciśnij „Aktualizuj”."
+     }
+    },
+    "tr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Güncellemeyi yüklemek için cihazda yeterli alan yok. Android ayarlarından yer açın, ardından yeniden “Güncelle” düğmesine basın."
+     }
+    },
+    "uk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "На пристрої недостатньо місця для встановлення оновлення. Звільніть місце в налаштуваннях Android, а потім знову натисніть «Оновити»."
+     }
+    },
+    "ko": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "업데이트를 설치할 공간이 기기에 부족합니다. Android 설정에서 공간을 확보한 다음 ‘업데이트’ 버튼을 다시 누르세요."
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "裝置上的空間不足，無法安裝更新。請在 Android 設定中釋出空間，然後再按一次「更新」。"
+     }
+    },
+    "hi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "अपडेट इंस्टॉल करने के लिए डिवाइस में पर्याप्त जगह नहीं है। Android की सेटिंग्स में जगह खाली करें, फिर दोबारा “अपडेट करें” दबाएँ।"
+     }
+    },
+    "he": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "אין מספיק מקום במכשיר להתקנת העדכון. פנו מקום בהגדרות Android ולחצו שוב על ״עדכון״."
+     }
+    },
+    "el": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Δεν υπάρχει αρκετός χώρος στη συσκευή για την εγκατάσταση της ενημέρωσης. Ελευθερώστε χώρο από τις ρυθμίσεις του Android και πατήστε ξανά «Ενημέρωση»."
+     }
+    },
+    "sv": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Det finns inte tillräckligt med utrymme på enheten för att installera uppdateringen. Frigör utrymme i Android-inställningarna och tryck sedan på ”Uppdatera” igen."
+     }
+    },
+    "da": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Der er ikke plads nok på enheden til at installere opdateringen. Frigør plads i Android-indstillingerne, og tryk derefter på “Opdatér” igen."
+     }
+    },
+    "nb": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Det er ikke nok plass på enheten til å installere oppdateringen. Frigjør plass i Android-innstillingene, og trykk deretter på «Oppdater» igjen."
+     }
+    },
+    "fi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Laitteessa ei ole tarpeeksi tilaa päivityksen asentamiseen. Vapauta tilaa Androidin asetuksista ja paina sitten uudelleen ”Päivitä”."
+     }
+    },
+    "cs": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "V zařízení není dost místa pro instalaci aktualizace. Uvolněte místo v nastavení Androidu a pak znovu stiskněte „Aktualizovat“."
+     }
+    },
+    "sk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "V zariadení nie je dosť miesta na inštaláciu aktualizácie. Uvoľnite miesto v nastaveniach Androidu a potom znova stlačte „Aktualizovať“."
+     }
+    },
+    "hu": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nincs elég hely az eszközön a frissítés telepítéséhez. Szabadítson fel helyet az Android beállításaiban, majd nyomja meg újra ezt: „Frissítés”."
+     }
+    },
+    "ro": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nu este suficient spațiu pe dispozitiv pentru a instala actualizarea. Eliberați spațiu din setările Android, apoi apăsați din nou „Actualizează”."
+     }
+    },
+    "hr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Na uređaju nema dovoljno mjesta za instalaciju ažuriranja. Oslobodite prostor u postavkama Androida, zatim ponovno pritisnite „Ažuriraj“."
+     }
+    },
+    "ca": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No hi ha prou espai al dispositiu per instal·lar l’actualització. Allibera espai a la configuració d’Android i prem de nou «Actualitza»."
+     }
+    },
+    "id": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ruang di perangkat tidak cukup untuk memasang pembaruan. Kosongkan ruang di pengaturan Android, lalu tekan lagi “Perbarui”."
+     }
+    },
+    "ms": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ruang pada peranti tidak mencukupi untuk memasang kemas kini. Kosongkan ruang dalam tetapan Android, kemudian tekan “Kemas kini” sekali lagi."
+     }
+    },
+    "th": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "พื้นที่ในอุปกรณ์ไม่พอสำหรับติดตั้งการอัปเดต โปรดเพิ่มพื้นที่ว่างในการตั้งค่าของ Android แล้วกด “อัปเดต” อีกครั้ง"
+     }
+    },
+    "vi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Thiết bị không đủ dung lượng để cài đặt bản cập nhật. Hãy giải phóng dung lượng trong phần cài đặt của Android, rồi nhấn lại “Cập nhật”."
+     }
+    }
+   }
+  },
+  "Place libre : %1$@. Place nécessaire : environ %2$@.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Place libre : %1$@. Place nécessaire : environ %2$@."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Free space: %1$@. Space needed: about %2$@."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Espacio libre: %1$@. Espacio necesario: unos %2$@."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Espaço livre: %1$@. Espaço necessário: cerca de %2$@."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Свободно: %1$@. Требуется: около %2$@."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "可用空间：%1$@。所需空间：约 %2$@。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "空き容量：%1$@。必要な容量：約%2$@。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "المساحة المتاحة: %1$@. المساحة المطلوبة: حوالي %2$@."
+     }
+    },
+    "de": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Freier Speicherplatz: %1$@. Benötigt: etwa %2$@."
+     }
+    },
+    "it": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Spazio libero: %1$@. Spazio necessario: circa %2$@."
+     }
+    },
+    "nl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vrije ruimte: %1$@. Benodigde ruimte: ongeveer %2$@."
+     }
+    },
+    "pl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Wolne miejsce: %1$@. Potrzebne miejsce: około %2$@."
+     }
+    },
+    "tr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Boş alan: %1$@. Gereken alan: yaklaşık %2$@."
+     }
+    },
+    "uk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Вільно: %1$@. Потрібно: близько %2$@."
+     }
+    },
+    "ko": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "남은 공간: %1$@. 필요한 공간: 약 %2$@."
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "可用空間：%1$@。所需空間：約 %2$@。"
+     }
+    },
+    "hi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "खाली जगह: %1$@। ज़रूरी जगह: लगभग %2$@।"
+     }
+    },
+    "he": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "מקום פנוי: %1$@. מקום נדרש: כ־%2$@."
+     }
+    },
+    "el": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ελεύθερος χώρος: %1$@. Απαιτούμενος χώρος: περίπου %2$@."
+     }
+    },
+    "sv": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ledigt utrymme: %1$@. Nödvändigt utrymme: cirka %2$@."
+     }
+    },
+    "da": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ledig plads: %1$@. Nødvendig plads: ca. %2$@."
+     }
+    },
+    "nb": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ledig plass: %1$@. Nødvendig plass: omtrent %2$@."
+     }
+    },
+    "fi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vapaata tilaa: %1$@. Tarvittava tila: noin %2$@."
+     }
+    },
+    "cs": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Volné místo: %1$@. Potřebné místo: přibližně %2$@."
+     }
+    },
+    "sk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Voľné miesto: %1$@. Potrebné miesto: približne %2$@."
+     }
+    },
+    "hu": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Szabad hely: %1$@. Szükséges hely: körülbelül %2$@."
+     }
+    },
+    "ro": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Spațiu liber: %1$@. Spațiu necesar: aproximativ %2$@."
+     }
+    },
+    "hr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Slobodno: %1$@. Potrebno: oko %2$@."
+     }
+    },
+    "ca": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Espai lliure: %1$@. Espai necessari: uns %2$@."
+     }
+    },
+    "id": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ruang kosong: %1$@. Ruang yang diperlukan: sekitar %2$@."
+     }
+    },
+    "ms": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ruang kosong: %1$@. Ruang diperlukan: kira-kira %2$@."
+     }
+    },
+    "th": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "พื้นที่ว่าง: %1$@ พื้นที่ที่ต้องใช้: ประมาณ %2$@"
+     }
+    },
+    "vi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dung lượng trống: %1$@. Dung lượng cần: khoảng %2$@."
+     }
+    }
+   }
+  },
+  "Android refuse de remplacer la version installée par celle-ci. Désinstallez Dock IPTV, puis installez-le de nouveau depuis flux.estrasse.fr/tv : la liste et les réglages seront à saisir de nouveau.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android refuse de remplacer la version installée par celle-ci. Désinstallez Dock IPTV, puis installez-le de nouveau depuis flux.estrasse.fr/tv : la liste et les réglages seront à saisir de nouveau."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android refuses to replace the installed version with this one. Uninstall Dock IPTV, then install it again from flux.estrasse.fr/tv: the list and the settings will have to be entered again."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android se niega a sustituir la versión instalada por esta. Desinstala Dock IPTV y vuelve a instalarlo desde flux.estrasse.fr/tv: habrá que introducir de nuevo la lista y los ajustes."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "O Android recusa substituir a versão instalada por esta. Desinstale o Dock IPTV e instale-o de novo a partir de flux.estrasse.fr/tv: será preciso introduzir novamente a lista e as definições."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android отказывается заменить установленную версию этой. Удалите Dock IPTV и установите его заново с flux.estrasse.fr/tv: список и настройки придётся ввести заново."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android 拒绝用此版本替换已安装的版本。请卸载 Dock IPTV，然后从 flux.estrasse.fr/tv 重新安装：列表和设置需要重新输入。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Androidがインストール済みのバージョンをこのバージョンに置き換えることを拒否しました。Dock IPTVをアンインストールしてから、flux.estrasse.fr/tv からもう一度インストールしてください。リストと設定は入力し直す必要があります。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "يرفض Android استبدال النسخة المثبّتة بهذه النسخة. أزل تثبيت Dock IPTV ثم ثبّته من جديد من flux.estrasse.fr/tv: سيلزم إدخال القائمة والإعدادات من جديد."
+     }
+    },
+    "de": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android weigert sich, die installierte Version durch diese zu ersetzen. Deinstalliere Dock IPTV und installiere es erneut von flux.estrasse.fr/tv: Liste und Einstellungen müssen neu eingegeben werden."
+     }
+    },
+    "it": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android rifiuta di sostituire la versione installata con questa. Disinstalla Dock IPTV, poi installalo di nuovo da flux.estrasse.fr/tv: la lista e le impostazioni andranno inserite di nuovo."
+     }
+    },
+    "nl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android weigert de geïnstalleerde versie door deze te vervangen. Verwijder Dock IPTV en installeer het opnieuw vanaf flux.estrasse.fr/tv: de lijst en de instellingen moeten opnieuw worden ingevoerd."
+     }
+    },
+    "pl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android odmawia zastąpienia zainstalowanej wersji tą wersją. Odinstaluj Dock IPTV, a potem zainstaluj go ponownie z flux.estrasse.fr/tv: listę i ustawienia trzeba będzie wprowadzić ponownie."
+     }
+    },
+    "tr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android, yüklü sürümü bu sürümle değiştirmeyi reddediyor. Dock IPTV’yi kaldırın, ardından flux.estrasse.fr/tv adresinden yeniden yükleyin: liste ve ayarların yeniden girilmesi gerekecek."
+     }
+    },
+    "uk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android відмовляється замінити встановлену версію цією. Видаліть Dock IPTV і встановіть його знову з flux.estrasse.fr/tv: список і налаштування доведеться ввести знову."
+     }
+    },
+    "ko": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android가 설치된 버전을 이 버전으로 교체하기를 거부했습니다. Dock IPTV를 제거한 다음 flux.estrasse.fr/tv에서 다시 설치하세요. 목록과 설정은 다시 입력해야 합니다."
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android 拒絕以此版本取代已安裝的版本。請解除安裝 Dock IPTV，然後從 flux.estrasse.fr/tv 重新安裝：清單和設定需要重新輸入。"
+     }
+    },
+    "hi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android इंस्टॉल किए गए संस्करण को इस संस्करण से बदलने से मना कर रहा है। Dock IPTV को अनइंस्टॉल करें, फिर flux.estrasse.fr/tv से दोबारा इंस्टॉल करें: सूची और सेटिंग्स फिर से दर्ज करनी होंगी।"
+     }
+    },
+    "he": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android מסרב להחליף את הגרסה המותקנת בגרסה זו. הסירו את Dock IPTV והתקינו אותו שוב מ־flux.estrasse.fr/tv: יהיה צורך להזין מחדש את הרשימה ואת ההגדרות."
+     }
+    },
+    "el": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Το Android αρνείται να αντικαταστήσει την εγκατεστημένη έκδοση με αυτήν. Απεγκαταστήστε το Dock IPTV και εγκαταστήστε το ξανά από το flux.estrasse.fr/tv: η λίστα και οι ρυθμίσεις θα πρέπει να εισαχθούν ξανά."
+     }
+    },
+    "sv": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android vägrar ersätta den installerade versionen med den här. Avinstallera Dock IPTV och installera den igen från flux.estrasse.fr/tv: listan och inställningarna måste anges på nytt."
+     }
+    },
+    "da": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android nægter at erstatte den installerede version med denne. Afinstaller Dock IPTV, og installer den igen fra flux.estrasse.fr/tv: listen og indstillingerne skal indtastes igen."
+     }
+    },
+    "nb": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android nekter å erstatte den installerte versjonen med denne. Avinstaller Dock IPTV, og installer den på nytt fra flux.estrasse.fr/tv: listen og innstillingene må legges inn på nytt."
+     }
+    },
+    "fi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android ei suostu korvaamaan asennettua versiota tällä. Poista Dock IPTV ja asenna se uudelleen osoitteesta flux.estrasse.fr/tv: lista ja asetukset on syötettävä uudelleen."
+     }
+    },
+    "cs": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android odmítá nahradit nainstalovanou verzi touto verzí. Odinstalujte Dock IPTV a nainstalujte ho znovu z flux.estrasse.fr/tv: seznam a nastavení bude nutné zadat znovu."
+     }
+    },
+    "sk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android odmieta nahradiť nainštalovanú verziu touto verziou. Odinštalujte Dock IPTV a nainštalujte ho znova z flux.estrasse.fr/tv: zoznam a nastavenia bude potrebné zadať znova."
+     }
+    },
+    "hu": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Az Android nem hajlandó a telepített verziót erre cserélni. Távolítsa el a Dock IPTV-t, majd telepítse újra a flux.estrasse.fr/tv címről: a listát és a beállításokat újra meg kell adni."
+     }
+    },
+    "ro": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android refuză să înlocuiască versiunea instalată cu aceasta. Dezinstalați Dock IPTV, apoi instalați-l din nou de pe flux.estrasse.fr/tv: lista și setările vor trebui introduse din nou."
+     }
+    },
+    "hr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android odbija zamijeniti instaliranu verziju ovom. Deinstalirajte Dock IPTV, zatim ga ponovno instalirajte s flux.estrasse.fr/tv: popis i postavke morat ćete unijeti ponovno."
+     }
+    },
+    "ca": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android es nega a substituir la versió instal·lada per aquesta. Desinstal·la Dock IPTV i torna a instal·lar-lo des de flux.estrasse.fr/tv: caldrà introduir de nou la llista i la configuració."
+     }
+    },
+    "id": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android menolak mengganti versi yang terpasang dengan versi ini. Copot Dock IPTV, lalu pasang lagi dari flux.estrasse.fr/tv: daftar dan pengaturan harus dimasukkan lagi."
+     }
+    },
+    "ms": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android enggan menggantikan versi yang dipasang dengan versi ini. Nyahpasang Dock IPTV, kemudian pasang semula dari flux.estrasse.fr/tv: senarai dan tetapan perlu dimasukkan semula."
+     }
+    },
+    "th": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android ปฏิเสธการแทนที่เวอร์ชันที่ติดตั้งอยู่ด้วยเวอร์ชันนี้ โปรดถอนการติดตั้ง Dock IPTV แล้วติดตั้งใหม่จาก flux.estrasse.fr/tv โดยจะต้องป้อนรายการและการตั้งค่าใหม่อีกครั้ง"
+     }
+    },
+    "vi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Android từ chối thay phiên bản đã cài bằng phiên bản này. Hãy gỡ cài đặt Dock IPTV, rồi cài lại từ flux.estrasse.fr/tv: danh sách và các cài đặt sẽ phải nhập lại."
+     }
+    }
+   }
+  },
+  "Le téléchargement de la mise à jour a échoué. Vérifiez la connexion à Internet, puis pressez de nouveau « Mettre à jour ».": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le téléchargement de la mise à jour a échoué. Vérifiez la connexion à Internet, puis pressez de nouveau « Mettre à jour »."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The update could not be downloaded. Check the Internet connection, then press “Update” again."
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La descarga de la actualización ha fallado. Comprueba la conexión a Internet y pulsa de nuevo «Actualizar»."
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A transferência da atualização falhou. Verifique a ligação à Internet e prima novamente «Atualizar»."
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Не удалось загрузить обновление. Проверьте подключение к интернету, затем снова нажмите «Обновить»."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "更新下载失败。请检查互联网连接，然后再次按“更新”。"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "アップデートをダウンロードできませんでした。インターネット接続を確認してから、もう一度「アップデート」を押してください。"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "تعذّر تنزيل التحديث. تحقّق من الاتصال بالإنترنت، ثم اضغط مجددًا على «تحديث»."
+     }
+    },
+    "de": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Das Update konnte nicht heruntergeladen werden. Prüfe die Internetverbindung und drücke dann erneut „Aktualisieren“."
+     }
+    },
+    "it": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Il download dell’aggiornamento non è riuscito. Controlla la connessione a Internet, poi premi di nuovo «Aggiorna»."
+     }
+    },
+    "nl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Het downloaden van de update is mislukt. Controleer de internetverbinding en druk daarna opnieuw op ‘Bijwerken’."
+     }
+    },
+    "pl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nie udało się pobrać aktualizacji. Sprawdź połączenie z internetem, a potem ponownie naciśnij „Aktualizuj”."
+     }
+    },
+    "tr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Güncelleme indirilemedi. İnternet bağlantısını denetleyin, ardından yeniden “Güncelle” düğmesine basın."
+     }
+    },
+    "uk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Не вдалося завантажити оновлення. Перевірте підключення до інтернету, а потім знову натисніть «Оновити»."
+     }
+    },
+    "ko": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "업데이트를 다운로드하지 못했습니다. 인터넷 연결을 확인한 다음 ‘업데이트’ 버튼을 다시 누르세요."
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "更新下載失敗。請檢查網際網路連線，然後再按一次「更新」。"
+     }
+    },
+    "hi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "अपडेट डाउनलोड नहीं हो सका। इंटरनेट कनेक्शन जाँचें, फिर दोबारा “अपडेट करें” दबाएँ।"
+     }
+    },
+    "he": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "הורדת העדכון נכשלה. בדקו את החיבור לאינטרנט ולחצו שוב על ״עדכון״."
+     }
+    },
+    "el": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Η λήψη της ενημέρωσης απέτυχε. Ελέγξτε τη σύνδεση στο Internet και πατήστε ξανά «Ενημέρωση»."
+     }
+    },
+    "sv": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Uppdateringen kunde inte hämtas. Kontrollera internetanslutningen och tryck sedan på ”Uppdatera” igen."
+     }
+    },
+    "da": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Opdateringen kunne ikke hentes. Tjek internetforbindelsen, og tryk derefter på “Opdatér” igen."
+     }
+    },
+    "nb": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Oppdateringen kunne ikke lastes ned. Kontroller internettforbindelsen, og trykk deretter på «Oppdater» igjen."
+     }
+    },
+    "fi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Päivityksen lataus epäonnistui. Tarkista internetyhteys ja paina sitten uudelleen ”Päivitä”."
+     }
+    },
+    "cs": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aktualizaci se nepodařilo stáhnout. Zkontrolujte připojení k internetu a pak znovu stiskněte „Aktualizovat“."
+     }
+    },
+    "sk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aktualizáciu sa nepodarilo stiahnuť. Skontrolujte pripojenie k internetu a potom znova stlačte „Aktualizovať“."
+     }
+    },
+    "hu": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A frissítés letöltése nem sikerült. Ellenőrizze az internetkapcsolatot, majd nyomja meg újra ezt: „Frissítés”."
+     }
+    },
+    "ro": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Descărcarea actualizării a eșuat. Verificați conexiunea la internet, apoi apăsați din nou „Actualizează”."
+     }
+    },
+    "hr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preuzimanje ažuriranja nije uspjelo. Provjerite internetsku vezu, zatim ponovno pritisnite „Ažuriraj“."
+     }
+    },
+    "ca": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La baixada de l’actualització ha fallat. Comprova la connexió a Internet i prem de nou «Actualitza»."
+     }
+    },
+    "id": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pembaruan gagal diunduh. Periksa koneksi Internet, lalu tekan lagi “Perbarui”."
+     }
+    },
+    "ms": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Kemas kini gagal dimuat turun. Semak sambungan Internet, kemudian tekan “Kemas kini” sekali lagi."
+     }
+    },
+    "th": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ดาวน์โหลดการอัปเดตไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ต แล้วกด “อัปเดต” อีกครั้ง"
+     }
+    },
+    "vi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Không tải được bản cập nhật. Hãy kiểm tra kết nối Internet, rồi nhấn lại “Cập nhật”."
+     }
+    }
+   }
+  },
+  "Détail : %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Détail : %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detail: %@"
+     }
+    },
+    "es": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detalle: %@"
+     }
+    },
+    "pt": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detalhe: %@"
+     }
+    },
+    "ru": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Подробности: %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "详情：%@"
+     }
+    },
+    "ja": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "詳細：%@"
+     }
+    },
+    "ar": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "التفاصيل: %@"
+     }
+    },
+    "de": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detail: %@"
+     }
+    },
+    "it": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dettaglio: %@"
+     }
+    },
+    "nl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detail: %@"
+     }
+    },
+    "pl": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Szczegóły: %@"
+     }
+    },
+    "tr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ayrıntı: %@"
+     }
+    },
+    "uk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Подробиці: %@"
+     }
+    },
+    "ko": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "세부 정보: %@"
+     }
+    },
+    "zh-Hant": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "詳細資訊：%@"
+     }
+    },
+    "hi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "विवरण: %@"
+     }
+    },
+    "he": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "פרט: %@"
+     }
+    },
+    "el": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Λεπτομέρεια: %@"
+     }
+    },
+    "sv": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detalj: %@"
+     }
+    },
+    "da": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detalje: %@"
+     }
+    },
+    "nb": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detalj: %@"
+     }
+    },
+    "fi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lisätieto: %@"
+     }
+    },
+    "cs": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Podrobnosti: %@"
+     }
+    },
+    "sk": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Podrobnosti: %@"
+     }
+    },
+    "hu": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Részlet: %@"
+     }
+    },
+    "ro": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detaliu: %@"
+     }
+    },
+    "hr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pojedinost: %@"
+     }
+    },
+    "ca": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detall: %@"
+     }
+    },
+    "id": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detail: %@"
+     }
+    },
+    "ms": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Butiran: %@"
+     }
+    },
+    "th": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "รายละเอียด: %@"
+     }
+    },
+    "vi": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Chi tiết: %@"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

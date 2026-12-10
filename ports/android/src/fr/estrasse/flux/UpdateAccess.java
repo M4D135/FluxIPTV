@@ -52,6 +52,11 @@ final class UpdateAccess {
     private static volatile String state = "idle";
     private static volatile long received;
     private static volatile long expected;
+    /** Why the last update failed (`UpdateFailure`), what was said, and the room of the device when it was the reason. */
+    private static volatile String reason = "";
+    private static volatile String detail = "";
+    private static volatile long free = -1;
+    private static volatile long needed = -1;
 
     private final Activity activity;
     private Thread worker;
@@ -59,6 +64,16 @@ final class UpdateAccess {
     UpdateAccess(Activity activity) { this.activity = activity; }
 
     static void report(String now) { state = now; }
+
+    /** The update stopped: the page reads why, and says it ("maj sur android probleme", David, 9/12). */
+    static void fail(String why, String said) {
+        reason = why == null ? UpdateFailure.UNKNOWN : why;
+        detail = UpdateFailure.detail(said);
+        state = "failed";
+    }
+
+    /** The room left on the device, when Android itself says that it is full. */
+    static void room(long left) { free = left; }
 
     /** Whether the application was replacing itself a moment ago; asked once, by the build that replaced it. */
     static boolean wasReplacingItself(Context context) {
@@ -75,8 +90,14 @@ final class UpdateAccess {
             JSONObject command = new JSONObject(payload);
             String action = command.getString("action");
             if ("status".equals(action)) {
-                result.confirm(new JSONObject().put("ok", true).put("state", state)
-                    .put("received", received).put("size", expected).toString());
+                JSONObject status = new JSONObject().put("ok", true).put("state", state)
+                    .put("received", received).put("size", expected);
+                if ("failed".equals(state)) {
+                    status.put("reason", reason).put("detail", detail);
+                    if (free >= 0) status.put("free", free);
+                    if (needed > 0) status.put("needed", needed);
+                }
+                result.confirm(status.toString());
                 return;
             }
             if ("start".equals(action)) {
@@ -99,20 +120,29 @@ final class UpdateAccess {
         if (worker != null && worker.isAlive()) return;
         received = 0;
         expected = 0;
+        reason = "";
+        detail = "";
+        free = -1;
+        needed = -1;
         state = "downloading";
         worker = new Thread(() -> {
             File folder = new File(activity.getCacheDir(), "update");
             File file = new File(folder, UpdatePackage.NAME);
+            boolean fetched = false;
             try {
-                if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("no room for the package");
+                if (!folder.isDirectory() && !folder.mkdirs()) throw new UpdateFailure(UpdateFailure.STORAGE, "no folder for the package");
                 String sha256 = UpdatePackage.digest(new String(read(update.proof()), StandardCharsets.US_ASCII));
-                if (sha256 == null) throw new IOException("no proof of the package");
-                fetch(update, sha256, file);
+                if (sha256 == null) throw new UpdateFailure(UpdateFailure.PROOF, "no proof of the package");
+                fetch(update, sha256, file, folder);
+                fetched = true;
                 check(update, file);
                 state = "installing";
                 install(file);
             } catch (Exception failed) {
-                state = "failed";
+                String why = UpdateFailure.of(failed, fetched);
+                if (UpdateFailure.STORAGE.equals(why) && free < 0) free = folder.getUsableSpace();
+                String said = failed.getMessage() == null ? "" : failed.getMessage();
+                fail(why, failed instanceof UpdateFailure ? said : failed.getClass().getSimpleName() + " " + said);
             } finally {
                 // The installer holds its own copy: the cache keeps nothing.
                 if (!file.delete()) file.deleteOnExit();
@@ -130,9 +160,10 @@ final class UpdateAccess {
         connection.setReadTimeout(30_000);
         connection.setUseCaches(false);
         connection.setRequestProperty("Accept-Encoding", "identity");
-        if (connection.getResponseCode() != HttpsURLConnection.HTTP_OK) {
+        int answer = connection.getResponseCode();
+        if (answer != HttpsURLConnection.HTTP_OK) {
             connection.disconnect();
-            throw new IOException("not served");
+            throw new UpdateFailure(UpdateFailure.NETWORK, "HTTP " + answer);
         }
         return connection;
     }
@@ -150,14 +181,23 @@ final class UpdateAccess {
         } finally { connection.disconnect(); }
     }
 
-    private static void fetch(UpdatePackage update, String sha256, File file) throws IOException {
+    private static void fetch(UpdatePackage update, String sha256, File file, File folder) throws IOException {
         HttpsURLConnection connection = open(update.address());
         try {
             long length = connection.getContentLengthLong();
-            if (length > UpdatePackage.LARGEST) throw new IOException("too large a package");
+            if (length > UpdatePackage.LARGEST) throw new UpdateFailure(UpdateFailure.PACKAGE, "too large a package");
             expected = Math.max(0, length);
+            // A device that is nearly full is told so before a long download, with what it lacks:
+            // Android only answers « Application non installée » at the end of it (David, 9/12).
+            long left = folder.getUsableSpace(), room = UpdateFailure.room(length);
+            if (left > 0 && room > 0 && left < room) {
+                free = left;
+                needed = room;
+                throw new UpdateFailure(UpdateFailure.STORAGE, "");
+            }
             try (InputStream source = connection.getInputStream(); OutputStream target = new FileOutputStream(file)) {
-                if (!UpdatePackage.copy(source, target, sha256, bytes -> received = bytes)) throw new IOException("not the published package");
+                if (!UpdatePackage.copy(source, target, sha256, bytes -> received = bytes))
+                    throw new UpdateFailure(UpdateFailure.PROOF, "not the published package");
             }
         } finally { connection.disconnect(); }
     }
@@ -168,7 +208,7 @@ final class UpdateAccess {
         PackageInfo archive = activity.getPackageManager().getPackageArchiveInfo(file.getPath(), 0);
         if (archive == null || !activity.getPackageName().equals(archive.packageName)
             || archive.versionCode != update.build || archive.versionCode <= installedBuild())
-            throw new IOException("not the announced build of this application");
+            throw new UpdateFailure(UpdateFailure.PACKAGE, "not the announced build of this application");
     }
 
     private void install(File file) throws IOException {

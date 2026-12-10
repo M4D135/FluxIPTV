@@ -22,6 +22,9 @@ flux.estrasse.fr {
         redir @macUpdate /telechargements/{re.macUpdate.1}/FLUX-macOS.zip 302
         @androidTV path /tv /tv/
         redir @androidTV /telechargements/0.9.61/FLUX-Android.apk 302
+        # An address typed with a remote: what is close to /tv leads to it.
+        @androidNear path_regexp (?i)^/(tv[\s.,;:!_-]+|tv\.apk|apk|android|androidtv|android-tv|box)/?$
+        redir @androidNear /tv 302
         @iphone path /iphone /iphone/
         redir @iphone /?installer=ios 302
     }
@@ -51,6 +54,15 @@ flux.estrasse.fr {
     @playlist path *.m3u8
     header @playlist Content-Type application/vnd.apple.mpegurl
     file_server
+    # A missing page says where the application is: on a television box an empty 404
+    # reads « ERR_HTTP_RESPONSE_CODE_FAILURE », with no way out (David, 9/12).
+    handle_errors 404 {
+        import security_headers
+        root * /home/ddd/apps/fluxiptv-web/current
+        rewrite * /introuvable.html
+        header Cache-Control "no-store"
+        file_server
+    }
 }
 
 # The same static app inside the existing WireGuard tunnel. A phone can

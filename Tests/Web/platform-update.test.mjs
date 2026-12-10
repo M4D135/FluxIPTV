@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { androidUpdater, offeredLately, shouldOfferRelease, updateStatusText } from "../../web/platform-update.mjs";
+import { androidUpdater, offeredLately, shouldOfferRelease, updateFailureText, updateStatusText } from "../../web/platform-update.mjs";
 
 test("compares release numbers numerically, including rebuilds", () => {
   const installed = {version: "0.9.30", build: 72};
@@ -63,6 +63,50 @@ test("after a question of Android, says to press the key again", () => {
   assert.equal(updateStatusText({ok: true, state: "confirming"}, true), "Confirmez l’installation à l’écran.");
   assert.match(updateStatusText({ok: true, state: "installing"}, true), /^Installation de la mise à jour…/);
   assert.equal(updateStatusText({ok: true, state: "idle"}, true), "");
+});
+
+test("says why Android or the site refused the update", () => {
+  // « maj sur android probleme » (David, 9/12): « Application non installée », and no reason on the screen.
+  const failed = more => ({ok: true, state: "failed", ...more});
+  const megabyte = 1024 * 1024;
+  // A device that is nearly full is told what it has and what the update needs.
+  const full = updateStatusText(failed({reason: "storage", detail: "", free: 120 * megabyte, needed: 186 * megabyte}));
+  assert.match(full, /^Il n’y a pas assez de place sur l’appareil pour installer la mise à jour\. Libérez de l’espace/);
+  assert.match(full, /Place libre : 120\s?Mo\. Place nécessaire : environ 186\s?Mo\.$/);
+  // Android's own refusal names no need: no figure is made up, and what it said is repeated.
+  const android = updateStatusText(failed({reason: "storage", detail: "INSTALL_FAILED_INSUFFICIENT_STORAGE", free: 400 * megabyte}));
+  assert.match(android, /^Il n’y a pas assez de place/);
+  assert.doesNotMatch(android, /Place libre/);
+  assert.match(android, /Détail : INSTALL_FAILED_INSUFFICIENT_STORAGE$/);
+  assert.doesNotMatch(updateStatusText(failed({reason: "storage", free: 500 * megabyte, needed: 186 * megabyte})), /Place libre/);
+  // Another signature: the same key will never do, the application says what will.
+  const conflict = updateStatusText(failed({reason: "conflict", detail: "INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match"}));
+  assert.match(conflict, /^Android refuse de remplacer la version installée .* flux\.estrasse\.fr\/tv/);
+  assert.match(conflict, /Détail : INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match$/);
+  // The site did not give the package.
+  for (const reason of ["network", "proof"])
+    assert.match(updateStatusText(failed({reason, detail: "HTTP 404"})), /^Le téléchargement de la mise à jour a échoué\. .* Détail : HTTP 404$/);
+  // A reason that has no sentence of its own keeps the plain one, with what was said.
+  for (const reason of ["incompatible", "blocked", "invalid", "package", "unknown"])
+    assert.equal(updateStatusText(failed({reason, detail: "INSTALL_FAILED_NO_MATCHING_ABIS"})),
+      "La mise à jour n’a pas pu être installée. Détail : INSTALL_FAILED_NO_MATCHING_ABIS");
+  assert.equal(updateStatusText(failed({reason: "unknown", detail: ""})), "La mise à jour n’a pas pu être installée.");
+  // Given up, or a reason from a build to come: the plain sentence.
+  for (const reason of ["aborted", "", "else", 7, undefined])
+    assert.equal(updateStatusText(failed({reason, detail: "x"})), "La mise à jour n’a pas pu être installée.");
+  // After a question of Android, a named reason still comes first; giving up keeps the advice to press again.
+  assert.match(updateStatusText(failed({reason: "storage"}), true), /^Il n’y a pas assez de place/);
+  assert.match(updateStatusText(failed({reason: "conflict"}), true), /^Android refuse de remplacer/);
+  for (const reason of ["aborted", "unknown", "blocked"])
+    assert.match(updateStatusText(failed({reason, detail: "INSTALL_FAILED_ABORTED"}), true), /^La mise à jour n’est pas installée\. Si Android vient/);
+  // The detail is one short line, whatever was handed over.
+  const long = updateStatusText(failed({reason: "unknown", detail: "  a\n\tb   " + "c".repeat(400)}));
+  assert.match(long, /Détail : a b c+$/);
+  assert.ok(long.length < 220);
+  assert.equal(updateStatusText(failed({reason: "unknown", detail: {toString() { return "x"; }}})), "La mise à jour n’a pas pu être installée.");
+  // Nothing to say of an update that goes on, or of no answer at all.
+  for (const status of [null, {}, {ok: true, state: "downloading", reason: "storage"}, {ok: false, state: "failed", reason: "storage"}])
+    assert.equal(updateFailureText(status), "");
 });
 
 test("a release put off is offered again half a day later", () => {
