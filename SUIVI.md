@@ -1,5 +1,42 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 10 décembre, 15 h 45 · 0.9.63 (105) publiée et installée sur les deux Apple TV — les favoris sous un filtre de langue
+
+David, 10/12, photos de sa télé à l'appui : « gros souci favoris zero dans serie-favoris et dans menu favoris full.
+present sur accueil par contre par ex et taggé favoris sur la jaquette. » Puis : « go go go tout terminer ».
+
+**La cause** : le filtre de langue du catalogue (« Français » sur ses séries) s'appliquait aussi au compte et au contenu
+des listes de favoris ; ses trois séries favorites sont espagnoles, donc « Séries › Favoris » et l'écran Favoris disaient
+zéro, alors que l'accueil et l'étoile des jaquettes ne passent pas par ce filtre. Même défaut sur la page (Android, LG,
+bureau, web).
+
+**La correction** (`f8bbdf3`) : une liste de favoris, une section du dock et « À reprendre » montrent tout ce qu'elles
+gardent, quelles que soient les langues ou les pays filtrés ; le filtre ne trie plus que le catalogue
+(`favoriteCount` et `updateResults` dans `IPTVLibrary.swift`, `listCount` dans `web/app.mjs`). `CatalogCountsSmoke`
+rejoue le cas : un favori hors des pays gardés est compté et affiché.
+
+**Publication** depuis `2ed4320` (`0bafc2f` version, `2ed4320` annonce Mac signée) : `version.json` 0.9.63/105 ; `/tv`
+mène à l'APK 0.9.63 ; six paquets conformes en production (taille et empreinte, 6 sur 6), `SHA256SUMS` identique, APK
+retéléchargé en entier identique, 46 fichiers du site identiques au dépôt ; `/apk` → `/tv` et la page d'aide des adresses
+inconnues toujours en place. Certificat de l'APK conforme à `ports/android/release-cert.sha256`. Retour arrière possible :
+la version précédente du site (`releases/8a414e1…`) et les paquets 0.9.62 restent sur le serveur.
+
+**Vérifié** : portes web 159/159, JVM, Swift (424 tests, 1 ignoré) sur l'arbre 0.9.63 ; Mac, tvOS, iOS et Android sur
+`f8bbdf3` (seul le numéro de version a changé ensuite), Mac, tvOS et Android reconstruits pour les paquets.
+**Pas vérifié** : la correction n'a pas été vue à l'écran, ni au simulateur, ni sur les appareils de David.
+
+**Apple TV** : état avant (15 h 36) `Chambre | processus FLUX : [] | installée : [('Dock IPTV', '0.9.62', '104')]` et
+`Séjour | processus FLUX : [] | installée : [('Dock IPTV', '0.9.62', '104')]`, les deux écrans éteints (`backlightState`
+« off », relu juste avant chaque installation). Application de production construite pour chaque appareil
+(`FluxIPTVTV.app com.m4d135.FluxIPTV.tv 0.9.63 105`), installée par-dessus (données gardées, sorties 0), jamais lancée.
+État après (15 h 38) : `Chambre | processus FLUX : [] | installée : [('Dock IPTV', '0.9.63', '105')]` et `Séjour |
+processus FLUX : [] | installée : [('Dock IPTV', '0.9.63', '105')]`. Le profil de signature gratuit vaut jusqu'au
+17/12/2026 à 13 h 27 : passé cette heure, l'application ne démarre plus tant qu'elle n'est pas réinstallée.
+
+**Suite** : ce que la 0.9.62 a laissé (sources sans clé, logos des chaînes, parité des fiches et de la lecture côté Apple,
+constats 1, 3 et 6 à 10 de l'audit, banc du chargement de liste, parcours au simulateur) part en mission Spark :
+`claude-qa/release-0.9.64/spark/MISSION.md`. Rien de cette suite n'est publié.
+
 ## 10 décembre, 13 h 26 · 0.9.62 (104) installée sur les deux Apple TV, jamais lancées
 
 David, 10/12 : « go installe r sur appletv ». État avant (13 h 24) : `Chambre | processus FLUX : [] | installée :
