@@ -491,6 +491,12 @@ export function settings(ctx, section, change) {
       ["off", "Masqués"],
       ["on", "Affichés"],
     ]);
+    // The sound as it is, to an amplifier or a sound bar on HDMI that decodes Dolby and DTS: VLC
+    // sends it when the output says it can (« dolby atmos etc tout exploiter à fond », David, 10/12).
+    if ((ctx.devicePlayers || []).includes("vlc")) {
+      toggle("Son numérique vers l’ampli (passthrough)", "passthrough");
+      info(uiText("Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Dock IPTV ; à couper si le son disparaît."));
+    }
   } else if (section === "Bibliothèque") {
     choice("Défilement du catalogue", "catalogScrollAxis", [["vertical", "Vertical"], ["horizontal", "Horizontal"]]);
     info(source ? source.label : uiText("Aucune source active."));

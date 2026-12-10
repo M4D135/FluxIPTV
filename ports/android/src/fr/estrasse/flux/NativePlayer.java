@@ -43,6 +43,8 @@ final class NativePlayer {
     private String state = "idle";
     private boolean wanted, muted, buffering, rendered, seekable, seeking, refused;
     private int startAt, what, extra, width, height, duration;
+    /** The buffer the page asks of VLC for this stream, in milliseconds: it grows after repeated cuts. */
+    private int caching = 1500;
     private float rate = 1;
     private long serial;
 
@@ -63,6 +65,7 @@ final class NativePlayer {
             String action = request.getString("action");
             switch (action) {
                 case "open":
+                    caching = Math.max(500, Math.min(15000, request.optInt("caching", 1500)));
                     open(request.getString("url"), request.optDouble("position", 0), request.optBoolean("autoplay", true),
                          request.optBoolean("muted"), "vlc".equals(request.optString("engine")));
                     break;
@@ -87,7 +90,7 @@ final class NativePlayer {
                     break;
                 case "close": close(); break;
                 // The page will ask VLC for its streams: the library gets ready before the first one.
-                case "warm": if (hasVlc) vlc.warm(); break;
+                case "warm": if (hasVlc) vlc.warm(request.optBoolean("passthrough")); break;
                 // Its user asks again for a VLC that had ended the application.
                 case "trust": vlc.trust(); break;
                 case "state": break;
@@ -130,7 +133,7 @@ final class NativePlayer {
                 if (!allowed) { refused = true; state = "failed"; }
                 else if (usingVlc) {
                     vlcOpened = true;
-                    vlc.open(url, startAt, wanted, muted);
+                    vlc.open(url, startAt, wanted, muted, caching);
                     if (rate != 1) vlc.rate(rate);
                 }
                 else show(url, opened);

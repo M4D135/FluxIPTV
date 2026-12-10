@@ -23456,6 +23456,54 @@
      }
     }
    }
+  },
+  "Reconnexion…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reconnexion…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reconnecting…"
+     }
+    }
+   }
+  },
+  "Son numérique vers l’ampli (passthrough)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Son numérique vers l’ampli (passthrough)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Digital sound to the amplifier (passthrough)"
+     }
+    }
+   }
+  },
+  "Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Dock IPTV ; à couper si le son disparaît.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pour un ampli ou une barre de son en HDMI qui décode le Dolby et le DTS. S’applique au prochain démarrage de Dock IPTV ; à couper si le son disparaît."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "For an amplifier or a sound bar on HDMI that decodes Dolby and DTS. Applies at the next start of Dock IPTV; turn it off if the sound goes away."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

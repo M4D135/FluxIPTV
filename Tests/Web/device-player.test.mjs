@@ -57,7 +57,7 @@ test("a film is played by the player of the device, and the page reads it on its
   const player = createPlayer(video, text => said.push(text), () => 20, () => 15, () => true);
   const film = "http://provider.invalid:8080/movie/u/p/7.mkv";
   player.play(film, true, [], 120);
-  assert.deepEqual(commands, [{ action: "open", engine: "device", url: film, position: 120, autoplay: true, muted: false }]);
+  assert.deepEqual(commands, [{ action: "open", engine: "device", url: film, position: 120, autoplay: true, muted: false, caching: 3000 }]);
   // Nothing of the page's own players was asked for.
   assert.equal(video.src, undefined);
   assert.equal(video.paused, false);
@@ -133,12 +133,13 @@ test("a channel whose provider hangs up is asked for again, then given up", t =>
   pass();
   assert.equal(video.readyState, 4);
   assert.equal(video.duration, Infinity);
-  // The provider hangs up: three times the channel is asked for again, at once then after a breath.
+  // The provider hangs up: three times the channel is asked for again, at once then after a breath,
+  // its buffer growing after the second cut (stream-policy.mjs, 10/12).
   for (const wait of [0, 1500, 3000]) {
     const before = opened();
     native.state = "ended";
     pass();
-    assert.equal(said.at(-1), "Chargement…");
+    assert.equal(said.at(-1), "Reconnexion…");
     assert.equal(video.paused, false, "a channel asked for again is not a channel on pause");
     if (wait) {
       pass(wait - 250);
@@ -146,18 +147,22 @@ test("a channel whose provider hangs up is asked for again, then given up", t =>
       pass(250);
     }
     assert.equal(opened(), before + 1);
-    assert.deepEqual(commands.at(-1), { action: "open", engine: "device", url: channel, position: 0, autoplay: true, muted: false });
+    assert.deepEqual(commands.at(-1), { action: "open", engine: "device", url: channel, position: 0, autoplay: true, muted: false,
+      caching: { 0: 1500, 1500: 3000, 3000: 3000 }[wait] });
     Object.assign(native, { state: "playing", position: 0, rendered: true });
     pass();
     assert.equal(said.at(-1), "");
   }
-  // The fourth time in a row is a stream that does not hold: the players of the page are tried, then it is said.
+  // The fourth time in a row is a stream this player does not hold: the players of the page are
+  // tried; a channel that played is then asked for again from the start, ever more spaced, as long
+  // as its viewer stays on it, and nothing says it failed (« pallier à certains defauts du flux »).
+  const heardBefore = said.length, before = opened();
   native.state = "ended";
   pass();
-  assert.equal(video.dataset.failed, "true");
-  assert.match(said.at(-1), /^Lecture impossible\. /);
-  assert.equal(commands.at(-1)[0], "media");
-  assert.equal(native.state, "idle");
+  assert.ok(said.slice(heardBefore).includes("Reconnexion…"));
+  assert.notEqual(video.dataset.failed, "true");
+  assert.equal(opened(), before + 1, "a new round begins at once with the player of the device");
+  player.stop();
 });
 
 test("a channel that held for a while is given its three chances again, and one that freezes is asked for again", t => {
@@ -222,7 +227,7 @@ test("a film that Android loses is taken up by the page where it stopped", t => 
     if (again === 3) break;
     pass(1500 * again);
     assert.deepEqual(commands.at(-1), { action: "open", engine: "device", url: "https://provider.invalid/movie/u/p/9.mp4",
-      position: 900 + again, autoplay: true, muted: false });
+      position: 900 + again, autoplay: true, muted: false, caching: [3000, 5000, 5000][again] });
     Object.assign(native, { state: "playing", position: 900 + again, duration: 6000, rendered: true });
     pass();
   }
@@ -255,7 +260,7 @@ test("the player of the page stays one setting away", t => {
   // The setting is read at each title: no restart of the application between the two players.
   wanted = true;
   player.play(film, false);
-  assert.deepEqual(commands.at(-1), { action: "open", engine: "device", url: film, position: 0, autoplay: false, muted: false });
+  assert.deepEqual(commands.at(-1), { action: "open", engine: "device", url: film, position: 0, autoplay: false, muted: false, caching: 3000 });
   player.stop();
 });
 

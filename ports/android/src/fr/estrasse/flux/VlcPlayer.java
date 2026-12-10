@@ -6,7 +6,9 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
+import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Handler;
@@ -58,6 +60,8 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     private AudioFocusRequest focus;
     private String address, state = "idle";
     private boolean wanted, muted, buffering, rendered, seekable, seeking, suspended, hasOutput, hasPicture, received, steady;
+    /** The buffer of the network for the stream being played, in milliseconds (the page grows it after cuts). */
+    private int caching = 1500;
     private int videoWidth, videoHeight, visibleWidth, visibleHeight, sarNum, sarDen;
     private long duration, position, seekTarget, seekAt, resumeAt, serial, shownAt;
     private float rate = 1;
@@ -100,8 +104,16 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
      * waits for, and during which its user may well leave the application. Fonts that ended the
      * application twice are left to the first subtitle.
      */
-    void warm() {
+    void warm() { warm(false); }
+
+    /**
+     * `passthrough`: the sound goes as it is to an amplifier or a sound bar that decodes Dolby and DTS,
+     * when its user asked for it and the HDMI output of the box says it takes such a stream (« dolby
+     * atmos etc tout exploiter à fond », David, 10/12). Otherwise libVLC decodes every channel itself.
+     */
+    void warm(boolean passthrough) {
         if (worker != null || broken || distrusted) return;
+        final boolean digital = passthrough && digitalOutput(activity);
         risk("starting");
         HandlerThread thread = new HandlerThread("flux-vlc");
         thread.start();
@@ -119,6 +131,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
                 options.add("--http-reconnect");
                 options.add("--android-display-chroma");
                 options.add("RV32");
+                if (digital) options.add("--spdif");
                 if (Log.isLoggable(TAG, Log.DEBUG)) options.add("-vv");
                 made = new LibVLC(context, options);
                 // The provider is told the same identity as for its list, the one Android gives an application.
@@ -148,7 +161,25 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         reading.start();
     }
 
-    void open(URI url, int startAt, boolean autoplay, boolean silent) {
+    /** Whether an HDMI output of the device takes Dolby Digital, Dolby Digital Plus, TrueHD or DTS as it is. */
+    static boolean digitalOutput(Context context) {
+        AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        if (audio == null) return false;
+        for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            int type = device.getType();
+            if (type != AudioDeviceInfo.TYPE_HDMI && type != AudioDeviceInfo.TYPE_HDMI_ARC && type != 29 /* TYPE_HDMI_EARC */) continue;
+            for (int encoding : device.getEncodings())
+                if (encoding == AudioFormat.ENCODING_AC3 || encoding == AudioFormat.ENCODING_E_AC3 || encoding == AudioFormat.ENCODING_DTS
+                    || encoding == AudioFormat.ENCODING_DTS_HD || encoding == 18 /* ENCODING_E_AC3_JOC */ || encoding == 19 /* ENCODING_DOLBY_TRUEHD */)
+                    return true;
+        }
+        return false;
+    }
+
+    void open(URI url, int startAt, boolean autoplay, boolean silent) { open(url, startAt, autoplay, silent, 1500); }
+
+    void open(URI url, int startAt, boolean autoplay, boolean silent, int buffer) {
+        caching = buffer;
         close();
         address = url.toASCIIString();
         wanted = autoplay; muted = silent;
@@ -190,7 +221,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
             output.attachViews(this);
             Media media = new Media(library, Uri.parse(address));
             media.setHWDecoderEnabled(true, false);
-            media.addOption(":network-caching=1500");
+            media.addOption(":network-caching=" + caching);
             if (from > 0) media.addOption(String.format(Locale.ROOT, ":start-time=%.3f", from / 1000.0));
             player.setMedia(media);
             media.release();

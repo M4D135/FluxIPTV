@@ -88,6 +88,7 @@ const prefs = Object.assign(
     focusLook: "halo",
     selectionColor: "red",
     trailers: "on",
+    passthrough: "off",
     catalogScrollAxis: "vertical",
   },
   storedPrefs,
@@ -253,7 +254,7 @@ const player = createPlayer($("#player"), (m, details) => {
   liveMemory(() => storeGet("live-choices", null), kept => storePut("live-choices", kept)));
 /** What a channel is remembered by, and its category: their names are kept nowhere. */
 const channelOf = item => item?.kind === "live" ? { source: sourceKey, id: item.id, group: item.group || "" } : null;
-setTimeout(() => warmDevicePlayers(wantedPlayers()), 1500);
+setTimeout(() => warmDevicePlayers(wantedPlayers(), { passthrough: prefs.passthrough === "on" }), 1500);
 // The speed of a television is measured once, at rest, then kept: « Automatique » raises a box above
 // Fluide only on a measure (10/12).
 if (television && !Number.isFinite(machine.speed)) setTimeout(() => {

@@ -2,6 +2,8 @@ import { isPackagedAsset } from "./desktop.mjs";
 import { choiceOf, formOf, isRadio, liveFailure, liveOrder, picturePatience, silencePatience, soundOnlyNote, startPatience,
   toldAfter, waitingNote } from "./live-opening.mjs";
 import { languageDisplay } from "./locale-names.mjs";
+import { interfaceLocale } from "./interface-language.mjs";
+import { bestAudio, hlsSettings, keptCuts, reconnectDelay, streamBuffer } from "./stream-policy.mjs";
 
 const libraries = new Map();
 function loadLibrary(name, file) {
@@ -73,8 +75,10 @@ export function trustDevicePlayer() {
 
 // The first time it starts, VLC reads every font of the device, which takes seconds: where its
 // user wants it, it is asked to get ready before the first stream.
-export function warmDevicePlayers(wanted) {
-  if (wanted.includes("vlc") && devicePlayers().includes("vlc")) deviceCommand({ action: "warm" });
+export function warmDevicePlayers(wanted, { passthrough = false } = {}) {
+  // The sound sent as it is to an amplifier that decodes it, when its user asked for it and the
+  // HDMI output says it can: libVLC is made with it, at the start of the application.
+  if (wanted.includes("vlc") && devicePlayers().includes("vlc")) deviceCommand({ action: "warm", passthrough });
 }
 
 // The language of an audio track, from the static table and never from the Intl data of the
@@ -90,7 +94,8 @@ function languageName(code) {
 
 // What the commands of the page ask of a video, and read on it, is answered by the player of
 // the device: the element stays where it was, with no picture of its own.
-function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, silence = timeout, start = 0, ready, failed, loading }) {
+function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, silence = timeout, start = 0, ready, failed, loading,
+  buffer = () => 1500, cut = () => {} }) {
   const page = globalThis.document?.documentElement;
   const under = Array.from(globalThis.document?.querySelectorAll?.("dialog[open]") || []).filter(dialog => !dialog.contains(video));
   let report = {}, wanted = autoplay, prepared = false, shown = false, settled = false, closed = false;
@@ -119,14 +124,19 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
     play: { value() { wanted = true; take(deviceCommand({ action: "play" })); return Promise.resolve(); } },
     pause: { value() { wanted = false; take(deviceCommand({ action: "pause" })); } },
   };
-  // A channel whose provider hangs up is asked for again, as every IPTV player does, and a film
-  // takes up where it stopped: at once, then after a breath, for a provider that counts its
-  // connections. Three times in a row is a stream that does not hold.
+  // A channel whose provider hangs up, freezes or ends too early is asked for again, and a film
+  // takes up where it stopped: at once, then ever more spaced, one connection at a time for a
+  // provider that counts them (stream-policy.mjs). Three times in a row is a stream this player
+  // does not hold: the players of the page take it up. Each cut lets the buffer of the stream grow
+  // (« gère bien le buffering », David, 10/12).
   function lost(next) {
     if (again) return;
-    if (seen && reopened < 3 && !next.refused && next.state !== "idle") {
+    const delay = seen && reopened < 3 && !next.refused && next.state !== "idle" ? reconnectDelay(reopened, live) : null;
+    if (delay !== null) {
+      cut();
       loading();
-      again = setTimeout(() => { again = null; open(live ? 0 : position); }, 1500 * reopened++);
+      reopened++;
+      again = setTimeout(() => { again = null; open(live ? 0 : position); }, delay);
       return;
     }
     failed(next.refused ? "Cette adresse du réseau local demande votre accord." :
@@ -201,7 +211,8 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
     movedAt = performance.now();
     emit("loadstart");
     wait(silence);
-    const first = deviceCommand({ action: "open", engine, url: url.href, position: at, autoplay: wanted, muted: !!video.muted });
+    const first = deviceCommand({ action: "open", engine, url: url.href, position: at, autoplay: wanted, muted: !!video.muted,
+      caching: buffer() });
     if (first.ok !== true) { failed("Android n’a pas pu ouvrir cette source vidéo.", live ? 0 : position, {}); return; }
     if (Number(video.playbackRate) > 0 && Number(video.playbackRate) !== 1) speed();
     take(first);
@@ -315,6 +326,16 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
   let arrival = null;
   let bufferedLive = false;
   let retention = 900;
+  // A track its viewer chose is never changed for a richer one.
+  let audioChosen = false;
+  // The cuts of each stream while the application runs: its buffer grows after repeated ones and
+  // comes back once it holds (stream-policy.mjs).
+  const cuts = new Map();
+  const noteCut = address => {
+    const now = Date.now();
+    cuts.set(address, keptCuts([...(cuts.get(address) || []), now], now));
+  };
+  const bufferOf = (address, live) => streamBuffer(cuts.get(address), Date.now(), live);
   function liveRange() {
     // The player of the device keeps nothing of what a channel has shown.
     if (session) return null;
@@ -376,6 +397,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     video.hidden = true;
   }
   function play(address, autoplay = true, alternatives = [], startAt = 0, interactive = true, channel = null) {
+    audioChosen = false;
     stop();
     video.hidden = false;
     retention = liveBufferMinutes() === 0 ? Infinity : 900;
@@ -386,7 +408,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     if (live) queue = liveOrder(queue, autoplay ? memory?.choice(channel) : null);
     const failures = new Map(), outcomes = [], opened = performance.now();
     // What gave its sound only is played again when nothing gives a picture.
-    let audible = null, resigned = false, opening = autoplay, shownOnce = false, last = false;
+    let audible = null, resigned = false, opening = autoplay, shownOnce = false, last = false, rounds = 0, roundAt = performance.now();
     const note = () => live && opening && performance.now() - opened >= toldAfter * 1000 ? waitingNote(last) : "";
     if (live && autoplay) told = setTimeout(() => { if (opening) message(note()); }, toldAfter * 1000);
     function next() {
@@ -398,9 +420,26 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         opening = false;
         clearTimeout(told);
         closeMediaSession();
+        const denied = [...failures.values()].some(f => f.status === 511);
+        // A channel that played and then lost every way in is asked for again from the start, ever
+        // more spaced, as long as its viewer stays on it; the screen stays usable meanwhile
+        // (« pallier à certains defauts du flux ou bug temporaires », David, 10/12).
+        if (live && shownOnce && !denied) {
+          if (performance.now() - roundAt > 60000) rounds = 0;
+          const wait = reconnectDelay(rounds++, true);
+          message("Reconnexion…");
+          told = setTimeout(() => {
+            if (current !== generation) return;
+            roundAt = performance.now();
+            failures.clear();
+            queue = attempts(video, [address, ...alternatives], named.filter(name => there.includes(name)));
+            queue = liveOrder(queue, memory?.choice(channel));
+            next();
+          }, wait);
+          return;
+        }
         video.dataset.failed = "true";
         video.dispatchEvent(new Event("fluxplaystate"));
-        const denied = [...failures.values()].some(f => f.status === 511);
         const details = [...failures.values()].map(f => f.text).join(" · ");
         if (live && !denied && !shownOnce && outcomes.length) message(liveFailure(outcomes), details);
         else message(denied ? "Le serveur répond HTTP 511. Vérifiez l’accès réseau et les connexions actives de votre abonnement, puis réessayez." :
@@ -478,7 +517,9 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
             if (outcome?.seen) shownOnce = true;
             failed(reason, undefined, outcome);
           },
-          loading() { if (current === generation) message("Chargement…"); },
+          loading() { if (current === generation) message("Reconnexion…"); },
+          buffer: () => bufferOf(url.href, live),
+          cut: () => noteCut(url.href),
         });
         // Android gathers a few seconds of a stream before it shows it: the wait is said.
         message(note() || "Chargement…");
@@ -610,7 +651,16 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
               super.load(context, config, callbacks);
             }
           }
-          engine = new Hls({ maxBufferLength: 30, backBufferLength: video.dataset.kind === "live" ? retention : 90, loader: ProviderLoader });
+          const streaming = video.dataset.kind === "live";
+          engine = new Hls({ ...hlsSettings(streaming, bufferOf(url.href, streaming)), backBufferLength: streaming ? retention : 90, loader: ProviderLoader });
+          // The richest sound in the language of the interface, unless its viewer chose one: the most
+          // channels, then the format that carries the most (Atmos, TrueHD, E-AC-3, DTS…).
+          engine.on(Hls.Events.MANIFEST_PARSED, () => {
+            const list = engine.audioTracks || [];
+            const best = bestAudio(list.map(track => ({ language: track.lang, codec: track.audioCodec, name: track.name,
+              channels: Number(String(track.attrs?.CHANNELS || "").split("/")[0]) || undefined })), [String(interfaceLocale).slice(0, 2)]);
+            if (best >= 0 && best !== engine.audioTrack && !audioChosen) engine.audioTrack = best;
+          });
           engine.on(Hls.Events.ERROR, (_event, error) => {
             if (error.fatal)
               failed(
@@ -659,6 +709,7 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
     return { audio, subtitles };
   }
   function selectTrack(kind, id) {
+    if (kind === "audio") audioChosen = true;
     if (session) {
       session.select(kind, id);
       return;
