@@ -644,11 +644,18 @@ struct PlaybackSettingsView: View {
                     #else
                     DeskChoice(title: "Moteur de lecture", options: PlaybackSettings.Engine.allCases.map { ($0, $0.title) },
                                selection: $draft.engine)
+                    Text("Le moteur choisi ouvre chaque film et chaque épisode en premier ; l’autre prend le relais s’il échoue.")
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary)
                     DeskToggle(title: "Décodage matériel VLC (si disponible)", isOn: $draft.hardware)
                     #endif
                     choice("Saut avant / arrière", value: $draft.skipSeconds, values: [5, 10, 15, 30, 60, 120], unit: "s")
                     DeskToggle(title: "Proposer de reprendre les films et les épisodes", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
                     DeskToggle(title: "Enchaîner les épisodes", isOn: Binding(get: { playback.nextEpisodeEnabled }, set: { playback.setNextEpisodeEnabled($0) }))
+                    #if os(tvOS)
+                    DeskToggle(title: "Adapter l’écran au film", isOn: $draft.displayMatching)
+                    Text("Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple.")
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    #endif
                     DeskChoice(title: InterfaceLanguage.text("Tampon du direct"),
                                options: [(15, InterfaceLanguage.text("15 min")), (0, InterfaceLanguage.text("Illimité"))],
                                selection: $draft.liveBufferMinutes)
@@ -665,6 +672,7 @@ struct PlaybackSettingsView: View {
                             draft.liveBufferMinutes = old.liveBufferMinutes
                             draft.engine = old.engine; draft.hardware = old.hardware; draft.skipSeconds = old.skipSeconds
                             draft.bitrateMbps = old.bitrateMbps; draft.nativeWait = old.nativeWait; draft.reconnectLive = old.reconnectLive
+                            draft.displayMatching = old.displayMatching
                         }
                         Button(action: apply) { Label(LocalizedStringKey(profile.title), systemImage: "slider.horizontal.3") }
                             .deskKey()
@@ -776,6 +784,20 @@ struct PlaybackSettingsView: View {
             if let value = counts[IPTVMediaKind.series.rawValue] { parts.append(counted(value, "série", "séries")) }
         }
         return parts.joined(separator: "  ·  ")
+    }
+    /// The subscription as its provider told it when the list was read: until
+    /// when, and how many screens at once, as on the page.
+    private func subscriptionTerms(_ source: IPTVSource) -> String? {
+        guard let told = source.subscription else { return nil }
+        var terms: [String] = []
+        if let end = told.expires {
+            let code = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+            let day = end.formatted(Date.FormatStyle(date: .long, time: .omitted).locale(Locale(identifier: code)))
+            terms.append(InterfaceLanguage.format("Abonnement jusqu’au %@", day))
+        }
+        if let screens = told.connections { terms.append(InterfaceLanguage.format("Écrans en même temps : %@", String(screens))) }
+        if told.isTrial == true { terms.append(InterfaceLanguage.text("Essai")) }
+        return terms.isEmpty ? nil : terms.joined(separator: "  ·  ")
     }
     private func edited(_ editor: SourceEditor) -> IPTVSource? {
         if case .existing(let source) = editor { return source }
@@ -895,6 +917,10 @@ struct PlaybackSettingsView: View {
                     }
                 }
                 Text(summary(source, active: active)).font(Desk.font(.callout)).foregroundStyle(.secondary).lineLimit(2)
+                if let terms = subscriptionTerms(source) {
+                    Text(verbatim: terms).font(Desk.font(.callout)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityIdentifier("source-subscription")
+                }
                 if active, let issue = library.credentialIssue {
                     Label(LocalizedStringKey(issue), systemImage: "exclamationmark.triangle.fill").font(Desk.font(.caption)).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1351,7 +1377,7 @@ struct PlaybackSettingsView: View {
     private var recommended: FluxQualityPreset { FluxGraphics.device.recommended }
     private var currentPreset: FluxQualityPreset? {
         FluxQualityPreset.matching(glass: glass, motion: motion, backdrops: stage != .off,
-                                   livePreview: automaticLivePreview, glint: panelGlint)
+                                   livePreview: automaticLivePreview, glint: panelGlint, modest: FluxGraphics.device.modest)
     }
     /// « Automatique » holds while the settings are those of the preset it chose.
     private var automaticShown: Bool { automaticQuality && currentPreset == recommended }
@@ -1410,7 +1436,8 @@ struct PlaybackSettingsView: View {
                                 subtitle: InterfaceLanguage.format("Suit l’appareil : %@ sur celui-ci.", InterfaceLanguage.text(recommended.title)),
                                 selected: automaticShown, action: applyAutomatic)
                     ForEach(FluxQualityPreset.allCases) { preset in
-                        qualityTile(id: preset.rawValue, symbol: preset.symbol, title: preset.title, subtitle: preset.subtitle,
+                        qualityTile(id: preset.rawValue, symbol: preset.symbol, title: preset.title,
+                                    subtitle: preset.subtitle(modest: FluxGraphics.device.modest),
                                     selected: !automaticShown && currentPreset == preset,
                                     badge: preset == recommended ? "CONSEILLÉ" : nil) { apply(preset) }
                     }
@@ -1668,7 +1695,10 @@ struct PlaybackSettingsView: View {
             #if os(macOS) || os(tvOS)
             backdropsSection
             #endif
-            section("Couleurs des écrans", "Les repères de chaque écran et son fond uni.") {
+            // « sert a quoi ça on a plus de fond uni » (David, 10/12) : said as what it changes
+            // today — the colour of the markers of a screen, and that of its background only
+            // where the studio leaves it without a picture.
+            section("Couleurs des écrans", "La couleur des repères de chaque écran (titres, barres, touches) et celle de son fond quand il n’a pas d’image.") {
                 environmentColours(.cinema, selection: $cinemaTheme)
                 environmentColours(.videoClub, selection: $seriesTheme)
                 environmentColours(.livingRoom, selection: $tvTheme)

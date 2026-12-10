@@ -41,6 +41,11 @@ public struct IPTVItem: Identifiable, Hashable, Codable, Sendable {
     public let kind: IPTVMediaKind
     /// True for a series catalogue entry; false for a playable episode.
     public let isSeriesCollection: Bool
+    /// The number of a channel in the list of its provider, and the days it
+    /// can be watched again, when the list gives them. Small integers, not
+    /// texts: every title of a catalogue carries the room for them.
+    public let channelNumber: Int32?
+    public let catchupDays: UInt8?
 
     public var logoURL: URL? { Self.url(logo) }
     /// Whether a picture was given for it, without building its address.
@@ -52,7 +57,8 @@ public struct IPTVItem: Identifiable, Hashable, Codable, Sendable {
     public init(
         id: String, sourceID: UUID, name: String, group: String,
         logoURL: URL?, kind: IPTVMediaKind, directURL: URL?,
-        xtreamStreamID: String?, fileExtension: String?, isSeriesCollection: Bool = false, backdropURL: URL? = nil, details: IPTVDetails = IPTVDetails(), seasonNumber: Int? = nil, episodeNumber: Int? = nil, epgChannelID: String? = nil
+        xtreamStreamID: String?, fileExtension: String?, isSeriesCollection: Bool = false, backdropURL: URL? = nil, details: IPTVDetails = IPTVDetails(), seasonNumber: Int? = nil, episodeNumber: Int? = nil, epgChannelID: String? = nil,
+        channelNumber: Int? = nil, catchupDays: Int? = nil
     ) {
         self.id = id
         self.sourceID = sourceID
@@ -70,6 +76,8 @@ public struct IPTVItem: Identifiable, Hashable, Codable, Sendable {
         self.details = details
         self.seasonNumber = seasonNumber
         self.episodeNumber = episodeNumber
+        self.channelNumber = kind == .live ? channelNumber.flatMap { (1..<100_000).contains($0) ? Int32($0) : nil } : nil
+        self.catchupDays = kind == .live ? catchupDays.flatMap { $0 > 0 ? UInt8(min($0, 90)) : nil } : nil
     }
 
     private static func url(_ text: String?) -> URL? {
@@ -182,6 +190,12 @@ public struct IPTVTitleCredits: Hashable, Codable, Sendable {
 public struct IPTVTitleInfo: Hashable, Codable, Sendable {
     public internal(set) var playbackExtension: String?
     public internal(set) var directMediaURL: URL?
+    /// What the source says of the picture and the sound of the title
+    /// ("4K", "Dolby Vision", "5.1"), of its country and of the day it came
+    /// out. Optional: a title kept by an earlier version has none of them.
+    public internal(set) var technical: [String]?
+    public internal(set) var country: String?
+    public internal(set) var released: String?
     public var details: IPTVDetails
     public var credits: IPTVTitleCredits
     /// Kept as its text, as the addresses of a title are.
@@ -204,7 +218,39 @@ public struct IPTVTitleInfo: Hashable, Codable, Sendable {
 public struct IPTVSeason: Identifiable, Hashable, Sendable {
     public let number: Int
     public let episodes: [IPTVItem]
+    /// What the source says of the season itself, when it does: its name,
+    /// its summary, its picture.
+    public var name: String? = nil
+    public var overview: String? = nil
+    public var coverURL: URL? = nil
+    /// The picture and the sound of the episodes the source describes, by
+    /// the id of the episode: kept here, not on each title of a catalogue.
+    public var technical: [String: [String]] = [:]
     public var id: Int { number }
+
+    /// The name of the season worth showing beside its number: none when it
+    /// only says the number again ("Saison 1", "Season 01", "S1").
+    public var ownName: String? {
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        let plain = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        let numbered = #"^(saison|season|temporada|staffel|stagione|serie|series|s)?\s*0*"# + String(number) + "$"
+        return plain.range(of: numbered, options: .regularExpression) == nil ? name : nil
+    }
+}
+
+/// What a provider says of a subscription when it is signed in to: until
+/// when, how many screens at once, a trial. Never a name nor a password.
+public struct IPTVSubscription: Hashable, Codable, Sendable {
+    public var expires: Date?
+    public var connections: Int?
+    public var isTrial: Bool?
+    public var isEmpty: Bool { expires == nil && connections == nil && isTrial != true }
+
+    public init(expires: Date? = nil, connections: Int? = nil, isTrial: Bool? = nil) {
+        self.expires = expires
+        self.connections = connections.flatMap { (1..<1000).contains($0) ? $0 : nil }
+        self.isTrial = isTrial == true ? true : nil
+    }
 }
 
 public enum IPTVError: LocalizedError, Sendable {

@@ -60,7 +60,7 @@ private struct M3UReader {
     private let idPrefix: String
     private(set) var items: [IPTVItem] = []
     private var seen = Set<String>()
-    private var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?)?
+    private var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?, number: Int?, replay: Int?)?
     private var extensionGroup: String?
     private var kinds = M3UKinds()
     /// One copy of each category name, which all its titles share.
@@ -146,7 +146,8 @@ private struct M3UReader {
             name: attributes.name.flatMap { $0.isEmpty ? nil : $0 } ?? M3UAttributes.title(text, lower, upper),
             group: attributes.group ?? extensionGroup ?? "Sans catégorie",
             logo: IPTVURL.remoteImage(attributes.logo),
-            type: attributes.type ?? attributes.tvgType, guideID: attributes.guideID
+            type: attributes.type ?? attributes.tvgType, guideID: attributes.guideID,
+            number: attributes.channelNumber, replay: attributes.replayDays
         )
         extensionGroup = nil
     }
@@ -167,7 +168,8 @@ private struct M3UReader {
             kind: kinds.kind(for: stream, address: line, group: group, explicitType: pending?.type),
             directURL: stream,
             xtreamStreamID: nil,
-            fileExtension: nil, epgChannelID: pending?.guideID
+            fileExtension: nil, epgChannelID: pending?.guideID,
+            channelNumber: pending?.number, catchupDays: pending?.replay
         ))
     }
 }
@@ -319,6 +321,22 @@ private struct M3UAttributes {
     private(set) var tvgType: String?
     private(set) var guideID: String?
     private(set) var guide: String?
+    // The number of a channel and the days it can be watched again, as the
+    // page reads them: `tvg-chno` before `channel-number`, `catchup-days`
+    // before `timeshift`, and days only with a way to watch again.
+    private var chno: String?
+    private var numbered: String?
+    private var caught: String?
+    private var caughtSource: String?
+    private var caughtDays: String?
+    private var shifted: String?
+
+    var channelNumber: Int? { (chno ?? numbered).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } }
+    var replayDays: Int? {
+        guard [caught, caughtSource, shifted].contains(where: { $0?.isEmpty == false }),
+              let days = (caughtDays ?? shifted).flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }), days > 0 else { return nil }
+        return days
+    }
 
     init(_ text: UnsafeBufferPointer<UInt8>, _ lower: Int, _ upper: Int) {
         var index = lower
@@ -376,6 +394,18 @@ private struct M3UAttributes {
             type = UTF8Line.string(text, valueStart, valueEnd)
         } else if named("tvg-type") {
             tvgType = UTF8Line.string(text, valueStart, valueEnd)
+        } else if named("tvg-chno") {
+            chno = UTF8Line.string(text, valueStart, valueEnd)
+        } else if named("channel-number") {
+            numbered = UTF8Line.string(text, valueStart, valueEnd)
+        } else if named("catchup") {
+            caught = UTF8Line.string(text, valueStart, valueEnd)
+        } else if named("catchup-source") {
+            caughtSource = UTF8Line.string(text, valueStart, valueEnd)
+        } else if named("catchup-days") {
+            caughtDays = UTF8Line.string(text, valueStart, valueEnd)
+        } else if named("timeshift") {
+            shifted = UTF8Line.string(text, valueStart, valueEnd)
         }
     }
 

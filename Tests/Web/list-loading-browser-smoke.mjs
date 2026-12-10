@@ -50,10 +50,15 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
   };
   const text = step => panel.locator(".list-steps li").nth(step).locator(".step-status").innerText();
   const focused = locator => locator.evaluate(node => node === document.activeElement);
+  // The kept list has lived in a base of its own since the 5/12 (`keptDB` of web/saved-source.mjs).
+  // This bench still looked for it where it was before and found nothing: « the list is kept »
+  // failed while the application kept it. The base is opened as the application opens it, so
+  // that whichever comes first creates the same store.
   const record = (change = 0, forget = false) => page.evaluate(({ change, forget }) => new Promise(resolve => {
-    const open = indexedDB.open("flux.sources", 1);
+    const open = indexedDB.open("flux.kept-list", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("kept");
     open.onsuccess = () => {
-      const tx = open.result.transaction("sources", "readwrite"), store = tx.objectStore("sources"), get = store.get("catalogue");
+      const tx = open.result.transaction("kept", "readwrite"), store = tx.objectStore("kept"), get = store.get("catalogue");
       let savedAt = 0;
       get.onsuccess = () => {
         if (!get.result) return;

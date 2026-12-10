@@ -991,6 +991,7 @@ final class IPTVLibrary: ObservableObject {
         loadedKinds = []
         loadMessage = loaded.warning
         installCatalog(loaded.index, unavailable: loaded.unavailable)
+        recordSubscription(loaded.subscription, for: source.id)
         flushBrowsingPreferences()
         listFetched = secret == nil ? nil : Date()
         // What was kept of a source that was changed is sealed with what opened it before.
@@ -1190,6 +1191,7 @@ final class IPTVLibrary: ObservableObject {
             forgetSeasons()
             configureGuide(loaded.guideURL, for: id)
             installCatalog(loaded.index, unavailable: loaded.unavailable)
+            if fromProvider { recordSubscription(loaded.subscription, for: id) }
             listFetched = seal == nil ? nil : fromProvider ? Date() : kept?.fetched
             if let warning = loaded.warning { loadMessage = warning }
             else if let missed, let kept {
@@ -1339,12 +1341,24 @@ final class IPTVLibrary: ObservableObject {
             guard self.loadID == token, self.selectedSourceID == id, !self.isLoading, self.synchronization == nil,
                   loaded.unavailable.isEmpty else { return }
             self.installCatalog(loaded.index)
+            self.recordSubscription(loaded.subscription, for: id)
             self.listFetched = Date()
             self.keep(loaded, of: id, secret: secret)
         }
     }
 
-    private typealias IndexedLoad = (index: CatalogIndex, unavailable: Set<IPTVMediaKind>, warning: String?, guideURL: URL?)
+    private typealias IndexedLoad = (index: CatalogIndex, unavailable: Set<IPTVMediaKind>, warning: String?, guideURL: URL?,
+                                     subscription: IPTVSubscription?)
+
+    /// What the provider said of the subscription when its list was read:
+    /// kept with the source and shown in Réglages › Sources. A list opened
+    /// from the device says nothing of it and changes nothing.
+    private func recordSubscription(_ subscription: IPTVSubscription?, for id: UUID) {
+        guard let position = sources.firstIndex(where: { $0.id == id }), sources[position].kind == .xtream,
+              sources[position].subscription != subscription else { return }
+        sources[position].subscription = subscription
+        persistSources()
+    }
 
     /// The date of a kept list, as its user reads it.
     static func listDay(_ date: Date) -> String {
@@ -1353,7 +1367,7 @@ final class IPTVLibrary: ObservableObject {
     }
 
     nonisolated private static func indexedKept(_ kept: CatalogStore.Kept) async -> IndexedLoad {
-        await Task.detached(priority: .userInitiated) { (CatalogIndex(kept.items), [], nil, kept.guideURL) }.value
+        await Task.detached(priority: .userInitiated) { (CatalogIndex(kept.items), [], nil, kept.guideURL, nil) }.value
     }
 
     nonisolated private static func indexedLoad(source: IPTVSource, secret: IPTVSecret?, previous: [IPTVItem] = [],
@@ -1365,9 +1379,10 @@ final class IPTVLibrary: ObservableObject {
             if !unavailable.isEmpty {
                 result.items += previous.filter { unavailable.contains($0.kind) }
                 let sections = result.unavailable.map(\.frenchTitle).joined(separator: ", ")
-                return (CatalogIndex(result.items), unavailable, "Chargement incomplet (" + sections + "). Utilisez Actualiser pour réessayer.", result.guideURL)
+                return (CatalogIndex(result.items), unavailable, "Chargement incomplet (" + sections + "). Utilisez Actualiser pour réessayer.", result.guideURL,
+                        result.subscription)
             }
-            return (CatalogIndex(result.items), [], nil, result.guideURL)
+            return (CatalogIndex(result.items), [], nil, result.guideURL, result.subscription)
         }
         return try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
     }

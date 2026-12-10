@@ -10,6 +10,9 @@ enum FluxGraphics {
     /// v2 since the 0.9.11, whose Fluide keeps the pictures behind the
     /// screens: an Apple TV HD left in « Automatique » gets them back once.
     static let appliedKey = "fluxiptv.quality.applied.v2"
+    /// Set once the Fluide of the 0.9.65 has been given to a machine that an
+    /// earlier version left in Fluide.
+    static let lightFluidKey = "fluxiptv.quality.lightFluid.v1"
 
     /// The model identifier, `AppleTV5,3` or `Mac14,2`; a simulator names
     /// the one it stands for.
@@ -55,6 +58,17 @@ enum FluxGraphics {
                 ? FluxAppearance.motionDefault : defaults.bool(forKey: FluxAppearance.motionKey)
             defaults.set((moving ? FluxPanelGlint.glint : .edge).rawValue, forKey: FluxPanelGlint.storageKey)
         }
+        // 0.9.65: the Fluide of the slowest machines stops the automatic
+        // preview of the channels. A machine an earlier version left in
+        // Fluide loses it once; turned on again afterwards, it stays on.
+        if defaults.object(forKey: lightFluidKey) == nil {
+            defaults.set(true, forKey: lightFluidKey)
+            if device.modest, defaults.string(forKey: appliedKey) == FluxQualityPreset.fluid.rawValue,
+               defaults.object(forKey: FluxAppearance.glassKey) as? Bool == false,
+               defaults.object(forKey: FluxAppearance.motionKey) as? Bool == false {
+                defaults.set(false, forKey: LiveTVPreviewDelay.automaticKey)
+            }
+        }
         let recommended = device.recommended
         guard defaults.bool(forKey: FluxQualityPreset.automaticKey),
               defaults.string(forKey: appliedKey) != recommended.rawValue else { return }
@@ -70,7 +84,7 @@ enum FluxGraphics {
         let stage = defaults.string(forKey: stageKey).flatMap(ProceduralCinema.Style.init(rawValue:)) ?? .orbit
         let shown: ProceduralCinema.Style = preset.backdrops ? (stage == .off ? .orbit : stage) : .off
         defaults.set(shown.rawValue, forKey: stageKey)
-        defaults.set(preset.livePreview, forKey: LiveTVPreviewDelay.automaticKey)
+        defaults.set(preset.livePreview(modest: device.modest), forKey: LiveTVPreviewDelay.automaticKey)
         defaults.set(preset.glint.rawValue, forKey: FluxPanelGlint.storageKey)
         defaults.set(preset.rawValue, forKey: appliedKey)
     }

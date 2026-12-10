@@ -50,6 +50,27 @@ final class CatalogCellPointerView: NSView {
 
 /// Large television tiles and compact desktop rows share the same channel
 /// data. The surrounding button owns focus; only its selected tile gets video.
+/// The days a channel can be watched again, when its provider says them
+/// ("⟲ 7 j" on the page): a mark beside its number, never a control.
+struct LiveTVCatchupMark: View {
+    let days: UInt8
+    let size: CGFloat
+
+    var body: some View {
+        HStack(spacing: size * 0.22) {
+            Image(systemName: "clock.arrow.circlepath").font(.system(size: size * 0.9, weight: .medium))
+            Text("\(String(days)) j").font(.system(size: size, weight: .medium).monospacedDigit())
+        }
+        .fixedSize()
+    }
+}
+
+extension IPTVItem {
+    /// The number shown for a channel: the one its provider gives it, or
+    /// its place in the list on screen, as on the page.
+    func shownNumber(place: Int) -> Int { channelNumber.map { Int($0) } ?? place }
+}
+
 struct LiveTVChannelLabel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: IPTVItem
@@ -94,7 +115,8 @@ struct LiveTVChannelLabel: View {
                 HStack(spacing: 5) {
                     Circle().fill(.red.opacity(0.9)).frame(width: 5, height: 5)
                     Text("DIRECT").font(.system(size: 9, weight: .semibold)).tracking(1)
-                    Text("· \(number)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(verbatim: "· \(item.shownNumber(place: number))").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    if let days = item.catchupDays { LiveTVCatchupMark(days: days, size: 10).foregroundStyle(.secondary) }
                 }
             }
             if favorite {
@@ -130,8 +152,9 @@ struct LiveTVChannelLabel: View {
                     channelArtwork
                 }
                 HStack(spacing: 9) {
-                    Text(String(format: "%02d", number)).font(.system(size: 18, weight: .semibold, design: .monospaced))
+                    Text(String(format: "%02d", item.shownNumber(place: number))).font(.system(size: 18, weight: .semibold, design: .monospaced))
                     if favorite { Image(systemName: "star.fill").font(.system(size: 18)).foregroundStyle(.yellow) }
+                    if let days = item.catchupDays { LiveTVCatchupMark(days: days, size: 16) }
                 }
                 .foregroundStyle(.white.opacity(0.88))
                 .padding(.horizontal, 10).padding(.vertical, 6)
@@ -242,7 +265,10 @@ struct LiveTVChannelRow: View {
                 Text(item.group).font(.system(size: small)).foregroundStyle(.secondary).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading)
             if favorite { Image(systemName: "star.fill").font(.system(size: 12 * k)).foregroundStyle(.yellow) }
-            Text("\(number)").font(.system(size: small, weight: .medium).monospacedDigit())
+            if let days = item.catchupDays {
+                LiveTVCatchupMark(days: days, size: small * 0.9).foregroundStyle(highlighted ? Color.white.opacity(0.9) : Color.secondary)
+            }
+            Text(verbatim: String(item.shownNumber(place: number))).font(.system(size: small, weight: .medium).monospacedDigit())
                 .foregroundStyle(highlighted ? Color.white.opacity(0.9) : Color.secondary)
         }
         .padding(.horizontal, 12 * k).padding(.vertical, 9 * k)
@@ -319,8 +345,9 @@ struct LiveTVChannelTile: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let preview { LiveTVTilePreview(preview: preview, itemID: item.id) }
                 HStack(spacing: Desk.tv(5)) {
-                    Text("\(number)").font(.system(size: Desk.tv(13), weight: .medium).monospacedDigit())
+                    Text(verbatim: String(item.shownNumber(place: number))).font(.system(size: Desk.tv(13), weight: .medium).monospacedDigit())
                     if favorite { Image(systemName: "star.fill").font(.system(size: Desk.tv(11))).foregroundStyle(.yellow) }
+                    if let days = item.catchupDays { LiveTVCatchupMark(days: days, size: Desk.tv(12)) }
                 }
                 .foregroundStyle(.white.opacity(0.85))
                 .padding(.horizontal, Desk.tv(7)).padding(.vertical, Desk.tv(3))

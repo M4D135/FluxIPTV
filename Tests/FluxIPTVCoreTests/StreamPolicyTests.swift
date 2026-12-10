@@ -1,0 +1,72 @@
+import XCTest
+@testable import FluxIPTVCore
+
+/// How the player of Apple holds on to a stream that falters, with the cases
+/// of the page (`Tests/Web/stream-policy.test.mjs`), and what it asks of the
+/// screen of an Apple TV.
+final class StreamPolicyTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 100 * StreamPolicy.cutMemory)
+    private func ago(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(-seconds) }
+
+    func testTheBufferGrowsAfterRepeatedCutsAndComesBackOnceTheStreamHolds() {
+        XCTAssertEqual(StreamPolicy.buffer(cuts: [], now: now, live: true), StreamPolicy.liveSteps[0])
+        XCTAssertEqual(StreamPolicy.buffer(cuts: [ago(1)], now: now, live: true), 1500, "une coupure seule ne change rien")
+        XCTAssertEqual(StreamPolicy.buffer(cuts: [ago(60), ago(1)], now: now, live: true), 3000)
+        XCTAssertEqual(StreamPolicy.buffer(cuts: [1, 2, 3, 4].map { ago($0 * 60) }, now: now, live: true), 5000)
+        XCTAssertEqual(StreamPolicy.buffer(cuts: (0..<12).map { ago(Double($0)) }, now: now, live: true), 8000, "plafond")
+        XCTAssertEqual(StreamPolicy.buffer(cuts: [ago(StreamPolicy.cutMemory + 1), ago(StreamPolicy.cutMemory + 2)], now: now, live: true), 1500,
+                       "dix minutes sans coupure : retour")
+        XCTAssertEqual(StreamPolicy.buffer(cuts: [ago(1), ago(2)], now: now, live: false), 5000)
+        XCTAssertEqual(StreamPolicy.buffer(cuts: [], now: now, live: false), 3000)
+        XCTAssertEqual(StreamPolicy.kept([ago(StreamPolicy.cutMemory + 5)] + (0..<10).map { ago(Double($0)) }, now: now).count, 8)
+        // A clock set back leaves cuts ahead of now: they are not counted.
+        XCTAssertEqual(StreamPolicy.buffer(cuts: [now.addingTimeInterval(5), now.addingTimeInterval(6)], now: now, live: true), 1500)
+    }
+
+    func testTheCacheOfTheSettingsIsRaisedOnlyWhileTheStreamFaltersAndNeverLowered() {
+        // A stream that holds keeps the cache of Réglages › Lecture, whatever the ladder of the page starts with.
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: 1500, cuts: [], now: now, live: false), 1500)
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: 700, cuts: [ago(1)], now: now, live: true), 700)
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: 700, cuts: [ago(1), ago(2)], now: now, live: true), 3000)
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: 5000, cuts: [ago(1), ago(2)], now: now, live: true), 5000, "jamais abaissé")
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: 1500, cuts: (0..<6).map { ago(Double($0)) }, now: now, live: false), 12000)
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: 1500, cuts: [ago(601), ago(602)], now: now, live: true), 1500)
+        // The largest step stays within what the settings accept and reaches both engines.
+        var settings = PlaybackSettings()
+        settings.cacheMS = StreamPolicy.cacheMS(settings: 1500, cuts: (0..<8).map { ago(Double($0)) }, now: now, live: false)
+        XCTAssertEqual(settings.normalized.cacheMS, 12000)
+        XCTAssertTrue(settings.vlcOptions.contains(":network-caching=12000"))
+        XCTAssertEqual(settings.nativeBufferSeconds, 12)
+    }
+
+    func testAnAppleTVFollowsWhatItsOwnerAskedOfTvOSUntilTheSettingIsTurnedOff() throws {
+        XCTAssertTrue(PlaybackSettings().displayMatching)
+        // Settings saved before the choice existed read as they did, with the choice on.
+        let written = try JSONEncoder().encode(PlaybackSettings())
+        XCTAssertFalse(String(decoding: written, as: UTF8.self).contains("DisplayMatching"))
+        XCTAssertTrue(try JSONDecoder().decode(PlaybackSettings.self, from: written).displayMatching)
+        var off = PlaybackSettings()
+        off.displayMatching = false
+        let reread = try JSONDecoder().decode(PlaybackSettings.self, from: JSONEncoder().encode(off))
+        XCTAssertFalse(reread.displayMatching)
+        XCTAssertFalse(reread.normalized.displayMatching)
+        off.displayMatching = true
+        XCTAssertEqual(off, PlaybackSettings())
+    }
+
+    /// « exploiter tout le flux niveau qualité image et son, dolby atmos etc »
+    /// (David, 10/12): Dolby Vision, HDR and Atmos are rendered by the player
+    /// of Apple, which opens first whatever it can read; a container it
+    /// cannot read keeps VLC first and the player of Apple as its second try.
+    func testWhatThePlayerOfAppleReadsOpensWithItFirst() throws {
+        for format in ["mp4", "m4v", "mov", "m3u8"] {
+            let address = try XCTUnwrap(URL(string: "https://media.example.org/movie/u/p/1." + format))
+            XCTAssertEqual(PlaybackPlan.attempts(urls: [address]).map(\.engine), [.native, .vlc], format)
+        }
+        for format in ["mkv", "avi", "ts"] {
+            let address = try XCTUnwrap(URL(string: "https://media.example.org/movie/u/p/1." + format))
+            XCTAssertEqual(PlaybackPlan.attempts(urls: [address]).map(\.engine), [.vlc, .native], format)
+            XCTAssertEqual(PlaybackPlan.attempts(urls: [address], preferred: .native).map(\.engine), [.native], format)
+        }
+    }
+}

@@ -6,7 +6,7 @@ import XCTest
 private struct ReferenceM3UParser {
     func parse(_ input: String, sourceID: UUID) -> [IPTVItem] {
         var items: [IPTVItem] = []
-        var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?)?
+        var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?, number: Int?, replay: Int?)?
         var extensionGroup: String?
         var seen = Set<String>()
 
@@ -25,7 +25,11 @@ private struct ReferenceM3UParser {
                     name: name,
                     group: attrs["group-title"] ?? extensionGroup ?? "Sans catégorie",
                     logo: IPTVURL.remoteImage(attrs["tvg-logo"]),
-                    type: attrs["type"] ?? attrs["tvg-type"], guideID: attrs["tvg-id"]
+                    type: attrs["type"] ?? attrs["tvg-type"], guideID: attrs["tvg-id"],
+                    // As the page reads them (`parseM3U` of `web/catalogue.mjs`).
+                    number: (attrs["tvg-chno"] ?? attrs["channel-number"]).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) },
+                    replay: [attrs["catchup"], attrs["catchup-source"], attrs["timeshift"]].contains(where: { $0?.isEmpty == false })
+                        ? (attrs["catchup-days"] ?? attrs["timeshift"]).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }.flatMap { $0 > 0 ? $0 : nil } : nil
                 )
                 extensionGroup = nil
                 continue
@@ -51,7 +55,8 @@ private struct ReferenceM3UParser {
                 kind: Self.mediaKind(for: stream, group: group, explicitType: pending?.type),
                 directURL: stream,
                 xtreamStreamID: nil,
-                fileExtension: nil, epgChannelID: pending?.guideID
+                fileExtension: nil, epgChannelID: pending?.guideID,
+                channelNumber: pending?.number, catchupDays: pending?.replay
             ))
         }
         return items
@@ -193,9 +198,11 @@ final class M3UParserReferenceTests: XCTestCase {
 
     func testGeneratedListsReadAsTheyDid() {
         var random = SeededRandom(seed: 0x5EED)
-        let names = ["tvg-name", "TVG-NAME", "group-title", "tvg-logo", "type", "tvg-type", "tvg-id", "x", "Tvg-Name"]
+        let names = ["tvg-name", "TVG-NAME", "group-title", "tvg-logo", "type", "tvg-type", "tvg-id", "x", "Tvg-Name",
+                     "tvg-chno", "channel-number", "catchup", "catchup-source", "catchup-days", "timeshift", "Catchup-Days"]
         let values = ["Été", "Info, Monde", "VOD - Films", "Séries » Drame", "movie", "Series", "", " ", "a\"b", "東京",
-                      "http://cdn.example.org/l.png", "Live", "TV Shows", "chaînes tv", "\u{301}", "x\u{A0}y", "👩‍👩‍👦"]
+                      "http://cdn.example.org/l.png", "Live", "TV Shows", "chaînes tv", "\u{301}", "x\u{A0}y", "👩‍👩‍👦",
+                      "7", "0", "12", " 3 ", "100000", "-1"]
         let spaces = [" ", "  ", "\t", "\u{A0}", "\u{2003}", "\u{3000}", "\u{200B}", ""]
         let titles = ["Titre", " Titre ", "Été à Paris", "\"Cité\", la nuit", "家族 🎬", "", "a=b", "x\u{301}", ",", "\u{2009}fin\u{2009}"]
         let addresses = Self.lines.filter { !$0.hasPrefix("#") } + (0..<40).map { "http://h.example/\(["live", "movie", "series", "x"][$0 % 4])/u/p/\($0)" }

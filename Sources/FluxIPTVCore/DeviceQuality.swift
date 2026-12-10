@@ -50,17 +50,20 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
         return Int(digits)
     }
 
-    /// The preset that « Automatique » gives this machine. Since the 0.9.17
-    /// every Apple TV and every Mac starts in Qualité: "et en qualité on est
-    /// pas mal sur l'apple tv chambre, bench moins severe", then "je veux
-    /// rester en qualité max tant que possible" (David, 28/11, of the Apple
-    /// TV HD of the bedroom). Until the 0.9.16 it got Fluide, and the first
-    /// Apple TV 4K and an Intel Mac Équilibré. A lighter preset stays one
-    /// choice away, in Réglages › Graphismes.
+    /// The preset that « Automatique » gives this machine. An Apple TV HD
+    /// starts in Fluide again: « c tres lent en mode fluide sur appletv
+    /// chambre et ça conseille pourtant qualité, nimp » (David, 10/12), as a
+    /// box of an older generation does on the page (`web/device-quality.mjs`).
+    /// From the 0.9.17 to the 0.9.64 it was given Qualité ("et en qualité on
+    /// est pas mal sur l'apple tv chambre, bench moins severe", David,
+    /// 28/11); until the 0.9.16 it got Fluide, and the first Apple TV 4K and
+    /// an Intel Mac Équilibré. Every other Apple TV and every Mac starts in
+    /// Qualité. Another preset stays one choice away, in Réglages › Graphismes.
     public var recommended: FluxQualityPreset {
         switch self {
+        case .appleTVHD: .fluid
         case .mobileModest: .balanced
-        case .appleTVHD, .appleTV4KFirst, .appleTV4K, .macAppleSilicon, .macIntel, .mobile, .unknown: .quality
+        case .appleTV4KFirst, .appleTV4K, .macAppleSilicon, .macIntel, .mobile, .unknown: .quality
         }
     }
 

@@ -258,7 +258,17 @@ final class SpaceAppearanceTests: XCTestCase {
         // Every preset starts the preview of a channel (0.9.17), and each
         // step down takes away first what shows the least: the reflection
         // of the panel, then the movements and the glass.
-        XCTAssertTrue(FluxQualityPreset.allCases.allSatisfy(\.livePreview))
+        XCTAssertTrue(FluxQualityPreset.allCases.allSatisfy { $0.livePreview(modest: false) })
+        // « ameliore la fluidité sur les machines faibles » (David, 10/12) : on one of the
+        // slowest machines Fluide also stops the automatic preview, as the page does on a
+        // television; the richer presets keep it.
+        XCTAssertFalse(FluxQualityPreset.fluid.livePreview(modest: true))
+        XCTAssertTrue(FluxQualityPreset.balanced.livePreview(modest: true) && FluxQualityPreset.quality.livePreview(modest: true))
+        XCTAssertEqual(FluxQualityPreset.matching(glass: false, motion: false, backdrops: true, livePreview: false, glint: .edge, modest: true), .fluid)
+        XCTAssertNil(FluxQualityPreset.matching(glass: false, motion: false, backdrops: true, livePreview: true, glint: .edge, modest: true))
+        XCTAssertEqual(FluxQualityPreset.matching(glass: true, motion: true, backdrops: true, livePreview: true, glint: .glint, modest: true), .quality)
+        XCTAssertNotEqual(FluxQualityPreset.fluid.subtitle(modest: true), FluxQualityPreset.fluid.subtitle())
+        XCTAssertEqual(FluxQualityPreset.quality.subtitle(modest: true), FluxQualityPreset.quality.subtitle())
         XCTAssertNil(FluxQualityPreset.matching(glass: false, motion: false, backdrops: true, livePreview: false, glint: .edge))
         XCTAssertEqual(FluxQualityPreset.matching(glass: true, motion: true, backdrops: true, livePreview: true, glint: .edge), .balanced)
         XCTAssertEqual(FluxQualityPreset.matching(glass: true, motion: true, backdrops: true, livePreview: true, glint: .glint), .quality)

@@ -2513,6 +2513,38 @@
     }
    }
   },
+  "Adapter l’écran au film": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Adapter l’écran au film"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Match the screen to the film"
+     }
+    }
+   }
+  },
+  "Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "When “Match Content” is on in the Apple TV settings, the screen takes the dynamic range (HDR, Dolby Vision) and the frame rate of the film or episode the Apple player is showing."
+     }
+    }
+   }
+  },
   "Apple AVPlayer": {
    "localizations": {
     "fr": {
@@ -10337,18 +10369,18 @@
     }
    }
   },
-  "Les repères de chaque écran et son fond uni.": {
+  "La couleur des repères de chaque écran (titres, barres, touches) et celle de son fond quand il n’a pas d’image.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Les repères de chaque écran et son fond uni."
+      "value": "La couleur des repères de chaque écran (titres, barres, touches) et celle de son fond quand il n’a pas d’image."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Each screen's markers and its solid background."
+      "value": "The colour of each screen's markers (titles, bars, keys) and of its background when it has no picture."
      }
     }
    }
@@ -11377,6 +11409,22 @@
     }
    }
   },
+  "Le moteur choisi ouvre chaque film et chaque épisode en premier ; l’autre prend le relais s’il échoue.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le moteur choisi ouvre chaque film et chaque épisode en premier ; l’autre prend le relais s’il échoue."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The chosen engine opens every film and every episode first; the other one takes over if it fails."
+     }
+    }
+   }
+  },
   "Moteur de lecture et déplacements dans la vidéo.": {
    "localizations": {
     "fr": {
@@ -11469,6 +11517,22 @@
      "stringUnit": {
       "state": "translated",
       "value": "No glass, no motion, no reflection: the lightest. Backgrounds and channel preview remain."
+     }
+    }
+   }
+  },
+  "Ni verre, ni mouvement, ni reflet, ni aperçu automatique des chaînes. Les fonds restent.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ni verre, ni mouvement, ni reflet, ni aperçu automatique des chaînes. Les fonds restent."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No glass, no motion, no reflection, no automatic channel preview. Backgrounds remain."
      }
     }
    }

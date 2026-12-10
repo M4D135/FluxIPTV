@@ -75,7 +75,9 @@ struct SeriesSeasonShelf: View {
                     Text(CasePackageFormat.resolve(year: series.details.year).title)
                         .font(Desk.font(.caption2, .semibold)).foregroundStyle(.secondary)
                 }
-                Text("\(season.episodes.count) épisodes").font(Desk.font(.caption)).foregroundStyle(.secondary)
+                // The name its provider gives the season, when it has one of its own.
+                (Text(verbatim: season.ownName.map { $0 + " · " } ?? "") + Text("\(season.episodes.count) épisodes"))
+                    .font(Desk.font(.caption)).foregroundStyle(.secondary).lineLimit(1)
             }
             .padding(.horizontal, 3).padding(.bottom, 9)
             .background(.white.opacity(selected ? 0.12 : 0.025), in: RoundedRectangle(cornerRadius: 8))

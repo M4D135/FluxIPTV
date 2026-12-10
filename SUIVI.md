@@ -1,6 +1,91 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
-## 10 décembre, 15 h 45 · 0.9.63 (105) publiée et installée sur les deux Apple TV — les favoris sous un filtre de langue
+## 10 décembre, 20 h 50 · 0.9.64 (106) publiée et installée sur les deux Apple TV — infos du fournisseur et lecture côté Apple, logos des chaînes, fiches sans clé
+
+David, 10/12 : « go tout terminer », puis « go terminer comme tu peux », puis « utilise chatgpt pour economiser tes
+tokens ». Le travail a été partagé : le Spark sur la page (mission `claude-qa/release-0.9.64/spark/MISSION.md`), Claude
+sur Apple dans une copie de travail à part (branche `work/claude-0964`), fusionnées pour cette sortie.
+
+**Ce que la version apporte**
+- **Logos des chaînes** (Spark, `f6e7196`, `cfaa2dc`) : une chaîne sans image du fournisseur prend le logo public
+  tv-logo/tv-logos, calculé sur l'appareil depuis son nom et son pays, sur la page comme sur Apple ; 39 chaînes connues
+  sur 44 trouvées, aucun faux logo.
+- **Fiches sans clé** (Spark, `a26ce6b`) : à l'ouverture d'une fiche, ce que le fournisseur ne donne pas est complété par
+  Wikipédia et TVmaze — titre ou identifiant IMDb seulement, sans cookie ni référent, échec silencieux, cache de 300
+  fiches ; « Compléter les fiches avec des sources extérieures » dans les réglages le coupe.
+- **Ce que le fournisseur dit de plus, côté Apple** (`b74b876`, `a11d55b`) : numéro de la chaîne et « ⟲ 7 j » de
+  rattrapage sur les tuiles ; sur la fiche, image et son du flux (« 4K », « Dolby Vision », « Dolby Digital Plus Atmos »,
+  « 5.1 »), pays, jour de sortie ; nom propre d'une saison et son résumé ; « Abonnement jusqu'au … · Écrans en même
+  temps : N » dans Réglages › Sources. Mêmes règles de lecture que la page, mêmes cas de test.
+- **Lecture côté Apple** (`b47bb81`) : le cache grandit quand un flux coupe à répétition (deux coupures en dix minutes,
+  un cran ; dix minutes sans coupure, retour au réglage), pour AVPlayer et VLC. Sur Apple TV, quand tvOS a « Adapter au
+  contenu » activé, l'écran prend la plage dynamique et la cadence du film ou de l'épisode lu par le lecteur Apple ;
+  jamais pour une chaîne ; « Adapter l'écran au film » dans Réglages › Lecture le coupe.
+- **Constat 6 de l'audit 0.9.61** (`6e252f9`) : sur Mac, l'offre des épisodes précédents n'est plus sautée après un
+  « épisode suivant » sans suite. Pas de test : l'état vit dans la vue.
+- **Bancs** : celui du chargement de liste lisait la liste gardée à son ancien emplacement (`8cf0f58`) ; nouveau banc
+  navigateur des favoris sous un filtre de langue (`4690666`), qui échoue sur le code d'avant la 0.9.63.
+
+**Publication** depuis `11ce5d7` (`dac060e` version, `11ce5d7` annonce Mac signée), faite depuis la copie de travail de
+Claude sans arrêter le Spark : `version.json` 0.9.64/106 ; `/tv` mène à l'APK 0.9.64 ; six paquets conformes en
+production (taille et empreinte, 6 sur 6), `SHA256SUMS` identique, APK retéléchargé en entier identique, 48 fichiers du
+site identiques au dépôt ; `/apk` → `/tv` et la page d'aide des adresses inconnues toujours en place. Certificat de l'APK
+conforme à `ports/android/release-cert.sha256`, contenu de l'APK identique à l'arbre. Retour arrière possible : la
+version précédente du site (`releases/2ed4320…`) et les paquets 0.9.63 restent sur le serveur.
+
+**Vérifié** : portes web 178/178, JVM, Android, Swift (442 tests, 1 ignoré), Mac et tvOS (constructions de publication),
+iOS ; bancs navigateur list-loading, continuous-grid, remote, sheet-geometry, favoris ; `test-list-refresh.sh` (chargement
+de liste, favoris sous un filtre de pays). Au simulateur Apple TV : fiche d'un film avec « 18 mars 2026 · France · 4K ·
+Dolby Vision · HEVC · Dolby Digital Plus Atmos · 5.1 », chaînes avec numéro et rattrapage, « Saison 12 — La dernière
+tournée · Épisode 15 », abonnement dans Réglages › Sources. Dans un navigateur (profils web et Android TV) : séries
+filtrées sur « Français », neuf au catalogue, « Favoris 3 » avec les trois séries espagnoles gardées — le défaut du
+10/12 est vu corrigé.
+
+**Parcours Apple TV complet sur `2ba4a1d`** (les 83 flux de `TVRemoteNavigationTests`) : 80 passent, 3 échouent.
+- `testDockPositionsGiveTheCatalogueItsFullHeight` et `testFocusedCatalogueSearchRespectsTheTopInset` : l'indicateur des
+  zones finit 4 points après le panneau (1880 contre 1876). **Déjà là en 0.9.63** : rejoués sur `90eac65`, ils échouent
+  à l'identique. À corriger.
+- `testAChannelOfTheHomeScreenPlaysAndComesHome` (une chaîne de l'accueil joue, Menu revient à l'accueil) : passe seul
+  sur `90eac65` comme sur `2ba4a1d`, machine au calme ; échoue pendant le parcours complet et quand le Mac compile en
+  même temps (la chaîne d'essai n'ouvre pas : « Lecture impossible avec les moteurs disponibles »). Sensible à la charge,
+  cause non trouvée.
+- Un commit de Claude (`f72fa5f`, fiche redessinée à l'arrivée des infos du fournisseur) a été retiré (`2ba4a1d`) : cet
+  échec était apparu avec lui, puis s'est reproduit sans lui ; l'état qu'il gardait n'était de toute façon pas lié au
+  titre affiché.
+
+**Pas vérifié** : rien de la lecture (cache qui grandit, écran de l'Apple TV) ne se voit au simulateur ; le code du Spark
+(logos, fiches sans clé) n'a été relu que sur ce qu'il envoie à l'extérieur ; ChatGPT, demandé par David pour la
+relecture, était verrouillé par une autre session Claude et n'a pas pu servir.
+
+**Apple TV** : état avant (20 h 45) `Chambre | processus FLUX : [] | installée : [('Dock IPTV', '0.9.63', '105')]` et
+`Séjour | processus FLUX : [] | installée : [('Dock IPTV', '0.9.63', '105')]`, les deux écrans éteints (`backlightState`
+« off », relu juste avant chaque installation). Application de production construite pour chaque appareil
+(`FluxIPTVTV.app com.m4d135.FluxIPTV.tv 0.9.64 106`), installée par-dessus (données gardées), jamais lancée. État après
+(20 h 47) : `Chambre | processus FLUX : [] | installée : [('Dock IPTV', '0.9.64', '106')]` et `Séjour | processus FLUX :
+[] | installée : [('Dock IPTV', '0.9.64', '106')]`. Le profil de signature gratuit vaut toujours jusqu'au 17/12/2026 à
+13 h 27.
+
+**À valider par David sur ses Apple TV**
+1. Un film ou un épisode en HDR ou Dolby Vision lu par le lecteur Apple (mp4, m4v, mov, HLS), avec « Adapter au
+   contenu » activé dans Réglages › Vidéo et audio de tvOS : la télé doit passer en HDR ou Dolby Vision au début du film
+   et revenir à son réglage une seconde et demie après l'arrêt. Deux épisodes enchaînés ne doivent pas faire clignoter
+   l'écran entre eux.
+2. Si l'écran reste noir ou clignote : Réglages › Lecture › « Adapter l'écran au film » sur Non, et le dire.
+3. Une chaîne qui coupe souvent : après deux coupures en dix minutes elle doit rouvrir un peu plus lentement et tenir
+   mieux.
+4. Fiche d'un film de sa liste : les pastilles d'image et de son n'apparaissent que si son fournisseur les donne.
+
+**Incident** : le disque du Mac (460 Go) était plein à 3 Go près ; le premier parcours Apple TV complet l'a saturé vers
+18 h : parcours invalide, et les relances du Spark ont échoué pendant environ 50 minutes. Libéré : le simulateur
+temporaire du banc, les restes de compilation de la 0.9.63 et les caches `derived-*`, `head-derived` et `desktop` des
+sorties 0.9.57 à 0.9.59 (produits de compilation seulement). Le résultat d'un parcours complet pèse 3,5 Go.
+
+**Reste, pour une 0.9.65** : la suite de la mission du Spark, en cours (bandes-annonces sans clé `249622b` et `829d93b`
+déjà commités, nom et résumé des saisons sur la page, constats 1, 3, 7, 8, 9 et 10 de l'audit) ; les deux échecs de
+géométrie ci-dessus ; côté Apple, le tri « les plus récents », l'affiche des saisons, la relecture du verre en Qualité,
+le parcours des nouveautés 0.9.61 au simulateur.
+
+## 10 décembre, 15 h 40 · 0.9.63 (105) publiée et installée sur les deux Apple TV — les favoris sous un filtre de langue
 
 David, 10/12, photos de sa télé à l'appui : « gros souci favoris zero dans serie-favoris et dans menu favoris full.
 present sur accueil par contre par ex et taggé favoris sur la jaquette. » Puis : « go go go tout terminer ».

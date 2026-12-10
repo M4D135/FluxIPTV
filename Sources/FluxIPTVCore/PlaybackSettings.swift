@@ -33,6 +33,13 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     }
     public var bitrateMbps = 0
     public var reconnectLive = true
+    /// Older installations have no saved choice. An Apple TV follows what its
+    /// owner asked of tvOS (« Adapter au contenu ») until this is turned off.
+    private var savedDisplayMatching: Bool?
+    public var displayMatching: Bool {
+        get { savedDisplayMatching ?? true }
+        set { savedDisplayMatching = newValue ? nil : false }
+    }
     public init(cacheMS: Int = 1500, timeout: Int = 20, stallTimeout: Int = 20, retries: Int = 2) {
         self.cacheMS = cacheMS; self.timeout = timeout; self.stallTimeout = stallTimeout; self.retries = retries
     }
@@ -44,4 +51,43 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     public var nativeBufferSeconds: Double { Double(normalized.cacheMS) / 1000 }
     public var nativePeakBitrate: Double { Double(normalized.bitrateMbps) * 1_000_000 }
     public func canReconnect(isLive: Bool, attempt: Int) -> Bool { isLive && reconnectLive && attempt < normalized.retries }
+}
+
+/// How the players hold on to a stream that falters, as the page does
+/// (`web/stream-policy.mjs`): « gère bien le buffering … pallier à certains
+/// defauts du flux ou bug temporaires » (David, 10/12). Pure: the player of
+/// Apple and its tests share these choices.
+public enum StreamPolicy {
+    /// The buffer of a stream grows after repeated cuts and comes back once
+    /// it holds: two cuts in ten minutes raise it one step, each two more
+    /// another; a cut older than ten minutes is forgotten.
+    public static let liveSteps = [1500, 3000, 5000, 8000]
+    public static let filmSteps = [3000, 5000, 8000, 12000]
+    public static let cutMemory: TimeInterval = 10 * 60
+
+    /// The buffer of the page, in milliseconds, for a stream whose cuts
+    /// happened at `cuts`.
+    public static func buffer(cuts: [Date], now: Date, live: Bool) -> Int {
+        let ladder = live ? liveSteps : filmSteps
+        return ladder[step(cuts: cuts, now: now, steps: ladder.count)]
+    }
+
+    /// The cache a stream opens with on Apple: the one of Réglages › Lecture
+    /// as long as the stream holds, raised by the ladder once it has
+    /// faltered, never lowered. Nothing changes for a stream that plays.
+    public static func cacheMS(settings: Int, cuts: [Date], now: Date, live: Bool) -> Int {
+        let ladder = live ? liveSteps : filmSteps
+        let step = step(cuts: cuts, now: now, steps: ladder.count)
+        return step == 0 ? settings : max(settings, ladder[step])
+    }
+
+    /// The cuts worth keeping of a stream: the recent ones, a few at most.
+    public static func kept(_ cuts: [Date], now: Date) -> [Date] {
+        Array(cuts.filter { now.timeIntervalSince($0) < cutMemory }.suffix(8))
+    }
+
+    private static func step(cuts: [Date], now: Date, steps: Int) -> Int {
+        let recent = cuts.filter { let age = now.timeIntervalSince($0); return age >= 0 && age < cutMemory }.count
+        return min(steps - 1, recent / 2)
+    }
 }
