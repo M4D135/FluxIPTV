@@ -368,6 +368,11 @@ enum MainStackWatermark {
             if ProcessInfo.processInfo.environment["FLUX_UI_CREDITS"] == "1",
                let film = library.catalogItem(id: "fixture-movie-1") {
                 library.cacheFixtureInfo(try TVCatalogFixture.creditedInfo(for: film), for: film)
+            } else if fixture.scenario == "movie" {
+                // The fiche of a film with what its provider says of its stream, its country and its day.
+                for id in ["fixture-movie-0", "fixture-movie-1"] {
+                    if let film = library.catalogItem(id: id) { library.cacheFixtureInfo(TVCatalogFixture.describedInfo(for: film), for: film) }
+                }
             }
             fputs(String(format: "Catalogue fixture %@: %d items prepared in %.2f s\n", fixture.scenario, fixture.items.count, ProcessInfo.processInfo.systemUptime - fixtureStart), stderr)
             self.fixture = fixture
@@ -870,9 +875,12 @@ enum MainStackWatermark {
         try TVCatalogCapture.require((["movie", "movies", "movies-many", "movies-many-lean", "series-many", "lists", "series", "seasons", "live", "live-many", "live-many-light", "welcome", "add-source", "search-empty", "search-result",
                                        "live-fr", "live-es", "country-picker", "live-restored", "live-error", "live-guide", "live-guide-xtream"] + deskScenarios + filmPlayerScenarios + dockScenarios + homeScenarios).contains(scenario),
                                      "FLUX_UI_SCENARIO must name a supported catalogue, detail, welcome or search scenario.")
-        let source = IPTVSource(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
-                                name: scenario == "live-guide-xtream" ? "Fournisseur Xtream de démonstration" : "Catalogue local de démonstration",
-                                kind: scenario == "live-error" || scenario == "live-guide-xtream" ? .xtream : .m3uFile)
+        var described = IPTVSource(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
+                                   name: scenario == "live-guide-xtream" ? "Fournisseur Xtream de démonstration" : "Catalogue local de démonstration",
+                                   kind: scenario == "live-error" || scenario == "live-guide-xtream" ? .xtream : .m3uFile)
+        // What a provider says of its subscription, shown in Réglages › Sources (0.9.64).
+        described.subscription = IPTVSubscription(expires: Date(timeIntervalSince1970: 1_893_456_000), connections: 2)
+        let source = described
         let artworkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("FluxTVUIArtwork", isDirectory: true)
         if scenario == "live-guide" || scenario == "live-guide-xtream" || homeScenarios.contains(scenario) {
             guard let pattern = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
@@ -1086,7 +1094,9 @@ enum MainStackWatermark {
                                 group: many ? "DIRECT - \(countries[index / 420 % countries.count])| " + categories[kind].uppercased()
                                     : real ? "DIRECT - FR| " + categories[kind].uppercased() : categories[kind],
                                 logoURL: url, kind: .live,
-                                directURL: nil, xtreamStreamID: nil, fileExtension: nil)
+                                directURL: nil, xtreamStreamID: nil, fileExtension: nil,
+                                // Some channels carry the number of their provider and days to watch again (0.9.64).
+                                channelNumber: index % 3 == 1 ? 101 + index : nil, catchupDays: index % 4 == 1 ? 7 : nil)
             }
             // The home screen leads to every section: its catalogue has films too.
             // "player-deep": a channel far down the list, whose row the
@@ -1188,8 +1198,8 @@ enum MainStackWatermark {
             return still
         }
         // Explicit Int types prevent Optional interpolation in fixture IDs.
-        let seasons = (1...12).map { (number: Int) in
-            IPTVSeason(number: number, episodes: (1...16).map { (episode: Int) in
+        let seasons = (1...12).map { (number: Int) -> IPTVSeason in
+            var season = IPTVSeason(number: number, episodes: (1...16).map { (episode: Int) in
                 IPTVItem(id: "fixture-series-s\(number)-e\(episode)", sourceID: source.id,
                          name: episode == 15 ? "Le chemin du retour" : "Les retrouvailles — chapitre \(episode)",
                          group: collection.group, logoURL: stills[(number + episode) % stills.count], kind: .series,
@@ -1197,6 +1207,15 @@ enum MainStackWatermark {
                          details: IPTVDetails(synopsis: "Un épisode local de démonstration, sans adresse de flux.", year: "2025", duration: "42 min"),
                          seasonNumber: number, episodeNumber: episode)
             })
+            // What a provider may say of a season and of the stream of its episodes (0.9.64).
+            if number == 1 || number == 12 {
+                season.name = number == 1 ? "Le retour au village" : "La dernière tournée"
+                season.overview = "La troupe revient jouer là où tout a commencé, vingt ans après."
+            } else if number == 2 {
+                season.name = "Saison 2"
+            }
+            season.technical = Dictionary(uniqueKeysWithValues: season.episodes.map { ($0.id, ["1080p", "H.264", "Dolby Digital", "5.1"]) })
+            return season
         }
         let episodeID = "fixture-series-s12-e15"
         try TVCatalogCapture.require(seasons.first(where: { $0.number == 12 })?.episodes.contains(where: { $0.id == episodeID }) == true,
@@ -1216,6 +1235,16 @@ enum MainStackWatermark {
     /// Explicit local metadata exercises rich credits and the absence of a
     /// portrait independently. The coloured portrait is a deterministic
     /// fixture image; no actor photograph or provider address is downloaded.
+    /// What a provider says of the stream of a film, of its country and of
+    /// the day it came out (0.9.64), without credits.
+    static func describedInfo(for item: IPTVItem) -> IPTVTitleInfo {
+        var info = IPTVTitleInfo(item: item)
+        info.technical = ["4K", "Dolby Vision", "HEVC", "Dolby Digital Plus Atmos", "5.1"]
+        info.country = "France"
+        info.released = "2026-03-18"
+        return info
+    }
+
     static func creditedInfo(for item: IPTVItem) throws -> IPTVTitleInfo {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("FluxTVUIArtwork", isDirectory: true)
         let portrait = root.appendingPathComponent("fixture-person-camille.png")

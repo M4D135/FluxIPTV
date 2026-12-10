@@ -1578,8 +1578,9 @@ extension MediaDetailPresentation {
     /// What the provider says of the picture and the sound of the stream
     /// ("4K", "Dolby Vision", "5.1"): outlined, apart from the facts of the title.
     private func technicalChip(_ text: String) -> some View {
-        Text(verbatim: text).font(Desk.system(12, .bold)).tracking(0.4).lineLimit(1)
-            .padding(.horizontal, Desk.pt(9)).padding(.vertical, Desk.pt(5))
+        // The size of a chip of the title, so that both stand on one line.
+        Text(verbatim: text).font(Desk.system(13, .semibold)).lineLimit(1)
+            .padding(.horizontal, Desk.pt(11)).padding(.vertical, Desk.pt(6))
             .foregroundStyle(.white.opacity(0.88))
             .overlay(Capsule().strokeBorder(.white.opacity(0.36), lineWidth: 1))
             .accessibilityIdentifier("media-detail-technical")

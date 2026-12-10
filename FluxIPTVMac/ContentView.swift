@@ -6250,13 +6250,15 @@ struct FluxScreen: View, Equatable {
     }
     private func adjacent(_ delta: Int) {
         guard let item = playback.playingItem else { return }
-        // The episode next to this one follows it: nothing is offered about the season.
-        if series != nil { followingEpisode = true }
         let target: IPTVItem
         if series != nil {
             let candidates=seasons.flatMap(\.episodes)
             guard let i=candidates.firstIndex(where:{$0.id==item.id}),candidates.indices.contains(i+delta) else{return}
             target=candidates[i+delta]
+            // The episode next to this one follows it: nothing is offered about the season. Said
+            // only once there is such an episode: asked at the last one, the word stayed, and the
+            // next episode opened from the list was offered nothing (audit 0.9.61, constat 6).
+            followingEpisode = true
             if let season=seasons.first(where:{$0.episodes.contains(where:{$0.id==target.id})}) {seasonNumber=season.number}
         } else {
             guard let i=visibleSlice.index(of:item.id),visible.indices.contains(i+delta),!visible[i+delta].isSeriesCollection else{return}
