@@ -2651,6 +2651,10 @@ body[data-dock="off"] .settings-symbol {display:none}
 .kind-series { color: #ff76ef; background: #67396b; text-transform: uppercase; }
 .series-count { display: flex; gap: .55em; align-items: baseline; }
 .series-count span, .episode-duration { color: #fffc; font-size: .85em; }
+/* Lot 4 point 5 (MISSION.md, 10/12) : the season's summary, light under the heading, three
+   lines at most so a long provider text never weighs the episode list down. */
+.series-season-note { margin:0; color:#fffc; font-size:.85em; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+.series-season-note:empty { display:none; }
 .episode-list { padding: .35em; flex: 1; background: #111b253f; border-radius: .8em; }
 .episode-list button { display:flex; align-items:center; width:100%; gap:.65em; text-align:start; margin-bottom:.3em; padding:.45em; border:1px solid #ffffff21; background:#9ab6c020; backdrop-filter:none; }
 .episode-art { width:clamp(70px,8.3vw,160px); aspect-ratio:16/9; object-fit:cover; border-radius:.4em; }

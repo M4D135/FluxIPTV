@@ -130,6 +130,25 @@ export function seasonDetails(seasons, artwork = value => value) {
   return known;
 }
 
+// Lot 4 point 5 (MISSION.md, 10/12, page side): the series sheet shows a season by its own name
+// near its number (« Saison 2 — Livre Deux ») with its summary; a name that only repeats the
+// number (« Saison 1 », « Season 01 », « S1 ») is never shown — the same rule as
+// IPTVSeason.ownName on the Apple side. A name prefixed by its own label (« Saison 2 : Le
+// début ») keeps what the label does not say.
+const seasonWords = "saison|season|seizoen|staffel|stagione|temporada|temporada|sezon|series|serie|s";
+const seasonLabel = new RegExp("^(?:" + seasonWords + ")\\.?\\s*");
+const seasonPrefix = new RegExp("^(?:" + seasonWords + ")\\.?\\s*\\d+\\s*(?:ieme|eme|[èe]re|er|[èe]me|e|th|st|nd|rd)?\\s*[.:;|–—-]?\\s*", "i");
+const seasonOrdinal = /(?:ieme|eme|ere|er|e|th|st|nd|rd)$/;
+const seasonNumber = token =>
+  /^\d/.test(token) ? /^\d+$/.test(token.replace(seasonOrdinal, "")) : /^[ivxlcdm]+$/.test(token);
+export function ownSeasonName(name) {
+  const text = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
+  if (!text || text.length > 80) return undefined;
+  const rest = text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(seasonLabel, "").replace(/^#\s*/, "").replace(/^\W+|\W+$/g, "");
+  if (!rest || rest.split(" ").every(seasonNumber)) return undefined;
+  return text.replace(seasonPrefix, "").trim() || undefined;
+}
 
 const portraitCache = new Map();
 const personKey = name => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");

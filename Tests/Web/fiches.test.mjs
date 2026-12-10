@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadXtream, accountOf } from "../../web/catalogue.mjs";
-import { filmMetadata, rating, seasonDetails, streamTechnical } from "../../web/metadata.mjs";
+import { filmMetadata, rating, seasonDetails, streamTechnical, ownSeasonName } from "../../web/metadata.mjs";
 import { maskedKey, tmdbDetails, tmdbFacts, tmdbKey, tmdbMatch, tmdbSearch, tmdbTrailers } from "../../web/tmdb.mjs";
 import { choose, filmOf } from "../../web/trailers.mjs";
 
@@ -102,6 +102,28 @@ test("le fournisseur : note sur dix, pays, date de sortie, saisons ; un champ vi
   assert.deepEqual(seasons.get(1), { name: "Saison 1", synopsis: "Le début.", art: "relayé:https://x.invalid/s1.jpg", released: "2008-01-20" });
   assert.deepEqual(seasons.get(2), {});
   assert.equal(seasonDetails(undefined).size, 0);
+});
+
+test("saisons de la fiche : le nom propre près de son numéro, jamais celui qui ne redit que le numéro", () => {
+  // Un nom qui dit autre chose que le numéro est montré, tel quel.
+  for (const named of ["Livre Deux", "Winter Is Coming", "Chapitre 2 : les livres", "Specials", "24 heures"]) {
+    assert.equal(ownSeasonName(named), named);
+  }
+  // Un nom préfixé de son propre étiquette ne garde que ce que l'étiquette ne dit pas.
+  assert.equal(ownSeasonName("Saison 2 : Le début"), "Le début");
+  assert.equal(ownSeasonName("Season 01 - Pilot"), "Pilot");
+  assert.equal(ownSeasonName("Saison 2 – Le trône de fer"), "Le trône de fer");
+  assert.equal(ownSeasonName("S2ème : L'intégrale"), "L'intégrale");
+  // Un nom qui ne redit que le numéro n'est jamais montré, dans quelque langue que ce soit.
+  for (const restating of ["Saison 1", "saison 01", "Season 01", "S1", "s 2", "SAISON II", "Season 2",
+    "Season 1st", "Saison 2e", "Saison 2ère", "Staffel 3", "Stagione 1", "Temporada 4", "Seizoen 2",
+    "Saison III", "II", "2", "S#2", "Saison", "Saison 3"]) {
+    assert.equal(ownSeasonName(restating), undefined, restating);
+  }
+  // Rien de bizarre : vide, non texte, trop long pour un titre de saison.
+  for (const nothing of ["", "   ", null, undefined, 42, {}, "Saison très très longue ".repeat(6)]) {
+    assert.equal(ownSeasonName(nothing), undefined);
+  }
 });
 
 test("l’abonnement gardé : sa fin, ses écrans, un essai — jamais un nom ni un mot de passe", () => {

@@ -31,7 +31,7 @@ import {
 import { bindSourceForm, digest, forgetAndroidHTTP, openPlaylist, sourceLoading, vaultForgetSource, vaultMirrorSource, vaultReadSource } from "./sources.mjs";
 import { canSaveSource, hasSavedSource, savedSource, savedSourceState, persistStorage, forgetSource, saveSource, saveCatalogue, keptCatalogue, forgetCatalogue } from "./saved-source.mjs";
 import { isDue, isDueWhileOpen, listAge as frequencyAge } from "./list-frequency.mjs";
-import { observeCastPortrait } from "./metadata.mjs";
+import { observeCastPortrait, ownSeasonName } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
 import { episodeCode, unwatchedEntry, watchedEntry } from "./watched.mjs";
@@ -2051,12 +2051,13 @@ async function seriesScreen(i) {
   rail.append(back, sleeve(series, "series-cover"), picker);
   const column = el("section", null, "series-episodes");
   const heading = el("div", null, "series-count");
+  const seasonNote = el("p", null, "series-season-note");
   const grid = el("div", null, "episode-list");
   // One trailer for the whole series, with the key and the player of a film's sheet, never one per
   // episode (« je veux les bandes anonces dans la fiche série aussi comme pour les films, pas pour
   // chaque episode, juste pour chaque serie », David, 10/12). It plays over the panel of the episode.
   const trailerSlot = el("div", null, "film-action-slot series-trailer");
-  column.append(badge(uiText("Série"), "kind-series"), el("h1", i.title), trailerSlot, heading, grid);
+  column.append(badge(uiText("Série"), "kind-series"), el("h1", i.title), trailerSlot, heading, seasonNote, grid);
   const panel = el("aside", null, "series-preview");
   const side = el("div", null, "series-side");
   side.append(panel);
@@ -2073,6 +2074,9 @@ async function seriesScreen(i) {
   }
   filmPreview(series, detail, job.signal, { ...trailerOptions(), hideWhenNone: true }).update(series, trailerSlot, side, true);
   const seasonName = n => n === "0" ? uiText("Spéciaux") : uiText("Saison %@", n);
+  // Lot 4 point 5 (MISSION.md, 10/12) : the season the provider described keeps its own name
+  // next to its number and its summary under the heading; the tabs stay light.
+  const seasonFacts = details?.seasons instanceof Map ? details.seasons : null;
   let selectedRow, shown = { season: String(first?.season ?? numbers[0] ?? 1), episode: first?.id };
   for (const number of numbers) {
     const tab = button(seasonName(number), () => display(number));
@@ -2108,7 +2112,11 @@ async function seriesScreen(i) {
   function display(number, preferred) {
     for (const tab of picker.children) tab.setAttribute("aria-pressed", String(tab.dataset.season === number));
     const list = seasons.get(number) || [];
-    heading.replaceChildren(el("strong", seasonName(number)), el("span", textCount(list.length, "épisode", "épisodes")));
+    const fact = seasonFacts?.get(Number(number));
+    const own = fact ? ownSeasonName(fact.name) : undefined;
+    heading.replaceChildren(el("strong", own ? seasonName(number) + " — " + own : seasonName(number)),
+      el("span", textCount(list.length, "épisode", "épisodes")));
+    seasonNote.textContent = fact?.synopsis || "";
     grid.replaceChildren();
     let target;
     for (const ep of list) {
