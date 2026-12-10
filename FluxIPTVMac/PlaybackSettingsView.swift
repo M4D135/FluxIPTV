@@ -1377,7 +1377,7 @@ struct PlaybackSettingsView: View {
     private var recommended: FluxQualityPreset { FluxGraphics.device.recommended }
     private var currentPreset: FluxQualityPreset? {
         FluxQualityPreset.matching(glass: glass, motion: motion, backdrops: stage != .off,
-                                   livePreview: automaticLivePreview, glint: panelGlint)
+                                   livePreview: automaticLivePreview, glint: panelGlint, modest: FluxGraphics.device.modest)
     }
     /// « Automatique » holds while the settings are those of the preset it chose.
     private var automaticShown: Bool { automaticQuality && currentPreset == recommended }
@@ -1436,7 +1436,8 @@ struct PlaybackSettingsView: View {
                                 subtitle: InterfaceLanguage.format("Suit l’appareil : %@ sur celui-ci.", InterfaceLanguage.text(recommended.title)),
                                 selected: automaticShown, action: applyAutomatic)
                     ForEach(FluxQualityPreset.allCases) { preset in
-                        qualityTile(id: preset.rawValue, symbol: preset.symbol, title: preset.title, subtitle: preset.subtitle,
+                        qualityTile(id: preset.rawValue, symbol: preset.symbol, title: preset.title,
+                                    subtitle: preset.subtitle(modest: FluxGraphics.device.modest),
                                     selected: !automaticShown && currentPreset == preset,
                                     badge: preset == recommended ? "CONSEILLÉ" : nil) { apply(preset) }
                     }
@@ -1694,7 +1695,10 @@ struct PlaybackSettingsView: View {
             #if os(macOS) || os(tvOS)
             backdropsSection
             #endif
-            section("Couleurs des écrans", "Les repères de chaque écran et son fond uni.") {
+            // « sert a quoi ça on a plus de fond uni » (David, 10/12) : said as what it changes
+            // today — the colour of the markers of a screen, and that of its background only
+            // where the studio leaves it without a picture.
+            section("Couleurs des écrans", "La couleur des repères de chaque écran (titres, barres, touches) et celle de son fond quand il n’a pas d’image.") {
                 environmentColours(.cinema, selection: $cinemaTheme)
                 environmentColours(.videoClub, selection: $seriesTheme)
                 environmentColours(.livingRoom, selection: $tvTheme)

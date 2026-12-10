@@ -395,9 +395,12 @@ public enum FluxQualityPreset: String, CaseIterable, Identifiable, Sendable {
     /// lever des choses peu visibles, ne pas nuire a la qualité" (David,
     /// 28/11). The reflection that crosses the panel goes first, then the
     /// movements and the glass; the pictures and the previews stay.
-    public var subtitle: String {
+    /// `modest`: one of the slowest machines, where Fluide stops more.
+    public func subtitle(modest: Bool = false) -> String {
         switch self {
-        case .fluid: "Ni verre, ni mouvement, ni reflet : le plus léger. Les fonds et l’aperçu des chaînes restent."
+        case .fluid: modest
+            ? "Ni verre, ni mouvement, ni reflet, ni aperçu automatique des chaînes. Les fonds restent."
+            : "Ni verre, ni mouvement, ni reflet : le plus léger. Les fonds et l’aperçu des chaînes restent."
         case .balanced: "Tout, sauf le reflet qui traverse un panneau quand la télécommande y entre."
         case .quality: "Tout : verre, mouvements et inclinaison de la sélection, reflet du panneau, fonds et aperçus."
         }
@@ -422,17 +425,23 @@ public enum FluxQualityPreset: String, CaseIterable, Identifiable, Sendable {
     public var backdrops: Bool { true }
     /// Every preset starts the preview of a channel, a second after the
     /// selection rests: "apercu automatique des chaines tv activé 1s par
-    /// defaut aussi" (David, 28/11). Until the 0.9.16 Fluide took it away.
-    public var livePreview: Bool { true }
+    /// defaut aussi" (David, 28/11) — except, since the 0.9.65, Fluide on one
+    /// of the slowest machines (`FluxDeviceClass.modest`): a preview opens a
+    /// stream at every rest of the remote, and the page already stops it in
+    /// Fluide on a television. « ameliore la fluidité sur les machines
+    /// faibles » (David, 10/12). The switch of Réglages › Graphismes turns it
+    /// on again.
+    public func livePreview(modest: Bool) -> Bool { !(modest && self == .fluid) }
     /// The part of the screen that holds the remote: a still edge costs
     /// nothing; the glint that crosses it is a motion.
     public var glint: FluxPanelGlint { self == .quality ? .glint : .edge }
 
     /// The preset that these settings are, if they are one.
     public static func matching(glass: Bool, motion: Bool, backdrops: Bool, livePreview: Bool,
-                                glint: FluxPanelGlint) -> FluxQualityPreset? {
+                                glint: FluxPanelGlint, modest: Bool = false) -> FluxQualityPreset? {
         allCases.first {
-            $0.glass == glass && $0.motion == motion && $0.backdrops == backdrops && $0.livePreview == livePreview
+            $0.glass == glass && $0.motion == motion && $0.backdrops == backdrops
+                && $0.livePreview(modest: modest) == livePreview
                 && $0.glint == glint
         }
     }

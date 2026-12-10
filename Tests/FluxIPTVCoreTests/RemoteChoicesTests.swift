@@ -17,9 +17,11 @@ final class RemoteChoicesTests: XCTestCase {
         XCTAssertEqual(tv("AppleTV14,1"), .appleTV4K)
         XCTAssertEqual(tv("iPhone15,2"), .unknown)
         XCTAssertEqual(tv(""), .unknown)
-        // Qualité on every Apple TV and every Mac since the 0.9.17 ("bench
-        // moins severe"); the chip still sets the size of the pictures.
-        XCTAssertEqual(FluxDeviceClass.appleTVHD.recommended, .quality)
+        // Qualité on every Apple TV 4K and every Mac since the 0.9.17 ("bench
+        // moins severe"). The Apple TV HD is given Fluide again: « c tres lent
+        // en mode fluide sur appletv chambre et ça conseille pourtant qualité,
+        // nimp » (David, 10/12). The chip still sets the size of the pictures.
+        XCTAssertEqual(FluxDeviceClass.appleTVHD.recommended, .fluid)
         XCTAssertEqual(FluxDeviceClass.appleTV4KFirst.recommended, .quality)
         XCTAssertEqual(FluxDeviceClass.appleTV4K.recommended, .quality)
         XCTAssertEqual(FluxDeviceClass.macIntel.recommended, .quality)

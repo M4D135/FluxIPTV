@@ -10369,18 +10369,18 @@
     }
    }
   },
-  "Les repères de chaque écran et son fond uni.": {
+  "La couleur des repères de chaque écran (titres, barres, touches) et celle de son fond quand il n’a pas d’image.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Les repères de chaque écran et son fond uni."
+      "value": "La couleur des repères de chaque écran (titres, barres, touches) et celle de son fond quand il n’a pas d’image."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Each screen's markers and its solid background."
+      "value": "The colour of each screen's markers (titles, bars, keys) and of its background when it has no picture."
      }
     }
    }
@@ -11517,6 +11517,22 @@
      "stringUnit": {
       "state": "translated",
       "value": "No glass, no motion, no reflection: the lightest. Backgrounds and channel preview remain."
+     }
+    }
+   }
+  },
+  "Ni verre, ni mouvement, ni reflet, ni aperçu automatique des chaînes. Les fonds restent.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ni verre, ni mouvement, ni reflet, ni aperçu automatique des chaînes. Les fonds restent."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No glass, no motion, no reflection, no automatic channel preview. Backgrounds remain."
      }
     }
    }
