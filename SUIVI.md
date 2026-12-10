@@ -1,5 +1,15 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 10 décembre, 13 h 26 · 0.9.62 (104) installée sur les deux Apple TV, jamais lancées
+
+David, 10/12 : « go installe r sur appletv ». État avant (13 h 24) : `Chambre | processus FLUX : [] | installée :
+[('Dock IPTV', '0.9.60', '102')]` et `Séjour | processus FLUX : ['FluxIPTVTV'] | installée : [('Dock IPTV', '0.9.60',
+'102')]` ; les deux écrans éteints (`backlightState` « off ») : sur Séjour l'application restait ouverte en arrière-plan,
+télévision éteinte. Pour chaque appareil, application de production construite pour l'appareil (`FluxIPTVTV.app
+com.m4d135.FluxIPTV.tv 0.9.62 104`) puis installée par-dessus (données gardées, sortie 0), jamais lancée. État après
+(13 h 26) : `Chambre | processus FLUX : [] | installée : [('Dock IPTV', '0.9.62', '104')]` et `Séjour | processus
+FLUX : [] | installée : [('Dock IPTV', '0.9.62', '104')]`. Aucun identifiant d'appareil ni d'équipe affiché ni laissé.
+
 ## 10 décembre, 13 h 25 · 0.9.62 (104) publiée — portes vertes, six paquets déposés et vérifiés, site publié, branche poussée
 
 David, 10/12 : « prend les meilleures décisions et termine ce projet ».
