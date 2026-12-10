@@ -23696,6 +23696,22 @@
      }
     }
    }
+  },
+  "La playlist mentionne un autre fournisseur ; la page ne suit que celui qui la sert.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La playlist mentionne un autre fournisseur ; la page ne suit que celui qui la sert."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The playlist names another provider; the page follows only the one serving it."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

@@ -59,6 +59,11 @@ class HttpSource implements Closeable {
 
     static class Forbidden extends IOException {}
 
+    /** A playlist that names another provider. The relay does not chase a second provider, but
+        this is not an unreachable provider either: fetch answers it a code of its own, so the
+        page can tell the two apart instead of blaming the browser (audit of 0.9.61, finding 3). */
+    static final class OtherProvider extends IllegalArgumentException {}
+
     static final class Resource {
         final URI url;
         final boolean parentHTTPS;
@@ -235,6 +240,10 @@ class HttpSource implements Closeable {
             }
         } catch (Forbidden denied) {
             return new Response(403, "text/plain");
+        } catch (OtherProvider other) {
+            // A playlist of this provider naming another one: the relay does not follow it there,
+            // and says so with a code of its own rather than the 502 of an unreachable provider.
+            return new Response(421, "text/plain");
         } catch (IllegalArgumentException | IOException ignored) {
             // Provider URLs can contain credentials. Do not copy upstream exceptions into logs or the UI.
         } finally { if (conn != null) release(conn); }
@@ -407,7 +416,7 @@ class HttpSource implements Closeable {
         URI url = resolve(base, value);
         if ("https".equalsIgnoreCase(url.getScheme()) && url.getHost() != null && url.getRawUserInfo() == null)
             return url.toASCIIString();
-        if (!origin.equals(originOf(url))) throw new IllegalArgumentException("Playlist changes provider");
+        if (!origin.equals(originOf(url))) throw new OtherProvider("Playlist changes provider");
         return proxy + pathAndQuery(url);
     }
 

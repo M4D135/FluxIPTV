@@ -5,6 +5,10 @@ import { languageDisplay } from "./locale-names.mjs";
 import { interfaceLocale } from "./interface-language.mjs";
 import { bestAudio, hlsSettings, keptCuts, reconnectDelay, streamBuffer } from "./stream-policy.mjs";
 
+// The code HttpSource answers a playlist that names another provider, so the page can say what it
+// does not do instead of a bare status (audit of 0.9.61, finding 3). Kept in step with the Java.
+const OTHER_PROVIDER = 421;
+
 const libraries = new Map();
 function loadLibrary(name, file) {
   if (!libraries.has(name)) {
@@ -473,8 +477,10 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
         const format = method === "hls" || ext === "m3u8" ? "HLS" :
           method === "ts" || ["ts", "m2ts"].includes(ext) ? "MPEG-TS" : "Vidéo";
         const http = Number.isInteger(status) && status >= 400 && status <= 599;
+        // A failure the page can name better than a bare status says itself (the relay's 421,
+        // audit of 0.9.61, finding 3); any other failure keeps the form it had.
         if (http || !failures.get(format)?.http)
-          failures.set(format, { http, status, text: format + " — " + (http ? "HTTP " + status : reason) });
+          failures.set(format, { http, status, text: format + " — " + (outcome.told || (http ? "HTTP " + status : reason)) });
         next();
       }
       const patience = Math.min(90, Math.max(5, Number(timeoutSeconds()) || 20)), timeout = 1000 * patience;
@@ -671,13 +677,20 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
             if (best >= 0 && best !== engine.audioTrack && !audioChosen) engine.audioTrack = best;
           });
           engine.on(Hls.Events.ERROR, (_event, error) => {
-            if (error.fatal)
+            if (error.fatal) {
+              // A playlist served by one provider naming another: the relay does not chase it, and
+              // the page says that instead of blaming the browser or hiding behind a status
+              // (audit of 0.9.61, finding 3). VLC reads such a playlist; the page does not follow.
+              const told = error.response?.code === OTHER_PROVIDER
+                ? "La playlist mentionne un autre fournisseur ; la page ne suit que celui qui la sert." : "";
               failed(
-                error.type === Hls.ErrorTypes.NETWORK_ERROR
+                told || (error.type === Hls.ErrorTypes.NETWORK_ERROR
                   ? "La playlist HLS ou un segment vidéo est inaccessible depuis ce navigateur."
-                  : "Le navigateur ne peut pas décoder ce flux HLS.",
+                  : "Le navigateur ne peut pas décoder ce flux HLS."),
                 error.response?.code,
+                told ? { told } : {},
               );
+            }
           });
           if (Hls.Events.MANIFEST_LOADED) engine.on(Hls.Events.MANIFEST_LOADED, () => { received = true; });
           engine.on(Hls.Events.MANIFEST_PARSED, begin);

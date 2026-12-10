@@ -91,7 +91,7 @@ public final class HttpSourceTest {
             assert text.contains(source.proxy + resource) : resource;
         assert !text.contains(PROVIDER);
         assert get(source, "/foreign").code == 403 && get(source, "/other-port").code == 403;
-        assert get(source, "/bad.m3u8").code >= 400;
+        assert get(source, "/bad.m3u8").code == 421;
         int previous = opened;
         assert get(source, "/loop").code == 502 && opened - previous <= 7;
         HttpSource.Response range = source.fetch(URI.create(source.proxy + "/range"), "GET", Collections.singletonMap("Range", "bytes=5-8"));
