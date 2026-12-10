@@ -59,7 +59,10 @@ final class UpdateAccess {
     private static volatile long needed = -1;
 
     private final Activity activity;
-    private Thread worker;
+    // One download at a time for the whole application: an activity made again (little memory,
+    // « Ne pas conserver les activités ») finds the one already running (audit of 0.9.61, finding 2).
+    private static Thread worker;
+    private static long workingBuild;
 
     UpdateAccess(Activity activity) { this.activity = activity; }
 
@@ -103,8 +106,8 @@ final class UpdateAccess {
             if ("start".equals(action)) {
                 UpdatePackage update = UpdatePackage.announced(command.getString("version"), command.getLong("build"));
                 if (update == null || update.build <= installedBuild()) { result.confirm("{\"ok\":false}"); return; }
-                start(update);
-                result.confirm("{\"ok\":true}");
+                // The same version asked again goes on; another one waits for the first to end, and says so.
+                result.confirm(start(update) ? "{\"ok\":true}" : "{\"ok\":false,\"busy\":true}");
                 return;
             }
             result.confirm("{\"ok\":false}");
@@ -116,8 +119,16 @@ final class UpdateAccess {
         return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
     }
 
-    private synchronized void start(UpdatePackage update) {
-        if (worker != null && worker.isAlive()) return;
+    private boolean start(UpdatePackage update) {
+        synchronized (UpdateAccess.class) {
+            if (worker != null && worker.isAlive()) return update.build == workingBuild;
+            workingBuild = update.build;
+            launch(update);
+            return true;
+        }
+    }
+
+    private void launch(UpdatePackage update) {
         received = 0;
         expected = 0;
         reason = "";

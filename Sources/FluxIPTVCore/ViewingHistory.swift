@@ -8,6 +8,8 @@ public struct ViewingHistory: Codable, Sendable {
         public let duration: Double
         public let updated: Date
         private(set) public var previouslyCompleted: Bool? = nil
+        /// Where a title marked seen by hand was being watched: « non vu » gives it back.
+        private(set) public var resumeAt: Double? = nil
         public var completed: Bool {
             previouslyCompleted == true || (duration > 0 && fraction >= 0.95)
         }
@@ -44,15 +46,22 @@ public struct ViewingHistory: Codable, Sendable {
         if index + 1 < ids.count { return ids[index + 1] }
         return ids.first { entries[$0]?.completed != true } ?? first
     }
-    /// Marked by hand (David, 9/12): seen to its end, nothing to resume.
+    /// Marked by hand (David, 9/12): seen to its end, nothing to resume. The place it was being
+    /// watched at is kept, so that « non vu » gives it back: one mark made by mistake destroyed it
+    /// (audit of 0.9.61, finding 4).
     public mutating func markWatched(id: String, now: Date = Date()) {
         guard !id.isEmpty else { return }
-        let duration = entries[id].map { $0.duration > 0 ? $0.duration : 1 } ?? 1
-        entries[id] = Entry(id: id, seconds: duration, duration: duration, updated: entries[id]?.updated ?? now,
-                            previouslyCompleted: true)
+        let old = entries[id]
+        let duration = old.map { $0.duration > 0 ? $0.duration : 1 } ?? 1
+        let kept = old?.resumable == true ? old?.seconds : old?.resumeAt
+        entries[id] = Entry(id: id, seconds: duration, duration: duration, updated: old?.updated ?? now,
+                            previouslyCompleted: true, resumeAt: kept)
     }
-    /// Neither seen nor to resume.
-    public mutating func markUnwatched(id: String) { entries.removeValue(forKey: id) }
+    /// Neither seen nor to resume — unless it was being watched when it was marked seen: its place comes back.
+    public mutating func markUnwatched(id: String) {
+        guard let old = entries[id], let place = old.resumeAt, old.duration > 0 else { entries.removeValue(forKey: id); return }
+        entries[id] = Entry(id: id, seconds: place, duration: old.duration, updated: old.updated)
+    }
     public mutating func remove(id: String) { entries.removeValue(forKey: id) }
     public mutating func clear() { entries.removeAll() }
 }

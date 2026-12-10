@@ -1,5 +1,36 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 10 décembre · 0.9.62 en préparation — rien de publié depuis la 0.9.61
+
+**0.9.61 (103), publiée le 9/12** : jaquettes revenues sur Android (une liste gardée avant le relais d'images
+est relue une fois), enchaînement des épisodes (compte à rebours de 10 s, « Enchaîner les épisodes »), liste
+des épisodes dans le lecteur, épisodes vus et non vus, proposition des épisodes précédents. Sur Apple, ces
+nouveautés compilent mais n'ont pas été vues tourner.
+
+**Depuis, sur la branche, commits locaux** (David, 10/12 : « go à fond améliorer ce soft », puis « go bosser
+solo alors et termine tout le boulot ») — journal complet : `claude-qa/release-0.9.62/spark/RAPPORT.md` :
+- `e7121d9` Android dit pourquoi une mise à jour est refusée et vérifie la place ; le site répond une page
+  d'aide à une adresse inconnue (configuration validée, pas appliquée sur le serveur).
+- `f024653` Interface en français et en anglais seulement ; les 31 autres langues gardées dans `archives/`.
+- `e635f02` Préréglages Automatique, Fluide, Équilibré, Qualité sur la page ; Fluide vraiment léger ; moteur
+  allégé (peinture par touche divisée par 3,4 dans Films et 4,1 sur l'accueil en Fluide).
+- `532145f` Paquet Android de 75,2 à 63,5 Mo sans retirer de fond (versions 1920 pour les télés, fichiers du
+  site hors des paquets) ; le tri des fonds attend David (`claude-qa/release-0.9.62/fonds/planche.html`).
+- `66038f1` Bande-annonce de la série, clé TMDB dans les réglages de la page, ce que le fournisseur donne
+  enfin lu (numéro et rattrapage des chaînes, date d'ajout, note, image et son du flux, abonnement).
+- `882bf48` Reprise espacée des chaînes qui coupent, tampon qui s'adapte, meilleure piste son, son
+  numérique vers l'ampli (Android, coupé par défaut).
+- `30d1ebe` Verre liquide partout en Qualité, Android TV compris.
+- Restes : marque « vu » par erreur qui ne détruit plus la place reprise (page et Apple), badge d'épisode
+  sans numéro, seconde mise à jour Android pendant un téléchargement.
+
+**Vérifié** : portes web, JVM, Android, Swift, Mac, tvOS, iOS ; banc de fluidité (catalogue factice de
+50 000 titres) ; écrans de la page dans Chrome. **Pas vérifié** : rien sur les appareils de David, aucune
+bande-annonce réelle, aucun flux réel ; les fiches Apple modifiées n'ont pas été vues au simulateur.
+
+**Attend David** : le tri des fonds, la clé TMDB (facultative), Cinemeta comme source (choix), la branche
+envoyée sur GitHub le 9/12, le feu vert pour publier la 0.9.62.
+
 ## 7 décembre, 13 h 32 · 0.9.60 (102) installée sur les deux Apple TV, jamais lancées
 
 **Chambre et Séjour sont en 0.9.60 (102).** État avant (vers 13 h 31) : `Chambre | processus

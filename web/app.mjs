@@ -34,6 +34,7 @@ import { isDue, isDueWhileOpen, listAge as frequencyAge } from "./list-frequency
 import { observeCastPortrait } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
+import { episodeCode, unwatchedEntry, watchedEntry } from "./watched.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
 import { dockOrder, screenNavigation, onHold, transitionRoomHistory, previousRoom } from "./desktop.mjs";
@@ -1600,12 +1601,13 @@ function watchMarker(node, key) {
 async function setWatched(item, watched) {
   const key = await keyFor(item);
   const saved = storeGet("progress", {});
+  const before = viewed[key], legacy = saved[key];
   delete saved[key];
   storePut("progress", saved);
-  if (watched) {
-    const code = item.season != null ? "S" + item.season + " · E" + item.episode : viewed[key]?.code;
-    viewed[key] = { ...viewed[key], seriesKey: item.seriesKey ?? viewed[key]?.seriesKey, code, completed: true, resumable: false, fraction: 1, time: viewed[key]?.time || 0 };
-  } else delete viewed[key];
+  // A place being watched is kept under « vu », and « non vu » gives it back (watched.mjs).
+  const next = watched ? watchedEntry(before, { code: episodeCode(item), seriesKey: item.seriesKey, legacy }) : unwatchedEntry(before);
+  if (next) viewed[key] = next;
+  else delete viewed[key];
   storePut("viewed", viewed);
   for (const marker of document.querySelectorAll("[data-watch-key]")) {
     if (marker.dataset.watchKey === key) watchMarker(marker, key);
@@ -1641,7 +1643,7 @@ function recordPosition() {
   const resumable = !complete && media.currentTime >= 30 && media.duration - media.currentTime >= 30;
   if (complete) delete saved[resumeKey];
   else saved[resumeKey] = Math.floor(media.currentTime);
-  const code = nowPlaying?.kind === "episode" && nowPlaying.season != null ? "S" + nowPlaying.season + " · E" + nowPlaying.episode : viewed[resumeKey]?.code;
+  const code = (nowPlaying?.kind === "episode" && episodeCode(nowPlaying)) || viewed[resumeKey]?.code;
   viewed[resumeKey] = { seriesKey: nowPlaying?.seriesKey, code, completed: viewed[resumeKey]?.completed || complete, resumable, fraction: media.currentTime / media.duration, time: Date.now() };
   storePut("progress", saved);
   storePut("viewed", viewed);
@@ -2017,7 +2019,7 @@ async function seriesScreen(i) {
     const still = el("div", null, "series-still");
     const photo = safeImage(ep.art || i.backdrop || i.art);
     if (photo) still.append(image(photo));
-    const code = "S" + ep.season + " · E" + ep.episode;
+    const code = episodeCode(ep) || ep.title;
     still.append(badge(code));
     const tags = el("div", null, "tags");
     for (const tag of [ep.duration, ep.released || series.year, (ep.rating || series.rating) && "★ " + (ep.rating || series.rating), ...String(series.genre || "").split(/[,·]/)]) {

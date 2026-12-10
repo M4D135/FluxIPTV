@@ -204,7 +204,10 @@ export async function checkPlatformUpdate({ manual = false } = {}) {
       };
       const update = button(t("Mettre à jour"), () => {
         if (busy) return;
-        if (direct({ action: "start", version: latest.version, build: latest.build })?.ok !== true) return failed();
+        const started = direct({ action: "start", version: latest.version, build: latest.build });
+        // Another version already on its way: it installs first, and this key says so (audit of 0.9.61, finding 2).
+        if (started?.busy) { status.textContent = t("Une autre mise à jour se télécharge déjà : elle s’installe d’abord."); return; }
+        if (started?.ok !== true) return failed();
         status.textContent = updateStatusText({ ok: true, state: "downloading" });
         show(true);
         watch = setInterval(() => {

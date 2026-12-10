@@ -59,6 +59,27 @@ final class ViewingHistoryTests: XCTestCase {
         XCTAssertEqual(h.episodeToResume(among: ["x1", "x2"]), "x1")
     }
     /// « Marquer comme vu » / « Marquer comme non vu » (David, 9/12).
+    /// « vu » by mistake, then « non vu »: the place being watched comes back (audit of 0.9.61, finding 4).
+    func testAMarkMadeByMistakeKeepsThePlace() throws {
+        var h = ViewingHistory()
+        h.record(id: "film", seconds: 1800, duration: 6000)
+        h.markWatched(id: "film")
+        XCTAssertNil(h.resumeSeconds(for: "film"))
+        XCTAssertEqual(h.entries["film"]?.completed, true)
+        h.markUnwatched(id: "film")
+        XCTAssertEqual(h.resumeSeconds(for: "film"), 1800)
+        XCTAssertEqual(h.entries["film"]?.completed, false)
+        // Marked twice, the place survives, and through the storage of the device.
+        h.markWatched(id: "film"); h.markWatched(id: "film")
+        let kept = try JSONDecoder().decode(ViewingHistory.self, from: JSONEncoder().encode(h))
+        var again = kept
+        again.markUnwatched(id: "film")
+        XCTAssertEqual(again.resumeSeconds(for: "film"), 1800)
+        // A title never begun is simply forgotten.
+        h.markWatched(id: "new"); h.markUnwatched(id: "new")
+        XCTAssertNil(h.entries["new"])
+    }
+
     func testMarkedByHand() {
         var h = ViewingHistory()
         h.markWatched(id: "never")

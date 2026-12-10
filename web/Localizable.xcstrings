@@ -23504,6 +23504,22 @@
      }
     }
    }
+  },
+  "Une autre mise à jour se télécharge déjà : elle s’installe d’abord.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Une autre mise à jour se télécharge déjà : elle s’installe d’abord."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Another update is already downloading: it installs first."
+     }
+    }
+   }
   }
  },
  "version": "1.0"
