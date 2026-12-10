@@ -90,7 +90,8 @@ const keptDB = "flux.kept-list", keptStore = "kept", keptCap = 64 * 1024 * 1024;
 const breath = () => new Promise(resolve => setTimeout(resolve));
 
 // `list` is { items, account, transportOrigin }; `build` is the application that read it.
-export async function saveCatalogue(list, build, signal) {
+// `cap` is the room a kept list may take, for the tests that do not write sixty-four megabytes.
+export async function saveCatalogue(list, build, signal, cap = keptCap) {
   if (!canSaveSource || !Array.isArray(list?.items) || !list.items.length) return;
   const savedAt = Date.now();
   // A long list is written in slices, so that the remote keeps its answer meanwhile.
@@ -104,7 +105,9 @@ export async function saveCatalogue(list, build, signal) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(lines.join("\n")));
   // Over the cap the list is not kept and the one kept before it stays: a box must not be filled.
-  if (ciphertext.byteLength > keptCap) return;
+  // The refusal is told apart (audit of 0.9.61, finding 8): the page must never say the list
+  // stays on the device when it does not.
+  if (ciphertext.byteLength > cap) return null;
   try {
     await record("put", { key, iv, ciphertext, savedAt, build: build ?? null, size: ciphertext.byteLength }, signal, keptList, keptDB, keptStore);
   } catch { throw storageError(); }

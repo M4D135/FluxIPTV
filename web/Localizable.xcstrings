@@ -23584,6 +23584,22 @@
      }
     }
    }
+  },
+  "la liste est trop grande pour être gardée sur l’appareil ; elle est relue chez le fournisseur à chaque ouverture": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "la liste est trop grande pour être gardée sur l’appareil ; elle est relue chez le fournisseur à chaque ouverture"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "the list is too large to be kept on the device; it is read again at its provider at every opening"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

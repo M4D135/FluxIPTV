@@ -64,7 +64,10 @@ test("the list of a source is kept on the device, closed to whoever reads its st
   assert.deepEqual(await savedCatalogue(), whole);
   // An empty list is not worth keeping, and a source that is left takes its list with it.
   assert.equal(await saveCatalogue({ items: [] }, 91), undefined);
-  assert.notEqual(await savedCatalogue(91), undefined);
+  // Over the cap the list is not kept, and the refusal is told apart (audit of 0.9.61, finding 8):
+  // null says « too large to stay on the device », undefined says nothing was even worth keeping.
+  assert.equal(await saveCatalogue({ items, account: { endpoints: ["http://provider.invalid:8080/"] } }, 91, undefined, 10), null);
+  assert.notEqual(await savedCatalogue(91), undefined, "the list kept before stays");
   await forgetCatalogue();
   assert.equal(await savedCatalogue(91), undefined);
 });

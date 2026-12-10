@@ -425,6 +425,14 @@ async function keepList(read) {
   try {
     const { build } = await installedRelease();
     const savedAt = await saveCatalogue({ items: read.items, account: read.account, transportOrigin: read.transportOrigin }, build);
+    // Over the cap the list is not kept (audit of 0.9.61, finding 8): the Diagnostic says why it
+    // is read again at every opening, and the card of the settings must not claim a list stays on
+    // the device when none does — the one kept before, if any, still opens.
+    if (savedAt === null) {
+      recordRestoreCause("liste-trop-grosse");
+      if (!await keptCatalogue(build).catch(() => undefined)) listDate = 0;
+      return;
+    }
     if (savedAt && source === read) listDate = savedAt;
     if (savedAt) markSourceKept();
   } catch (error) { if (error?.storageFault) recordRestoreCause("stockage-illisible"); }
@@ -438,6 +446,7 @@ const restoreCauseLabels = {
   "stockage-illisible": () => uiText("le stockage privé de l’application est illisible"),
   "fenetre-ouverte": () => uiText("une fenêtre ouverte bloquait la reprise de la source"),
   "coffre-vide": () => uiText("ni le stockage de la page ni le coffre de l’application n’ont la source"),
+  "liste-trop-grosse": () => uiText("la liste est trop grande pour être gardée sur l’appareil ; elle est relue chez le fournisseur à chaque ouverture"),
 };
 function recordRestoreCause(cause) {
   try { localStorage.setItem(restoreCauseKey, cause); } catch {}
