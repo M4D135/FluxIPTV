@@ -1,6 +1,6 @@
 {
   "id": "fr.estrasse.fluxiptv",
-  "version": "0.9.62",
+  "version": "0.9.63",
   "type": "web",
   "main": "index.html",
   "title": "Dock IPTV",

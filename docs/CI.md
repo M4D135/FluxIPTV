@@ -1,4 +1,4 @@
-# GitHub Actions — Dock IPTV 0.9.62 — build 104
+# GitHub Actions — Dock IPTV 0.9.63 — build 105
 
 Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions/workflows/ci.yml) vérifie le commit indiqué en tête de chaque exécution. Il fonctionne sur `main`, sur les branches `work/three-rooms-*`, sur les pull requests et par lancement manuel.
 
