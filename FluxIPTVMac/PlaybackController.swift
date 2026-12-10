@@ -504,6 +504,15 @@ final class PlaybackController: ObservableObject {
     private var pendingVLCURL: URL?
     private weak var surface: PlatformVideoView?
     weak var pictureLayer: AVPlayerLayer?
+    /// When each stream was cut while the application runs, by the id of its
+    /// title and never by an address: its cache grows after repeated cuts and
+    /// comes back once it holds (`StreamPolicy`).
+    private var streamCuts: [String: [Date]] = [:]
+    #if os(tvOS)
+    private var displayMatch: Task<Void, Never>?
+    private var displayRelease: Task<Void, Never>?
+    private var displayMatched = false
+    #endif
     // MARK: The opening of a channel
 
     /// What each channel was last seen with (`LiveStreamMemory`): the next
@@ -663,6 +672,10 @@ final class PlaybackController: ObservableObject {
     private func startAttempt() {
         cancelEngine()
         playbackError = nil
+        // The cache of Réglages › Lecture, raised while this stream falters.
+        if let id = playingItem?.id {
+            activeSettings.cacheMS = StreamPolicy.cacheMS(settings: settings.cacheMS, cuts: streamCuts[id] ?? [], now: Date(), live: playsLive)
+        }
         if playsLive {
             // A form that gave one engine nothing at all gives the other one nothing either.
             while attempts.indices.contains(index), !lastChance, silentURLs.contains(attempts[index].url) { index += 1 }
@@ -778,6 +791,50 @@ final class PlaybackController: ObservableObject {
         configureNative(AVPlayerItem(url: url), url: url, token: token)
     }
 
+    #if os(tvOS)
+    /// « exploiter tout le flux niveau qualité image et son » (David, 10/12).
+    /// An Apple TV whose owner asked tvOS to match the content (Réglages ›
+    /// Vidéo et audio › Adapter au contenu) is told what a film is: its
+    /// dynamic range and its frame rate, as its own file or list says them.
+    /// tvOS matches on its own only the picture of its own player; the
+    /// picture of this one is drawn in a layer of the application. Never for
+    /// a channel: a remote that runs down the channels would have the screen
+    /// change mode at each of them. Nothing is asked when tvOS has it off, or
+    /// when Réglages › Lecture turns it off.
+    private func matchDisplay(to asset: AVAsset, token: UUID) {
+        guard playingItem?.kind != .live, settings.displayMatching,
+              let manager = Self.displayManager, manager.isDisplayCriteriaMatchingEnabled else { return }
+        displayMatch?.cancel()
+        displayRelease?.cancel()
+        displayMatch = Task { @MainActor [weak self] in
+            let criteria = try? await asset.load(.preferredDisplayCriteria)
+            guard let self, self.generation == token, !Task.isCancelled else { return }
+            guard let criteria else { self.releaseDisplay(); return }
+            manager.preferredDisplayCriteria = criteria
+            self.displayMatched = true
+        }
+    }
+
+    /// The screen goes back to its own setting a moment after the film
+    /// stops: an episode that follows another keeps the mode they share.
+    private func releaseDisplay() {
+        displayMatch?.cancel()
+        guard displayMatched else { return }
+        displayRelease?.cancel()
+        displayRelease = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self, !Task.isCancelled else { return }
+            Self.displayManager?.preferredDisplayCriteria = nil
+            self.displayMatched = false
+        }
+    }
+
+    private static var displayManager: AVDisplayManager? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        return (windows.first(where: \.isKeyWindow) ?? windows.first)?.avDisplayManager
+    }
+    #endif
+
     private func configureNative(_ media: AVPlayerItem, url: URL, token: UUID) {
         // An AVPlayer that has failed cannot recover by replacing its item.
         // Keep healthy players (including live previews), but retire a failed one.
@@ -788,6 +845,7 @@ final class PlaybackController: ObservableObject {
         media.preferredPeakBitRate = activeSettings.nativePeakBitrate
         #if os(tvOS)
         media.preferredMaximumResolution = UIScreen.main.nativeBounds.size
+        matchDisplay(to: media.asset, token: token)
         #endif
         player.automaticallyWaitsToMinimizeStalling = activeSettings.nativeWait
         playerObservation = nativePlayer.publisher(for: \.status, options: [.initial, .new])
@@ -1508,9 +1566,21 @@ final class PlaybackController: ObservableObject {
         #endif
     }
 
+    private func noteCut(_ id: String) {
+        let now = Date()
+        streamCuts[id] = StreamPolicy.kept((streamCuts[id] ?? []) + [now], now: now)
+        // A few streams at most: the one cut longest ago is forgotten first.
+        if streamCuts.count > 64,
+           let oldest = streamCuts.min(by: { ($0.value.last ?? .distantPast) < ($1.value.last ?? .distantPast) })?.key {
+            streamCuts.removeValue(forKey: oldest)
+        }
+    }
+
     private func fail(token: UUID, reason: String, silent: Bool = false) {
         guard generation == token else { return }
         lastDiagnostic = reason
+        // A stream that was playing and stopped: it opens again with more cache.
+        if !opening, !silent, hasPlayed, let id = playingItem?.id { noteCut(id) }
         #if !os(macOS) || FLUX_MAC_VLC
         if !silent, transportBuffer != nil, attempts.indices.contains(index),
            opening || (!userPaused && activeSettings.canReconnect(isLive: true, attempt: reconnectCount)) {
@@ -1615,6 +1685,9 @@ final class PlaybackController: ObservableObject {
         pendingResume = nil
         endedItemID = nil
         cancelEngine()
+        #if os(tvOS)
+        releaseDisplay()
+        #endif
         liveWindow = LivePlaybackWindow()
         playingItem = nil; playbackError = nil; attemptLabel = ""
         urls = []; attempts = []; index = 0; userPaused = false; preferredEngine = nil; reconnectCount = 0

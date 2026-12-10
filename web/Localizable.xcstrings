@@ -2513,6 +2513,38 @@
     }
    }
   },
+  "Adapter l’écran au film": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Adapter l’écran au film"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Match the screen to the film"
+     }
+    }
+   }
+  },
+  "Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "When “Match Content” is on in the Apple TV settings, the screen takes the dynamic range (HDR, Dolby Vision) and the frame rate of the film or episode the Apple player is showing."
+     }
+    }
+   }
+  },
   "Apple AVPlayer": {
    "localizations": {
     "fr": {
