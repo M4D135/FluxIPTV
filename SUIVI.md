@@ -10,6 +10,10 @@ com.m4d135.FluxIPTV.tv 0.9.62 104`) puis installée par-dessus (données gardée
 (13 h 26) : `Chambre | processus FLUX : [] | installée : [('Dock IPTV', '0.9.62', '104')]` et `Séjour | processus
 FLUX : [] | installée : [('Dock IPTV', '0.9.62', '104')]`. Aucun identifiant d'appareil ni d'équipe affiché ni laissé.
 
+**Profil de signature renouvelé** : le profil gratuit repris par la première installation expirait le 11/12 à 0 h 59
+(l'application n'aurait plus démarré). Mis de côté, Xcode en a refait un, valable jusqu'au **17/12/2026 à 13 h 27** ;
+l'application a été reconstruite et réinstallée avec lui sur Chambre puis Séjour (13 h 27, sorties 0, même état après).
+
 ## 10 décembre, 13 h 25 · 0.9.62 (104) publiée — portes vertes, six paquets déposés et vérifiés, site publié, branche poussée
 
 David, 10/12 : « prend les meilleures décisions et termine ce projet ».
