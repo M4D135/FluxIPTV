@@ -134,6 +134,12 @@ function setWallpaper(room, id) {
     full: wallpaper("accueil-flux-portrait"),
   } : null;
   const fullWidth = pictures.find(([key]) => key === id)?.[2] || 3840;
+  // A television draws 1920 pixels across: it takes the 1920 version of the large pictures, the
+  // only one the Android package carries (« c lourd comme app , on doit l'alleger », David, 10/12).
+  if (fullWidth > 1920 && (document.body.classList.contains("tv-remote") || location.hostname === "appassets.androidplatform.net")) {
+    setBackdrop(room, asset(id + ".jpg"), asset("walls-tv/" + id + ".jpg"), portrait, 1920);
+    return;
+  }
   setBackdrop(room, asset(id + ".jpg"), wallpaper(id), portrait, fullWidth);
 }
 function wallpaper(id) {

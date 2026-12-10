@@ -36,8 +36,16 @@ if [[ "${FLUX_ANDROID_STORE:-0}" == 1 ]]; then
   grep -q 'static final boolean DIRECT = false;' "$work/src/UpdateAccess.java"
   rm -f "$work/AndroidManifest.xml.bak" "$work/src/UpdateAccess.java.bak"
 fi
+# The application carries what it runs: the files of the site stay out (ports/hors-paquet.txt), and
+# a television takes the 1920 version of the large pictures (« c lourd comme app , on doit
+# l'alleger », David, 10/12).
+cp -R "$repo/web" "$work/web"
+while IFS= read -r unused; do
+  [[ -z $unused || $unused == \#* || $unused == *..* ]] || rm -rf -- "${work:?}/web/$unused"
+done < "$here/../hors-paquet.txt"
+for picture in "$work"/web/assets/walls-tv/*.jpg; do rm -f -- "$work/web/assets/walls/${picture##*/}"; done
 "$sdk_tools/aapt2" compile --dir "$here/res" -o "$work/resources.zip"
-"$sdk_tools/aapt2" link -o "$work/app.apk" -I "$platform" --manifest "$work/AndroidManifest.xml" -A "$repo/web" -A "$work/assets" "$work/resources.zip"
+"$sdk_tools/aapt2" link -o "$work/app.apk" -I "$platform" --manifest "$work/AndroidManifest.xml" -A "$work/web" -A "$work/assets" "$work/resources.zip"
 javac --release 8 -classpath "$platform:$decoder/libvlc-classes.jar" -d "$work/classes" "$work"/src/*.java
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$sdk_tools/d8" --min-api 26 --lib "$platform" --output "$work/dex" "$work/classes.jar" "$decoder/libvlc-classes.jar"

@@ -13,7 +13,13 @@ try {
   const { devDependencies, scripts, ...release } = pkg;
   await fs.writeFile(path.join(temp, "package.json"), JSON.stringify(release));
   await fs.copyFile(path.join(here, "main.cjs"), path.join(temp, "main.cjs"));
-  await fs.cp(path.resolve(here, "../../web"), path.join(temp, "web"), {recursive:true});
+  // The files of the site stay out of the application, and so do the 1920 pictures made for the
+  // televisions (« c lourd comme app , on doit l'alleger », David, 10/12).
+  const web = path.resolve(here, "../../web");
+  const unused = new Set((await fs.readFile(path.resolve(here, "../hors-paquet.txt"), "utf8")).split("\n")
+    .map(line => line.trim()).filter(line => line && !line.startsWith("#")));
+  unused.add(path.join("assets", "walls-tv"));
+  await fs.cp(web, path.join(temp, "web"), {recursive:true, filter: source => !unused.has(path.relative(web, source))});
   await packager({ dir: temp, out: path.resolve(output), platform, arch, name: "Dock IPTV",
     electronVersion: devDependencies.electron, asar: true, prune: false,
     win32metadata: {CompanyName: "M4D135", ProductName: "Dock IPTV"},

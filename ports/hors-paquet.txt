@@ -1,0 +1,10 @@
+# Ce que le site sert, mais que l'application elle-même n'ouvre jamais : ces fichiers restent hors des paquets
+# Android et bureau (« c lourd comme app , on doit l'alleger », David, 10/12). Chemins relatifs à web/.
+# Le catalogue de traductions : la page lit web/langues/ ; les applications Apple le compilent.
+Localizable.xcstrings
+# Les pages et le flux de mise à jour du site.
+mac-appcast.xml
+applications.html
+applications.css
+introuvable.html
+lg.html

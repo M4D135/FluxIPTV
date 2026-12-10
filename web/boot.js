@@ -2,7 +2,8 @@
 (function () {
   var status = document.getElementById("boot-status");
   var retry = document.getElementById("boot-retry");
-  var downloads = status.querySelector('a[href="./applications.html"]');
+  // The page of the applications is on the site: the packages do not carry it.
+  var downloads = status.querySelector('a[href$="applications.html"]');
   status.querySelector("p").textContent = "Chargement…";
   downloads.hidden = true;
   retry.hidden = true;
