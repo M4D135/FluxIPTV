@@ -42,6 +42,9 @@ struct MediaDetailPresentation: View {
     let remoteEvent: MediaDetailRemoteEvent?
     /// Fetched for this title only: portraits are never guessed from names.
     var credits = IPTVTitleCredits()
+    /// What the source said of this title when it was asked about it alone:
+    /// the picture and the sound of its stream, its country, its day.
+    var info: IPTVTitleInfo? = nil
     /// Nil at a catalogue boundary; changing a title never wraps the list.
     var initialSeasons: [IPTVSeason] = []
     var initialSeasonNumber: Int? = nil
@@ -94,7 +97,7 @@ struct MediaDetailPresentation: View {
          initialSeasons: [IPTVSeason] = [], initialSeasonNumber: Int? = nil,
          initialEpisodeID: String? = nil, suspended: Bool = false, automaticallyPreview: Bool = true,
          expanded: Bool = true, hero: MediaDetailHero? = nil,
-         credits: IPTVTitleCredits = .init(),
+         credits: IPTVTitleCredits = .init(), info: IPTVTitleInfo? = nil,
          seasonChanged: @escaping (Int) -> Void = { _ in }) {
         _automaticTrailerCancelled = State(initialValue: !automaticallyPreview)
         self.expanded = expanded
@@ -110,6 +113,7 @@ struct MediaDetailPresentation: View {
         self.isFavorite = isFavorite
         self.remoteEvent = remoteEvent
         self.credits = credits
+        self.info = info
         self.initialSeasons = initialSeasons
         self.initialSeasonNumber = initialSeasonNumber
         self.initialEpisodeID = initialEpisodeID
@@ -146,8 +150,29 @@ struct MediaDetailPresentation: View {
     private var titleCredits: IPTVTitleCredits {
         credits.fillingMissing(from: IPTVTitleCredits(details: details))
     }
+    /// The first countries of the title, as its provider writes them.
+    private var shownCountry: String? {
+        let countries = TitleFacts.genres(info?.country, limit: 2)
+        return countries.isEmpty ? nil : countries.joined(separator: ", ")
+    }
+    /// The picture and the sound of the stream: of the film, or of the
+    /// episode chosen in a series.
+    private var shownTechnical: [String] {
+        guard item.isSeriesCollection else { return info?.technical ?? [] }
+        return selectedEpisode.flatMap { selectedSeason?.technical[$0.id] } ?? []
+    }
+    /// A season with its own name: "Saison 2 — Livre Deux".
+    private func namedSeason(_ season: IPTVSeason?) -> String {
+        guard let name = season?.ownName, name.count <= 44 else { return seasonTitle(season) }
+        return seasonTitle(season) + " — " + name
+    }
+    /// The summary of the title, then what its provider says of the season on screen.
+    private var fullDescription: String {
+        guard item.isSeriesCollection, let season = selectedSeason, let overview = TitleFacts.clean(season.overview) else { return synopsis }
+        return synopsis + "\n\n" + namedSeason(season) + "\n" + overview
+    }
     private var metadata: String {
-        [details.year, details.duration, details.genre].compactMap { value in
+        ([details.year, details.duration, details.genre, shownCountry] + shownTechnical).compactMap { value in
             guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty, text != "0" else { return nil }
             return text
         }.joined(separator: "  ·  ")
@@ -658,6 +683,8 @@ struct MediaDetailPresentation: View {
 
     private var descriptionScreen: some View {
         GeometryReader { geometry in
+            // The summary of the title, then what its provider says of the season on screen.
+            let synopsis = fullDescription
             #if os(iOS)
             let titleSize: CGFloat = geometry.size.width > 1000 ? 42 : 28
             let textSize: CGFloat = geometry.size.width > 1000 ? 28 : 22
@@ -1542,6 +1569,22 @@ extension MediaDetailPresentation {
     /// provider may give the same genre twice.
     private var genres: [String] { TitleFacts.genres(details.genre) }
 
+    /// The day the title came out, in the words of the interface, when its
+    /// provider writes a full date; its year otherwise.
+    private var releaseText: String? {
+        let code = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+        return TitleFacts.printedDay(info?.released, language: code) ?? yearText(details.year)
+    }
+    /// What the provider says of the picture and the sound of the stream
+    /// ("4K", "Dolby Vision", "5.1"): outlined, apart from the facts of the title.
+    private func technicalChip(_ text: String) -> some View {
+        Text(verbatim: text).font(Desk.system(12, .bold)).tracking(0.4).lineLimit(1)
+            .padding(.horizontal, Desk.pt(9)).padding(.vertical, Desk.pt(5))
+            .foregroundStyle(.white.opacity(0.88))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.36), lineWidth: 1))
+            .accessibilityIdentifier("media-detail-technical")
+    }
+
     private func chip(_ text: String, symbol: String? = nil, tint: Color = .white) -> some View {
         HStack(spacing: Desk.pt(5)) {
             if let symbol { Image(systemName: symbol).font(Desk.system(11, .bold)).foregroundStyle(tint) }
@@ -1554,9 +1597,11 @@ extension MediaDetailPresentation {
 
     private var chips: some View {
         DeskFlow(spacing: Desk.pt(8)) {
-            if let year = yearText(details.year) { chip(year, symbol: "calendar") }
+            if let day = releaseText { chip(day, symbol: "calendar") }
             if let duration = durationText(details.duration) { chip(duration, symbol: "clock") }
             if let rating = ratingText(details.rating) { chip(rating, symbol: "star.fill", tint: .yellow) }
+            if let country = shownCountry { chip(country, symbol: "globe") }
+            ForEach(shownTechnical, id: \.self) { technicalChip($0) }
             ForEach(genres, id: \.self) { genre in chip(genre) }
         }
     }
@@ -1872,9 +1917,11 @@ extension MediaDetailPresentation {
     /// What is known of the series, and how long the selected episode is.
     private var seriesChips: some View {
         DeskFlow(spacing: Desk.pt(8)) {
-            if let year = yearText(details.year) { chip(year, symbol: "calendar") }
+            if let day = releaseText { chip(day, symbol: "calendar") }
             if let duration = durationText(selectedEpisode?.details.duration ?? details.duration) { chip(duration, symbol: "clock") }
             if let rating = ratingText(selectedEpisode?.details.rating ?? details.rating) { chip(rating, symbol: "star.fill", tint: .yellow) }
+            if let country = shownCountry { chip(country, symbol: "globe") }
+            ForEach(shownTechnical, id: \.self) { technicalChip($0) }
             ForEach(genres.prefix(3), id: \.self) { genre in chip(genre) }
         }
     }
@@ -1896,7 +1943,7 @@ extension MediaDetailPresentation {
 
     /// "Saison 2 · Épisode 4", written in capitals above the name of the episode.
     private func seriesEpisodeLabel(_ episode: IPTVItem) -> String {
-        seasonTitle(selectedSeason) + " · " + InterfaceLanguage.format("Épisode %lld", episodeNumber(episode))
+        namedSeason(selectedSeason) + " · " + InterfaceLanguage.format("Épisode %lld", episodeNumber(episode))
     }
 
     /// The seasons, in a line: the one in use is tinted, and moving along

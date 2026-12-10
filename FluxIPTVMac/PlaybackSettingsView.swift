@@ -777,6 +777,20 @@ struct PlaybackSettingsView: View {
         }
         return parts.joined(separator: "  ·  ")
     }
+    /// The subscription as its provider told it when the list was read: until
+    /// when, and how many screens at once, as on the page.
+    private func subscriptionTerms(_ source: IPTVSource) -> String? {
+        guard let told = source.subscription else { return nil }
+        var terms: [String] = []
+        if let end = told.expires {
+            let code = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+            let day = end.formatted(Date.FormatStyle(date: .long, time: .omitted).locale(Locale(identifier: code)))
+            terms.append(InterfaceLanguage.format("Abonnement jusqu’au %@", day))
+        }
+        if let screens = told.connections { terms.append(InterfaceLanguage.format("Écrans en même temps : %@", String(screens))) }
+        if told.isTrial == true { terms.append(InterfaceLanguage.text("Essai")) }
+        return terms.isEmpty ? nil : terms.joined(separator: "  ·  ")
+    }
     private func edited(_ editor: SourceEditor) -> IPTVSource? {
         if case .existing(let source) = editor { return source }
         return nil
@@ -895,6 +909,10 @@ struct PlaybackSettingsView: View {
                     }
                 }
                 Text(summary(source, active: active)).font(Desk.font(.callout)).foregroundStyle(.secondary).lineLimit(2)
+                if let terms = subscriptionTerms(source) {
+                    Text(verbatim: terms).font(Desk.font(.callout)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityIdentifier("source-subscription")
+                }
                 if active, let issue = library.credentialIssue {
                     Label(LocalizedStringKey(issue), systemImage: "exclamationmark.triangle.fill").font(Desk.font(.caption)).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)

@@ -2664,7 +2664,7 @@ struct FluxScreen: View, Equatable {
             initialSeasonNumber:heldSeasonNumber,initialEpisodeID:heldEpisodeID ?? episodeToResume(in: heldSeasonNumber),
             suspended:modalOpen, automaticallyPreview: !returningToCase,
             expanded: usesDesk ? caseExpanded : true, hero: caseHero(item),
-            credits: library.knownInfo(for: item)?.credits ?? heldCredits,
+            credits: library.knownInfo(for: item)?.credits ?? heldCredits, info: library.knownInfo(for: item),
             seasonChanged: { number in heldSeasonNumber = number; heldEpisodeID = nil; seasonNumber = number })
         .id(item.id)
         .frame(maxWidth:.infinity,maxHeight:.infinity)

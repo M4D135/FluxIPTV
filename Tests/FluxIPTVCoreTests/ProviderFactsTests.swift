@@ -32,6 +32,18 @@ final class ProviderFactsTests: XCTestCase {
         XCTAssertEqual(TitleFacts.technical(video: ["codec_name": "inconnu"], audio: nil), [])
     }
 
+    func testTheDayATitleCameOutInTheWordsOfTheInterface() {
+        let french = TitleFacts.printedDay("2011-11-02", language: "fr")
+        XCTAssertEqual(french?.contains("2011"), true)
+        XCTAssertEqual(french?.lowercased().contains("nov"), true)
+        XCTAssertEqual(french?.hasPrefix("2 "), true)
+        XCTAssertEqual(TitleFacts.printedDay("2011-11-02T10:00:00Z", language: "en")?.contains("Nov"), true)
+        for wrong in ["2011", "2011-13-45", "2011-02-30", "", "02/11/2011"] {
+            XCTAssertNil(TitleFacts.printedDay(wrong, language: "fr"), wrong)
+        }
+        XCTAssertNil(TitleFacts.printedDay(nil, language: "fr"))
+    }
+
     func testCountryDayAndStreamOfATitleAskedAbout() throws {
         let film = try XCTUnwrap(XtreamClient.decodeItems([["name": "Film", "stream_id": "55"]], categories: [],
                                                           sourceID: source, kind: .movie).first)

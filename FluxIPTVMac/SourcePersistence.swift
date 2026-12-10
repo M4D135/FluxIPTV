@@ -13,6 +13,9 @@ struct IPTVSource: Codable, Identifiable, Hashable, Sendable {
     // An absent kind has never been counted successfully. Zero is a known empty section.
     var catalogTotals: [String: Int]? = nil
     var hasManualGuide: Bool? = nil
+    /// What the provider said of the subscription the last time its list was
+    /// read: its end, its screens, a trial. Never a name nor a password.
+    var subscription: IPTVSubscription? = nil
 
     mutating func recordCounts(_ counts: [String: Int]) {
         guard !counts.isEmpty else { return }

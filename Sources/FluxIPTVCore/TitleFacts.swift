@@ -118,6 +118,24 @@ public enum TitleFacts {
         return String(text.prefix(10))
     }
 
+    /// "2011-11-02" as the interface writes a day: "2 nov. 2011" in French,
+    /// "Nov 2, 2011" in English. Nothing for a day that is not one.
+    public static func printedDay(_ value: String?, language: String) -> String? {
+        guard let day = day(value) else { return nil }
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? calendar.timeZone
+        guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
+              calendar.component(.month, from: date) == parts[1] else { return nil }
+        let writer = DateFormatter()
+        writer.calendar = calendar
+        writer.timeZone = calendar.timeZone
+        writer.locale = Locale(identifier: language)
+        writer.dateStyle = .medium
+        writer.timeStyle = .none
+        return writer.string(from: date)
+    }
+
     /// What the sleeve of a title without a picture prints: its title,
     /// without the label of its language nor its year in brackets, and its
     /// year. No regular expression here: a catalogue whose titles have no
