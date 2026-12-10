@@ -11,7 +11,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
   let timer, frame, cancelled = false, overlay, player, mediaSlot, host, routes = [], followed = false, searched = false;
   let releaseEmbed;
   // A trailer that does not answer is not tried again in this sheet.
-  const failed = new Set(), keyOf = route => route.youtube || route.url;
+  const failed = new Set(), keyOf = route => route.dailymotion || route.youtube || route.url;
   const left = () => routes.filter(route => !failed.has(keyOf(route)));
   const nav = el("div", null, "preview-toolbar");
   const controls = el("div", null, "preview-actions");
@@ -151,6 +151,35 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       nav.append(play, sound);
       screen.append(embed);
       if (!automatic) play.focus({preventScroll:true});
+      return;
+    }
+    if (trailer?.dailymotion) {
+      // The second embed player, for the French trailers that no other source keeps. Its own
+      // controls play it and say when a video is gone; the sheet only waits for the embed and
+      // lets it go to the next trailer when the address does not answer.
+      const embed = el("iframe");
+      embed.tabIndex = -1;
+      embed.title = uiText("Bande-annonce");
+      embed.allow = "autoplay; encrypted-media; fullscreen";
+      embed.allowFullscreen = true;
+      embed.referrerPolicy = "origin";
+      const fail = () => {
+        if (overlay !== current || next()) return;
+        releaseEmbed?.();
+        if (automatic) close(false);
+        progress(uiText("Bande-annonce indisponible."));
+      };
+      const deadline = setTimeout(fail, 15000);
+      releaseEmbed = () => clearTimeout(deadline);
+      embed.onload = () => {
+        if (overlay !== current) return;
+        clearTimeout(deadline);
+        progress("");
+      };
+      embed.onerror = fail;
+      embed.src = "https://www.dailymotion.com/embed/video/" + encodeURIComponent(trailer.dailymotion) +
+        "?autoplay=1&mute=" + (automatic ? "1" : "0");
+      screen.append(embed);
       return;
     }
     const video = el("video");

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 globalThis.document ??= { querySelector() {} };
-const { archiveSearch, archiveStream, choose, filmOf, followTrailers, identifiers, orderTrailers, rankArchive, readSpeech,
+const { archiveSearch, archiveStream, choose, dailymotionSearchURL, dailymotionTrailers, filmOf, followTrailers, identifiers,
+  kinocheckAsked, kinocheckLanguage, kinocheckTrailers, kinocheckURL, orderTrailers, rankArchive, readSpeech,
   storeCountry, storeExcerpt, storeItems, storeQueries, storeSearchURL, trailerSearch } =
   await import("../../web/trailers.mjs");
 const { bareTitle, bracketedYear, comparable, readableName } = await import("../../web/film-names.mjs");
@@ -60,7 +61,7 @@ test("only the name, the year and the number of the film are asked about", async
   const result = await trailerSearch(async address => { asked.push(address); return { status: 200, data: {} }; })
     .search(filmOf({ title: "FR - Dune (2021)", url: "http://secret.example/user/pass/1.mkv", tmdb: "438631" }), "fr");
   assert.deepEqual(result, { language: undefined, found: [] });
-  assert.ok(asked.every(address => /^https:\/\/(www\.wikidata\.org|archive\.org|itunes\.apple\.com)\//.test(address) && !/secret|user|pass/.test(address)));
+  assert.ok(asked.every(address => /^https:\/\/(www\.wikidata\.org|archive\.org|itunes\.apple\.com|api\.kinocheck\.com|api\.dailymotion\.com)\//.test(address) && !/secret|user|pass/.test(address)));
 });
 test("the iTunes Store answers beside the archive, and only the film of its name and year is kept", async () => {
   const store = { resultCount: 2, results: [
@@ -119,4 +120,99 @@ test("nothing is asked when the provider gives a stream, and what it names plays
   const named = [];
   await followTrailers({ title: "Dune", trailer: "ccccccccccc" }, "fr", new AbortController().signal, routes => named.push(routes), async () => null);
   assert.deepEqual(named.at(-1), [{ youtube: "ccccccccccc" }]);
+});
+test("KinoCheck is asked in the language of the interface or of the film, and keeps only its echo", () => {
+  assert.equal(kinocheckLanguage("fr-FR", "en"), "en");
+  assert.equal(kinocheckLanguage("de-DE", "en"), "de");
+  assert.equal(kinocheckLanguage("en"), "en");
+  assert.equal(kinocheckLanguage("fr", "de"), "de");
+  assert.equal(kinocheckLanguage("fr", "fr"), null, "a third language is never asked");
+  assert.equal(kinocheckLanguage("es", "it"), null);
+  assert.deepEqual(kinocheckAsked({ imdb: "tt1136608" }, {}), { imdb: "tt1136608" });
+  assert.deepEqual(kinocheckAsked({ tmdbMovie: "438631" }, filmOf({ title: "Dune (2021)" })), { tmdb: "438631" });
+  assert.deepEqual(kinocheckAsked({ tmdbShow: "1234" }, { series: true }), { tmdb: "1234" });
+  assert.equal(kinocheckAsked({ imdb: "tt123" }, {}), null);
+  assert.equal(kinocheckAsked({}, {}), null);
+  assert.equal(kinocheckURL({ imdb: "tt1136608" }, false, "en"), "https://api.kinocheck.com/movies?imdb_id=tt1136608&language=en");
+  assert.equal(kinocheckURL({ tmdb: "1234" }, true, "de"), "https://api.kinocheck.com/shows?tmdb_id=1234&language=de");
+  assert.equal(kinocheckURL(null, false, "en"), null);
+  assert.equal(kinocheckURL({ imdb: "tt1136608" }, false, null), null);
+  const asked = { imdb: "tt1136608" };
+  const answer = { imdb_id: "tt1136608", release_year: 2009,
+    trailer: { youtube_video_id: "AAAAAAAAAAA", language: "en", categories: ["Trailer"] },
+    videos: [ { youtube_video_id: "BBBBBBBBBBB", language: "de", categories: ["Teaser Trailer"] },
+      { youtube_video_id: "CCCCCCCCCCC", categories: ["Original"] }, { youtube_video_id: "nope", categories: ["Trailer"] } ] };
+  assert.deepEqual(kinocheckTrailers(answer, asked, 2009),
+    [{ id: "AAAAAAAAAAA", language: "en" }, { id: "BBBBBBBBBBB", language: "de" }]);
+  assert.deepEqual(kinocheckTrailers({ ...answer, imdb_id: "tt0000000" }, asked, 2009), [], "another film is nothing");
+  assert.deepEqual(kinocheckTrailers({ ...answer, release_year: 2021 }, asked, 2009), [], "another year is nothing");
+  assert.equal(kinocheckTrailers({ ...answer, release_year: 2008 }, asked, 2009).length, 2);
+  assert.deepEqual(kinocheckTrailers(null, asked, 2009), []);
+});
+test("Dailymotion keeps only a verified, embeddable trailer of the film and its year", () => {
+  const url = dailymotionSearchURL("Dune");
+  assert.ok(url.startsWith("https://api.dailymotion.com/videos?") && url.includes("search=Dune+bande+annonce") && url.includes("language=fr"));
+  assert.equal(dailymotionSearchURL("A"), null);
+  const good = { id: "x123456", title: "Dune (2021) Bande annonce VF", description: "Extrait officiel", duration: 120,
+    "owner.verified": true, allow_embed: true, uploaded_time: 1619827200 };
+  const list = { list: [ good,
+    { ...good, id: "x654321", title: "Dune 2 Bande annonce VF" },
+    { ...good, id: "x111111", "owner.verified": false },
+    { ...good, id: "x222222", allow_embed: false },
+    { ...good, id: "x333333", duration: 15 },
+    { ...good, id: "x444444", duration: 600 },
+    { ...good, id: "x555555", title: "Rencontre (2021) Bande annonce VF" },
+    { ...good, id: "x777777", title: "Dune Bande annonce", description: "Sortie au cinéma en 1984", duration: 100, uploaded_time: 0 } ] };
+  assert.deepEqual(dailymotionTrailers(list, ["Dune"], 2021), [{ dailymotion: "x123456", speech: { spoken: "fr" } }]);
+  // The year can be told by the description or stamped at the upload.
+  assert.deepEqual(dailymotionTrailers({ list: [{ ...good, id: "x888888", title: "Dune Bande annonce", description: "", duration: 90, uploaded_time: 1619827200 }] },
+    ["Dune"], 2021), [{ dailymotion: "x888888", speech: { spoken: "fr" } }]);
+  assert.deepEqual(dailymotionTrailers(list, ["Dune"], null), [], "without a year nothing is kept");
+  assert.equal(dailymotionTrailers({ list: [ good, { ...good, id: "x999999", title: "Dune Bande annonce VF" },
+    { ...good, id: "x000000", title: "Dune Trailer" } ] }, ["Dune"], 2021).length, 2, "at most two");
+});
+test("KinoCheck answers after the identification, and a video is asked once at YouTube", async () => {
+  const asked = [];
+  const entity = { labels: { en: { value: "Dune" }, fr: { value: "Dune" } }, claims: {
+    P57: [{}],
+    P345: [{ mainsnak: { datavalue: { value: "tt1136608" } } }],
+    P364: [{ mainsnak: { datavalue: { value: { id: "Q1860" } } } }],
+    P577: [{ mainsnak: { datavalue: { value: { time: "+2021-08-15T00:00:00Z" } } } }],
+    P1651: [{ mainsnak: { datavalue: { value: "AAAAAAAAAAA" } } }] } };
+  const result = await trailerSearch(async address => {
+    asked.push(address);
+    if (address.includes("action=wbsearchentities")) return { status: 200, data: { search: [{ id: "Q49576" }] } };
+    if (address.includes("action=wbgetentities")) return { status: 200, data: { entities: { Q49576: entity } } };
+    if (address.includes("api.kinocheck.com")) return { status: 200, data: { imdb_id: "tt1136608",
+      videos: [ { youtube_video_id: "AAAAAAAAAAA", categories: ["Trailer"] }, { youtube_video_id: "BBBBBBBBBBB", categories: ["Teaser Trailer"] } ] } };
+    if (address.includes("AAAAAAAAAAA")) return { status: 200, data: { title: "Dune | Official Trailer" } };
+    if (address.includes("BBBBBBBBBBB")) return { status: 200, data: { title: "Dune Bande Annonce VF" } };
+    return { status: 200, data: {} };
+  }).search(filmOf({ title: "Dune (2021)" }), "en", null);
+  assert.deepEqual(result.found, [{ youtube: "AAAAAAAAAAA", speech: {} }, { youtube: "BBBBBBBBBBB", speech: { spoken: "fr" } }]);
+  assert.ok(asked.some(address => address === "https://api.kinocheck.com/movies?imdb_id=tt1136608&language=en"));
+  assert.equal(asked.filter(address => address.includes("oembed") && address.includes("AAAAAAAAAAA")).length, 1, "a video asked once");
+  assert.ok(!asked.some(address => address.includes("dailymotion")), "an English interface does not ask Dailymotion");
+  assert.ok(asked.every(address => /^https:\/\/(www\.wikidata\.org|archive\.org|itunes\.apple\.com|api\.kinocheck\.com|www\.youtube\.com)\//.test(address)));
+});
+test("on a French interface, Dailymotion answers with its verified trailers", async () => {
+  const asked = [];
+  const result = await trailerSearch(async address => {
+    asked.push(address);
+    if (address.includes("api.dailymotion.com")) return { status: 200, data: { list: [
+      { id: "x123456", title: "Dune (2021) Bande annonce VF", description: "Extrait officiel", duration: 120, "owner.verified": true, allow_embed: true, uploaded_time: 1619827200 },
+      { id: "x654321", title: "Dune 2 Bande annonce VF", description: "Extrait officiel", duration: 120, "owner.verified": true, allow_embed: true, uploaded_time: 1619827200 } ] } };
+    return { status: 200, data: {} };
+  }).search(filmOf({ title: "Dune (2021)" }), "fr", null);
+  assert.ok(asked.some(address => address.startsWith("https://api.dailymotion.com/videos?") && address.includes("search=Dune+bande+annonce") && address.includes("language=fr")));
+  assert.deepEqual(result.found, [{ dailymotion: "x123456", speech: { spoken: "fr" } }], "the suite is not the first film");
+});
+test("an embed of Dailymotion comes last of the embeds, and a video once", () => {
+  const result = { language: "fr", found: [
+    { youtube: "aaaaaaaaaaa", speech: { spoken: "fr" } },
+    { dailymotion: "x123456", speech: { spoken: "fr" } },
+    { url: "https://archive.org/download/a/a.mp4", speech: { spoken: "fr" } },
+    { youtube: "aaaaaaaaaaa", speech: { spoken: "fr" } } ] };
+  assert.deepEqual(orderTrailers(null, null, result, "fr"),
+    [{ youtube: "aaaaaaaaaaa" }, { url: "https://archive.org/download/a/a.mp4" }, { dailymotion: "x123456" }]);
 });

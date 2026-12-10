@@ -282,6 +282,106 @@ export function storeExcerpt(items, titles, year) {
   return matched[0] || null;
 }
 
+// ---- KinoCheck: the official trailers filed under the public number of a film.
+// The API answers without a key, at most 1000 requests a day from one device,
+// and its terms (cited 23/09/2024, read 10/12) say it is made to improve
+// applications; only the public number (IMDb or The Movie Database) and the
+// language leave the device. It keeps German and English only: the language of
+// the interface first, then the original version, never a third language. An
+// answer that does not echo the number asked is another film: nothing.
+const kinoService = "https://api.kinocheck.com/";
+export function kinocheckLanguage(language, own) {
+  const base = String(language || "").split("-")[0].toLowerCase();
+  if (base === "en" || base === "de") return base;
+  return own === "en" || own === "de" ? own : null;
+}
+export function kinocheckAsked(known, film) {
+  const imdb = known?.imdb;
+  if (typeof imdb === "string" && /^tt\d{6,9}$/.test(imdb)) return { imdb };
+  const number = film.tmdb || known?.[film.series ? "tmdbShow" : "tmdbMovie"];
+  if (number && /^\d{1,9}$/.test(String(number))) return { tmdb: String(number) };
+  return null;
+}
+export function kinocheckURL(asked, series, talk) {
+  if (!asked || !talk) return null;
+  const params = asked.imdb ? { imdb_id: asked.imdb, language: talk } : { tmdb_id: asked.tmdb, language: talk };
+  return kinoService + (series ? "shows" : "movies") + "?" + new URLSearchParams(params);
+}
+const kinoKinds = new Set(["Trailer", "Teaser Trailer"]);
+export function kinocheckTrailers(answer, asked, year) {
+  if (!answer || typeof answer !== "object") return [];
+  const same = (asked.imdb && String(answer.imdb_id || "").toLowerCase() === asked.imdb.toLowerCase()) ||
+    (asked.tmdb && String(answer.tmdb_id ?? "") === asked.tmdb);
+  if (!same) return [];
+  const written = Number(answer.release_year);
+  if (year && written > 0 && Math.abs(written - year) > 1) return [];
+  const kept = [];
+  for (const video of [answer.trailer, ...(Array.isArray(answer.videos) ? answer.videos : [])]) {
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(String(video?.youtube_video_id || ""))) continue;
+    const kinds = Array.isArray(video.categories) ? video.categories.map(String) : [];
+    if (!kinds.some(kind => kinoKinds.has(kind))) continue;
+    kept.push({ id: video.youtube_video_id, language: video.language || null });
+  }
+  return kept.slice(0, 4);
+}
+/** The videos of Wikidata and of KinoCheck without a video asked twice at YouTube. */
+function withoutDoubles(filedVideos, kinoVideos) {
+  const seen = new Set(filedVideos.map(one => one.id));
+  return [...filedVideos, ...kinoVideos.filter(one => !seen.has(one.id))];
+}
+
+// ---- Dailymotion: the French trailers, only what a verified account posts, and
+// only what the name and the year control (« trouve vraiment des sources fiables
+// pour... bandes annonces », David, 10/12). The public search API answers
+// without a key; on a French interface the name of the film and the words
+// « bande annonce » leave the device, never the account nor anything of the
+// provider. A video of another film, of a suite, of another year is nothing:
+// the probe of 10/12 (35 titles, 24 right, 11 nothing, never another film)
+// keeps the strict filter below, and the player of the sheet shows at most two.
+const dailyService = "https://api.dailymotion.com/videos";
+const dailyFields = "id,title,description,duration,owner.screenname,owner.verified,allow_embed,uploaded_time";
+const dailySays = ["bande annonce", "trailer", "teaser", "annonce", "extrait"];
+const dailySuite = /^(?:\d{1,3}|deux|trois|quatre|cinq|ii|iii|iv|v)$/;
+const dailySortie = /(?:sortie|sorti|au cinéma|au cinema|parution|en salles|date de sortie)[^.]{0,40}?((?:19|20)\d\d)/i;
+export function dailymotionSearchURL(name) {
+  const cleaned = readableName(name);
+  if (!cleaned || cleaned.length < 2) return null;
+  return dailyService + "?" + new URLSearchParams({ search: cleaned + " bande annonce", fields: dailyFields, language: "fr", limit: "10" });
+}
+function dailyYear(titleWords, description, uploaded, year) {
+  if (!year) return false;
+  if (titleWords.some(word => /^(19|20)\d\d$/.test(word) && Math.abs(Number(word) - year) <= 1)) return true;
+  const told = dailySortie.exec(description);
+  if (told && Math.abs(Number(told[1]) - year) <= 1) return true;
+  const stamped = Number(uploaded);
+  if (Number.isFinite(stamped) && stamped > 0) {
+    const when = new Date(stamped * 1000).getUTCFullYear();
+    if (when >= 1900 && when <= 2100 && Math.abs(when - year) <= 1) return true;
+  }
+  return false;
+}
+export function dailymotionTrailers(answer, names, year) {
+  const wanted = [...new Set(names.map(name => comparable(name).split(" ")).filter(words => words.length))];
+  if (!wanted.length || !year) return [];
+  const kept = [];
+  for (const video of Array.isArray(answer?.list) ? answer.list : []) {
+    const id = String(video?.id || "");
+    if (!/^[a-zA-Z0-9]{6,12}$/.test(id)) continue;
+    if (video["owner.verified"] !== true || video.allow_embed !== true) continue;
+    const duration = Number(video.duration) || 0;
+    if (duration < 30 || duration > 300) continue;
+    const title = comparable(video.title), titleWords = title.split(" ");
+    const named = wanted.find(words => words.every(word => titleWords.includes(word)));
+    if (!named) continue;
+    if (!dailySays.some(word => title.includes(word))) continue;
+    const after = titleWords[titleWords.lastIndexOf(named[named.length - 1]) + 1];
+    if (after && dailySuite.test(after)) continue;
+    if (!dailyYear(titleWords, String(video.description || ""), video.uploaded_time, year)) continue;
+    kept.push({ dailymotion: id, speech: readSpeech(String(video.title || "")) });
+  }
+  return kept.slice(0, 2);
+}
+
 // ---- The whole search for one film.
 const day = 86400000;
 function kept() {
@@ -374,18 +474,40 @@ export function trailerSearch(fetched) {
     const checked = await Promise.all(result.found.slice(0, 4).map(async one => (await video(one.youtube))?.gone ? null : one));
     return { language: result.language, found: checked.filter(Boolean), facts: tmdbFacts(details) };
   }
+  /** KinoCheck, after the identification: its answer is kept only when it echoes the number
+      asked, and its videos pass through the same check at YouTube as the ones of Wikidata. */
+  async function fromKinoCheck(known, film, language, own) {
+    const talk = kinocheckLanguage(language, own);
+    const asked = talk && kinocheckAsked(known, film);
+    const address = asked && kinocheckURL(asked, film.series, talk);
+    if (!address) return [];
+    const answer = await body(address);
+    return answer === undefined ? [] : kinocheckTrailers(answer, asked, film.year);
+  }
+  /** Dailymotion, on a French interface only: the French trailers are there, and the name of the
+      film is all that leaves the device. */
+  async function fromDailymotion(titles, film, language) {
+    if (String(language || "").split("-")[0].toLowerCase() !== "fr") return { found: [] };
+    const address = dailymotionSearchURL(titles[0]);
+    if (!address) return { found: [] };
+    const answer = await body(address);
+    return { found: answer === undefined ? [] : dailymotionTrailers(answer, titles, film.year) };
+  }
   /** Nothing when the network did not answer: such a film is asked for again. A series asks only
-      Wikidata and TMDB: the store and the Internet Archive keep the trailers of films. */
+      Wikidata, KinoCheck, Dailymotion and TMDB: the store and the Internet Archive keep the
+      trailers of films. */
   async function search(film, language, key) {
     const name = readableName(film.name);
     if (!name) return null;
     const known = await identify(film, name, language), own = known.film?.language;
     const titles = [...new Set([name, film.originalTitle, ...(known.film?.titles || [])].filter(Boolean))];
-    const [videos, store, archive, tmdb] = await Promise.all([filed(known.film?.videos || [], language, own),
+    const kino = await fromKinoCheck(known.film, film, language, own);
+    const [videos, store, archive, tmdb, daily] = await Promise.all([filed(withoutDoubles(known.film?.videos || [], kino), language, own),
       film.series ? [] : stored(film, language),
       film.series ? { found: [], whole: true } : archived(titles, film.year, language, own),
-      fromTMDB(film, titles, language, key, known.film)]);
-    const found = [...tmdb.found, ...videos, ...store, ...archive.found];
+      fromTMDB(film, titles, language, key, known.film),
+      fromDailymotion(titles, film, language)]);
+    const found = [...tmdb.found, ...videos, ...store, ...archive.found, ...daily.found];
     return found.length || (known.whole && archive.whole) ? { language: own || tmdb.language, found } : null;
   }
   return { search, video, fromTMDB };
@@ -393,7 +515,9 @@ export function trailerSearch(fetched) {
 /** Everything that can be played, the best first. Never the film itself, never a page opened
     outside. A provider stream carries no language: it never comes before a trailer that speaks
     the interface (« un flux fournisseur sans langue connue … ne doit pas écraser une VF
-    incrustable disponible », David 6/12), and stays first when nothing better is known. */
+    incrustable disponible », David 6/12), and stays first when nothing better is known. An
+    embed of Dailymotion comes last of the embeds: a file and a video of YouTube are read by
+    every device, an embed of a third site only by the page. */
 export function orderTrailers(provider, video, result, language) {
   const ranked = [];
   let speaksTheInterface = false;
@@ -401,14 +525,15 @@ export function orderTrailers(provider, video, result, language) {
     const distance = rankSpeech(one.speech, language, result.language);
     if (distance > farthest) continue;
     if (distance <= 1) speaksTheInterface = true;
-    ranked.push([one.youtube ? { youtube: one.youtube } : { url: one.url }, distance * 1000 + (one.youtube ? 100 : 500) + Math.min(position, 99)]);
+    const route = one.dailymotion ? { dailymotion: one.dailymotion } : one.youtube ? { youtube: one.youtube } : { url: one.url };
+    ranked.push([route, distance * 1000 + (one.dailymotion ? 700 : one.youtube ? 100 : 500) + Math.min(position, 99)]);
   }
   if (provider?.url) ranked.push([{ url: provider.url }, speaksTheInterface ? 1700 : -1]);
   else if (provider?.youtube && !video?.gone)
     ranked.push([{ youtube: provider.youtube }, rankSpeech(video?.speech || original, language, result?.language) * 1000]);
   const seen = new Set();
   return ranked.sort((a, b) => a[1] - b[1]).map(([route]) => route)
-    .filter(route => { const key = route.youtube || route.url; return !seen.has(key) && seen.add(key); });
+    .filter(route => { const key = route.dailymotion || route.youtube || route.url; return !seen.has(key) && seen.add(key); });
 }
 export function filmOf(item) {
   const year = Number(String(item.year || "").slice(0, 4));
