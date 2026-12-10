@@ -8,6 +8,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.os.Build;
 import android.webkit.JsPromptResult;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -137,11 +138,17 @@ final class UpdateAccess {
         needed = -1;
         state = "downloading";
         worker = new Thread(() -> {
-            File folder = new File(activity.getCacheDir(), "update");
-            File file = new File(folder, UpdatePackage.NAME);
+            // Not the cache: Android empties it under storage pressure or from « Vider le cache »,
+            // and a download stopped there was lost with a « réseau » reason that was not true
+            // (audit of 0.9.61, finding 1). One file per build, so a download picked up again can
+            // never mix two packages.
+            File folder = new File(activity.getFilesDir(), "update");
+            File file = new File(folder, UpdatePackage.NAME + "-" + update.build);
             boolean fetched = false;
             try {
                 if (!folder.isDirectory() && !folder.mkdirs()) throw new UpdateFailure(UpdateFailure.STORAGE, "no folder for the package");
+                File[] old = folder.listFiles();
+                if (old != null) for (File stale : old) if (!stale.getName().equals(file.getName())) stale.delete();
                 String sha256 = UpdatePackage.digest(new String(read(update.proof()), StandardCharsets.US_ASCII));
                 if (sha256 == null) throw new UpdateFailure(UpdateFailure.PROOF, "no proof of the package");
                 fetch(update, sha256, file, folder);
@@ -155,24 +162,32 @@ final class UpdateAccess {
                 String said = failed.getMessage() == null ? "" : failed.getMessage();
                 fail(why, failed instanceof UpdateFailure ? said : failed.getClass().getSimpleName() + " " + said);
             } finally {
-                // The installer holds its own copy: the cache keeps nothing.
-                if (!file.delete()) file.deleteOnExit();
+                // The installer holds its own copy: nothing is kept of a package that arrived.
+                // A download that stopped short stays where it stopped (audit of 0.9.61, finding
+                // 1) and the next press picks it up with a Range — unless its bytes proved not to
+                // be the published ones, which are then removed.
+                if (fetched || UpdateFailure.PROOF.equals(reason)) { if (!file.delete()) file.deleteOnExit(); }
             }
         }, "flux-update");
         worker.setDaemon(true);
         worker.start();
     }
 
-    /** The address itself, as it is: a redirection could name another host, and the bytes must be the published ones. */
-    private static HttpsURLConnection open(URL address) throws IOException {
+    /**
+     * The address itself, as it is: a redirection could name another host, and the bytes must be
+     * the published ones. A download that picks up again (audit of 0.9.61, finding 1) asks for
+     * what is missing with a Range, and the server may answer the whole package instead.
+     */
+    private static HttpsURLConnection open(URL address, long from) throws IOException {
         HttpsURLConnection connection = (HttpsURLConnection) address.openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(15_000);
         connection.setReadTimeout(30_000);
         connection.setUseCaches(false);
         connection.setRequestProperty("Accept-Encoding", "identity");
+        if (from > 0) connection.setRequestProperty("Range", "bytes=" + from + "-");
         int answer = connection.getResponseCode();
-        if (answer != HttpsURLConnection.HTTP_OK) {
+        if (answer != HttpsURLConnection.HTTP_OK && !(from > 0 && answer == HttpsURLConnection.HTTP_PARTIAL)) {
             connection.disconnect();
             throw new UpdateFailure(UpdateFailure.NETWORK, "HTTP " + answer);
         }
@@ -180,7 +195,7 @@ final class UpdateAccess {
     }
 
     private static byte[] read(URL proof) throws IOException {
-        HttpsURLConnection connection = open(proof);
+        HttpsURLConnection connection = open(proof, 0);
         try (InputStream source = connection.getInputStream()) {
             ByteArrayOutputStream text = new ByteArrayOutputStream();
             byte[] buffer = new byte[256];
@@ -193,21 +208,38 @@ final class UpdateAccess {
     }
 
     private static void fetch(UpdatePackage update, String sha256, File file, File folder) throws IOException {
-        HttpsURLConnection connection = open(update.address());
+        long held = Math.max(0, file.length());
+        HttpsURLConnection connection;
+        try {
+            connection = open(update.address(), held);
+        } catch (UpdateFailure refused) {
+            // A file already whole says its Range has nothing left to give: it is removed and the
+            // download starts over from zero (a process killed at the end of a download leaves it).
+            if (held == 0 || !"HTTP 416".equals(refused.getMessage())) throw refused;
+            file.delete();
+            held = 0;
+            connection = open(update.address(), 0);
+        }
         try {
             long length = connection.getContentLengthLong();
             if (length > UpdatePackage.LARGEST) throw new UpdateFailure(UpdateFailure.PACKAGE, "too large a package");
-            expected = Math.max(0, length);
+            // The server answering the whole package to a Range: the file is truncated and nothing is resumed.
+            if (connection.getResponseCode() != HttpsURLConnection.HTTP_PARTIAL) held = 0;
+            received = held;
+            expected = length > 0 ? held + length : 0;
             // A device that is nearly full is told so before a long download, with what it lacks:
             // Android only answers « Application non installée » at the end of it (David, 9/12).
-            long left = folder.getUsableSpace(), room = UpdateFailure.room(length);
+            long size = held + Math.max(0, length);
+            long left = folder.getUsableSpace(), room = UpdateFailure.room(size);
             if (left > 0 && room > 0 && left < room) {
                 free = left;
                 needed = room;
                 throw new UpdateFailure(UpdateFailure.STORAGE, "");
             }
-            try (InputStream source = connection.getInputStream(); OutputStream target = new FileOutputStream(file)) {
-                if (!UpdatePackage.copy(source, target, sha256, bytes -> received = bytes))
+            try (InputStream kept = held > 0 ? new FileInputStream(file) : new ByteArrayInputStream(new byte[0]);
+                 InputStream source = connection.getInputStream();
+                 OutputStream target = new FileOutputStream(file, held > 0)) {
+                if (!UpdatePackage.copy(kept, source, target, sha256, bytes -> received = bytes))
                     throw new UpdateFailure(UpdateFailure.PROOF, "not the published package");
             }
         } finally { connection.disconnect(); }

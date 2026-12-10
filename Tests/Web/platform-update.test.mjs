@@ -91,13 +91,17 @@ test("says why Android or the site refused the update", () => {
     assert.equal(updateStatusText(failed({reason, detail: "INSTALL_FAILED_NO_MATCHING_ABIS"})),
       "La mise à jour n’a pas pu être installée. Détail : INSTALL_FAILED_NO_MATCHING_ABIS");
   assert.equal(updateStatusText(failed({reason: "unknown", detail: ""})), "La mise à jour n’a pas pu être installée.");
-  // Given up, or a reason from a build to come: the plain sentence.
-  for (const reason of ["aborted", "", "else", 7, undefined])
+  // Given up by the owner or by Android (audit of 0.9.61, finding 1): a sentence of its own,
+  // which is the advice to press the key again; a plain sentence for the rest.
+  assert.match(updateStatusText(failed({reason: "aborted", detail: "INSTALL_FAILED_ABORTED"})),
+    /^L’installation a été abandonnée\. Pressez de nouveau « Mettre à jour » pour la relancer\. Détail : INSTALL_FAILED_ABORTED$/);
+  for (const reason of ["", "else", 7, undefined])
     assert.equal(updateStatusText(failed({reason, detail: "x"})), "La mise à jour n’a pas pu être installée.");
-  // After a question of Android, a named reason still comes first; giving up keeps the advice to press again.
+  // After a question of Android, a named reason still comes first; giving up says its own sentence.
   assert.match(updateStatusText(failed({reason: "storage"}), true), /^Il n’y a pas assez de place/);
   assert.match(updateStatusText(failed({reason: "conflict"}), true), /^Android refuse de remplacer/);
-  for (const reason of ["aborted", "unknown", "blocked"])
+  assert.match(updateStatusText(failed({reason: "aborted", detail: "INSTALL_FAILED_ABORTED"}), true), /^L’installation a été abandonnée\./);
+  for (const reason of ["unknown", "blocked"])
     assert.match(updateStatusText(failed({reason, detail: "INSTALL_FAILED_ABORTED"}), true), /^La mise à jour n’est pas installée\. Si Android vient/);
   // The detail is one short line, whatever was handed over.
   const long = updateStatusText(failed({reason: "unknown", detail: "  a\n\tb   " + "c".repeat(400)}));

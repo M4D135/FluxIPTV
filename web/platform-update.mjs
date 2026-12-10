@@ -85,10 +85,14 @@ export function updateFailureText(status) {
     case "network": case "proof":
       lines.push(t("Le téléchargement de la mise à jour a échoué. Vérifiez la connexion à Internet, puis pressez de nouveau « Mettre à jour »."));
       break;
+    // Given up by the owner or by Android (audit of 0.9.61, finding 1): the same key starts it over.
+    case "aborted":
+      lines.push(t("L’installation a été abandonnée. Pressez de nouveau « Mettre à jour » pour la relancer."));
+      break;
     case "incompatible": case "blocked": case "invalid": case "package": case "unknown":
       lines.push(t("La mise à jour n’a pas pu être installée."));
       break;
-    // Given up, or no reason named: the caller says what it knows of the question Android asked.
+    // No reason named: the caller says what it knows of the question Android asked.
     default: return "";
   }
   if (detail) lines.push(t("Détail : %@", detail));

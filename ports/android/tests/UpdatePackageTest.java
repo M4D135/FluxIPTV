@@ -67,6 +67,27 @@ public final class UpdatePackageTest {
                                new ByteArrayOutputStream(), digest, null);
             assert false : "a cut download is an error";
         } catch (IOException expected) { }
-        System.out.println("PASS: the package of a release has one address and one proof, a release named otherwise has none, the proof is the line of this package alone, and the copy accepts only the published bytes, within the largest size");
+
+        // A download picks up again where a former one stopped (audit of 0.9.61, finding 1):
+        // the bytes already on the device are hashed with what follows, never written again.
+        byte[] first = java.util.Arrays.copyOf(apk, 9);
+        byte[] rest = java.util.Arrays.copyOfRange(apk, 9, apk.length);
+        ByteArrayOutputStream resumed = new ByteArrayOutputStream();
+        long[] counted = {0};
+        assert UpdatePackage.copy(new ByteArrayInputStream(first), new ByteArrayInputStream(rest), resumed, digest, bytes -> counted[0] = bytes);
+        assert java.util.Arrays.equals(rest, resumed.toByteArray()) : "only what is missing is written";
+        assert counted[0] == apk.length;
+        // A partial file that is not the beginning of the package fails: the caller starts over.
+        byte[] wrong = first.clone();
+        wrong[2] ^= 1;
+        assert !UpdatePackage.copy(new ByteArrayInputStream(wrong), new ByteArrayInputStream(rest), new ByteArrayOutputStream(), digest, null);
+        // A file already whole is the package too, and nothing held is the copy of today.
+        assert UpdatePackage.copy(new ByteArrayInputStream(apk), new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream(), digest, null);
+        assert UpdatePackage.copy(new ByteArrayInputStream(new byte[0]), new ByteArrayInputStream(apk), new ByteArrayOutputStream(), digest, null);
+        // What is held alone is bounded like what comes.
+        long[] bounded = {0};
+        assert !UpdatePackage.copy(new Endless(), new ByteArrayInputStream(apk), new ByteArrayOutputStream(), digest, bytes -> bounded[0] = bytes);
+        assert bounded[0] <= UpdatePackage.LARGEST : bounded[0];
+        System.out.println("PASS: the package of a release has one address and one proof, a release named otherwise has none, the proof is the line of this package alone, the copy accepts only the published bytes within the largest size, and a download picks up again where a former one stopped with the proof over the whole");
     }
 }

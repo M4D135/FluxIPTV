@@ -23536,6 +23536,22 @@
      }
     }
    }
+  },
+  "L’installation a été abandonnée. Pressez de nouveau « Mettre à jour » pour la relancer.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "L’installation a été abandonnée. Pressez de nouveau « Mettre à jour » pour la relancer."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The installation was given up. Press “Update” again to start it over."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

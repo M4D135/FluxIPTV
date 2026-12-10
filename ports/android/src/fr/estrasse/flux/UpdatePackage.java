@@ -1,5 +1,6 @@
 package fr.estrasse.flux;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -74,11 +75,29 @@ final class UpdatePackage {
      * package is abandoned at once.
      */
     static boolean copy(InputStream source, OutputStream target, String sha256, Progress progress) throws IOException {
+        return copy(new ByteArrayInputStream(new byte[0]), source, target, sha256, progress);
+    }
+
+    /**
+     * The download picks up again where a former one stopped (audit of 0.9.61,
+     * finding 1): `held` is what the file on the device already holds — its
+     * bytes are hashed with what follows, never written again, `target` being
+     * the same file opened to append. The proof covers the whole, so a partial
+     * file that is not the beginning of the package fails here, and the caller
+     * starts over.
+     */
+    static boolean copy(InputStream held, InputStream source, OutputStream target, String sha256, Progress progress) throws IOException {
         MessageDigest digest;
         try { digest = MessageDigest.getInstance("SHA-256"); }
         catch (NoSuchAlgorithmException impossible) { throw new IOException(impossible); }
         byte[] buffer = new byte[64 * 1024];
         long total = 0;
+        for (int read; (read = held.read(buffer)) != -1;) {
+            total += read;
+            if (total > LARGEST) return false;
+            digest.update(buffer, 0, read);
+            if (progress != null) progress.received(total);
+        }
         for (int read; (read = source.read(buffer)) != -1;) {
             total += read;
             if (total > LARGEST) return false;
