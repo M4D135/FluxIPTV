@@ -23,9 +23,17 @@ final class TrailerLookupTests: XCTestCase {
     """#
     private static let archive = #"{"response":{"docs":[{"identifier":"inside-out-2-trailer","title":"Inside Out 2 (2024) - Official Trailer (4K)","year":2024,"language":"eng"}]}}"#
     private static let files = #"{"result":[{"name":"trailer.mp4","format":"h.264","size":"9000000","height":"480"}]}"#
+    /// The same item as a series at Wikidata: its kind (a television series), its
+    /// start (P580), no director, and the video filed under it.
+    private static let serie = #"""
+    {"entities":{"Q113877606":{"labels":{"fr":{"value":"La Serie"}},"aliases":{},"claims":{
+      "P31":[{"rank":"normal","mainsnak":{"datavalue":{"value":{"id":"Q5398426"}}}}],
+      "P580":[{"rank":"normal","mainsnak":{"datavalue":{"value":{"time":"+2024-06-14T00:00:00Z"}}}}],
+      "P1651":[{"rank":"normal","mainsnak":{"datavalue":{"value":"abcdefghijk"}}}]}}}}
+    """#
 
     private func lookup(_ asked: Asked, wikidata: Bool = true, archive: Bool = true, search: String = TrailerLookupTests.found,
-                        store: String = #"{"results":[]}"#) -> TrailerLookup {
+                        store: String = #"{"results":[]}"#, entities: String = TrailerLookupTests.film) -> TrailerLookup {
         TrailerLookup { url in
             await asked.add(url)
             let text = url.absoluteString
@@ -33,7 +41,7 @@ final class TrailerLookupTests: XCTestCase {
             switch url.host {
             case "www.wikidata.org":
                 guard wikidata else { return (429, Data()) }
-                return answer(text.contains("wbgetentities") ? Self.film : search)
+                return answer(text.contains("wbgetentities") ? entities : search)
             case "archive.org":
                 guard archive else { return nil }
                 return answer(text.contains("/metadata/") ? Self.files : Self.archive)
@@ -91,6 +99,40 @@ final class TrailerLookupTests: XCTestCase {
         // Wikidata is busy: an empty answer is not kept.
         result = await lookup(Asked(), wikidata: false).search(TrailerFilm(name: "Un autre film", year: 2024), interface: "fr", playsYouTube: true)
         XCTAssertNil(result)
+    }
+
+    /// A series bears one trailer for the whole series (« pas pour chaque episode,
+    /// juste pour chaque serie », David, 10/12): Wikidata knows it as a series,
+    /// the store and the archive keep films, TMDB asks with the key only.
+    func testASeriesIsAskedOfWikidataAsASeriesAndOfNoSourceThatKeepsFilms() async throws {
+        let asked = Asked()
+        let video = try XCTUnwrap(YouTubeTrailer(videoID: "abcdefghijk"))
+        let result = await lookup(asked, entities: Self.serie).search(TrailerFilm(name: "La Serie", year: 2024, series: true),
+                                                                      interface: "fr", playsYouTube: true)
+        // The video filed under the series is checked at YouTube; no language is
+        // claimed for it, and no other source is asked.
+        XCTAssertEqual(result, TrailerLookup.Result(found: [TrailerCandidate(video: video, speech: .original)]))
+        let urls = await asked.urls
+        XCTAssertTrue(urls.allSatisfy { ["www.wikidata.org", "www.youtube.com"].contains($0.host) },
+                      "the store and the archive keep films, TMDB asks with the key only")
+    }
+
+    func testAFilmOfTheSameNameIsNotTheTrailerOfTheSeries() async throws {
+        let asked = Asked()
+        let result = await lookup(asked).search(TrailerFilm(name: "Vice-versa 2", year: 2024, series: true), interface: "fr", playsYouTube: true)
+        // The entity is a film: it is refused for a series. The network answered,
+        // so that is an answer: nothing is kept of it, and it is not asked again.
+        XCTAssertEqual(result, TrailerLookup.Result())
+        let urls = await asked.urls
+        XCTAssertTrue(urls.allSatisfy { $0.host == "www.wikidata.org" }, "no video of a film is asked for a series")
+    }
+
+    func testASeriesOfATelevisionThatPlaysNoYouTubeIsNotAsked() async {
+        let asked = Asked()
+        let result = await lookup(asked).search(TrailerFilm(name: "La Serie", year: 2024, series: true), interface: "fr", playsYouTube: false)
+        XCTAssertEqual(result, TrailerLookup.Result())
+        let urls = await asked.urls
+        XCTAssertTrue(urls.isEmpty, "a series trailer is a video: a television that plays none is not asked")
     }
 
     /// A store that answers the same film in both countries, the country of

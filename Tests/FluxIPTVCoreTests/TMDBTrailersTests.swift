@@ -82,9 +82,11 @@ final class TMDBTrailersTests: XCTestCase {
                        "Without both the key and a device that plays YouTube, TMDB is not asked.")
     }
 
-    /// A series has one trailer, asked of TMDB under its own number (`tv/`), and of no
-    /// source that keeps films: a film of the same name is not its trailer (10/12).
-    func testASeriesAsksTMDBForTheSeriesOnly() async throws {
+    /// A series bears one trailer for the whole series: Wikidata knows it as a
+    /// series, TMDB with the key of the user files it under its own number
+    /// (`tv/`); the store and the archive keep films, a film of the same name
+    /// is not its trailer (10/12).
+    func testASeriesIsAskedOfWikidataAndOfTMDBWithTheKeyOnly() async throws {
         let asked = Asked()
         let answer = #"{"original_language":"en","videos":{"results":[{"key":"HhesaQXLuRY","site":"YouTube","type":"Trailer","iso_639_1":"en","name":"Breaking Bad Trailer"},{"key":"zzzzzzzzzzz","site":"YouTube","type":"Trailer","iso_639_1":"de","name":"Deutsch"}]}}"#
         let lookup = TrailerLookup { url in
@@ -97,16 +99,27 @@ final class TMDBTrailersTests: XCTestCase {
         let result = await lookup.search(series, interface: "fr", playsYouTube: true, tmdbKey: "cle")
         XCTAssertEqual(result?.found.count, 1)
         let urls = await asked.urls
-        XCTAssertEqual(urls.map(\.absoluteString), ["https://api.themoviedb.org/3/tv/1396?api_key=cle&append_to_response=videos"])
+        // The number of the series goes to Wikidata as a series number (P4983),
+        // and to TMDB under its own number; no other source is asked.
+        XCTAssertTrue(urls.contains { $0.absoluteString == "https://api.themoviedb.org/3/tv/1396?api_key=cle&append_to_response=videos" })
+        XCTAssertTrue(urls.contains { $0.host == "www.wikidata.org" && ($0.absoluteString.removingPercentEncoding ?? "").contains("P4983=1396") })
+        XCTAssertTrue(urls.allSatisfy { ["api.themoviedb.org", "www.wikidata.org"].contains($0.host) }, "the store and the archive keep films")
         XCTAssertEqual(result?.originalLanguage, "en", "the original version, never a third language")
         XCTAssertEqual(TMDBTrailers.searchURL(id: "1396", key: "cle", series: true)?.path, "/3/tv/1396/videos")
         XCTAssertEqual(TMDBTrailers.searchURL(id: "1396", key: "cle", series: false)?.path, "/3/movie/1396/videos")
-        // Without a key, a series asks nothing at all.
+        // Without a key, a series is asked of Wikidata only: TMDB stays off.
         await asked.forget()
         let silent = await lookup.search(series, interface: "fr", playsYouTube: true)
         XCTAssertEqual(silent?.found, [])
         let none = await asked.urls
-        XCTAssertTrue(none.isEmpty)
+        XCTAssertFalse(none.isEmpty)
+        XCTAssertTrue(none.allSatisfy { $0.host == "www.wikidata.org" }, "without a key, TMDB is not asked")
+        // A television that plays no YouTube is not asked at all.
+        await asked.forget()
+        let tv = await lookup.search(series, interface: "fr", playsYouTube: false, tmdbKey: "cle")
+        XCTAssertEqual(tv?.found, [])
+        let dark = await asked.urls
+        XCTAssertTrue(dark.isEmpty)
     }
 
     private actor Asked {

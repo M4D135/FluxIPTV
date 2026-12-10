@@ -19,6 +19,11 @@ final class FilmIdentityTests: XCTestCase {
         XCTAssertEqual(name["uselang"], "fr")
         let text = try items(WikidataFilms.textSearchURL(name: "Deadpool & Wolverine"))
         XCTAssertEqual(text["srsearch"], "Deadpool & Wolverine haswbstatement:P57")
+        // A series is asked by its own number: P4983, never the movie number.
+        let serie = try items(WikidataFilms.identifierSearchURL(tmdb: "1396", series: true))
+        XCTAssertEqual(serie["srsearch"], "haswbstatement:P4983=1396")
+        let serieText = try items(WikidataFilms.textSearchURL(name: "Breaking Bad", series: true))
+        XCTAssertEqual(serieText["srsearch"], "Breaking Bad haswbstatement:P4983")
         let entities = try items(WikidataFilms.entitiesURL(identifiers: ["Q1", "Q2"], language: "en"))
         XCTAssertEqual(entities["ids"], "Q1|Q2")
         XCTAssertEqual(entities["languages"], "en|mul")
@@ -34,7 +39,8 @@ final class FilmIdentityTests: XCTestCase {
     }
 
     private func item(_ name: String, english: String? = nil, year: Int? = 2024, kind: String = "Q11424", title: (String, String)? = nil,
-                      language: String? = "Q1860", director: Bool = true, aliases: [String] = [], videos: [(String, String?)] = []) -> [String: Any] {
+                      language: String? = "Q1860", director: Bool = true, aliases: [String] = [], videos: [(String, String?)] = [],
+                      started: Int? = nil) -> [String: Any] {
         func statement(_ value: Any, qualifiers: [String: Any]? = nil) -> [String: Any] {
             var made: [String: Any] = ["rank": "normal", "mainsnak": ["datavalue": ["value": value]]]
             if let qualifiers { made["qualifiers"] = qualifiers }
@@ -43,6 +49,8 @@ final class FilmIdentityTests: XCTestCase {
         var claims: [String: Any] = ["P31": [statement(["id": kind])]]
         if director { claims["P57"] = [statement(["id": "Q42"])] }
         if let year { claims["P577"] = [statement(["time": "+\(year)-02-28T00:00:00Z"])] }
+        // The start of a series (P580), beside its first broadcast (P577).
+        if let started { claims["P580"] = [statement(["time": "+\(started)-02-28T00:00:00Z"])] }
         if let language { claims["P364"] = [statement(["id": language])] }
         if let title { claims["P1476"] = [statement(["text": "Название", "language": "ru"]), statement(["text": title.0, "language": title.1])] }
         claims["P1651"] = videos.map { video in
@@ -53,9 +61,10 @@ final class FilmIdentityTests: XCTestCase {
         return ["labels": labels, "aliases": ["fr": aliases.map { ["value": $0] }], "claims": claims]
     }
 
-    private func choose(_ entities: [(String, [String: Any])], names: [String], year: Int?, trusted: Bool = false) throws -> (film: FilmIdentity, sure: Bool)? {
+    private func choose(_ entities: [(String, [String: Any])], names: [String], year: Int?, trusted: Bool = false,
+                        series: Bool = false) throws -> (film: FilmIdentity, sure: Bool)? {
         let data = try JSONSerialization.data(withJSONObject: ["entities": Dictionary(uniqueKeysWithValues: entities)])
-        return WikidataFilms.choose(in: data, identifiers: entities.map(\.0), names: names, year: year, trusted: trusted)
+        return WikidataFilms.choose(in: data, identifiers: entities.map(\.0), names: names, year: year, trusted: trusted, series: series)
     }
 
     func testTheFilmIsTheOneOfThatNameAndOfThatYear() throws {
@@ -81,6 +90,25 @@ final class FilmIdentityTests: XCTestCase {
         XCTAssertNil(try choose([("Q1", remake), ("Q2", first)], names: ["Le Roi Lion"], year: nil))
         XCTAssertNotNil(try choose([("Q1", remake), ("Q2", first)], names: ["Le Roi Lion"], year: 1994))
         XCTAssertNotNil(try choose([("Q1", remake)], names: ["Le Roi Lion"], year: nil))
+    }
+
+    func testASeriesIsASeriesAtWikidataNeverAFilmOfTheSameName() throws {
+        // A series bears its kind and its start (P580), and has no director.
+        let serie = item("Breaking Bad", english: "Breaking Bad", year: nil, kind: "Q5398426", director: false,
+                         videos: [("HhesaQXLuRY", "Q1860")], started: 2008)
+        let chosen = try XCTUnwrap(choose([("Q1", serie)], names: ["Breaking Bad"], year: 2008, series: true))
+        XCTAssertTrue(chosen.sure)
+        XCTAssertEqual(chosen.film.videos, [.init(id: "HhesaQXLuRY", language: "en")])
+        XCTAssertEqual(chosen.film.originalLanguage, "en")
+        // A film of the same name is not its trailer.
+        XCTAssertNil(try choose([("Q2", item("Breaking Bad", year: 2008))], names: ["Breaking Bad"], year: 2008, series: true))
+        // …and a series is never taken for a film: it has no director.
+        XCTAssertNil(try choose([("Q3", serie)], names: ["Breaking Bad"], year: 2008))
+        // The year of a series is its start, and one year apart is the same series.
+        let started = item("Chernobyl", year: nil, kind: "Q1259759", director: false, started: 2019)
+        XCTAssertNotNil(try choose([("Q4", started)], names: ["Chernobyl"], year: 2019, series: true))
+        XCTAssertNotNil(try choose([("Q5", started)], names: ["Chernobyl"], year: 2020, series: true))
+        XCTAssertNil(try choose([("Q6", started)], names: ["Chernobyl"], year: 2005, series: true))
     }
 
     func testTheTitleOfAFilmIsTheOneInItsLanguage() throws {

@@ -32,17 +32,27 @@ public struct TrailerLookup: Sendable {
     public func search(_ film: TrailerFilm, interface: String, playsYouTube: Bool, tmdbKey: String? = nil) async -> Result? {
         let name = TrailerTitleMatch.readableName(ofCatalogueName: film.name)
         guard !name.isEmpty else { return nil }
-        // A series is asked of TMDB only, by the number its provider gives: the
-        // identity of Wikidata, the store and the archive keep films, and a film
-        // of the same name is not its trailer (10/12).
+        // A series bears one trailer for the whole series, never one per episode
+        // (« pas pour chaque episode, juste pour chaque serie », David, 10/12).
+        // Wikidata knows it as a series, never a film of the same name; TMDB with
+        // the key of the user files its trailers under its number. The store and
+        // the archive keep films. A television that plays no YouTube is not asked.
         if film.series {
-            guard playsYouTube, let key = tmdbKey, let number = film.tmdbID,
-                  let url = TMDBTrailers.seriesURL(id: number, key: key), let data = await body(url) else {
-                return Result(originalLanguage: nil, found: [])
+            guard playsYouTube else { return Result(originalLanguage: nil, found: []) }
+            let identity = await identify(film, name: name, interface: interface)
+            let original = identity.value?.originalLanguage
+            var tmdbOriginal: String?
+            var found: [TrailerCandidate] = []
+            if let key = tmdbKey, let number = film.tmdbID, let url = TMDBTrailers.seriesURL(id: number, key: key),
+               let data = await body(url) {
+                tmdbOriginal = TMDBTrailers.originalLanguage(in: data)
+                found += Array(TMDBTrailers.candidates(TMDBTrailers.videos(in: data), interface: interface, original: tmdbOriginal).prefix(4))
             }
-            let original = TMDBTrailers.originalLanguage(in: data)
-            return Result(originalLanguage: original, found: Array(TMDBTrailers.candidates(TMDBTrailers.videos(in: data),
-                                                                                            interface: interface, original: original).prefix(4)))
+            if let filed = identity.value?.videos {
+                found += await filedVideos(filed, interface: interface, original: original)
+            }
+            guard !found.isEmpty || identity.whole else { return nil }
+            return Result(originalLanguage: original ?? tmdbOriginal, found: found)
         }
         async let store = storeExcerpts(film, interface: interface)
         let identity = await identify(film, name: name, interface: interface)
@@ -95,13 +105,13 @@ public struct TrailerLookup: Sendable {
 
     private func identify(_ film: TrailerFilm, name: String, interface: String) async -> Answer<FilmIdentity?> {
         if let number = film.tmdbID {
-            let exact = await choose(WikidataFilms.identifierSearchURL(tmdb: number), film, name: name, interface: interface, trusted: true)
+            let exact = await choose(WikidataFilms.identifierSearchURL(tmdb: number, series: film.series), film, name: name, interface: interface, trusted: true)
             if let film = exact.value { return Answer(value: film.film, whole: true) }
         }
         let named = await choose(WikidataFilms.nameSearchURL(name: name, language: interface), film, name: name, interface: interface)
         if let film = named.value, film.sure { return Answer(value: film.film, whole: true) }
         // A name the first search does not complete, or another film of that name.
-        let worded = await choose(WikidataFilms.textSearchURL(name: name), film, name: name, interface: interface)
+        let worded = await choose(WikidataFilms.textSearchURL(name: name, series: film.series), film, name: name, interface: interface)
         if let film = worded.value, film.sure || named.value == nil { return Answer(value: film.film, whole: true) }
         return Answer(value: named.value?.film, whole: named.whole && worded.whole)
     }
@@ -113,7 +123,8 @@ public struct TrailerLookup: Sendable {
         guard !identifiers.isEmpty else { return Answer(value: nil, whole: true) }
         guard let items = await body(WikidataFilms.entitiesURL(identifiers: identifiers, language: interface)) else { return Answer(value: nil, whole: false) }
         let names = [name, film.originalTitle].compactMap { $0 }
-        return Answer(value: WikidataFilms.choose(in: items, identifiers: identifiers, names: names, year: film.year, trusted: trusted), whole: true)
+        return Answer(value: WikidataFilms.choose(in: items, identifiers: identifiers, names: names, year: film.year, trusted: trusted, series: film.series),
+                      whole: true)
     }
 
     /// The videos filed under the film that are on line and say they are

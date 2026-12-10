@@ -59,6 +59,11 @@ public enum WikidataFilms {
     /// Sagas, games, series, albums and programmes bear the names of films.
     private static let otherKinds: Set<String> = ["Q24856", "Q7889", "Q5398426", "Q1259759", "Q482994", "Q15416", "Q196600", "Q7725634", "Q8261",
                                                   "Q105543609", "Q134556", "Q4167410", "Q21191270", "Q1983062", "Q3464665"]
+    /// What a series is at Wikidata: a television, animated, anime or web series,
+    /// a miniseries, a programme. « pas pour chaque episode, juste pour chaque
+    /// serie » (David, 10/12) — a series bears its trailer too, one for the
+    /// whole series, and it is never a film of the same name.
+    private static let seriesKinds: Set<String> = ["Q5398426", "Q1259759", "Q526877", "Q63952888", "Q581714", "Q117467246", "Q15416"]
 
     private static func url(_ items: [(String, String)]) -> URL? {
         guard var components = URLComponents(string: service) else { return nil }
@@ -69,10 +74,11 @@ public enum WikidataFilms {
         return components.url
     }
 
-    /// The film that has this number in The Movie Database.
-    public static func identifierSearchURL(tmdb: String) -> URL? {
+    /// The film, or the series, that has this number in The Movie Database: its
+    /// movie number (P4947) or its series number (P4983).
+    public static func identifierSearchURL(tmdb: String, series: Bool = false) -> URL? {
         guard (1...9).contains(tmdb.utf8.count), tmdb.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
-        return url([("action", "query"), ("list", "search"), ("srsearch", "haswbstatement:P4947=\(tmdb)"), ("srlimit", "2")])
+        return url([("action", "query"), ("list", "search"), ("srsearch", "haswbstatement:\(series ? "P4983" : "P4947")=\(tmdb)"), ("srlimit", "2")])
     }
 
     /// The items of this name in this language.
@@ -81,10 +87,11 @@ public enum WikidataFilms {
         return url([("action", "wbsearchentities"), ("search", name), ("language", language), ("uselang", language), ("type", "item"), ("limit", "15")])
     }
 
-    /// The items that have a director and hold these words.
-    public static func textSearchURL(name: String) -> URL? {
+    /// The items that have a director and hold these words — or, a series, the
+    /// series number: a series has no director.
+    public static func textSearchURL(name: String, series: Bool = false) -> URL? {
         guard !name.isEmpty, name.count <= 200 else { return nil }
-        return url([("action", "query"), ("list", "search"), ("srsearch", "\(name) haswbstatement:P57"), ("srlimit", "15")])
+        return url([("action", "query"), ("list", "search"), ("srsearch", "\(name) haswbstatement:\(series ? "P4983" : "P57")"), ("srlimit", "15")])
     }
 
     /// The items either search names.
@@ -109,9 +116,12 @@ public enum WikidataFilms {
     /// Which of these items is the film, and what is known of it. `trusted`
     /// items were found by the number of the film, and are it. The others
     /// must bear one of its names, and come out in its year; when its year is
-    /// not known, a name two of them bear names neither. The second value
-    /// says that no doubt is left.
-    public static func choose(in data: Data, identifiers: [String], names: [String], year: Int?, trusted: Bool = false) -> (film: FilmIdentity, sure: Bool)? {
+    /// not known, a name two of them bear names neither. A `series` is looked
+    /// for among the series of Wikidata, never a film of the same name, and
+    /// its year is its start (P580) as well as its first broadcast (P577).
+    /// The second value says that no doubt is left.
+    public static func choose(in data: Data, identifiers: [String], names: [String], year: Int?, trusted: Bool = false,
+                              series: Bool = false) -> (film: FilmIdentity, sure: Bool)? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let entities = root["entities"] as? [String: Any] else { return nil }
         let wanted = Set(names.map { TrailerTitleMatch.comparable($0) }.filter { !$0.isEmpty })
@@ -120,7 +130,12 @@ public enum WikidataFilms {
         for (position, identifier) in identifiers.enumerated() {
             guard let entity = entities[identifier] as? [String: Any], let claims = entity["claims"] as? [String: Any] else { continue }
             if trusted { best = (entity, 0); break }
-            guard claims["P57"] != nil, Set(itemIDs(claims["P31"])).isDisjoint(with: otherKinds) else { continue }
+            if series {
+                // A series is a series at Wikidata: never a film of the same name.
+                guard Set(itemIDs(claims["P31"])).contains(where: { seriesKinds.contains($0) }) else { continue }
+            } else {
+                guard claims["P57"] != nil, Set(itemIDs(claims["P31"])).isDisjoint(with: otherKinds) else { continue }
+            }
             let labels = (entity["labels"] as? [String: Any] ?? [:]).values.compactMap { ($0 as? [String: Any])?["value"] as? String }
             let titles = texts(claims["P1476"]).map(\.text)
             let aliases = (entity["aliases"] as? [String: Any] ?? [:]).values.flatMap { ($0 as? [[String: Any]] ?? []).compactMap { $0["value"] as? String } }
@@ -128,7 +143,7 @@ public enum WikidataFilms {
             if (labels + titles).contains(where: { wanted.contains(TrailerTitleMatch.comparable($0)) }) { rank = 0 }
             else if aliases.contains(where: { wanted.contains(TrailerTitleMatch.comparable($0)) }) { rank = 1_000 }
             else { continue }
-            let years = releaseYears(claims["P577"])
+            let years = releaseYears(series ? ((claims["P580"] as? [[String: Any]] ?? []) + (claims["P577"] as? [[String: Any]] ?? [])) : claims["P577"])
             if let year {
                 if years.contains(year) { rank += 0 }
                 else if years.isEmpty { rank += 4_000 }
