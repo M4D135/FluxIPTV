@@ -1654,6 +1654,7 @@ enum MainStackWatermark {
             themed[FluxPanelGlint.storageKey] = FluxQualityPreset.quality.glint.rawValue
             themed[FluxGraphics.stageKey] = ProceduralCinema.Style.orbit.rawValue
         }
+
         UserDefaults.standard.setVolatileDomain(themed.merging([
             // Liquid Glass is what the application shows by default: the
             // captures and the focus checks run on it.
@@ -1668,7 +1669,11 @@ enum MainStackWatermark {
             MediaThemePreferences.tvKey: VideoClubTheme.neo90.rawValue,
             MediaThemePreferences.cinemaKey: VideoClubTheme.neo90.rawValue,
             MediaThemePreferences.seriesKey: VideoClubTheme.neo90.rawValue,
-            ClubInterfaceProfile.storageKey: ClubInterfaceProfile.neoVideoClub.rawValue,
+            // FLUX_UI_PROFILE: the appearance concept the bench draws with
+            // (« Épurée » asked of the catalogue, David, 10/12); without it
+            // the default of the application. Fixture only, never delivered.
+            ClubInterfaceProfile.storageKey: (environment["FLUX_UI_PROFILE"]
+                .flatMap(ClubInterfaceProfile.init(rawValue:)) ?? ClubInterfaceProfile.neoVideoClub).rawValue,
             // The furnished home screen plays the channel it stands on.
             LiveTVPreviewDelay.automaticKey: environment["FLUX_UI_PERFORMANCE"] != nil
                 || (environment["FLUX_UI_SCENARIO"] ?? "").hasPrefix("home-full"),

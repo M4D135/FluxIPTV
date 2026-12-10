@@ -175,6 +175,9 @@ selected_flows="${FLUX_TVOS_FLOWS:-}"
 # these screens, without the remote flows: a drawing is looked at again in
 # minutes. A delivery captures everything.
 selected_captures="${FLUX_TVOS_CAPTURES:-}"
+# FLUX_UI_PROFILE=appleCinema draws the captures with an appearance concept
+# of the fixture (its default stays the one of the application).
+ui_profile="${FLUX_UI_PROFILE:-}"
 capture_cases='home movie movies movies-many movies-many-lean lists dock dock-home dock-folder dock-lists series seasons live live-many live-many-light player player-film player-tracks player-settings player-banner player-banner-opening zapping settings settings-list settings-appearance settings-graphics settings-graphics-light settings-remote welcome add-source search-empty search-result live-fr live-es country-picker live-restored:1 live-restored:2 live-restored:3 theme-neon:live theme-artDeco:movie folds-column-live:live-many folds-column-movie:movies-many nodock:movies-many horizontal:movies-many series-many nodock:series-many'
 if [[ -n "$selected_flows" ]]; then
   capture_cases=''
@@ -273,7 +276,7 @@ for capture_case in $capture_cases; do
     "$scenario_root/$scenario-stdout.log" "$scenario_root/$scenario-stderr.log"
   # Terminate any surviving fixture process before each launch, including repeats.
   if ! run_bounded 30 env "SIMCTL_CHILD_FLUX_UI_CAPTURE_ID=$capture_id" "SIMCTL_CHILD_FLUX_UI_SCENARIO=$scenario" "SIMCTL_CHILD_FLUX_UI_THEME=$theme" \
-    "SIMCTL_CHILD_FLUX_UI_FOLDS=${folds//+/,}" \
+    "SIMCTL_CHILD_FLUX_UI_FOLDS=${folds//+/,}" "SIMCTL_CHILD_FLUX_UI_PROFILE=$ui_profile" \
     "SIMCTL_CHILD_FLUX_UI_DOCK_HIDDEN=$dock_hidden" "SIMCTL_CHILD_FLUX_UI_CATALOG_AXIS=$catalog_axis" \
     xcrun simctl launch --terminate-running-process \
     "--stdout=$scenario_root/$scenario-stdout.log" "--stderr=$scenario_root/$scenario-stderr.log" \
