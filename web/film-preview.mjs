@@ -5,7 +5,7 @@ import { followTrailers } from "./trailers.mjs";
 
 /** The trailer of a film inside its sheet, never the film itself: "extrait du film tu démarres le
     film c nase, on avait dit bande annonce youtube, fallback autre site" (David, 3/12). */
-export function filmPreview(item, dialog, signal, { online = () => true, language = () => "fr", tmdb = () => null } = {}) {
+export function filmPreview(item, dialog, signal, { online = () => true, language = () => "fr", tmdb = () => null, hideWhenNone = false } = {}) {
   // Five seconds, as on the Apple TV: "mets pas 3s extrait film serie, plutot 5s" (David, 2/12).
   const delay = 5000;
   let timer, frame, cancelled = false, overlay, player, mediaSlot, host, routes = [], followed = false, searched = false;
@@ -42,6 +42,8 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     trigger.title = text;
     trigger.setAttribute("aria-label", text);
     trigger.disabled = !(overlay || left().length || routes.length);
+    // In the sheet of a series the key is there only when a trailer is known: most series have none.
+    controls.hidden = hideWhenNone && trigger.disabled;
     trigger.classList.toggle("is-searching", !searched && !routes.length && !overlay);
   }
   function activate() {

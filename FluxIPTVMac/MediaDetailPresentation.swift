@@ -1838,7 +1838,9 @@ extension MediaDetailPresentation {
                 control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
                 }
-                trailerControlWithStatus
+                // The key of the trailer of a series is there only when one is known: most series
+                // have none, above all on an Apple TV, which plays no YouTube (10/12).
+                if hasTrailer { trailerControlWithStatus }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let episode = selectedEpisode {

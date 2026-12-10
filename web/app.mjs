@@ -2002,7 +2002,7 @@ async function seriesScreen(i) {
   side.append(panel);
   box.dataset.layout = "episodes";
   box.append(rail, column, side);
-  filmPreview(series, detail, job.signal, trailerOptions()).update(series, trailerSlot, side, true);
+  filmPreview(series, detail, job.signal, { ...trailerOptions(), hideWhenNone: true }).update(series, trailerSlot, side, true);
   const seasonName = n => n === "0" ? uiText("Spéciaux") : uiText("Saison %@", n);
   let selectedRow;
   for (const number of numbers) {
