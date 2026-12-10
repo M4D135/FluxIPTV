@@ -1,13 +1,38 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
-## 10 décembre · 0.9.62 en préparation — rien de publié depuis la 0.9.61
+## 10 décembre, 13 h 25 · 0.9.62 (104) publiée — portes vertes, six paquets déposés et vérifiés, site publié, branche poussée
+
+David, 10/12 : « prend les meilleures décisions et termine ce projet ».
+
+**Publication** depuis `8a414e1` : `version.json` 0.9.62/104 ; `/tv` mène à l'APK 0.9.62 ; six paquets conformes en
+production (taille et empreinte, 6 sur 6), `SHA256SUMS` identique, APK retéléchargé en entier identique, annonce Mac
+signée, 46 fichiers du site identiques au dépôt ; la page d'aide des adresses inconnues et `/apk` → `/tv` sont en
+place. Paquets : Android 59,8 Mo (77,3 en 0.9.61), Mac 66,0 Mo (71,0), Apple TV 37,6 Mo (42,2), Windows 184,9 Mo,
+Linux 150,3 Mo. Branche `work/fluxiptv-web` et étiquette `langues-33-20261210` poussées sur l'origine.
+
+**Vérifié avant de publier** : toutes les portes (web 159, JVM, Android, Swift 424, Mac, tvOS, iOS) ; bancs navigateur
+(grille de 30 037 titres, télécommande sur web, Android TV, webOS et webOS ancien, géométrie des fiches) ; simulateur
+tvOS (neuf parcours : réglages de langue, fiches film et série, bande-annonce d'un film, accueil, bienvenue ; captures) ;
+l'APK signé installé par-dessus une 0.9.41 sur l'émulateur Android 15, lancé, formulaire de liste ouvert ; en
+production, la démonstration ouvre Films et lit une chaîne sans erreur. Le banc navigateur du chargement de liste
+échoue sur « the list is kept », comme avant cette version (`e7121d9`) : non corrigé.
+
+**Décisions prises** : fonds triés par David (Palmarès à l'accueil, neuf fonds retirés) ; Cinemeta non utilisé (pas de
+conditions publiées pour d'autres applications) ; pas de paquet Android par architecture ni de fonds HEIC dans cette
+version ; la branche reste sur l'origine, où David veut les langues gardées de côté.
+
+**Pas fait** : rien installé ni lancé sur les Apple TV, le Mac ou la box de David ; aucune bande-annonce ni flux réel
+essayé ; sources sans clé nouvelles (Dailymotion, Wikipédia, TVmaze pour les épisodes), repli des logos de chaînes,
+affiches et résumés par TMDB, reprise des flux côté Apple, constats 3 et 6 à 10 de l'audit de la 0.9.61.
+
+### Le contenu de la 0.9.62, lot par lot
 
 **0.9.61 (103), publiée le 9/12** : jaquettes revenues sur Android (une liste gardée avant le relais d'images
 est relue une fois), enchaînement des épisodes (compte à rebours de 10 s, « Enchaîner les épisodes »), liste
 des épisodes dans le lecteur, épisodes vus et non vus, proposition des épisodes précédents. Sur Apple, ces
 nouveautés compilent mais n'ont pas été vues tourner.
 
-**Depuis, sur la branche, commits locaux** (David, 10/12 : « go à fond améliorer ce soft », puis « go bosser
+**Sur la branche** (David, 10/12 : « go à fond améliorer ce soft », puis « go bosser
 solo alors et termine tout le boulot ») — journal complet : `claude-qa/release-0.9.62/spark/RAPPORT.md` :
 - `e7121d9` Android dit pourquoi une mise à jour est refusée et vérifie la place ; le site répond une page
   d'aide à une adresse inconnue (configuration validée, pas appliquée sur le serveur).
@@ -28,8 +53,8 @@ solo alors et termine tout le boulot ») — journal complet : `claude-qa/releas
 50 000 titres) ; écrans de la page dans Chrome. **Pas vérifié** : rien sur les appareils de David, aucune
 bande-annonce réelle, aucun flux réel ; les fiches Apple modifiées n'ont pas été vues au simulateur.
 
-**Attend David** : le tri des fonds, la clé TMDB (facultative), Cinemeta comme source (choix), la branche
-envoyée sur GitHub le 9/12, le feu vert pour publier la 0.9.62.
+- `df78dbb` Fonds triés par David ; `011954e` grille relue à chaque image ; `cf7f679` la touche de bande-annonce d'une
+  série seulement quand il y en a une (défaut vu au simulateur tvOS) ; `1fbea86` 0.9.62 (104) partout.
 
 ## 7 décembre, 13 h 32 · 0.9.60 (102) installée sur les deux Apple TV, jamais lancées
 
