@@ -36,6 +36,7 @@ import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
 import { episodeCode, unwatchedEntry, watchedEntry } from "./watched.mjs";
 import { logoAddress, rememberMiss } from "./channel-logo.mjs";
+import { episodeOf, followFacts } from "./fiche-facts.mjs";
 import { navigateTV } from "./tv-navigation.mjs";
 import { keepKeyboardForOK } from "./tv-keyboard.mjs";
 import { dockOrder, screenNavigation, onHold, transitionRoomHistory, previousRoom } from "./desktop.mjs";
@@ -90,6 +91,7 @@ const prefs = Object.assign(
     focusLook: "halo",
     selectionColor: "red",
     trailers: "on",
+    ficheFacts: "on",
     passthrough: "off",
     catalogScrollAxis: "vertical",
   },
@@ -1794,6 +1796,9 @@ function sleeve(i, cls = "") {
   // "le temps que ça affiche les jaquettes c'est vide" (David, 3/12).
   cover.append(icon(i.kind === "live" ? "live" : "movie"), el("strong", i.title));
   const src = safeImage(i.art);
+  // The picture the sleeve shows travels with it: the sheet of lot 2 redraws it when what was
+  // missing arrives from outside (MISSION.md, 10/12).
+  cover.dataset.art = src || "";
   if (src) {
     const picture = image(src);
     const shown = () => cover.classList.add("pictured");
@@ -1919,6 +1924,10 @@ function filmSheet(i) {
       box.querySelector(".detail-bg")?.remove();
       box.prepend(image(bg, "detail-bg"));
     }
+    // The poster follows what the sheet knows of the title: when the provider had none and the
+    // outside fills it, the sleeve is drawn again (lot 2, MISSION.md).
+    const sleeveNow = media.querySelector(".sleeve");
+    if (safeImage(info.art) && sleeveNow && sleeveNow.dataset.art !== String(info.art)) sleeveNow.replaceWith(sleeve(info));
     tags.replaceChildren();
     for (const tag of [info.year, info.duration, info.rating && "★ " + info.rating, info.country, ...String(info.genre || "").split(/[,·]/)])
       if (String(tag || "").trim()) tags.append(badge(String(tag).trim()));
@@ -1962,7 +1971,12 @@ function filmSheet(i) {
     heading.append(el("h3", uiText("Distribution"), "eyebrow"), pageControls(list, true));
     credits.append(heading, list);
   };
-  renderDetail(i, !source?.details);
+  // Lot 2 — ce que le fournisseur laisse vide est combé de l'extérieur, une fois par ouverture,
+  // jamais pour les tuiles d'une grille : le résumé de la langue de l'interface (Wikipédia), les
+  // faits TMDB avec la clé, et ce que le fournisseur donne prime toujours (MISSION.md, 10/12).
+  let supplied = i, fill = {};
+  const draw = ready => renderDetail({ ...supplied, ...Object.fromEntries(Object.entries(fill).filter(([key, value]) => value && !supplied[key])) }, ready);
+  draw(!source?.details);
   if (source?.details) {
     const request = new AbortController();
     const abort = () => request.abort();
@@ -1972,9 +1986,18 @@ function filmSheet(i) {
       clearTimeout(timeout);
       job.signal.removeEventListener("abort", abort);
       if (job.signal.aborted || !detail.open || shownItem !== i) return;
-      if (data) renderDetail({ ...i, ...data }, true);
+      if (data) { supplied = { ...i, ...data }; draw(true); }
       else preview?.update(i, previewControls, media, true);
     });
+  }
+  if (prefs.ficheFacts !== "off" && sourceKey !== "demo") {
+    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")))
+      .then(facts => {
+        if (!facts || job.signal.aborted || !detail.open || shownItem !== i) return;
+        fill = { synopsis: facts.synopsis, art: facts.art, backdrop: facts.backdrop, year: facts.year, genre: facts.genre, rating: facts.rating };
+        draw(true);
+      })
+      .catch(() => {});
   }
 }
 async function seriesScreen(i) {
@@ -2001,7 +2024,7 @@ async function seriesScreen(i) {
   // The sheet of the series came with its episodes: its summary, its trailer, its seasons.
   const details = source.seriesDetails ? await source.seriesDetails(i.id, job.signal).catch(() => null) : null;
   if (job.signal.aborted || !detail.open) return;
-  const series = details ? { ...details, ...Object.fromEntries(Object.entries(i).filter(([, value]) => value)) } : i;
+  const series = details ? { ...details, ...Object.fromEntries(Object.entries(i).filter(([, value]) => value)) } : { ...i };
   const seasons = new Map();
   for (const ep of entries) {
     const n = String(ep.season ?? 1);
@@ -2019,13 +2042,13 @@ async function seriesScreen(i) {
   const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
   const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
   box.replaceChildren();
-  const art = safeImage(series.backdrop || i.art);
+  const art = safeImage(series.backdrop || series.art);
   if (art) box.append(image(art, "detail-bg season-bg"));
   const rail = el("aside", null, "series-rail");
   const back = button(uiText("Retour"), () => detail.close(), "back");
   const picker = el("div", null, "series-seasons");
   picker.setAttribute("aria-label", uiText("Saisons"));
-  rail.append(back, sleeve(i, "series-cover"), picker);
+  rail.append(back, sleeve(series, "series-cover"), picker);
   const column = el("section", null, "series-episodes");
   const heading = el("div", null, "series-count");
   const grid = el("div", null, "episode-list");
@@ -2039,9 +2062,18 @@ async function seriesScreen(i) {
   side.append(panel);
   box.dataset.layout = "episodes";
   box.append(rail, column, side);
+  // The background and the cover follow what the sheet knows of the series: when what was
+  // missing arrives from outside, they are drawn again (lot 2, MISSION.md).
+  function dress() {
+    box.querySelector(".season-bg")?.remove();
+    const picture = safeImage(series.backdrop || series.art);
+    if (picture) box.prepend(image(picture, "detail-bg season-bg"));
+    const cover = rail.querySelector(".sleeve");
+    if (cover) cover.replaceWith(sleeve(series, "series-cover"));
+  }
   filmPreview(series, detail, job.signal, { ...trailerOptions(), hideWhenNone: true }).update(series, trailerSlot, side, true);
   const seasonName = n => n === "0" ? uiText("Spéciaux") : uiText("Saison %@", n);
-  let selectedRow;
+  let selectedRow, shown = { season: String(first?.season ?? numbers[0] ?? 1), episode: first?.id };
   for (const number of numbers) {
     const tab = button(seasonName(number), () => display(number));
     tab.dataset.season = number;
@@ -2050,11 +2082,12 @@ async function seriesScreen(i) {
   }
   function select(ep, row) {
     if (selectedRow === row) return;
+    shown = { season: String(ep.season ?? 1), episode: ep.id };
     selectedRow?.removeAttribute("aria-current");
     selectedRow = row;
     row.setAttribute("aria-current", "true");
     const still = el("div", null, "series-still");
-    const photo = safeImage(ep.art || i.backdrop || i.art);
+    const photo = safeImage(ep.art || series.backdrop || series.art);
     if (photo) still.append(image(photo));
     const code = episodeCode(ep) || ep.title;
     still.append(badge(code));
@@ -2080,7 +2113,7 @@ async function seriesScreen(i) {
     let target;
     for (const ep of list) {
       const row = button("", () => openPlayer(episodeItem(ep)));
-      const photo = safeImage(ep.art || i.art);
+      const photo = safeImage(ep.art || series.art);
       if (photo) row.append(image(photo, "episode-art"));
       const title = el("span", null, "episode-name");
       title.append(el("small", uiText("Épisode %@", ep.episode)), el("strong", ep.title));
@@ -2117,6 +2150,29 @@ async function seriesScreen(i) {
     if (dest) { event.preventDefault(); event.stopPropagation(); dest.focus(); }
   };
   display(String(first?.season ?? numbers[0] ?? 1), first?.id);
+  // Lot 2 — la fiche de la série et ses épisodes, combés de l'extérieur une fois par ouverture :
+  // les images d'épisodes servent dans toutes les langues, leurs résumés en anglais seulement,
+  // et ce que le fournisseur donne prime toujours (MISSION.md, 10/12).
+  if (prefs.ficheFacts !== "off" && sourceKey !== "demo") {
+    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")))
+      .then(facts => {
+        if (!facts || job.signal.aborted || !detail.open || shownItem !== i) return;
+        let changed = false;
+        if (facts.synopsis && !series.synopsis) { series.synopsis = facts.synopsis; changed = true; }
+        if (facts.backdrop && !series.backdrop) { series.backdrop = facts.backdrop; changed = true; }
+        if (facts.art && !series.art) { series.art = facts.art; changed = true; }
+        for (const ep of entries) {
+          const fact = episodeOf(facts.episodes, ep);
+          if (!fact) continue;
+          if (!ep.art && fact.image) { ep.art = fact.image; changed = true; }
+          if (!ep.synopsis && fact.synopsis) { ep.synopsis = fact.synopsis; changed = true; }
+        }
+        if (!changed) return;
+        dress();
+        display(shown.season, shown.episode);
+      })
+      .catch(() => {});
+  }
 }
 /** `family`: "function" for what filters or does something, "starred" for the favourites. */
 function sideRow(label, fn, sym, selected = false, n = null, family = "") {

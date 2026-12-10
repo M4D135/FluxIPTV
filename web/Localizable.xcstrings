@@ -23254,13 +23254,13 @@
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait. Le film lui-même n’est jamais lu à leur place."
+      "value": "Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans la version originale : d’abord celle du fournisseur, puis Wikidata, TMDB avec votre clé, le magasin iTunes et Internet Archive. Le nom et l’année du titre leur sont envoyés, l’identifiant d’une vidéo à YouTube, le nom d’un acteur à TVmaze pour son portrait. Le film lui-même n’est jamais lu à leur place. Ce que le fournisseur ne donne pas est combé à l’ouverture d’une fiche, jamais pour les tuiles d’une grille : le résumé de Wikipédia dans la langue de l’interface seulement — par Wikidata, et rien si l’article n’existe pas dans cette langue —, les images d’épisodes de TVmaze dans toutes les langues avec leur résumé en anglais seulement, et avec votre clé TMDB l’affiche, l’image large et le résumé. Le titre et l’année, puis le numéro IMDb pour TVmaze : rien d’autre ne sort de l’appareil."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Trailers are looked for in the language of the application, otherwise in the original version: first the provider’s, then Wikidata, TMDB with your key, the iTunes store and the Internet Archive. The name and the year of the title are sent to them, the identifier of a video to YouTube, the name of an actor to TVmaze for a portrait. The film itself is never played in their place."
+      "value": "Trailers are looked for in the language of the application, otherwise in the original version: first the provider’s, then Wikidata, TMDB with your key, the iTunes store and the Internet Archive. The name and the year of the title are sent to them, the identifier of a video to YouTube, the name of an actor to TVmaze for a portrait. The film itself is never played in their place. What the provider does not give is filled when a sheet opens, never for the tiles of a grid: the synopsis of Wikipedia in the language of the interface only — through Wikidata, and nothing when the article does not exist in that language —, the episode pictures of TVmaze in every language with their summaries in English only, and with your TMDB key the poster, the wide picture and the synopsis. The title and the year, then the IMDb number for TVmaze: nothing else leaves the device."
      }
     }
    }
@@ -23517,6 +23517,22 @@
      "stringUnit": {
       "state": "translated",
       "value": "Another update is already downloading: it installs first."
+     }
+    }
+   }
+  },
+  "Compléter les fiches avec des sources extérieures": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Compléter les fiches avec des sources extérieures"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Fill the sheets from outside sources"
      }
     }
    }
