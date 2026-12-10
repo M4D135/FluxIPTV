@@ -6,31 +6,37 @@ import { interfaceLanguages, resolveLanguage, setInterfaceLanguage, t } from "..
 const catalog = JSON.parse(await readFile(new URL("../../web/Localizable.xcstrings", import.meta.url), "utf8")).strings;
 const bundle = async code => JSON.parse(await readFile(new URL(`../../web/langues/${code}.json`, import.meta.url), "utf8"));
 
-test("device locale preference, explicit choice, and fallback", () => {
-  assert.equal(resolveLanguage("system", ["eu-ES", "pt-BR", "en-GB"]), "pt");
-  assert.equal(resolveLanguage("ja", ["ar-SA"]), "ja");
-  assert.equal(resolveLanguage("system", ["de-DE"]), "de");
-  assert.equal(resolveLanguage("system", ["zh-Hant-TW"]), "zh-Hant");
-  assert.equal(resolveLanguage("system", ["zh-HK"]), "zh-Hant");
-  assert.equal(resolveLanguage("system", ["zh-Hans-CN"]), "zh-Hans");
-  assert.equal(resolveLanguage("system", ["no-NO"]), "nb");
-  assert.equal(resolveLanguage("system", ["iw-IL"]), "he");
+// David, 10/12 : « on va rester sur français anglais, le reste garde de coté dans le github
+// mais vire tout ». The archive of the other 31 lives in archives/langues-33.
+test("two interface languages, and a retired preference falls back to English or French", () => {
+  assert.deepEqual(interfaceLanguages.map(([code]) => code).sort(), ["en", "fr"]);
+  assert.equal(resolveLanguage("system", ["fr-FR"]), "fr");
+  assert.equal(resolveLanguage("fr", []), "fr");
+  assert.equal(resolveLanguage("en", []), "en");
+  // A preference kept for a retired language: French when the system is French…
+  assert.equal(resolveLanguage("ja", ["fr-FR"]), "fr");
+  assert.equal(resolveLanguage("de", ["eu-ES", "fr-CA"]), "fr");
+  // …English otherwise.
+  assert.equal(resolveLanguage("ja", ["ar-SA"]), "en");
+  assert.equal(resolveLanguage("system", ["de-DE"]), "en");
+  assert.equal(resolveLanguage("system", ["zh-Hant-TW"]), "en");
+  assert.equal(resolveLanguage("system", ["eu-ES", "pt-BR", "en-GB"]), "en");
   assert.equal(resolveLanguage("system", ["eu-ES"]), "en");
 });
 
 test("latest preference wins during an outstanding language download", async () => {
   let finish;
-  const first = setInterfaceLanguage("ar", [], () => new Promise(resolve => { finish = resolve; }));
+  const first = setInterfaceLanguage("en", [], () => new Promise(resolve => { finish = resolve; }));
   assert.equal(await setInterfaceLanguage("fr", []), true);
-  finish(await bundle("ar"));
+  finish(await bundle("en"));
   assert.equal(await first, false);
   assert.equal(t("Accueil"), "Accueil");
-  await setInterfaceLanguage("ja", [], bundle);
-  assert.equal(t("Saison %@", 2), "シーズン 2");
+  await setInterfaceLanguage("en", [], bundle);
+  assert.equal(t("Saison %@", 2), "Season 2");
   assert.equal(t("A title supplied by the provider"), "A title supplied by the provider");
 });
 
-test("all language bundles preserve every slot for titles, folders and numbers", () => {
+test("every text keeps its French and English slots for titles, folders and numbers", () => {
   const codes = interfaceLanguages.map(([code]) => code).sort();
   const slots = text => [...text.matchAll(/%(?:(\d+)\$)?(lld|@)/g)]
     .map((match, index) => (match[1] ?? index + 1) + match[2]).sort();

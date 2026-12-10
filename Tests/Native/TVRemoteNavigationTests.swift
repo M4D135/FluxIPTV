@@ -3220,19 +3220,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(element("settings-page-appearance", in: app), in: app)
         remote.press(.right)
 
-        // Language section: all 33 App Store languages (plus "Langue de l’appareil") in
-        // exact InterfaceLanguage.options order, full non-truncated text, no overlap.
+        // Language section: the two interface languages (David, 10/12 : « on va
+        // rester sur français anglais ») plus "Langue de l'appareil", in exact
+        // InterfaceLanguage.options order, full non-truncated text, no overlap.
         let expectedLanguages: [(code: String, text: String)] = [
             ("system", "Langue de l’appareil"),
-            ("id", "Bahasa Indonesia"), ("ms", "Bahasa Melayu"), ("ca", "Català"),
-            ("cs", "Čeština"), ("da", "Dansk"), ("de", "Deutsch"), ("en", "English"),
-            ("es", "Español"), ("fr", "Français"), ("hr", "Hrvatski"), ("it", "Italiano"),
-            ("hu", "Magyar"), ("nl", "Nederlands"), ("nb", "Norsk"), ("pl", "Polski"),
-            ("pt", "Português"), ("ro", "Română"), ("sk", "Slovenčina"), ("fi", "Suomi"),
-            ("sv", "Svenska"), ("vi", "Tiếng Việt"), ("tr", "Türkçe"), ("el", "Ελληνικά"),
-            ("ru", "Русский"), ("uk", "Українська"), ("he", "עברית"), ("ar", "العربية"),
-            ("hi", "हिन्दी"), ("th", "ไทย"), ("ko", "한국어"), ("zh-Hans", "简体中文"),
-            ("zh-Hant", "繁體中文"), ("ja", "日本語")
+            ("en", "English"), ("fr", "Français")
         ]
         var pillFrames: [CGRect] = []
         var previousFrame: CGRect?
@@ -3259,12 +3252,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
         retainScreenshot("apres-tv-apparence-haut", in: app)
 
-        // Focus moves cleanly across rows of languages with Down and returns to sidebar with Left.
+        // Focus moves cleanly with Down and returns to the sidebar with Left.
         let systemPill = element("settings-interface-language-system", in: app)
         assertFocus(systemPill, in: app)
         remote.press(.down)
         Thread.sleep(forTimeInterval: 0.25)
-        XCTAssertFalse(holdsFocus(systemPill), "Down from first language row must move to the next language row.")
+        XCTAssertFalse(holdsFocus(systemPill), "Down from the language row must move focus on.")
         remote.press(.up)
         assertFocus(systemPill, in: app)
 

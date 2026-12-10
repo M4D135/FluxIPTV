@@ -1,24 +1,20 @@
-// The languages of the App Store, each under its own name, in the order of
-// those names: no language comes first.
+// David, 10/12 : « les langues c ptet trop, on va rester sur français anglais, le reste
+// garde de coté dans le github mais vire tout ». The other 31 languages are archived in
+// archives/langues-33 (tag langues-33-20261210), out of every package.
 export const interfaceLanguages = [
-  ["id", "Bahasa Indonesia"], ["ms", "Bahasa Melayu"], ["ca", "Català"], ["cs", "Čeština"], ["da", "Dansk"],
-  ["de", "Deutsch"], ["en", "English"], ["es", "Español"], ["fr", "Français"], ["hr", "Hrvatski"],
-  ["it", "Italiano"], ["hu", "Magyar"], ["nl", "Nederlands"], ["nb", "Norsk"], ["pl", "Polski"],
-  ["pt", "Português"], ["ro", "Română"], ["sk", "Slovenčina"], ["fi", "Suomi"], ["sv", "Svenska"],
-  ["vi", "Tiếng Việt"], ["tr", "Türkçe"], ["el", "Ελληνικά"], ["ru", "Русский"], ["uk", "Українська"],
-  ["he", "עברית"], ["ar", "العربية"], ["hi", "हिन्दी"], ["th", "ไทย"], ["ko", "한국어"],
-  ["zh-Hans", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"],
+  ["en", "English"], ["fr", "Français"],
 ];
-export const rightToLeft = new Set(["ar", "he"]);
-const aliases = {no: "nb", nn: "nb", iw: "he", in: "id"};
+// No interface language is written right to left any more; the mechanism stays for an
+// archive language brought back.
+export const rightToLeft = new Set();
 
 export function resolveLanguage(preference, preferred = globalThis.navigator?.languages || []) {
+  // A preference kept for a language now retired falls through to the system languages:
+  // French when the system is French, English otherwise (David, 10/12).
   const choices = preference && preference !== "system" ? [preference, ...preferred] : preferred;
   for (const choice of choices) {
     const parts = String(choice).toLowerCase().split(/[-_]/);
-    const primary = aliases[parts[0]] ?? parts[0];
-    if (primary === "zh") return parts.some(part => ["hant", "tw", "hk", "mo"].includes(part)) ? "zh-Hant" : "zh-Hans";
-    if (interfaceLanguages.some(([code]) => code === primary)) return primary;
+    if (interfaceLanguages.some(([code]) => code === parts[0])) return parts[0];
   }
   return "en";
 }

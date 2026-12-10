@@ -74,10 +74,10 @@ export function localeFor(item) {
   cache.set(item, code);
   return code;
 }
-// The names shown come from the static table: French, English and German where the table has
-// them, English then French for the other interface languages, and the code itself for what the
+// The names shown come from the static table: French or English, the two interface languages
+// (David, 10/12 : « on va rester sur français anglais »), and the code itself for what the
 // table does not know, as the device Intl data used to answer.
-const shownIn = { fr: 0, de: 2 };
+const shownIn = { fr: 0 };
 const shown = names => names?.[shownIn[interfaceLocale] ?? 1] || names?.[1] || names?.[0] || null;
 export function localeName(code, kind) {
   if (code === "unclassified") return t(kind === "live" ? "Pays non identifié" : "Langue non identifiée");

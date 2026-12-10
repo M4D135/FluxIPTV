@@ -2,33 +2,24 @@ import Foundation
 
 enum InterfaceLanguage {
     static let preferenceKey = "fluxiptv.interface.language"
-    /// The languages of the App Store, each under its own name, in the order
-    /// of those names: no language comes first (David, 4/12: « ajoute des
-    /// langues pour ne pas discriminer »).
-    static let options = [("id", "Bahasa Indonesia"), ("ms", "Bahasa Melayu"), ("ca", "Català"),
-                          ("cs", "Čeština"), ("da", "Dansk"), ("de", "Deutsch"), ("en", "English"),
-                          ("es", "Español"), ("fr", "Français"), ("hr", "Hrvatski"), ("it", "Italiano"),
-                          ("hu", "Magyar"), ("nl", "Nederlands"), ("nb", "Norsk"), ("pl", "Polski"),
-                          ("pt", "Português"), ("ro", "Română"), ("sk", "Slovenčina"), ("fi", "Suomi"),
-                          ("sv", "Svenska"), ("vi", "Tiếng Việt"), ("tr", "Türkçe"), ("el", "Ελληνικά"),
-                          ("ru", "Русский"), ("uk", "Українська"), ("he", "עברית"), ("ar", "العربية"),
-                          ("hi", "हिन्दी"), ("th", "ไทย"), ("ko", "한국어"), ("zh-Hans", "简体中文"),
-                          ("zh-Hant", "繁體中文"), ("ja", "日本語")]
-    /// Written from right to left.
-    static let rightToLeft: Set<String> = ["ar", "he"]
-    /// Older and sister codes of a language of the list.
-    private static let aliases = ["no": "nb", "nn": "nb", "iw": "he", "in": "id"]
+    /// David, 10/12 : « les langues c ptet trop, on va rester sur français
+    /// anglais, le reste garde de coté dans le github mais vire tout ». The
+    /// other 31 languages are archived in archives/langues-33 (tag
+    /// langues-33-20261210), out of every package.
+    static let options = [("en", "English"), ("fr", "Français")]
+    /// Written right to left. No interface language is any more; the mechanism
+    /// stays for an archive language brought back.
+    static let rightToLeft: Set<String> = []
 
     static func resolve(_ preference: String, preferred: [String] = Locale.preferredLanguages) -> String {
+        // A preference kept for a language now retired falls through to the
+        // system languages: French when the system is French, English otherwise
+        // (David, 10/12).
         let choices = preference == "system" ? preferred : [preference] + preferred
         for choice in choices {
             let parts = choice.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
             guard let first = parts.first else { continue }
-            let language = aliases[first] ?? first
-            if language == "zh" {
-                return parts.contains(where: { ["hant", "tw", "hk", "mo"].contains($0) }) ? "zh-Hant" : "zh-Hans"
-            }
-            if let code = options.first(where: { $0.0 == language })?.0 { return code }
+            if let code = options.first(where: { $0.0 == first })?.0 { return code }
         }
         return "en"
     }

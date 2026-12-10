@@ -43,7 +43,7 @@ const normalize = text => text.normalize("NFD").replace(/\p{M}/gu, "").toUpperCa
 const words = text => normalize(text).match(/[\p{L}\p{N}]+/gu) || [];
 const region = (locale, type) => new Intl.DisplayNames([locale], { type });
 
-const french = region("fr", "region"), english = region("en", "region"), german = region("de", "region");
+const french = region("fr", "region"), english = region("en", "region");
 const frenchLanguage = region("fr", "language"), englishLanguage = region("en", "language");
 
 const likely = new Map();
@@ -87,13 +87,13 @@ for (const code of [...languages].sort()) {
   }
 }
 
-// Les noms affichés, dans les trois langues d'interface de la table ; le reste de la page
-// retombe sur l'anglais, puis sur le français (consigne : français, anglais, alias).
+// Les noms affichés, dans les deux langues d'interface (David, 10/12 : « on va rester sur
+// français anglais ») ; la colonne allemande des tables d'avant est retombée avec les 31
+// langues archivées dans archives/langues-33.
 const countryDisplay = {}, languageDisplay = {};
-const germanLanguage = region("de", "language");
-for (const code of regions) countryDisplay[code] = [french.of(code), english.of(code), german.of(code)];
+for (const code of regions) countryDisplay[code] = [french.of(code), english.of(code)];
 for (const code of [...languages].sort()) {
-  languageDisplay[code] = [frenchLanguage.of(code), englishLanguage.of(code), germanLanguage.of(code)];
+  languageDisplay[code] = [frenchLanguage.of(code), englishLanguage.of(code)];
 }
 
 // Les codes à trois lettres (ISO 639-2) que de vrais flux donnent pour leurs pistes audio et
@@ -110,7 +110,7 @@ const troisLettres = ["afr", "amh", "ara", "arb", "aze", "azb", "baq", "eus", "c
   "bod", "tib", "uig", "iii", "yor", "ibo", "hau", "tir", "orm", "som", "sot", "tsn", "tso", "ssw",
   "nya", "sna", "kin", "run", "lug", "xho", "nso", "ven", "twi", "ful", "wol", "smo", "ton"];
 for (const code of troisLettres) {
-  const names = [frenchLanguage.of(code), englishLanguage.of(code), germanLanguage.of(code)];
+  const names = [frenchLanguage.of(code), englishLanguage.of(code)];
   if (names.some(name => name !== code)) languageDisplay[code] = names;
 }
 
@@ -149,8 +149,7 @@ console.log(`export const likely = {`);
 for (const [code, lang] of likely) console.log(`${line(code, lang)},`);
 console.log(`};`);
 console.log();
-console.log(`// Displayed names, [French, English, German]; other interface languages fall back`);
-console.log(`// to English, then French.`);
+console.log(`// Displayed names, [French, English] — the two interface languages (David, 10/12).`);
 console.log(`export const countryDisplay = {`);
 for (const code of regions) console.log(`${line(code, countryDisplay[code])},`);
 console.log(`};`);

@@ -8,15 +8,11 @@ import "core-js/actual/promise/all-settled.js";
 import "core-js/actual/string/match-all.js";
 import "core-js/actual/string/trim-start.js";
 import "@formatjs/intl-locale/polyfill.js";
+// David, 10/12 : « on va rester sur français anglais » — the displayed-names data
+// follows the two interface languages; the others are archived in archives/langues-33.
 import "@formatjs/intl-displaynames/polyfill.js";
 import "@formatjs/intl-displaynames/locale-data/fr.js";
 import "@formatjs/intl-displaynames/locale-data/en.js";
-import "@formatjs/intl-displaynames/locale-data/es.js";
-import "@formatjs/intl-displaynames/locale-data/pt.js";
-import "@formatjs/intl-displaynames/locale-data/ru.js";
-import "@formatjs/intl-displaynames/locale-data/zh-Hans.js";
-import "@formatjs/intl-displaynames/locale-data/ja.js";
-import "@formatjs/intl-displaynames/locale-data/ar.js";
 
 if (!Element.prototype.replaceChildren) {
   Element.prototype.replaceChildren = function (...children) {

@@ -1737,9 +1737,10 @@ struct PlaybackSettingsView: View {
         }
     }
 
-    /// Full native language pills in the app's own style — compact rows for all
-    /// 33 languages, never truncated on Apple TV or Mac, with `FluxSelection`
-    /// frame and no system Picker/Menu.
+    /// Full native language pills in the app's own style — the two interface
+    /// languages (David, 10/12 : « on va rester sur français anglais »), never
+    /// truncated on Apple TV or Mac, with `FluxSelection` frame and no system
+    /// Picker/Menu.
     private var languageSection: some View {
         let choices: [(code: String, label: String, native: Bool)] =
             [("system", InterfaceLanguage.text("Langue de l’appareil"), false)]
