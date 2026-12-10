@@ -82,7 +82,7 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
   let width = 1, height = 1, totalWidth = 1, totalHeight = 1, disposed = false, pending;
   // How far the grid is scrolled and where it stands on the screen, kept here rather than asked
   // of the page: reading them after a key forced a layout at every key of the remote (10/12).
-  let scrolled = 0, ownScroll = false, origin = {left: 0, top: 0}, frame = {left: 0, top: 0, right: 0, bottom: 0}, geometry = 0;
+  let scrolled = 0, origin = {left: 0, top: 0}, frame = {left: 0, top: 0, right: 0, bottom: 0}, geometry = 0;
   const rtl = doc.documentElement.dir === "rtl";
   const horizontal = () => axis === "horizontal";
   const selectedIndex = () => indices.get(selectedID) ?? 0;
@@ -95,7 +95,7 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
   function setOffset(value) {
     const next = Math.min(Math.max(0, horizontal() ? totalWidth - width : totalHeight - height), Math.max(0, value));
     if (Math.abs(next - scrolled) < 0.5) return;
-    scrolled = next; ownScroll = true;
+    scrolled = next;
     if (horizontal()) grid.scrollLeft = rtl ? Math.max(0, totalWidth - width - next) : next;
     else grid.scrollTop = next;
   }
@@ -228,9 +228,9 @@ export function mountContinuousGrid(grid, {kind, axis = "vertical", createItem, 
     if (pending) return;
     pending = win.requestAnimationFrame(() => {
       pending = null;
-      // A scroll of the grid itself is known; one of the wheel, a finger or the bar is read.
-      if (ownScroll) ownScroll = false;
-      else readOffset();
+      // Where the page really is, read once per frame and before anything is written: a wheel, a
+      // finger or the bar scrolls too, and a device may round what the keys asked for.
+      readOffset();
       renderWindow();
     });
   }
