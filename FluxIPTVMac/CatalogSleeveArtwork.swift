@@ -1,5 +1,33 @@
 import SwiftUI
 
+/// The address of a channel logo, kept per channel (P4, mission 0.9.64): it
+/// is read from the name and the country — folded, split and read character
+/// by character — and a grid of channels its provider gave no picture to asks
+/// for it at every display. The table is bounded: thousands of channels do
+/// not grow it without end, and a name that changes misses and is read again.
+/// The computation itself stays pure in the core; only the app keeps the answer.
+enum ChannelLogoCache {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: URL?] = [:]
+    private static let limit = 512
+
+    static func address(for item: IPTVItem) -> URL? {
+        let key = "\(item.kind)|\(item.hasPicture)|\(item.name)|\(item.epgChannelID ?? "")|\(item.group)"
+        lock.lock()
+        if let kept = cache[key] {
+            lock.unlock()
+            return kept
+        }
+        lock.unlock()
+        let found = ChannelLogo.address(for: item)
+        lock.lock()
+        if cache.count >= limit { cache.removeAll(keepingCapacity: true) }
+        cache[key] = found
+        lock.unlock()
+        return found
+    }
+}
+
 /// A cheap catalogue sleeve: the provider artwork stays complete inside a
 /// plastic frame. The parent animates only the focused artwork; the sleeve
 /// itself keeps constant bounds and does not scale neighbouring catalogue items.
@@ -34,7 +62,7 @@ struct CatalogSleeveArtwork: View {
                     .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.22)).frame(width: 0.7) }
                 #endif
                 Group {
-                    if item.logoURL == nil, let logo = ChannelLogo.address(for: item) {
+                    if item.logoURL == nil, let logo = ChannelLogoCache.address(for: item) {
                         // A channel its provider gave no picture to wears the
                         // public logo of the repository, computed from its name
                         // and its country; the printed sleeve stays while it
@@ -120,9 +148,35 @@ struct SleevePrint: View {
         (Color(red: 0.33, green: 0.36, blue: 0.42), Color(red: 0.10, green: 0.11, blue: 0.14))
     ]
 
-    var body: some View {
+    /// The printed title and its ink, kept per name and year (P4, mission
+    /// 0.9.64): reading the name character by character and hashing it is
+    /// work a slow machine pays at every display of a sleeve without a
+    /// picture. The table is bounded; a title whose name changes misses and
+    /// is printed again.
+    private static let printedLock = NSLock()
+    nonisolated(unsafe) private static var printedCache: [String: (title: String, year: String?, ink: Int)] = [:]
+    private static let printedLimit = 512
+
+    private static func printed(for item: IPTVItem) -> (title: String, year: String?, ink: Int) {
+        let key = item.name + "|" + (item.details.year ?? "")
+        printedLock.lock()
+        if let kept = printedCache[key] {
+            printedLock.unlock()
+            return kept
+        }
+        printedLock.unlock()
         let label = TitleFacts.printed(name: item.name, year: item.details.year)
-        let ink = Self.inks[TitleFacts.ink(for: label.title, among: Self.inks.count)]
+        let found = (label.title, label.year, TitleFacts.ink(for: label.title, among: inks.count))
+        printedLock.lock()
+        if printedCache.count >= printedLimit { printedCache.removeAll(keepingCapacity: true) }
+        printedCache[key] = found
+        printedLock.unlock()
+        return found
+    }
+
+    var body: some View {
+        let label = Self.printed(for: item)
+        let ink = Self.inks[label.ink]
         return GeometryReader { geometry in
             let width = geometry.size.width
             ZStack(alignment: .bottomLeading) {
