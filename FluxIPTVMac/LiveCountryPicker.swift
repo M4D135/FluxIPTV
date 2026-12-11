@@ -9,6 +9,9 @@ struct LiveCountryPicker: View {
     let select: (String?) -> Void
     let close: () -> Void
     @FocusState private var focusedCountry: String?
+    /// The preset last written (lot F3, mission 0.9.64): the glass of this
+    /// picker is taken in Quality only, as the mission asks.
+    @AppStorage(FluxGraphics.appliedKey) private var appliedPreset = ""
     #if os(macOS) || os(tvOS)
     @State private var query = ""
     private var matches: [(code: String, name: String, count: Int)] {
@@ -69,7 +72,7 @@ struct LiveCountryPicker: View {
 
     #if os(macOS) || os(tvOS)
     private var searchPanel: some View {
-        VStack(alignment: .leading, spacing: Desk.tv(18)) {
+        let panel = VStack(alignment: .leading, spacing: Desk.tv(18)) {
             HStack {
                 Text(live ? "Rechercher un pays" : "Rechercher une langue")
                     .font(.title.bold()).accessibilityAddTraits(.isHeader)
@@ -112,6 +115,10 @@ struct LiveCountryPicker: View {
         .fluxSheetSize(width: 710, height: 640)
         .onAppear { focusedCountry = "search" }
         .onExitCommand(perform: close)
+        // The glass of the panels, in Quality only (lot F3, mission 0.9.64):
+        // the picker of the countries and of the languages was flat while its
+        // peers wear the glass; elsewhere it stays exactly as it was.
+        return appliedPreset == FluxQualityPreset.quality.rawValue ? AnyView(panel.fluxWindow(radius: Desk.pt(26))) : AnyView(panel)
     }
     #endif
 
