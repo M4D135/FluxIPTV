@@ -5063,6 +5063,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         // "light": every flow on the dark surfaces and the immediate focus
         // that an Apple TV HD starts with.
         if let effects = ProcessInfo.processInfo.environment["FLUX_UI_EFFECTS"] { app.launchEnvironment["FLUX_UI_EFFECTS"] = effects }
+        // The bench (P6, mission 0.9.64) can play the paths of a machine older
+        // than the one the simulator stands for: "FLUX_FORCE_MACHINE" names
+        // that machine, and the app reads the name from the bench.
+        if let forced = ProcessInfo.processInfo.environment["FLUX_FORCE_MACHINE"] {
+            app.launchEnvironment["FLUX_FORCE_MACHINE"] = forced
+        }
         if Self.patience > 1 { app.launchEnvironment["FLUX_UI_PATIENCE"] = String(Self.patience) }
         for (name, value) in environment { app.launchEnvironment[name] = value }
         app.launch()
