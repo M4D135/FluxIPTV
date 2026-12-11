@@ -265,6 +265,21 @@ struct FluxScreen: View, Equatable {
     /// The panels of the desk folded away, section by section (0.9.12).
     @AppStorage(DeskFolds.storageKey) private var deskFolds = DeskFolds()
     @State private var remoteNavigationActive = false
+    #if os(tvOS)
+    /// P8 piste 3 (mission 0.9.64, 11/12 — « ameliore la fluidité sur les
+    /// machines faibles », David; the two pauses measured on the Apple TV HD
+    /// « Chambre »): behind FLUX_P8_PRECHAUFFE=1, the fiche of a film and the
+    /// fiche of a series mount once, hidden, behind the screen, after the
+    /// first screen is placed — their types are instantiated at rest rather
+    /// than at the first opening, which pays 966 ms on an A8 core. The
+    /// variable is read once in the launch environment and never poses on a
+    /// delivered Apple TV: off by default, nothing mounts and nothing changes
+    /// for David until the measure has spoken (Claude, with David's accord,
+    /// will light it by default or remove the piste).
+    private static let p8Prechauffe = ProcessInfo.processInfo.environment["FLUX_P8_PRECHAUFFE"] == "1"
+    /// Once per launch: the flag never comes back down.
+    @State private var p8PreheatMounted = false
+    #endif
     #if os(macOS)
     @State private var hoveredCatalogItemID: String?
     @State private var livePlayerOpenedWithKeyboard = false
@@ -1040,6 +1055,59 @@ struct FluxScreen: View, Equatable {
         #endif
     }
 
+    #if os(tvOS)
+    /// After the first screen is placed, and after a quiet beat so the mount
+    /// does not compete with its composition, the two hidden fiches stand for
+    /// the life of the screen. Once per launch.
+    private func armP8Preheat() {
+        guard Self.p8Prechauffe, !p8PreheatMounted else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            p8PreheatMounted = true
+        }
+    }
+
+    /// The two hidden fiches of P8: a film and a series, mounted once at rest,
+    /// invisible to the remote, to the focus and to accessibility — disabled,
+    /// not focusable, no hit testing, hidden, out of every focus section —
+    /// with no picture loaded and nothing asked of the network: their dummy
+    /// titles carry no address, and their side effects are off (seasons,
+    /// trailer, focus).
+    @ViewBuilder
+    private var p8FichePreheat: some View {
+        if Self.p8Prechauffe, p8PreheatMounted {
+            ZStack {
+                p8PreheatFiche(id: "p8-prechauffe-film", name: "P8 préchauffe film", kind: .movie, series: false)
+                p8PreheatFiche(id: "p8-prechauffe-serie", name: "P8 préchauffe série", kind: .series, series: true)
+            }
+            .frame(width: 1, height: 1)
+            // Hidden at the view level, not only at the accessibility level:
+            // the fiches declare their own accessibility containers inside,
+            // and a hidden ancestor alone does not keep them out of the tree
+            // (the bench of 11/12 found the two mounts in it). Hidden still
+            // lays the fiches out, so their types are instantiated at rest.
+            .hidden()
+            .disabled(true)
+            .focusable(false)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// One hidden fiche of P8: a dummy title with no picture and no address,
+    /// side effects off, so that only its types are instantiated.
+    private func p8PreheatFiche(id: String, name: String, kind: IPTVMediaKind, series: Bool) -> some View {
+        MediaDetailPresentation(item: IPTVItem(id: id, sourceID: UUID(), name: name, group: "",
+                                               logoURL: nil, kind: kind, directURL: nil, xtreamStreamID: nil,
+                                               fileExtension: nil, isSeriesCollection: series),
+                                details: IPTVDetails(), close: {}, play: {}, playEpisode: { _, _ in },
+                                favorite: { _ in }, quickFavorite: {}, isFavorite: false, remoteEvent: nil,
+                                preheating: true)
+    }
+    #endif
+
     var body: some View {
         let _ = FluxProbe.hit("screen")
         // The selection is drawn from here, except after a quiet move.
@@ -1062,6 +1130,12 @@ struct FluxScreen: View, Equatable {
             // the animation of its tile had every step between its two
             // faces drawn as a text of its own.
             .contentTransition(.identity)
+            #if os(tvOS)
+            // P8 piste 3: the hidden fiches mount once, behind the screen,
+            // after the first screen is placed — out of every focus section.
+            .background(alignment: .topLeading) { p8FichePreheat }
+            .onAppear { armP8Preheat() }
+            #endif
     }
 
     // Opaque subview boundaries keep each SwiftUI expression small enough for

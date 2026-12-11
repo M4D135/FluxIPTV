@@ -50,6 +50,13 @@ struct MediaDetailPresentation: View {
     var initialSeasonNumber: Int? = nil
     var initialEpisodeID: String? = nil
     var suspended = false
+    /// True for the hidden P8 mount (mission 0.9.64, 11/12 — « ameliore la
+    /// fluidité sur les machines faibles », David) : the fiche instantiates
+    /// its types at rest with its side effects off — no season asked, no
+    /// trailer looked up or scheduled, no focus claimed. Its dummy title
+    /// carries no picture and no address, so nothing loads and nothing is
+    /// asked of the network. Never true in the fiche the desk opens.
+    var preheating = false
     /// False while the fiche is still closing or has not opened yet. The desk
     /// keeps the catalogue behind it and animates between the two states.
     var expanded = true
@@ -98,7 +105,7 @@ struct MediaDetailPresentation: View {
          initialEpisodeID: String? = nil, suspended: Bool = false, automaticallyPreview: Bool = true,
          expanded: Bool = true, hero: MediaDetailHero? = nil,
          credits: IPTVTitleCredits = .init(), info: IPTVTitleInfo? = nil,
-         seasonChanged: @escaping (Int) -> Void = { _ in }) {
+         seasonChanged: @escaping (Int) -> Void = { _ in }, preheating: Bool = false) {
         _automaticTrailerCancelled = State(initialValue: !automaticallyPreview)
         self.expanded = expanded
         self.hero = hero
@@ -118,6 +125,7 @@ struct MediaDetailPresentation: View {
         self.initialSeasonNumber = initialSeasonNumber
         self.initialEpisodeID = initialEpisodeID
         self.suspended = suspended
+        self.preheating = preheating
         // The season shelf already has these episodes. Install them before
         // the first focus evaluation, so the restored episode's Play button
         // is enabled immediately instead of falling back to "Les saisons".
@@ -292,9 +300,18 @@ struct MediaDetailPresentation: View {
     /// remote and to the scene, and the focus it takes when it opens.
     private func sheetBehaviour<Content: View>(_ content: Content) -> some View {
         content
-        .task(id: selectionKey) { await loadEpisodes() }
-        .task(id: trailerScheduleKey) { scheduleTrailer() }
-        .task(id: trailerLookupKey) { await lookUpTrailer() }
+        .task(id: selectionKey) {
+            guard !preheating else { return }
+            await loadEpisodes()
+        }
+        .task(id: trailerScheduleKey) {
+            guard !preheating else { return }
+            scheduleTrailer()
+        }
+        .task(id: trailerLookupKey) {
+            guard !preheating else { return }
+            await lookUpTrailer()
+        }
         .onChange(of: initialSeasons) { _, value in
             guard !value.isEmpty else { return }
             seasons = value
@@ -334,12 +351,14 @@ struct MediaDetailPresentation: View {
             #endif
         }
         .onChange(of: scenePhase) { _, phase in
+            guard !preheating else { return }
             if phase != .active { suspendTrailer(); cancelHandoff() }
             #if os(tvOS)
             if phase == .active { claimFocus() }
             #endif
         }
         .onChange(of: suspended) { _, value in
+            guard !preheating else { return }
             if value { cancelHandoff(); suspendTrailer() }
             #if os(tvOS)
             // A panel above the fiche has closed: the remote returns to the
@@ -368,6 +387,7 @@ struct MediaDetailPresentation: View {
             if phase == .finished { returnFromTrailer() }
         }
         .onAppear {
+            guard !preheating else { return }
             setFocus(openingFocus)
             #if os(tvOS)
             if expanded { claimFocus() }
