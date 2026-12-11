@@ -62,7 +62,9 @@ class HttpSource implements Closeable {
     /** A playlist that names another provider. The relay does not chase a second provider, but
         this is not an unreachable provider either: fetch answers it a code of its own, so the
         page can tell the two apart instead of blaming the browser (audit of 0.9.61, finding 3). */
-    static final class OtherProvider extends IllegalArgumentException {}
+    static final class OtherProvider extends IllegalArgumentException {
+        OtherProvider(String message) { super(message); }
+    }
 
     static final class Resource {
         final URI url;
