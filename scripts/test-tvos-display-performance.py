@@ -200,6 +200,10 @@ def run(args, temp):
     environment = dict(os.environ)
     if args.force_machine:
         environment["FLUX_FORCE_MACHINE"] = args.force_machine
+    if args.liste:
+        # The test runner receives it without the prefix (P6, mission 0.9.64):
+        # the test carries it to the app, and the fixture loads the great list.
+        environment["TEST_RUNNER_FLUX_PERF_LISTE"] = str(args.liste)
     command = ["xcodebuild", "-project", str(tree / "FluxIPTV-AppleTV.xcodeproj"), "-scheme", "FluxIPTVTVRemoteNavigation",
                "-configuration", "Release", "-destination", destination, "-derivedDataPath", str(derived),
                "-parallel-testing-enabled", "NO",
@@ -221,6 +225,8 @@ def run(args, temp):
               "xcode": subprocess.check_output(["xcodebuild", "-version"], text=True).splitlines(), "samples": []}
     if args.force_machine:
         report["forcedMachine"] = args.force_machine
+    if args.liste:
+        report["liste"] = str(args.liste)
     bundles = (APP, TESTS + ".xctrunner")
     for bundle in bundles:
         if already_installed(bundle):
@@ -270,6 +276,8 @@ def main():
     parser.add_argument("--runtime", help="tvOS runtime identifier for a simulator this run creates (default: the newest installed)")
     parser.add_argument("--force-machine", metavar="MODEL",
                         help="Model identifier the app under test believes it runs on, forwarded by the test (for example AppleTV5,3)")
+    parser.add_argument("--liste", type=Path,
+                        help="Directory of the great list of P1 (generer_liste.py): the fixture loads its films, for a run at the scale of David (P6, mission 0.9.64)")
     parser.add_argument("--team", help="Apple development signing team, required with --device")
     parser.add_argument("--output", type=Path, required=True, help="New directory for results and logs")
     parser.add_argument("--sources", type=Path, default=ROOT, help="Production tree to compare using this copy of the test")

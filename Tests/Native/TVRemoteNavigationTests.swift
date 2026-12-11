@@ -5069,11 +5069,17 @@ final class TVRemoteNavigationTests: XCTestCase {
         if let forced = ProcessInfo.processInfo.environment["FLUX_FORCE_MACHINE"] {
             app.launchEnvironment["FLUX_FORCE_MACHINE"] = forced
         }
+        // The same bench measures with the great list of P1: "FLUX_PERF_LISTE"
+        // names its directory, the fixture reads it, and the first screen takes
+        // longer than the fifteen seconds a small catalogue needs.
+        let list = ProcessInfo.processInfo.environment["FLUX_PERF_LISTE"]
+        if let list { app.launchEnvironment["FLUX_PERF_LISTE"] = list }
         if Self.patience > 1 { app.launchEnvironment["FLUX_UI_PATIENCE"] = String(Self.patience) }
         for (name, value) in environment { app.launchEnvironment[name] = value }
         app.launch()
         let ready = environment["FLUX_UI_STUDIO_START"] == nil ? "flux-catalog-logical-focus" : "studio-catcher"
-        XCTAssertTrue(appears(element(ready, in: app), timeout: 15))
+        let wait: TimeInterval = list == nil ? 15 : 180
+        XCTAssertTrue(appears(element(ready, in: app), timeout: wait))
         return app
     }
 
