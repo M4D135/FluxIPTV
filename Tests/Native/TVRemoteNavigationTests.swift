@@ -3643,6 +3643,121 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the banner of the episodes opened on the one being watched, walked the rail and the seasons with the remote, played with OK, and closed back on its key")
     }
 
+    // MARK: Lot F, mission 0.9.64 — the new things of the 0.9.61 seen at the
+    // television: the countdown of the next episode, the offer of the earlier
+    // ones, and the mark of the selected episode in the fiche.
+
+    @MainActor
+    func testTheEndOfAnEpisodeCountsDownToTheNextOne() {
+        let app = launch("player-episode", environment: ["FLUX_UI_END": "1"])
+        defer { app.terminate() }
+        let countdown = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Épisode suivant dans")).firstMatch
+        let now = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Lire maintenant")).firstMatch
+        let cancel = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Annuler")).firstMatch
+        let commands = element("player-playpause", in: app)
+        let seasons = element("player-zap-list", in: app)
+        let e16 = element("zap-episode-fixture-series-s12-e16", in: app)
+        let playing = NSPredicate(format: "value CONTAINS %@", "En cours")
+
+        // The engine tells the end of the episode a moment after it plays:
+        // the countdown stands over the picture and offers to read the next
+        // one now or to cancel.
+        XCTAssertTrue(countdown.waitForExistence(timeout: 8), "The countdown of the next episode must stand over the picture.")
+        XCTAssertTrue(now.exists, "The countdown offers to read the next episode now.")
+        XCTAssertTrue(cancel.exists, "The countdown offers to cancel.")
+        retainScreenshot("next-01-the-countdown-stands", in: app)
+        print("TV_REMOTE the countdown stands at: \(countdown.label)")
+
+        // The commands hide as during a stream; over the bare picture, OK is
+        // the card's « Lire maintenant » (David, 9/12). The episode that
+        // follows opens at once: its picture brings the commands back well
+        // before the zero of the countdown could have.
+        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands must hide under the countdown.")
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(commands.waitForExistence(timeout: 2.0), "OK on the bare picture reads the next episode now, before the zero.")
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 4), "The card leaves with the episode that follows.")
+
+        // The episode that followed stands in the banner, over its picture.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands of the episode that followed must hide.")
+        XCUIRemote.shared.press(.select)
+        assertFocus(commands, in: app)
+        move(.left, to: seasons, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(e16, in: app)
+        assertCondition(playing, on: e16, in: app)
+        retainScreenshot("next-02-the-next-episode-is-being-watched", in: app)
+        print("PASS: TV_REMOTE the end of an episode counted down to the next one, and OK on the bare picture read it before its zero: the banner stands on the episode that followed")
+    }
+
+    @MainActor
+    func testTheOfferOfTheEarlierEpisodesMarksThemOrIsIgnored() {
+        let app = launch("player-episode", environment: ["FLUX_UI_FRESH_OFFERS": "1"])
+        defer { app.terminate() }
+        let seasons = element("player-zap-list", in: app)
+        let e15 = element("zap-episode-fixture-series-s12-e15", in: app)
+        let e16 = element("zap-episode-fixture-series-s12-e16", in: app)
+        let offer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Marquer les épisodes précédents")).firstMatch
+        let unseen = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Épisodes précédents non vus")).firstMatch
+        let commands = element("player-playpause", in: app)
+        let seen = NSPredicate(format: "value CONTAINS %@", "Vu")
+
+        // The banner opens on the episode being watched; OK on the next one
+        // plays it, and an episode started mid-season offers the ones before
+        // it of its season, which were never marked.
+        XCUIRemote.shared.press(.select)
+        move(.left, to: seasons, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(e15, in: app)
+        RunLoop.current.run(until: Date().addingTimeInterval(3.0))
+        move(.right, to: e16, maximumPresses: 6, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(offer.waitForExistence(timeout: 6), "An episode started mid-season must offer the earlier ones of its season.")
+        assertCondition(NSPredicate(format: "label == %@", "Épisodes précédents non vus : 15"), on: unseen, in: app)
+        retainScreenshot("earlier-01-the-offer-stands", in: app)
+
+        // The commands hide as during a stream; over the bare picture, OK is
+        // the card's « Marquer comme vus » (David, 9/12): the answer stands
+        // for the season.
+        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands must hide under the offer.")
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 4), "OK on the bare picture marks the earlier episodes watched.")
+
+        // The banner shows them watched over their pictures.
+        XCUIRemote.shared.press(.select)
+        move(.left, to: seasons, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(seen, on: e15, in: app)
+        retainScreenshot("earlier-02-the-earlier-episodes-are-watched", in: app)
+        print("PASS: TV_REMOTE an episode started mid-season offered the earlier ones, OK on the bare picture marked them watched, and the banner shows them watched")
+    }
+
+    @MainActor
+    func testTheFicheMarksTheSelectedEpisodeWatchedAndBack() {
+        let app = launch("series")
+        defer { app.terminate() }
+        let play = element("media-detail-play", in: app)
+        let watched = element("media-detail-watched", in: app)
+
+        // The series fiche stands on its play control; the mark of the
+        // selected episode stands beside it, past the favourites.
+        assertFocus(play, in: app)
+        move(.right, to: watched, maximumPresses: 3, in: app)
+        assertFocus(watched, in: app)
+        XCTAssertEqual(watched.label, "Marquer comme vu")
+        retainScreenshot("seen-01-the-mark-of-the-episode", in: app)
+
+        // OK marks the episode; the key turns to its contrary.
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "label == %@", "Marquer comme non vu"), on: watched, in: app)
+        retainScreenshot("seen-02-the-episode-is-watched", in: app)
+
+        // And back: the mark is a toggle, not a one-way door.
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "label == %@", "Marquer comme vu"), on: watched, in: app)
+        print("PASS: TV_REMOTE the fiche of a series marked its selected episode watched and back with its key")
+    }
+
     @MainActor
     func testMessageTakesTheRemoteAndGivesItBack() {
         let app = launch("player-deep")

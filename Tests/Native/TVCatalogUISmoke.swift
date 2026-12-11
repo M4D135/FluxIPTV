@@ -438,6 +438,29 @@ enum MainStackWatermark {
                     playback.fixtureFailing = ["fixture-live-55"]
                 }
             }
+            // FLUX_UI_END=1: the episode that plays is told read to its end a
+            // moment later, as an engine tells it (lot F, mission 0.9.64): the
+            // countdown of the next episode stands as at a television.
+            if ProcessInfo.processInfo.environment["FLUX_UI_END"] == "1" {
+                Task { @MainActor in
+                    var waited = 0
+                    while playback.playingItem == nil, waited < 60 {
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        waited += 1
+                    }
+                    guard playback.playingItem != nil else { return }
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    playback.endFixturePlayback()
+                }
+            }
+            // FLUX_UI_FRESH_OFFERS=1: the offer of the earlier episodes is asked
+            // again, as on a television that never answered it (lot F).
+            if ProcessInfo.processInfo.environment["FLUX_UI_FRESH_OFFERS"] == "1" {
+                for key in UserDefaults.standard.dictionaryRepresentation().keys
+                where key.hasPrefix("fluxiptv.earlierEpisodes.") {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+            }
             _playback = StateObject(wrappedValue: playback)
         } catch {
             TVCatalogCapture.fail(error)

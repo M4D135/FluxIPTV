@@ -4376,6 +4376,12 @@ struct FluxScreen: View, Equatable {
                     // It never stands under a panel: it would take the remote
                     // from the settings as soon as the commands hide.
                     Button {
+                        // Over the bare picture the remote presses this
+                        // invisible target, and the native press never reaches
+                        // dispatch: the cards of the end of an episode answer
+                        // OK here first, as in dispatch (David, 9/12).
+                        if nextEpisodeCountdown != nil { playNextEpisode(); return }
+                        if earlierOffer != nil { acceptEarlierOffer(); return }
                         if !openCurrentProgrammeDetails() { revealPlayerControls(focus: true) }
                     } label: {
                         FluxFocused(id: "cinema-controls", logical: false) { _ in Color.clear.contentShape(Rectangle()) }
