@@ -1269,6 +1269,10 @@ enum MainStackWatermark {
                 season.name = "Saison 2"
             }
             season.technical = Dictionary(uniqueKeysWithValues: season.episodes.map { ($0.id, ["1080p", "H.264", "Dolby Digital", "5.1"]) })
+            // The season's own picture for the even numbers (lot D, mission
+            // 0.9.64): half of the tabs carry a cover and half do not, so one
+            // run walks both paths of the shelf.
+            if number % 2 == 0 { season.coverURL = stills[number % stills.count] }
             return season
         }
         let episodeID = "fixture-series-s12-e15"

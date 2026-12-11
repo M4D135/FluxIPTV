@@ -5036,6 +5036,7 @@ struct FluxScreen: View, Equatable {
         let whole = !season.episodes.isEmpty && seen == season.episodes.count
         return Button { selectZapSeason(season.number) } label: {
             HStack(spacing: Desk.tv(10)) {
+                bannerSeasonCover(season)
                 Text(verbatim: seasonTitle(season.number)).font(.system(size: Desk.tv(24), weight: shown || focused ? .semibold : .medium)).lineLimit(1)
                 if whole {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: Desk.tv(20), weight: .bold))
@@ -5067,6 +5068,21 @@ struct FluxScreen: View, Equatable {
         .accessibilityIdentifier(id)
         .accessibilityLabel("\(seasonTitle(season.number)), \(season.episodes.count) épisodes")
         .accessibilityValue(shown ? "Sélectionnée" : "")
+    }
+    /// The season's own picture at the head of its tab (lot D, mission 0.9.64
+    /// — « ce que le fournisseur donne, côté Apple »): the banner's shelf of
+    /// the seasons shows it when the provider gives one. The jacket that
+    /// flies to the fiche keeps the series' own picture — no jacket changes
+    /// image during its flight.
+    @ViewBuilder
+    private func bannerSeasonCover(_ season: IPTVSeason) -> some View {
+        if let cover = season.coverURL {
+            ArtworkView(url: cover, fit: false) {
+                RoundedRectangle(cornerRadius: Desk.tv(5), style: .continuous).fill(EpisodeFacts.tint.opacity(0.30))
+            }
+            .frame(width: Desk.tv(23), height: Desk.tv(34))
+            .clipShape(RoundedRectangle(cornerRadius: Desk.tv(5), style: .continuous))
+        }
     }
     private var bannerRail: some View {
         let anchor = zapFocusID ?? playback.playingItem?.id

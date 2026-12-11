@@ -2034,6 +2034,7 @@ extension MediaDetailPresentation {
         let whole = !season.episodes.isEmpty && seen == season.episodes.count
         return Button { enterSeason(season.number) } label: {
             HStack(spacing: Desk.tv(10)) {
+                seasonCover(season)
                 Text(seasonTitle(season)).font(.system(size: Desk.tv(24), weight: selected || focused ? .semibold : .medium)).lineLimit(1)
                 if whole {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: Desk.tv(20), weight: .bold))
@@ -2075,6 +2076,22 @@ extension MediaDetailPresentation {
         #if os(macOS)
         .onHover { inside in if inside { focusedID = id } }
         #endif
+    }
+
+    /// The season's own picture, when the provider gives one (lot D, mission
+    /// 0.9.64 — « ce que le fournisseur donne, côté Apple »): the shelf of
+    /// the seasons shows it at the head of its tab. The jacket that flies to
+    /// the fiche keeps the series' own picture — the case never takes a
+    /// season's, so no jacket changes image during its flight.
+    @ViewBuilder
+    private func seasonCover(_ season: IPTVSeason) -> some View {
+        if let cover = season.coverURL {
+            ArtworkView(url: cover, fit: false) {
+                RoundedRectangle(cornerRadius: Desk.tv(5), style: .continuous).fill(sectionTint.opacity(0.30))
+            }
+            .frame(width: Desk.tv(23), height: Desk.tv(34))
+            .clipShape(RoundedRectangle(cornerRadius: Desk.tv(5), style: .continuous))
+        }
     }
 
     func chooseSeason(_ number: Int) {
