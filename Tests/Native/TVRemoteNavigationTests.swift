@@ -3557,6 +3557,86 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testEpisodeBannerWalksTheSeasonsAndPlaysWithOK() {
+        let app = launch("player-episode")
+        defer { app.terminate() }
+        let play = element("player-playpause", in: app)
+        let catcher = element("player-catcher", in: app)
+        let seasons = element("player-zap-list", in: app)
+        func tab(_ number: Int) -> XCUIElement { element("zap-season-\(number)", in: app) }
+        func card(_ episode: String) -> XCUIElement { element("zap-episode-fixture-series-\(episode)", in: app) }
+        let e15 = card("s12-e15")
+        let e16 = card("s12-e16")
+        let e14 = card("s12-e14")
+        let s11e1 = card("s11-e1")
+        let playing = NSPredicate(format: "value CONTAINS %@", "En cours")
+
+        // The commands open on play and pause, then hide as during a stream.
+        assertFocus(play, in: app, leavesByItself: true)
+        assertCondition("exists == false", on: play, in: app)
+        assertFocus(catcher, in: app)
+
+        // OK brings the commands; their key Épisodes opens the banner of the
+        // episodes, on the one being watched, and the commands stand away.
+        XCUIRemote.shared.press(.select)
+        assertFocus(play, in: app)
+        move(.left, to: seasons, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(e15, in: app)
+        assertCondition(playing, on: e15, in: app)
+        XCTAssertFalse(play.exists, "The banner of the episodes stands alone over the picture.")
+        retainScreenshot("ep-01-banner-on-the-watched-episode", in: app)
+
+        // Right and Left walk the rail of the season being watched. The
+        // engine of the television takes a beat to answer the rail a list
+        // has just placed under the remote: the walk waits for it and tries
+        // the key again, as the rail of the fiche does.
+        RunLoop.current.run(until: Date().addingTimeInterval(3.0))
+        move(.right, to: e16, maximumPresses: 6, in: app)
+        XCUIRemote.shared.press(.left)
+        XCUIRemote.shared.press(.left)
+        assertFocus(e14, in: app)
+
+        // Up leaves the rail for the line of the seasons, on the one shown,
+        // whatever tab the remote landed nearest to.
+        XCUIRemote.shared.press(.up)
+        assertFocus(tab(12), in: app)
+        // Left walks the seasons: each shows its episodes at once, under the
+        // remote that stays on its tab.
+        XCUIRemote.shared.press(.left)
+        assertFocus(tab(11), in: app)
+        assertCondition("exists == false", on: e15, in: app)
+        retainScreenshot("ep-02-season-11-shown-beneath-its-tab", in: app)
+
+        // OK on a season enters its episodes, on the one selected there: the
+        // first, as nothing of season 11 was watched.
+        XCUIRemote.shared.press(.select)
+        assertFocus(s11e1, in: app)
+        retainScreenshot("ep-03-into-the-episodes-of-season-11", in: app)
+
+        // OK plays the episode under the remote: the banner leaves, and the
+        // commands come back to their key, as a list opened from a key does.
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: s11e1, in: app)
+        assertFocus(seasons, in: app)
+
+        // The banner opens again on the episode now being watched; the one
+        // it played before is in another season, and not there.
+        XCUIRemote.shared.press(.select)
+        assertFocus(s11e1, in: app)
+        assertCondition(playing, on: s11e1, in: app)
+        assertCondition("exists == false", on: e15, in: app)
+        retainScreenshot("ep-04-banner-on-the-episode-now-playing", in: app)
+
+        // Menu closes the banner: the remote stays on its key.
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: s11e1, in: app)
+        assertFocus(seasons, in: app)
+        retainScreenshot("ep-05-banner-closed-on-its-key", in: app)
+        print("PASS: TV_REMOTE the banner of the episodes opened on the one being watched, walked the rail and the seasons with the remote, played with OK, and closed back on its key")
+    }
+
+    @MainActor
     func testMessageTakesTheRemoteAndGivesItBack() {
         let app = launch("player-deep")
         defer { app.terminate() }
