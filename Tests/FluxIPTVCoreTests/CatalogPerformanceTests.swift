@@ -118,6 +118,21 @@ final class CatalogPerformanceTests: XCTestCase {
         XCTAssertEqual(catalogue.items.count, stored.items.count)
         XCTAssertEqual(catalogue.totals()["movie"], movies.count)
 
+        // What installCatalog asked of the main thread before lot P3 (mission
+        // 0.9.64), kept as the reference: the kind scans of reconcileCatalog,
+        // a kind present and a kind absent, over every kept title.
+        try perCall("reconcile-scan-avant", calls: 10) { _ in
+            XCTAssertTrue(decoded.contains { $0.kind == .series })
+            XCTAssertFalse(decoded.contains { $0.kind == .live && $0.name.hasPrefix("zzz-absent") })
+        }
+        // What it asks now (lot P3): the counts the index built at installation
+        // answer the same question, and the first kind present is found.
+        try perCall("reconcile-kinds", calls: 10) { _ in
+            let counts = catalogue.totals()
+            XCTAssertEqual(counts["series"], series.count)
+            XCTAssertNotNil(IPTVMediaKind.allCases.first(where: { counts[$0.rawValue, default: 0] > 0 }))
+        }
+
         // Category switch: the sections are built once, the switch is a lookup.
         let movieResults = catalogue.unfiltered(.movie)
         for group in movieResults.groups {

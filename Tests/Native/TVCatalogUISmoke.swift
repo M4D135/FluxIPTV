@@ -399,7 +399,7 @@ enum MainStackWatermark {
             }
             // The click of the pointer watches the channel under it, as above.
             if fixture.scenario == "pointer" || fixture.scenario == "pointer-list" { playback.simulateFixturePlayback() }
-            if fixture.showsPlayer, let item = fixture.selection {
+            if fixture.showsPlayer, let item = fixture.playerItem ?? fixture.selection {
                 // A media that plays, without any connection: the commands
                 // hide and the remote behaves as during a stream.
                 if fixture.scenario == "live-guide" || fixture.scenario == "live-guide-xtream", let url = item.directURL {
@@ -416,6 +416,13 @@ enum MainStackWatermark {
                     // FLUX_UI_TICK=1: the film goes on, as a stream tells it.
                     if ProcessInfo.processInfo.environment["FLUX_UI_TICK"] == "1" { playback.tickFixture() }
                 } else {
+                    // "player-episode": an episode beside the one that plays
+                    // keeps a part of what was watched of it, so the rail of
+                    // the banner shows a progress; the episode that plays
+                    // keeps none, and no resume is ever asked of the test.
+                    if fixture.scenario == "player-episode" {
+                        playback.recordFixtureProgress(id: "fixture-series-s12-e14", seconds: 600, duration: 2_520)
+                    }
                     // "player-banner-opening": the channel has just changed
                     // and its stream is still opening.
                     let opening = fixture.scenario == "player-banner-opening"
@@ -559,6 +566,13 @@ enum MainStackWatermark {
     /// serves them, and the screen does not start on them.
     var dockSeasons: [IPTVSeason] = []
 
+    /// The episode the player shows in a series scenario: the selection
+    /// stays on the series, whose seasons the banner of the player reads.
+    var playerItem: IPTVItem? {
+        guard scenario == "player-episode" else { return nil }
+        return seasons.first { $0.number == (openSeason ?? 12) }?.episodes.first { $0.id == episodeID }
+    }
+
     var expectedInitialControl: String {
         switch scenario {
         case "live", "live-many", "live-many-light": return "live-channel-fixture-live-0"
@@ -584,7 +598,7 @@ enum MainStackWatermark {
         case "lists", "dock-lists": return "favorite-list-0"
         // The commands of the player open on play and pause; its languages
         // on the audio in use.
-        case "player", "player-film", "player-flow", "player-film-flow", "player-deep": return "player-playpause"
+        case "player", "player-film", "player-flow", "player-film-flow", "player-deep", "player-episode": return "player-playpause"
         // Under the banner of a channel the picture itself holds the remote.
         case "player-banner", "player-banner-opening", "live-guide", "live-guide-xtream": return "player-catcher"
         case "player-tracks": return "track-audio-a1"
@@ -639,7 +653,7 @@ enum MainStackWatermark {
         case "welcome": return CGSize(width: 300, height: 72)
         case "add-source": return CGSize(width: 500, height: 50)
         case "lists", "dock-lists": return CGSize(width: 400, height: 48)
-        case "player", "player-film", "player-flow", "player-film-flow": return CGSize(width: 70, height: 70)
+        case "player", "player-film", "player-flow", "player-film-flow", "player-episode": return CGSize(width: 70, height: 70)
         case "player-tracks": return CGSize(width: 300, height: 44)
         default: return CGSize(width: 180, height: 64)
         }
@@ -874,7 +888,7 @@ enum MainStackWatermark {
         let scenario = ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] ?? ""
         // A screen of the desk reuses the catalogue of the live scenario.
         let content = deskScenarios.contains(scenario) || scenario.hasPrefix("live-many") ? "live" : scenario
-        try TVCatalogCapture.require((["movie", "movies", "movies-many", "movies-many-lean", "series-many", "lists", "series", "seasons", "live", "live-many", "live-many-light", "welcome", "add-source", "search-empty", "search-result",
+        try TVCatalogCapture.require((["movie", "movies", "movies-many", "movies-many-lean", "series-many", "lists", "series", "seasons", "player-episode", "live", "live-many", "live-many-light", "welcome", "add-source", "search-empty", "search-result",
                                        "live-fr", "live-es", "country-picker", "live-restored", "live-error", "live-guide", "live-guide-xtream"] + deskScenarios + filmPlayerScenarios + dockScenarios + homeScenarios).contains(scenario),
                                      "FLUX_UI_SCENARIO must name a supported catalogue, detail, welcome or search scenario.")
         var described = IPTVSource(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
@@ -1228,9 +1242,9 @@ enum MainStackWatermark {
                                 kind: isMovie ? .movie : .series,
                                 selection: isMovie ? items[1]
                                     : scenario == "series-many" ? items.first(where: { $0.id == "fixture-show-1" }) ?? collection : collection,
-                                seasons: scenario == "series" || scenario == "seasons" ? seasons : [],
-                                openSeason: scenario == "series" ? 12 : nil,
-                                episodeID: scenario == "series" ? episodeID : nil,
+                                seasons: scenario == "series" || scenario == "seasons" || scenario == "player-episode" ? seasons : [],
+                                openSeason: scenario == "series" || scenario == "player-episode" ? 12 : nil,
+                                episodeID: scenario == "series" || scenario == "player-episode" ? episodeID : nil,
                                 dockSeasons: dockScenarios.contains(scenario) ? seasons : [])
     }
 

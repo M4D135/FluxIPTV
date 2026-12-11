@@ -1528,7 +1528,7 @@ private struct MediaDetailEpisodeStyle: ButtonStyle {
 
 extension MediaDetailPresentation {
     private var sectionTint: Color {
-        if item.isSeriesCollection { return Color(red: 0.78, green: 0.70, blue: 1) }
+        if item.isSeriesCollection { return EpisodeFacts.tint }
         return item.kind == .live ? .cyan : Color(red: 1, green: 0.76, blue: 0.49)
     }
     private var sectionTitle: String { item.isSeriesCollection ? "SÉRIE" : item.kind == .live ? "EN DIRECT" : "CINÉMA" }
@@ -1810,14 +1810,14 @@ extension MediaDetailPresentation {
 
     /// Width of an episode of the rail: five stand across a television, and
     /// the next one shows that the rail goes on.
-    private static var episodeCardWidth: CGFloat { Desk.tv(336) }
+    private static var episodeCardWidth: CGFloat { EpisodeFacts.width }
     /// Room that a line of tabs or of episodes keeps above and below what it
     /// holds, for the ring and the lift of the one under the remote.
-    private static var lineInset: CGFloat { Desk.tv(12) }
+    private static var lineInset: CGFloat { EpisodeFacts.inset }
     /// From the first title of a line to the edge of the screen. A line goes
     /// on to that edge, as the shelves of a television do: what was passed
     /// leaves by the side, and what follows shows that the line goes on.
-    private static var lineBleed: CGFloat { Desk.screenMargins.leading + Desk.tv(6) }
+    private static var lineBleed: CGFloat { EpisodeFacts.bleed }
 
     private func seriesSheet(_ sheet: CGSize) -> some View {
         let padding = Desk.tv(6)
@@ -1930,16 +1930,12 @@ extension MediaDetailPresentation {
     /// The name of an episode without the "E4 · " that the list puts in
     /// front of it: the sheet writes its number next to it already.
     private func episodeOwnName(_ episode: IPTVItem) -> String {
-        let prefix = "E\(episodeNumber(episode)) · "
-        return episode.name.hasPrefix(prefix) ? String(episode.name.dropFirst(prefix.count)) : episode.name
+        EpisodeFacts.ownName(episode, number: episodeNumber(episode))
     }
 
     /// An episode whose name only repeats its number has no name to show.
     private func episodeIsNamed(_ episode: IPTVItem) -> Bool {
-        let number = episodeNumber(episode)
-        let name = episodeOwnName(episode).trimmingCharacters(in: .whitespacesAndNewlines)
-        return !name.isEmpty && !["Épisode \(number)", "Episode \(number)", InterfaceLanguage.format("Épisode %lld", number), "\(number)"]
-            .contains { name.compare($0, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        EpisodeFacts.isNamed(episode, number: episodeNumber(episode))
     }
 
     /// "Saison 2 · Épisode 4", written in capitals above the name of the episode.
@@ -2093,94 +2089,26 @@ extension MediaDetailPresentation {
     }
 
     private func episodeNumber(_ episode: IPTVItem) -> Int {
-        episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
+        EpisodeFacts.number(episode, in: episodes)
     }
 
-    /// The picture of an episode: its own, and not the sleeve of its series
-    /// cut to the shape of a screen when the provider gave nothing else.
-    private func episodePicture(_ episode: IPTVItem) -> URL? {
-        episode.backdropURL ?? (episode.logoURL != item.logoURL ? episode.logoURL : nil) ?? item.backdropURL
-    }
+
 
     /// One episode of the rail: its picture with its number and what was
-    /// watched of it, then its name and its length.
+    /// watched of it, then its name and its length. The card itself is the
+    /// one the banner of the player draws over the picture (R3, David, 11/12).
     private func episodeCard(_ episode: IPTVItem) -> some View {
         let id = "episode:\(episode.id)"
         let selected = episode.id == selectedEpisode?.id
         let focused = focusedID == id
-        let width = Self.episodeCardWidth
-        let shape = RoundedRectangle(cornerRadius: Desk.tv(16), style: .continuous)
-        let history = playback.history.entries[episode.id]
-        let number = episodeNumber(episode)
-        return Button {
+        return EpisodeRailCard(episode: episode, series: item, number: episodeNumber(episode),
+                               history: playback.history.entries[episode.id],
+                               selected: selected, focused: focused, tint: sectionTint) {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
-        } label: {
-            VStack(alignment: .leading, spacing: Desk.tv(8)) {
-                Color.black.opacity(0.42)
-                    .frame(width: width, height: width * 9 / 16)
-                    .overlay {
-                        ArtworkView(url: episodePicture(episode), fit: false) {
-                            // No picture: the number of the episode, large.
-                            Text("\(number)").font(.system(size: Desk.tv(72), weight: .bold).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.22))
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(LinearGradient(colors: [sectionTint.opacity(0.34), sectionTint.opacity(0.10)],
-                                                           startPoint: .topLeading, endPoint: .bottomTrailing))
-                        }
-                    }
-                    .overlay(alignment: .bottom) {
-                        // What was watched reads on the picture, as on a player.
-                        if let history, history.resumable {
-                            GeometryReader { geometry in
-                                ZStack(alignment: .leading) {
-                                    Rectangle().fill(.black.opacity(0.55))
-                                    Rectangle().fill(sectionTint).frame(width: geometry.size.width * history.fraction)
-                                }
-                            }
-                            .frame(height: Desk.tv(6))
-                        }
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        if history?.completed == true {
-                            Image(systemName: "checkmark.circle.fill").font(.system(size: Desk.tv(26), weight: .bold))
-                                .foregroundStyle(.white, Color(red: 0.16, green: 0.62, blue: 0.36))
-                                .padding(Desk.tv(10))
-                        }
-                    }
-                    .clipShape(shape)
-                    .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: selected ? sectionTint.opacity(0.9) : Color.white.opacity(0.14)),
-                                                lineWidth: focused ? FluxSelection.strong : selected ? Desk.tv(3) : 1).allowsHitTesting(false))
-                    .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: Desk.tv(14), x: 0, y: Desk.tv(8))
-                    // The picture under the remote rises from its foot, by less
-                    // than the room between two cards: it covers neither its
-                    // neighbours nor its own name.
-                    .scaleEffect(focused && !reduceMotion ? 1.06 : 1, anchor: .bottom)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focused)
-                HStack(alignment: .firstTextBaseline, spacing: Desk.tv(8)) {
-                    // Its number before its name; "Épisode 12" alone when it
-                    // has no other name, and not "12 Épisode 12".
-                    if episodeIsNamed(episode) {
-                        Text("\(number)").font(.system(size: Desk.tv(22), weight: .bold).monospacedDigit())
-                            .foregroundStyle(selected || focused ? sectionTint : Color.white.opacity(0.6))
-                    }
-                    Text(episodeIsNamed(episode) ? episodeOwnName(episode) : InterfaceLanguage.format("Épisode %lld", number))
-                        .font(.system(size: Desk.tv(22), weight: .semibold)).lineLimit(1)
-                        .foregroundStyle(.white.opacity(selected || focused ? 1 : 0.9))
-                }
-                .frame(width: width, alignment: .leading)
-                Text(episodeFootnote(episode, history: history))
-                    .font(.system(size: Desk.tv(19)).monospacedDigit()).foregroundStyle(.white.opacity(0.66)).lineLimit(1)
-                    .frame(width: width, alignment: .leading)
-            }
-            .frame(width: width, alignment: .topLeading)
-            #if os(tvOS)
-            .background(focusReport(id))
-            #endif
-            .contentShape(Rectangle())
         }
-        // The highlight of tvOS cuts the name of a card to the outline of its
-        // picture: a card lights itself.
-        .buttonStyle(FluxBareButtonStyle())
+        #if os(tvOS)
+        .background(focusReport(id))
+        #endif
         #if os(macOS)
         .focusable()
         #endif
@@ -2192,7 +2120,7 @@ extension MediaDetailPresentation {
         .id(id)
         .zIndex(focused ? 1 : 0)
         .accessibilityIdentifier("media-detail-episode-\(episode.id)")
-        .accessibilityLabel("Épisode \(number), \(episode.name)")
+        .accessibilityLabel("Épisode \(episodeNumber(episode)), \(episode.name)")
         .accessibilityHint("Lire cet épisode.")
         .accessibilityAddTraits(selected ? .isSelected : [])
         #if os(macOS)
@@ -2202,11 +2130,7 @@ extension MediaDetailPresentation {
 
     /// Under the name of an episode: its length, and what was watched of it.
     private func episodeFootnote(_ episode: IPTVItem, history: ViewingHistory.Entry?) -> String {
-        var parts: [String] = []
-        if let duration = durationText(episode.details.duration) { parts.append(duration) }
-        if let history, history.completed { parts.append(InterfaceLanguage.text("Vu")) }
-        else if let history, history.resumable { parts.append("\(Int((history.fraction * 100).rounded())) %") }
-        return parts.isEmpty ? " " : parts.joined(separator: "  ·  ")
+        EpisodeFacts.footnote(episode, history: history)
     }
 
     #if os(tvOS)

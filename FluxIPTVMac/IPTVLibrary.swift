@@ -89,6 +89,9 @@ final class IPTVLibrary: ObservableObject {
     /// The details of the neighbours of the selection, asked in the background
     /// once the selection rests (« Plus de tampon pour la fluidité », chantier 3).
     private var infoWarmTask: Task<Void, Never>?
+    /// When the remote last served a browse change (lot P3, mission 0.9.64):
+    /// the background list refresh of a modest machine waits for its rest.
+    private var lastRemoteServed = Date()
     /// The warming of the guide of the channels a screen will likely ask for.
     private var guideWarmTask: Task<Void, Never>?
     @Published private(set) var selectedSourceID: UUID?
@@ -593,6 +596,9 @@ final class IPTVLibrary: ObservableObject {
 
     private func rememberBrowsingChange() {
         guard !restoringBrowsing, browsingContext?.kind == contentKind else { return }
+        // Lot P3 (mission 0.9.64): a browse change is the remote serving — the
+        // background list refresh of a modest machine waits for its rest.
+        lastRemoteServed = Date()
         storeActiveBrowsingState()
         scheduleBrowsingSave()
     }
@@ -1012,8 +1018,13 @@ final class IPTVLibrary: ObservableObject {
 
     private func reconcileCatalog(_ loaded: [IPTVItem]) {
         if presets.reconcileMigratedM3U(loaded) { persistPresets() }
-        if loadedKinds.contains(contentKind), !loaded.contains(where: { $0.kind == contentKind }), selectedPresetID == nil,
-           let availableKind = IPTVMediaKind.allCases.first(where: { kind in loaded.contains { $0.kind == kind } }) {
+        // Lot P3 (mission 0.9.64) : the kind presence is answered by the counts
+        // the index built at installation, off the main thread — a scan of the
+        // whole kept list here froze the screen for half a second on an Apple
+        // TV HD (49 ms per installation on this Mac at Davids scale).
+        let counts = catalogIndex.totals()
+        if loadedKinds.contains(contentKind), counts[contentKind.rawValue, default: 0] == 0, selectedPresetID == nil,
+           let availableKind = IPTVMediaKind.allCases.first(where: { counts[$0.rawValue, default: 0] > 0 }) {
             contentKind = availableKind
         }
     }
@@ -1336,8 +1347,21 @@ final class IPTVLibrary: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             defer { self.listRefreshRunning = false }
+            // Lot P3 (mission 0.9.64): on a modest machine the remote is served
+            // first — a background list refresh waits for a real rest, twenty
+            // seconds without the remote serving, and never while it serves.
+            if FluxGraphics.device.modest {
+                while !Task.isCancelled {
+                    guard self.loadID == token, self.selectedSourceID == id else { return }
+                    let rested = Duration.seconds(max(0, Date().timeIntervalSince(self.lastRemoteServed)))
+                    if BackgroundWork.refreshOwed(modest: true, remoteRested: rested) { break }
+                    try? await Task.sleep(for: .seconds(5))
+                }
+                guard !Task.isCancelled, self.loadID == token, self.selectedSourceID == id else { return }
+            }
             let previous = self.loadedCatalogSourceID == id ? self.catalogIndex.items : []
-            guard let loaded = try? await Self.indexedLoad(source: source, secret: secret, previous: previous) else { return }
+            guard let loaded = try? await Self.indexedLoad(source: source, secret: secret, previous: previous,
+                                                           priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) else { return }
             guard self.loadID == token, self.selectedSourceID == id, !self.isLoading, self.synchronization == nil,
                   loaded.unavailable.isEmpty else { return }
             self.installCatalog(loaded.index)
@@ -1371,8 +1395,9 @@ final class IPTVLibrary: ObservableObject {
     }
 
     nonisolated private static func indexedLoad(source: IPTVSource, secret: IPTVSecret?, previous: [IPTVItem] = [],
-                                               progress: (@Sendable (XtreamClient.CatalogProgress) async -> Void)? = nil) async throws -> IndexedLoad {
-        let worker = Task.detached(priority: .userInitiated) { () throws -> IndexedLoad in
+                                                priority: TaskPriority = .userInitiated,
+                                                progress: (@Sendable (XtreamClient.CatalogProgress) async -> Void)? = nil) async throws -> IndexedLoad {
+        let worker = Task.detached(priority: priority) { () throws -> IndexedLoad in
             var result = try await Self.loadSections(source: source, secret: secret, progress: progress)
             try Task.checkCancellation()
             let unavailable = Set(result.unavailable)
@@ -1536,14 +1561,18 @@ final class IPTVLibrary: ObservableObject {
     /// selection rests, the details its neighbours in the list on screen would
     /// ask are asked in the background — the fiche of a title then opens from
     /// the cache instead of from the provider. ±3 in the order the list shows,
-    /// never a channel, never what is already known.
+    /// never a channel, never what is already known. Lot P3 (mission 0.9.64) :
+    /// on a modest machine ±1, after a longer rest, and never while the
+    /// selection moves on — a run through a list stops the warming.
     func warmInfoNeighbors(of item: IPTVItem) {
         infoWarmTask?.cancel()
         guard item.kind != .live else { return }
+        let modest = FluxGraphics.device.modest
+        let radius = BackgroundWork.warmRadius(modest: modest)
         let slice = catalogResults.slice(group: searchScreen ? nil : group)
         guard let index = slice.index(of: item.id) else { return }
         var wanted: [IPTVItem] = []
-        for position in max(0, index - 3)..<min(slice.items.count, index + 4) where position != index {
+        for position in max(0, index - radius)..<min(slice.items.count, index + radius + 1) where position != index {
             let candidate = slice.items[position]
             guard candidate.kind != .live, detailCache[candidate.id] == nil else { continue }
             wanted.append(candidate)
@@ -1551,8 +1580,11 @@ final class IPTVLibrary: ObservableObject {
         guard !wanted.isEmpty else { return }
         infoWarmTask = Task(priority: .utility) { [weak self] in
             guard let self else { return }
+            let extra = BackgroundWork.warmRest(modest: modest)
+            if extra > .zero { try? await Task.sleep(for: extra) }
+            guard !Task.isCancelled else { return }
             for candidate in wanted {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.browseItemID == item.id else { return }
                 _ = await self.info(for: candidate)
             }
         }

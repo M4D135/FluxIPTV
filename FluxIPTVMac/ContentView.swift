@@ -596,6 +596,11 @@ struct FluxScreen: View, Equatable {
     @State private var zapNativeFocus: String?
     /// The key Chaînes opened the list: its commands return when it closes.
     @State private var zapOpenedFromKey = false
+    /// The season tab of the banner that really has the remote, told by the tab itself (R3).
+    @State private var zapTabFocus: Int?
+    /// The focus the banner of the episodes last saw, for the rules of its
+    /// entries: the relay of the screen hears every move, in order.
+    @State private var zapBannerLastFocus: String?
     @State private var keyboardPointer: CGPoint?
     @State private var newListKind: IPTVMediaKind?
     @State private var newListName = ""
@@ -1275,6 +1280,11 @@ struct FluxScreen: View, Equatable {
         // Every move the screen sees counts: the quiet beat of the channel
         // list only lands while no newer move has come (0.9.58, the gate).
         focusMovesSeen = focusMovesSeen &+ 1
+        // The banner of the episodes is entered on what it shows, whatever
+        // the remote came from, and moving along its seasons shows each
+        // one's episodes at once (R3). Its rules read the move the relay
+        // heard, in order, and never a stale one.
+        if page == .player, zapListVisible, zapEpisodes, bannerFocusMoved(to: id) { return }
         if let destination = deskReturnTarget, heldItem == nil, !pendingBrowseRestore {
             // Removing the fiche remounts its dock as well as its catalogue.
             // Keep the intended poster while UIKit settles on a dock icon.
@@ -4345,8 +4355,8 @@ struct FluxScreen: View, Equatable {
                 #endif
                 if zapListVisible, zapListAvailable {
                     zapList
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: zapListAlignment)
+                        .transition(zapListTransition)
                 }
                 if let offer = earlierOffer {
                     earlierOfferCard(offer)
@@ -4476,9 +4486,11 @@ struct FluxScreen: View, Equatable {
         guard zapListAvailable else { return }
         zapKeyboard = keyboard
         zapOpenedFromKey = fromKey
+        zapBannerLastFocus = nil
         if zapEpisodes {
             zapSeason = playingSeasonNumber
             zapFocusID = playback.playingItem?.id
+            zapTabFocus = nil
         } else {
             zapFocusID = visibleSlice.item(id: playback.playingItem?.id)?.id ?? visible.first?.id
         }
@@ -4500,13 +4512,17 @@ struct FluxScreen: View, Equatable {
         zapFocusRequest = id
         guard let id else { return }
         Task { @MainActor in
-            for _ in 0..<40 {
+            for beat in 0..<40 {
                 await claimZapFocus(id)
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard zapListVisible, zapFocusRequest == id else { return }
                 // A lazy list knows a row it has not built yet by the
                 // identity of its channel, not by the name given to the row.
-                scrolls.channels?.scrollTo(id, anchor: .center)
+                // The list is brought to the awaited row for a few beats
+                // only: a list that is kept being brought to the same row
+                // never stands still, and the engine does not walk a rail
+                // that is always scrolling.
+                if beat < 6 { scrolls.channels?.scrollTo(id, anchor: .center) }
             }
             // It never came: the remote stays where the system put it.
             zapFocusRequest = nil
@@ -4514,14 +4530,20 @@ struct FluxScreen: View, Equatable {
         }
     }
     /// One request. What the system declined still reads as granted in the
-    /// binding: it is emptied first, so that the request is made anew.
+    /// binding: it is emptied first, so that the request is made anew. A
+    /// binding that already asks for the row is not asked anew at every
+    /// beat: the row takes it when it is built, and a request made anew
+    /// empties the focus while the engine walks, which stops the rail from
+    /// answering the remote.
     private func claimZapFocus(_ id: String) async {
         await Task.yield()
         guard zapListVisible, zapFocusRequest == id, zapNativeFocus != id else { return }
+        let asked = "zap-\(id)"
+        guard nativeFocus.wrappedValue != asked else { return }
         systemFocus = nil
         await Task.yield()
         guard zapListVisible, zapFocusRequest == id else { return }
-        systemFocus = "zap-\(id)"
+        systemFocus = asked
     }
     /// A row says that it has the remote, or that it lost it: the channel
     /// under the remote is the one OK will show. While a row is awaited, the
@@ -4540,6 +4562,8 @@ struct FluxScreen: View, Equatable {
     private func closeZapList() {
         zapListTask?.cancel(); zapListTask = nil
         zapFocusRequest = nil
+        zapTabFocus = nil
+        zapBannerLastFocus = nil
         guard zapListVisible else { return }
         zapListVisible = false
         guard page == .player else { return }
@@ -4615,6 +4639,14 @@ struct FluxScreen: View, Equatable {
             case .left: cycleZapSeason(-1)
             case .right: cycleZapSeason(1)
             case .select, .playPause:
+                #if os(tvOS)
+                // OK on a season tab of the banner enters its episodes; OK on
+                // a card plays the episode under the remote.
+                if let number = zapTabFocus {
+                    selectZapSeason(number)
+                    break
+                }
+                #endif
                 if let episode = episodes.first(where: { $0.id == zapFocusID }) { zapEpisode(episode) }
             case .back, .home: closeZapList(); return
             default: break
@@ -4639,7 +4671,32 @@ struct FluxScreen: View, Equatable {
     }
 
     @ViewBuilder private var zapList: some View {
-        if zapEpisodes { episodeDrawer } else { channelDrawer }
+        if zapEpisodes {
+            #if os(tvOS)
+            // The episodes of a series on a television stand at the foot of
+            // the picture, as the seasons and the episodes of their fiche
+            // (R3, David, 11/12); the list beside the picture is the Mac's.
+            episodeBanner
+            #else
+            episodeDrawer
+            #endif
+        } else {
+            channelDrawer
+        }
+    }
+    /// Where the list stands over the picture: at its side, except the banner
+    /// of the episodes of a series on a television, at its foot.
+    private var zapListAlignment: Alignment {
+        #if os(tvOS)
+        if zapEpisodes { return .bottom }
+        #endif
+        return .leading
+    }
+    private var zapListTransition: AnyTransition {
+        #if os(tvOS)
+        if zapEpisodes { return .move(edge: .bottom).combined(with: .opacity) }
+        #endif
+        return .move(edge: .leading).combined(with: .opacity)
     }
     private func cycleZapSeason(_ delta: Int) {
         let numbers = seasons.map(\.number)
@@ -4776,6 +4833,209 @@ struct FluxScreen: View, Equatable {
         .accessibilityLabel(Text(verbatim: "E\(number), \(episode.name)"))
         .accessibilityValue(Text(verbatim: [playing ? InterfaceLanguage.text("En cours") : nil, seen ? InterfaceLanguage.text("Vu") : nil].compactMap { $0 }.joined(separator: ", ")))
     }
+
+    #if os(tvOS)
+    // MARK: The banner of the episodes at the foot of the picture
+    //
+    // The episodes of the series being watched stand where the seasons and
+    // the episodes of their fiche stand: the seasons in a line of tabs, the
+    // episodes of the season in a rail of cards, the one being watched marked
+    // over its picture (R3, David, 11/12). The remote walks the banner as it
+    // walks the rail of the fiche: Up and Down change line, Left and Right
+    // move along it, and moving along the seasons shows the episodes of each
+    // at once; OK on a season enters its episodes, OK on a card plays it.
+
+    /// The episode the banner lands on when the remote enters its rail, or
+    /// that OK on a season selects there: the one being watched, else the one
+    /// to go on with, else the first.
+    private var zapBannerSelectedID: String? {
+        let episodes = zapSeasonEpisodes
+        return episodes.first { $0.id == playback.playingItem?.id }?.id
+            ?? episodes.first { $0.id == playback.history.episodeToResume(among: episodes.map(\.id)) }?.id
+            ?? episodes.first?.id
+    }
+    /// The banner shows the season of the tab under the remote: its episodes
+    /// replace the rail at once, as on the fiche of the series. The remote
+    /// stays on the tab; OK on it enters the episodes.
+    private func previewZapSeason(_ number: Int) {
+        guard seasons.contains(where: { $0.number == number }), zapSeason != number else { return }
+        zapSeason = number
+        zapFocusID = zapBannerSelectedID
+        armZapListTimer()
+    }
+    /// OK on a season: its episodes, on the one selected there.
+    private func selectZapSeason(_ number: Int) {
+        previewZapSeason(number)
+        guard zapListVisible, zapEpisodes else { return }
+        if let id = zapBannerSelectedID {
+            zapFocusID = id
+            requestZapFocus(id)
+        }
+    }
+    /// A tab says that it has the remote, or that it lost it.
+    private func zapTabReport(_ number: Int, _ focused: Bool) {
+        if focused {
+            zapTabFocus = number
+            armZapListTimer()
+        } else if zapTabFocus == number {
+            zapTabFocus = nil
+        }
+    }
+    /// The remote enters a line of the banner on what the banner shows, not
+    /// on the nearest control, as the fiche of the series does; a request in
+    /// course is left to it. Moving along the seasons shows each one's
+    /// episodes at once. True when the move was the banner's own. The relay
+    /// of the screen hears every move in order: `old` is the one before it.
+    private func bannerFocusMoved(to value: String?) -> Bool {
+        let old = zapBannerLastFocus
+        zapBannerLastFocus = value
+        guard zapListVisible, zapEpisodes, let value else { return false }
+        if value.hasPrefix("zap-season-") {
+            // Only a move that came from within the banner is the remote's
+            // own: while the banner settles, the system may rest a tab that
+            // nothing chose, and that tab must not change what is shown.
+            guard old?.hasPrefix("zap-") == true else { return false }
+            if old?.hasPrefix("zap-season-") != true, zapFocusRequest == nil {
+                let shown = zapSeason ?? playingSeasonNumber ?? seasons.first?.number ?? 1
+                let wanted = "zap-season-\(shown)"
+                if wanted != value {
+                    systemFocus = wanted
+                    return true
+                }
+            }
+            if let number = Int(value.dropFirst("zap-season-".count)) { previewZapSeason(number) }
+            return false
+        }
+        // A card of the rail keeps whatever move the engine made: the banner
+        // stands its lines one above the other and the system lands the
+        // remote where the geometry puts it, as the rail of the fiche does.
+        return false
+    }
+    /// The banner of the episodes: the seasons in a line of tabs, the
+    /// episodes of the season in a rail of cards, at the foot of the picture.
+    private var episodeBanner: some View {
+        return VStack(alignment: .leading, spacing: 0) {
+            if seasons.count > 1 {
+                bannerSeasonTabs
+                    .frame(height: Desk.tv(46) + 2 * EpisodeFacts.inset)
+                    .deskFocusSection()
+            }
+            bannerRail
+                .frame(height: EpisodeFacts.width * 9 / 16 + Desk.tv(70) + 2 * EpisodeFacts.inset)
+                .deskFocusSection()
+        }
+        .frame(maxWidth: .infinity)
+        .fluxThemedMedia(radius: Desk.pt(28))
+        .padding(.horizontal, playerChromeInset)
+        .padding(.bottom, playerChromeInset)
+    }
+    private var bannerSeasonTabs: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: Desk.tv(10)) {
+                    ForEach(seasons) { season in bannerSeasonTab(season) }
+                }
+                .padding(.horizontal, Desk.tv(18))
+                .padding(.vertical, EpisodeFacts.inset)
+            }
+            .onAppear {
+                let shown = zapSeason ?? playingSeasonNumber ?? seasons.first?.number ?? 1
+                // A lazy line knows a tab it has not built yet by the number
+                // of its season, not by the name given to its view.
+                reader.scrollTo(shown, anchor: .center)
+                reader.scrollTo("zap-season-\(shown)", anchor: .center)
+            }
+            .onChange(of: zapSeason ?? playingSeasonNumber) { _, shown in
+                guard let shown else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                    reader.scrollTo(shown, anchor: .center)
+                    reader.scrollTo("zap-season-\(shown)", anchor: .center)
+                }
+            }
+        }
+    }
+    private func bannerSeasonTab(_ season: IPTVSeason) -> some View {
+        let id = "zap-season-\(season.number)"
+        let shown = (zapSeason ?? playingSeasonNumber ?? seasons.first?.number) == season.number
+        let focused = zapTabFocus == season.number
+        // How much of the season was watched: a tick when all of it was.
+        let seen = season.episodes.filter { playback.history.entries[$0.id]?.completed == true }.count
+        let whole = !season.episodes.isEmpty && seen == season.episodes.count
+        return Button { selectZapSeason(season.number) } label: {
+            HStack(spacing: Desk.tv(10)) {
+                Text(verbatim: seasonTitle(season.number)).font(.system(size: Desk.tv(24), weight: shown || focused ? .semibold : .medium)).lineLimit(1)
+                if whole {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: Desk.tv(20), weight: .bold))
+                        .foregroundStyle(EpisodeFacts.tint)
+                } else if !season.episodes.isEmpty {
+                    // The number of its episodes, as a count and not as a part of its name.
+                    Text(verbatim: seen > 0 ? "\(seen)/\(season.episodes.count)" : "\(season.episodes.count)")
+                        .font(.system(size: Desk.tv(18), weight: .semibold).monospacedDigit())
+                        .padding(.horizontal, Desk.tv(9)).frame(height: Desk.tv(26))
+                        .background(focused ? AnyShapeStyle(FluxSelectionStyle(part: .ink, strength: 0.16)) : AnyShapeStyle(Color.white.opacity(0.12)), in: Capsule())
+                        .foregroundStyle(FluxSelection.ink(focused, otherwise: Color.white.opacity(0.78)))
+                }
+            }
+            .padding(.leading, Desk.tv(20)).padding(.trailing, Desk.tv(season.episodes.isEmpty ? 20 : 12))
+            .frame(height: Desk.tv(46))
+            .foregroundStyle(FluxSelection.ink(focused, otherwise: Color.white.opacity(shown ? 1 : 0.86)))
+            .background(FluxSelection.fill(focused, otherwise: shown ? EpisodeFacts.tint.opacity(0.30) : Color.white.opacity(0.08)), in: Capsule())
+            .overlay(Capsule().strokeBorder(shown && !focused ? EpisodeFacts.tint.opacity(0.75) : .clear, lineWidth: Desk.tv(2)).allowsHitTesting(false))
+            .background(DeskFocusReport { zapTabReport(season.number, $0) })
+            .contentShape(Capsule())
+        }
+        // The highlight of tvOS grows a control over its neighbours: a tab
+        // lights itself, and stays where it stands.
+        .buttonStyle(FluxBareButtonStyle())
+        .focusEffectDisabled()
+        .fluxPointerTarget(id, nativeFocus)
+        .focused(nativeFocus, equals: id)
+        .id(id)
+        .accessibilityIdentifier(id)
+        .accessibilityLabel("\(seasonTitle(season.number)), \(season.episodes.count) épisodes")
+        .accessibilityValue(shown ? "Sélectionnée" : "")
+    }
+    private var bannerRail: some View {
+        let anchor = zapFocusID ?? playback.playingItem?.id
+        return ScrollViewReader { reader in
+            let _ = (scrolls.channels = reader)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: Desk.tv(18)) {
+                    ForEach(zapSeasonEpisodes) { episode in bannerEpisodeCard(episode) }
+                }
+                .padding(.horizontal, Desk.tv(18))
+                .padding(.vertical, EpisodeFacts.inset)
+            }
+            // Another season is another rail, from its top: one that kept the
+            // place of the last would show nothing where the new one is shorter.
+            .id("zap-season-\(zapSeason ?? playingSeasonNumber ?? seasons.first?.number ?? 1)")
+            .onAppear { if let anchor { reader.scrollTo(anchor, anchor: .center); reader.scrollTo("zap-\(anchor)", anchor: .center) } }
+        }
+    }
+    private func bannerEpisodeCard(_ episode: IPTVItem) -> some View {
+        let id = "zap-\(episode.id)"
+        let playing = episode.id == playback.playingItem?.id
+        let entry = playback.history.entries[episode.id]
+        let number = EpisodeFacts.number(episode, in: zapSeasonEpisodes)
+        let focused = zapNativeFocus == episode.id
+        return EpisodeRailCard(episode: episode, series: series ?? episode, number: number,
+                               history: entry, selected: playing, focused: focused, tint: EpisodeFacts.tint) {
+            zapEpisode(episode)
+        }
+        .background(DeskFocusReport { zapRowFocused(episode.id, $0) })
+        .focused(nativeFocus, equals: id)
+        .focusEffectDisabled()
+        .fluxPointerTarget(id, nativeFocus)
+        .id(id)
+        .zIndex(focused ? 1 : 0)
+        .onAppear { if zapFocusRequest == episode.id { Task { @MainActor in await claimZapFocus(episode.id) } } }
+        .accessibilityIdentifier("zap-episode-\(episode.id)")
+        .accessibilityLabel(Text(verbatim: "E\(number), \(episode.name)"))
+        .accessibilityValue(Text(verbatim: [playing ? InterfaceLanguage.text("En cours") : nil, entry?.completed == true ? InterfaceLanguage.text("Vu") : nil].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityHint("Lire cet épisode.")
+    }
+    #endif
+
     private var channelDrawer: some View {
         let playingID = zapPlayingID
         let anchor = zapFocusID ?? playingID
