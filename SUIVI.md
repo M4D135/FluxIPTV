@@ -1,5 +1,80 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 11 décembre · 0.9.64, la suite du chantier — en cours, non publiée
+
+Depuis la publication et l'installation de la 0.9.64 (106) (`dac060e`, entrée
+du 10/12 20 h 50 ci-dessous) : le travail de la mission 0.9.64
+(`claude-qa/release-0.9.64/spark/MISSION.md`, mise à jour de David le 10/12 à
+22 h 45 — « ameliore la fluidité sur les machines faibles ») et des lots Apple
+qui suivent. Trente-six commits depuis la publication. **Rien n'a été publié** :
+ils attendent David. Le détail, lot par lot, est au rapport
+`claude-qa/release-0.9.64/spark/RAPPORT.md`.
+
+**Ce qui est fait** — un commit par sujet.
+- *Fluidité des machines faibles (lot P)* : un catalogue de la taille de celui
+  de David, 165 000 titres, fabriqué de bout en bout (P1) ; le coût par touche
+  du cœur rendu constant — la recherche ne rescanne plus tout le catalogue
+  (P2, `804b454`) ; le travail de fond cède la place à la télécommande — repos
+  de vingt secondes, priorité basse, `installCatalog` de 56 ms à 0,002 ms par
+  installation (P3, `9935f7e`) ; les corps de tuiles ne recalculent plus ce
+  qu'ils savent déjà (P4, `5b87b1a`) ; Fluide ne laisse plus tourner ce qu'il
+  a promis d'arrêter (P5, `19b1b27`) ; banc au simulateur avec la grande liste
+  et série alternée avant/après — pas de changement mesurable au simulateur,
+  les écarts tiennent dans le bruit (P6, `414f9e7`, `b7fba5f`, `28b93c3`) ;
+  mesuré — à six fois de bridage rien ne dépasse 100 ms par touche, la
+  condition de correction n'est pas déclenchée (P7) ; les deux pauses de David
+  derrière deux interrupteurs éteints par défaut (P8, `c006b91`, `faced4b`).
+- *Les deux demandes de David entre les lots* : le Diagnostic atteignable à la
+  télécommande jusqu'à sa dernière ligne (R2, `a115b65`) ; un épisode de série
+  au téléviseur se regarde avec le bandeau du bas (R3, `03d919d`).
+- *Les lots Apple A à F* : l'indicateur de zone ferme la ligne de la recherche
+  pour les quatre positions du dock (`0955779`) ; le bulletin « centre de
+  contrôle » du simulateur se garde le premier Menu de la session — le banc
+  avait tort, l'application est innocente (`af1825a`) ; le tri « les plus
+  récents » côté Apple (`9da41bf`) ; les saisons portent leur propre affiche
+  (`71d552f`) ; la fiche est redessinée quand arrivent les infos du
+  fournisseur, lié à l'id du titre affiché (`3b846a3`) ; les nouveautés Apple
+  de la 0.9.61 au banc tvOS — compte à rebours de l'épisode suivant, encart des
+  épisodes précédents, « Marquer comme vu » — avec un défaut vu corrigé, les
+  cartes de fin d'épisode ne pouvaient pas répondre à OK sur une télévision
+  (`c1a87fa`) ; la fiche série Apple avec sa bande-annonce et le test XCUI des
+  deux langues de l'app (`e8f192d`) ; la couverture du verre relue écran par
+  écran et complétée en Qualité seulement (`7d398a9`) ; les favoris entiers
+  sous un filtre de langue, prouvés au simulateur (`306705b`).
+
+**Vérifié.** Les portes à chaque commit : web 190/190, swift 461 tests (2
+ignorés), tvOS construction Release ; jvm, android, mac et ios INDISPONIBLE
+(outils supprimés par le nettoyage du disque du 10/12). Au banc tvOS : les
+flux des lots F1 à F4 verts, avec leurs captures
+(`claude-qa/release-0.9.64/captures/`). Banc de fluidité rejoué le 11/12
+(Fluide et Qualité, ×1 et ×6 sans GPU, liste de 165 000 titres, Chrome sans
+tête, profil `android-tv` ; `claude-qa/perf-0.9.62/resultats/l9-*.json`) :
+**rien n'a ralenti** contre la fin de la 0.9.62 — en Fluide ×6 sans GPU, 33 à
+95 ms maximum par touche, dans la variabilité de la 0.9.62 elle-même (93 puis
+35 pour `films-droite` entre deux de ses runs), et `tv-bas` (47 → 33) comme
+`series-bas` (57 → 34) ont diminué ; la Qualité n'a pas de référence de la
+0.9.62 (tous ses runs étaient en Fluide), notée ici.
+
+**Pas vérifié.** Les appareils réels — tout a été fait au simulateur et à
+Chrome sans tête (l'Apple TV HD « Chambre » de David et les boîtes Android
+anciennes restent la preuve finale) ; le Java de `fbc5224` (porte jvm
+INDISPONIBLE) ; le défaut préexistant du Menu/clavier du sélecteur de pays
+(`testCountrySearchFiltersAndRestoresSelection`, ajouté le 02/12, jamais vert
+dans aucun banc enregistré) — documenté avec ses deux passes de preuve, non
+corrigé ; les filtres de langue ES et IT et la sélection multiple pas joués au
+banc ; le verre du lot F3 n'a pas de capture dédiée (son chemin Qualité est
+celui même de deskNotice et du panneau de réglages, capturés).
+
+**Ce qui attend David.** (1) Rejouer les deux pauses du lot P8 sur son Apple TV
+HD, avec son accord. (2) Valider sur ses appareils les nouveautés vues au banc :
+compte à rebours de l'épisode suivant, encart des épisodes précédents, « Marquer
+comme vu », bande-annonce de la fiche série, verre en Qualité, favoris sous un
+filtre de langue. (3) Dire si le verre du lot F3 doit rester « en Qualité
+seulement » (l'interprétation retenue) ou couvrir aussi Équilibré. (4) Dire si
+le défaut du sélecteur de pays (Menu/clavier) mérite un lot de suite. (5)
+Autoriser la publication de ces trente-six commits — rien ne se publie sans son
+accord.
+
 ## 10 décembre, 20 h 50 · 0.9.64 (106) publiée et installée sur les deux Apple TV — infos du fournisseur et lecture côté Apple, logos des chaînes, fiches sans clé
 
 David, 10/12 : « go tout terminer », puis « go terminer comme tu peux », puis « utilise chatgpt pour economiser tes
