@@ -928,13 +928,14 @@ enum MainStackWatermark {
         }
         if scenario == "movies", let directory = ProcessInfo.processInfo.environment["FLUX_PERF_LISTE"], !directory.isEmpty {
             // The bench (P6, mission 0.9.64) measures with the great list of
-            // P1: its films — the part the movies scenario shows, and the one
-            // whose rows obey the rules of a fixture catalogue. The remote
-            // backdrops of the list are dropped (a fixture keeps local
-            // pictures, and these films carry none); the local video of the
-            // fixture stands in for the stream the provider never gave. The
-            // decoded titles wear the names the tests know, so a run measures
-            // the same cards before and after a change.
+            // P1: its films — the part the movies scenario shows. The remote
+            // pictures of the list (covers through stream_icon, backdrops
+            // through backdrop_path) are dropped: a fixture keeps local
+            // pictures, the library refuses a remote address, and these films
+            // carry none. The local video of the fixture stands in for the
+            // stream the provider never gave. The decoded titles wear the
+            // names the tests know, so a run measures the same cards before
+            // and after a change.
             let folder = URL(fileURLWithPath: directory, isDirectory: true)
             func rows(_ name: String) throws -> Any {
                 let data = try Data(contentsOf: folder.appendingPathComponent(name))
@@ -952,9 +953,12 @@ enum MainStackWatermark {
                 throw TVCatalogUIFailure.assertion("The great list of P1 is missing or empty in \(directory)")
             }
             let items = decoded.enumerated().map { index, film in
+                // No stream ID: a fixture catalogue holds no provider address,
+                // and the library answers a local clip only to a title that
+                // carries none (playbackURLs). The clip of the fixture plays.
                 IPTVItem(id: "fixture-movie-\(index)", sourceID: source.id, name: film.name, group: film.group,
-                         logoURL: film.logoURL, kind: film.kind, directURL: clip,
-                         xtreamStreamID: film.xtreamStreamID, fileExtension: film.fileExtension,
+                         logoURL: nil, kind: film.kind, directURL: clip,
+                         xtreamStreamID: nil, fileExtension: film.fileExtension,
                          details: film.details, epgChannelID: film.epgChannelID)
             }
             return TVCatalogFixture(scenario: scenario, source: source, items: items, kind: .movie,

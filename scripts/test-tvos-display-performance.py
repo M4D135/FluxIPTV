@@ -203,7 +203,11 @@ def run(args, temp):
     if args.liste:
         # The test runner receives it without the prefix (P6, mission 0.9.64):
         # the test carries it to the app, and the fixture loads the great list.
-        environment["TEST_RUNNER_FLUX_PERF_LISTE"] = str(args.liste)
+        # The list travels as an absolute address of a staged copy, outside the
+        # guarded folders of the home: the app under test reads it from there.
+        staged = Path(tempfile.gettempdir()) / ("flux-p6-liste-" + args.output.resolve().name)
+        shutil.copytree(args.liste.resolve(), staged, dirs_exist_ok=True)
+        environment["TEST_RUNNER_FLUX_PERF_LISTE"] = str(staged)
     command = ["xcodebuild", "-project", str(tree / "FluxIPTV-AppleTV.xcodeproj"), "-scheme", "FluxIPTVTVRemoteNavigation",
                "-configuration", "Release", "-destination", destination, "-derivedDataPath", str(derived),
                "-parallel-testing-enabled", "NO",
