@@ -3029,6 +3029,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         let remote = XCUIRemote.shared
         let home = element("desk-home-screen", in: app), preview = element("flux-home-preview", in: app)
         let tile = element("home-tile-live-fixture-guide-2", in: app)
+        // A television shows a hint of its centre de contrôle for a moment
+        // after the simulator boots, and while that banner stands the system
+        // keeps the first Menu of the session for itself (the application
+        // never sees the press). The home screen has nothing to exit, so one
+        // Menu here spends the hint when it is there, and the press below
+        // stays the only one the application has to answer.
+        remote.press(.menu)
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
         remote.press(.up)
         assertFocus(tile, logical: "home-tile-live-fixture-guide-2", in: app)
