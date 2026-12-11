@@ -3758,6 +3758,74 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the fiche of a series marked its selected episode watched and back with its key")
     }
 
+    /// The series fiche of Apple with its trailer (lot F2, mission 0.9.64):
+    /// its five seconds count down and the trailer plays by itself, as the
+    /// film does (David, 2/12), and its key keeps its place in the row.
+    @MainActor
+    func testTheSeriesFichePlaysItsTrailerByItself() {
+        let app = launch("series", environment: ["FLUX_UI_TRAILER": "1"])
+        defer { app.terminate() }
+        let inline = element("media-detail-trailer-inline", in: app)
+
+        // The countdown of the fiche runs by itself; nobody pressed anything.
+        XCTAssertTrue(inline.waitForExistence(timeout: 15), "The series trailer never started.")
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
+        retainScreenshot("series-trailer-01-il-joue-seul", in: app)
+
+        let play = element("media-detail-play", in: app)
+        let trailer = element("media-detail-trailer", in: app)
+        assertFocus(play, in: app)
+        XCTAssertTrue(appears(trailer), "The trailer key left the row of the series.")
+        XCTAssertTrue(trailer.isEnabled, "The series trailer key is dimmed while a trailer is known.")
+
+        // The key stands at the end of the row, past the description, and
+        // walks to it like the others.
+        move(.right, to: trailer, maximumPresses: 6, in: app)
+        assertFocus(trailer, in: app)
+
+        // While the trailer plays, its key returns to the sleeve (David,
+        // 4/12), and the same key starts it again.
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: inline, in: app)
+        assertFocus(trailer, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
+        retainScreenshot("series-trailer-02-la-clee-reprend-la-main", in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: inline, in: app)
+        print("PASS: TV_REMOTE the series fiche shows its trailer, plays it by itself and its key keeps its place in the row")
+    }
+
+    /// The two languages of the app (lot F2, mission 0.9.64; David, 10/12 :
+    /// « on va rester sur français anglais »): the interface speaks French by
+    /// default, and English when the bench asks for it.
+    @MainActor
+    func testTheInterfaceSpeaksFrenchAndEnglish() {
+        let app = launch("home")
+        let tab = element("navigation-tab-series", in: app)
+        let search = element("navigation-search", in: app)
+        XCTAssertTrue(appears(tab), "The series tab left the home header.")
+        XCTAssertTrue(appears(search), "The search key left the home header.")
+        XCTAssertTrue(tab.label.contains("Séries"), "The French home reads '\(tab.label)' where it must read 'Séries'.")
+        XCTAssertTrue(search.label.contains("Recherche"), "The French home reads '\(search.label)' where it must read 'Recherche'.")
+        retainScreenshot("lang-01-francais", in: app)
+        app.terminate()
+
+        // The same screen, in English: the volatile language preference of
+        // the fixture bundle follows the launch.
+        let english = launch("home", environment: ["FLUX_UI_LANGUAGE": "en"])
+        defer { english.terminate() }
+        let englishTab = element("navigation-tab-series", in: english)
+        let englishSearch = element("navigation-search", in: english)
+        XCTAssertTrue(appears(englishTab), "The series tab left the English home header.")
+        XCTAssertTrue(appears(englishSearch), "The search key left the English home header.")
+        XCTAssertTrue(englishTab.label.contains("Series"), "The English home reads '\(englishTab.label)' where it must read 'Series'.")
+        XCTAssertTrue(englishSearch.label.contains("Search"), "The English home reads '\(englishSearch.label)' where it must read 'Search'.")
+        XCTAssertFalse(englishTab.label.contains("Séries"), "The English home kept the French tab.")
+        retainScreenshot("lang-02-english", in: app)
+        print("PASS: TV_REMOTE the interface speaks French and English, the two languages kept by the app (David, 10/12)")
+    }
+
     @MainActor
     func testMessageTakesTheRemoteAndGivesItBack() {
         let app = launch("player-deep")

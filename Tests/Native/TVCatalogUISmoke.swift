@@ -1258,6 +1258,17 @@ enum MainStackWatermark {
         cache(try artwork(index: 3, title: "LES SAISONS", subtitle: "JAQUETTE LOCALE · 2014"), at: seriesURL)
         let seriesWide = artworkRoot.appendingPathComponent("series-wide.png")
         cache(try scenery(width: 640, height: 360, palette: 2), at: seriesWide)
+        // The series of the fixture carries its own trailer when the bench
+        // asks for one (FLUX_UI_TRAILER=1, lot F2, mission 0.9.64), as the
+        // film above does: the fiche of a series shows it and plays it by
+        // itself after its countdown.
+        var seriesTrailerURL: URL? = nil
+        if ProcessInfo.processInfo.environment["FLUX_UI_TRAILER"] == "1" {
+            guard let local = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
+                throw TVCatalogUIFailure.assertion("The local trailer video is missing from the fixture bundle.")
+            }
+            seriesTrailerURL = local
+        }
         let collection = IPTVItem(id: "fixture-series", sourceID: source.id, name: "Les saisons",
                                   group: "Séries · Drame", logoURL: seriesURL, kind: .series,
                                   directURL: nil, xtreamStreamID: nil, fileExtension: nil, isSeriesCollection: true,
@@ -1265,7 +1276,8 @@ enum MainStackWatermark {
                                   details: IPTVDetails(
                                     synopsis: "Dans une maison ouverte sur les montagnes, les membres d’une famille se retrouvent chaque année à la même date. Les retrouvailles font émerger des souvenirs, des secrets et de nouveaux départs. Douze saisons racontent les liens qui les unissent, au fil des paysages et des générations. Cette fiche conserve la saison 12 et l’épisode 15 sélectionnés lorsque l’on revient du lecteur.",
                                     year: "2014", duration: "42 min", genre: "Drame · Famille",
-                                    cast: "Sarah Valette, Julien Roche, Anaïs Mercier", director: "Émilie Bernard"))
+                                    cast: "Sarah Valette, Julien Roche, Anaïs Mercier", director: "Émilie Bernard",
+                                    trailerURL: seriesTrailerURL))
         items.append(collection)
         // An episode has a picture of its own, as a provider gives one: the
         // rail of a series is judged with pictures that differ.
