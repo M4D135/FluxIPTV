@@ -352,6 +352,7 @@ enum MainStackWatermark {
                 // Its asynchronous result is checked before capture readiness.
                 if let countryCode = fixture.countryCode { library.countryCode = countryCode }
                 if fixture.furnishesHome { try TVCatalogCapture.furnishHome(of: library) }
+                if fixture.favoritesUnderLanguageFilter { try TVCatalogCapture.favoritesKeptForLanguage(of: library) }
                 if let loading = fixture.loading {
                     library.showLoadingFixture(loading, hasList: ProcessInfo.processInfo.environment["FLUX_UI_FIRST_LOAD"] != "1")
                 }
@@ -784,6 +785,12 @@ enum MainStackWatermark {
     }
 
     var opensCountryPicker: Bool { scenario == "country-picker" }
+    /// Lot F4, mission 0.9.64: two French films kept in the favourites of
+    /// films, in the catalogue of movies-many whose titles carry their
+    /// language, under a language filter that sorts them away.
+    var favoritesUnderLanguageFilter: Bool {
+        scenario == "movies-many" && ProcessInfo.processInfo.environment["FLUX_UI_LANGUAGES"] == "1"
+    }
     var measuresPerformance: Bool { ProcessInfo.processInfo.environment["FLUX_UI_PERFORMANCE"] != nil }
     var measuresDock: Bool { ProcessInfo.processInfo.environment["FLUX_UI_DOCK_POSITION"] != nil }
     var restoresBrowsing: Bool { scenario == "live-restored" }
@@ -1557,6 +1564,17 @@ enum MainStackWatermark {
         let launch = ProcessInfo.processInfo.environment["FLUX_UI_CAPTURE_ID"].flatMap(UUID.init(uuidString:))
         let filename = launch.map { "FluxTVCatalogUI-\($0.uuidString)-ready.json" } ?? "FluxTVCatalogUI-ready.json"
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(filename)
+    }
+
+    /// What a user keeps of a catalogue whose titles carry their language:
+    /// two French films in the favourites of films. Whatever language the
+    /// catalogue is filtered on, the list keeps them whole (lot F4, mission
+    /// 0.9.64).
+    static func favoritesKeptForLanguage(of library: IPTVLibrary) throws {
+        for id in ["fixture-movie-0", "fixture-movie-1"] {
+            guard let item = library.catalogItem(id: id) else { throw TVCatalogUIFailure.assertion("Missing fixture title \(id).") }
+            library.toggleFavorite(item, in: FavoritePresets.defaultID(for: .movie))
+        }
     }
 
     /// What a user keeps in the dock, through the production model: two

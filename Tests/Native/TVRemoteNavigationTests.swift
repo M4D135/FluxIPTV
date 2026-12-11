@@ -3826,6 +3826,74 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the interface speaks French and English, the two languages kept by the app (David, 10/12)")
     }
 
+    /// Lot F4, mission 0.9.64: « Favoris sous un filtre de langue ». The
+    /// language filter of a catalogue sorts its titles, not what the user
+    /// kept: the favourites stand whole under it (« gros souci favoris zero
+    /// dans serie-favoris et dans menu favoris full », David, 10/12).
+    @MainActor
+    func testFavoritesStayWholeUnderTheLanguageFilter() {
+        let app = launch("movies-many", environment: ["FLUX_UI_LANGUAGES": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let kept = element("catalog-card-fixture-movie-0", in: app)
+        let keptToo = element("catalog-card-fixture-movie-1", in: app)
+        // The two French films stand in the catalogue before any filter.
+        XCTAssertTrue(appears(kept), "The first kept film left the catalogue.")
+        XCTAssertTrue(appears(keptToo), "The second kept film left the catalogue.")
+
+        // The column opens on the languages of the catalogue, and the
+        // English one is chosen: from then the catalogue keeps its English
+        // titles only.
+        // The grid opens on its second title: two presses of the remote leave
+        // it, the first to its first title, the second to the column.
+        remote.press(.left)
+        remote.press(.left)
+        let countries = element("navigation-countries", in: app)
+        move(.up, to: countries, maximumPresses: 8, in: app)
+        assertFocus(countries, logical: "countries", in: app)
+        remote.press(.select)
+        let english = element("live-country-option-en", in: app)
+        XCTAssertTrue(appears(english), "The English row left the languages.")
+        move(.down, to: english, maximumPresses: 6, in: app)
+        remote.press(.select)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: english, in: app)
+        // Back the way the column says it: its header row closes the
+        // languages, as the Menu of a television would.
+        let back = element("countries-back", in: app)
+        move(.up, to: back, maximumPresses: 8, in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: english, in: app)
+        assertFocus(countries, logical: "countries", in: app)
+        XCTAssertTrue(countries.label.contains("Anglais"), "The column reads '\(countries.label)' where it must read the language in use.")
+
+        // The catalogue is away from the two kept films now; the first
+        // English title stands in its place.
+        let englishTitle = element("catalog-card-fixture-movie-18", in: app)
+        XCTAssertTrue(appears(englishTitle), "No English title stands in the filtered catalogue.")
+        XCTAssertFalse(appears(kept, timeout: 4), "A kept film still stands under the English filter.")
+        XCTAssertFalse(appears(keptToo, timeout: 4), "A kept film still stands under the English filter.")
+        retainScreenshot("filtre-anglais-catalogue-sans-les-favoris", in: app)
+
+        // Down the column, the favourites row counts what was kept, whatever
+        // the filter: two. Selecting it shows the list whole, under the
+        // filter that sorted its titles away.
+        let logical = element("flux-catalog-logical-focus", in: app)
+        for _ in 0..<4 {
+            if (logical.value as? String) == "live-preset-default-movie" { break }
+            remote.press(.down)
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        XCTAssertEqual(logical.value as? String, "live-preset-default-movie", "The column did not reach its favourites row.")
+        retainScreenshot("colonne-favoris-deux-sous-filtre-anglais", in: app)
+        remote.press(.select)
+        XCTAssertTrue(appears(kept, timeout: 10), "The favourites list did not keep its first film whole.")
+        XCTAssertTrue(appears(keptToo, timeout: 10), "The favourites list did not keep its second film whole.")
+        XCTAssertFalse(appears(englishTitle, timeout: 4), "The favourites list kept a title that is not its own.")
+        XCTAssertTrue(countries.label.contains("Anglais"), "The language filter left the favourites list: '\(countries.label)'.")
+        retainScreenshot("favoris-entiers-sous-filtre-anglais", in: app)
+        print("PASS: TV_REMOTE the favourites stood whole under the English language filter, the catalogue away from them (lot F4, mission 0.9.64)")
+    }
+
     @MainActor
     func testMessageTakesTheRemoteAndGivesItBack() {
         let app = launch("player-deep")
