@@ -72,6 +72,29 @@ final class CatalogIndexTests: XCTestCase {
         XCTAssertEqual(slice.page(for:id!,size:64),937)
         print(String(format:"CATALOG BENCH (Linux XCTest, debug): 60000 titres indexés en %.2f ms (génération incluse), 59999 déplacements en %.2f ms",indexingMS,elapsedMS))
     }
+    /// The indexed search (lot P2, mission 0.9.64) must find exactly what the
+    /// folded search found over the whole catalogue: one byte, a pair no name
+    /// holds, a query its categories hold, accents and capitals alike.
+    func testTheIndexedSearchFindsWhatTheFoldedSearchFinds() throws {
+        var seed: UInt64 = 0x5EED
+        func next() -> UInt64 { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return seed >> 33 }
+        let words = ["été", "au", "printemps", "film", "le", "nuit", "des", "choses", "qui", "viennent", "après", "la", "pluie", "zz"]
+        var items: [IPTVItem] = []
+        for i in 0..<4_000 {
+            let name = (0..<3).map { _ in words[Int(next()) % words.count] }.joined(separator: " ")
+            items.append(item(i, group: "Rayon \((i % 7) + 1)", name: name))
+        }
+        let index = CatalogIndex(items)
+        let queries = ["", "e", "n", "z", "zz", "le", "nuit", "printemps", "été", "ETÉ", "rayon", "Rayon 3",
+                       "la pluie", "choses qui", "pluiezz", "  ", "Au", "a ", " qui ", "zzz", "é"]
+        for query in queries {
+            let found = try index.matching(kind: .movie, search: query).all.items.map(\.id)
+            let expected = items.filter {
+                CatalogSearch.matches($0.name, term: query) || CatalogSearch.matches($0.group, term: query)
+            }.map(\.id)
+            XCTAssertEqual(found, expected, "requête « \(query) »")
+        }
+    }
 }
 
 extension CatalogIndexTests {

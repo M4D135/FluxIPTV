@@ -293,6 +293,11 @@ struct CatalogSearchKeys: Sendable {
     private let ends: [Int32]
     /// The folded name of each category, by its number.
     let groups: [[UInt8]]
+    /// The positions of the titles whose name holds each pair of bytes, by
+    /// `(first << 8) | second`, each position once.
+    private let pairs: [[Int32]]
+    /// The positions of the titles of each category, in the order of the kind.
+    private let byGroup: [[Int32]]
 
     init(_ items: CatalogItems, groups: CatalogGroups) {
         var names: [UInt8] = []
@@ -306,6 +311,44 @@ struct CatalogSearchKeys: Sendable {
         self.names = names
         self.ends = ends
         self.groups = groups.names.map(CatalogSearch.fold)
+        // The positions of every pair of bytes of the names, built once here
+        // (lot P2, mission 0.9.64): a search of two bytes and more then tests
+        // what can hold its query instead of the whole catalogue, and a press
+        // of the remote costs its results, not the list. David: the Apple TV
+        // HD jolts above 5 ms per press, and its heart is fifteen to twenty
+        // times slower than this Mac. Each position is kept once per pair of
+        // its name: a name holds a query when it holds those, and the search
+        // then walks positions, not occurrences. A query of one byte answers
+        // the whole scan, which is cheaper than any index of single bytes: it
+        // finds nearly the whole catalogue, and its results are the cost.
+        var pairs = [[Int32]](repeating: [], count: 65_536)
+        var heldPairs = [Bool](repeating: false, count: 65_536)
+        var touchedPairs: [Int] = []
+        names.withUnsafeBufferPointer { text in
+            var start = 0
+            for (position, end) in ends.enumerated() {
+                var previous: UInt16?
+                for offset in start..<Int(end) {
+                    let pair = UInt16(text[offset])
+                    if let previous {
+                        let pairIndex = Int(previous << 8 | pair)
+                        if !heldPairs[pairIndex] {
+                            heldPairs[pairIndex] = true
+                            touchedPairs.append(pairIndex)
+                            pairs[pairIndex].append(Int32(position))
+                        }
+                    }
+                    previous = pair
+                }
+                start = Int(end)
+                for index in touchedPairs { heldPairs[index] = false }
+                touchedPairs.removeAll(keepingCapacity: true)
+            }
+        }
+        self.pairs = pairs
+        var byGroup = [[Int32]](repeating: [], count: groups.names.count)
+        for (position, number) in groups.ofTitle.enumerated() { byGroup[Int(number)].append(Int32(position)) }
+        self.byGroup = byGroup
     }
 
     /// Calls `body` with a test of whether the name at a position holds `needle`.
@@ -321,6 +364,70 @@ struct CatalogSearchKeys: Sendable {
                 }
             }
         }
+    }
+
+    /// The positions whose titles can hold `needle` of two bytes and more, in
+    /// the order of the kind: the titles whose name holds it, found through
+    /// the rarest pair of the query and tested against the name — and the
+    /// titles of the categories that hold it. Every title a search keeps is
+    /// among them, so a search over them finds exactly what a search over the
+    /// whole catalogue finds, and each of them already answers the name and
+    /// the categories.
+    func candidates(_ needle: [UInt8], groupHolds: [Bool]) -> [Int] {
+        var names: [Int] = []
+        if needle.count == 2 {
+            // The query is one pair: its positions are the answer, and testing
+            // them again would cost twice for nothing (lot P2).
+            let places = pairs[Int((UInt16(needle[0]) << 8) | UInt16(needle[1]))]
+            names.reserveCapacity(places.count)
+            for place in places { names.append(Int(place)) }
+        } else if needle.count > 2 {
+            var rarest: [Int32]?
+            for index in 0..<(needle.count - 1) {
+                let pair = (UInt16(needle[index]) << 8) | UInt16(needle[index + 1])
+                let places = pairs[Int(pair)]
+                if let current = rarest {
+                    if places.count < current.count { rarest = places }
+                } else { rarest = places }
+            }
+            // A pair of the query that no name holds answers the query alone:
+            // no title can hold it, and the categories are all that is.
+            if let rarest, !rarest.isEmpty {
+                names.reserveCapacity(rarest.count)
+                self.names.withUnsafeBufferPointer { text in
+                    needle.withUnsafeBufferPointer { term in
+                        rarest.withUnsafeBufferPointer { places in
+                            guard let base = text.baseAddress, let wanted = term.baseAddress else { return }
+                            for place in places {
+                                let position = Int(place)
+                                let start = position == 0 ? 0 : Int(self.ends[position - 1])
+                                if ByteSearch.contains(base + start, Int(self.ends[position]) - start, wanted, term.count) {
+                                    names.append(position)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var groups: [Int] = []
+        for (number, holds) in groupHolds.enumerated() where holds {
+            groups.append(contentsOf: byGroup[number].map { Int($0) })
+        }
+        // Each run ascends on its own; one run per category interleaves, so
+        // several of them are sorted, then merged in a single pass: the press
+        // costs its results, not a sort of the catalogue (lot P2).
+        if groups.count > 1 { groups.sort() }
+        var found: [Int] = []
+        found.reserveCapacity(names.count + groups.count)
+        var i = 0, j = 0
+        while i < names.count || j < groups.count {
+            let next: Int
+            if j >= groups.count || (i < names.count && names[i] <= groups[j]) { next = names[i]; i += 1 }
+            else { next = groups[j]; j += 1 }
+            if found.last != next { found.append(next) }
+        }
+        return found
     }
 }
 
@@ -578,6 +685,21 @@ public struct CatalogIndex: Sendable {
                 for (n, position) in positions.enumerated() {
                     if n.isMultiple(of: 256) { try Task.checkCancellation() }
                     if keeps(position) { hit(position) }
+                }
+            } else if needle.count > 1 {
+                // What can hold the query, not what the catalogue holds (lot P2,
+                // mission 0.9.64): from two bytes on, the pairs answer the
+                // positions and the filters alone test them here, and the found
+                // set is the one the whole scan found. A query of one byte goes
+                // to the whole scan below: it finds nearly the whole catalogue,
+                // and the scan is the cheapest way to say so.
+                let candidates = keys.candidates(needle, groupHolds: groupHolds ?? [])
+                for (n, position) in candidates.enumerated() {
+                    if n.isMultiple(of: 256) { try Task.checkCancellation() }
+                    let group = Int(numbered.ofTitle[position])
+                    if let groupAllowed, !groupAllowed[group] { continue }
+                    if let languagesAllowed, !languagesAllowed[Int(languageOfPlace[Int(base.items.place(position))])] { continue }
+                    hit(position)
                 }
             } else {
                 for position in 0..<base.items.count {
