@@ -5081,6 +5081,16 @@ final class TVRemoteNavigationTests: XCTestCase {
         // longer than the fifteen seconds a small catalogue needs.
         let list = ProcessInfo.processInfo.environment["FLUX_PERF_LISTE"]
         if let list { app.launchEnvironment["FLUX_PERF_LISTE"] = list }
+        // The P8 switches (mission 0.9.64, 11/12 — the two pauses of the
+        // Apple TV HD of David): the bench sets them as TEST_RUNNER_FLUX_P8_*,
+        // the test runner receives them without the prefix, and every one
+        // travels to the app, which reads it from its launch environment —
+        // no rebuild to pose them. A delivered Apple TV is never given one:
+        // the switches are off by default.
+        for (name, value) in ProcessInfo.processInfo.environment {
+            let bare = name.hasPrefix("TEST_RUNNER_FLUX_P8_") ? String(name.dropFirst("TEST_RUNNER_".count)) : name
+            if bare.hasPrefix("FLUX_P8_") { app.launchEnvironment[bare] = value }
+        }
         if Self.patience > 1 { app.launchEnvironment["FLUX_UI_PATIENCE"] = String(Self.patience) }
         for (name, value) in environment { app.launchEnvironment[name] = value }
         app.launch()

@@ -200,6 +200,14 @@ def run(args, temp):
     environment = dict(os.environ)
     if args.force_machine:
         environment["FLUX_FORCE_MACHINE"] = args.force_machine
+    # The P8 switches (mission 0.9.64, 11/12 — the two pauses of the Apple TV
+    # HD of David): the bench poses them as TEST_RUNNER_FLUX_P8_*, the test
+    # carries every FLUX_P8_* to the app without a rebuild, and the phase
+    # files say which were lit. The bare name travels beside the prefixed one,
+    # so the test finds it whichever way the runner receives it.
+    for name, value in list(environment.items()):
+        if name.startswith("TEST_RUNNER_FLUX_P8_"):
+            environment[name.removeprefix("TEST_RUNNER_")] = value
     if args.liste:
         # The test runner receives it without the prefix (P6, mission 0.9.64):
         # the test carries it to the app, and the fixture loads the great list.
@@ -231,6 +239,9 @@ def run(args, temp):
         report["forcedMachine"] = args.force_machine
     if args.liste:
         report["liste"] = str(args.liste)
+    lit_p8 = {name: value for name, value in environment.items() if name.startswith("FLUX_P8_")}
+    if lit_p8:
+        report["p8Switches"] = dict(sorted(lit_p8.items()))
     bundles = (APP, TESTS + ".xctrunner")
     for bundle in bundles:
         if already_installed(bundle):

@@ -219,7 +219,32 @@ struct MediaDetailPresentation: View {
         return rows
     }
 
+    /// P8 piste 2 (mission 0.9.64, 11/12 — « ameliore la fluidité sur les
+    /// machines faibles », David ; les deux pauses mesurées sur l'Apple TV HD
+    /// « Chambre ») : à sa première ouverture, la fiche instancie une chaîne
+    /// de modificateurs très profonde — les piles de l'appareil la nomment
+    /// dans 15 à 25 % de la pause d'ouverture. Derrière
+    /// FLUX_P8_FICHE_ANYVIEW=1, deux frontières AnyView coupent cette chaîne
+    /// en trois maillons : le contenu de la feuille, la présentation et la
+    /// queue de comportements s'instancient chacun pour son compte, au lieu
+    /// d'une seule chaîne de vingt maillons. La variable ne se pose jamais
+    /// sur une Apple TV livrée — éteint par défaut, la chaîne rendue est
+    /// exactement celle d'aujourd'hui, modificateurs et ordre compris. C'est
+    /// la mesure sur l'appareil qui décide : allumer par défaut, ou retirer
+    /// la piste (Claude, avec l'accord de David).
+    private static let p8AnyViewBoundary = ProcessInfo.processInfo.environment["FLUX_P8_FICHE_ANYVIEW"] == "1"
+
     var body: some View {
+        if Self.p8AnyViewBoundary {
+            sheetBehaviour(AnyView(sheetPresentation(AnyView(sheetContent))))
+        } else {
+            sheetBehaviour(sheetPresentation(sheetContent))
+        }
+    }
+
+    /// The sheet itself: the whole description when it is open, else the
+    /// reading of the title, drawn at the size of the desk.
+    private var sheetContent: some View {
         ZStack {
             if expandedDescription {
                 descriptionScreen
@@ -249,6 +274,11 @@ struct MediaDetailPresentation: View {
                 .transition(.opacity)
             }
         }
+    }
+
+    /// The presentation of the sheet: its frame, its ink and its one fade.
+    private func sheetPresentation<Content: View>(_ content: Content) -> some View {
+        content
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #if os(iOS)
         .background(Color(red: 0.025, green: 0.035, blue: 0.055))
@@ -256,6 +286,12 @@ struct MediaDetailPresentation: View {
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: expandedDescription)
+    }
+
+    /// The behaviour of the sheet: what it loads, what it answers to the
+    /// remote and to the scene, and the focus it takes when it opens.
+    private func sheetBehaviour<Content: View>(_ content: Content) -> some View {
+        content
         .task(id: selectionKey) { await loadEpisodes() }
         .task(id: trailerScheduleKey) { scheduleTrailer() }
         .task(id: trailerLookupKey) { await lookUpTrailer() }

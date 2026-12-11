@@ -102,6 +102,15 @@ import QuartzCore
         // The machine this app believes it runs on (P6, mission 0.9.64): the
         // bench can force an older model; the figure proves which one ran.
         report["machine"] = FluxGraphics.machine
+        // The P8 switches this app was launched with (mission 0.9.64, 11/12):
+        // every phase file says which of them were lit, so that a figure never
+        // hides its conditions. The bench poses them; a delivered Apple TV is
+        // never given one.
+        var litSwitches: [String: String] = [:]
+        for (name, value) in ProcessInfo.processInfo.environment where name.hasPrefix("FLUX_P8_") {
+            litSwitches[name] = value
+        }
+        report["p8Switches"] = litSwitches
         if let firstCallback { report["firstCallbackMs"] = (firstCallback - started) * 1000 }
         if !sorted.isEmpty {
             func percentile(_ values: [Double], _ p: Double) -> Double {
