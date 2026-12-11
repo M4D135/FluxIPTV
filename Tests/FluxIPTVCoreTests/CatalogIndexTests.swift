@@ -18,6 +18,26 @@ final class CatalogIndexTests: XCTestCase {
         XCTAssertTrue(try index.matching(kind:.movie,search:"inexistant").all.items.isEmpty)
         XCTAssertEqual(index.item(id:live.id),live)
     }
+    /// Lot P3 (mission 0.9.64) : what the screen reconciles after a list is
+    /// replaced — the presence of each kind — is answered by the counts the
+    /// index built at installation, never by a scan of the whole list on the
+    /// main thread. The counts must say exactly what a scan says.
+    func testTheKindCountsOfTheIndexSayWhatAScanOfTheListSays() {
+        let items = [item(1, kind: .live), item(2, kind: .movie), item(3, kind: .movie), item(4, kind: .series)]
+        let index = CatalogIndex(items)
+        let counts = index.totals()
+        for kind in IPTVMediaKind.allCases {
+            XCTAssertEqual(counts[kind.rawValue, default: 0], items.filter { $0.kind == kind }.count, "\(kind.rawValue)")
+        }
+        XCTAssertEqual(IPTVMediaKind.allCases.first(where: { counts[$0.rawValue, default: 0] > 0 }),
+                       IPTVMediaKind.allCases.first(where: { kind in items.contains { $0.kind == kind } }))
+        // A kind absent of the list counts zero, as its scan finds nothing.
+        let moviesOnly = CatalogIndex([item(1), item(2)])
+        let only = moviesOnly.totals()
+        XCTAssertEqual(only["live", default: 0], 0)
+        XCTAssertEqual(only["series", default: 0], 0)
+        XCTAssertEqual(IPTVMediaKind.allCases.first(where: { only[$0.rawValue, default: 0] > 0 }), .movie)
+    }
     func testPagingAndHistoryKeepOrder() {
         let slice = CatalogSlice((0..<145).map { item($0) })
         XCTAssertEqual(slice.pageCount(size:64),3)
