@@ -926,6 +926,44 @@ enum MainStackWatermark {
             return TVCatalogFixture(scenario: scenario, source: source, items: [], kind: .live,
                                     selection: nil, seasons: [], openSeason: nil, episodeID: nil)
         }
+        if scenario == "movies", let directory = ProcessInfo.processInfo.environment["FLUX_PERF_LISTE"], !directory.isEmpty {
+            // The bench (P6, mission 0.9.64) measures with the great list of
+            // P1: its films — the part the movies scenario shows. The remote
+            // pictures of the list (covers through stream_icon, backdrops
+            // through backdrop_path) are dropped: a fixture keeps local
+            // pictures, the library refuses a remote address, and these films
+            // carry none. The local video of the fixture stands in for the
+            // stream the provider never gave. The decoded titles wear the
+            // names the tests know, so a run measures the same cards before
+            // and after a change.
+            let folder = URL(fileURLWithPath: directory, isDirectory: true)
+            func rows(_ name: String) throws -> Any {
+                let data = try Data(contentsOf: folder.appendingPathComponent(name))
+                guard let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                    throw TVCatalogUIFailure.assertion("\(name) is not a list of rows")
+                }
+                return list
+            }
+            guard let clip = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
+                throw TVCatalogUIFailure.assertion("The bench video is missing from the fixture bundle.")
+            }
+            let decoded = XtreamClient.decodeItems(try rows("vod-streams.json"), categories: try rows("vod-categories.json"),
+                                                   sourceID: source.id, kind: .movie)
+            guard decoded.count > 1 else {
+                throw TVCatalogUIFailure.assertion("The great list of P1 is missing or empty in \(directory)")
+            }
+            let items = decoded.enumerated().map { index, film in
+                // No stream ID: a fixture catalogue holds no provider address,
+                // and the library answers a local clip only to a title that
+                // carries none (playbackURLs). The clip of the fixture plays.
+                IPTVItem(id: "fixture-movie-\(index)", sourceID: source.id, name: film.name, group: film.group,
+                         logoURL: nil, kind: film.kind, directURL: clip,
+                         xtreamStreamID: nil, fileExtension: film.fileExtension,
+                         details: film.details, epgChannelID: film.epgChannelID)
+            }
+            return TVCatalogFixture(scenario: scenario, source: source, items: items, kind: .movie,
+                                    selection: items[1], seasons: [], openSeason: nil, episodeID: nil)
+        }
         if ProcessInfo.processInfo.environment["FLUX_UI_SIDEBAR_FIXTURE"] == "1" {
             // Enough whole rows to measure a grid with its column shown and
             // hidden, without making three more large-subscription fixtures.

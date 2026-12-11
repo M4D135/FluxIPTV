@@ -11,7 +11,32 @@ enum InterfaceLanguage {
     /// stays for an archive language brought back.
     static let rightToLeft: Set<String> = []
 
-    static func resolve(_ preference: String, preferred: [String] = Locale.preferredLanguages) -> String {
+    /// The system languages, read once (P4, mission 0.9.64): a row of a long
+    /// list asks for the resolution of its language at every display, and
+    /// reading the preferred languages of the system allocates them every time.
+    private static let systemLanguages: [String] = Locale.preferredLanguages
+
+    private static let resolvedLock = NSLock()
+    nonisolated(unsafe) private static var resolvedCodes: [String: String] = [:]
+
+    static func resolve(_ preference: String, preferred: [String] = systemLanguages) -> String {
+        // The table is keyed by the preference alone: every caller leaves the
+        // system languages at their default. A language change in Réglages
+        // writes a new preference, which misses the table and resolves again.
+        resolvedLock.lock()
+        if let kept = resolvedCodes[preference] {
+            resolvedLock.unlock()
+            return kept
+        }
+        resolvedLock.unlock()
+        let code = resolved(preference, preferred: preferred)
+        resolvedLock.lock()
+        resolvedCodes[preference] = code
+        resolvedLock.unlock()
+        return code
+    }
+
+    private static func resolved(_ preference: String, preferred: [String]) -> String {
         // A preference kept for a language now retired falls through to the
         // system languages: French when the system is French, English otherwise
         // (David, 10/12).

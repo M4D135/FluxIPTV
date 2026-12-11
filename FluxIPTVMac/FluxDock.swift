@@ -470,7 +470,9 @@ struct FluxDock: View {
         let named = namedID
         FluxDockStrip(intensity: magnification, pointer: magnifiedPoint, magnifier: magnifier, metrics: metrics, vertical: vertical,
                       anchor: anchor, tiles: tiles, dragged: dragged, dragTranslation: dragTranslation,
-                      reduceMotion: reduceMotion,
+                      // The strip shows the icons at once on a television asked
+                      // for no movement, as the bar itself does (P5, mission 0.9.64).
+                      reduceMotion: still,
                       plate: {
                           FluxDockPlate(theme: theme, accent: accent, second: second, radius: metrics.radius)
                               .overlay {

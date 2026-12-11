@@ -220,6 +220,16 @@ struct HomeShelfView: View {
     let favorites: Set<String>
     let accent: Color
     let reduceMotion: Bool
+    @AppStorage(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
+    /// A television that is asked for no movement shows the selected tile at
+    /// once, as the dock does (P5, mission 0.9.64).
+    private var still: Bool {
+        #if os(tvOS)
+        reduceMotion || !motion
+        #else
+        reduceMotion
+        #endif
+    }
     /// The channel under the remote shows its picture, as in the list.
     let preview: LiveTVPreviewController
     let focus: FocusState<String?>.Binding
@@ -301,7 +311,7 @@ struct HomeShelfView: View {
             FluxFocused(id: id, logical: selected == id) { focused in
                 face(tile, shape: shape, focused: focused)
                     .scaleEffect(focused && !reduceMotion ? HomeShelfMetrics.grow : 1)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: focused)
+                    .animation(still ? nil : .easeOut(duration: 0.14), value: focused)
             }
         }
         .buttonStyle(FluxBareButtonStyle()).fluxFocus(focus, id: id, quiet: true).id(id)

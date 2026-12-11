@@ -99,6 +99,9 @@ import QuartzCore
             "missedRefreshes": missedRefreshes, "overTwoRefreshes": overTwoRefreshes,
             "thermalState": ProcessInfo.processInfo.thermalState.rawValue
         ]
+        // The machine this app believes it runs on (P6, mission 0.9.64): the
+        // bench can force an older model; the figure proves which one ran.
+        report["machine"] = FluxGraphics.machine
         if let firstCallback { report["firstCallbackMs"] = (firstCallback - started) * 1000 }
         if !sorted.isEmpty {
             func percentile(_ values: [Double], _ p: Double) -> Double {
