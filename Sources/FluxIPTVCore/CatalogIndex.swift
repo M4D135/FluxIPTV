@@ -442,6 +442,9 @@ public struct CatalogIndex: Sendable {
     public let liveCountries: [LiveCountry]
     private let all: CatalogSlice
     private let kinds: [IPTVMediaKind: CatalogResults]
+    /// The kinds the provider dates with «added» or «last_modified»: the
+    /// order «les plus récents» is offered for them only, as on the page.
+    private let datedKinds: Set<IPTVMediaKind>
     private let groups: [IPTVMediaKind: CatalogGroups]
     private let keys: [IPTVMediaKind: CatalogSearchKeys]
     private let liveCountryByGroup: [String: String]
@@ -497,6 +500,9 @@ public struct CatalogIndex: Sendable {
         self.kinds = kinds
         self.groups = groups
         self.keys = keys
+        var dated: Set<IPTVMediaKind> = []
+        for (kind, titles) in slices where titles.contains(where: { $0.addedOn != nil }) { dated.insert(kind) }
+        self.datedKinds = dated
 
         // Parse each distinct provider category once while building the index,
         // never while the user moves the focus or redraws a channel card.
@@ -635,21 +641,63 @@ public struct CatalogIndex: Sendable {
 
     public func item(id: String?) -> IPTVItem? { all.item(id:id) }
     public func unfiltered(_ kind: IPTVMediaKind) -> CatalogResults { kinds[kind] ?? CatalogResults(kind:kind) }
+    /// Whether the provider dates the titles of a kind with «added» or
+    /// «last_modified»: the order «les plus récents» is offered for them
+    /// only, as the page offers it (lot C, mission 0.9.64).
+    public func isDated(_ kind: IPTVMediaKind) -> Bool { datedKinds.contains(kind) }
+    /// The titles of a kind in the order the user chose (lot C): the list of
+    /// the provider keeps its places; «A à Z» sorts the names as the shelves
+    /// of the app sort them; «les plus récents» puts the latest added first
+    /// and keeps the titles the provider does not date last, in their place
+    /// of the list. Ties keep the list of the provider between them.
+    public func unfiltered(_ kind: IPTVMediaKind, order: CatalogOrder) -> CatalogResults {
+        guard order != .provider, let base = kinds[kind], let numbered = groups[kind] else { return unfiltered(kind) }
+        let positions = orderedPositions(Array(0..<base.all.items.count), of: kind, by: order)
+        return CatalogResults(kind: kind, all: CatalogSlice(positions.map { base.all.items[$0] }),
+                              groups: numbered, positions: positions)
+    }
+    fileprivate func orderedPositions(_ positions: [Int], of kind: IPTVMediaKind, by order: CatalogOrder) -> [Int] {
+        guard order != .provider, let base = kinds[kind] else { return positions }
+        let items = base.all.items
+        switch order {
+        case .name:
+            return positions.sorted {
+                let verdict = items[$0].name.localizedStandardCompare(items[$1].name)
+                return verdict == .orderedAscending || (verdict == .orderedSame && $0 < $1)
+            }
+        case .recent:
+            return positions.sorted {
+                let left = items[$0].addedOn, right = items[$1].addedOn
+                if let left, let right { return left != right ? left > right : $0 < $1 }
+                if left != nil { return true }
+                if right != nil { return false }
+                return $0 < $1
+            }
+        case .provider:
+            return positions
+        }
+    }
     /// `countryCode` is the country of a channel's category, or the language
     /// of a film or series: each kind has one such filter.
-    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCode: String? = nil) throws -> CatalogResults {
-        try matching(kind: kind, search: search, membership: membership, countryCodes: countryCode.map { [$0] } ?? [])
+    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCode: String? = nil, order: CatalogOrder = .provider) throws -> CatalogResults {
+        try matching(kind: kind, search: search, membership: membership, countryCodes: countryCode.map { [$0] } ?? [], order: order)
     }
 
-    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCodes: Set<String>) throws -> CatalogResults {
+    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCodes: Set<String>, order: CatalogOrder = .provider) throws -> CatalogResults {
         let base = unfiltered(kind)
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
-        if needle.isEmpty && membership == nil && countryCodes.isEmpty { return base }
+        if needle.isEmpty && membership == nil && countryCodes.isEmpty { return unfiltered(kind, order: order) }
         guard let numbered = groups[kind] else { return CatalogResults(kind: kind) }
         var found: [Int] = []
         try scan(kind: kind, needle: needle, membership: membership, codes: countryCodes) { found.append($0) }
-        return CatalogResults(kind: kind, all: CatalogSlice(items: base.all.items.picking(found), places: all.places),
-                              groups: numbered, positions: found)
+        // The order chosen sorts what the search and the filters keep, as
+        // the page sorts its rows (web/app.mjs); the list of the provider
+        // keeps the places it was built with, without a new table.
+        let kept = order == .provider ? found : orderedPositions(found, of: kind, by: order)
+        return CatalogResults(kind: kind,
+                              all: order == .provider ? CatalogSlice(items: base.all.items.picking(found), places: all.places)
+                                                      : CatalogSlice(kept.map { base.all.items[$0] }),
+                              groups: numbered, positions: kept)
     }
 
     /// How many titles of `kind` the search finds, without gathering them.

@@ -379,9 +379,21 @@ public struct XtreamClient: Sendable {
                 epgChannelID: Self.string(stream["epg_channel_id"]),
                 channelNumber: kind == .live ? Self.string(stream["num"]).flatMap { Int($0) } : nil,
                 catchupDays: kind == .live && Self.string(stream["tv_archive"]) == "1"
-                    ? Self.string(stream["tv_archive_duration"]).flatMap { Int($0) } : nil
+                    ? Self.string(stream["tv_archive_duration"]).flatMap { Int($0) } : nil,
+                addedOn: Self.addedDay(stream["added"]) ?? Self.addedDay(stream["last_modified"])
             )
         }
+    }
+
+    /// The day a provider dates a title with «added» or «last_modified»,
+    /// counted from the first of January 2000. The page keeps the same two
+    /// fields and the same threshold (web/catalogue.mjs, David, 10/12:
+    /// « recupere le max d'informations depuis le flux iptv »). A small
+    /// integer, as the channel number and the catchup days are (lot C).
+    static func addedDay(_ value: Any?) -> Int? {
+        guard let seconds = string(value).flatMap({ Int($0) }), seconds > 946_684_800 else { return nil }
+        let day = (seconds - 946_684_800) / 86_400
+        return day < 65_536 ? day : nil
     }
 
     /// Some Xtream implementations expose either a single URL or an array.

@@ -301,6 +301,7 @@ struct FluxScreen: View, Equatable {
     @State private var liveSidebarVisible = false
     @State private var browserHeight: CGFloat = 900
     @AppStorage(CatalogScrollAxis.storageKey) private var catalogScrollAxis: CatalogScrollAxis = .vertical
+    @AppStorage(CatalogOrder.storageKey) private var catalogOrder: CatalogOrder = .provider
     @State private var catalogHorizontalRows = 2
     /// The toggle keeps focus until Down returns to this exact title.
     @State private var catalogAxisReturnID: String?
@@ -1228,6 +1229,7 @@ struct FluxScreen: View, Equatable {
             #endif
         }
         .onChange(of: catalogScrollAxis) { _, _ in recenterCatalogSelection() }
+        .onChange(of: catalogOrder) { _, _ in library.reorderCatalog() }
         .onChange(of: catalogHorizontalRows) { _, _ in recenterCatalogSelection() }
         #if os(tvOS)
         .onChange(of: searchFocus) { _, focused in

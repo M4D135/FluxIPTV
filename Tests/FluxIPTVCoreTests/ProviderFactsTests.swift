@@ -95,6 +95,43 @@ final class ProviderFactsTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([IPTVItem].self, from: JSONEncoder().encode(live)), live)
     }
 
+    func testTheDayATitleWasAddedToTheListOfItsProvider() throws {
+        let rows: [[String: Any]] = [
+            ["name": "Une", "stream_id": 1, "added": 1_623_456_789],
+            ["name": "Deux", "stream_id": 2, "added": "1600000000"],
+            ["name": "Trois", "stream_id": 3, "last_modified": 1_700_000_000],
+            ["name": "Quatre", "stream_id": 4, "added": 946_684_800],
+            ["name": "Cinq", "stream_id": 5, "added": "abc"],
+            ["name": "Six", "stream_id": 6, "added": 6_608_908_800],
+            ["name": "Sept", "stream_id": 7, "added": 6_608_995_200],
+            ["name": "Huit", "stream_id": 8, "added": 1_623_456_789, "last_modified": 1_700_000_000],
+            ["name": "Neuf", "stream_id": 9],
+        ]
+        let movies = XtreamClient.decodeItems(rows, categories: [], sourceID: source, kind: .movie)
+        let days = movies.map(\.addedOn)
+        XCTAssertEqual(days[0], UInt16((1_623_456_789 - 946_684_800) / 86_400))
+        // A number written as a text is read as the page reads it.
+        XCTAssertEqual(days[1], UInt16((1_600_000_000 - 946_684_800) / 86_400))
+        // «last_modified» dates a title when «added» is not there.
+        XCTAssertEqual(days[2], UInt16((1_700_000_000 - 946_684_800) / 86_400))
+        // The threshold of the page (the first of January 2000), a text that
+        // is not a number, the last day a small integer keeps and the one
+        // beyond it.
+        XCTAssertNil(days[3])
+        XCTAssertNil(days[4])
+        XCTAssertEqual(days[5], 65_535)
+        XCTAssertNil(days[6])
+        // «added» wins over «last_modified», as on the page.
+        XCTAssertEqual(days[7], UInt16((1_623_456_789 - 946_684_800) / 86_400))
+        XCTAssertNil(days[8])
+        // A list kept by an earlier version reads without it, and a new one
+        // reads back whole.
+        let old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(movies[0])) as! [String: Any]
+        let stripped = try JSONSerialization.data(withJSONObject: old.filter { $0.key != "addedOn" })
+        XCTAssertNil(try JSONDecoder().decode(IPTVItem.self, from: stripped).addedOn)
+        XCTAssertEqual(try JSONDecoder().decode([IPTVItem].self, from: JSONEncoder().encode(movies)), movies)
+    }
+
     func testNumberOfAChannelAndDaysToWatchAgainFromAnM3UList() {
         let list = """
         #EXTM3U
@@ -113,6 +150,9 @@ final class ProviderFactsTests: XCTestCase {
         XCTAssertEqual(items.map(\.name), ["Une", "Deux", "Trois", "Quatre", "Film"])
         XCTAssertEqual(items.map(\.channelNumber), [1, 12, nil, 8, nil])
         XCTAssertEqual(items.map(\.catchupDays), [7, 3, nil, nil, nil])
+        // A list in M3U never dates its titles: the order «les plus récents»
+        // keeps them all in their place of the list.
+        XCTAssertEqual(items.map(\.addedOn), [UInt16?](repeating: nil, count: 5))
         XCTAssertEqual(items.last?.kind, .movie)
     }
 

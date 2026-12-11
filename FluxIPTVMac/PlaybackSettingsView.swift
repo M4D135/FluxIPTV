@@ -171,6 +171,7 @@ struct PlaybackSettingsView: View {
     @State private var newFolderInvalid = false
     @AppStorage(DeskBackBehavior.storageKey) private var backBehavior: DeskBackBehavior = .defaultValue
     @AppStorage(CatalogScrollAxis.storageKey) private var catalogueScrollAxis: CatalogScrollAxis = .vertical
+    @AppStorage(CatalogOrder.storageKey) private var catalogueOrder: CatalogOrder = .provider
     @AppStorage(FluxQualityPreset.automaticKey) private var automaticQuality = true
     @AppStorage(FluxPanelGlint.storageKey) private var panelGlint: FluxPanelGlint = .defaultValue
     #if os(tvOS)
@@ -728,6 +729,10 @@ struct PlaybackSettingsView: View {
                 section("Défilement du catalogue", "Choisissez le sens de la grille continue. Le titre sélectionné reste visible.") {
                     DeskChoice(title: InterfaceLanguage.text("Défilement du catalogue"), options: CatalogScrollAxis.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
                                selection: $catalogueScrollAxis)
+                }
+                section("Ordre des titres", "La liste du fournisseur, les titres de A à Z, ou les plus récents d’abord quand le fournisseur les date.") {
+                    DeskChoice(title: InterfaceLanguage.text("Ordre des titres"), options: CatalogOrder.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
+                               selection: $catalogueOrder)
                 }
                 section("Historique et confidentialité", "Les listes et les positions restent sur votre appareil.") {
                     Text("\(playback.history.entries.count) positions enregistrées")

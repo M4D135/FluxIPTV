@@ -46,6 +46,12 @@ public struct IPTVItem: Identifiable, Hashable, Codable, Sendable {
     /// texts: every title of a catalogue carries the room for them.
     public let channelNumber: Int32?
     public let catchupDays: UInt8?
+    /// The day the provider added the title to its list, counted from the
+    /// first of January 2000, when the list gives it («added» or
+    /// «last_modified»). A small integer, like the two above: the order «les
+    /// plus récents» sorts by it without reading a single text (lot C,
+    /// mission 0.9.64).
+    public let addedOn: UInt16?
 
     public var logoURL: URL? { Self.url(logo) }
     /// Whether a picture was given for it, without building its address.
@@ -58,7 +64,7 @@ public struct IPTVItem: Identifiable, Hashable, Codable, Sendable {
         id: String, sourceID: UUID, name: String, group: String,
         logoURL: URL?, kind: IPTVMediaKind, directURL: URL?,
         xtreamStreamID: String?, fileExtension: String?, isSeriesCollection: Bool = false, backdropURL: URL? = nil, details: IPTVDetails = IPTVDetails(), seasonNumber: Int? = nil, episodeNumber: Int? = nil, epgChannelID: String? = nil,
-        channelNumber: Int? = nil, catchupDays: Int? = nil
+        channelNumber: Int? = nil, catchupDays: Int? = nil, addedOn: Int? = nil
     ) {
         self.id = id
         self.sourceID = sourceID
@@ -78,6 +84,7 @@ public struct IPTVItem: Identifiable, Hashable, Codable, Sendable {
         self.episodeNumber = episodeNumber
         self.channelNumber = kind == .live ? channelNumber.flatMap { (1..<100_000).contains($0) ? Int32($0) : nil } : nil
         self.catchupDays = kind == .live ? catchupDays.flatMap { $0 > 0 ? UInt8(min($0, 90)) : nil } : nil
+        self.addedOn = addedOn.flatMap { (0..<65_536).contains($0) ? UInt16($0) : nil }
     }
 
     private static func url(_ text: String?) -> URL? {
