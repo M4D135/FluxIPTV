@@ -1068,9 +1068,6 @@ struct FluxScreen: View, Equatable {
     private var catalogueLayout: some View {
         GeometryReader { geometry in
             responsiveBrowser(geometry: geometry)
-                #if os(macOS) || os(tvOS)
-                .overlay(alignment: .topTrailing) { cornerZoneHint }
-                #endif
         }
         #if os(macOS)
         // The margins of the desk around its picture: what fills the
@@ -7098,7 +7095,9 @@ extension FluxScreen {
     private var deskReservesDock: Bool { dockShown || shortcutDockVisible }
     private var sideDock: Bool { deskReservesDock && dockPosition.isVertical }
     private var catalogueSideInsets: EdgeInsets {
-        guard sideDock else { return EdgeInsets(top: 0, leading: Desk.pt(6), bottom: 0, trailing: Desk.pt(6)) }
+        guard deskReservesDock && dockPosition != .bottom else {
+            return EdgeInsets(top: 0, leading: Desk.pt(6), bottom: 0, trailing: Desk.pt(6))
+        }
         return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     }
 
@@ -7121,7 +7120,7 @@ extension FluxScreen {
         guard deskReservesDock else { return EdgeInsets() }
         switch dockPosition {
         case .bottom: return EdgeInsets(top: Desk.tv(6), leading: 0, bottom: FluxDockMetrics.thickness(.bottom), trailing: 0)
-        case .top: return EdgeInsets(top: FluxDockMetrics.thickness(.top), leading: 0, bottom: Desk.tv(8), trailing: 0)
+        case .top: return EdgeInsets(top: FluxDockMetrics.thickness(.top), leading: 0, bottom: 0, trailing: 0)
         case .leading: return EdgeInsets(top: 0, leading: deskDockInset, bottom: 0, trailing: 0)
         case .trailing: return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: deskDockInset)
         }
@@ -7402,33 +7401,6 @@ extension FluxScreen {
             .frame(maxWidth: .infinity)
             .padding(.bottom, FluxDockMetrics.edgeMargin)
     }
-
-    /// The plan of the screen, where the screen has several parts. "si on a
-    /// qu'une zone tu peux le virer l'indicateur c inutile" (David, 2/12): a
-    /// fiche, the home screen, the guide and the panels of the player are one
-    /// part each, with nothing to tell apart and no part to go to.
-    ///
-    /// "collision avec l'indicateur de zone" (the same day): floating in the
-    /// corner of the screen, the plan stood above the row of the search,
-    /// beyond the edge of the panel under it, and astride the window of the
-    /// settings. It now closes the row it belongs to: that of the search in
-    /// a catalogue (`deskTopBand`), the heading of the page in the settings
-    /// (`deskSettings`). Only beside a dock at the top of the screen does it
-    /// keep the corner, in the row of that dock.
-    @ViewBuilder private var cornerZoneHint: some View {
-        if catalogueShowsItsParts, zoneMapStandsByDock {
-            catalogueZoneMap
-                .padding(.top, DeskMiniMap.cornerInset)
-                .padding(.trailing, DeskMiniMap.cornerInset)
-        }
-    }
-
-    /// A catalogue that nothing covers: the search, the column, the titles and the bar.
-    private var catalogueShowsItsParts: Bool {
-        page == .catalogue && !library.sources.isEmpty && !deskCovered && programmeGuide == nil
-    }
-    /// A dock at the top of the screen leaves its corner to the plan of the parts.
-    private var zoneMapStandsByDock: Bool { deskReservesDock && dockPosition == .top }
 
     /// Every catalogue has a search and a navigation column. Drawing their outline
     /// does not require resolving the focus target or enumerating its categories.
@@ -10399,7 +10371,7 @@ extension FluxScreen {
             // and on the edge of the panel under it. The grid keeps the full width.
             // The player is one part (David, 2/12): a film keeps its catalogue
             // mounted behind it, out of sight, and the plan leaves the row with it.
-            if !zoneMapStandsByDock && page != .player { catalogueZoneMap.padding(.leading, Desk.pt(8)) }
+            if page != .player { catalogueZoneMap.padding(.leading, Desk.pt(8)) }
         }
         .deskLayoutProbe("catalog-top-band")
     }

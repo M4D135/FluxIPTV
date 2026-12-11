@@ -975,8 +975,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 }
                 if scenario.measuredDockEdge != nil || ["catalog-navigation-top.png", "settings-sources.png",
                                                        "dock-hidden.png"].contains(filename) {
-                    let zones = try verifyZonePlace(in: host, place: filename == "catalog-navigation-top.png" ? .corner
-                                                    : filename == "settings-sources.png" ? .heading : .searchRow,
+                    let zones = try verifyZonePlace(in: host, place: filename == "settings-sources.png" ? .heading : .searchRow,
                                                     besideRightDock: scenario.measuredDockEdge == .trailing)
                     let encoder = JSONEncoder()
                     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1801,9 +1800,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     }
 
     /// Where the plan of the parts stands: it closes the row of the search
-    /// in a catalogue, the heading of the page in the settings, and keeps
-    /// the corner of the window beside a dock at its top.
-    private enum ZonePlace { case searchRow, heading, corner }
+    /// in a catalogue, or the heading of the page in the settings.
+    private enum ZonePlace { case searchRow, heading }
 
     @MainActor private static func verifyZonePlace(in host: NSView, place: ZonePlace, besideRightDock: Bool) throws -> ZoneCornerSample {
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
@@ -1835,10 +1833,6 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             let right = host.bounds.maxX - zones.group.maxX
             try require(right >= 20 && zones.group.minY >= 12,
                         "The plan of the parts stands astride the window of the settings: \(zones)")
-        case .corner:
-            let right = host.bounds.maxX - zones.group.maxX
-            try require((-1...35).contains(right) && (-1...35).contains(zones.group.minY),
-                        "Zone controls left the top-right corner beside the dock: \(zones)")
         }
         return zones
     }
