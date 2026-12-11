@@ -1238,8 +1238,12 @@ private struct MediaTrailerCountdown: View {
     let startedAt: Date
     /// The key under it is filled while the remote is on it.
     var onPlate = false
+    @Environment(\.fluxRichMotion) private var richMotion
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.05)) { timeline in
+        // The bar fills over seconds: twenty tellings a second are smooth,
+        // four already are, and with the movements off (Fluide) the main
+        // thread redraws the bar five times less often (P5, mission 0.9.64).
+        TimelineView(.animation(minimumInterval: richMotion ? 0.05 : 0.25)) { timeline in
             let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
             let remaining = max(0, Int(ceil(TrailerPreviewController.countdownDuration - elapsed)))
             let fraction = min(1, elapsed / TrailerPreviewController.countdownDuration)
