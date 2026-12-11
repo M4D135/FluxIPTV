@@ -403,6 +403,11 @@ struct FluxScreen: View, Equatable {
     @State private var heldItem: IPTVItem?
     @State private var heldDetails = IPTVDetails()
     @State private var heldCredits = IPTVTitleCredits()
+    /// What the source answered about the title on screen, kept under that
+    /// title's id: the fiche is drawn again when the answer arrives, even when
+    /// the details and the credits it brings are those the list already gave,
+    /// and a stale answer never reaches another title.
+    @State private var heldInfo: (id: String, info: IPTVTitleInfo)?
     @State private var caseExpanded = false
     @State private var returningToCase = false
     #if os(macOS) || os(tvOS)
@@ -2604,6 +2609,7 @@ struct FluxScreen: View, Equatable {
             guard !Task.isCancelled,caseToken==token,heldItem?.id==item.id else{return}
             heldDetails=info.details
             heldCredits=info.credits
+            heldInfo=(item.id, info)
         }
     }
     private func showCase(_ item: IPTVItem, season: Int? = nil, episodeID: String? = nil, returning: Bool = false) {
@@ -2613,6 +2619,7 @@ struct FluxScreen: View, Equatable {
         searchFocus=false
         heldSeasonNumber=season;heldEpisodeID=episodeID
         heldDetails=item.details;heldCredits=library.knownInfo(for: item)?.credits ?? IPTVTitleInfo(item: item).credits
+        heldInfo=library.knownInfo(for: item).map { (item.id, $0) }
         #if os(tvOS)
         deskReturnTarget = nil
         #endif
@@ -2707,7 +2714,7 @@ struct FluxScreen: View, Equatable {
             #else
             let returnTarget = destination
             #endif
-            focusID=returnTarget;heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;caseReleasing=false
+            focusID=returnTarget;heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;heldInfo=nil;caseReleasing=false
             // Recreate only the catalogue being returned to, then restore its
             // selected poster. No hidden grid or neighboring cases stay mounted.
             await Task.yield()
@@ -2720,7 +2727,7 @@ struct FluxScreen: View, Equatable {
         #if os(tvOS)
         deskReturnTarget = nil
         #endif
-        heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;caseExpanded=false;caseReleasing=false
+        heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;heldInfo=nil;caseExpanded=false;caseReleasing=false
     }
     private func playHeld() {
         guard let item=heldItem else{return}
@@ -2747,7 +2754,8 @@ struct FluxScreen: View, Equatable {
             initialSeasonNumber:heldSeasonNumber,initialEpisodeID:heldEpisodeID ?? episodeToResume(in: heldSeasonNumber),
             suspended:modalOpen, automaticallyPreview: !returningToCase,
             expanded: usesDesk ? caseExpanded : true, hero: caseHero(item),
-            credits: library.knownInfo(for: item)?.credits ?? heldCredits, info: library.knownInfo(for: item),
+            credits: library.knownInfo(for: item)?.credits ?? heldCredits,
+            info: library.knownInfo(for: item) ?? (heldInfo?.id == item.id ? heldInfo?.info : nil),
             seasonChanged: { number in heldSeasonNumber = number; heldEpisodeID = nil; seasonNumber = number })
         .id(item.id)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
