@@ -1,6 +1,34 @@
 import XCTest
 
 @MainActor final class TouchLibraryNavigationTests: XCTestCase {
+    func testNavigationPresentsSourcesAfterClosingItsGlassMenu() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+        app.launch()
+        defer { app.terminate() }
+        let menu = app.buttons["navigation-navigation-more"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 12))
+        menu.tap()
+        let sources = app.buttons["decision-navigation-sources"]
+        XCTAssertTrue(sources.waitForExistence(timeout: 8))
+        let menuImage = XCTAttachment(screenshot: app.screenshot())
+        menuImage.name = "iphone-menu-navigation"
+        menuImage.lifetime = .keepAlways
+        add(menuImage)
+        sources.tap()
+        let list = app.buttons["Bibliothèque locale"]
+        XCTAssertTrue(list.waitForExistence(timeout: 8))
+        XCTAssertFalse(sources.exists)
+        let listImage = XCTAttachment(screenshot: app.screenshot())
+        listImage.name = "iphone-sources-apres-navigation"
+        listImage.lifetime = .keepAlways
+        add(listImage)
+        app.buttons["Fermer"].tap()
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == YES AND hittable == YES"), object: menu)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
+    }
+
     func testChooseMovieVersionAndReturnToCatalogue() {
         continueAfterFailure = false
         let app = XCUIApplication()
