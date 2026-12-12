@@ -79,7 +79,10 @@ public struct PlaybackLanguagePolicy: Codable, Equatable, Sendable {
         func score(_ title: String) -> (Int, Int, Int) {
             let lower = title.lowercased()
             let place = TrackLanguage.code(in: title).flatMap { languages.firstIndex(of: $0) } ?? languages.count
-            let description = lower.contains("commentary") || lower.contains("commentaire") || lower.contains("audio description") || lower.contains("audiodescription")
+            let words = TrailerTitleMatch.words(title)
+            let description = words.contains("ad") || words.contains("commentary") || words.contains("commentaire")
+                || words.contains("audiodescription") || lower.contains("audio description") || lower.contains("description audio")
+                || lower.contains("descriptive audio") || lower.contains("visually impaired")
             let channels = lower.contains("7.1") ? 8 : lower.contains("5.1") ? 6 : 2
             let format = lower.contains("atmos") ? 6 : lower.contains("truehd") ? 5 : lower.contains("eac3") || lower.contains("e-ac-3") ? 4 : lower.contains("dts") ? 3 : lower.contains("ac3") || lower.contains("ac-3") ? 2 : 1
             return (place, description ? 1 : 0, -(channels * 10 + format))
@@ -95,9 +98,11 @@ public struct PlaybackLanguagePolicy: Codable, Equatable, Sendable {
         guard subtitles == .preferred || subtitles == .forced else { return nil }
         let language = subtitleLanguage.map { String($0.lowercased().prefix(2)) }
         return titles.indices.first { index in
-            let title = titles[index].lowercased()
             let rightLanguage = language == nil || TrackLanguage.code(in: titles[index]) == language
-            return rightLanguage && (subtitles != .forced || title.contains("forced") || title.contains("forcé") || title.contains("forcés"))
+            guard rightLanguage else { return false }
+            if subtitles != .forced { return true }
+            let words = TrailerTitleMatch.words(titles[index])
+            return words.contains { ["forced", "force", "forces"].contains($0) }
         }
     }
 }

@@ -24,7 +24,7 @@ final class PlaybackExperienceTests: XCTestCase {
         var policy = PlaybackLanguagePolicy()
         policy.audioLanguages = ["fr"]
         XCTAssertNil(policy.audioIndex(titles: ["English Stereo", "Deutsch 5.1"]))
-        XCTAssertNil(policy.audioIndex(titles: ["Français commentaire", "Français audiodescription"]))
+        XCTAssertNil(policy.audioIndex(titles: ["Français commentaire", "Français audiodescription", "Français [AD]"]))
     }
 
     func testFallbackDoesNotReuseASeparateEditionTimeline() {
@@ -61,7 +61,7 @@ final class PlaybackExperienceTests: XCTestCase {
         policy.audioLanguages = ["fr", "en"]
         XCTAssertEqual(policy.audioIndex(titles: ["English Atmos", "Français stéréo", "Français 5.1", "Français commentaire 7.1"]), 2)
         policy.subtitles = .forced; policy.subtitleLanguage = "fr"
-        XCTAssertEqual(policy.subtitleIndex(titles: ["Français", "English forced", "Français forcés"]), 2)
+        XCTAssertEqual(policy.subtitleIndex(titles: ["Français unforced", "English forced", "Français forcés"]), 2)
     }
     func testReportContainsOnlyMeasuredAndTypedFields() throws {
         var report = PlaybackReport(); report.engine = .apple; report.reconnects = 2
