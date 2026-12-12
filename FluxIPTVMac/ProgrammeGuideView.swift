@@ -316,6 +316,10 @@ struct ProgrammeGuideView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("live-programme-guide")
+        #if os(macOS)
+        .foregroundStyle(Color.white)
+        .environment(\.colorScheme, .dark)
+        #endif
     }
 
     private var guideNavigation: some View {

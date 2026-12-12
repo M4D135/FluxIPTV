@@ -94,6 +94,10 @@ Sur le Mac M5, Chrome headless 158 a ouvert 40 fiches par contexte, deux fois pa
 
 La navigation alternée garde des délais voisins. Lors du premier passage de qualification, le synopsis à chaud attendait à nouveau le fournisseur. La fiche affiche maintenant les métadonnées déjà reçues dès son ouverture, puis les vérifie en arrière-plan. Les adresses de lecture et les corrections personnelles sont traitées séparément. L’index et le profil ajoutent environ 12 Mio de tas JS après récupération mémoire. À 40 ouvertures, on mesure 41,15 Mio sur le socle et 53,18–53,20 Mio sur la branche. Le banc se relance en réglant `FLUX_QUALITY_PRESET` sur `fluid` puis `quality`, `FLUX_CATALOG_SIZE=165000`, `FLUX_SHEET_OPENINGS=40`, `FLUX_SHEET_MODES=base,branche,branche,base` et `FLUX_BASE_WEB` sur le répertoire web du socle, pour `node Tests/Web/film-sheet-performance.mjs`.
 
+## Lisibilité du guide sur Mac
+
+Sur une capture native du guide en thème Verre, les titres étaient blancs tandis que les horaires, la mention « Programme non communiqué » et le résumé se dessinaient en sombre sur le décor. Le guide fixe désormais son environnement de lecture sombre et sa couleur de texte de premier plan sur macOS. Une seconde capture des mêmes vues confirme des horaires et un résumé clairs, avec le décor visible à travers le verre. Le banc a aussi rendu la grille Néon et le détail du programme.
+
 ## Journal du 12 décembre
 
 - Passation intacte sur Mac arm64, macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Node 24.18.0. Web 216/216. Swift 479 recensés, 477 réussis et 2 ignorés, aucun échec.
