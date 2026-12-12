@@ -1,5 +1,59 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 12 décembre, 22 h 15 · 0.9.66 (109) publiée — bibliothèque personnelle, profils et contrôle parental, versions des titres, dossiers intelligents, replay du guide, lecteur
+
+David, 12/12 au soir : « reprend le projet dock iptv », puis un go à chaque étape : relire la PR de Codex, passer le banc
+sur « Chambre », en faire la 0.9.66, la publier. Codex a écrit le chantier (entrée suivante, PR brouillon
+[#1](https://github.com/M4D135/FluxIPTV/pull/1), `c452575`). Claude l'a relu, mesuré, avancé sur `work/claude-0964` sans
+réécriture, puis publié depuis `c92ffec`.
+
+**Ce que la version apporte**
+- **Les 24 points du chantier de Codex** (F01 à F24), suivis dans [la matrice](docs/QUALIFICATION-EVOLUTION-MAC.md) et décrits
+  aux utilisateurs dans [le guide français et anglais](docs/BIBLIOTHEQUE-ET-LECTURE.md) :
+  - versions d'un même titre, dossiers intelligents, recherche aux filtres combinés, tri naturel ;
+  - replay depuis le guide, reconnexion et secours de lecture, pistes, minuterie, diagnostic, vignettes de position ;
+  - profils locaux, contrôle parental, collections, corrections locales, masquage, suivis, sauvegarde ;
+  - le verre du thème sur le guide, la barre du direct, la liste des chaînes et les cartes d'épisodes ; le cadre suit
+    la télécommande.
+
+**Vérifié.**
+- Portes `tout` sur la 109 (`2782e70`) : web 230/230, jvm, android, swift 500 tests (2 ignorés), mac, tvos et ios OK.
+- Relecture de Claude :
+  - le code parental est dérivé par PBKDF2 (210 000 tours) et comparé en temps constant, avec une attente croissante après
+    les échecs ;
+  - une sauvegarde refuse les adresses, mots de passe et jetons ;
+  - YouTubeKit reste hors du projet App Store, comme dans la 0.9.65.
+- Banc de fluidité sur « Chambre » (Apple TV HD, tvOS 26.6.1), six passes en Fluide et en Qualité, médiane du pire
+  intervalle :
+
+  | Phase | 0.9.65, banc du 11/12 | 0.9.66, ce soir |
+  |---|---|---|
+  | Grille | 160 ms | 181 ms |
+  | Ouverture d'une fiche | 616 ms | 658 ms |
+  | Vidéo | 738 ms | 639 ms |
+  | Retour | 681 ms | 702 ms |
+  | Mémoire | 83–85 Mo | 84–87 Mo |
+
+  - Pas le même soir : le test de Codex appelle `PlaybackController.restoreHistoryEntries`, absent de la 0.9.65, qui ne
+    se construit donc pas avec lui.
+  - Résultats : `~/Projects/FluxIPTV-travail/banc/resultats/pr1-20261212-214511-c`.
+- Six paquets construits depuis `c92ffec`, à quelques centaines de Ko de ceux de la 0.9.65 (Mac +1,2 Mo), déposés et
+  vérifiés par `verifier.sh` :
+  - six paquets sur six conformes (taille et empreinte), `SHA256SUMS` identique, APK téléchargé en entier identique ;
+  - 61 fichiers du site identiques au dépôt, `version.json` à 0.9.66 (109) ;
+  - le Mac est signé du même certificat que les versions publiées, l'APK du certificat de `release-cert.sha256` ;
+  - l'annonce Sparkle donne la 0.9.66.
+
+**Pas vérifié.**
+- Les Apple TV réelles, avec les points que la matrice laisse ouverts (F24) : télécommande, zapping, HDR, son,
+  cadence, VoiceOver. La 0.9.66 n'y est pas installée.
+- Le code parental accepte 4 à 12 chiffres côté Apple, 6 à 12 côté web : à unifier.
+
+**Ce qui attend David.**
+1. Le go pour installer la 0.9.66 sur « Chambre » et « Séjour ».
+2. La règle du code parental : 4 ou 6 chiffres au moins.
+3. La PR brouillon #1 : son travail est maintenant publié ; la fermer ou la garder pour la suite du chantier.
+
 ## 12 décembre · Branche de qualification du Dock, des profils et du lecteur
 
 La branche `work/dock-evolution-mac-20261212` reprend la passation `f922f81`. Le guide, la barre du direct, la liste des chaînes, les fenêtres de réglages et les cartes d’épisodes partagent le matériau du thème. Le cadre suit la télécommande, y compris quand une autre vignette représente l’épisode en lecture. Neuf parcours XCUIRemote ont réussi sur le simulateur tvOS 27.2. Un autre parcours crée un dossier avec la télécommande, relance l’application et vérifie que le dossier se vide lorsque son dernier film est marqué comme vu. Le test du cadre vérifie les pixels de deux vignettes après un déplacement. La sélection de 24 parcours du banc de navigation a ensuite réussi en un passage sur tvOS 27.2, avec les confirmations en verre et les jeux de titres distincts pour les grands catalogues.
