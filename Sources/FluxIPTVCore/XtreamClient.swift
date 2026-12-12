@@ -380,7 +380,9 @@ public struct XtreamClient: Sendable {
                 channelNumber: kind == .live ? Self.string(stream["num"]).flatMap { Int($0) } : nil,
                 catchupDays: kind == .live && Self.string(stream["tv_archive"]) == "1"
                     ? Self.string(stream["tv_archive_duration"]).flatMap { Int($0) } : nil,
-                addedOn: Self.addedDay(stream["added"]) ?? Self.addedDay(stream["last_modified"])
+                addedOn: Self.addedDay(stream["added"]) ?? Self.addedDay(stream["last_modified"]),
+                catchup: kind == .live && Self.string(stream["tv_archive"]) == "1"
+                    ? Self.string(stream["tv_archive_duration"]).flatMap { Int($0) }.flatMap { $0 > 0 ? IPTVCatchup(kind: .xtream, days: $0) : nil } : nil
             )
         }
     }

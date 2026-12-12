@@ -60,7 +60,7 @@ private struct M3UReader {
     private let idPrefix: String
     private(set) var items: [IPTVItem] = []
     private var seen = Set<String>()
-    private var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?, number: Int?, replay: Int?)?
+    private var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?, number: Int?, replay: Int?, catchup: IPTVCatchup?)?
     private var extensionGroup: String?
     private var kinds = M3UKinds()
     /// One copy of each category name, which all its titles share.
@@ -147,7 +147,7 @@ private struct M3UReader {
             group: attributes.group ?? extensionGroup ?? "Sans catégorie",
             logo: IPTVURL.remoteImage(attributes.logo),
             type: attributes.type ?? attributes.tvgType, guideID: attributes.guideID,
-            number: attributes.channelNumber, replay: attributes.replayDays
+            number: attributes.channelNumber, replay: attributes.replayDays, catchup: attributes.catchup
         )
         extensionGroup = nil
     }
@@ -169,7 +169,7 @@ private struct M3UReader {
             directURL: stream,
             xtreamStreamID: nil,
             fileExtension: nil, epgChannelID: pending?.guideID,
-            channelNumber: pending?.number, catchupDays: pending?.replay
+            channelNumber: pending?.number, catchupDays: pending?.replay, catchup: pending?.catchup
         ))
     }
 }
@@ -330,12 +330,25 @@ private struct M3UAttributes {
     private var caughtSource: String?
     private var caughtDays: String?
     private var shifted: String?
+    private var correction: String?
 
     var channelNumber: Int? { (chno ?? numbered).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } }
     var replayDays: Int? {
         guard [caught, caughtSource, shifted].contains(where: { $0?.isEmpty == false }),
               let days = (caughtDays ?? shifted).flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }), days > 0 else { return nil }
         return days
+    }
+
+    var catchup: IPTVCatchup? {
+        guard let days = replayDays else { return nil }
+        let mode = (caught ?? "default").lowercased()
+        let seconds = (Double(correction ?? "0") ?? 0) * 3600
+        guard seconds.isFinite, abs(seconds) <= 86_400 else { return nil }
+        if mode == "xc" { return IPTVCatchup(kind: .xtream, days: days, mode: "xc", correctionSeconds: Int(seconds)) }
+        guard ["default", "append", "shift"].contains(mode) else { return nil }
+        let template = caughtSource ?? (mode == "shift" ? "?utc={utc}&lutc={lutc}" : "")
+        guard template.contains("{"), template.count <= 8192 else { return nil }
+        return IPTVCatchup(kind: .template, days: days, mode: mode, template: template, correctionSeconds: Int(seconds))
     }
 
     init(_ text: UnsafeBufferPointer<UInt8>, _ lower: Int, _ upper: Int) {
@@ -406,6 +419,8 @@ private struct M3UAttributes {
             caughtDays = UTF8Line.string(text, valueStart, valueEnd)
         } else if named("timeshift") {
             shifted = UTF8Line.string(text, valueStart, valueEnd)
+        } else if named("catchup-correction") {
+            correction = UTF8Line.string(text, valueStart, valueEnd)
         }
     }
 

@@ -33,6 +33,17 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     }
     public var bitrateMbps = 0
     public var reconnectLive = true
+    // Optional backing fields keep settings written before this version decodable.
+    private var savedReconnectOnDemand: Bool?
+    public var reconnectOnDemand: Bool {
+        get { savedReconnectOnDemand ?? true }
+        set { savedReconnectOnDemand = newValue ? nil : false }
+    }
+    private var savedLanguagePolicy: PlaybackLanguagePolicy?
+    public var languagePolicy: PlaybackLanguagePolicy {
+        get { savedLanguagePolicy ?? PlaybackLanguagePolicy() }
+        set { savedLanguagePolicy = newValue == PlaybackLanguagePolicy() ? nil : newValue }
+    }
     /// Older installations have no saved choice. An Apple TV follows what its
     /// owner asked of tvOS (« Adapter au contenu ») until this is turned off.
     private var savedDisplayMatching: Bool?
