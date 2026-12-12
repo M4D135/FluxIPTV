@@ -76,14 +76,18 @@ struct EpisodeRailCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        Button(action: activate) {
+            FluxFocused(logical: focused) { nativeFocus in
+                card(focused: nativeFocus)
+            }
+        }
+        .buttonStyle(FluxBareButtonStyle())
+    }
+
+    private func card(focused: Bool) -> some View {
         let width = EpisodeFacts.width
         let shape = RoundedRectangle(cornerRadius: Desk.tv(16), style: .continuous)
-        // The highlight of tvOS cuts the name of a card to the outline of its
-        // picture: a card lights itself.
-        return Button {
-            activate()
-        } label: {
-            VStack(alignment: .leading, spacing: Desk.tv(8)) {
+        return VStack(alignment: .leading, spacing: Desk.tv(8)) {
                 Color.clear
                     .frame(width: width, height: width * 9 / 16)
                     .overlay {
@@ -159,7 +163,5 @@ struct EpisodeRailCard: View {
                 if focused { FluxSelectionFrame(radius: Desk.tv(16)) }
             }
             .contentShape(shape)
-        }
-        .buttonStyle(FluxBareButtonStyle())
     }
 }
