@@ -26384,6 +26384,518 @@
      }
     }
    }
+  },
+  "Aperçu à %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aperçu à %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preview at %@"
+     }
+    }
+   }
+  },
+  "Vérifiez la durée ou le nombre d’épisodes.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vérifiez la durée ou le nombre d’épisodes."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Check the duration or episode count."
+     }
+    }
+   }
+  },
+  "Durée (minutes)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Durée (minutes)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Duration (minutes)"
+     }
+    }
+   }
+  },
+  "Nombre d’épisodes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nombre d’épisodes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Number of episodes"
+     }
+    }
+   }
+  },
+  "Diagnostic de lecture": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Diagnostic de lecture"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Playback diagnostics"
+     }
+    }
+   }
+  },
+  "Aucune session de lecture.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aucune session de lecture."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No playback session."
+     }
+    }
+   }
+  },
+  "Échec": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Échec"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Failed"
+     }
+    }
+   }
+  },
+  "Session": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Session"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Session"
+     }
+    }
+   }
+  },
+  "Moteur": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Moteur"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Engine"
+     }
+    }
+   }
+  },
+  "État": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "État"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "State"
+     }
+    }
+   }
+  },
+  "Première image (ms)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Première image (ms)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "First frame (ms)"
+     }
+    }
+   }
+  },
+  "Débit mesuré (kbit/s)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Débit mesuré (kbit/s)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Measured bitrate (kbit/s)"
+     }
+    }
+   }
+  },
+  "Tampon (s)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tampon (s)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Buffer (s)"
+     }
+    }
+   }
+  },
+  "Reconnexions": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reconnexions"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reconnects"
+     }
+    }
+   }
+  },
+  "Langue audio préférée": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Langue audio préférée"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preferred audio language"
+     }
+    }
+   }
+  },
+  "Forcés uniquement": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Forcés uniquement"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Forced only"
+     }
+    }
+   }
+  },
+  "Activés": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Activés"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "On"
+     }
+    }
+   }
+  },
+  "Autre version": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Autre version"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Another version"
+     }
+    }
+   }
+  },
+  "Ce choix s’applique à cette lecture.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ce choix s’applique à cette lecture."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This choice applies to this playback session."
+     }
+    }
+   }
+  },
+  "Guide et replay": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guide et replay"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guide and catch-up"
+     }
+    }
+   }
+  },
+  "Guide indisponible pour cette chaîne.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guide indisponible pour cette chaîne."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No guide is available for this channel."
+     }
+    }
+   }
+  },
+  "Préférences de pistes du profil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Préférences de pistes du profil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profile track preferences"
+     }
+    }
+   }
+  },
+  "%@ épisodes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ épisodes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ episodes"
+     }
+    }
+   }
+  },
+  "%@ nouveaux épisodes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ nouveaux épisodes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ new episodes"
+     }
+    }
+   }
+  },
+  "%@ vus sur %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ vus sur %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ watched out of %@"
+     }
+    }
+   }
+  },
+  "Un essai est en cours.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Un essai est en cours."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A PIN check is in progress."
+     }
+    }
+   }
+  },
+  "Le verrou parental a changé. Réessayez plus tard.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le verrou parental a changé. Réessayez plus tard."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The parent lock has changed. Try again later."
+     }
+    }
+   }
+  },
+  "Le profil a changé dans une autre fenêtre. Rouvrez l’application.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le profil a changé dans une autre fenêtre. Rouvrez l’application."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The profile changed in another window. Reopen the app."
+     }
+    }
+   }
+  },
+  "Le code parental doit contenir 6 à 12 chiffres.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le code parental doit contenir 6 à 12 chiffres."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The parent PIN must contain 6 to 12 digits."
+     }
+    }
+   }
+  },
+  "Créez d’abord un code parental.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Créez d’abord un code parental."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Set up a parent PIN first."
+     }
+    }
+   }
+  },
+  "Le verrou parental doit être configuré avant d’ouvrir ce profil.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le verrou parental doit être configuré avant d’ouvrir ce profil."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Set up the parent lock before opening this profile."
+     }
+    }
+   }
+  },
+  "Aucun replay disponible pour ces programmes.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aucun replay disponible pour ces programmes."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No replay is available for these programmes."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

@@ -57,3 +57,13 @@ test("un numéro de flux réattribué ne récupère pas l’identité de l’anc
   assert.notEqual(next.stableID(a.id),a.id);assert.equal(next.resolve(a.id)?.title,rows[0].title);
   assert.equal(next.resolve(next.stableID(a.id))?.title,a.title);
 });
+
+test("deux anciennes reprises de montages différents restent consultables après regroupement",()=>{
+  const initial={collections:{},sections:[],recents:[],viewed:{a:{duration:900,time:"2026-07-14T20:00:00Z"},b:{duration:600,time:1}},progress:{a:95,b:50}};
+  const physical=new Map([["a",{ref:ref("movie-9"),separate:ref("version-movie-9")}],["b",{ref:ref("movie-8"),separate:ref("version-movie-8")}]]);
+  const merged=reconcileKeys(initial,new Map([["a","b"]]),physical);
+  assert.equal(merged.progress[ref("version-movie-9")],95);assert.equal(merged.progress.b,50);
+  assert.equal(merged.viewed.b.physicalID,ref("movie-8"));
+  const equal=reconcileKeys({...initial,viewed:{a:initial.viewed.a,b:{duration:900,time:1}}},new Map([["a","b"]]),physical);
+  assert.equal(equal.progress.b,95);
+});

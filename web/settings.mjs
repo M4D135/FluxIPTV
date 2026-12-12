@@ -488,6 +488,7 @@ export function settings(ctx, section, change) {
     if (source)
       panel.append(button(uiText("Actualiser la source"), ctx.refresh, "refresh"));
   } else if (section === "Audio et sous-titres") {
+    panel.append(button(uiText("Préférences de pistes du profil"),ctx.audioPreferences,"audio"));
     choice("Son à l’ouverture", "muted", [
       ["off", "Activé"],
       ["on", "Muet"],
@@ -556,5 +557,6 @@ export function settings(ctx, section, change) {
     version.textContent = "Dock IPTV " + release.version + " (" + release.build + ")";
   }).catch(() => {});
   layout.append(nav, panel);
+  if(section==="Diagnostic") panel.append(button(uiText("Diagnostic de lecture"),ctx.diagnostic,"list"));
   return layout;
 }

@@ -95,7 +95,7 @@ export async function saveCatalogue(list, build, signal, cap = keptCap) {
   if (!canSaveSource || !Array.isArray(list?.items) || !list.items.length) return;
   const savedAt = Date.now();
   // A long list is written in slices, so that the remote keeps its answer meanwhile.
-  const lines = [JSON.stringify({ format: listFormat, account: list.account, transportOrigin: list.transportOrigin || "" })];
+  const lines = [JSON.stringify({ format: listFormat, account: list.account, ...(list.guideURL ? {guideURL:list.guideURL} : {}), transportOrigin: list.transportOrigin || "" })];
   for (let at = 0; at < list.items.length; at += slice) {
     lines.push(JSON.stringify(list.items.slice(at, at + slice)));
     await breath();
@@ -143,7 +143,7 @@ export async function keptCatalogue(build) {
       await breath();
     }
     if (!items.length) return;
-    return { savedAt: stored.savedAt, items, account: head.account, transportOrigin: head.transportOrigin };
+    return { savedAt: stored.savedAt, items, account: head.account, ...(head.guideURL ? {guideURL:head.guideURL} : {}), transportOrigin: head.transportOrigin };
   } };
 }
 

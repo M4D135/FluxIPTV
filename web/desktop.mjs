@@ -231,7 +231,7 @@ export function useStorageProfile(id) { storageProfile = id; }
 export function profileStorageKey(key, profile = storageProfile) {
   const personal = ["collections", "sections", "raccourcis", "viewed", "progress", "recents",
     "earlierEpisodesAsked", "searches", "preferences", "remote-controls", "live-choices",
-    "versions", "disabledShelves", "tracks", "episodeRefs"].includes(key) || key.startsWith("regions.");
+    "versions", "disabledShelves", "tracks", "trackChoices", "measuredDurations", "episodeRefs"].includes(key) || key.startsWith("regions.");
   return "flux.web." + (personal && profile !== "principal" ? "profile." + profile + "." : "") + key;
 }
 export function storeGet(key, fallback) {

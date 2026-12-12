@@ -2861,3 +2861,7 @@ body.profile-reduce-motion *,body.profile-reduce-motion *::before,body.profile-r
 body { font-size:calc(1rem * var(--profile-text,1)); }
 .media-item[aria-pressed=true] { outline:3px solid var(--selection); outline-offset:-3px; }
 @media (prefers-reduced-motion:reduce) { .personal-dialog *, .home-strip, .dock-fan { transition:none; animation:none; scroll-behavior:auto; } }
+.seek-thumbnail { position:absolute; inset:auto auto 100% 1em; background:#141820; color:white; padding:.45em; border-radius:.45em; }
+.seek-thumbnail:not([hidden]) { display:grid; }
+.seek-thumbnail canvas { width:9em; max-width:32vw; }
+.episode-count { position:absolute; inset:auto .25em .25em; padding:.2em .4em; border-radius:.3em; background:#10131a; color:white; }

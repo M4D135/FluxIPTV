@@ -12,7 +12,7 @@ export function mountControls(
   dialog,
   video,
   controller,
-  { favorites, quickFavorite, settings, channels, changeChannel, skipSeconds, episodes, hasEpisodes = () => false, remote = false },
+  { favorites, quickFavorite, settings, channels, changeChannel, skipSeconds, episodes, hasEpisodes = () => false, remote = false, timer:openTimer, timerLabel, diagnostic, archive, recoveryVersion, canChangeVersion, canArchive, seekPreview },
 ) {
   const head = dialog.querySelector(".player-head");
   head.querySelector("#player-fav").remove();
@@ -39,7 +39,7 @@ export function mountControls(
   scrub.max = "1000";
   scrub.value = "0";
   scrub.setAttribute("aria-label", uiText("Position de lecture"));
-  let dragRange, pendingSeek;
+  let dragRange, pendingSeek, previewHideTimer;
   function clock() { return pendingSeek?.time ?? video.currentTime; }
   function applySeek(target, range) {
     if (!range) return;
@@ -71,6 +71,8 @@ export function mountControls(
     previous.hidden = next.hidden = !live;
     rewind.hidden = forward.hidden = live && !range;
     direct.hidden = !live || !range;
+    archiveButton.hidden=!canArchive?.();fallbackButton.hidden=!failedVersion();
+    if(timerButton && timerLabel) {const label=timerLabel();timerButton.lastChild.textContent=label;timerButton.setAttribute("aria-label",label);}
     rewind.lastChild.textContent = "−" + skipSeconds() + " s";
     forward.lastChild.textContent = "+" + skipSeconds() + " s";
     first.textContent = live && range ? "−" + playbackTime(range[1] - range[0]) : playbackTime(shown);
@@ -89,7 +91,12 @@ export function mountControls(
   }
   function seek(delta) {
     const range = seekRange();
-    if (range) applySeek(clock() + delta, range);
+    if (!range) return;
+    const target=Math.max(range[0],Math.min(range[1],clock()+delta));
+    applySeek(target,range);
+    showThumbnail(target);
+    clearTimeout(previewHideTimer);
+    previewHideTimer=setTimeout(clearThumbnail,1100);
   }
   function toggle() {
     if (video.dataset.failed === "true") controller.retry();
@@ -189,24 +196,41 @@ export function mountControls(
     box.append(button(uiText("Fermer"), () => d.close()));
     showDialog(d);
   });
+  const failedVersion=()=>video.dataset.failed==="true" && canChangeVersion?.();
+  const fallbackButton=control("Autre version",icon("list"),()=>recoveryVersion?.());
+  const archiveButton=control("Guide et replay",icon("clock"),()=>archive?.());
+  const timerButton=openTimer ? control("Minuterie",icon("clock"),openTimer) : null;
+  if (diagnostic) control("Diagnostic de lecture",icon("list"),diagnostic);
   control("Réglages", icon("gear"), settings);
   const sound = control("Son", icon("audio"), () => {
     video.muted = !video.muted;
     refresh();
   });
+  const thumbnail=el("div",null,"seek-thumbnail");thumbnail.hidden=true;
+  const clearThumbnail=()=>{clearTimeout(previewHideTimer);thumbnail.hidden=true;thumbnail.replaceChildren();};
+  function showThumbnail(time) {
+    if(video.dataset.kind==="live") return;
+    const frame=seekPreview?.(time);
+    thumbnail.replaceChildren();
+    if(frame) {thumbnail.append(frame.canvas);frame.canvas.setAttribute("aria-label",uiText("Aperçu à %@",playbackTime(frame.seconds)));}
+    thumbnail.append(el("span",playbackTime(time)+(frame ? "" : " · "+uiText("Aperçu indisponible"))));thumbnail.hidden=false;
+  }
+  video.addEventListener("loadstart",clearThumbnail);dialog.addEventListener("close",clearThumbnail);scrub.addEventListener("blur",clearThumbnail);
   scrub.oninput = () => {
+    clearTimeout(previewHideTimer);
     if (!dragRange) dragRange = seekRange();
+    if(dragRange) showThumbnail(dragRange[0]+Number(scrub.value)*(dragRange[1]-dragRange[0])/1000);
     refresh();
   };
   scrub.onchange = () => {
     const range = dragRange || seekRange();
     const fraction = Number(scrub.value) / 1000;
-    dragRange = null;
+    dragRange = null;clearThumbnail();
     if (range) applySeek(range[0] + fraction * (range[1] - range[0]), seekRange());
     refresh();
   };
   scrub.addEventListener("pointercancel", () => { dragRange = null; refresh(); });
-  progress.append(first, scrub, end);
+  progress.append(first, scrub, end,thumbnail);
   foot.append(progress, actions);
   dialog.append(foot);
   let timer;

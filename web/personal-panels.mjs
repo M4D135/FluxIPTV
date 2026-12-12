@@ -39,8 +39,18 @@ function dialog(title) {
 }
 
 const uid = () => crypto.randomUUID?.() || "r-" + Date.now().toString(36) + Math.random().toString(36).slice(2);
-export function filterPanel({ query, kind, name = "", save, apply, manage = true }) {
+export function filterPanel({ query, kind, name = "", source, languages = [], selected = [], save, apply, manage = true }) {
   const panel = dialog(t("Filtres de recherche"));
+  if(source) panel.body.append(el("p",source));
+  const checked=new Set(selected);
+  if(languages.length>1 || checked.size) {
+    const group=el("fieldset");group.append(el("legend",t(kind==="live"?"Pays":"Langues")));
+    for(const [code,label] of languages) {
+      const row=el("label",label), box=el("input");box.type="checkbox";box.checked=checked.has(code);
+      box.onchange=()=>{if(box.checked) checked.add(code);else checked.delete(code);}; row.append(box);group.append(row);
+    }
+    panel.body.append(group);
+  }
   const fields = {};
   for (const [key,label] of [["text","Texte"],["genre","Genre"],["person","Acteur ou réalisateur"],["minYear","Année minimale"],["maxYear","Année maximale"],["minMinutes","Durée minimale (min)"],["maxMinutes","Durée maximale (min)"]]) {
     fields[key] = panel.field(t(label),query[key] ?? "", key.startsWith("min") || key.startsWith("max") ? "number" : "text");
@@ -51,13 +61,15 @@ export function filterPanel({ query, kind, name = "", save, apply, manage = true
     if (!q) throw Error(t("Vérifiez les bornes des filtres."));
     return q;
   }
-  panel.action(t("Appliquer"), async () => { await apply(values()); panel.close(); });
-  panel.action(t("Effacer les critères"), async () => { await apply(normalizeCatalogQuery()); panel.close(); });
+  if(apply) {
+    panel.action(t("Appliquer"), async () => { await apply(values(),[...checked]); panel.close(); });
+    panel.action(t("Effacer les critères"), async () => { await apply(normalizeCatalogQuery(),[]); panel.close(); });
+  }
   if (manage) {
     const title = panel.field(t("Nom du dossier intelligent"), name); title.maxLength = 60;
     panel.action(t("Enregistrer le dossier"), async () => {
       if (!title.value.trim()) throw Error(t("Donnez un nom au dossier."));
-      await save({id:uid(), name:title.value.trim(), kind, query:values(), order:"provider"}); panel.close();
+      await save({id:uid(), name:title.value.trim(), kind, query:values(), ...(checked.size ? {languageCodes:[...checked]} : {}), order:"provider"}); panel.close();
     });
   }
 }
@@ -103,8 +115,11 @@ export function openItemTools(ctx) {
 
 function collectionEditor(ctx, collection) {
   const p = dialog(collection.name), ids = [...collection.itemIDs], rows = el("div"); p.body.append(rows);
+  const summary=el("p");p.body.prepend(summary);
   function draw(focusIndex) {
     rows.replaceChildren();
+    const available=ids.filter(id=>ctx.title(id)), next=available.find(id=>!ctx.completed(id));
+    summary.textContent=t("%@ vus sur %@",available.filter(ctx.completed).length,available.length)+(next ? " · "+t("À suivre")+" · "+ctx.title(next) : "");
     ids.forEach((id,index) => {
       const row = el("div",null,"personal-order"); rows.append(row);
       row.append(el("span",ctx.title(id) || t("Absent de cette source") + " · " + id));
@@ -192,3 +207,5 @@ export function openPersonalList(title, items, open, actions = []) {
   for (const [label,run] of actions) p.action(label, async () => { await run(); p.close(); });
   return p;
 }
+
+export { dialog as personalDialog };
