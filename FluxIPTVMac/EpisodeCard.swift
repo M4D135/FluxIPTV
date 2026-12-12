@@ -84,7 +84,7 @@ struct EpisodeRailCard: View {
             activate()
         } label: {
             VStack(alignment: .leading, spacing: Desk.tv(8)) {
-                Color.black.opacity(0.42)
+                Color.clear
                     .frame(width: width, height: width * 9 / 16)
                     .overlay {
                         ArtworkView(url: EpisodeFacts.picture(episode, series: series), fit: false) {
@@ -116,13 +116,23 @@ struct EpisodeRailCard: View {
                         }
                     }
                     .clipShape(shape)
-                    .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: selected ? tint.opacity(0.9) : Color.white.opacity(0.14)),
-                                                lineWidth: focused ? FluxSelection.strong : selected ? Desk.tv(3) : 1).allowsHitTesting(false))
+                    .overlay {
+                        if selected {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: Desk.tv(18), weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(Desk.tv(7))
+                                .background(.black.opacity(0.65), in: Circle())
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .padding(Desk.tv(8))
+                                .accessibilityHidden(true)
+                        }
+                    }
                     .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: Desk.tv(14), x: 0, y: Desk.tv(8))
                     // The picture under the remote rises from its foot, by less
                     // than the room between two cards: it covers neither its
                     // neighbours nor its own name.
-                    .scaleEffect(focused && !reduceMotion ? 1.06 : 1, anchor: .bottom)
+                    .scaleEffect(focused && !reduceMotion ? 1.02 : 1, anchor: .bottom)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focused)
                 HStack(alignment: .firstTextBaseline, spacing: Desk.tv(8)) {
                     // Its number before its name; "Épisode 12" alone when it
@@ -136,13 +146,19 @@ struct EpisodeRailCard: View {
                         .font(.system(size: Desk.tv(22), weight: .semibold)).lineLimit(1)
                         .foregroundStyle(.white.opacity(selected || focused ? 1 : 0.9))
                 }
+                .padding(.horizontal, Desk.tv(10))
                 .frame(width: width, alignment: .leading)
                 Text(EpisodeFacts.footnote(episode, history: history))
                     .font(.system(size: Desk.tv(19)).monospacedDigit()).foregroundStyle(.white.opacity(0.66)).lineLimit(1)
-                    .frame(width: width, alignment: .leading)
+                    .padding(.horizontal, Desk.tv(10))
+                .frame(width: width, alignment: .leading)
             }
             .frame(width: width, alignment: .topLeading)
-            .contentShape(Rectangle())
+            .fluxWindow(radius: Desk.tv(16))
+            .overlay {
+                if focused { FluxSelectionFrame(radius: Desk.tv(16)) }
+            }
+            .contentShape(shape)
         }
         .buttonStyle(FluxBareButtonStyle())
     }

@@ -476,30 +476,6 @@ private struct FluxGlassChrome: ViewModifier {
     }
 }
 
-/// Clear Liquid Glass is designed for controls above rich media. A small,
-/// local dimming layer keeps the white controls legible even over a bright shot.
-/// The system remains responsible for the refraction and live material.
-private struct FluxMediaGlass: ViewModifier {
-    @Environment(\.fluxRichGlass) private var richGlass
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    let radius: CGFloat
-
-    @ViewBuilder func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        if richGlass && !reduceTransparency {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, iOS 26.0, tvOS 26.0, *), FluxAppearance.systemGlass {
-                content
-                    .glassEffect(.clear, in: shape)
-                    .background(.black.opacity(0.30), in: shape)
-            } else { content.fluxLegacyMediaMaterial(shape: shape, radius: radius) }
-            #else
-            content.fluxLegacyMediaMaterial(shape: shape, radius: radius)
-            #endif
-        } else { content.fluxOpaque(radius: radius) }
-    }
-}
-
 /// Independent navigation capsules reveal the room between controls. Selected
 /// destinations use a tinted native glass; other destinations stay clear.
 private struct FluxNavigationGlass: ViewModifier {
@@ -581,25 +557,12 @@ extension View {
         fluxFrosted(radius: radius)
         #endif
     }
-    @ViewBuilder func fluxLegacyMediaMaterial(shape: RoundedRectangle, radius: CGFloat) -> some View {
-        #if os(tvOS)
-        fluxTelevisionGlass(radius: radius)
-        #else
-        background(.ultraThinMaterial, in: shape)
-            .background(.black.opacity(0.22), in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.7).allowsHitTesting(false))
-        #endif
-    }
     func fluxNavigationGlass(selected: Bool = false, tint: Color = .cyan, radius: CGFloat = 22) -> some View {
         modifier(FluxNavigationGlass(selected: selected, tint: tint, radius: radius))
     }
 
     func fluxGlass(radius: CGFloat = 20) -> some View {
         modifier(FluxGlassChrome(radius: radius))
-    }
-
-    func fluxMediaGlass(radius: CGFloat = 26) -> some View {
-        modifier(FluxMediaGlass(radius: radius))
     }
 
     /// Large moving case panel: static translucent fill instead of sampling the

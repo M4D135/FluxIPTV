@@ -11,9 +11,6 @@ struct FavoriteAssignmentSheet: View {
     /// The choice shown first: the one whose icon was asked about.
     var dockPreferred: String? = nil
     @EnvironmentObject private var library: IPTVLibrary
-    /// The preset last written (lot F3, mission 0.9.64): the glass of this
-    /// panel is taken in Quality only, as the mission asks.
-    @AppStorage(FluxGraphics.appliedKey) private var appliedPreset = ""
     @State private var creating = false
     @State private var newName = ""
     @State private var validationError: String?
@@ -234,10 +231,7 @@ struct FavoriteAssignmentSheet: View {
             // The remote starts on the first list, where the choice is made.
             Task { @MainActor in await Task.yield(); focus = lists.isEmpty ? "create" : "list-0" }
         }
-        // The glass of the panels, in Quality only (lot F3, mission 0.9.64):
-        // the panel of the options of a title was flat while its peers wear
-        // the glass; elsewhere it stays exactly as it was.
-        return appliedPreset == FluxQualityPreset.quality.rawValue ? AnyView(panel.fluxWindow(radius: Desk.pt(26))) : AnyView(panel)
+        return panel.fluxWindow(radius: Desk.pt(26))
     }
 
     /// The sections of the dock that keep this title, as the lists above

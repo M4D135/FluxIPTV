@@ -112,7 +112,7 @@ private struct RemoteKeyCaptureView: View {
         .multilineTextAlignment(.center)
         .padding(Desk.pt(36))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black.opacity(0.95))
+        .fluxWindow(radius: Desk.pt(26))
         #if os(tvOS)
         .onExitCommand { keys.cancelCapture() }
         .onMoveCommand(perform: keys.capture.waiting ? { _ = keys.receiveMove($0) } : nil)

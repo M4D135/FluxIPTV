@@ -9,9 +9,6 @@ struct PresetEditor: Identifiable {
 
 struct PresetNameSheet: View {
     @Environment(\.dismiss) private var dismiss
-    /// The preset last written (lot F3, mission 0.9.64): the glass of this
-    /// sheet is taken in Quality only, as the mission asks.
-    @AppStorage(FluxGraphics.appliedKey) private var appliedPreset = ""
     let editor: PresetEditor
     let save: (String) -> Bool
     @State private var name = ""
@@ -43,10 +40,7 @@ struct PresetNameSheet: View {
         .padding(24)
         .fluxSheetSize(width: 450)
         .onAppear { name = editor.existing?.name ?? ""; nameFocused = true }
-        // The glass of the panels, in Quality only (lot F3, mission 0.9.64):
-        // the sheet of the name of a list was flat while its peers wear the
-        // glass; elsewhere it stays exactly as it was.
-        return appliedPreset == FluxQualityPreset.quality.rawValue ? AnyView(panel.fluxWindow(radius: Desk.pt(26))) : AnyView(panel)
+        return panel.fluxWindow(radius: Desk.pt(26))
     }
 
     private func commit() {

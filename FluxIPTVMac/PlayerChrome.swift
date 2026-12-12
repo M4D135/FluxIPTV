@@ -507,7 +507,6 @@ struct PlayerProgrammeBrowser: View {
         .padding(Desk.tv(compact ? 10 : 16)).frame(maxWidth: Desk.pt(850))
         .frame(height: Desk.tv(350))
         .foregroundStyle(.white)
-        .background(.black.opacity(0.52), in: RoundedRectangle(cornerRadius: Desk.pt(24)))
         .fluxThemedMedia(radius: Desk.pt(24))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("programme-panel")

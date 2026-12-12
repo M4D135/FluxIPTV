@@ -586,9 +586,6 @@ struct FluxScreen: View, Equatable {
     /// moves: the panels read it, not the whole screen each time.
     @State private var litPart: DeskZone?
     @AppStorage(FluxPanelGlint.storageKey) private var panelGlint: FluxPanelGlint = .defaultValue
-    /// The preset last written (lot F3, mission 0.9.64): the glass of the
-    /// sheets that were flat is taken in Quality only, as the mission asks.
-    @AppStorage(FluxGraphics.appliedKey) private var appliedPreset = ""
     /// Row of the navigation column that must receive the remote when the
     /// content of the column changes under it.
     @State private var sidebarFocusRequest: String?
@@ -5867,12 +5864,7 @@ struct FluxScreen: View, Equatable {
     }
     private func panel<V: View>(_ title: String, @ViewBuilder content: () -> V) -> some View {
         let sheet = ScrollView { VStack(alignment: .leading, spacing: 18) { Text(title).font(.title.bold()); content() }.padding(28).frame(maxWidth: .infinity, alignment: .leading) }.fluxSheetSize(width: 680, height: 500)
-        // The glass of the panels, in Quality only (lot F3, mission 0.9.64):
-        // « complète ce qui manque en Qualité seulement, sans rien coûter en
-        // Fluide ni en Équilibré ». The coverage was read screen by screen and
-        // these three sheets — Catégories, Sources, Listes — were the flat
-        // ones; elsewhere the sheet stays exactly as it was.
-        return appliedPreset == FluxQualityPreset.quality.rawValue ? AnyView(sheet.fluxWindow(radius: Desk.pt(26))) : AnyView(sheet)
+        return sheet.fluxWindow(radius: Desk.pt(26))
     }
     private func mediaIcon(_ kind: IPTVMediaKind) -> String { switch kind { case .live: "tv"; case .movie: "film"; case .series: "rectangle.stack" } }
     private func updateColumns(_ width: CGFloat) {
