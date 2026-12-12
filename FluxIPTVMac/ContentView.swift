@@ -1814,7 +1814,12 @@ struct FluxScreen: View, Equatable {
             if let favoriteFeedback {
                 Label(favoriteFeedback, systemImage: "checkmark.circle.fill")
                     .font(.callout.weight(.semibold)).padding(14)
-                    .fluxWindow(radius: 18).padding(.top, 18)
+                    .fluxWindow(radius: 18)
+                    #if os(macOS)
+                    .foregroundStyle(Color.white)
+                    .environment(\.colorScheme, .dark)
+                    #endif
+                    .padding(.top, 18)
                     .allowsHitTesting(false).transition(.opacity)
             }
         }
