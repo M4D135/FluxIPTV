@@ -2178,6 +2178,17 @@ struct FluxScreen: View, Equatable {
     /// The mapper translates physical keys once; existing product actions own
     /// navigation, playback, panels and their normal return paths.
     private func mappedRemoteKey(_ action: RemoteKeyAction, phase: RemoteKeyPhase) -> Bool {
+        #if os(macOS)
+        if phase == .responderTransition {
+            guard !loadingCovers, !searchFocus, !liveGroupSearchFocus,
+                  let direction = RemoteAction(rawValue: action.rawValue) else { return false }
+            let playerGuide = page == .player && programmeGuide != nil
+            let catalogueGuide = page == .catalogue && !modalOpen && library.contentKind == .live
+                && showingLiveGuide && !library.searchScreen && !favoritesMode && guideController.active
+            guard playerGuide || catalogueGuide else { return false }
+            return guideController.returningDirection?(direction) ?? false
+        }
+        #endif
         guard !modalOpen else { return false }
         if searchFocus || liveGroupSearchFocus {
             #if os(tvOS)

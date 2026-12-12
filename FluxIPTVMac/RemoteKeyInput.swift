@@ -102,7 +102,8 @@ import UIKit.UIGestureRecognizerSubclass
     /// True means this single physical event belongs to the mapper. Original
     /// arrows are observed, and passed through until an explicit long hold wins.
     @discardableResult func began(_ stroke: RemoteKeyStroke, repeating: Bool = false, editingText: Bool = false,
-                                  timestamp: TimeInterval? = nil) -> Bool {
+                                  timestamp: TimeInterval? = nil,
+                                  responderDirection: ((RemoteKeyAction) -> Bool)? = nil) -> Bool {
         if capture.waiting {
             if stroke.isReserved { notice = "Cette combinaison reste réservée au système."; return false }
             captureDown.insert(stroke)
@@ -117,8 +118,16 @@ import UIKit.UIGestureRecognizerSubclass
             }
             return press.consumed
         }
-        guard !repeating, !configuring, !suspended, !editingText else { return false }
-        switch preferences.resolution(for: stroke, on: Self.platform, editingText: editingText) {
+        guard !repeating, !configuring, !editingText else { return false }
+        let resolution = preferences.resolution(for: stroke, on: Self.platform, editingText: editingText)
+        #if os(macOS)
+        // The panel that is replacing its responder can claim the original
+        // arrow. Leave repeats and key-up to the newly focused control.
+        if resolution == .native, let intent = stroke.nativeAction, intent.isDirection,
+           responderDirection?(intent) == true { return true }
+        #endif
+        guard !suspended else { return false }
+        switch resolution {
         case .suppressed: captureDown.insert(stroke); return true
         case .native:
             guard let intent = stroke.nativeAction, intent.isDirection else { return false }
@@ -274,12 +283,40 @@ extension View {
 }
 
 #if os(macOS)
+#if FLUX_CATALOG_UI_TESTING
+extension FluxRemoteKeys {
+    /// An inactive fixture window cannot receive NSApplication's local monitors.
+    /// Dispatch through its own installed target before its responder chain.
+    static func routeBackgroundFixtureKey(_ event: NSEvent, in window: NSWindow) -> Bool {
+        func target(in view: NSView) -> FluxRemoteKeyAdapter.Target? {
+            if let target = view as? FluxRemoteKeyAdapter.Target { return target }
+            return view.subviews.lazy.compactMap(target(in:)).first
+        }
+        return window.contentView.flatMap(target(in:))?.routeKeyboardEvent(event) ?? false
+    }
+}
+#endif
 private struct FluxRemoteKeyAdapter: NSViewRepresentable {
     let suspended: Bool
     let action: (RemoteKeyAction, RemoteKeyPhase) -> Bool
     final class Target: NSView {
         var monitor: Any?
         private var pressedKeys: [UInt16: RemoteKeyStroke] = [:]
+        var windowAction: ((RemoteKeyAction, RemoteKeyPhase) -> Bool)?
+        func routeKeyboardEvent(_ event: NSEvent) -> Bool {
+            guard let window else { return false }
+            let router = FluxRemoteKeys.shared
+            let stroke = RemoteKeyStroke.keyboard(character: event.charactersIgnoringModifiers ?? "",
+                shift: event.modifierFlags.contains(.shift),
+                systemModifier: !event.modifierFlags.intersection([.command, .control, .option]).isEmpty)
+            if event.type == .keyUp {
+                return router.ended(pressedKeys.removeValue(forKey: event.keyCode) ?? stroke)
+            }
+            if !event.isARepeat { pressedKeys[event.keyCode] = stroke }
+            return router.began(pressedKeys[event.keyCode] ?? stroke, repeating: event.isARepeat,
+                                editingText: window.firstResponder is NSText,
+                                responderDirection: { self.windowAction?($0, .responderTransition) ?? false })
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
@@ -297,21 +334,14 @@ private struct FluxRemoteKeyAdapter: NSViewRepresentable {
                                                 : router.ended(media.stroke)
                     return consumed ? nil : event
                 }
-                let stroke = RemoteKeyStroke.keyboard(character: event.charactersIgnoringModifiers ?? "",
-                    shift: event.modifierFlags.contains(.shift),
-                    systemModifier: !event.modifierFlags.intersection([.command, .control, .option]).isEmpty)
-                let consumed: Bool
-                if event.type == .keyUp { consumed = router.ended(pressedKeys.removeValue(forKey: event.keyCode) ?? stroke) }
-                else {
-                    if !event.isARepeat { pressedKeys[event.keyCode] = stroke }
-                    consumed = router.began(pressedKeys[event.keyCode] ?? stroke, repeating: event.isARepeat,
-                                              editingText: window.firstResponder is NSText) }
+                let consumed = routeKeyboardEvent(event)
                 return consumed ? nil : event
             }
         }
     }
     func makeNSView(context: Context) -> Target { Target() }
     func updateNSView(_ view: Target, context: Context) {
+        view.windowAction = action
         FluxRemoteKeys.shared.suspended = suspended
         FluxRemoteKeys.shared.action = action
     }

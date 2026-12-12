@@ -34,7 +34,13 @@ public enum RemoteKeyAction: String, CaseIterable, Codable, Identifiable, Sendab
 }
 
 public enum RemoteKeyPlatform: Sendable { case macOS, tvOS, iOS }
-public enum RemoteKeyPhase: Sendable { case press, repeatPress, hold, nativePress }
+public enum RemoteKeyPhase: Sendable {
+    case press, repeatPress, hold, nativePress
+    #if os(macOS)
+    /// Let the active panel handle an arrow while its AppKit responder is being replaced.
+    case responderTransition
+    #endif
+}
 
 public enum RemoteKeyProfile: String, CaseIterable, Codable, Identifiable, Sendable {
     case appleTouch = "apple-touch", appleClickpad = "apple-clickpad"

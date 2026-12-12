@@ -1044,7 +1044,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try await verifySearchSubmission(source: source, items: items, playback: playback)
     }
 
-    @MainActor private static func nativeKey(_ character: String, code: UInt16, in window: NSWindow, modifiers: NSEvent.ModifierFlags = []) throws {
+    @MainActor private static func nativeKey(_ character: String, code: UInt16, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [],
+                                             routeBackgroundWindow: Bool = false) throws {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
                                                timestamp: ProcessInfo.processInfo.systemUptime,
@@ -1056,7 +1057,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             if CatalogCaptureOptions.background {
                 // NSApp delivers keyboard events to its key window. A background
                 // capture has none; address the fixture window's responder chain.
-                window.sendEvent(event)
+                if !routeBackgroundWindow || !FluxRemoteKeys.routeBackgroundFixtureKey(event, in: window) {
+                    window.sendEvent(event)
+                }
             } else {
                 NSApp.sendEvent(event)
             }
@@ -1211,14 +1214,21 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             if let probe = view as? CatalogDetailControlProbeView, probe.controlIdentifier.hasPrefix("guide-view-") { return probe }
             return view.subviews.lazy.compactMap(observation).first
         }
-        func expect(_ title: String, detail: Bool = false, after step: String) async throws {
+        func expect(_ title: String, detail: Bool = false, requireGridFocus: Bool = false, after step: String) async throws {
             for _ in 0..<120 {
-                if let probe = observation(host), probe.controlIdentifier == "guide-view-" + title, probe.selectedControl == detail { return }
+                if let probe = observation(host), probe.controlIdentifier == "guide-view-" + title,
+                   probe.selectedControl == detail, !requireGridFocus || probe.spokenText.hasPrefix("focus=\(title),") { return }
                 try await Task.sleep(nanoseconds: 25_000_000)
             }
             let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
             let probe = observation(host)
             throw CatalogUIFailure.assertion("Guide after \(step) expected \(title), detail=\(detail); selection=\(probe?.controlIdentifier ?? "none"), \(probe?.spokenText ?? ""), keyWindow=\(window.isKeyWindow), firstResponder=\(responder). Trace: \(keyTrace.suffix(24).joined(separator: " | ")).")
+        }
+        let suspendedKeys = FluxRemoteKeys(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        suspendedKeys.suspended = true
+        func restoringDirection(_ action: RemoteKeyAction) -> Bool {
+            guard let direction = RemoteAction(rawValue: action.rawValue) else { return false }
+            return controller?.returningDirection?(direction) ?? false
         }
         func press(_ action: RemoteAction) throws {
             keyTrace.append("\(controller == nil ? "NSEvent" : "controller") \(action)")
@@ -1228,12 +1238,12 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             }
             let arrows: NSEvent.ModifierFlags = [.numericPad, .function]
             switch action {
-            case .left: try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
-            case .right: try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
-            case .down: try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrows)
-            case .up: try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrows)
-            case .select: try nativeKey("\r", code: 36, in: window)
-            case .back: try nativeKey("\u{1B}", code: 53, in: window)
+            case .left: try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows, routeBackgroundWindow: true)
+            case .right: try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows, routeBackgroundWindow: true)
+            case .down: try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrows, routeBackgroundWindow: true)
+            case .up: try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrows, routeBackgroundWindow: true)
+            case .select: try nativeKey("\r", code: 36, in: window, routeBackgroundWindow: true)
+            case .back: try nativeKey("\u{1B}", code: 53, in: window, routeBackgroundWindow: true)
             default: throw CatalogUIFailure.assertion("Unexpected guide fixture command \(action).")
             }
         }
@@ -1252,7 +1262,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             try await expectPlayerFocus(PlayerProgrammeBrowser.guide)
             try press(.select)
         }
-        try await expect("Les gardiens du phare", after: "opening")
+        try await expect("Les gardiens du phare", requireGridFocus: true, after: "opening on the first programme")
         if controller == nil {
             try await capture(host, window: window, to: output.appendingPathComponent("guide-tv.png"))
         }
@@ -1275,9 +1285,24 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 try await expect("Traversée de nuit", after: "Escape from details #\(pass)")
             }
             try require(!closed && observation(host) != nil, "Escape closed the guide before returning from details.")
-            try press(.left)
+            let previousEvents = keyTrace.count
+            if controller != nil && pass.isMultiple(of: 2) {
+                let left = RemoteKeyStroke("key.arrowLeft")
+                try require(!suspendedKeys.began(left, editingText: true, responderDirection: restoringDirection)
+                            && !suspendedKeys.began(.init(left.code, systemModifier: true), responderDirection: restoringDirection),
+                            "The pending guide took a text or system shortcut.")
+                try require(suspendedKeys.began(left, responderDirection: restoringDirection), "The window router lost the first arrow while the detail responder was leaving.")
+                try require(!suspendedKeys.began(left, repeating: true, responderDirection: restoringDirection) && !suspendedKeys.ended(left) && !suspendedKeys.began(left, responderDirection: restoringDirection),
+                            "The restored guide still intercepted a repeat, release or subsequent press.")
+            } else {
+                try press(.left)
+            }
             try await expect("Les gardiens du phare", after: "Left after details #\(pass)")
+            let handled = keyTrace.dropFirst(previousEvents).filter { $0.hasPrefix("handle left from ") }
+            try require(handled.count == 1, "Left after details #\(pass) reached the guide \(handled.count) times.")
         }
+        let intercepted = keyTrace.filter { $0 == "window left while restoring" }.count
+        print("PASS: Eight detail returns received exactly one Left each; the window routed \(intercepted) during focus restoration.")
         try press(.back)
         if controller == nil {
             for _ in 0..<120 where observation(host) != nil { try await Task.sleep(nanoseconds: 25_000_000) }

@@ -27,6 +27,9 @@ struct ProgrammeGuideRequest: Identifiable {
     var active = false
     var enterNonce = 0
     @ObservationIgnored var actionHandler: ((RemoteAction) -> Bool)?
+    #if os(macOS)
+    @ObservationIgnored var returningDirection: ((RemoteAction) -> Bool)?
+    #endif
 
     func enterGrid() {
         active = true
@@ -279,6 +282,15 @@ struct ProgrammeGuideView: View {
 
     var body: some View {
         let _ = (controller?.actionHandler = { action in handleAction(action) })
+        #if os(macOS)
+        let _ = (controller?.returningDirection = { direction in
+            guard returnToListing != nil, detail == nil, isActive, !searchingGuide else { return false }
+            #if FLUX_CATALOG_UI_TESTING
+            fixtureKeyTrace?("window \(direction) while restoring")
+            #endif
+            return handleAction(direction)
+        })
+        #endif
         guidePresentation
             .task(id: archiveWindow) { await updateArchiveDays() }
             .task(id: library.selectedSourceID) { await library.monitorGuide() }
@@ -363,7 +375,10 @@ struct ProgrammeGuideView: View {
         .onDisappear {
             viewport.fetchTask?.cancel()
             viewport.fetchTask = nil
-            if controller?.actionHandler != nil { controller?.actionHandler = nil }
+            controller?.actionHandler = nil
+            #if os(macOS)
+            controller?.returningDirection = nil
+            #endif
         }
         .onChange(of: focus) { old, target in
             #if os(macOS) && FLUX_CATALOG_UI_TESTING
