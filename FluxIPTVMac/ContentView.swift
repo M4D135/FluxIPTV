@@ -6667,7 +6667,7 @@ struct FluxScreen: View, Equatable {
         earlierOffer = EarlierEpisodesOffer(ids: unseen, key: key)
         earlierOfferTask?.cancel()
         earlierOfferTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            try? await Task.sleep(nanoseconds: patient(12_000_000_000))
             if !Task.isCancelled { earlierOffer = nil }
         }
     }
