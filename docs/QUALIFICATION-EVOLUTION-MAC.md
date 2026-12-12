@@ -44,6 +44,17 @@ Trois passages en mode optimisé sur le Mac arm64. La série native mesure la cr
 
 L’index des variantes augmente le coût d’entrée et la mémoire. En JS, la projection avec cache du tri retient environ 10 et 30,1 Mio sur les deux volumes, contre 0,84 et 2,44 Mio pour le tri historique seul. Le plus long intervalle entre deux restitutions du contrôle à la boucle d’événements JS a atteint 65 et 122 ms. Ces mesures sur le Mac ne caractérisent pas la fluidité d’une télécommande sur Apple TV HD. Depuis le checkout à mesurer, compilez le même banc Swift avec `swiftc -O -whole-module-optimization -parse-as-library Sources/FluxIPTVCore/*.swift /chemin/vers/CatalogSortBenchmark.swift -o /tmp/DockCatalogSort`, puis exécutez `/usr/bin/time -l /tmp/DockCatalogSort 60000` et `/usr/bin/time -l /tmp/DockCatalogSort 165000`. La source commune se trouve dans `Tests/Native/CatalogSortBenchmark.swift`. Le banc web se lance avec `node --expose-gc Tests/Web/catalog-performance.mjs`.
 
+## Fiches dans Chrome
+
+Chromium headless sur Mac, catalogue Xtream synthétique, métadonnées rendues après 20 ms, deux contextes propres par version en ordre A/B/B/A, 40 ouvertures par contexte. Les mesures d’apparition de la fiche illustrée sont en millisecondes. L’instant de remplissage d’un autre champ comme le synopsis peut être ultérieur.
+
+| Films | Première ouverture, socle → branche | Même film, chaud | Films alternés | Tas JS après GC, avant / 20 / 40 ouvertures, socle → branche |
+|---|---:|---:|---:|---|
+| 60 000 | 10,8 → 19,3 | 11,1 → 6,5 | 32,0 → 31,6 | 16,50 / 16,95 / 16,97 → 19,99 / 20,37 / 20,38 Mio |
+| 165 000 | 14,0 → 18,0 | 11,8 → 10,5 | 32,0 → 32,0 | 40,87 / 41,12 / 41,14 → 52,87 / 53,16 / 53,18 Mio |
+
+Les deux premières ouvertures par version donnent un ordre de grandeur. Après avoir retardé de 160 ms la réponse à une ancienne sélection, le test retrouve l’affiche et le synopsis de la sélection courante dans les quatre contextes. Sur 165 000 films, le synopsis en alternance arrive en 32,4 → 32,5 ms. Le tas initial augmente de 12 Mio. La variation entre les ouvertures 20 et 40 est de 0,02 Mio pour cette série. Ces instantanés ne démontrent pas l’absence générale de fuite. Banc dans `Tests/Web/film-sheet-performance.mjs`.
+
 ## Journal du 12 décembre
 
 - Passation intacte sur Mac arm64, macOS 27.2.1, Xcode 27.2, Swift 6.4.2, Node 24.18.0. Web 216/216. Swift 479 recensés, 477 réussis et 2 ignorés, aucun échec.
