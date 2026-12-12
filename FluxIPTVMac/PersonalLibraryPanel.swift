@@ -4,6 +4,16 @@ func personalText(_ french: String, _ english: String) -> String {
     InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system") == "fr" ? french : english
 }
 
+extension View {
+    @ViewBuilder func personalListSurface() -> some View {
+        #if os(tvOS)
+        self.listStyle(.plain).fluxWindow(radius: Desk.pt(26))
+        #else
+        self.scrollContentBackground(.hidden).fluxWindow(radius: Desk.pt(26))
+        #endif
+    }
+}
+
 struct PersonalLibraryPanel: View {
     @ObservedObject var library: IPTVLibrary
     @ObservedObject var playback: PlaybackController
@@ -52,8 +62,7 @@ struct PersonalLibraryPanel: View {
                 }
                 Button(personalText("Fermer", "Close")) { dismiss() }
             }
-            .scrollContentBackground(.hidden)
-            .fluxWindow(radius: Desk.pt(26))
+            .personalListSurface()
             .navigationTitle(item?.name ?? personalText("Ma bibliothèque", "My library"))
             .fluxSheet(isPresented: $showBackup) { PersonalBackupView(library: library) }
         }
@@ -279,7 +288,7 @@ private struct PersonalCollectionEditor: View {
                 }
             }
             if !message.isEmpty { Text(message) }
-        }.scrollContentBackground(.hidden).fluxWindow(radius: Desk.pt(26))
+        }.personalListSurface()
     }
     private func edit(_ change: (inout PersonalCollection) -> Void) {
         do { try library.editProfile { p in if let n = p.collections.firstIndex(where: { $0.id == id }) { change(&p.collections[n]) } } }

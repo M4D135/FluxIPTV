@@ -56,7 +56,7 @@ struct PersonalSearchPanel: View {
                         Button((languages.contains(code) ? "✓ " : "") + code) {
                             if !languages.insert(code).inserted { languages.remove(code) }
                         }
-                    }.scrollContentBackground(.hidden).fluxWindow(radius: Desk.pt(26))
+                    }.personalListSurface()
                 }
                 Button(personalText("Effacer les critères", "Clear filters")) {
                     editing = nil; name = ""; query = CatalogQuery(); years = ["", ""]; minutes = ["", ""]; languages = []
@@ -94,8 +94,7 @@ struct PersonalSearchPanel: View {
             }
             if !message.isEmpty { Text(message) }
         }
-        .scrollContentBackground(.hidden)
-        .fluxWindow(radius: Desk.pt(26))
+        .personalListSurface()
         .navigationTitle(personalText("Recherche et dossiers", "Search and folders"))
         .task(id: input) {
             pending = true; page = 0; selected = []; results = CatalogSlice()
@@ -178,7 +177,7 @@ struct PersonalAddedTitles: View {
     @State private var titles: [IPTVItem] = []
     var body: some View {
         List(titles) { item in Button(item.name) { library.presentPersonalItem(item) } }.navigationTitle(personalText("Ajouts", "Additions"))
-            .scrollContentBackground(.hidden).fluxWindow(radius: Desk.pt(26))
+            .personalListSurface()
             .task(id: changes.observedAt) { titles = await library.changedItems(changes) }
     }
 }
