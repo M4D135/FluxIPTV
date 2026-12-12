@@ -512,7 +512,7 @@ async function rebuildProjection(observe = false) {
   projectionJob?.abort();
   const job = projectionJob = new AbortController(), origin = source;
   indexed = null; projection = null; visibleItems = []; itemKeys.clear(); itemHistoryKeys.clear(); homePicks = null; resultSelection = null;
-  shelfCache.clear(); observeSeriesJob?.abort();
+  shelfCache=new Map(); observeSeriesJob?.abort();
   if (!origin) return;
   const scope = sourceScope(), aliasKey = "aliases:" + scope, watchKey = observationKey();
   try {
@@ -583,7 +583,7 @@ function prepareIndex() {
 }
 const episodeRefs = new Map(Object.entries(storeGet("episodeRefs",{}))), guideCache = new Map();
 let previousSelectionAction, observeSeriesJob;
-const shelfCache = new Map();
+let shelfCache = new Map();
 async function observeFollowed(origin, scope) {
   observeSeriesJob?.abort();
   const job = observeSeriesJob = new AbortController();
@@ -640,7 +640,8 @@ async function folderItems(id) {
   const rule = profile.smartShelves.find(r => r.id === id);
   if (!rule || rule.enabled === false || (rule.sourceID && rule.sourceID !== sourceScope()) || storeGet("disabledShelves",[]).includes(id)) return [];
   if (rule.query.watched !== "any") await indexItems();
-  if (shelfCache.has(id)) return shelfCache.get(id);
+  const cache=shelfCache;
+  if (cache.has(id)) return cache.get(id);
   const results = [];
   for (const [at,i] of (catalog.byKind[rule.kind] || []).entries()) {
     if (at && at % 512 === 0) { await pause(); if (projection !== catalog) return []; }
@@ -648,7 +649,7 @@ async function folderItems(id) {
   }
   if (rule.order === "name") results.sort(catalog.compare);
   if (rule.order === "recent") results.sort((a,b)=>(b.added || 0)-(a.added || 0));
-  const answer = catalog.collapse(results); shelfCache.set(id,answer); return answer;
+  const answer = catalog.collapse(results); cache.set(id,answer); return answer;
 }
 async function openFilters(kind,path,rule) {
   const profile = library.activeProfile, catalog=projection, codes=new Set(rule?.languageCodes || queryLanguages);
@@ -1832,7 +1833,7 @@ function closeEpisodePanel() {
   panel.replaceChildren();
   return true;
 }
-async function openEpisodePanel(season) {
+async function openEpisodePanel(season, markIndex) {
   const item = nowPlaying;
   if (item?.kind !== "episode" || !Array.isArray(item.sequence)) return;
   const panel = $("#episode-panel");
@@ -1871,7 +1872,7 @@ async function openEpisodePanel(season) {
     if (ep.id === item.id) { play.setAttribute("aria-current", "true"); current = play; }
     const mark = button("", async () => {
       await setWatched({ ...ep, seriesKey: item.seriesKey }, !viewed[key]?.completed);
-      tell();
+      if (playDialog.open && nowPlaying===item && !panel.hidden) await openEpisodePanel(shown,index);
     }, "check", "episode-panel-mark");
     const tell = () => {
       const text = uiText(viewed[key]?.completed ? "Marquer comme non vu" : "Marquer comme vu");
@@ -1886,7 +1887,7 @@ async function openEpisodePanel(season) {
   panel.setAttribute("aria-label", uiText("Liste des épisodes"));
   panel.replaceChildren(head, rows);
   panel.hidden = false;
-  const target = current || rows.querySelector("button");
+  const target = rows.children[markIndex]?.querySelector(".episode-panel-mark") || current || rows.querySelector("button");
   target?.scrollIntoView({ block: "center" });
   target?.focus();
 }
@@ -2102,7 +2103,7 @@ function writeWatchMaps(next, positions) {
   if (!storePut("progress",positions)) return false;
   if (!storePut("viewed",next)) { storePut("progress",prior);return false; }
   for(const key of Object.keys(viewed)) delete viewed[key];
-  Object.assign(viewed,next);shelfCache.clear();
+  Object.assign(viewed,next);shelfCache=new Map();
   for(const node of document.querySelectorAll("[data-watch-key]")) watchMarker(node,node.dataset.watchKey);
   return true;
 }
@@ -2168,6 +2169,7 @@ function recordPosition() {
   delete saved[resumeKey];
   if (!complete) saved[resumeKey] = Math.floor(media.currentTime);
   const before = viewed[resumeKey];
+  if ((!before?.completed && complete) || !!before?.resumable!==resumable) shelfCache=new Map();
   const code = (nowPlaying?.kind === "episode" && episodeCode(nowPlaying)) || before?.code;
   delete viewed[resumeKey];
   viewed[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: media.currentTime / media.duration, duration: media.duration, time: Date.now() };
@@ -2654,7 +2656,12 @@ async function seriesScreen(i) {
     const actions = el("div", null, "inline");
     const primaryActions = el("div", null, "detail-primary-actions");
     primaryActions.append(button(uiText("Regarder") + " " + code, () => openPlayer(episodeItem(ep)), "play", "accent"), filmFavorite(i));
-    actions.append(primaryActions, watchedButton({ ...ep, seriesKey }, keys.get(ep.id)));
+    const mark=watchedButton({ ...ep, seriesKey }, keys.get(ep.id),()=>{
+      if (!detail.open || job.signal.aborted) return;
+      display(String(ep.season ?? 1),ep.id);
+      panel.querySelector(".episode-watch-toggle")?.focus({preventScroll:true});
+    });
+    mark.classList.add("episode-watch-toggle");actions.append(primaryActions,mark);
     const masked = spoiler(ep, keys.get(ep.id));
     if (masked) actions.append(button(uiText("Révéler cet épisode"), () => { revealedEpisodes.add(keys.get(ep.id)); display(String(ep.season ?? 1), ep.id); }));
     const synopsis = masked ? "" : ep.synopsis || series.synopsis;
@@ -2712,6 +2719,9 @@ async function seriesScreen(i) {
     if (dest) { event.preventDefault(); event.stopPropagation(); dest.focus(); }
   };
   display(String(first?.season ?? numbers[0] ?? 1), first?.id);
+  const refreshAfterPlayer=()=>{if (detail.open && !job.signal.aborted) display(shown.season,shown.episode);};
+  detail.addEventListener("flux-playback-return",refreshAfterPlayer);
+  job.signal.addEventListener("abort",()=>detail.removeEventListener("flux-playback-return",refreshAfterPlayer),{once:true});
   // Lot 2 — la fiche de la série et ses épisodes, combés de l'extérieur une fois par ouverture :
   // les images d'épisodes servent dans toutes les langues, leurs résumés en anglais seulement,
   // et ce que le fournisseur donne prime toujours (MISSION.md, 10/12).
@@ -3509,6 +3519,7 @@ playDialog.addEventListener("close", () => {
   resumeKey = "";
   // The page comes back from under the picture of the device before the remote is given its place.
   player.stop();
+  if(detail.open) detail.dispatchEvent(new Event("flux-playback-return"));
   restoreLauncher(playerLauncher);
   playerLauncher = null;
   nowPlaying = null;
