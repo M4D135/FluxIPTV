@@ -1,5 +1,60 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 12 décembre, 4 h 05 · 0.9.65 (108) publiée — fluidité des machines faibles, lots Apple A à F, bandes-annonces YouTube dans la fiche de l'Apple TV
+
+David, 11/12 : « Avec A–F, relus ». Le 12/12 : « les bandes annonce ne marchent plus, avant avant youtube cr integré
+et marchait mais now c mort », puis « je ne veux pas ouvrir d'appli mais incruster la video youtube comme on fesait au
+debut », confié au Spark « après ses lots ». Le Spark a écrit, Claude a relu, corrigé, fusionné (branche
+`work/claude-0964`) et publié.
+
+**Ce que la version apporte**
+- **Tout ce que dit l'entrée du 11/12 ci-dessous** : la fluidité des machines faibles (lot P, P1 à P8), les deux demandes R2
+  et R3, les lots Apple A à F.
+- **Tris « A à Z » et « les plus récents » tenables sur l'Apple TV HD** (Spark, C2 `9de5681`).
+  - Le tri compare les noms déjà pliés, octet contre octet. Au simulateur, avec 120 000 films, il passe de 1,067 s à
+    0,023 s, et la mémoire de +47,3 Mo à +2,0 Mo.
+  - Le tri cède la télécommande et s'arrête quand il est annulé.
+  - Un écart, le même que sur la page : « Film 10 » passe avant « Film 2 ».
+- **Fiche préchauffée sur l'Apple TV HD** (Spark, P8-fin `87f013b`).
+  - Une fois par lancement, quand la télécommande s'est tue 1,5 s, deux fiches cachées sont montées puis démontées.
+  - Au banc de « Chambre » le 11/12, l'ouverture d'une fiche est passée de 907 à 616 ms.
+  - Seulement sur les machines modestes. La piste AnyView est retirée.
+- **Bandes-annonces YouTube incrustées dans la fiche de l'Apple TV** (Spark, lot YT `70536ac` ; relu et corrigé par Claude,
+  `ee587ee` et `b81519b`).
+  - Le paquet local YouTubeKit revient, dans la cible Apple TV seulement et jamais dans l'édition App Store.
+  - La vidéo est résolue sur l'appareil, en 8 s au plus, puis lue dans la fiche par le lecteur du système. Aucune appli
+    ne s'ouvre, aucune adresse n'est écrite.
+  - Corrigé à la relecture : le lot donnait au lecteur une variante 720 sans son, qui ne démarrait pas. Le master est
+    maintenant donné entier, avec son son.
+  - Une demande de connexion passagère de YouTube, environ une fois sur sept, est reposée une fois.
+  - L'édition App Store de la télévision compile de nouveau.
+
+**Vérifié.**
+- Portes `tout` sur la 108 : web 190/190, jvm, android, swift 462 tests (2 ignorés), mac, tvos et ios OK.
+- Au simulateur tvOS, en une passe, cinq flux verts :
+  - les bandes-annonces du film et de la série ;
+  - le film sans bande-annonce ;
+  - le film « YouTube seulement », qui propose maintenant la sienne ;
+  - la fiche qui tient la télécommande et la rend.
+- Sur le Mac, `scripts/test-native-youtube.sh --live` passe par le resolver de production : Avengers Endgame et
+  Interstellar sont lus, avec une piste vidéo et une piste audio.
+- Six paquets construits depuis `1b0d48e`, puis déposés et vérifiés par `verifier.sh` : six paquets sur six conformes
+  (taille et empreinte), `SHA256SUMS` identique, APK téléchargé en entier identique, 49 fichiers du site identiques
+  au dépôt, `version.json` à 0.9.65 (108).
+  - Le Mac est signé du même certificat que les versions publiées.
+  - L'APK est signé du certificat de `release-cert.sha256`.
+  - L'annonce Sparkle donne la 0.9.65.
+
+**Pas vérifié.**
+- Les Apple TV réelles : la lecture YouTube dans la fiche n'y a pas encore été vue.
+- Les autres points de l'entrée du 11/12 : appareils réels, Java de `fbc5224`, défaut du sélecteur de pays, filtres ES
+  et IT.
+
+**Ce qui attend David.**
+1. Le go pour installer sur les deux Apple TV, l'appli fermée.
+2. Ouvrir la fiche d'un film dont la bande-annonce vient de YouTube.
+3. Le banc P8 sur « Chambre », s'il le veut.
+
 ## 11 décembre · 0.9.64, la suite du chantier — en cours, non publiée
 
 Depuis la publication et l'installation de la 0.9.64 (106) (`dac060e`, entrée
