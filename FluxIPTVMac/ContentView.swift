@@ -5405,7 +5405,11 @@ struct FluxScreen: View, Equatable {
     }
 
     private var playerControlsVisible: Bool {
-        if cinemaControls || voiceOverEnabled { return true }
+        if voiceOverEnabled { return true }
+        // At natural end the engine may already be paused. Keep the next
+        // episode card and its remote actions clear of the transport bar.
+        if nextEpisodeCountdown != nil { return false }
+        if cinemaControls { return true }
         // A stream that opens, waits or fails keeps its commands on screen,
         // but not while the channels are walked: the banner says it then.
         return !zapSurfing && (playback.opening || !playback.isPlaying || playback.playbackError != nil)
