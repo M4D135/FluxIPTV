@@ -18,13 +18,21 @@ public struct ViewingHistory: Codable, Sendable {
     }
     public private(set) var entries: [String: Entry] = [:]
     public init() {}
+    public init(portable progress: [PersonalProgress]) {
+        for p in progress {
+            entries[p.id] = Entry(id: p.id, seconds: p.seconds, duration: p.duration, updated: p.updated,
+                                  previouslyCompleted: p.completed ? true : nil, resumeAt: p.resumeAt)
+        }
+    }
+
     public mutating func record(id: String, seconds: Double, duration: Double, now: Date = Date()) {
         guard !id.isEmpty, seconds.isFinite, duration.isFinite, duration > 0, seconds >= 0 else { return }
+        let capacity = max(1000, entries.count)
         let completed = entries[id]?.completed == true
         entries[id] = Entry(id: id, seconds: min(seconds, duration), duration: duration, updated: now,
                             previouslyCompleted: completed ? true : nil)
-        if entries.count > 1000 {
-            let keep = entries.values.sorted { $0.updated > $1.updated }.prefix(1000)
+        if entries.count > capacity {
+            let keep = entries.values.sorted { $0.updated > $1.updated }.prefix(capacity)
             entries = Dictionary(uniqueKeysWithValues: keep.map { ($0.id, $0) })
         }
     }

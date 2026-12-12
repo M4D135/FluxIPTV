@@ -12,11 +12,29 @@ public enum PersonalBackupTransfer {
     }
 
     private static func unresolved(_ id: String) -> String {
-        if id.hasPrefix("unresolved:") { return id }
+        if let alias = id.split(separator: ":", maxSplits: 1).first.flatMap({ UUID(uuidString: String($0)) }),
+           let tail = id.split(separator: ":", maxSplits: 1).last,
+           localID(String(tail), source: alias) != nil { return "unresolved:" + id }
+        if id.range(of: "^unresolved:[a-f0-9]{1,64}$", options: .regularExpression) != nil { return id }
         return "unresolved:" + StableID.hash(id)
     }
 
     public static func portableID(_ id: String) -> String {
+        if id.hasPrefix("unresolved:") {
+            let ref = String(id.dropFirst("unresolved:".count))
+            if let split = ref.firstIndex(of: ":"), let alias = UUID(uuidString: String(ref[..<split])),
+               localID(String(ref[ref.index(after: split)...]), source: alias) != nil { return ref }
+            return unresolved(id)
+        }
+        if id.hasPrefix("version:") {
+            let raw = String(id.dropFirst("version:".count))
+            let parts = raw.split(separator: ":", maxSplits: 1)
+            if let first = parts.first, UUID(uuidString: String(first)) != nil {
+                let ref = portableID(raw).components(separatedBy: ":")
+                if ref.count == 2, ref[0] != "unresolved" { return ref[0] + ":version-" + ref[1] }
+            }
+            return "unresolved:" + StableID.hash(id)
+        }
         let v = id.components(separatedBy: ":")
         guard let first = v.first, let alias = UUID(uuidString: first)?.uuidString.lowercased() else {
             return unresolved(id)
@@ -35,22 +53,28 @@ public enum PersonalBackupTransfer {
     }
 
     private static func localID(_ tail: String, source: UUID) -> String? {
+        if tail.hasPrefix("version-") {
+            let media = String(tail.dropFirst("version-".count))
+            guard !media.hasPrefix("version-"), let local = localID(media, source: source) else { return nil }
+            return "version:" + local
+        }
         let v = tail.components(separatedBy: "-")
         let prefix = source.uuidString + ":"
         let candidate: String
-        if v.count == 2, ["movie", "live", "series"].contains(v[0]) {
+        let digits: (String) -> Bool = { !$0.isEmpty && $0.count <= 32 && $0.utf8.allSatisfy { (48...57).contains($0) } }
+        if v.count == 2, ["movie", "live", "series"].contains(v[0]), digits(v[1]) {
             candidate = prefix + v[0] + ":" + v[1]
-        } else if v.count == 3, v[0] == "episode" {
+        } else if v.count == 3, v[0] == "episode", digits(v[1]), digits(v[2]) {
             candidate = prefix + "series:" + v[1] + ":episode:" + v[2]
-        } else if v.count == 3, v[0] == "m3u", v[1] == "apple" {
+        } else if v.count == 3, v[0] == "m3u", v[1] == "apple", v[2].range(of: "^[a-f0-9]{1,16}$", options: .regularExpression) != nil {
             candidate = prefix + "m3u:" + v[2]
         } else { return nil }
-        return portableID(candidate) == source.uuidString.lowercased() + ":" + tail ? candidate : nil
+        return candidate
     }
 
     public static func exporting(_ profiles: [PersonalProfile]) throws -> Data {
         let portable = profiles.map { profile in
-            var result = rewrite(profile, item: portableID, source: { $0.lowercased() })
+            var result = rewrite(profile, item: portableID, source: { $0.hasPrefix("unresolved:") ? String($0.dropFirst("unresolved:".count)).lowercased() : $0.lowercased() })
             // Custom artwork may carry opaque credentials even in a path component.
             // Export only the known public TMDB image format.
             for index in result.overrides.indices {
@@ -72,7 +96,7 @@ public enum PersonalBackupTransfer {
         func source(_ value: String) -> String {
             let key = value.lowercased()
             aliases.insert(key)
-            guard let mapped = pairing[key], matching[mapped]?.count == 1 else { return key }
+            guard let mapped = pairing[key], matching[mapped]?.count == 1 else { return "unresolved:" + key }
             return mapped.uuidString
         }
         func route(_ id: String) -> String {
@@ -82,7 +106,9 @@ public enum PersonalBackupTransfer {
             aliases.insert(alias)
             guard let target = pairing[alias] else { absent.insert(id); return unresolved(id) }
             guard matching[target]?.count == 1 else { ambiguous.insert(id); return unresolved(id) }
-            guard let mapped = localID(v[1], source: target), contains(mapped) else { absent.insert(id); return unresolved(id) }
+            guard let mapped = localID(v[1], source: target) else { absent.insert(id); return unresolved(id) }
+            let mediaID = mapped.hasPrefix("version:") ? String(mapped.dropFirst("version:".count)) : mapped
+            guard contains(mediaID) else { absent.insert(id); return unresolved(target.uuidString.lowercased() + ":" + v[1]) }
             found.insert(id)
             return mapped
         }
@@ -106,7 +132,10 @@ public enum PersonalBackupTransfer {
         }
         for i in p.overrides.indices { p.overrides[i].id = item(p.overrides[i].id) }
         for i in p.smartShelves.indices {
-            if let id = p.smartShelves[i].sourceID { p.smartShelves[i].sourceID = UUID(uuidString: source(id.uuidString)) }
+            if let id = p.smartShelves[i].sourceID {
+                if let paired = UUID(uuidString: source(id.uuidString)) { p.smartShelves[i].sourceID = paired }
+                else { p.smartShelves[i].enabled = false }
+            }
         }
         for i in p.portableState.favoriteLists.indices { p.portableState.favoriteLists[i].itemIDs = p.portableState.favoriteLists[i].itemIDs.map(item) }
         for i in p.portableState.dockSections.indices { p.portableState.dockSections[i].itemIDs = p.portableState.dockSections[i].itemIDs.map(item) }

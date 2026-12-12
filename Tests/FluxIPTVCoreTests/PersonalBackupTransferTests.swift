@@ -24,6 +24,37 @@ final class PersonalBackupTransferTests: XCTestCase {
         XCTAssertEqual(route.missing, 1)
     }
 
+    func testMissingTitleCanBePairedLaterAndVariantRewatchKeepsItsOwnPosition() throws {
+        let local = source.uuidString + ":movie:17"
+        let targetID = target.uuidString + ":movie:17"
+        var profile = PersonalProfile(id: "principal", name: "Profil")
+        profile.allowedIDs = [local]
+        profile.portableState.history = [
+            PersonalProgress(id: "version:" + local, seconds: 53, duration: 7200, completed: true),
+            PersonalProgress(id: local, seconds: 7300, duration: 7300, completed: true, resumeAt: 65)
+        ]
+        let data = try PersonalBackupTransfer.exporting([profile])
+        let unavailable = try PersonalBackupTransfer.preview(data, pairing: [source.uuidString.lowercased(): target], contains: { _ in false })
+        XCTAssertFalse(unavailable.profiles[0].allowedIDs.contains(targetID))
+        let retry = try PersonalBackupTransfer.exporting(unavailable.profiles)
+        let restored = try PersonalBackupTransfer.preview(retry, pairing: [target.uuidString.lowercased(): target], contains: { $0 == targetID })
+        XCTAssertEqual(restored.missing, 0)
+        XCTAssertEqual(restored.profiles[0].allowedIDs, [targetID])
+        var history = ViewingHistory(portable: restored.profiles[0].portableState.history)
+        XCTAssertEqual(history.resumeSeconds(for: "version:" + targetID), 53)
+        XCTAssertEqual(history.entries["version:" + targetID]?.completed, true)
+        history.markUnwatched(id: targetID)
+        XCTAssertEqual(history.resumeSeconds(for: targetID), 65)
+    }
+
+    func testImportedHistoryBeyondLegacyLimitSurvivesFirstPlaybackUpdate() {
+        let rows = (0..<1050).map { PersonalProgress(id: String($0), seconds: 70, duration: 200, completed: false) }
+        var restored = ViewingHistory(portable: rows)
+        restored.record(id: "1049", seconds: 75, duration: 200)
+        XCTAssertEqual(restored.entries.count, 1050)
+        XCTAssertEqual(restored.resumeSeconds(for: "1049"), 75)
+    }
+
     func testDuplicatePairingsStayInertAndExportOmitsUntrustedArtworkPaths() throws {
         var p = PersonalProfile(id: "principal", name: "Principal")
         let a = source.uuidString + ":movie:123"

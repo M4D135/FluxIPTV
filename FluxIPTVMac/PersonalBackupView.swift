@@ -23,6 +23,9 @@ struct PersonalBackupView: View {
     @State private var preview: PersonalBackupTransfer.Preview?
     @State private var pairing: [String: UUID] = [:]
     @State private var status = ""
+    @State private var revision = UUID()
+    @State private var matching = false
+    @State private var resolvedItems: [String: IPTVItem] = [:]
     #if os(tvOS)
     @State private var importText = ""
     #else
@@ -57,15 +60,16 @@ struct PersonalBackupView: View {
                             Text(verbatim: String(alias.prefix(12))).font(.caption.monospaced())
                             Picker("Associer à la source", selection: Binding<UUID?>(
                                 get: { pairing[alias] },
-                                set: { value in pairing[alias] = value; attempt { try refreshPreview() } }
+                                set: { value in pairing[alias] = value; requestPreview() }
                             )) {
                                 Text("Aucune correspondance").tag(nil as UUID?)
-                                if let source = library.selectedSource { Text(verbatim: source.name).tag(Optional(source.id)) }
+                                ForEach(library.sources) { source in Text(verbatim: source.name).tag(Optional(source.id)) }
                             }
                         }
                     }
                     Text("Profils : \(preview.profiles.count) · Reconnus : \(preview.matched) · Absents : \(preview.missing) · Ambigus : \(preview.ambiguous)")
-                    Button("Ajouter les profils") { attempt { try restore() } }
+                    if matching { ProgressView() }
+                    Button("Ajouter les profils") { attempt { try restore() } }.disabled(matching)
                 }
                 if !status.isEmpty { Text(verbatim: status).accessibilityLabel(Text(verbatim: status)) }
                 Button("Fermer") { dismiss() }
@@ -74,6 +78,13 @@ struct PersonalBackupView: View {
             .frame(maxWidth: Desk.pt(780), alignment: .leading)
             .fluxWindow(radius: Desk.pt(26))
         }
+        .task(id: revision) { await refreshPreview() }
+        .onChange(of: library.sources.map(\.id)) { _, _ in
+            let available = Set(library.sources.map(\.id))
+            pairing = pairing.filter { available.contains($0.value) }
+            requestPreview()
+        }
+        .onChange(of: library.personalSession) { _, _ in dismiss() }
         #if !os(tvOS)
         .fileExporter(isPresented: $exporting, document: output, contentType: .json, defaultFilename: "Dock-IPTV-profils") { result in
             if case .failure = result { status = InterfaceLanguage.text("Écriture du fichier impossible.") }
@@ -111,14 +122,35 @@ struct PersonalBackupView: View {
     #endif
 
     private func inspect(_ data: Data) throws {
-        document = nil; preview = nil; pairing = [:]
+        document = nil; preview = nil; pairing = [:]; resolvedItems = [:]
+        matching = false; revision = UUID()
         let inspected = try PersonalBackupTransfer.preview(data, pairing: [:], contains: { _ in false })
         document = data; preview = inspected
     }
 
-    private func refreshPreview() throws {
-        guard let document else { return }
-        preview = try PersonalBackupTransfer.preview(document, pairing: pairing, contains: { library.catalogItem(id: $0) != nil })
+    private func requestPreview() {
+        guard document != nil else { return }
+        matching = true
+        resolvedItems = [:]
+        revision = UUID()
+    }
+
+    private func refreshPreview() async {
+        guard matching, let document else { return }
+        let token = revision, assignments = pairing
+        do {
+            var needed = Set<String>()
+            _ = try PersonalBackupTransfer.preview(document, pairing: assignments) { needed.insert($0); return false }
+            let items = await library.itemsForBackup(needed)
+            guard !Task.isCancelled, revision == token, !library.personalProfile.isChild else { return }
+            preview = try PersonalBackupTransfer.preview(document, pairing: assignments, contains: { items[$0] != nil })
+            resolvedItems = items
+            matching = false
+        } catch {
+            guard !Task.isCancelled, revision == token else { return }
+            preview = nil; resolvedItems = [:]; matching = false
+            status = InterfaceLanguage.text("Le fichier ne peut pas être lu ou enregistré.")
+        }
     }
 
     private func exported() throws -> Data {
@@ -148,9 +180,15 @@ struct PersonalBackupView: View {
             }
             if let bytes = defaults.data(forKey: "fluxiptv.history.v1") {
                 let history = try decoder.decode(ViewingHistory.self, from: bytes)
+                let previous = Dictionary(uniqueKeysWithValues: profile.portableState.history.map { ($0.id, $0) })
                 profile.portableState.history = history.entries.values.sorted { $0.id < $1.id }.map {
-                    PersonalProgress(id: $0.id, seconds: $0.seconds, duration: $0.duration, completed: $0.completed, updated: $0.updated)
+                    PersonalProgress(id: $0.id, seconds: $0.seconds, duration: $0.duration, completed: $0.completed, updated: $0.updated,
+                                     resumeAt: $0.resumeAt, seriesID: previous[$0.id]?.seriesID, season: previous[$0.id]?.season, episode: previous[$0.id]?.episode)
                 }
+            }
+            if let bytes = defaults.data(forKey: "fluxiptv.playback.settings.v1") {
+                let policy = try decoder.decode(PlaybackSettings.self, from: bytes).languagePolicy
+                profile.portableState.audioPreferences = PersonalAudioPreferences(policy)
             }
             return profile
         }
@@ -158,8 +196,7 @@ struct PersonalBackupView: View {
     }
 
     private func restore() throws {
-        try refreshPreview()
-        guard let preview, !library.personalProfile.isChild else { throw PersonalLibraryError.invalid("Accès protégé.") }
+        guard !matching, let preview, !library.personalProfile.isChild else { throw PersonalLibraryError.invalid("Accès protégé.") }
         var domains: [String] = []
         do {
             try library.modifyProfiles { draft in
@@ -172,17 +209,17 @@ struct PersonalBackupView: View {
                     let defaults = PersonalProfileStorage.defaults(for: p.id)
                     domains.append((Bundle.main.bundleIdentifier ?? "DockIPTV") + ".profile." + p.id)
                     let encoder = JSONEncoder()
-                    var history = ViewingHistory()
-                    for h in p.portableState.history.sorted(by: { $0.updated < $1.updated }) {
-                        history.record(id: h.id, seconds: h.seconds, duration: h.duration, now: h.updated)
-                        if h.completed { history.markWatched(id: h.id, now: h.updated) }
-                    }
+                    let history = ViewingHistory(portable: p.portableState.history)
+                    var playback = PlaybackSettings()
+                    playback.languagePolicy = p.portableState.audioPreferences.policy
+                    let settings = try encoder.encode(playback)
                     let f = try encoder.encode(FavoritePresets(portable: p.portableState.favoriteLists))
-                    let d = try encoder.encode(DockShelf(portable: p.portableState.dockSections, lookup: { library.catalogItem(id: $0) }))
+                    let d = try encoder.encode(DockShelf(portable: p.portableState.dockSections, lookup: { resolvedItems[$0] }))
                     let h = try encoder.encode(history)
                     defaults.set(f, forKey: "fluxiptv.favoritePresets.v2")
                     defaults.set(d, forKey: DockShelf.storageKey)
                     defaults.set(h, forKey: "fluxiptv.history.v1")
+                    defaults.set(settings, forKey: "fluxiptv.playback.settings.v1")
                     guard defaults.synchronize() else { throw PersonalLibraryError.invalid("Écriture du profil impossible.") }
                 }
             }
@@ -193,5 +230,6 @@ struct PersonalBackupView: View {
         status = InterfaceLanguage.text("Profils ajoutés.")
         self.document = nil
         self.preview = nil
+        self.resolvedItems = [:]
     }
 }

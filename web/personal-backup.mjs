@@ -60,7 +60,9 @@ export function capturePortable({ favorites, sections, viewed, progress, keyRef,
   for (const key of new Set([...Object.keys(viewed), ...Object.keys(progress)])) {
     const v = viewed[key] || {}, seconds = Math.max(0, Math.min(604800, Number(progress[key]) || 0));
     const duration = Math.max(seconds, Math.min(604800, Number(v.duration) || (v.fraction > 0 && seconds ? seconds/v.fraction : 0)));
-    const entry = {id:fallback(key), seconds, duration, completed:!!v.completed, updated:new Date(Number(v.time) || 0).toISOString()};
+    const entry = {id:fallback(key), seconds:v.completed && !v.resumable ? duration : seconds, duration,
+      completed:!!v.completed, updated:new Date(Number(v.time) || 0).toISOString()};
+    if (Number.isFinite(v.kept?.time) && v.kept.time >= 0 && v.kept.time <= (duration || 604800)) entry.resumeAt = v.kept.time;
     if (v.seriesKey) entry.seriesID = fallback(v.seriesKey);
     const code = /^S(\d+) · E(\d+)$/.exec(v.code || "");
     if (code) { entry.season = Number(code[1]); entry.episode = Number(code[2]); }
@@ -81,9 +83,11 @@ export async function restorePortable(state, keyFor) {
   if (!sections.some(s => s.id === "shortcuts")) sections.unshift({id:"shortcuts", name:"Raccourcis", folder:false, keys:[]});
   for (const h of state.history) {
     const key = await keyFor(h.id);
-    viewed[key] = { completed:h.completed, resumable:!h.completed && h.seconds >= 30, duration:h.duration, fraction:h.duration ? h.seconds/h.duration : 0, time:Date.parse(h.updated),
+    const resumable = h.seconds >= 30 && (!h.duration || (h.seconds / h.duration < 0.95 && h.duration - h.seconds >= 30));
+    viewed[key] = { completed:h.completed, resumable,
+      ...(h.resumeAt != null ? {kept:{time:h.resumeAt, fraction:h.duration ? h.resumeAt/h.duration : undefined}} : {}), duration:h.duration, fraction:h.duration ? h.seconds/h.duration : 0, time:Date.parse(h.updated),
       ...(h.seriesID ? {seriesKey:await keyFor(h.seriesID)} : {}), ...(h.season != null && h.episode != null ? {code:"S"+h.season+" · E"+h.episode} : {}) };
-    if (!h.completed && h.seconds > 0) progress[key] = h.seconds;
+    if (h.seconds > 0 && (!h.completed || resumable)) progress[key] = h.seconds;
   }
   return { collections, sections, viewed, progress, tracks:state.audioPreferences };
 }

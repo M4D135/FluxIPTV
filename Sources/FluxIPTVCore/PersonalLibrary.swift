@@ -141,11 +141,12 @@ public struct PersonalProgress: Codable, Equatable, Sendable, Identifiable {
     public var duration: Double
     public var completed: Bool
     public var updated: Date
+    public var resumeAt: Double?
     public var seriesID: String?
     public var season: Int?
     public var episode: Int?
-    public init(id: String, seconds: Double, duration: Double, completed: Bool, updated: Date = Date(), seriesID: String? = nil, season: Int? = nil, episode: Int? = nil) {
-        self.id = id; self.seconds = seconds; self.duration = duration; self.completed = completed; self.updated = updated
+    public init(id: String, seconds: Double, duration: Double, completed: Bool, updated: Date = Date(), resumeAt: Double? = nil, seriesID: String? = nil, season: Int? = nil, episode: Int? = nil) {
+        self.id = id; self.seconds = seconds; self.duration = duration; self.completed = completed; self.updated = updated; self.resumeAt = resumeAt
         self.seriesID = seriesID; self.season = season; self.episode = episode
     }
 }
@@ -154,6 +155,28 @@ public struct PersonalAudioPreferences: Codable, Equatable, Sendable {
     public var subtitleLanguage = "auto"
     public var subtitleMode = "auto"
     public init() {}
+    public init(_ policy: PlaybackLanguagePolicy) {
+        audioLanguage = policy.audioLanguages.first ?? "auto"
+        subtitleLanguage = policy.subtitleLanguage ?? "auto"
+        switch policy.subtitles {
+        case .remembered: subtitleMode = "auto"
+        case .off: subtitleMode = "off"
+        case .preferred: subtitleMode = "always"
+        case .forced: subtitleMode = "forced"
+        }
+    }
+    public var policy: PlaybackLanguagePolicy {
+        var result = PlaybackLanguagePolicy()
+        result.audioLanguages = audioLanguage == "auto" ? [] : [audioLanguage]
+        result.subtitleLanguage = subtitleLanguage == "auto" ? nil : subtitleLanguage
+        switch subtitleMode {
+        case "off": result.subtitles = .off
+        case "always": result.subtitles = .preferred
+        case "forced": result.subtitles = .forced
+        default: result.subtitles = .remembered
+        }
+        return result
+    }
 }
 public struct PersonalPortableState: Codable, Equatable, Sendable {
     public var favoriteLists: [PersonalFavoriteList] = []
@@ -276,6 +299,9 @@ public enum PersonalLibraryValidation {
         for entry in state.history {
             guard entry.seconds.isFinite, entry.duration.isFinite, (0...604800).contains(entry.seconds), (0...604800).contains(entry.duration),
                   entry.duration == 0 || entry.seconds <= entry.duration, entry.updated.timeIntervalSince1970.isFinite else { throw PersonalLibraryError.invalid("Progression invalide.") }
+            if let seconds = entry.resumeAt, !seconds.isFinite || !(0...604800).contains(seconds) || (entry.duration > 0 && seconds > entry.duration) {
+                throw PersonalLibraryError.invalid("Progression invalide.")
+            }
             if let series = entry.seriesID { try id(series) }
             if let season = entry.season, !(0...10000).contains(season) { throw PersonalLibraryError.invalid("Saison invalide.") }
             if let episode = entry.episode, !(0...100000).contains(episode) { throw PersonalLibraryError.invalid("Épisode invalide.") }
@@ -334,7 +360,7 @@ public struct PersonalBackup: Codable, Equatable, Sendable {
             "preferences": ["hideSpoilers", "homeSections", "availableMinutes", "textScale", "highContrast", "reduceMotion"],
             "portable": ["favoriteLists", "dockSections", "history", "audioPreferences"],
             "favorite": ["id", "name", "kind", "itemIDs", "isDefault"], "dock": ["id", "name", "itemIDs", "parentID", "symbol"],
-            "progress": ["id", "seconds", "duration", "completed", "updated", "seriesID", "season", "episode"],
+            "progress": ["id", "seconds", "duration", "completed", "updated", "resumeAt", "seriesID", "season", "episode"],
             "audio": ["audioLanguage", "subtitleLanguage", "subtitleMode"]]
         guard let allowed = shapes[shape], Set(object.keys).isSubset(of: Set(allowed)) else { throw PersonalLibraryError.invalid("Un champ de sauvegarde n’est pas autorisé.") }
         let arrays = ["profiles": "profile", "hiddenGroups": "group", "collections": "collection", "followedSeries": "follow", "overrides": "override", "smartShelves": "shelf", "favoriteLists": "favorite", "dockSections": "dock", "history": "progress"]

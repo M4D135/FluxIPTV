@@ -13,8 +13,11 @@ export function episodeCode(item) {
     watched at (`kept`), for « non vu » to give it back — one mark made by mistake destroyed it
     (audit of 0.9.61, finding 4). `legacy` is the place an older version kept apart, in seconds. */
 export function watchedEntry(before, { code, seriesKey, legacy } = {}) {
-  const kept = before?.resumable && before.time >= 30 ? { time: before.time, fraction: before.fraction }
-    : Number(legacy) >= 30 ? { time: Number(legacy) } : before?.kept;
+  const seconds = Number(legacy);
+  const oldSeconds = Number(before?.time);
+  const kept = seconds >= 30 && seconds <= 604800 ? { time: seconds, ...(before?.fraction != null ? { fraction: before.fraction } : {}) }
+    : before?.resumable && oldSeconds >= 30 && oldSeconds <= 604800 ? { time: oldSeconds, fraction: before.fraction }
+    : before?.kept;
   return { ...before, seriesKey: seriesKey ?? before?.seriesKey, code: code || before?.code, completed: true, resumable: false,
     fraction: 1, time: before?.time || 0, ...(kept ? { kept } : {}) };
 }
