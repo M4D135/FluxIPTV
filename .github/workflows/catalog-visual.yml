@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 25
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      FLUX_CATALOG_UI_ONLY: 'keys-dossier.png,keys-dossier-reopen.png,keys-dossier-back.png,guide-tv.png,country-search.png'
     steps:
       - uses: actions/checkout@v4
       - name: Record the native environment
