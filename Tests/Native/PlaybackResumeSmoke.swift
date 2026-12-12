@@ -95,7 +95,21 @@ private final class AudioEvidence: @unchecked Sendable {
     private var count = 0
     var blocks: Int { lock.withLock { count } }
 
-    func attach(to item: AVPlayerItem, track: AVAssetTrack) throws {
+    @MainActor private static let attached = NSMapTable<AVPlayerItem, AudioEvidence>.weakToStrongObjects()
+
+    @MainActor static func observing(_ item: AVPlayerItem) throws -> AudioEvidence {
+        guard let track = item.tracks.first(where: { $0.isEnabled && $0.assetTrack?.mediaType == .audio })?.assetTrack
+        else { throw SmokeFailure("The native audio track is missing or disabled") }
+        if let evidence = attached.object(forKey: item) { return evidence }
+        // Replacing an active AVPlayerItem's audio mix can restart its timebase.
+        // Observe an item once, including across fullscreen transitions.
+        let evidence = AudioEvidence()
+        try evidence.attach(to: item, track: track)
+        attached.setObject(evidence, forKey: item)
+        return evidence
+    }
+
+    private func attach(to item: AVPlayerItem, track: AVAssetTrack) throws {
         let retained = Unmanaged.passRetained(self)
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0, clientInfo: retained.toOpaque(),
@@ -252,11 +266,9 @@ enum PlaybackResumeSmoke {
     #endif
 
     @MainActor private static func checkAV(_ controller: PlaybackController, expected: Double) async throws {
-        guard let item = controller.player.currentItem,
-              let track = item.tracks.first(where: { $0.isEnabled && $0.assetTrack?.mediaType == .audio })?.assetTrack
-        else { throw SmokeFailure("The native audio track is missing or disabled") }
-        let audio = AudioEvidence()
-        try audio.attach(to: item, track: track)
+        guard let item = controller.player.currentItem else { throw SmokeFailure("The native item is missing") }
+        let audio = try AudioEvidence.observing(item)
+        let startingBlocks = audio.blocks
         let output: AVPlayerItemVideoOutput
         if let attached = item.outputs.compactMap({ $0 as? AVPlayerItemVideoOutput }).first { output = attached }
         else { output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil); item.add(output) }
@@ -264,9 +276,10 @@ enum PlaybackResumeSmoke {
         var samples = Set<Data>()
         var timestamps: [Double] = []
         var lastFrameTime: Double?
+        var verified = false
         defer {
-            if timestamps.count < 3 || samples.count < 3 || audio.blocks == 0 {
-                print("AV output clock=\(controller.player.currentTime().seconds) lastFrame=\(lastFrameTime.map { String($0) } ?? "none") distinct=\(samples.count) audio=\(audio.blocks) layerReady=\(controller.pictureLayer?.isReadyForDisplay == true)")
+            if !verified {
+                print("AV output clock=\(controller.player.currentTime().seconds) first=\(timestamps.first.map { String($0) } ?? "none") lastFrame=\(lastFrameTime.map { String($0) } ?? "none") distinct=\(samples.count) audio=\(audio.blocks - startingBlocks) layerReady=\(controller.pictureLayer?.isReadyForDisplay == true)")
             }
         }
         try await wait("AVPlayer did not render distinct pictures near \(expected) s", seconds: 10) {
@@ -284,10 +297,11 @@ enum PlaybackResumeSmoke {
                            format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
             samples.insert(Data(pixels))
             timestamps.append(stamp.seconds)
-            return samples.count >= 3 && timestamps.last! > timestamps.first! && audio.blocks > 0
+            return samples.count >= 3 && timestamps.last! > timestamps.first! && audio.blocks > startingBlocks
         }
+        verified = true
         print(String(format: "AVPlayer %.3f–%.3f s, %d distinct frames, %d non-silent PCM blocks",
-                     timestamps.first!, timestamps.last!, samples.count, audio.blocks))
+                     timestamps.first!, timestamps.last!, samples.count, audio.blocks - startingBlocks))
     }
 
     @MainActor private static func vlcDecoder(_ controller: PlaybackController) -> VLCMediaPlayer? {
@@ -576,6 +590,9 @@ enum PlaybackResumeSmoke {
             // No window gets the focus while the screen is locked:
             // FLUX_RESUME_SKIP_FULL_SCREEN=1 leaves that step out.
             if kind == .series, ProcessInfo.processInfo.environment["FLUX_RESUME_SKIP_FULL_SCREEN"] == nil {
+                if engine == .native, let item = playback.player.currentItem {
+                    _ = try AudioEvidence.observing(item)
+                }
                 // ContentView's cinema command operates on the app's key
                 // window. A background accessory window can ignore the toggle.
                 window.makeKeyAndOrderFront(nil)
