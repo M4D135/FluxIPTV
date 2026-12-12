@@ -241,6 +241,17 @@ struct CatalogGroups: Sendable {
         let order = names.indices.sorted { names[$0].localizedStandardCompare(names[$1]) == .orderedAscending }
         var rank = [Int32](repeating: 0, count: names.count)
         for (r, number) in order.enumerated() { rank[number] = Int32(r) }
+        var orderBytes: [UInt8] = [], boundaries: [Int32] = []
+        orderBytes.reserveCapacity(names.count)
+        boundaries.reserveCapacity(ends.count)
+        var start = 0
+        for end in ends {
+            Self.appendOrderKey(names[start..<Int(end)], to: &orderBytes)
+            boundaries.append(Int32(orderBytes.count))
+            start = Int(end)
+        }
+        self.orderKeys = orderBytes
+        self.orderEnds = boundaries
         self.names = names
         self.ofTitle = ofTitle
         self.rank = rank
@@ -348,6 +359,17 @@ struct CatalogSearchKeys: Sendable {
             CatalogSearch.append(item.name, to: &names)
             ends.append(Int32(names.count))
         }
+        var orderBytes: [UInt8] = [], boundaries: [Int32] = []
+        orderBytes.reserveCapacity(names.count)
+        boundaries.reserveCapacity(ends.count)
+        var start = 0
+        for end in ends {
+            Self.appendOrderKey(names[start..<Int(end)], to: &orderBytes)
+            boundaries.append(Int32(orderBytes.count))
+            start = Int(end)
+        }
+        self.orderKeys = orderBytes
+        self.orderEnds = boundaries
         self.names = names
         self.ends = ends
         self.groups = groups.names.map(CatalogSearch.fold)
@@ -406,24 +428,52 @@ struct CatalogSearchKeys: Sendable {
         }
     }
 
-    /// The folded names of two positions compared as bytes (lot C2, mission
-    /// 0.9.64): the order of the page at the case and the accents near, for
-    /// the price of a byte comparison instead of a collation per pair — two
-    /// millions of comparisons of 120 000 titles took several seconds of an
-    /// A8 core with a collation, and the folded bytes are already kept here.
-    /// What changes face to a collation per pair: numbers sort as bytes
-    /// (« Film 10 » before « Film 2 », as the page sorts them without its
-    /// numeric option) and ligatures a folding does not undo (Æ, Œ) sort
-    /// after the ASCII, at their UTF-8 bytes.
-    func compare(_ left: Int, _ right: Int) -> ComparisonResult {
-        let leftStart = left == 0 ? 0 : Int(ends[left - 1]), leftEnd = Int(ends[left])
-        let rightStart = right == 0 ? 0 : Int(ends[right - 1]), rightEnd = Int(ends[right])
-        let shared = min(leftEnd - leftStart, rightEnd - rightStart)
-        for offset in 0..<shared where names[leftStart + offset] != names[rightStart + offset] {
-            return names[leftStart + offset] < names[rightStart + offset] ? .orderedAscending : .orderedDescending
+    /// Each decimal run is encoded as its significant length and digits at build time.
+    /// Comparing keys costs one byte comparison, even for an integer too large for Int.
+    /// A zero terminates a text run, so a shared text prefix sorts first.
+    private let orderKeys: [UInt8]
+    private let orderEnds: [Int32]
+
+    private static func appendOrderKey(_ name: ArraySlice<UInt8>, to bytes: inout [UInt8]) {
+        var i = name.startIndex
+        while i < name.endIndex {
+            let digit = name[i] &- 48 < 10
+            if !digit {
+                while i < name.endIndex, name[i] &- 48 >= 10 {
+                    // Escape low bytes, reserving zero for the end of a text run.
+                    let byte = name[i]
+                    if byte < 2 { bytes.append(1); bytes.append(byte + 1) } else { bytes.append(byte) }
+                    i += 1
+                }
+                bytes.append(0)
+            } else {
+                let start = i
+                while i < name.endIndex, name[i] &- 48 < 10 { i += 1 }
+                var significant = start
+                while significant + 1 < i, name[significant] == 48 { significant += 1 }
+                bytes.append(48)
+                let length = UInt32(i - significant)
+                // Variable length prefix keeps short numbers compact.
+                let width = max(1, (32 - length.leadingZeroBitCount + 7) / 8)
+                bytes.append(UInt8(width))
+                for n in (0..<width).reversed() { bytes.append(UInt8(truncatingIfNeeded: length >> (n * 8))) }
+                bytes.append(contentsOf: name[significant..<i])
+            }
         }
-        if leftEnd - leftStart == rightEnd - rightStart { return .orderedSame }
-        return leftEnd - leftStart < rightEnd - rightStart ? .orderedAscending : .orderedDescending
+    }
+
+    func compare(_ left: Int, _ right: Int) -> ComparisonResult {
+        let a = left == 0 ? 0 : Int(orderEnds[left - 1]), b = right == 0 ? 0 : Int(orderEnds[right - 1])
+        let aCount = Int(orderEnds[left]) - a, bCount = Int(orderEnds[right]) - b
+        let shared = min(aCount, bCount)
+        if shared > 0 {
+            let difference = orderKeys.withUnsafeBufferPointer {
+                memcmp($0.baseAddress! + a, $0.baseAddress! + b, shared)
+            }
+            if difference != 0 { return difference < 0 ? .orderedAscending : .orderedDescending }
+        }
+        if aCount == bCount { return .orderedSame }
+        return aCount < bCount ? .orderedAscending : .orderedDescending
     }
 
     /// The positions whose titles can hold `needle` of two bytes and more, in
