@@ -227,27 +227,15 @@ struct MediaDetailPresentation: View {
         return rows
     }
 
-    /// P8 piste 2 (mission 0.9.64, 11/12 — « ameliore la fluidité sur les
-    /// machines faibles », David ; les deux pauses mesurées sur l'Apple TV HD
-    /// « Chambre ») : à sa première ouverture, la fiche instancie une chaîne
-    /// de modificateurs très profonde — les piles de l'appareil la nomment
-    /// dans 15 à 25 % de la pause d'ouverture. Derrière
-    /// FLUX_P8_FICHE_ANYVIEW=1, deux frontières AnyView coupent cette chaîne
-    /// en trois maillons : le contenu de la feuille, la présentation et la
-    /// queue de comportements s'instancient chacun pour son compte, au lieu
-    /// d'une seule chaîne de vingt maillons. La variable ne se pose jamais
-    /// sur une Apple TV livrée — éteint par défaut, la chaîne rendue est
-    /// exactement celle d'aujourd'hui, modificateurs et ordre compris. C'est
-    /// la mesure sur l'appareil qui décide : allumer par défaut, ou retirer
-    /// la piste (Claude, avec l'accord de David).
-    private static let p8AnyViewBoundary = ProcessInfo.processInfo.environment["FLUX_P8_FICHE_ANYVIEW"] == "1"
-
+    /// P8 (mission 0.9.64, 11/12 — « ameliore la fluidité sur les machines
+    /// faibles », David) : la piste AnyView (FLUX_P8_FICHE_ANYVIEW) a été mesurée
+    /// sur l'Apple TV HD « Chambre » et retirée (P8-fin, section du 11/12 vers
+    /// 23 h) — seule, elle gagnait 0,1 s, et avec la préchauffe elle ne gagne
+    /// plus rien. Le corps rendu est la chaîne d'aujourd'hui, sans `if` ni
+    /// AnyView : le contenu de la feuille, la présentation et la queue de
+    /// comportements s'instancient dans une seule chaîne de modificateurs.
     var body: some View {
-        if Self.p8AnyViewBoundary {
-            sheetBehaviour(AnyView(sheetPresentation(AnyView(sheetContent))))
-        } else {
-            sheetBehaviour(sheetPresentation(sheetContent))
-        }
+        sheetBehaviour(sheetPresentation(sheetContent))
     }
 
     /// The sheet itself: the whole description when it is open, else the

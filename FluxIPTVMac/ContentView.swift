@@ -266,19 +266,36 @@ struct FluxScreen: View, Equatable {
     @AppStorage(DeskFolds.storageKey) private var deskFolds = DeskFolds()
     @State private var remoteNavigationActive = false
     #if os(tvOS)
-    /// P8 piste 3 (mission 0.9.64, 11/12 — « ameliore la fluidité sur les
-    /// machines faibles », David; the two pauses measured on the Apple TV HD
-    /// « Chambre »): behind FLUX_P8_PRECHAUFFE=1, the fiche of a film and the
-    /// fiche of a series mount once, hidden, behind the screen, after the
-    /// first screen is placed — their types are instantiated at rest rather
-    /// than at the first opening, which pays 966 ms on an A8 core. The
-    /// variable is read once in the launch environment and never poses on a
-    /// delivered Apple TV: off by default, nothing mounts and nothing changes
-    /// for David until the measure has spoken (Claude, with David's accord,
-    /// will light it by default or remove the piste).
-    private static let p8Prechauffe = ProcessInfo.processInfo.environment["FLUX_P8_PRECHAUFFE"] == "1"
-    /// Once per launch: the flag never comes back down.
+    /// P8 (mission 0.9.64, 11/12 — « ameliore la fluidité sur les machines
+    /// faibles », David ; les pauses mesurées sur l'Apple TV HD « Chambre »,
+    /// puis la préchauffe corrigée par le banc de Claude, 11/12 au soir) : la
+    /// fiche d'un film et la fiche d'une série montent une fois, cachées,
+    /// derrière l'écran, au repos — leurs types s'instancient avant la
+    /// première ouverture, qui paie ~1 s sur un cœur d'A8 ; la préchauffe la
+    /// descend à 616 ms (banc de Claude sur « Chambre », 11/12 au soir). C'est
+    /// le défaut sur une machine modeste (le même critère que P3) ;
+    /// FLUX_P8_PRECHAUFFE=1 la force sur toute machine et FLUX_P8_PRECHAUFFE=0
+    /// l'éteint, pour que le banc compare avec et sans.
+    /// Une Apple TV livrée qui n'est pas modeste ne la pose jamais : rien ne
+    /// monte, rien ne change.
+    private static let p8Prechauffe: Bool = {
+        guard let posed = ProcessInfo.processInfo.environment["FLUX_P8_PRECHAUFFE"] else { return FluxGraphics.device.modest }
+        return posed == "1"
+    }()
+    /// Once per launch: the task is armed once, and the flags never come back down.
+    @State private var p8PreheatArmed = false
     @State private var p8PreheatMounted = false
+    /// The hidden fiches unmount two seconds after their mount (banc de
+    /// Claude, 11/12 au soir) : les types, les métadonnées et les conformités
+    /// instanciés restent au processus ; démontés, ils ne se redessinent plus
+    /// à chaque mouvement de la télécommande. L'attente l'emploie aussi : une
+    /// fiche ouverte avant le montage lève le drapeau, et la préchauffe ne se
+    /// lance pas — son ouverture instancierait les types de toute façon.
+    @State private var p8PreheatDone = false
+    /// Une source fixe pour les deux fiches cachées (banc de Claude, 11/12 au
+    /// soir) : un UUID() neuf à chaque rendu changeait le titre caché et les
+    /// faisait redessiner à chaque mouvement.
+    private static let p8PreheatSource = UUID()
     #endif
     #if os(macOS)
     @State private var hoveredCatalogItemID: String?
@@ -1064,15 +1081,24 @@ struct FluxScreen: View, Equatable {
     }
 
     #if os(tvOS)
-    /// After the first screen is placed, and after a quiet beat so the mount
-    /// does not compete with its composition, the two hidden fiches stand for
-    /// the life of the screen. Once per launch.
+    /// Once per launch, after the first screen is placed: the two hidden
+    /// fiches mount when the remote has fallen quiet for a second and a half
+    /// — the `lastRemoteServed` of P3 — and unmount two seconds after their
+    /// mount. A fiche that opens before the mount cancels it: its opening
+    /// instantiates the types anyway, and the work would be paid twice.
     private func armP8Preheat() {
-        guard Self.p8Prechauffe, !p8PreheatMounted else { return }
+        guard Self.p8Prechauffe, !p8PreheatArmed else { return }
+        p8PreheatArmed = true
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled else { return }
+            while library.remoteRested < 1.5 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled else { return }
+                if heldItem != nil { p8PreheatDone = true; return }
+            }
+            guard heldItem == nil else { p8PreheatDone = true; return }
             p8PreheatMounted = true
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            p8PreheatDone = true
         }
     }
 
@@ -1084,7 +1110,7 @@ struct FluxScreen: View, Equatable {
     /// trailer, focus).
     @ViewBuilder
     private var p8FichePreheat: some View {
-        if Self.p8Prechauffe, p8PreheatMounted {
+        if Self.p8Prechauffe, p8PreheatMounted, !p8PreheatDone {
             ZStack {
                 p8PreheatFiche(id: "p8-prechauffe-film", name: "P8 préchauffe film", kind: .movie, series: false)
                 p8PreheatFiche(id: "p8-prechauffe-serie", name: "P8 préchauffe série", kind: .series, series: true)
@@ -1107,7 +1133,7 @@ struct FluxScreen: View, Equatable {
     /// One hidden fiche of P8: a dummy title with no picture and no address,
     /// side effects off, so that only its types are instantiated.
     private func p8PreheatFiche(id: String, name: String, kind: IPTVMediaKind, series: Bool) -> some View {
-        MediaDetailPresentation(item: IPTVItem(id: id, sourceID: UUID(), name: name, group: "",
+        MediaDetailPresentation(item: IPTVItem(id: id, sourceID: Self.p8PreheatSource, name: name, group: "",
                                                logoURL: nil, kind: kind, directURL: nil, xtreamStreamID: nil,
                                                fileExtension: nil, isSeriesCollection: series),
                                 details: IPTVDetails(), close: {}, play: {}, playEpisode: { _, _ in },
@@ -1139,8 +1165,9 @@ struct FluxScreen: View, Equatable {
             // faces drawn as a text of its own.
             .contentTransition(.identity)
             #if os(tvOS)
-            // P8 piste 3: the hidden fiches mount once, behind the screen,
-            // after the first screen is placed — out of every focus section.
+            // P8: the hidden fiches mount once, behind the screen, when the
+            // remote falls quiet — out of every focus section, and never when
+            // a fiche opened first.
             .background(alignment: .topLeading) { p8FichePreheat }
             .onAppear { armP8Preheat() }
             #endif

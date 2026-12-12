@@ -99,6 +99,10 @@ final class IPTVLibrary: ObservableObject {
     /// When the remote last served a browse change (lot P3, mission 0.9.64):
     /// the background list refresh of a modest machine waits for its rest.
     private var lastRemoteServed = Date()
+    /// How long the remote has last served, in seconds (lot P3): what waits for
+    /// a rest reads it — the background list refresh above, and the hidden
+    /// preheat of a modest machine (lot P8-fin), which waits a second and a half.
+    var remoteRested: TimeInterval { max(0, Date().timeIntervalSince(lastRemoteServed)) }
     /// The warming of the guide of the channels a screen will likely ask for.
     private var guideWarmTask: Task<Void, Never>?
     @Published private(set) var selectedSourceID: UUID?
@@ -1402,7 +1406,7 @@ final class IPTVLibrary: ObservableObject {
             if FluxGraphics.device.modest {
                 while !Task.isCancelled {
                     guard self.loadID == token, self.selectedSourceID == id else { return }
-                    let rested = Duration.seconds(max(0, Date().timeIntervalSince(self.lastRemoteServed)))
+                    let rested = Duration.seconds(self.remoteRested)
                     if BackgroundWork.refreshOwed(modest: true, remoteRested: rested) { break }
                     try? await Task.sleep(for: .seconds(5))
                 }
