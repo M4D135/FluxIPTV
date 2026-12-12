@@ -111,6 +111,16 @@ public struct FavoritePresets: Codable, Sendable {
         return true
     }
 
+    @discardableResult public mutating func remapKnownWorks(_ aliases: [String: String]) -> Bool {
+        guard !aliases.isEmpty else { return false }
+        var changed = false
+        for n in lists.indices where !lists[n].itemIDs.isDisjoint(with: aliases.keys) {
+            let ids = Set(lists[n].itemIDs.map { aliases[$0] ?? $0 })
+            if ids != lists[n].itemIDs { lists[n].itemIDs = ids; changed = true }
+        }
+        return changed
+    }
+
     public mutating func removeSource(_ sourceID: UUID) {
         let prefix = sourceID.uuidString + ":"
         for i in lists.indices { lists[i].itemIDs = Set(lists[i].itemIDs.filter { !$0.hasPrefix(prefix) }) }

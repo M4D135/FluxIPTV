@@ -7,7 +7,7 @@ final class HomeShelfTests: XCTestCase {
     private func title(_ id: String, kind: IPTVMediaKind = .movie, name: String? = nil, group: String = "FR | Action", number: String? = nil,
                        picture: Bool = true) -> IPTVItem {
         IPTVItem(id: id, sourceID: source, name: name ?? "Titre \(id)", group: group, logoURL: picture ? URL(string: "https://pictures.invalid/\(id).jpg") : nil,
-                 kind: kind, directURL: nil, xtreamStreamID: number, fileExtension: nil)
+                 kind: kind, directURL: nil, xtreamStreamID: number, fileExtension: nil, addedOn: number.flatMap(Int.init))
     }
     private func ids(_ group: HomeShelf.Group) -> [String] { group.tiles.map(\.id) }
 
@@ -27,6 +27,12 @@ final class HomeShelfTests: XCTestCase {
         // The order of the catalogue says nothing.
         XCTAssertEqual(HomePicks.newest(of: films.reversed()).map(\.id), ["3", "4", "1"])
         XCTAssertEqual(HomePicks.newest(of: [IPTVItem]()).map(\.id), [])
+    }
+
+    func testProviderNumbersAreNotDates() {
+        let undated = IPTVItem(id: "z", sourceID: source, name: "Large ID", group: "", logoURL: nil,
+                               kind: .movie, directURL: nil, xtreamStreamID: "90000000", fileExtension: nil)
+        XCTAssertTrue(HomePicks.newest(of: [undated], pictures: false).isEmpty)
     }
 
     func testTheNewestTitlesAreThoseOfTheUser() {

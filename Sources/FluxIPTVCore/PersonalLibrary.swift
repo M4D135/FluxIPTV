@@ -35,6 +35,17 @@ public struct PersonalPreferences: Codable, Equatable, Sendable {
     public var highContrast = false
     public var reduceMotion = false
     public init() {}
+    public init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hideSpoilers = try c.decodeIfPresent(Bool.self, forKey: .hideSpoilers) ?? hideSpoilers
+        homeSections = try c.decodeIfPresent([String].self, forKey: .homeSections) ?? homeSections
+        availableMinutes = try c.decodeIfPresent(Int.self, forKey: .availableMinutes) ?? availableMinutes
+        textScale = try c.decodeIfPresent(Double.self, forKey: .textScale) ?? textScale
+        highContrast = try c.decodeIfPresent(Bool.self, forKey: .highContrast) ?? highContrast
+        reduceMotion = try c.decodeIfPresent(Bool.self, forKey: .reduceMotion) ?? reduceMotion
+    }
+
 }
 
 public struct PersonalCollection: Codable, Equatable, Sendable, Identifiable {
@@ -318,7 +329,7 @@ public struct PersonalBackup: Codable, Equatable, Sendable {
             "group": ["sourceID", "name"], "collection": ["id", "name", "itemIDs"],
             "follow": ["id", "sourceID", "name", "episodeIDs", "newEpisodeIDs", "initialized", "observedAt"],
             "override": ["id", "title", "synopsis", "artworkURL", "tmdbID"],
-            "shelf": ["id", "name", "kind", "query", "order", "sourceID"],
+            "shelf": ["id", "name", "kind", "query", "order", "sourceID", "languageCodes", "enabled"],
             "query": ["text", "genre", "person", "minYear", "maxYear", "minMinutes", "maxMinutes", "watched"],
             "preferences": ["hideSpoilers", "homeSections", "availableMinutes", "textScale", "highContrast", "reduceMotion"],
             "portable": ["favoriteLists", "dockSections", "history", "audioPreferences"],
@@ -331,7 +342,7 @@ public struct PersonalBackup: Codable, Equatable, Sendable {
         for (key, child) in object {
             if let childShape = arrays[key] { guard let values = child as? [Any] else { throw PersonalLibraryError.invalid("Liste de sauvegarde invalide.") }; for value in values { try strictKeys(value, shape: childShape, depth: depth + 1) } }
             else if let childShape = children[key] { try strictKeys(child, shape: childShape, depth: depth + 1) }
-            else if ["allowedIDs", "hiddenIDs", "itemIDs", "episodeIDs", "newEpisodeIDs", "homeSections"].contains(key) {
+            else if ["allowedIDs", "hiddenIDs", "itemIDs", "episodeIDs", "newEpisodeIDs", "homeSections", "languageCodes"].contains(key) {
                 guard let values = child as? [String], Set(values).count == values.count else { throw PersonalLibraryError.invalid("Liste invalide ou identifiants en double.") }
             }
             else if child is [String: Any] { throw PersonalLibraryError.invalid("Objet inattendu dans la sauvegarde.") }

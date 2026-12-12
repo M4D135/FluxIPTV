@@ -22,8 +22,41 @@ public struct CatalogVersions: Sendable {
         self.init(unique, places: places, previous: previous)
     }
 
-    init(_ items: [IPTVItem], places: [String: Int32], previous: CatalogVersions? = nil) {
+    init(_ items: [IPTVItem], places: [String: Int32], previous: CatalogVersions? = nil, sourceVersions: CatalogVersions? = nil) {
         self.items = items; self.places = places
+        let partitions: [String: [Int32]]
+        if let sourceVersions {
+            var kept: [String: [Int32]] = [:]
+            for (position, item) in items.enumerated() {
+                if let key = sourceVersions.key(for: item.id) { kept[key, default: []].append(Int32(position)) }
+            }
+            partitions = kept
+        } else { partitions = Self.partitions(items) }
+        var members: [String: [Int32]] = [:], aliases: [String: String] = [:]
+        var keys: [String: String] = [:], representatives: [String: String] = [:]
+        for (key, positions) in partitions {
+            guard let first = positions.min(by: { items[Int($0)].id < items[Int($1)].id }) else { continue }
+            let representative = items[Int(first)].id
+            representatives[key] = representative
+            if positions.count > 1 { members[representative] = positions }
+            for position in positions {
+                let id = items[Int(position)].id
+                keys[id] = key
+                if id != representative { aliases[id] = representative }
+            }
+        }
+        if let previous {
+            for (id, key) in previous.workKeys where places[id] == nil {
+                guard let representative = representatives[key] else { continue }
+                aliases[id] = representative
+                keys[id] = key
+            }
+        }
+        self.members = members; self.aliases = aliases
+        workKeys = keys; representativeByKey = representatives
+    }
+
+    private static func partitions(_ items: [IPTVItem]) -> [String: [Int32]] {
         struct Bucket {
             var positions: [Int32] = []
             var years: Set<Int> = []
@@ -58,33 +91,12 @@ public struct CatalogVersions: Sendable {
                 }
             }
         }
-        var members: [String: [Int32]] = [:], aliases: [String: String] = [:]
-        var keys: [String: String] = [:], representatives: [String: String] = [:]
-        for (key, positions) in partitions {
-            guard let first = positions.min(by: { items[Int($0)].id < items[Int($1)].id }) else { continue }
-            let representative = items[Int(first)].id
-            representatives[key] = representative
-            if positions.count > 1 { members[representative] = positions }
-            for position in positions {
-                let id = items[Int(position)].id
-                keys[id] = key
-                if id != representative { aliases[id] = representative }
-            }
-        }
-        if let previous {
-            for (id, key) in previous.workKeys where places[id] == nil {
-                guard let representative = representatives[key] else { continue }
-                aliases[id] = representative
-                keys[id] = key
-            }
-        }
-        self.members = members; self.aliases = aliases
-        workKeys = keys; representativeByKey = representatives
+        return partitions
     }
-
     public func representativeID(for id: String) -> String { aliases[id] ?? id }
     public func rawItem(id: String) -> IPTVItem? { places[id].map { items[Int($0)] } }
     public func representative(for id: String) -> IPTVItem? { rawItem(id: representativeID(for: id)) }
+    public func representativeID(forKey key: String) -> String? { representativeByKey[key] }
     public func key(for id: String) -> String? { workKeys[id] }
     public func variants(for id: String) -> [IPTVItem] {
         let representative = representativeID(for: id)
@@ -154,6 +166,7 @@ public struct CatalogVersions: Sendable {
     }
     private static func identity(_ item: IPTVItem) -> Identity? {
         guard item.kind != .series || item.isSeriesCollection else { return nil }
+        if item.kind == .live, item.epgChannelID?.isEmpty != false { return nil }
         let tmdb = item.details.tmdbID?.trimmingCharacters(in: .whitespacesAndNewlines)
         let validTMDB = tmdb.map { !$0.isEmpty && $0.count <= 9 && $0.first != "0" && $0.utf8.allSatisfy { (48...57).contains($0) } } ?? false
         var year = CatalogQuery.year(item.details.year)

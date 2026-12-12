@@ -63,5 +63,8 @@ public struct ViewingHistory: Codable, Sendable {
         entries[id] = Entry(id: id, seconds: place, duration: old.duration, updated: old.updated)
     }
     public mutating func remove(id: String) { entries.removeValue(forKey: id) }
+    public mutating func restoreEntries(_ ids: Set<String>, from previous: Self) {
+        for id in ids { entries[id] = previous.entries[id] }
+    }
     public mutating func clear() { entries.removeAll() }
 }
