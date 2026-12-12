@@ -759,9 +759,10 @@ struct MediaDetailPresentation: View {
             let wide = true
             #endif
             let padding = wide ? Desk.tv(60) : 24
+            let inset = Desk.pt(12)
             let lineSpacing = Desk.tv(10)
-            let textWidth = min(geometry.size.width, contentWidth) - 2 * padding
-            let room = max(textSize * 2, geometry.size.height - 2 * padding - titleSize * 1.7 - Desk.tv(60))
+            let textWidth = min(geometry.size.width - 2 * inset, contentWidth) - 2 * padding
+            let room = max(textSize * 2, geometry.size.height - 2 * (padding + inset) - titleSize * 1.7 - Desk.tv(60))
             let fitted = Self.fittedDescriptionSize(synopsis, width: textWidth, height: room, textSize: textSize, lineSpacing: lineSpacing)
             let chunks = fitted.scrollable
                 ? MediaDetailReading.pages(synopsis, width: textWidth, height: room / 3, navigationHeight: 0, fontSize: fitted.size, lineSpacing: lineSpacing)
@@ -804,7 +805,7 @@ struct MediaDetailPresentation: View {
             .padding(padding)
             .frame(maxWidth: contentWidth, maxHeight: .infinity)
             .fluxWindow(radius: Desk.tv(26))
-            .padding(Desk.pt(12))
+            .padding(inset)
             .frame(maxWidth: .infinity)
             #if os(macOS) || os(tvOS)
             .background(fullScreenBackdrop)
