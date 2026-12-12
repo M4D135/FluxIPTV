@@ -455,6 +455,52 @@ enum PlaybackResumeSmoke {
         }
         print("\(engine.rawValue) · interrupted resume, then real missing-media error")
 
+        if engine == .native {
+            let alternative = IPTVItem(id: "qa-alternative", sourceID: resumed.sourceID, name: "Version HD", group: "Integration", logoURL: nil,
+                                       kind: .movie, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov")
+            let unrelated = IPTVItem(id: "other-source", sourceID: UUID(), name: "Version HD", group: "Integration", logoURL: nil,
+                                     kind: .movie, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov")
+            playback.historyIDForItem = { $0.id == alternative.id ? id : $0.id }
+            playback.fallbackOptions = { _ in [resumed, alternative, unrelated] }
+            playback.fallbackURLs = { item in item.id == alternative.id ? [mediaURL] : [] }
+            guard playback.availableFallbacks.map(\.id) == [alternative.id] else { throw SmokeFailure("Fallback list crossed source or repeated the failed version") }
+            playback.playFallback(unrelated.id)
+            guard playback.playingItem?.id == id else { throw SmokeFailure("An unrelated version was opened") }
+            playback.playFallback(alternative.id)
+            try await wait("Explicit alternative did not resume the same work", playback: playback) {
+                !playback.opening && playback.isPlaying && playback.playingItem?.id == alternative.id
+            }
+            try await checkAV(playback, expected: 64)
+            playback.stop()
+            playback.historyIDForItem = { $0.id }
+            playback.fallbackOptions = { _ in [] }
+            print("AVPlayer · explicit equivalent version and its actual frames at the shared bookmark")
+
+            let channel = IPTVItem(id: "qa-live", sourceID: resumed.sourceID, name: "Chaîne", group: "TV", logoURL: nil,
+                                   kind: .live, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov",
+                                   catchup: IPTVCatchup(kind: .template, days: 1, mode: "append", template: "?utc={utc}"))
+            let now = Date()
+            let show = EPGProgramme(channelID: "qa", title: "Programme passé", start: now.addingTimeInterval(-3600),
+                                    end: now.addingTimeInterval(-1800))
+            guard let replay = CatchupPlayback.item(channel: channel, programme: show, liveURL: mediaURL, now: now),
+                  let address = replay.directURL else { throw SmokeFailure("Local archive fixture did not resolve") }
+            playback.play(replay, urls: [address])
+            try await wait("Archive fixture never played", playback: playback) {
+                playback.isPlaying && !playback.opening && playback.playingItem?.id == replay.id
+            }
+            try await checkAV(playback, expected: 0)
+            playback.replayChannel = { $0 == replay ? channel : nil }
+            playback.fallbackURLs = { $0 == channel ? [mediaURL] : [] }
+            playback.returnToLive()
+            try await wait("Return to the archive's live channel did not open", playback: playback) {
+                playback.playingItem?.id == channel.id && playback.isPlaying && !playback.opening
+            }
+            playback.stop()
+            playback.replayChannel = { _ in nil }
+            playback.fallbackURLs = { _ in [] }
+            print("AVPlayer · supplier-template replay using loopback fixture, distinct media and return to live")
+        }
+
         #if os(macOS)
         let windowProbe = FullScreenProbe()
         window.delegate = windowProbe
