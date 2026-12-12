@@ -92,6 +92,21 @@ final class CatalogProjectionTests: XCTestCase {
         XCTAssertTrue(prefs.hideSpoilers); XCTAssertEqual(prefs.homeSections, PersonalPreferences.sections)
     }
 
+    func testWorkReferencesAreDurableAtomicAndScopedToExactProfileID() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalLibraryStore(directory: root)
+        let id = String(repeating: "A", count: 256)
+        try store.saveWorkReferences(.init(keys: ["old": "work"], anchors: ["work": "old"]), for: id)
+        let restored = try XCTUnwrap(PersonalLibraryStore(directory: root).workReferences(for: id))
+        XCTAssertEqual(restored.keys["old"], "work")
+        XCTAssertEqual(restored.anchors["work"], "old")
+        XCTAssertNil(try store.workReferences(for: id.lowercased()))
+        XCTAssertThrowsError(try store.saveWorkReferences(.init(), for: "../bad"))
+        try store.removeWorkReferences(for: id)
+        XCTAssertNil(try store.workReferences(for: id))
+    }
+
     #if canImport(CommonCrypto)
     func testParentLockPersistsCooldownBetweenInstances() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -441,7 +441,7 @@ struct PlaybackSettingsView: View {
                         #endif
                         .task(id: initialFolderID) {
                             guard page == .dock, !revealedFolder, let id = initialFolderID,
-                                  library.dockShelf.section(id: id) != nil else { return }
+                                  library.visibleDockShelf.section(id: id) != nil else { return }
                             await Task.yield()
                             guard !Task.isCancelled else { return }
                             proxy.scrollTo("folder-row-" + id, anchor: .center)
@@ -1182,9 +1182,9 @@ struct PlaybackSettingsView: View {
             section("Raccourcis et dossiers", "Une chaîne, un film, une série, une saison ou un épisode se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un appui long sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran.") {
                 DeskToggle(title: "Afficher la vidéo en cours", isOn: $dockShowsResume)
                 DeskToggle(title: "Afficher les récents", isOn: $dockRecents)
-                ForEach(library.dockShelf.tree, id: \.section.id) { node in dockSectionRows(node.section, depth: node.depth) }
+                ForEach(library.visibleDockShelf.tree, id: \.section.id) { node in dockSectionRows(node.section, depth: node.depth) }
                 newDockFolderRow
-                ForEach(library.dockShelf.stacks.compactMap { library.presets.list(id: $0) }) { list in
+                ForEach(library.visibleDockShelf.stacks.compactMap { library.presets.list(id: $0) }) { list in
                     HStack(spacing: Desk.pt(12)) {
                         Image(systemName: "folder.fill").font(Desk.system(16, .medium))
                             .foregroundStyle(FluxDockItem.favorites.tint).frame(width: Desk.pt(38), height: Desk.pt(38))
@@ -1312,7 +1312,7 @@ struct PlaybackSettingsView: View {
     /// Where a folder may go from where it is: the bar, then each folder
     /// that can take it. OK on its key moves it to the next one.
     private func moveDockFolder(_ part: DockSection) {
-        let shelf = library.dockShelf
+        let shelf = library.visibleDockShelf
         let places: [String?] = [nil] + shelf.tree.filter { $0.section.isFolder }.map { Optional($0.section.id) }
         let start = places.firstIndex(of: part.parentID) ?? 0
         for step in 1..<max(2, places.count) {
@@ -1326,7 +1326,7 @@ struct PlaybackSettingsView: View {
     /// and its icon.
     @ViewBuilder private func dockSectionRows(_ part: DockSection, depth: Int = 0) -> some View {
         let shown = part.shortcuts.filter { $0.sourceID == library.selectedSourceID }
-        let inside = library.dockShelf.folders(in: part.id).count
+        let inside = library.visibleDockShelf.folders(in: part.id).count
         // The section kept by default bears the name the app gave it.
         let name = part.isDefault ? InterfaceLanguage.text(part.name) : part.name
         let tint = part.isFolder ? FluxDockItem.favorites.tint : Color.white.opacity(0.85)

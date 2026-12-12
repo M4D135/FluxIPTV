@@ -7793,7 +7793,7 @@ extension FluxScreen {
     func dockPlan(hero: Bool = false) -> DockPlan {
         let layout = dockLayout(hero: hero)
         guard !layout.compact else { return DockPlan(arrangement: layout.arrangement) }
-        let shelf = library.dockShelf, arrangement = layout.arrangement, room = layout.room, resume = layout.resume
+        let shelf = library.visibleDockShelf, arrangement = layout.arrangement, room = layout.room, resume = layout.resume
         let stacks = arrangement.entries.compactMap { entry -> String? in
             switch entry {
             case .stack(let id):
@@ -7899,7 +7899,7 @@ extension FluxScreen {
                                 full: "\(name) · \(list?.kind.frenchTitle ?? "Favoris") · \(count) \(count == 1 ? "titre" : "titres")",
                                 face: .folder(covers: dockListItems(listID, limit: 3), count: count, symbol: "star.fill"))
             case .folder(let sectionID):
-                let shelf = library.dockShelf
+                let shelf = library.visibleDockShelf
                 let folder = shelf.section(id: sectionID)
                 let titles = shelf.titles(under: sectionID, sourceID: library.selectedSourceID)
                 let inside = shelf.descendants(of: sectionID).count
@@ -7952,7 +7952,7 @@ extension FluxScreen {
             let rows = dockListItems(listID, limit: fanRoom).map { DockFanRow(shortcut: DockShortcut(item: $0), item: $0) }
             return DockFan(anchorID: id, title: list.name, rows: rows, more: max(0, list.itemIDs.count - rows.count), listTitle: nil)
         case .folder(let top):
-            let shelf = library.dockShelf, source = library.selectedSourceID
+            let shelf = library.visibleDockShelf, source = library.selectedSourceID
             // The folder of the bar, or one that was opened inside it.
             let inner = dockFanFolder.flatMap { id in shelf.path(to: id).contains { $0.id == top } ? shelf.section(id: id) : nil }
             guard let shown = inner ?? shelf.section(id: top) else { return nil }
@@ -7988,8 +7988,8 @@ extension FluxScreen {
                 var row: DockFanRow
                 switch entry {
                 case .folder(let folderID):
-                    guard let folder = library.dockShelf.section(id: folderID) else { continue }
-                    let titles = library.dockShelf.titles(under: folderID, sourceID: library.selectedSourceID)
+                    guard let folder = library.visibleDockShelf.section(id: folderID) else { continue }
+                    let titles = library.visibleDockShelf.titles(under: folderID, sourceID: library.selectedSourceID)
                     row = DockFanRow(folder: folderID, name: folder.name, count: titles.count, symbol: folder.symbol,
                                      covers: titles.prefix(1).compactMap { dockItem($0) })
                 case .stack(let listID):
@@ -8060,7 +8060,7 @@ extension FluxScreen {
         guard let physical = dockFan else { return false }
         let anchor = physical == DockEntry.moreID ? overflowChild?.id ?? physical : physical
         if dockFanPage > 0 { dockFanPage -= 1; focusFan(nil); return true }
-        guard let inner = dockFanFolder, let parent = library.dockShelf.section(id: inner)?.parentID else {
+        guard let inner = dockFanFolder, let parent = library.visibleDockShelf.section(id: inner)?.parentID else {
             if physical == DockEntry.moreID, let child = overflowChild {
                 overflowChild = nil
                 dockFanPage = overflowPage
@@ -8191,8 +8191,8 @@ extension FluxScreen {
             // that it keeps at any depth, never in the settings (David, 6/12).
             let folderID = dockFanFolder ?? String(id.dropFirst(DockEntry.folderPrefix.count))
             dockFan = nil
-            guard let folder = library.dockShelf.section(id: folderID) else { return }
-            let kept = library.dockShelf.titles(under: folderID, sourceID: library.selectedSourceID)
+            guard let folder = library.visibleDockShelf.section(id: folderID) else { return }
+            let kept = library.visibleDockShelf.titles(under: folderID, sourceID: library.selectedSourceID)
             enterFavorites()
             selectFavoriteShelf(folder, kind: kept.first?.kind ?? library.contentKind)
             #if os(tvOS)
@@ -8212,15 +8212,15 @@ extension FluxScreen {
                 return nil
             }.first
             dockFan = nil
-            guard let kept, let section = library.dockShelf.tree.first(where: { $0.section.id == kept.section })?.section else {
+            guard let kept, let section = library.visibleDockShelf.tree.first(where: { $0.section.id == kept.section })?.section else {
                 let folderID = hidden.lazy.compactMap { entry -> String? in
                     if case .folder(let id) = entry { return id }
                     return nil
                 }.first
-                guard let folderID, let folder = library.dockShelf.section(id: folderID) else {
+                guard let folderID, let folder = library.visibleDockShelf.section(id: folderID) else {
                     openSettings(.dock, folderID: nil); return
                 }
-                let keptTitles = library.dockShelf.titles(under: folderID, sourceID: library.selectedSourceID)
+                let keptTitles = library.visibleDockShelf.titles(under: folderID, sourceID: library.selectedSourceID)
                 enterFavorites()
                 selectFavoriteShelf(folder, kind: keptTitles.first?.kind ?? library.contentKind)
                 #if os(tvOS)
@@ -8276,7 +8276,7 @@ extension FluxScreen {
 
     /// A shortcut dragged among those of its section that this source shows.
     private func moveDock(_ shortcut: DockShortcut, in section: String, to index: Int) {
-        guard let all = library.dockShelf.section(id: section)?.shortcuts else { return }
+        guard let all = library.visibleDockShelf.section(id: section)?.shortcuts else { return }
         let shown = all.filter { $0.sourceID == library.selectedSourceID }
         guard shown.indices.contains(index), let target = all.firstIndex(where: { $0.id == shown[index].id }) else { return }
         library.moveDockShortcut(shortcut.id, in: section, to: target)
@@ -8836,8 +8836,8 @@ extension FluxScreen {
     /// the kind, so a folder opened from its fan never disappears (David, 6/12).
     func favoriteShelves(_ kind: IPTVMediaKind) -> [(section: DockSection, count: Int)] {
         let shown = library.favoriteDockSectionID
-        return library.dockShelf.tree.compactMap { node in
-            let count = library.dockShelf.titles(under: node.section.id, sourceID: library.selectedSourceID)
+        return library.visibleDockShelf.tree.compactMap { node in
+            let count = library.visibleDockShelf.titles(under: node.section.id, sourceID: library.selectedSourceID)
                 .filter { $0.kind == kind }.count
             return count > 0 || node.section.id == shown ? (node.section, count) : nil
         }
@@ -9384,7 +9384,7 @@ extension FluxScreen {
     }
     private var homeContents: HomeContents {
         HomeContents(source: library.selectedSourceID, revision: library.browsingRevision, loading: library.isLoading,
-                     recents: library.dockShelf.recents, lists: library.presets.lists, queries: library.recentSearches,
+                     recents: library.visibleDockShelf.recents, lists: library.presets.lists, queries: library.recentSearches,
                      watched: playback.history.entries.values.lazy.map(\.updated).max(), personalRevision: library.personalRevision)
     }
 
@@ -9429,7 +9429,7 @@ extension FluxScreen {
             switch entry {
             case .destination: break
             case .shortcut(let shortcut, let section):
-                let part = library.dockShelf.section(id: section)?.name ?? InterfaceLanguage.text("Raccourcis")
+                let part = library.visibleDockShelf.section(id: section)?.name ?? InterfaceLanguage.text("Raccourcis")
                 return (shortcut.title, InterfaceLanguage.format("%@ · %@", InterfaceLanguage.text(kind(shortcut)), part), id)
             case .resume(let shortcut):
                 return (shortcut.title, InterfaceLanguage.format("Reprendre · %lld %% vus", Int((plan.progress ?? 0) * 2)), id)
@@ -9439,8 +9439,8 @@ extension FluxScreen {
                 let count = list?.itemIDs.count ?? 0
                 return (list?.name ?? InterfaceLanguage.text("Liste"), InterfaceLanguage.format("%@ · %@", InterfaceLanguage.text(list?.kind.frenchTitle ?? "Favoris"), countLabel(count, "titre", "titres")), id)
             case .folder(let sectionID):
-                let count = library.dockShelf.titles(under: sectionID, sourceID: library.selectedSourceID).count
-                return (library.dockShelf.section(id: sectionID)?.name ?? InterfaceLanguage.text("Dossier"),
+                let count = library.visibleDockShelf.titles(under: sectionID, sourceID: library.selectedSourceID).count
+                return (library.visibleDockShelf.section(id: sectionID)?.name ?? InterfaceLanguage.text("Dossier"),
                         InterfaceLanguage.format("Dossier du dock · %@", countLabel(count, "titre", "titres")), id)
             case .more:
                 let count = plan.arrangement.hidden.count
@@ -10200,7 +10200,7 @@ extension FluxScreen {
                         // A section may keep titles of several kinds: its
                         // row is named by the kind as well, here and for the focus.
                         ForEach(favoriteShelves(kind).map { (id: favoriteShelfID(kind, $0.section.id) ?? "", shelf: $0) }, id: \.id) { row in
-                            liveScopeButton("Dock · " + library.dockShelf.path(to: row.shelf.section.id).map(\.name).joined(separator: " › "),
+                            liveScopeButton("Dock · " + library.visibleDockShelf.path(to: row.shelf.section.id).map(\.name).joined(separator: " › "),
                                             symbol: row.shelf.section.isFolder ? (row.shelf.section.symbol ?? "folder.fill") : "dock.rectangle",
                                             id: row.id, count: row.shelf.count, identified: true) {
                                 selectFavoriteShelf(row.shelf.section, kind: kind)
@@ -10351,7 +10351,7 @@ extension FluxScreen {
     @ViewBuilder private var favoriteListActions: some View {
         if favoritesMode, let preset = library.selectedPreset, !renamingList, !confirmingListDeletion {
             // Any list can stand in the dock as a folder.
-            let shown = library.dockShelf.showsStack(preset.id)
+            let shown = library.visibleDockShelf.showsStack(preset.id)
             navButton(shown ? "Retirer du dock" : "Dossier dans le dock", icon: "dock.rectangle", id: "favorite-dock", active: shown) {
                 library.setDockStack(preset.id, shown: !shown)
             }
@@ -10399,8 +10399,8 @@ extension FluxScreen {
     private var deskTitle: String {
         if library.searchScreen { return InterfaceLanguage.text("Recherche") }
         if continueOnly { return InterfaceLanguage.text("À reprendre") }
-        if favoritesMode, let shown = library.favoriteDockSectionID, library.dockShelf.section(id: shown) != nil {
-            return InterfaceLanguage.format("Dock · %@", library.dockShelf.path(to: shown).map(\.name).joined(separator: " › "))
+        if favoritesMode, let shown = library.favoriteDockSectionID, library.visibleDockShelf.section(id: shown) != nil {
+            return InterfaceLanguage.format("Dock · %@", library.visibleDockShelf.path(to: shown).map(\.name).joined(separator: " › "))
         }
         if let preset = library.selectedPreset { return favoritesMode ? InterfaceLanguage.format("%@ · %@", preset.name, InterfaceLanguage.text(preset.kind.frenchTitle)) : preset.name }
         if let group { return group }
@@ -10551,7 +10551,7 @@ extension FluxScreen {
                              axis: catalogScrollAxis,
                              reloadable: !(library.selectedSourceID == nil || library.isLoading),
                              presetID: preset?.id, presetName: preset?.name, presetLocked: preset?.isDefault ?? true,
-                             presetDocked: preset.map { library.dockShelf.showsStack($0.id) } ?? false,
+                             presetDocked: preset.map { library.visibleDockShelf.showsStack($0.id) } ?? false,
                              renaming: renamingList, confirming: confirmingListDeletion, listName: newListName,
                              listInvalid: listNameInvalid, naming: listNameFocus,
                              keyboard: focusShown ? shownFocusID.flatMap { bandIDs.contains($0) ? $0 : nil } : nil,

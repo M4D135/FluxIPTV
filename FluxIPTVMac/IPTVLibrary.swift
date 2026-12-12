@@ -81,7 +81,7 @@ final class IPTVLibrary: ObservableObject {
 
     @Published private(set) var catalogResults = CatalogResults(kind: .live)
     @Published private(set) var isFiltering = false
-    private var catalogIndex = CatalogIndex()
+    private var catalogIndex = CatalogIndex() { didSet { cachedVisibleDock = nil } }
     private var filterTask: Task<Void, Never>?
     private var filterToken = UUID()
     /// The titles of a kind already sorted in a chosen order (lot C, mission
@@ -105,7 +105,7 @@ final class IPTVLibrary: ObservableObject {
     var remoteRested: TimeInterval { max(0, Date().timeIntervalSince(lastRemoteServed)) }
     /// The warming of the guide of the channels a screen will likely ask for.
     private var guideWarmTask: Task<Void, Never>?
-    @Published private(set) var selectedSourceID: UUID?
+    @Published private(set) var selectedSourceID: UUID? { didSet { cachedVisibleDock = nil } }
     @Published var selectedItemID: String?
     @Published var search = "" {
         didSet {
@@ -215,7 +215,7 @@ final class IPTVLibrary: ObservableObject {
     /// shown as folders, and what was watched last. Identifiers and names
     /// only, as for the favourites: never an address.
     @Published private(set) var dockShelf = DockShelf() {
-        didSet { favoriteCounts.removeAll() }
+        didSet { favoriteCounts.removeAll(); cachedVisibleDock = nil }
     }
     /// The section or the folder of the dock that the favourites show in
     /// the place of a list: what the bar keeps is found among them too.
@@ -262,7 +262,7 @@ final class IPTVLibrary: ObservableObject {
     // Keep successful reads in RAM only. Never prompt while changing media.
     private var sessionCredentials = SessionCredentialCache<IPTVSecret>()
 
-    @Published private(set) var personalDocument = PersonalLibraryDocument()
+    @Published private(set) var personalDocument = PersonalLibraryDocument() { didSet { cachedVisibleDock = nil } }
     @Published private(set) var personalSession = UUID()
     @Published private(set) var personalRevision = UUID()
     @Published private(set) var personalStoreError: String?
@@ -273,6 +273,7 @@ final class IPTVLibrary: ObservableObject {
         var kind: IPTVMediaKind
         var query = CatalogQuery()
         var languages = Set<String>()
+        var order = CatalogOrder.provider
     }
     @Published private(set) var personalPanelCount = 0
     func personalPanelOpened() { personalPanelCount += 1 }
@@ -283,12 +284,13 @@ final class IPTVLibrary: ObservableObject {
         guard mayOpen(item) else { return }
         personalDestination = PersonalDestination(session: personalSession, item: item, kind: item.kind)
     }
-    func presentSearch(kind: IPTVMediaKind, query: CatalogQuery, languages: Set<String>) {
+    func presentSearch(kind: IPTVMediaKind, query: CatalogQuery, languages: Set<String>, order: CatalogOrder) {
         guard query.isValid else { return }
-        personalDestination = PersonalDestination(session: personalSession, kind: kind, query: query, languages: languages)
+        personalDestination = PersonalDestination(session: personalSession, kind: kind, query: query, languages: languages, order: order)
     }
-    func applyAdvanced(_ query: CatalogQuery, languages: Set<String>) {
-        advancedLanguages = languages; advancedQuery = query; search = query.text; updateResults(clear: true)
+    private var advancedOrder: CatalogOrder?
+    func applyAdvanced(_ query: CatalogQuery, languages: Set<String>, order: CatalogOrder) {
+        advancedOrder = order; advancedLanguages = languages; advancedQuery = query; search = query.text; updateResults(clear: true)
     }
     @Published var advancedQuery = CatalogQuery() { didSet { if oldValue != advancedQuery { updateResults(clear: true) } } }
     @Published private(set) var ruleLists: [FavoritePreset] = []
@@ -300,8 +302,37 @@ final class IPTVLibrary: ObservableObject {
     private let observations = CatalogObservationStore()
     var allDisplayLists: [FavoritePreset] { presets.lists + ruleLists }
     func displayList(id: String) -> FavoritePreset? { presets.list(id: id) ?? ruleLists.first { $0.id == id } }
+    private var cachedVisibleDock: DockShelf?
+    var visibleDockShelf: DockShelf {
+        if let cachedVisibleDock { return cachedVisibleDock }
+        let profile = personalProfile
+        guard profile.isChild || !profile.hiddenIDs.isEmpty || !profile.hiddenGroups.isEmpty ||
+                !profile.overrides.isEmpty || profile.preferences.hideSpoilers else { return dockShelf }
+        let visible = dockShelf.presenting { shortcut in
+            guard !profile.hiddenIDs.contains(shortcut.id), !profile.hiddenIDs.contains(shortcut.itemID) else { return nil }
+            let raw = providerIndex?.versions.rawItem(id: shortcut.itemID)
+            let current = raw?.sourceID == shortcut.sourceID && selectedSourceID == shortcut.sourceID ? raw : nil
+            if let current {
+                guard mayOpen(current) else { return nil }
+            } else if profile.isChild || profile.hiddenGroups.contains(where: { $0.sourceID == shortcut.sourceID.uuidString }) {
+                return nil
+            }
+            var shown = shortcut
+            if let current, let correction = profile.overrides.first(where: { $0.id == current.id }), let title = correction.title {
+                shown.name = title
+                if shown.target != .season && shown.target != .episode { shown.title = title }
+            }
+            if shown.target == .episode, profile.preferences.hideSpoilers, !revealedSeries.contains(shown.itemID),
+               shown.episodeID.flatMap({ sessionHistory.entries[$0] })?.completed != true {
+                shown.title = shown.name + " · " + (shown.badge ?? personalText("Épisode", "Episode"))
+            }
+            return shown
+        }
+        cachedVisibleDock = visible
+        return visible
+    }
     var displayDockShelf: DockShelf {
-        var shelf = dockShelf
+        var shelf = visibleDockShelf
         for list in ruleLists { shelf.setStack(list.id, shown: true) }
         return shelf
     }
@@ -378,13 +409,14 @@ final class IPTVLibrary: ObservableObject {
             } catch { if selectedSourceID == source { alertMessage = "Impossible d’enregistrer le bilan du catalogue." } }
         }
     }
+    private(set) var projectionPending = false
     private var providerIndex: CatalogIndex?
     private var projectionTask: Task<Void, Never>?
     private var rememberedKeys: [String: String] = [:]
     private var historyAnchors: [String: String] = [:]
     private var versionChoices = CatalogVersionPreferences()
     private var replayPermits: [String: (item: IPTVItem, channel: IPTVItem)] = [:]
-    @Published private(set) var spoilerRevision = UUID()
+    @Published private(set) var spoilerRevision = UUID() { didSet { cachedVisibleDock = nil } }
     private var revealedSeries = Set<String>()
     private var episodeParents: [String: String] = [:]
     @Published private(set) var personalHistoryRevision = UUID()
@@ -435,8 +467,7 @@ final class IPTVLibrary: ObservableObject {
         try validate(FavoritePresets.self, presetsKey)
         try validate(DockShelf.self, DockShelf.storageKey)
         try validate(ViewingHistory.self, "fluxiptv.history.v1")
-        try validate(TrackMemory.self, TrackMemory.storageKey)
-        try validate(CatalogVersionPreferences.self, CatalogVersionPreferences.storageKey)
+        _ = try profileStore.workReferences(for: id)
     }
 
     private func readProfileDefaults() {
@@ -452,9 +483,41 @@ final class IPTVLibrary: ObservableObject {
         dockShelf = defaults.data(forKey: DockShelf.storageKey).flatMap { try? JSONDecoder().decode(DockShelf.self, from: $0) } ?? DockShelf()
         recentSearches = defaults.stringArray(forKey: Self.recentSearchesKey) ?? []
         versionChoices = CatalogVersionPreferences.decoded(defaults.data(forKey: CatalogVersionPreferences.storageKey))
-        rememberedKeys = defaults.dictionary(forKey: "dockiptv.work.aliases") as? [String: String] ?? [:]
-        historyAnchors = defaults.dictionary(forKey: "dockiptv.work.anchors") as? [String: String] ?? [:]
+        let references = try? profileStore.workReferences(for: personalDocument.activeProfileID)
+        rememberedKeys = references?.keys ?? defaults.dictionary(forKey: "dockiptv.work.aliases") as? [String: String] ?? [:]
+        historyAnchors = references?.anchors ?? defaults.dictionary(forKey: "dockiptv.work.anchors") as? [String: String] ?? [:]
         sessionHistory = defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()
+    }
+
+    /// Only the adult import preview reads the exact supplier IDs, including hidden titles.
+    /// The browsing index can map an old ID to another version of the same work.
+    func itemForBackup(_ id: String) -> IPTVItem? {
+        guard !personalProfile.isChild else { return nil }
+        if let item = (providerIndex ?? catalogIndex).item(id: id) { return item }
+        guard let parent = episodeParents[id], let seasons = seriesCache[parent] else { return nil }
+        return seasons.lazy.flatMap(\.episodes).first { $0.id == id }
+    }
+
+    func itemsForBackup(_ ids: Set<String>) async -> [String: IPTVItem] {
+        let session = personalSession
+        guard !personalProfile.isChild else { return [:] }
+        let grouped = Dictionary(grouping: ids) { $0.split(separator: ":", maxSplits: 1).first.flatMap { UUID(uuidString: String($0)) } }
+        var result: [String: IPTVItem] = [:]
+        for (source, requested) in grouped {
+            guard !Task.isCancelled, personalSession == session, !personalProfile.isChild else { return [:] }
+            guard let source, sources.contains(where: { $0.id == source }) else { continue }
+            if source == loadedCatalogSourceID {
+                for id in requested { result[id] = itemForBackup(id) }
+            } else if catalogStore.keptDate(source) != nil, let seal = seal(try? unlockSource(source)),
+                      let cache = await catalogStore.read(source, secret: seal) {
+                let targets = Set(requested)
+                let matching = await Task.detached(priority: .utility) {
+                    cache.items.filter { targets.contains($0.id) && $0.sourceID == source }
+                }.value
+                for item in matching { result[item.id] = item }
+            }
+        }
+        return personalSession == session && !personalProfile.isChild ? result : [:]
     }
 
     func providerTitle(id: String) -> String? {
@@ -464,11 +527,11 @@ final class IPTVLibrary: ObservableObject {
     func queryLanguages(for kind: IPTVMediaKind) -> [String] {
         kind == .live ? liveCountries.map(\.code) : catalogIndex.languages(for: kind).map(\.code)
     }
-    func searchPersonal(kind: IPTVMediaKind, query: CatalogQuery, languages: Set<String>) async -> CatalogSlice {
+    func searchPersonal(kind: IPTVMediaKind, query: CatalogQuery, languages: Set<String>, order: CatalogOrder) async -> CatalogSlice {
         guard query.isValid else { return CatalogSlice() }
         let index = catalogIndex, history = sessionHistory
         let worker = Task.detached(priority: .userInitiated) { try index.matching(kind: kind, search: query.text,
-            countryCodes: languages, query: query, history: history).all }
+            countryCodes: languages, order: order, query: query, history: history).all }
         return await withTaskCancellationHandler(operation: { (try? await worker.value) ?? CatalogSlice() }, onCancel: { worker.cancel() })
     }
     func changedItems(_ changes: PersonalCatalogueChanges) async -> [IPTVItem] {
@@ -507,7 +570,10 @@ final class IPTVLibrary: ObservableObject {
               draft.activeProfile?.isChild == false else { throw PersonalLibraryError.invalid("Changement de profil invalide.") }
         let removed = Set(personalDocument.profiles.map(\.id)).subtracting(draft.profiles.map(\.id))
         try profileStore.save(draft)
-        for id in removed where id != "principal" { PersonalProfileStorage.removeDomain(for: id) }
+        for id in removed where id != "principal" {
+            PersonalProfileStorage.removeDomain(for: id)
+            do { try profileStore.removeWorkReferences(for: id) } catch { alertMessage = "Le nettoyage des références du profil a échoué." }
+        }
         let previous = personalProfile
         personalDocument = draft
         personalRevision = UUID()
@@ -543,7 +609,7 @@ final class IPTVLibrary: ObservableObject {
         browsingContext = nil; selectedItemID = nil; browseItemID = nil; favoriteDockSectionID = nil; selectedPresetIDs = [:]
         forgetSeasons(); episodeParents.removeAll(); replayPermits.removeAll(); revealedSeries.removeAll()
         detailCache.removeAll(); detailOrder.removeAll()
-        search = ""; advancedLanguages = []; advancedQuery = CatalogQuery(); personalDestination = nil; searchScreen = false; group = nil; continueOnly = false
+        search = ""; advancedOrder = nil; advancedLanguages = []; advancedQuery = CatalogQuery(); personalDestination = nil; searchScreen = false; group = nil; continueOnly = false
         personalDocument = draft
         PersonalProfileStorage.activate(id)
         readProfileDefaults()
@@ -617,8 +683,12 @@ final class IPTVLibrary: ObservableObject {
         if changed { persistIdentities() }
     }
     private func persistIdentities() {
-        browsingDefaults?.set(historyAnchors, forKey: "dockiptv.work.anchors")
-        browsingDefaults?.set(rememberedKeys, forKey: "dockiptv.work.aliases")
+        guard browsingDefaults != nil else { return }
+        do {
+            try profileStore.saveWorkReferences(.init(keys: rememberedKeys, anchors: historyAnchors), for: personalDocument.activeProfileID)
+            browsingDefaults?.removeObject(forKey: "dockiptv.work.aliases")
+            browsingDefaults?.removeObject(forKey: "dockiptv.work.anchors")
+        } catch { alertMessage = personalText("Impossible d’enregistrer les références des versions.", "Version references could not be saved.") }
     }
     private func restoreWorkReferences() {
         var ids = Set(sessionHistory.entries.keys)
@@ -709,6 +779,7 @@ final class IPTVLibrary: ObservableObject {
                 && ($0.backdropURL == nil || $0.backdropURL?.isFileURL == true)
                 && Self.fixtureTrailerIsLocal($0.details.trailerURL)
         })
+        profileStore = PersonalLibraryStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         self.browsingDefaults = browsingDefaults
         self.sourceDefaults = browsingDefaults
         browsingPreferences = CatalogBrowsingPreferences.decoded(
@@ -746,6 +817,7 @@ final class IPTVLibrary: ObservableObject {
                 && ($0.backdropURL == nil || $0.backdropURL?.isFileURL == true)
                 && Self.fixtureTrailerIsLocal($0.details.trailerURL)
         })
+        profileStore = PersonalLibraryStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         self.browsingDefaults = browsingDefaults
         self.sourceDefaults = browsingDefaults
         browsingPreferences = CatalogBrowsingPreferences.decoded(
@@ -1141,7 +1213,7 @@ final class IPTVLibrary: ObservableObject {
         // the languages kept of a kind sort its catalogue, not what the user kept (David, 10/12).
         let country = searchScreen ? advancedLanguages : (membership != nil || continueOnly ? [] : countryCodes)
         let query = advancedQuery.hasFilters ? advancedQuery : nil, history = sessionHistory
-        let order = keptOrder(for: kind)
+        let order = searchScreen ? (advancedOrder ?? keptOrder(for: kind)) : keptOrder(for: kind)
         let base = catalogIndex.unfiltered(kind)
         if scopeGroupRevision != base.revision || scopeGroupCodes != countryCodes {
             scopeGroups = countryCodes.isEmpty ? base.groups : base.groups.filter { catalogIndex.facetCount(kind, group: $0, codes: countryCodes) > 0 }
@@ -1211,10 +1283,12 @@ final class IPTVLibrary: ObservableObject {
 
     private func installCatalog(_ index: CatalogIndex, unavailable: Set<IPTVMediaKind> = []) {
         providerIndex = index
+        projectionPending = false
         projectionTask?.cancel()
         let profile = personalProfile
         let mustProject = profile.isChild || !profile.hiddenIDs.isEmpty || !profile.hiddenGroups.isEmpty || !profile.overrides.isEmpty
         if mustProject {
+            projectionPending = true
             filterTask?.cancel(); countTask?.cancel(); infoWarmTask?.cancel()
             catalogIndex = CatalogIndex(); catalogResults = CatalogResults(kind: contentKind)
             orderCache.removeAll(); favoriteCounts.removeAll(); searchCounts = [:]; scopeGroups = []
@@ -1249,6 +1323,7 @@ final class IPTVLibrary: ObservableObject {
     }
 
     private func finishInstalling(_ index: CatalogIndex, unavailable: Set<IPTVMediaKind>) {
+        projectionPending = false
         favoriteCounts.removeAll()
         storeActiveBrowsingState()
         if loadedCatalogSourceID != selectedSourceID { loadedKinds = [] }
@@ -1260,6 +1335,7 @@ final class IPTVLibrary: ObservableObject {
         }
         catalogIndex = index
         restoreWorkReferences()
+        personalRevision = UUID()
         rebuildRuleLists()
         if let source = selectedSourceID, !personalProfile.isChild {
             changesTask?.cancel()
@@ -1299,7 +1375,7 @@ final class IPTVLibrary: ObservableObject {
         guard searchScreen else { return }
         countTask?.cancel()
         searchScreen = false
-        advancedLanguages = []; advancedQuery = CatalogQuery()
+        advancedOrder = nil; advancedLanguages = []; advancedQuery = CatalogQuery()
         searchCounts = [:]
         restoringBrowsing = true
         search = ""

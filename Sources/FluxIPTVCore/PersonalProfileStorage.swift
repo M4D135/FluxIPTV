@@ -53,6 +53,36 @@ public struct PersonalLibraryStore {
             return initial
         }
     }
+    public struct WorkReferences: Codable {
+        public var keys: [String: String] = [:]
+        public var anchors: [String: String] = [:]
+        public init(keys: [String: String] = [:], anchors: [String: String] = [:]) {
+            self.keys = keys; self.anchors = anchors
+        }
+    }
+    private func referenceFile(_ profileID: String) throws -> URL {
+        try PersonalLibraryValidation.id(profileID)
+        // Preserve case on case-insensitive volumes and support all validated ID lengths.
+        let hex = profileID.utf8.map { String(format: "%02x", $0) }.joined()
+        var path = directory.appendingPathComponent("works", isDirectory: true)
+        var tail = hex[...]
+        while tail.count > 128 {
+            path.appendPathComponent(String(tail.prefix(128)), isDirectory: true)
+            tail = tail.dropFirst(128)
+        }
+        return path.appendingPathComponent(String(tail) + ".json")
+    }
+    public func workReferences(for id: String) throws -> WorkReferences? {
+        do { return try JSONDecoder().decode(WorkReferences.self, from: Data(contentsOf: referenceFile(id))) }
+        catch let e as NSError where e.domain == NSCocoaErrorDomain && e.code == NSFileReadNoSuchFileError { return nil }
+    }
+    public func saveWorkReferences(_ value: WorkReferences, for id: String) throws {
+        try write(JSONEncoder().encode(value), to: referenceFile(id))
+    }
+    public func removeWorkReferences(for id: String) throws {
+        let url = try referenceFile(id)
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
     public func captureLegacy(_ preferences: UserDefaults, keys: [String]) throws {
         let path = directory.appendingPathComponent("principal-before-migration.plist")
         guard !FileManager.default.fileExists(atPath: path.path) else { return }
@@ -66,7 +96,7 @@ public struct PersonalLibraryStore {
         try write(JSONEncoder().encode(value), to: documentURL)
     }
     private func write(_ data: Data, to url: URL) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
         try data.write(to: url, options: .atomic)
     }

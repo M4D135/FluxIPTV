@@ -91,6 +91,18 @@ enum CatalogCountsSmoke {
         precondition(absent.preferredVersion(for: hd).id == hd.id && absent.historyID(for: hd) == uhd.id)
         let returned = try open([hd,uhd,stranger])
         precondition(returned.preferredVersion(for: hd).id == uhd.id && returned.isFavorite(hd))
+        var originalDock = DockShelf()
+        for item in [hd,stranger] {
+            _ = originalDock.assign(DockShortcut(item: item), to: [DockShelf.defaultSectionID])
+        }
+        let dockBytes = try JSONEncoder().encode(originalDock)
+        domain(childID).set(dockBytes, forKey: DockShelf.storageKey)
+        _ = returned.assignDock(DockShortcut(item: stranger), to: [DockShelf.defaultSectionID])
+        try returned.editProfile { $0.hiddenIDs.insert(stranger.id) }
+        precondition(returned.visibleDockShelf.sections[0].shortcuts.isEmpty)
+        precondition(returned.dockShelf.sections[0].shortcuts.contains { $0.itemID == stranger.id })
+        try returned.editProfile { $0.hiddenIDs.remove(stranger.id) }
+        precondition(returned.visibleDockShelf.sections[0].shortcuts.contains { $0.itemID == stranger.id })
         try returned.configureParentLock("7619")
         try returned.modifyProfiles { doc in
             var child = PersonalProfile(id: childID, name: "Enfant", isChild: true); child.allowedIDs.insert(hd.id); doc.profiles.append(child)
@@ -104,6 +116,7 @@ enum CatalogCountsSmoke {
         try returned.selectProfile(childID, pin: "", beforeChange: {})
         for _ in 0..<120 where returned.catalogItem(id: hd.id) == nil { try await Task.sleep(for: .milliseconds(10)) }
         precondition(returned.mayOpen(hd) && !returned.mayOpen(uhd) && !returned.mayOpen(stranger))
+        precondition(returned.visibleDockShelf.sections[0].shortcuts.map(\.itemID) == [hd.id])
         precondition(returned.catalogItem(id: stranger.id) == nil && returned.variants(for: hd).map(\.id) == [hd.id])
         precondition((try? returned.playbackURLs(for: stranger)) == nil && !returned.isFavorite(hd))
         let afterRestart = try open([hd,uhd,stranger]); precondition(afterRestart.personalProfile.id == childID)

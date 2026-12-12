@@ -1557,7 +1557,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         let version = element("personal-version-fixture-variant-4k", in: app)
         XCTAssertTrue(version.waitForExistence(timeout: 8), "La variante doit être disponible depuis la fiche.")
-        move(.down, to: version, maximumPresses: 7, in: app)
+        let row = app.cells.containing(.button, identifier: "personal-version-fixture-variant-4k").firstMatch
+        move(.down, to: row, maximumPresses: 7, in: app)
         XCUIRemote.shared.press(.select)
         assertCondition(NSPredicate(format: "value == %@", "selected"), on: version, in: app)
         retainScreenshot("bibliotheque-version-4k", in: app)

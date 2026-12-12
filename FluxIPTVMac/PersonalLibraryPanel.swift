@@ -60,7 +60,7 @@ struct PersonalLibraryPanel: View {
                         Button(personalText("Sauvegarde et restauration", "Backup and restore")) { showBackup = true }
                     }
                 }
-                Button(personalText("Fermer", "Close")) { dismiss() }
+                Button(personalText("Fermer", "Close")) { dismiss() }.accessibilityIdentifier("personal-library-close")
             }
             .personalListSurface()
             .navigationTitle(item?.name ?? personalText("Ma bibliothèque", "My library"))
@@ -195,14 +195,18 @@ struct PersonalLibraryPanel: View {
     @ViewBuilder private var collectionControls: some View {
         Section(personalText("Collections", "Collections")) {
             ForEach(profile.collections) { collection in
-                NavigationLink(collection.name) { PersonalCollectionEditor(library: library, id: collection.id) }
+                NavigationLink(collection.name) { PersonalCollectionEditor(library: library, playback: playback, id: collection.id) }
             }
         }
     }
     @ViewBuilder private var followedControls: some View {
         Section(personalText("Séries suivies", "Followed series")) {
             ForEach(profile.followedSeries) { follow in
-                Text(follow.name + " · +" + String(follow.newEpisodeIDs.count))
+                if let available = library.catalogItem(id: follow.id) {
+                    Button(follow.name + " · +" + String(follow.newEpisodeIDs.count)) { library.presentPersonalItem(available) }
+                } else {
+                    Text(follow.name + personalText(" · Indisponible", " · Unavailable"))
+                }
                 if !follow.newEpisodeIDs.isEmpty {
                     Button(personalText("Acquitter les épisodes", "Acknowledge episodes")) {
                         update { p in if let n = p.followedSeries.firstIndex(where: { $0.id == follow.id }) { p.followedSeries[n].newEpisodeIDs = [] } }
@@ -266,6 +270,7 @@ private func homeSectionName(_ key: String) -> String {
 
 private struct PersonalCollectionEditor: View {
     @ObservedObject var library: IPTVLibrary
+    @ObservedObject var playback: PlaybackController
     let id: String
     @Environment(\.dismiss) private var dismiss
     @State private var message = ""
@@ -273,6 +278,12 @@ private struct PersonalCollectionEditor: View {
         List {
             if let collection = library.personalProfile.collections.first(where: { $0.id == id }) {
                 Text(collection.name).font(.headline)
+                let available = collection.itemIDs.compactMap { library.catalogItem(id: $0) }
+                let watched = available.filter { playback.history.entries[library.historyID(for: $0)]?.completed == true }
+                Text(personalText("Titres vus", "Watched titles") + " · \(watched.count) / \(collection.itemIDs.count)")
+                if let next = available.first(where: { playback.history.entries[library.historyID(for: $0)]?.completed != true }) {
+                    Button(personalText("Prochain titre · ", "Next title · ") + next.name) { library.presentPersonalItem(next) }
+                }
                 ForEach(collection.itemIDs, id: \.self) { itemID in
                     VStack(alignment: .leading) {
                         Text(library.catalogItem(id: itemID)?.name ?? (personalText("Absent · ", "Missing · ") + itemID))

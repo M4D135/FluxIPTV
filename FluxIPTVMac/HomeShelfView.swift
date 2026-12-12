@@ -71,7 +71,18 @@ struct HomeTileFocus: Equatable {
                 }
             }
             let ordered = preferences.homeSections.flatMap { key in shelf.groups.filter { section($0) == key } }
-            let selected = HomeShelf(ordered)
+            let selected = HomeShelf(ordered.map { group in
+                guard preferences.availableMinutes > 0 else { return group }
+                let tiles = group.tiles.filter { tile in
+                    guard let title = tile.item, title.kind != .live else { return true }
+                    if let id = tile.resume?.playedID, let entry = history.entries[id], entry.resumable {
+                        return entry.duration - entry.seconds <= Double(preferences.availableMinutes * 60)
+                    }
+                    guard let minutes = CatalogQuery.minutes(title.details.duration) else { return false }
+                    return minutes <= preferences.availableMinutes
+                }
+                return HomeShelf.Group(group.part, shape: group.shape, name: group.name, key: group.key, tiles: tiles)
+            })
             if !selected.isEmpty { next[item] = selected }
         }
         func titles(_ kind: IPTVMediaKind) -> HomeShelf {
@@ -81,7 +92,9 @@ struct HomeTileFocus: Equatable {
             var groups = base.groups
             if kind == .series {
                 let items = library.personalProfile.followedSeries.compactMap { library.catalogItem(id: $0.id) }
-                groups.append(HomeShelf.Group(.list, shape: .cover, name: personalText("Séries suivies", "Followed series"), key: "followed",
+                let unread = library.personalProfile.followedSeries.reduce(0) { $0 + $1.newEpisodeIDs.count }
+                let name = personalText("Séries suivies", "Followed series") + (unread == 0 ? "" : " · +" + String(unread))
+                groups.append(HomeShelf.Group(.list, shape: .cover, name: name, key: "followed",
                                               tiles: items.prefix(16).map { HomeTile(.title($0)) }))
             }
             for list in library.ruleLists where list.kind == kind {
@@ -101,7 +114,7 @@ struct HomeTileFocus: Equatable {
         show(.movie, titles(.movie))
         show(.series, titles(.series))
         if let source = library.homeSource(.live, language: language) {
-            let recent = library.dockShelf.recents.filter { $0.target == .channel && $0.sourceID == library.selectedSourceID }
+            let recent = library.visibleDockShelf.recents.filter { $0.target == .channel && $0.sourceID == library.selectedSourceID }
                 .compactMap { library.catalogItem(id: $0.itemID) }.filter { !AdultCategory.matches($0.group) }
             let favorites = library.presets.lists(for: .live).flatMap { contents(of: $0, library, limit: HomeShelf.channelLimit) }
             let category = library.homeChannels(from: source)
@@ -123,7 +136,7 @@ struct HomeTileFocus: Equatable {
     /// The films and the episodes left unfinished, the last one first. A
     /// series stands once, on the episode watched last.
     private func unfinished(_ library: IPTVLibrary, history: ViewingHistory) -> [HomeTile] {
-        let source = library.selectedSourceID, shelf = library.dockShelf
+        let source = library.selectedSourceID, shelf = library.visibleDockShelf
         var seen = Set<String>()
         return history.entries.values.lazy.filter(\.resumable).sortedPrefix(40) { $0.updated > $1.updated }.compactMap { entry in
             let shortcut: DockShortcut

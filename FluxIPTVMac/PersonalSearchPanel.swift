@@ -19,9 +19,9 @@ struct PersonalSearchPanel: View {
     @State private var pending = true
 
     private struct Input: Equatable {
-        let kind: IPTVMediaKind, query: CatalogQuery, years: [String], minutes: [String], languages: Set<String>, source: UUID?, profile: UUID, revision: UUID
+        let kind: IPTVMediaKind, query: CatalogQuery, years: [String], minutes: [String], languages: Set<String>, source: UUID?, profile: UUID, revision: UUID, order: CatalogOrder
     }
-    private var input: Input { Input(kind: kind, query: query, years: years, minutes: minutes, languages: languages, source: library.selectedSourceID, profile: library.personalSession, revision: library.browsingRevision) }
+    private var input: Input { Input(kind: kind, query: query, years: years, minutes: minutes, languages: languages, source: library.selectedSourceID, profile: library.personalSession, revision: library.personalRevision, order: order) }
     private var compiled: CatalogQuery? {
         let values = years + minutes
         guard values.allSatisfy({ $0.isEmpty || Int($0) != nil }) else { return nil }
@@ -45,6 +45,9 @@ struct PersonalSearchPanel: View {
                 TextField(personalText("Année maximum", "To year"), text: $years[1])
                 TextField(personalText("Durée minimum (min)", "Minimum duration (min)"), text: $minutes[0])
                 TextField(personalText("Durée maximum (min)", "Maximum duration (min)"), text: $minutes[1])
+                Picker(personalText("Tri", "Sort order"), selection: $order) {
+                    ForEach(CatalogOrder.allCases) { choice in Text(InterfaceLanguage.text(choice.title)).tag(choice) }
+                }
                 Picker(personalText("Historique", "Viewing history"), selection: $query.watched) {
                     Text(personalText("Tous", "All")).tag(CatalogWatchFilter.any)
                     Text(personalText("Vus", "Watched")).tag(CatalogWatchFilter.seen)
@@ -65,7 +68,7 @@ struct PersonalSearchPanel: View {
             }
             if let compiled {
                 Button(personalText("Voir dans le catalogue", "View in catalog")) {
-                    library.presentSearch(kind: kind, query: compiled, languages: languages)
+                    library.presentSearch(kind: kind, query: compiled, languages: languages, order: order)
                 }
             }
             if !library.personalProfile.isChild { rules }
@@ -100,7 +103,7 @@ struct PersonalSearchPanel: View {
             pending = true; page = 0; selected = []; results = CatalogSlice()
             guard let compiled else { pending = false; return }
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            let found = await library.searchPersonal(kind: kind, query: compiled, languages: languages)
+            let found = await library.searchPersonal(kind: kind, query: compiled, languages: languages, order: order)
             guard !Task.isCancelled else { return }
             results = found; pending = false
         }
@@ -114,7 +117,10 @@ struct PersonalSearchPanel: View {
                 var rule = SmartShelfRule(id: editing ?? UUID().uuidString, name: name, kind: kind, query: compiled, order: order, sourceID: library.selectedSourceID)
                 rule.languageCodes = languages.isEmpty ? nil : languages.sorted()
                 do { try library.editProfile { p in
-                    if let n = p.smartShelves.firstIndex(where: { $0.id == rule.id }) { p.smartShelves[n] = rule } else { p.smartShelves.append(rule) }
+                    if let n = p.smartShelves.firstIndex(where: { $0.id == rule.id }) {
+                        rule.enabled = p.smartShelves[n].enabled
+                        p.smartShelves[n] = rule
+                    } else { p.smartShelves.append(rule) }
                 }; editing = nil; name = "" } catch { message = error.localizedDescription }
             }.disabled(compiled == nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             ForEach(library.personalProfile.smartShelves) { rule in

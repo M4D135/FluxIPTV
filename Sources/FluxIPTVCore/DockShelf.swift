@@ -403,6 +403,16 @@ public struct DockShelf: Codable, Equatable, Sendable {
         recents = []
     }
 
+    /// Compute what a profile can show without changing its saved shortcuts.
+    public func presenting(_ project: (DockShortcut) -> DockShortcut?) -> DockShelf {
+        var visible = self
+        for n in visible.sections.indices {
+            visible.sections[n].shortcuts = sections[n].shortcuts.compactMap(project)
+        }
+        visible.recents = recents.compactMap(project)
+        return visible
+    }
+
     public init(portable folders: [PersonalDockSection], lookup: (String) -> IPTVItem?) {
         self.init()
         let imported = folders.map { folder in
