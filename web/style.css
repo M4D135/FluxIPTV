@@ -1646,7 +1646,11 @@ html.device-video #play-dialog * {
   text-align: start;
 }
 .episode-panel-row button[aria-current="true"] {
-  outline: 2px solid var(--accent, #e50914);
+  border-color: var(--selection);
+}
+.episode-panel-row button:focus {
+  outline: var(--selection-line) solid var(--selection);
+  outline-offset: calc(-1 * var(--selection-line));
 }
 .episode-panel-mark {
   opacity: 0.55;
@@ -1726,7 +1730,7 @@ body[data-magnify="off"] .dock-tile {
 body[data-magnify="off"] .dock-tile {
   transform: none !important;
 }
-body[data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill) {
+body[data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill, .sheet.compact, .list-panel, .episode-panel, .next-episode, .series-preview, .player-head .play-names) {
   background-color: rgba(24, 25, 31, .55);
   background-image: linear-gradient(145deg, #ffffff16, transparent 34%, #ffffff05 78%, #ffffff0f);
   -webkit-backdrop-filter: saturate(1.35) blur(16px);
@@ -1736,15 +1740,10 @@ body[data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill) {
 /* The channel banner of a television wears the glass of the room over the picture,
    as the dock does (David, 6/12 : « bandeau tv pas d'effet liquid glass ??? »). */
 body[data-glass="on"][data-theme="glass"] .player-head .play-names {
-  background-color: rgba(24, 25, 31, .55);
-  background-image: linear-gradient(145deg, #ffffff16, transparent 34%, #ffffff05 78%, #ffffff0f);
-  -webkit-backdrop-filter: saturate(1.35) blur(16px);
-  backdrop-filter: saturate(1.35) blur(16px);
-  box-shadow: inset 0 1px 1px #ffffff52, inset 0 -1px 1px #ffffff1c, 0 3px 14px #0004;
   border-radius: 1.2em;
   padding: .4em .85em;
 }
-body[data-glass="off"] :is(.glass, #dock, .pill) {
+body[data-glass="off"] :is(.glass, #dock, .pill, .sheet.compact, .list-panel, .episode-panel, .next-episode, .series-preview) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: #27272c;
@@ -2816,7 +2815,7 @@ body[data-quality="quality"][data-glass="on"][data-theme="glass"] {
   --liquid-rim: inset 0 1px 0 rgba(255,255,255,.40), inset 0 0 0 1px rgba(255,255,255,.10), inset 0 -1px 0 rgba(255,255,255,.07);
   --liquid-depth: 0 14px 36px rgba(0,0,0,.32);
 }
-body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill, .sheet, .list-panel, .next-episode, .episode-offer, .episode-panel, .series-preview, .player-head .play-names) {
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill, .sheet:not(#play-dialog), .list-panel, .next-episode, .episode-offer, .episode-panel, .series-preview, .player-head .play-names) {
   background-color: var(--liquid-tint);
   background-image: var(--liquid-sheen);
   -webkit-backdrop-filter: var(--liquid-blur);
@@ -2827,7 +2826,7 @@ body[data-quality="quality"][data-glass="on"][data-theme="glass"] dialog::backdr
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
   backdrop-filter: blur(14px) saturate(1.3);
 }
-body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(.prefs-card, .quality-preset, .episode-list button, .series-seasons button, .catalog-top button, .catalog-search, #details button, .settings button, .player-head button, .preview-actions button) {
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(.prefs-card, .quality-preset, .episode-list button, .episode-panel-row > button, .series-seasons button, .catalog-top button, .catalog-search, #details button, .settings button, .player-head button, .preview-actions button) {
   background-image: linear-gradient(170deg, rgba(255,255,255,.14), rgba(255,255,255,.02) 45%, rgba(255,255,255,0));
   box-shadow: var(--liquid-rim);
 }

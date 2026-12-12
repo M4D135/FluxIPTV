@@ -6618,10 +6618,7 @@ struct FluxScreen: View, Equatable {
         }
         .padding(Desk.pt(16))
         .frame(maxWidth: Desk.pt(440), alignment: .leading)
-        // The material of the system is the glass of the panels: with the
-        // glass off, the card keeps the dark plate the other panels keep
-        // (P5, mission 0.9.64).
-        .background(richGlass ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(Color(red: 0.07, green: 0.085, blue: 0.12)), in: RoundedRectangle(cornerRadius: Desk.pt(16), style: .continuous))
+        .fluxWindow(radius: Desk.pt(16))
     }
     private func nextEpisodeCard(seconds: Int, next: IPTVItem) -> some View {
         VStack(alignment: .leading, spacing: Desk.pt(10)) {
@@ -6637,7 +6634,7 @@ struct FluxScreen: View, Equatable {
         }
         .padding(Desk.pt(16))
         .frame(maxWidth: Desk.pt(420), alignment: .leading)
-        .background(richGlass ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(Color(red: 0.07, green: 0.085, blue: 0.12)), in: RoundedRectangle(cornerRadius: Desk.pt(16), style: .continuous))
+        .fluxWindow(radius: Desk.pt(16))
         #if os(tvOS)
         .focusSection()
         #endif
