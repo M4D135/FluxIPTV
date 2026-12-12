@@ -6,6 +6,8 @@ La branche `work/dock-evolution-mac-20261212` reprend la passation `f922f81`. Le
 
 Le guide Mac affiche les horaires et le résumé en clair sur le verre. Le correctif `2848f65` conserve aussi la première flèche après la sortie du détail d’un programme. Le clavier sur Mac Intel et la télécommande sur le simulateur tvOS 27.2 ont validé ce retour.
 
+Le candidat Mac `a177cd2`, les paquets personnels et Store tvOS de `28d1d70`, l’IPA iOS du même commit et les ports web de `424eda3` sont prêts pour l’essai. Sur le lecteur Mac Intel en fenêtre active, les huit retours du guide ont reçu exactement une flèche chacun avec `c199950`. Dans le lecteur web, le triangle indique la lecture et le cadre suit une flèche même après effacement de la barre. Sur le simulateur tvOS, les deux tests de marquage remettent leur saison synthétique à zéro avant leur propre scénario (`0b16798`).
+
 Le bandeau du direct de `22c6ccc` a également passé sur tvOS 26.5 Intel et 27.2 Apple Silicon le chargement du guide pendant la lecture du même média. L’offre de fin d’épisode, le retour au Dock et l’éventail Mac ont leurs scénarios de télécommande ou de clavier dans la matrice.
 
 Les 24 points, leurs entrées dans le produit, les preuves, les mesures et la qualification résiduelle sont suivis dans [la matrice du chantier](docs/QUALIFICATION-EVOLUTION-MAC.md). Les commandes destinées aux utilisateurs sont décrites dans [le guide français et anglais](docs/BIBLIOTHEQUE-ET-LECTURE.md). Le canal de validation est la [PR brouillon](https://github.com/M4D135/FluxIPTV/pull/1). Chambre et Séjour étaient toujours sur la version publiée 0.9.65 (108) lors du contrôle de leur état.
