@@ -12,6 +12,7 @@ struct PersonalLibraryPanel: View {
     @State private var message = ""
     @State private var name = ""
     @State private var pin = ""
+    @State private var duration = ""
     @State private var child = false
     @State private var editing: String?
     @State private var deleting: String?
@@ -51,11 +52,14 @@ struct PersonalLibraryPanel: View {
                 }
                 Button(personalText("Fermer", "Close")) { dismiss() }
             }
+            .scrollContentBackground(.hidden)
+            .fluxWindow(radius: Desk.pt(26))
             .navigationTitle(item?.name ?? personalText("Ma bibliothèque", "My library"))
-            .sheet(isPresented: $showBackup) { PersonalBackupView(library: library) }
+            .fluxSheet(isPresented: $showBackup) { PersonalBackupView(library: library) }
         }
-        .fluxWindow(radius: Desk.pt(26))
+        .onDisappear { library.personalPanelClosed() }
         .onAppear {
+            library.personalPanelOpened()
             guard let item, let metadata = profile.overrides.first(where: { $0.id == item.id }) else { return }
             correctionTitle = metadata.title ?? ""; synopsis = metadata.synopsis ?? ""
             artwork = metadata.artworkURL ?? ""; tmdb = metadata.tmdbID ?? ""
@@ -105,11 +109,14 @@ struct PersonalLibraryPanel: View {
     }
     @ViewBuilder private func titleControls(_ item: IPTVItem) -> some View {
         let options = library.variants(for: item)
+        Button(personalText("Ouvrir dans le catalogue", "Open in catalog")) { library.presentPersonalItem(item); dismiss() }
         if options.count > 1 {
             Section(personalText("Version à lire", "Playback version")) {
                 Button((library.selectedVersionID(for: item) == nil ? "✓ " : "") + personalText("Automatique", "Automatic")) { library.chooseVersion(nil, for: item) }
                 ForEach(options) { version in
                     Button((library.selectedVersionID(for: item) == version.id ? "✓ " : "") + version.name) { library.chooseVersion(version.id, for: item) }
+                        .accessibilityIdentifier("personal-version-" + version.id)
+                        .accessibilityValue(library.selectedVersionID(for: item) == version.id ? "selected" : "available")
                 }
             }
         }
@@ -214,7 +221,12 @@ struct PersonalLibraryPanel: View {
             Toggle(personalText("Grand texte", "Large text"), isOn: Binding(get: { profile.preferences.textScale > 1 }, set: { v in update { $0.preferences.textScale = v ? 1.5 : 1 } }))
             Picker(personalText("Temps disponible", "Available time"), selection: Binding(get: { profile.preferences.availableMinutes },
                 set: { v in update { $0.preferences.availableMinutes = v } })) {
-                ForEach([0, 20, 45, 90, 120], id: \.self) { Text($0 == 0 ? personalText("Sans limite", "Any duration") : "\($0) min").tag($0) }
+                ForEach(Set([0, 20, 45, 90, 120, profile.preferences.availableMinutes]).sorted(), id: \.self) { Text($0 == 0 ? personalText("Sans limite", "Any duration") : "\($0) min").tag($0) }
+            }
+            TextField(personalText("Durée personnalisée en minutes", "Custom duration in minutes"), text: $duration)
+            Button(personalText("Appliquer la durée", "Apply duration")) {
+                guard let value = Int(duration), (1...1440).contains(value) else { message = personalText("Durée de 1 à 1440 minutes.", "Enter 1 to 1440 minutes."); return }
+                update { $0.preferences.availableMinutes = value }
             }
             ForEach(profile.preferences.homeSections, id: \.self) { key in
                 HStack {
@@ -267,7 +279,7 @@ private struct PersonalCollectionEditor: View {
                 }
             }
             if !message.isEmpty { Text(message) }
-        }
+        }.scrollContentBackground(.hidden).fluxWindow(radius: Desk.pt(26))
     }
     private func edit(_ change: (inout PersonalCollection) -> Void) {
         do { try library.editProfile { p in if let n = p.collections.firstIndex(where: { $0.id == id }) { change(&p.collections[n]) } } }

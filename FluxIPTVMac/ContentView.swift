@@ -251,6 +251,7 @@ struct FluxScreen: View, Equatable {
     @State private var entranceExpanded = false
     @State private var entranceTask: Task<Void, Never>?
     @State private var showingSources = false
+    @State private var personalSearchShown = false
     @State private var showingLists = false
     @State private var showingSearch = false
     @State private var showingEngines = false
@@ -1029,7 +1030,7 @@ struct FluxScreen: View, Equatable {
         #if os(macOS) || os(tvOS)
         if programmeGuide != nil { return true }
         #endif
-        return resumeChoice != nil || addingSource || editingSource != nil || presetEditor != nil || deletingPreset != nil || itemOptions != nil || showingSources || showingLists || showingEngines || showingGroups || showingCountries || showingNavigationMenu || library.alertMessage != nil || playerSettings != nil || studioOpen
+        return personalSearchShown || library.personalPanelCount > 0 || resumeChoice != nil || addingSource || editingSource != nil || presetEditor != nil || deletingPreset != nil || itemOptions != nil || showingSources || showingLists || showingEngines || showingGroups || showingCountries || showingNavigationMenu || library.alertMessage != nil || playerSettings != nil || studioOpen
     }
     private var studioOpen: Bool {
         #if os(macOS)
@@ -1800,6 +1801,21 @@ struct FluxScreen: View, Equatable {
         .onChange(of: playback.sleepStopID) { _, value in
             if value != nil, page == .player { stopPlayback() }
         }
+        .onChange(of: library.personalDestination?.id) { _, _ in
+            guard let request = library.personalDestination, request.session == library.personalSession else { return }
+            personalSearchShown = false
+            showingEngines = false
+            if let item = request.item {
+                guard library.mayOpen(item) else { return }
+                if page != .catalogue { home() }
+                library.contentKind = item.kind
+                if item.isSeriesCollection { loadSeries(item) } else if item.kind == .live { playItem(item) } else { showCase(item) }
+            } else {
+                search(); library.contentKind = request.kind
+                library.applyAdvanced(request.query, languages: request.languages)
+            }
+        }
+        .onChange(of: library.personalHistoryRevision) { _, _ in playback.adoptMigratedHistory(library.sessionHistory) }
         .onReceive(playback.$history) { library.updatePersonalHistory($0) }
         .onAppear {
             playback.historyIDForItem = { [weak library] item in library?.historyID(for: item) ?? item.id }
@@ -1933,8 +1949,8 @@ struct FluxScreen: View, Equatable {
         .onChange(of: catalogueAreaHeight) { _, _ in updateColumns(geometry.size.width) }
         #if !os(tvOS)
         #if os(iOS)
-        .sheet(isPresented: Binding(get: { showRemote && page != .player && !loadingCovers && geometry.size.width < 800 }, set: { if !$0 { showRemote = false } })) {
-            remotePanel.padding(18).presentationDetents([.large])
+        .fluxSheet(isPresented: Binding(get: { showRemote && page != .player && !loadingCovers && geometry.size.width < 800 }, set: { if !$0 { showRemote = false } })) {
+            remotePanel.padding(18).fluxWindow(radius: Desk.pt(26)).presentationDetents([.large])
         }
         #endif
         #endif
@@ -2263,7 +2279,7 @@ struct FluxScreen: View, Equatable {
         commandCatalogue
         .fluxFormCover(isPresented: $addingSource) { AddSourceSheet(onSaved: { home() }).environmentObject(library) }
         .fluxFormCover(item: $editingSource) { source in AddSourceSheet(existing: source, onSaved: { home() }).environmentObject(library) }
-        .sheet(item: $presetEditor) { editor in
+        .fluxSheet(item: $presetEditor) { editor in
             PresetNameSheet(editor: editor) { name in
                 if let existing = editor.existing { return library.renamePreset(existing, name: name) }
                 return library.createPreset(name: name, kind: editor.kind, initialItem: editor.initialItem)
@@ -2273,10 +2289,14 @@ struct FluxScreen: View, Equatable {
 
     private var catalogueSheets: some View {
         sourceSheets
-        .sheet(isPresented: $showingSources) { sourcesPanel }
-        .sheet(isPresented: $showingLists) { listsPanel }
-        .sheet(isPresented: $showingGroups) { groupsPanel }
-        .sheet(isPresented: $showingCountries) {
+        .fluxSheet(isPresented: $showingSources) { sourcesPanel }
+        .fluxSheet(isPresented: $personalSearchShown) {
+            NavigationStack { PersonalSearchPanel(library: library, playback: playback) }
+                .fluxWindow(radius: Desk.pt(26))
+        }
+        .fluxSheet(isPresented: $showingLists) { listsPanel }
+        .fluxSheet(isPresented: $showingGroups) { groupsPanel }
+        .fluxSheet(isPresented: $showingCountries) {
             LiveCountryPicker(entries: facetEntries, live: library.contentKind == .live, selection: library.countryCodes,
                               select: selectLiveCountry, close: { showingCountries = false })
         }
@@ -2285,12 +2305,13 @@ struct FluxScreen: View, Equatable {
             if previous != nil && current == nil { finishProgrammeGuide() }
         }
         #endif
-        .sheet(isPresented: $showingEngines, onDismiss: { diagnosticSettings = false }) { enginesPanel }
+        .fluxSheet(isPresented: $showingEngines, onDismiss: { diagnosticSettings = false }) { enginesPanel }
         #if os(iOS)
         .popover(item: $itemOptions, attachmentAnchor: .point(.center)) { item in
             itemPanel(item)
                 .frame(idealWidth: 360, idealHeight: 420)
                 .presentationCompactAdaptation(.popover)
+                .presentationBackground(.clear)
                 .accessibilityAction(.escape) { itemOptions = nil }
         }
         #endif
@@ -10249,7 +10270,7 @@ extension FluxScreen {
     }
     /// The query goes; the remote goes back to the field, for another one.
     private func clearSearch() {
-        library.search = ""
+        library.applyAdvanced(CatalogQuery(), languages: [])
         search()
     }
 
@@ -10486,8 +10507,14 @@ extension FluxScreen {
     }
 
     private func measuredCatalogSearch(short: Bool = false) -> some View {
-        deskSearchField(short: short)
-            .deskLayoutProbe("catalog-search-field")
+        HStack(spacing: Desk.pt(6)) {
+            deskSearchField(short: short).deskLayoutProbe("catalog-search-field")
+            if library.searchScreen {
+                Button { personalSearchShown = true } label: { Image(systemName: "line.3.horizontal.decrease") }
+                    .accessibilityLabel(personalText("Filtres de recherche", "Search filters"))
+                    .accessibilityIdentifier("personal-search-filters")
+            }
+        }
     }
 
     /// The text of the search field of the line above the catalogue, and

@@ -206,8 +206,8 @@ struct MediaDetailPresentation: View {
     }
     private var focusRows: [[String]] {
         if !item.isSeriesCollection {
-            var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite", "personal", "description"]
-                        + (trailerFocusable ? ["trailer"] : [])]
+            var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite", "description"]
+                        + (trailerFocusable ? ["trailer"] : []) + ["personal"]]
             #if os(macOS) || os(tvOS)
             if castPageCount > 1 {
                 rows.append((castPage > 0 ? ["cast-previous"] : [])
@@ -218,8 +218,8 @@ struct MediaDetailPresentation: View {
         }
         #if os(macOS)
         if !expandedDescription {
-            let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite", "personal"]
-                + (canMarkWatched ? ["watched"] : []) + ["description"] + (trailerFocusable ? ["trailer"] : [])
+            let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite"]
+                + (canMarkWatched ? ["watched"] : []) + ["description"] + (trailerFocusable ? ["trailer"] : []) + ["personal"]
             return [["back"], actions]
         }
         #endif
@@ -243,7 +243,8 @@ struct MediaDetailPresentation: View {
     /// comportements s'instancient dans une seule chaîne de modificateurs.
     var body: some View {
         sheetBehaviour(sheetPresentation(sheetContent))
-            .sheet(isPresented: $personalSheet) {
+            .onChange(of: library.personalDestination?.id) { _, id in if id != nil { personalSheet = false } }
+            .fluxSheet(isPresented: $personalSheet) {
                 PersonalLibraryPanel(library: library, playback: playback, item: item)
             }
     }
@@ -483,8 +484,8 @@ struct MediaDetailPresentation: View {
             }
             Spacer(minLength: 4)
             if !compact, item.isSeriesCollection { descriptionControl }
-            personalControl
             control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
+            personalControl
         }
     }
 
@@ -1765,13 +1766,13 @@ extension MediaDetailPresentation {
             chips
             HStack(spacing: Desk.tv(12)) {
                 playbackControl
-                personalControl
-            control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"),
+                control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"),
                         icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
                 }
                 trailerControlWithStatus
+                personalControl
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .deskFocusSection()
@@ -1946,8 +1947,7 @@ extension MediaDetailPresentation {
             seriesChips
             HStack(spacing: Desk.tv(12)) {
                 playbackControl
-                personalControl
-            control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
+                control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 watchedControl
                 control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
@@ -1955,6 +1955,7 @@ extension MediaDetailPresentation {
                 // The key of the trailer of a series is there only when one is known: most series
                 // have none, above all on an Apple TV, which plays no YouTube (10/12).
                 if hasTrailer { trailerControlWithStatus }
+                personalControl
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let episode = selectedEpisode {
@@ -2242,8 +2243,8 @@ extension MediaDetailPresentation {
     func deskSeriesMove(_ action: RemoteAction) {
         let seasonIDs = seasons.map { "season:\($0.number)" }
         let episodeIDs = episodes.map { "episode:\($0.id)" }
-        let actions = (startingPlayback || selectedEpisode == nil ? [] : ["play"]) + ["favorite", "personal"]
-            + (selectedEpisode == nil ? [] : ["watched"]) + ["description"]
+        let actions = (startingPlayback || selectedEpisode == nil ? [] : ["play"]) + ["favorite"]
+            + (selectedEpisode == nil ? [] : ["watched"]) + ["description", "personal"]
         let season = selectedSeason.map { "season:\($0.number)" } ?? seasonIDs.first
         let episode = selectedEpisodeID.map { "episode:\($0)" }.flatMap { episodeIDs.contains($0) ? $0 : nil } ?? episodeIDs.first
         var target = focusedID

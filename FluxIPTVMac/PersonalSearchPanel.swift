@@ -32,6 +32,9 @@ struct PersonalSearchPanel: View {
     var body: some View {
         List {
             Section(personalText("Critères", "Filters")) {
+                if let source = library.selectedSource {
+                    Text(personalText("Source · ", "Source · ") + source.name)
+                }
                 Picker(personalText("Type", "Type"), selection: $kind) {
                     ForEach(IPTVMediaKind.allCases, id: \.self) { Text(InterfaceLanguage.text($0.frenchTitle)).tag($0) }
                 }
@@ -53,12 +56,17 @@ struct PersonalSearchPanel: View {
                         Button((languages.contains(code) ? "✓ " : "") + code) {
                             if !languages.insert(code).inserted { languages.remove(code) }
                         }
-                    }
+                    }.scrollContentBackground(.hidden).fluxWindow(radius: Desk.pt(26))
                 }
                 Button(personalText("Effacer les critères", "Clear filters")) {
                     editing = nil; name = ""; query = CatalogQuery(); years = ["", ""]; minutes = ["", ""]; languages = []
                 }
                 if compiled == nil { Text(personalText("Plage ou valeur invalide.", "Invalid range or value.")).foregroundStyle(.red) }
+            }
+            if let compiled {
+                Button(personalText("Voir dans le catalogue", "View in catalog")) {
+                    library.presentSearch(kind: kind, query: compiled, languages: languages)
+                }
             }
             if !library.personalProfile.isChild { rules }
             Section(personalText("Résultats", "Results") + " · \(results.items.count)") {
@@ -86,6 +94,8 @@ struct PersonalSearchPanel: View {
             }
             if !message.isEmpty { Text(message) }
         }
+        .scrollContentBackground(.hidden)
+        .fluxWindow(radius: Desk.pt(26))
         .navigationTitle(personalText("Recherche et dossiers", "Search and folders"))
         .task(id: input) {
             pending = true; page = 0; selected = []; results = CatalogSlice()
@@ -167,7 +177,8 @@ struct PersonalAddedTitles: View {
     let changes: PersonalCatalogueChanges
     @State private var titles: [IPTVItem] = []
     var body: some View {
-        List(titles) { Text($0.name) }.navigationTitle(personalText("Ajouts", "Additions"))
+        List(titles) { item in Button(item.name) { library.presentPersonalItem(item) } }.navigationTitle(personalText("Ajouts", "Additions"))
+            .scrollContentBackground(.hidden).fluxWindow(radius: Desk.pt(26))
             .task(id: changes.observedAt) { titles = await library.changedItems(changes) }
     }
 }

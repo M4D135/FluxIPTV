@@ -51,8 +51,71 @@ enum CatalogCountsSmoke {
         old.recordCounts(CatalogIndex([film]).totals(excluding: [.live]))
         let persisted = try JSONDecoder().decode(IPTVSource.self, from: JSONEncoder().encode(old))
         precondition(persisted.catalogTotals == ["live": 2, "movie": 1, "series": 0])
+        try await checkPersonalLibrary(source)
         print("PASS: TV totals, multi-country lists, unvisited movie favorites, source migration, partial response and relaunch")
     }
+    @MainActor private static func checkPersonalLibrary(_ source: IPTVSource) async throws {
+        let suite = "dock-personal-fixture-" + UUID().uuidString
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { try? FileManager.default.removeItem(at: directory); PersonalProfileStorage.activate("principal") }
+        let store = PersonalLibraryStore(directory: directory)
+        let childID = UUID().uuidString
+        func domain(_ id: String) -> UserDefaults { UserDefaults(suiteName: suite + id)! }
+        defer {
+            for id in ["principal",childID] { domain(id).removePersistentDomain(forName: suite + id) }
+        }
+        let prefix = source.id.uuidString + ":movie:"
+        let raw: (String, String, String) -> IPTVItem = { id, title, tmdb in
+            IPTVItem(id: prefix + id, sourceID: source.id, name: title, group: "Films", logoURL: nil, kind: .movie,
+                     directURL: directory.appendingPathComponent(id + ".mp4"), xtreamStreamID: nil, fileExtension: "mp4",
+                     details: IPTVDetails(year: "2020", duration: "70", tmdbID: tmdb))
+        }
+        let hd = raw("1","Film HD","1"), uhd = raw("2","Film 4K","1"), stranger = raw("3","Suite","2")
+        var history = ViewingHistory(); history.record(id: uhd.id, seconds: 60, duration: 3600)
+        domain("principal").set(try JSONEncoder().encode(history), forKey: "fluxiptv.history.v1")
+        var old = FavoritePresets(); _ = old.toggle(uhd, in: FavoritePresets.defaultID(for: .movie))
+        domain("principal").set(try JSONEncoder().encode(old), forKey: "fluxiptv.favoritePresets.v2")
+        func open(_ items: [IPTVItem]) throws -> IPTVLibrary {
+            let lib = IPTVLibrary(catalogFixture: source, items: items, kind: .movie, browsingDefaults: domain("principal"))
+            try lib.usePersonalFixture(store, defaults: domain)
+            return lib
+        }
+        let library = try open([hd,uhd,stranger])
+        precondition(library.catalogResults.all.items.count == 2 && library.isFavorite(hd))
+        precondition(library.historyID(for: hd) == uhd.id)
+        library.chooseVersion(uhd.id, for: hd)
+        let chosen = library.preferredVersion(for: hd)
+        let urls = try library.playbackURLs(for: chosen)
+        precondition(chosen.id == uhd.id && urls.first == uhd.directURL)
+        let absent = try open([hd,stranger])
+        precondition(absent.preferredVersion(for: hd).id == hd.id && absent.historyID(for: hd) == uhd.id)
+        let returned = try open([hd,uhd,stranger])
+        precondition(returned.preferredVersion(for: hd).id == uhd.id && returned.isFavorite(hd))
+        try returned.configureParentLock("7619")
+        try returned.modifyProfiles { doc in
+            var child = PersonalProfile(id: childID, name: "Enfant", isChild: true); child.allowedIDs.insert(hd.id); doc.profiles.append(child)
+        }
+        domain(childID).set(Data("bad".utf8), forKey: "fluxiptv.history.v1")
+        do {
+            try returned.selectProfile(childID, pin: "", beforeChange: { preconditionFailure("La session doit rester ouverte") })
+            preconditionFailure("Un historique illisible doit interrompre le changement de profil")
+        } catch { precondition(returned.personalProfile.id == "principal" && returned.isFavorite(hd)) }
+        domain(childID).removeObject(forKey: "fluxiptv.history.v1")
+        try returned.selectProfile(childID, pin: "", beforeChange: {})
+        for _ in 0..<120 where returned.catalogItem(id: hd.id) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(returned.mayOpen(hd) && !returned.mayOpen(uhd) && !returned.mayOpen(stranger))
+        precondition(returned.catalogItem(id: stranger.id) == nil && returned.variants(for: hd).map(\.id) == [hd.id])
+        precondition((try? returned.playbackURLs(for: stranger)) == nil && !returned.isFavorite(hd))
+        let afterRestart = try open([hd,uhd,stranger]); precondition(afterRestart.personalProfile.id == childID)
+        do {
+            try afterRestart.selectProfile("principal", pin: "0000", beforeChange: {})
+            preconditionFailure("La sortie du profil enfant doit vérifier le code")
+        } catch { precondition(afterRestart.personalProfile.id == childID) }
+        try afterRestart.selectProfile("principal", pin: "7619", beforeChange: {})
+        precondition(afterRestart.isFavorite(hd) && afterRestart.preferredVersion(for: hd).id == uhd.id)
+        print("PASS: migration et reprise par variante, flux choisi, relance, profil enfant, accès direct et PIN")
+    }
+
 }
 
 /// The load of a list behind its panel, from its provider to its guide. The

@@ -311,10 +311,10 @@ struct PlaybackSettingsView: View {
         #if os(tvOS)
         // The test card of the margins fills the whole picture, edges included.
         .fullScreenCover(isPresented: $calibratingScreen) { ScreenCalibrationView { calibratingScreen = false } }
-        .fullScreenCover(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
+        .fullScreenCover(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy().presentationBackground(.clear) }
         #else
         #if os(iOS)
-        .sheet(item: $mobileProgrammeChannel) { channel in
+        .fluxSheet(item: $mobileProgrammeChannel) { channel in
             MobileProgrammeSearch(channel: channel) { replay in
                 guard library.mayOpen(replay), let urls = try? library.playbackURLs(for: replay), !urls.isEmpty else { return }
                 mobileProgrammeChannel = nil
@@ -323,7 +323,7 @@ struct PlaybackSettingsView: View {
             }
         }
         #endif
-        .sheet(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
+        .fluxSheet(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
         #endif
         .confirmationDialog("Effacer les positions de reprise ?",
                             isPresented: Binding(get: { confirmingClear && !inline }, set: { confirmingClear = $0 })) {
@@ -758,7 +758,8 @@ struct PlaybackSettingsView: View {
                 }
             case .library:
                 actionButton(personalText("Ma bibliothèque", "My library"), icon: "person.2", key: "personal-library") { personalSheet = true }
-                    .sheet(isPresented: $personalSheet) { PersonalLibraryPanel(library: library, playback: playback) }
+                    .onChange(of: library.personalDestination?.id) { _, id in if id != nil { personalSheet = false } }
+            .fluxSheet(isPresented: $personalSheet) { PersonalLibraryPanel(library: library, playback: playback) }
                 section("Défilement du catalogue", "Choisissez le sens de la grille continue. Le titre sélectionné reste visible.") {
                     DeskChoice(title: InterfaceLanguage.text("Défilement du catalogue"), options: CatalogScrollAxis.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
                                selection: $catalogueScrollAxis)
