@@ -2,7 +2,7 @@
 
 ## Français
 
-**Apparence.** Dans Réglages, choisissez le thème Verre. Le guide, la barre du direct, la liste des chaînes, les fenêtres de la bibliothèque et les vignettes d’épisodes reprennent ce matériau. Pour voir le flou sur un appareil compatible, sélectionnez Qualité et activez Liquid Glass. Les réglages de transparence et les profils graphiques plus légers adaptent le rendu.
+**Apparence.** Dans Réglages, choisissez le thème Verre. Le guide, la barre du direct, la liste des chaînes, les fenêtres de la bibliothèque et les vignettes d’épisodes reprennent ce matériau. Pour voir le flou sur un appareil compatible, sélectionnez Qualité et activez Liquid Glass. Les réglages de transparence et les profils graphiques plus légers adaptent le rendu. Dans la liste des épisodes, les flèches déplacent le cadre de sélection. Le triangle de lecture reste sur l’épisode en cours.
 
 **Profils.** Ouvrez Réglages, puis Ma bibliothèque ou Profils selon la plateforme. Le profil principal reprend les favoris et les positions de l’installation existante. Créez un autre profil pour disposer de ses propres listes, de sa progression et de ses préférences. Pour un enfant, configurez le code parental sur cet appareil et choisissez les titres ou séries autorisés. Le code est nécessaire pour quitter le profil enfant.
 
@@ -18,7 +18,7 @@
 
 ## English
 
-**Appearance.** In Settings, choose the Glass theme. The guide, live playback bar, channel list, library panels and episode thumbnails share the same material. For background blur on a compatible device, select Quality and enable Liquid Glass. Transparency settings and lighter graphics presets adjust the effect.
+**Appearance.** In Settings, choose the Glass theme. The guide, live playback bar, channel list, library panels and episode thumbnails share the same material. For background blur on a compatible device, select Quality and enable Liquid Glass. Transparency settings and lighter graphics presets adjust the effect. In the episode list, the arrow keys move the selection outline. The play icon stays on the current episode.
 
 **Profiles.** Open Settings, then My library or Profiles. The principal profile keeps the installation’s existing favorites and viewing progress. Create another profile for independent lists, progress and settings. For a child, set a parent PIN on this device and allow specific titles or series. Leaving the child profile requires the parent PIN.
 
