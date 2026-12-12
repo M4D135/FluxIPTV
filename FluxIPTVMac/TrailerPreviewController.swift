@@ -38,11 +38,20 @@ import Foundation
     /// local package, inside the fiche (lot YT, 12/12 — « je ne veux pas
     /// ouvrir d'appli mais incruster la video youtube comme on fesait au
     /// debut »); Mac and iPhone keep the official IFrame player of the fiche.
-    static var playsYouTube: Bool { true }
+    /// The App Store build of the television leaves the local package out
+    /// (docs/APP-STORE.md): there, YouTube is never offered.
+    static var playsYouTube: Bool {
+        #if os(tvOS) && FLUX_APP_STORE
+        false
+        #else
+        true
+        #endif
+    }
 
     static func supports(_ route: TrailerPreviewRoute) -> Bool {
         switch route {
-        case .native, .youtube: return true
+        case .native: return true
+        case .youtube: return playsYouTube
         default: return false
         }
     }
@@ -92,7 +101,7 @@ import Foundation
 
     private func open(_ route: TrailerPreviewRoute) {
         let token = generation
-        #if os(tvOS)
+        #if os(tvOS) && !FLUX_APP_STORE
         // A route that replaces another cancels its resolution (lot YT).
         resolutionTask?.cancel(); resolutionTask = nil
         #endif
@@ -101,8 +110,12 @@ import Foundation
         case .native(let url):
             startNative(url, token: token)
         case .youtube(let video):
-            #if os(tvOS)
+            #if os(tvOS) && !FLUX_APP_STORE
             resolveYouTube(video, token: token)
+            #elseif os(tvOS)
+            // Never offered there (`supports`): the local package is not in the build.
+            _ = video
+            fail("Cette bande-annonce ne se lit pas sur cette Apple TV.", token: token)
             #else
             youtube = video
             armTimeout(token)
@@ -111,7 +124,7 @@ import Foundation
         }
     }
 
-    #if os(tvOS)
+    #if os(tvOS) && !FLUX_APP_STORE
     /// The Apple TV reads the YouTube video itself (lot YT, 12/12): the
     /// identifier the route validated is resolved on the device, off the main
     /// thread, 8 s at most; the address that answers goes to the same player
@@ -208,7 +221,7 @@ import Foundation
         generation = UUID()
         countdownTask?.cancel(); countdownTask = nil
         timeoutTask?.cancel(); timeoutTask = nil
-        #if os(tvOS)
+        #if os(tvOS) && !FLUX_APP_STORE
         // Leaving the fiche cancels the resolution under way (lot YT).
         resolutionTask?.cancel(); resolutionTask = nil
         #endif
@@ -319,7 +332,7 @@ import Foundation
 
     deinit {
         countdownTask?.cancel(); timeoutTask?.cancel()
-        #if os(tvOS)
+        #if os(tvOS) && !FLUX_APP_STORE
         resolutionTask?.cancel()
         #endif
         itemObservation?.invalidate(); transportObservation?.invalidate()

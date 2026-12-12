@@ -6,7 +6,7 @@ import YouTubeKit
 /// nonsensitive fixtures; signed media URLs and raw service errors are omitted.
 @main struct NativeYouTubeSmoke {
     private enum ProbeError: Error { case fixture, timeout, assetNotPlayable, protectedAsset, missingTracks }
-    private struct Readiness: Sendable { let videoTracks: Int; let audioTracks: Int }
+    private struct Readiness: Sendable { let videoTracks: Int; let audioTracks: Int; let height: Int }
 
     static func main() async throws {
         try fixtures()
@@ -23,11 +23,11 @@ import YouTubeKit
             guard let trailer = YouTubeTrailer(videoID: id) else { throw ProbeError.fixture }
             do {
                 let url = try await NativeYouTubeTrailerResolver.resolve(trailer)
-                let readiness = try await inspect(url)
+                let readiness = try await play(url)
                 successes += 1
-                emit(["stage": "live", "video_id": id, "title": title, "result": "native_asset_ready",
+                emit(["stage": "live", "video_id": id, "title": title, "result": "played",
                       "video_tracks": readiness.videoTracks, "audio_tracks": readiness.audioTracks,
-                      "playback_verified": false])
+                      "height": readiness.height, "playback_verified": true])
             } catch let error as NativeYouTubeTrailerResolver.Failure {
                 emit(["stage": "live", "video_id": id, "title": title, "result": "unavailable",
                       "category": error.rawValue, "playback_verified": false])
@@ -37,8 +37,8 @@ import YouTubeKit
             }
         }
         // Service availability is evidence, not a deterministic CI gate.
-        emit(["stage": "live_summary", "native_assets_ready": successes, "attempted": publicTrailers.count,
-              "playback_verified": false])
+        emit(["stage": "live_summary", "played": successes, "attempted": publicTrailers.count,
+              "playback_verified": successes == publicTrailers.count])
     }
 
     private static func fixtures() throws {
@@ -59,28 +59,27 @@ import YouTubeKit
         catch PublicYouTubeError.protectedContent {}
     }
 
-    private static func inspect(_ url: URL) async throws -> Readiness {
-        try await withThrowingTaskGroup(of: Readiness.self) { group in
-            group.addTask {
-                let asset = AVURLAsset(url: url)
-                return try await withTaskCancellationHandler(operation: {
-                    let (playable, protected) = try await asset.load(.isPlayable, .hasProtectedContent)
-                    guard playable else { throw ProbeError.assetNotPlayable }
-                    guard !protected else { throw ProbeError.protectedAsset }
-                    let video = try await asset.loadTracks(withMediaType: .video)
-                    let audio = try await asset.loadTracks(withMediaType: .audio)
-                    guard !video.isEmpty, !audio.isEmpty else { throw ProbeError.missingTracks }
-                    return Readiness(videoTracks: video.count, audioTracks: audio.count)
-                }, onCancel: { asset.cancelLoading() })
-            }
-            group.addTask {
-                try await Task.sleep(nanoseconds: 12_000_000_000)
-                throw ProbeError.timeout
-            }
-            defer { group.cancelAll() }
-            guard let result = try await group.next() else { throw ProbeError.assetNotPlayable }
-            return result
+    /// Plays the address for real, muted (Claude, 12/12). An AVURLAsset of HLS
+    /// lists no track, and the HLS manifest of YouTube carries its sound in a
+    /// rendition apart: only a player whose clock advances, with a picture and
+    /// a sound among its tracks, proves the trailer.
+    @MainActor private static func play(_ url: URL) async throws -> Readiness {
+        let item = AVPlayerItem(url: url)
+        let player = AVPlayer(playerItem: item)
+        player.volume = 0
+        player.play()
+        defer { player.pause(); player.replaceCurrentItem(with: nil) }
+        let started = Date()
+        while Date().timeIntervalSince(started) < 12 {
+            try await Task.sleep(nanoseconds: 250_000_000)
+            if item.status == .failed { throw ProbeError.assetNotPlayable }
+            guard item.currentTime().seconds > 1 else { continue }
+            let kinds = item.tracks.compactMap { $0.assetTrack?.mediaType }
+            let video = kinds.filter { $0 == .video }.count, audio = kinds.filter { $0 == .audio }.count
+            guard video > 0, audio > 0 else { throw ProbeError.missingTracks }
+            return Readiness(videoTracks: video, audioTracks: audio, height: Int(item.presentationSize.height))
         }
+        throw ProbeError.timeout
     }
 
     private static func emit(_ object: [String: Any]) {

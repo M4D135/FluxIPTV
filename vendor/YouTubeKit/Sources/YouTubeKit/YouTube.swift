@@ -10,8 +10,8 @@ public struct NativeStream: Sendable, Equatable {
     public let url: URL
     /// The itag of a progressive mp4; nil for an HLS manifest.
     public let itag: Int?
-    /// The height of a progressive mp4 in pixels; for a chosen HLS variant,
-    /// its own height; nil otherwise, the player adapting by itself.
+    /// The height of a progressive mp4 in pixels; nil for an HLS manifest,
+    /// the player adapting by itself.
     public let resolution: Int?
     public let isHLSManifest: Bool
 
@@ -22,60 +22,11 @@ public struct NativeStream: Sendable, Equatable {
         isHLSManifest = false
     }
 
-    init(hlsManifest url: URL, resolution: Int? = nil) {
+    init(hlsManifest url: URL) {
         self.url = url
         itag = nil
-        self.resolution = resolution
+        resolution = nil
         isHLSManifest = true
-    }
-}
-
-/// The variants of an HLS master playlist, with their height. A media playlist
-/// holds none: the player reads it as it is.
-enum HLSMaster {
-    struct Variant: Equatable {
-        let url: URL
-        let height: Int
-    }
-
-    /// Reads the #EXT-X-STREAM-INF pairs of a master playlist. Every variant
-    /// URL must stay on a media host; one that leaves it is not kept.
-    static func variants(in text: String, baseURL: URL) -> [Variant] {
-        let lines = text.components(separatedBy: .newlines)
-        var variants: [Variant] = []
-        for (line, next) in zip(lines, lines.dropFirst()) {
-            guard line.hasPrefix("#EXT-X-STREAM-INF"), let height = height(line),
-                  let url = variantURL(next, against: baseURL) else { continue }
-            variants.append(Variant(url: url, height: height))
-        }
-        return variants
-    }
-
-    /// The tallest variant under the cap; nil when none is under it.
-    static func capped(_ variants: [Variant], maximumResolution: Int) -> Variant? {
-        variants.filter { $0.height <= maximumResolution }.max { $0.height < $1.height }
-    }
-
-    private static func height(_ line: String) -> Int? {
-        guard let range = line.range(of: "RESOLUTION=") else { return nil }
-        var value = String(line[range.upperBound...])
-        if value.hasPrefix("\"") {
-            guard let end = value.dropFirst().firstIndex(of: "\"") else { return nil }
-            value = String(value.dropFirst().prefix(upTo: end))
-        } else {
-            value = value.prefix { $0 != "," }.description
-        }
-        let parts = value.split(separator: "x")
-        guard parts.count == 2, let height = Int(parts[1]) else { return nil }
-        return height
-    }
-
-    private static func variantURL(_ line: String, against base: URL) -> URL? {
-        let candidate = line.trimmingCharacters(in: .whitespaces)
-        guard !candidate.isEmpty, !candidate.hasPrefix("#"),
-              let url = NSURL(string: candidate, relativeTo: base) as URL?,
-              PublicYouTubePolicy.isMediaURL(url) else { return nil }
-        return url
     }
 }
 
@@ -88,13 +39,15 @@ public final class YouTube {
 
     /// No OAuth, browser cookies, remote server or age/login override exists in
     /// this subset. Each response must explicitly permit public playback.
-    /// `maximumResolution` caps the height read: the policy never goes past
-    /// 1080, whatever is asked, and the Apple TV HD of the lot YT (12/12) asks
-    /// 720. A master playlist taller than the cap gives way to its tallest
-    /// variant under it — still one media playlist, read alone by the player.
-    /// Separate sound and picture tracks are never assembled: one address, one
-    /// decoder. A stream whose height cannot be kept under the cap is not
-    /// played: the fiche falls to its next route.
+    /// `maximumResolution` caps the height of a progressive mp4: the policy
+    /// never goes past 1080, whatever is asked, and the Apple TV HD of the lot
+    /// YT (12/12) asks 720. An HLS manifest is always given whole: its video
+    /// variants carry no sound — the sound is an audio rendition the master
+    /// names (#EXT-X-MEDIA) — so a variant read alone is silent and AVPlayer
+    /// never starts it (measured by Claude on the Mac, 12/12: every segment
+    /// downloaded, the clock held at zero); the master plays at once, and
+    /// AVPlayer keeps only the variants the device decodes. The player still
+    /// assembles nothing: one address, one AVPlayer.
     public func nativeStream(maximumResolution: Int = 1080) async throws -> NativeStream {
         guard PublicYouTubePolicy.isVideoID(videoID) else { throw PublicYouTubeError.invalidIdentifier }
         try Task.checkCancellation()
@@ -108,9 +61,7 @@ public final class YouTube {
         try PublicYouTubePolicy.requirePublic(watchInfo, videoID: videoID,
                                              ageRestricted: Extraction.isAgeRestricted(watchHTML: html))
         try Task.checkCancellation()
-        if let direct = directURL(watchInfo, maximumResolution: maximumResolution) {
-            return try await capped(direct, maximumResolution: maximumResolution)
-        }
+        if let direct = directURL(watchInfo, maximumResolution: maximumResolution) { return direct }
 
         let config = try Extraction.extractYtCfg(from: html)
         guard let scriptURL = URL(string: try Extraction.jsURL(html: html)),
@@ -124,9 +75,7 @@ public final class YouTube {
         for client in [InnerTube.ClientType.visionOS, .tvSamsung, .web] {
             try Task.checkCancellation()
             let info = try await InnerTube(client: client, signatureTimestamp: timestamp, ytcfg: config).player(videoID: videoID)
-            if let direct = directURL(info, maximumResolution: maximumResolution) {
-                return try await capped(direct, maximumResolution: maximumResolution)
-            }
+            if let direct = directURL(info, maximumResolution: maximumResolution) { return direct }
             infos.append(info)
         }
 
@@ -163,27 +112,5 @@ public final class YouTube {
             return !(components.queryItems ?? []).contains(where: { $0.name == "n" })
         }
         return PublicYouTubePolicy.supportedProgressive(formats, maximumResolution: maximumResolution).first.map(NativeStream.init)
-    }
-
-    /// Keeps an HLS manifest under the height asked: read once, small, without
-    /// cookies; when every variant is already under the cap the master itself
-    /// is the choice, otherwise its tallest variant under the cap. A manifest
-    /// that cannot be read, or that holds nothing under the cap, is not played.
-    private func capped(_ stream: NativeStream, maximumResolution: Int) async throws -> NativeStream {
-        guard stream.isHLSManifest else { return stream }
-        let cap = min(maximumResolution, 1080)
-        let text: String
-        do {
-            text = String(decoding: try await PublicYouTubeHTTP.mediaText(for: stream.url), as: UTF8.self)
-        } catch {
-            throw PublicYouTubeError.network
-        }
-        guard text.contains("#EXTM3U") else { throw PublicYouTubeError.invalidResponse }
-        let variants = HLSMaster.variants(in: text, baseURL: stream.url)
-        guard !variants.isEmpty else { return stream }
-        // Every variant already under the cap: the master itself is the choice.
-        guard !variants.allSatisfy({ $0.height <= cap }) else { return stream }
-        guard let choice = HLSMaster.capped(variants, maximumResolution: cap) else { throw PublicYouTubeError.unsupported }
-        return NativeStream(hlsManifest: choice.url, resolution: choice.height)
     }
 }

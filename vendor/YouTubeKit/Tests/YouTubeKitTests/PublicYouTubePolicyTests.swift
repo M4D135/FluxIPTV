@@ -101,30 +101,6 @@ final class PublicYouTubePolicyTests: XCTestCase {
                        "1080 at most, whatever the caller asks.")
     }
 
-    /// The lot YT (12/12): the variants of an HLS master are read with their
-    /// height, and the cap picks the tallest one under it; nothing under the
-    /// cap is never played, and a variant leaving the media hosts is dropped.
-    func testHLSMasterVariantsAreParsedAndCapped() throws {
-        let text = """
-        #EXTM3U
-        #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360
-        low/index.m3u8
-        #EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION="1280x720"
-        mid/index.m3u8
-        #EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080
-        high/index.m3u8
-        """
-        let base = URL(string: "https://manifest.googlevideo.com/api/manifest/hls_playlist/x/index.m3u8")!
-        let variants = HLSMaster.variants(in: text, baseURL: base)
-        XCTAssertEqual(variants.map(\.height), [360, 720, 1080])
-        XCTAssertEqual(variants.last?.url.path, "/api/manifest/hls_playlist/x/high/index.m3u8")
-        XCTAssertEqual(HLSMaster.capped(variants, maximumResolution: 720)?.height, 720)
-        XCTAssertEqual(HLSMaster.capped(variants, maximumResolution: 1080)?.height, 1080)
-        XCTAssertNil(HLSMaster.capped(variants, maximumResolution: 240), "Nothing under the cap is never played.")
-        let tainted = text.replacingOccurrences(of: "high/index.m3u8", with: "https://outside.example/high.m3u8")
-        XCTAssertEqual(HLSMaster.variants(in: tainted, baseURL: base).count, 2)
-    }
-
     func testWatchPagePolicyUsesParsedPublicResponse() throws {
         let publicJSON = String(decoding: try player(), as: UTF8.self)
         let restrictedJSON = String(decoding: try player(status: "LOGIN_REQUIRED"), as: UTF8.self)

@@ -43,10 +43,23 @@ enum NativeYouTubeTrailerResolver {
         let work = Task.detached(priority: .utility) {
             try await withThrowingTaskGroup(of: URL.self) { group in
                 group.addTask {
-                    let stream = try await YouTube(videoID: identifier).nativeStream(maximumResolution: maximumResolution)
-                    try Task.checkCancellation()
-                    guard PublicYouTubePolicy.isMediaURL(stream.url) else { throw PublicYouTubeError.invalidURL }
-                    return stream.url
+                    var asked = 0
+                    while true {
+                        asked += 1
+                        do {
+                            let stream = try await YouTube(videoID: identifier).nativeStream(maximumResolution: maximumResolution)
+                            try Task.checkCancellation()
+                            guard PublicYouTubePolicy.isMediaURL(stream.url) else { throw PublicYouTubeError.invalidURL }
+                            return stream.url
+                        } catch PublicYouTubeError.loginRequired where asked == 1 {
+                            // YouTube asks a sign-in of a public trailer for one
+                            // answer and not the next (about one ask in seven,
+                            // Spark and Claude, 12/12): the same public question
+                            // is asked once more, inside the same 8 s. No account,
+                            // cookie or other client is ever involved.
+                            try Task.checkCancellation()
+                        }
+                    }
                 }
                 group.addTask {
                     try await Task.sleep(nanoseconds: deadline)
