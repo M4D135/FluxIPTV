@@ -3029,6 +3029,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         let remote = XCUIRemote.shared
         let home = element("desk-home-screen", in: app), preview = element("flux-home-preview", in: app)
         let tile = element("home-tile-live-fixture-guide-2", in: app)
+        // A television shows a hint of its centre de contrôle for a moment
+        // after the simulator boots, and while that banner stands the system
+        // keeps the first Menu of the session for itself (the application
+        // never sees the press). The home screen has nothing to exit, so one
+        // Menu here spends the hint when it is there, and the press below
+        // stays the only one the application has to answer.
+        remote.press(.menu)
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
         remote.press(.up)
         assertFocus(tile, logical: "home-tile-live-fixture-guide-2", in: app)
@@ -3634,6 +3641,257 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(seasons, in: app)
         retainScreenshot("ep-05-banner-closed-on-its-key", in: app)
         print("PASS: TV_REMOTE the banner of the episodes opened on the one being watched, walked the rail and the seasons with the remote, played with OK, and closed back on its key")
+    }
+
+    // MARK: Lot F, mission 0.9.64 — the new things of the 0.9.61 seen at the
+    // television: the countdown of the next episode, the offer of the earlier
+    // ones, and the mark of the selected episode in the fiche.
+
+    @MainActor
+    func testTheEndOfAnEpisodeCountsDownToTheNextOne() {
+        let app = launch("player-episode", environment: ["FLUX_UI_END": "1"])
+        defer { app.terminate() }
+        let countdown = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Épisode suivant dans")).firstMatch
+        let now = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Lire maintenant")).firstMatch
+        let cancel = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Annuler")).firstMatch
+        let commands = element("player-playpause", in: app)
+        let seasons = element("player-zap-list", in: app)
+        let e16 = element("zap-episode-fixture-series-s12-e16", in: app)
+        let playing = NSPredicate(format: "value CONTAINS %@", "En cours")
+
+        // The engine tells the end of the episode a moment after it plays:
+        // the countdown stands over the picture and offers to read the next
+        // one now or to cancel.
+        XCTAssertTrue(countdown.waitForExistence(timeout: 8), "The countdown of the next episode must stand over the picture.")
+        XCTAssertTrue(now.exists, "The countdown offers to read the next episode now.")
+        XCTAssertTrue(cancel.exists, "The countdown offers to cancel.")
+        retainScreenshot("next-01-the-countdown-stands", in: app)
+        print("TV_REMOTE the countdown stands at: \(countdown.label)")
+
+        // The commands hide as during a stream; over the bare picture, OK is
+        // the card's « Lire maintenant » (David, 9/12). The episode that
+        // follows opens at once: its picture brings the commands back well
+        // before the zero of the countdown could have.
+        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands must hide under the countdown.")
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(commands.waitForExistence(timeout: 2.0), "OK on the bare picture reads the next episode now, before the zero.")
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 4), "The card leaves with the episode that follows.")
+
+        // The episode that followed stands in the banner, over its picture.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands of the episode that followed must hide.")
+        XCUIRemote.shared.press(.select)
+        assertFocus(commands, in: app)
+        move(.left, to: seasons, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(e16, in: app)
+        assertCondition(playing, on: e16, in: app)
+        retainScreenshot("next-02-the-next-episode-is-being-watched", in: app)
+        print("PASS: TV_REMOTE the end of an episode counted down to the next one, and OK on the bare picture read it before its zero: the banner stands on the episode that followed")
+    }
+
+    @MainActor
+    func testTheOfferOfTheEarlierEpisodesMarksThemOrIsIgnored() {
+        let app = launch("player-episode", environment: ["FLUX_UI_FRESH_OFFERS": "1"])
+        defer { app.terminate() }
+        let seasons = element("player-zap-list", in: app)
+        let e15 = element("zap-episode-fixture-series-s12-e15", in: app)
+        let e16 = element("zap-episode-fixture-series-s12-e16", in: app)
+        let offer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Marquer les épisodes précédents")).firstMatch
+        let unseen = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Épisodes précédents non vus")).firstMatch
+        let commands = element("player-playpause", in: app)
+        let seen = NSPredicate(format: "value CONTAINS %@", "Vu")
+
+        // The banner opens on the episode being watched; OK on the next one
+        // plays it, and an episode started mid-season offers the ones before
+        // it of its season, which were never marked.
+        XCUIRemote.shared.press(.select)
+        move(.left, to: seasons, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(e15, in: app)
+        RunLoop.current.run(until: Date().addingTimeInterval(3.0))
+        move(.right, to: e16, maximumPresses: 6, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(offer.waitForExistence(timeout: 6), "An episode started mid-season must offer the earlier ones of its season.")
+        assertCondition(NSPredicate(format: "label == %@", "Épisodes précédents non vus : 15"), on: unseen, in: app)
+        retainScreenshot("earlier-01-the-offer-stands", in: app)
+
+        // The commands hide as during a stream; over the bare picture, OK is
+        // the card's « Marquer comme vus » (David, 9/12): the answer stands
+        // for the season.
+        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands must hide under the offer.")
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 4), "OK on the bare picture marks the earlier episodes watched.")
+
+        // The banner shows them watched over their pictures.
+        XCUIRemote.shared.press(.select)
+        move(.left, to: seasons, maximumPresses: 4, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(seen, on: e15, in: app)
+        retainScreenshot("earlier-02-the-earlier-episodes-are-watched", in: app)
+        print("PASS: TV_REMOTE an episode started mid-season offered the earlier ones, OK on the bare picture marked them watched, and the banner shows them watched")
+    }
+
+    @MainActor
+    func testTheFicheMarksTheSelectedEpisodeWatchedAndBack() {
+        let app = launch("series")
+        defer { app.terminate() }
+        let play = element("media-detail-play", in: app)
+        let watched = element("media-detail-watched", in: app)
+
+        // The series fiche stands on its play control; the mark of the
+        // selected episode stands beside it, past the favourites.
+        assertFocus(play, in: app)
+        move(.right, to: watched, maximumPresses: 3, in: app)
+        assertFocus(watched, in: app)
+        XCTAssertEqual(watched.label, "Marquer comme vu")
+        retainScreenshot("seen-01-the-mark-of-the-episode", in: app)
+
+        // OK marks the episode; the key turns to its contrary.
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "label == %@", "Marquer comme non vu"), on: watched, in: app)
+        retainScreenshot("seen-02-the-episode-is-watched", in: app)
+
+        // And back: the mark is a toggle, not a one-way door.
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "label == %@", "Marquer comme vu"), on: watched, in: app)
+        print("PASS: TV_REMOTE the fiche of a series marked its selected episode watched and back with its key")
+    }
+
+    /// The series fiche of Apple with its trailer (lot F2, mission 0.9.64):
+    /// its five seconds count down and the trailer plays by itself, as the
+    /// film does (David, 2/12), and its key keeps its place in the row.
+    @MainActor
+    func testTheSeriesFichePlaysItsTrailerByItself() {
+        let app = launch("series", environment: ["FLUX_UI_TRAILER": "1"])
+        defer { app.terminate() }
+        let inline = element("media-detail-trailer-inline", in: app)
+
+        // The countdown of the fiche runs by itself; nobody pressed anything.
+        XCTAssertTrue(inline.waitForExistence(timeout: 15), "The series trailer never started.")
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
+        retainScreenshot("series-trailer-01-il-joue-seul", in: app)
+
+        let play = element("media-detail-play", in: app)
+        let trailer = element("media-detail-trailer", in: app)
+        assertFocus(play, in: app)
+        XCTAssertTrue(appears(trailer), "The trailer key left the row of the series.")
+        XCTAssertTrue(trailer.isEnabled, "The series trailer key is dimmed while a trailer is known.")
+
+        // The key stands at the end of the row, past the description, and
+        // walks to it like the others.
+        move(.right, to: trailer, maximumPresses: 6, in: app)
+        assertFocus(trailer, in: app)
+
+        // While the trailer plays, its key returns to the sleeve (David,
+        // 4/12), and the same key starts it again.
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: inline, in: app)
+        assertFocus(trailer, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
+        retainScreenshot("series-trailer-02-la-clee-reprend-la-main", in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: inline, in: app)
+        print("PASS: TV_REMOTE the series fiche shows its trailer, plays it by itself and its key keeps its place in the row")
+    }
+
+    /// The two languages of the app (lot F2, mission 0.9.64; David, 10/12 :
+    /// « on va rester sur français anglais »): the interface speaks French by
+    /// default, and English when the bench asks for it.
+    @MainActor
+    func testTheInterfaceSpeaksFrenchAndEnglish() {
+        let app = launch("home")
+        let tab = element("navigation-tab-series", in: app)
+        let search = element("navigation-search", in: app)
+        XCTAssertTrue(appears(tab), "The series tab left the home header.")
+        XCTAssertTrue(appears(search), "The search key left the home header.")
+        XCTAssertTrue(tab.label.contains("Séries"), "The French home reads '\(tab.label)' where it must read 'Séries'.")
+        XCTAssertTrue(search.label.contains("Recherche"), "The French home reads '\(search.label)' where it must read 'Recherche'.")
+        retainScreenshot("lang-01-francais", in: app)
+        app.terminate()
+
+        // The same screen, in English: the volatile language preference of
+        // the fixture bundle follows the launch.
+        let english = launch("home", environment: ["FLUX_UI_LANGUAGE": "en"])
+        defer { english.terminate() }
+        let englishTab = element("navigation-tab-series", in: english)
+        let englishSearch = element("navigation-search", in: english)
+        XCTAssertTrue(appears(englishTab), "The series tab left the English home header.")
+        XCTAssertTrue(appears(englishSearch), "The search key left the English home header.")
+        XCTAssertTrue(englishTab.label.contains("Series"), "The English home reads '\(englishTab.label)' where it must read 'Series'.")
+        XCTAssertTrue(englishSearch.label.contains("Search"), "The English home reads '\(englishSearch.label)' where it must read 'Search'.")
+        XCTAssertFalse(englishTab.label.contains("Séries"), "The English home kept the French tab.")
+        retainScreenshot("lang-02-english", in: app)
+        print("PASS: TV_REMOTE the interface speaks French and English, the two languages kept by the app (David, 10/12)")
+    }
+
+    /// Lot F4, mission 0.9.64: « Favoris sous un filtre de langue ». The
+    /// language filter of a catalogue sorts its titles, not what the user
+    /// kept: the favourites stand whole under it (« gros souci favoris zero
+    /// dans serie-favoris et dans menu favoris full », David, 10/12).
+    @MainActor
+    func testFavoritesStayWholeUnderTheLanguageFilter() {
+        let app = launch("movies-many", environment: ["FLUX_UI_LANGUAGES": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let kept = element("catalog-card-fixture-movie-0", in: app)
+        let keptToo = element("catalog-card-fixture-movie-1", in: app)
+        // The two French films stand in the catalogue before any filter.
+        XCTAssertTrue(appears(kept), "The first kept film left the catalogue.")
+        XCTAssertTrue(appears(keptToo), "The second kept film left the catalogue.")
+
+        // The column opens on the languages of the catalogue, and the
+        // English one is chosen: from then the catalogue keeps its English
+        // titles only.
+        // The grid opens on its second title: two presses of the remote leave
+        // it, the first to its first title, the second to the column.
+        remote.press(.left)
+        remote.press(.left)
+        let countries = element("navigation-countries", in: app)
+        move(.up, to: countries, maximumPresses: 8, in: app)
+        assertFocus(countries, logical: "countries", in: app)
+        remote.press(.select)
+        let english = element("live-country-option-en", in: app)
+        XCTAssertTrue(appears(english), "The English row left the languages.")
+        move(.down, to: english, maximumPresses: 6, in: app)
+        remote.press(.select)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: english, in: app)
+        // Back the way the column says it: its header row closes the
+        // languages, as the Menu of a television would.
+        let back = element("countries-back", in: app)
+        move(.up, to: back, maximumPresses: 8, in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: english, in: app)
+        assertFocus(countries, logical: "countries", in: app)
+        XCTAssertTrue(countries.label.contains("Anglais"), "The column reads '\(countries.label)' where it must read the language in use.")
+
+        // The catalogue is away from the two kept films now; the first
+        // English title stands in its place.
+        let englishTitle = element("catalog-card-fixture-movie-18", in: app)
+        XCTAssertTrue(appears(englishTitle), "No English title stands in the filtered catalogue.")
+        XCTAssertFalse(appears(kept, timeout: 4), "A kept film still stands under the English filter.")
+        XCTAssertFalse(appears(keptToo, timeout: 4), "A kept film still stands under the English filter.")
+        retainScreenshot("filtre-anglais-catalogue-sans-les-favoris", in: app)
+
+        // Down the column, the favourites row counts what was kept, whatever
+        // the filter: two. Selecting it shows the list whole, under the
+        // filter that sorted its titles away.
+        let logical = element("flux-catalog-logical-focus", in: app)
+        for _ in 0..<4 {
+            if (logical.value as? String) == "live-preset-default-movie" { break }
+            remote.press(.down)
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        XCTAssertEqual(logical.value as? String, "live-preset-default-movie", "The column did not reach its favourites row.")
+        retainScreenshot("colonne-favoris-deux-sous-filtre-anglais", in: app)
+        remote.press(.select)
+        XCTAssertTrue(appears(kept, timeout: 10), "The favourites list did not keep its first film whole.")
+        XCTAssertTrue(appears(keptToo, timeout: 10), "The favourites list did not keep its second film whole.")
+        XCTAssertFalse(appears(englishTitle, timeout: 4), "The favourites list kept a title that is not its own.")
+        XCTAssertTrue(countries.label.contains("Anglais"), "The language filter left the favourites list: '\(countries.label)'.")
+        retainScreenshot("favoris-entiers-sous-filtre-anglais", in: app)
+        print("PASS: TV_REMOTE the favourites stood whole under the English language filter, the catalogue away from them (lot F4, mission 0.9.64)")
     }
 
     @MainActor
@@ -5074,6 +5332,16 @@ final class TVRemoteNavigationTests: XCTestCase {
         // longer than the fifteen seconds a small catalogue needs.
         let list = ProcessInfo.processInfo.environment["FLUX_PERF_LISTE"]
         if let list { app.launchEnvironment["FLUX_PERF_LISTE"] = list }
+        // The P8 switches (mission 0.9.64, 11/12 — the two pauses of the
+        // Apple TV HD of David): the bench sets them as TEST_RUNNER_FLUX_P8_*,
+        // the test runner receives them without the prefix, and every one
+        // travels to the app, which reads it from its launch environment —
+        // no rebuild to pose them. A delivered Apple TV is never given one:
+        // the switches are off by default.
+        for (name, value) in ProcessInfo.processInfo.environment {
+            let bare = name.hasPrefix("TEST_RUNNER_FLUX_P8_") ? String(name.dropFirst("TEST_RUNNER_".count)) : name
+            if bare.hasPrefix("FLUX_P8_") { app.launchEnvironment[bare] = value }
+        }
         if Self.patience > 1 { app.launchEnvironment["FLUX_UI_PATIENCE"] = String(Self.patience) }
         for (name, value) in environment { app.launchEnvironment[name] = value }
         app.launch()

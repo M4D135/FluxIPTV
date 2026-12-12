@@ -33,21 +33,16 @@ import Foundation
     private var failureObserver: NSObjectProtocol?
     private var playerCleanup: (@MainActor @Sendable () -> Void)?
 
-    /// Whether a video of YouTube plays inside the application: a television has no web view.
-    static var playsYouTube: Bool {
-        #if os(tvOS)
-        false
-        #else
-        true
-        #endif
-    }
+    /// Whether a video of YouTube plays inside the application. Every device
+    /// does: the Apple TV has no web view and reads the video itself, with the
+    /// local package, inside the fiche (lot YT, 12/12 — « je ne veux pas
+    /// ouvrir d'appli mais incruster la video youtube comme on fesait au
+    /// debut »); Mac and iPhone keep the official IFrame player of the fiche.
+    static var playsYouTube: Bool { true }
 
     static func supports(_ route: TrailerPreviewRoute) -> Bool {
         switch route {
-        case .native: return true
-        #if !os(tvOS)
-        case .youtube: return true
-        #endif
+        case .native, .youtube: return true
         default: return false
         }
     }
@@ -97,18 +92,64 @@ import Foundation
 
     private func open(_ route: TrailerPreviewRoute) {
         let token = generation
+        #if os(tvOS)
+        // A route that replaces another cancels its resolution (lot YT).
+        resolutionTask?.cancel(); resolutionTask = nil
+        #endif
         phase = .loading
         switch route {
         case .native(let url):
             startNative(url, token: token)
-        #if !os(tvOS)
         case .youtube(let video):
+            #if os(tvOS)
+            resolveYouTube(video, token: token)
+            #else
             youtube = video
             armTimeout(token)
-        #endif
+            #endif
         default: break
         }
     }
+
+    #if os(tvOS)
+    /// The Apple TV reads the YouTube video itself (lot YT, 12/12): the
+    /// identifier the route validated is resolved on the device, off the main
+    /// thread, 8 s at most; the address that answers goes to the same player
+    /// as the native routes. A failure falls to the next route, by the chain
+    /// the controller already has; a success is kept a short time, in memory
+    /// only. The task is cancelled when the fiche closes or the route changes.
+    private var resolutionTask: Task<Void, Never>?
+
+    private func resolveYouTube(_ video: YouTubeTrailer, token: UUID) {
+        // 720 on the modest machines (the Apple TV HD), 1080 elsewhere.
+        let maximum = FluxGraphics.device.modest ? 720 : 1080
+        if let cached = NativeYouTubeTrailerResolver.cachedResolution(video, maximumResolution: maximum) {
+            startNative(cached, token: token)
+            return
+        }
+        phase = .loading
+        resolutionTask = Task { [weak self] in
+            do {
+                let url = try await NativeYouTubeTrailerResolver.resolve(video, maximumResolution: maximum)
+                try Task.checkCancellation()
+                guard let self, self.generation == token else { return }
+                self.resolutionTask = nil
+                NativeYouTubeTrailerResolver.rememberResolution(url, of: video, maximumResolution: maximum)
+                self.startNative(url, token: token)
+            } catch is CancellationError {
+                // The fiche closed or the route changed: nothing to say.
+            } catch let failure as NativeYouTubeTrailerResolver.Failure {
+                guard let self, self.generation == token else { return }
+                self.resolutionTask = nil
+                self.fail(failure.message, token: token)
+            } catch {
+                guard let self, self.generation == token else { return }
+                self.resolutionTask = nil
+                self.fail(NativeYouTubeTrailerResolver.Failure.invalidResponse.message, token: token)
+            }
+        }
+    }
+    #endif
 
     func togglePlayback() {
         guard isPresented else { return }
@@ -167,6 +208,10 @@ import Foundation
         generation = UUID()
         countdownTask?.cancel(); countdownTask = nil
         timeoutTask?.cancel(); timeoutTask = nil
+        #if os(tvOS)
+        // Leaving the fiche cancels the resolution under way (lot YT).
+        resolutionTask?.cancel(); resolutionTask = nil
+        #endif
         releaseNativePlayer()
         if youtube != nil { youtube = nil }
         if webCommand != nil { webCommand = nil }
@@ -274,6 +319,9 @@ import Foundation
 
     deinit {
         countdownTask?.cancel(); timeoutTask?.cancel()
+        #if os(tvOS)
+        resolutionTask?.cancel()
+        #endif
         itemObservation?.invalidate(); transportObservation?.invalidate()
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }

@@ -69,7 +69,8 @@ import Foundation
         let tmdbKey = TMDBKeyStore.read()
         async let answer = result(film, interface: interface, playsYouTube: playsYouTube, tmdbKey: tmdbKey)
         // The video of the provider is asked of YouTube wherever it is named:
-        // an Apple TV reads it through its app, the others inside the fiche.
+        // an Apple TV resolves it on the device and reads it inside the fiche
+        // (lot YT, 12/12), the others play the official player inside the fiche.
         if case .youtube(let named) = provider, let video = await video(named) {
             plan.providerVideo = video
             guard !Task.isCancelled else { return }

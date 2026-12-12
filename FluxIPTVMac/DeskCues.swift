@@ -21,7 +21,6 @@ struct DeskMapModel: Equatable {
 struct DeskMiniMap: View, Equatable {
     let model: DeskMapModel
     let canChangeZone: Bool
-    static var cornerInset: CGFloat { Desk.tv(4) }
     static var width: CGFloat { Desk.tv(114) }
     static var height: CGFloat { Desk.tv(40) }
 

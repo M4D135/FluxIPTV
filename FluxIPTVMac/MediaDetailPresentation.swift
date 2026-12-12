@@ -50,6 +50,13 @@ struct MediaDetailPresentation: View {
     var initialSeasonNumber: Int? = nil
     var initialEpisodeID: String? = nil
     var suspended = false
+    /// True for the hidden P8 mount (mission 0.9.64, 11/12 — « ameliore la
+    /// fluidité sur les machines faibles », David) : the fiche instantiates
+    /// its types at rest with its side effects off — no season asked, no
+    /// trailer looked up or scheduled, no focus claimed. Its dummy title
+    /// carries no picture and no address, so nothing loads and nothing is
+    /// asked of the network. Never true in the fiche the desk opens.
+    var preheating = false
     /// False while the fiche is still closing or has not opened yet. The desk
     /// keeps the catalogue behind it and animates between the two states.
     var expanded = true
@@ -98,7 +105,7 @@ struct MediaDetailPresentation: View {
          initialEpisodeID: String? = nil, suspended: Bool = false, automaticallyPreview: Bool = true,
          expanded: Bool = true, hero: MediaDetailHero? = nil,
          credits: IPTVTitleCredits = .init(), info: IPTVTitleInfo? = nil,
-         seasonChanged: @escaping (Int) -> Void = { _ in }) {
+         seasonChanged: @escaping (Int) -> Void = { _ in }, preheating: Bool = false) {
         _automaticTrailerCancelled = State(initialValue: !automaticallyPreview)
         self.expanded = expanded
         self.hero = hero
@@ -118,6 +125,7 @@ struct MediaDetailPresentation: View {
         self.initialSeasonNumber = initialSeasonNumber
         self.initialEpisodeID = initialEpisodeID
         self.suspended = suspended
+        self.preheating = preheating
         // The season shelf already has these episodes. Install them before
         // the first focus evaluation, so the restored episode's Play button
         // is enabled immediately instead of falling back to "Les saisons".
@@ -219,7 +227,20 @@ struct MediaDetailPresentation: View {
         return rows
     }
 
+    /// P8 (mission 0.9.64, 11/12 — « ameliore la fluidité sur les machines
+    /// faibles », David) : la piste AnyView (FLUX_P8_FICHE_ANYVIEW) a été mesurée
+    /// sur l'Apple TV HD « Chambre » et retirée (P8-fin, section du 11/12 vers
+    /// 23 h) — seule, elle gagnait 0,1 s, et avec la préchauffe elle ne gagne
+    /// plus rien. Le corps rendu est la chaîne d'aujourd'hui, sans `if` ni
+    /// AnyView : le contenu de la feuille, la présentation et la queue de
+    /// comportements s'instancient dans une seule chaîne de modificateurs.
     var body: some View {
+        sheetBehaviour(sheetPresentation(sheetContent))
+    }
+
+    /// The sheet itself: the whole description when it is open, else the
+    /// reading of the title, drawn at the size of the desk.
+    private var sheetContent: some View {
         ZStack {
             if expandedDescription {
                 descriptionScreen
@@ -249,6 +270,11 @@ struct MediaDetailPresentation: View {
                 .transition(.opacity)
             }
         }
+    }
+
+    /// The presentation of the sheet: its frame, its ink and its one fade.
+    private func sheetPresentation<Content: View>(_ content: Content) -> some View {
+        content
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #if os(iOS)
         .background(Color(red: 0.025, green: 0.035, blue: 0.055))
@@ -256,9 +282,24 @@ struct MediaDetailPresentation: View {
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: expandedDescription)
-        .task(id: selectionKey) { await loadEpisodes() }
-        .task(id: trailerScheduleKey) { scheduleTrailer() }
-        .task(id: trailerLookupKey) { await lookUpTrailer() }
+    }
+
+    /// The behaviour of the sheet: what it loads, what it answers to the
+    /// remote and to the scene, and the focus it takes when it opens.
+    private func sheetBehaviour<Content: View>(_ content: Content) -> some View {
+        content
+        .task(id: selectionKey) {
+            guard !preheating else { return }
+            await loadEpisodes()
+        }
+        .task(id: trailerScheduleKey) {
+            guard !preheating else { return }
+            scheduleTrailer()
+        }
+        .task(id: trailerLookupKey) {
+            guard !preheating else { return }
+            await lookUpTrailer()
+        }
         .onChange(of: initialSeasons) { _, value in
             guard !value.isEmpty else { return }
             seasons = value
@@ -298,12 +339,14 @@ struct MediaDetailPresentation: View {
             #endif
         }
         .onChange(of: scenePhase) { _, phase in
+            guard !preheating else { return }
             if phase != .active { suspendTrailer(); cancelHandoff() }
             #if os(tvOS)
             if phase == .active { claimFocus() }
             #endif
         }
         .onChange(of: suspended) { _, value in
+            guard !preheating else { return }
             if value { cancelHandoff(); suspendTrailer() }
             #if os(tvOS)
             // A panel above the fiche has closed: the remote returns to the
@@ -332,6 +375,7 @@ struct MediaDetailPresentation: View {
             if phase == .finished { returnFromTrailer() }
         }
         .onAppear {
+            guard !preheating else { return }
             setFocus(openingFocus)
             #if os(tvOS)
             if expanded { claimFocus() }
@@ -1152,7 +1196,13 @@ struct MediaDetailPresentation: View {
             }
             .accessibilityValue(trailer.phase.rawValue)
         } else {
-            #if !os(tvOS)
+            #if os(tvOS)
+            // While the Apple TV resolves the YouTube route on the device
+            // (lot YT, 12/12), the sleeve stays black and says it is loading.
+            if trailer.phase == .loading {
+                ProgressView("Chargement de la bande-annonce…").allowsHitTesting(false)
+            }
+            #else
             if let youtube = trailer.youtube {
                 let token = trailer.generation
                 // The toolbar has its own row; it never covers the official player.
@@ -1978,6 +2028,7 @@ extension MediaDetailPresentation {
         let whole = !season.episodes.isEmpty && seen == season.episodes.count
         return Button { enterSeason(season.number) } label: {
             HStack(spacing: Desk.tv(10)) {
+                seasonCover(season)
                 Text(seasonTitle(season)).font(.system(size: Desk.tv(24), weight: selected || focused ? .semibold : .medium)).lineLimit(1)
                 if whole {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: Desk.tv(20), weight: .bold))
@@ -2019,6 +2070,22 @@ extension MediaDetailPresentation {
         #if os(macOS)
         .onHover { inside in if inside { focusedID = id } }
         #endif
+    }
+
+    /// The season's own picture, when the provider gives one (lot D, mission
+    /// 0.9.64 — « ce que le fournisseur donne, côté Apple »): the shelf of
+    /// the seasons shows it at the head of its tab. The jacket that flies to
+    /// the fiche keeps the series' own picture — the case never takes a
+    /// season's, so no jacket changes image during its flight.
+    @ViewBuilder
+    private func seasonCover(_ season: IPTVSeason) -> some View {
+        if let cover = season.coverURL {
+            ArtworkView(url: cover, fit: false) {
+                RoundedRectangle(cornerRadius: Desk.tv(5), style: .continuous).fill(sectionTint.opacity(0.30))
+            }
+            .frame(width: Desk.tv(23), height: Desk.tv(34))
+            .clipShape(RoundedRectangle(cornerRadius: Desk.tv(5), style: .continuous))
+        }
     }
 
     func chooseSeason(_ number: Int) {

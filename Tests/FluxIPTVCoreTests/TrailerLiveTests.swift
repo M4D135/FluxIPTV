@@ -7,12 +7,13 @@ import FoundationNetworking
 /// The whole search asked for real, on demand only:
 /// `FLUX_LIVE_TRAILERS=1 swift test --filter TrailerLiveTests`. It tells what
 /// Wikidata, the store, the archive and YouTube answer today for twenty films
-/// of real names, and how often each source answers, separately for a
-/// television (no YouTube: the store and the archive only) and for the other
-/// devices. The questions of the store are spaced out as iTunes asks — never
-/// more than fifteen a minute (« Rate limit has been exceeded », Claude 7/12)
-/// — because a store that no longer answers is the main cause on a television.
-/// A continuous integration never runs it, and nothing depends on its answers.
+/// of real names, and how often each source answers, separately without a
+/// YouTube ask (the store and the archive only) and with one — since the lot
+/// YT (12/12) the Apple TV reads YouTube inside its fiche too. The questions
+/// of the store are spaced out as iTunes asks — never more than fifteen a
+/// minute (« Rate limit has been exceeded », Claude 7/12) — because a store
+/// that no longer answers is the main cause on a television. A continuous
+/// integration never runs it, and nothing depends on its answers.
 final class TrailerLiveTests: XCTestCase {
     /// One question per host at a time, and at least a gap between two of
     /// them: the store of Apple asks for spacing, the others are read with
@@ -65,15 +66,15 @@ final class TrailerLiveTests: XCTestCase {
                 print("LIVE \(title): the network did not answer"); continue
             }
             let plan = TrailerPlan(provider: .unavailable, originalLanguage: result.originalLanguage, found: result.found)
-            let onTelevision = plan.routes(playsYouTube: false, interface: "fr"), elsewhere = plan.routes(playsYouTube: true, interface: "fr")
-            if !onTelevision.isEmpty { streams += 1 }
-            if !elsewhere.isEmpty { videos += 1 }
+            let withoutYouTube = plan.routes(playsYouTube: false, interface: "fr"), withYouTube = plan.routes(playsYouTube: true, interface: "fr")
+            if !withoutYouTube.isEmpty { streams += 1 }
+            if !withYouTube.isEmpty { videos += 1 }
             for kind in Set(result.found.map { source(of: $0) }) { sources[kind, default: 0] += 1 }
-            print(String(format: "LIVE %@ [%@] %.1f s: TV %@, autres %@ — %@", title, result.originalLanguage ?? "?",
-                         Date().timeIntervalSince(begun), onTelevision.isEmpty ? "rien" : "oui", elsewhere.isEmpty ? "rien" : "oui",
+            print(String(format: "LIVE %@ [%@] %.1f s: sans YouTube %@, avec %@ — %@", title, result.originalLanguage ?? "?",
+                         Date().timeIntervalSince(begun), withoutYouTube.isEmpty ? "rien" : "oui", withYouTube.isEmpty ? "rien" : "oui",
                          result.found.map { "\(source(of: $0)):\($0.speech)" }.joined(separator: " ; ")))
         }
-        print("LIVE une télévision a une bande-annonce pour \(streams) films sur \(films.count), les autres appareils pour \(videos)")
+        print("LIVE sans YouTube, une bande-annonce pour \(streams) films sur \(films.count) ; avec YouTube, pour \(videos)")
         print("LIVE sources qui ont répondu, par film: \(sources.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
         print("LIVE TMDB: pas de clé — David crée la sienne, la source reste éteinte tant qu'il n'y a pas de clé.")
         let present = try XCTUnwrap(YouTubeTrailer(videoID: "YoHD9XEInc0")), absent = try XCTUnwrap(YouTubeTrailer(videoID: "aaaaaaaaaaZ"))

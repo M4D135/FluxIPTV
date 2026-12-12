@@ -265,6 +265,38 @@ struct FluxScreen: View, Equatable {
     /// The panels of the desk folded away, section by section (0.9.12).
     @AppStorage(DeskFolds.storageKey) private var deskFolds = DeskFolds()
     @State private var remoteNavigationActive = false
+    #if os(tvOS)
+    /// P8 (mission 0.9.64, 11/12 — « ameliore la fluidité sur les machines
+    /// faibles », David ; les pauses mesurées sur l'Apple TV HD « Chambre »,
+    /// puis la préchauffe corrigée par le banc de Claude, 11/12 au soir) : la
+    /// fiche d'un film et la fiche d'une série montent une fois, cachées,
+    /// derrière l'écran, au repos — leurs types s'instancient avant la
+    /// première ouverture, qui paie ~1 s sur un cœur d'A8 ; la préchauffe la
+    /// descend à 616 ms (banc de Claude sur « Chambre », 11/12 au soir). C'est
+    /// le défaut sur une machine modeste (le même critère que P3) ;
+    /// FLUX_P8_PRECHAUFFE=1 la force sur toute machine et FLUX_P8_PRECHAUFFE=0
+    /// l'éteint, pour que le banc compare avec et sans.
+    /// Une Apple TV livrée qui n'est pas modeste ne la pose jamais : rien ne
+    /// monte, rien ne change.
+    private static let p8Prechauffe: Bool = {
+        guard let posed = ProcessInfo.processInfo.environment["FLUX_P8_PRECHAUFFE"] else { return FluxGraphics.device.modest }
+        return posed == "1"
+    }()
+    /// Once per launch: the task is armed once, and the flags never come back down.
+    @State private var p8PreheatArmed = false
+    @State private var p8PreheatMounted = false
+    /// The hidden fiches unmount two seconds after their mount (banc de
+    /// Claude, 11/12 au soir) : les types, les métadonnées et les conformités
+    /// instanciés restent au processus ; démontés, ils ne se redessinent plus
+    /// à chaque mouvement de la télécommande. L'attente l'emploie aussi : une
+    /// fiche ouverte avant le montage lève le drapeau, et la préchauffe ne se
+    /// lance pas — son ouverture instancierait les types de toute façon.
+    @State private var p8PreheatDone = false
+    /// Une source fixe pour les deux fiches cachées (banc de Claude, 11/12 au
+    /// soir) : un UUID() neuf à chaque rendu changeait le titre caché et les
+    /// faisait redessiner à chaque mouvement.
+    private static let p8PreheatSource = UUID()
+    #endif
     #if os(macOS)
     @State private var hoveredCatalogItemID: String?
     @State private var livePlayerOpenedWithKeyboard = false
@@ -301,6 +333,7 @@ struct FluxScreen: View, Equatable {
     @State private var liveSidebarVisible = false
     @State private var browserHeight: CGFloat = 900
     @AppStorage(CatalogScrollAxis.storageKey) private var catalogScrollAxis: CatalogScrollAxis = .vertical
+    @AppStorage(CatalogOrder.storageKey) private var catalogOrder: CatalogOrder = .provider
     @State private var catalogHorizontalRows = 2
     /// The toggle keeps focus until Down returns to this exact title.
     @State private var catalogAxisReturnID: String?
@@ -387,6 +420,11 @@ struct FluxScreen: View, Equatable {
     @State private var heldItem: IPTVItem?
     @State private var heldDetails = IPTVDetails()
     @State private var heldCredits = IPTVTitleCredits()
+    /// What the source answered about the title on screen, kept under that
+    /// title's id: the fiche is drawn again when the answer arrives, even when
+    /// the details and the credits it brings are those the list already gave,
+    /// and a stale answer never reaches another title.
+    @State private var heldInfo: (id: String, info: IPTVTitleInfo)?
     @State private var caseExpanded = false
     @State private var returningToCase = false
     #if os(macOS) || os(tvOS)
@@ -548,6 +586,9 @@ struct FluxScreen: View, Equatable {
     /// moves: the panels read it, not the whole screen each time.
     @State private var litPart: DeskZone?
     @AppStorage(FluxPanelGlint.storageKey) private var panelGlint: FluxPanelGlint = .defaultValue
+    /// The preset last written (lot F3, mission 0.9.64): the glass of the
+    /// sheets that were flat is taken in Quality only, as the mission asks.
+    @AppStorage(FluxGraphics.appliedKey) private var appliedPreset = ""
     /// Row of the navigation column that must receive the remote when the
     /// content of the column changes under it.
     @State private var sidebarFocusRequest: String?
@@ -1039,6 +1080,68 @@ struct FluxScreen: View, Equatable {
         #endif
     }
 
+    #if os(tvOS)
+    /// Once per launch, after the first screen is placed: the two hidden
+    /// fiches mount when the remote has fallen quiet for a second and a half
+    /// — the `lastRemoteServed` of P3 — and unmount two seconds after their
+    /// mount. A fiche that opens before the mount cancels it: its opening
+    /// instantiates the types anyway, and the work would be paid twice.
+    private func armP8Preheat() {
+        guard Self.p8Prechauffe, !p8PreheatArmed else { return }
+        p8PreheatArmed = true
+        Task { @MainActor in
+            while library.remoteRested < 1.5 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled else { return }
+                if heldItem != nil { p8PreheatDone = true; return }
+            }
+            guard heldItem == nil else { p8PreheatDone = true; return }
+            p8PreheatMounted = true
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            p8PreheatDone = true
+        }
+    }
+
+    /// The two hidden fiches of P8: a film and a series, mounted once at rest,
+    /// invisible to the remote, to the focus and to accessibility — disabled,
+    /// not focusable, no hit testing, hidden, out of every focus section —
+    /// with no picture loaded and nothing asked of the network: their dummy
+    /// titles carry no address, and their side effects are off (seasons,
+    /// trailer, focus).
+    @ViewBuilder
+    private var p8FichePreheat: some View {
+        if Self.p8Prechauffe, p8PreheatMounted, !p8PreheatDone {
+            ZStack {
+                p8PreheatFiche(id: "p8-prechauffe-film", name: "P8 préchauffe film", kind: .movie, series: false)
+                p8PreheatFiche(id: "p8-prechauffe-serie", name: "P8 préchauffe série", kind: .series, series: true)
+            }
+            .frame(width: 1, height: 1)
+            // Hidden at the view level, not only at the accessibility level:
+            // the fiches declare their own accessibility containers inside,
+            // and a hidden ancestor alone does not keep them out of the tree
+            // (the bench of 11/12 found the two mounts in it). Hidden still
+            // lays the fiches out, so their types are instantiated at rest.
+            .hidden()
+            .disabled(true)
+            .focusable(false)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// One hidden fiche of P8: a dummy title with no picture and no address,
+    /// side effects off, so that only its types are instantiated.
+    private func p8PreheatFiche(id: String, name: String, kind: IPTVMediaKind, series: Bool) -> some View {
+        MediaDetailPresentation(item: IPTVItem(id: id, sourceID: Self.p8PreheatSource, name: name, group: "",
+                                               logoURL: nil, kind: kind, directURL: nil, xtreamStreamID: nil,
+                                               fileExtension: nil, isSeriesCollection: series),
+                                details: IPTVDetails(), close: {}, play: {}, playEpisode: { _, _ in },
+                                favorite: { _ in }, quickFavorite: {}, isFavorite: false, remoteEvent: nil,
+                                preheating: true)
+    }
+    #endif
+
     var body: some View {
         let _ = FluxProbe.hit("screen")
         // The selection is drawn from here, except after a quiet move.
@@ -1061,6 +1164,13 @@ struct FluxScreen: View, Equatable {
             // the animation of its tile had every step between its two
             // faces drawn as a text of its own.
             .contentTransition(.identity)
+            #if os(tvOS)
+            // P8: the hidden fiches mount once, behind the screen, when the
+            // remote falls quiet — out of every focus section, and never when
+            // a fiche opened first.
+            .background(alignment: .topLeading) { p8FichePreheat }
+            .onAppear { armP8Preheat() }
+            #endif
     }
 
     // Opaque subview boundaries keep each SwiftUI expression small enough for
@@ -1068,9 +1178,6 @@ struct FluxScreen: View, Equatable {
     private var catalogueLayout: some View {
         GeometryReader { geometry in
             responsiveBrowser(geometry: geometry)
-                #if os(macOS) || os(tvOS)
-                .overlay(alignment: .topTrailing) { cornerZoneHint }
-                #endif
         }
         #if os(macOS)
         // The margins of the desk around its picture: what fills the
@@ -1231,6 +1338,7 @@ struct FluxScreen: View, Equatable {
             #endif
         }
         .onChange(of: catalogScrollAxis) { _, _ in recenterCatalogSelection() }
+        .onChange(of: catalogOrder) { _, _ in library.reorderCatalog() }
         .onChange(of: catalogHorizontalRows) { _, _ in recenterCatalogSelection() }
         #if os(tvOS)
         .onChange(of: searchFocus) { _, focused in
@@ -2531,6 +2639,7 @@ struct FluxScreen: View, Equatable {
             guard !Task.isCancelled,caseToken==token,heldItem?.id==item.id else{return}
             heldDetails=info.details
             heldCredits=info.credits
+            heldInfo=(item.id, info)
         }
     }
     private func showCase(_ item: IPTVItem, season: Int? = nil, episodeID: String? = nil, returning: Bool = false) {
@@ -2540,6 +2649,7 @@ struct FluxScreen: View, Equatable {
         searchFocus=false
         heldSeasonNumber=season;heldEpisodeID=episodeID
         heldDetails=item.details;heldCredits=library.knownInfo(for: item)?.credits ?? IPTVTitleInfo(item: item).credits
+        heldInfo=library.knownInfo(for: item).map { (item.id, $0) }
         #if os(tvOS)
         deskReturnTarget = nil
         #endif
@@ -2634,7 +2744,7 @@ struct FluxScreen: View, Equatable {
             #else
             let returnTarget = destination
             #endif
-            focusID=returnTarget;heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;caseReleasing=false
+            focusID=returnTarget;heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;heldInfo=nil;caseReleasing=false
             // Recreate only the catalogue being returned to, then restore its
             // selected poster. No hidden grid or neighboring cases stay mounted.
             await Task.yield()
@@ -2647,7 +2757,7 @@ struct FluxScreen: View, Equatable {
         #if os(tvOS)
         deskReturnTarget = nil
         #endif
-        heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;caseExpanded=false;caseReleasing=false
+        heldItem=nil;heldSeasonNumber=nil;heldEpisodeID=nil;heldInfo=nil;caseExpanded=false;caseReleasing=false
     }
     private func playHeld() {
         guard let item=heldItem else{return}
@@ -2674,7 +2784,8 @@ struct FluxScreen: View, Equatable {
             initialSeasonNumber:heldSeasonNumber,initialEpisodeID:heldEpisodeID ?? episodeToResume(in: heldSeasonNumber),
             suspended:modalOpen, automaticallyPreview: !returningToCase,
             expanded: usesDesk ? caseExpanded : true, hero: caseHero(item),
-            credits: library.knownInfo(for: item)?.credits ?? heldCredits, info: library.knownInfo(for: item),
+            credits: library.knownInfo(for: item)?.credits ?? heldCredits,
+            info: library.knownInfo(for: item) ?? (heldInfo?.id == item.id ? heldInfo?.info : nil),
             seasonChanged: { number in heldSeasonNumber = number; heldEpisodeID = nil; seasonNumber = number })
         .id(item.id)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -4295,6 +4406,12 @@ struct FluxScreen: View, Equatable {
                     // It never stands under a panel: it would take the remote
                     // from the settings as soon as the commands hide.
                     Button {
+                        // Over the bare picture the remote presses this
+                        // invisible target, and the native press never reaches
+                        // dispatch: the cards of the end of an episode answer
+                        // OK here first, as in dispatch (David, 9/12).
+                        if nextEpisodeCountdown != nil { playNextEpisode(); return }
+                        if earlierOffer != nil { acceptEarlierOffer(); return }
                         if !openCurrentProgrammeDetails() { revealPlayerControls(focus: true) }
                     } label: {
                         FluxFocused(id: "cinema-controls", logical: false) { _ in Color.clear.contentShape(Rectangle()) }
@@ -4963,6 +5080,7 @@ struct FluxScreen: View, Equatable {
         let whole = !season.episodes.isEmpty && seen == season.episodes.count
         return Button { selectZapSeason(season.number) } label: {
             HStack(spacing: Desk.tv(10)) {
+                bannerSeasonCover(season)
                 Text(verbatim: seasonTitle(season.number)).font(.system(size: Desk.tv(24), weight: shown || focused ? .semibold : .medium)).lineLimit(1)
                 if whole {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: Desk.tv(20), weight: .bold))
@@ -4994,6 +5112,21 @@ struct FluxScreen: View, Equatable {
         .accessibilityIdentifier(id)
         .accessibilityLabel("\(seasonTitle(season.number)), \(season.episodes.count) épisodes")
         .accessibilityValue(shown ? "Sélectionnée" : "")
+    }
+    /// The season's own picture at the head of its tab (lot D, mission 0.9.64
+    /// — « ce que le fournisseur donne, côté Apple »): the banner's shelf of
+    /// the seasons shows it when the provider gives one. The jacket that
+    /// flies to the fiche keeps the series' own picture — no jacket changes
+    /// image during its flight.
+    @ViewBuilder
+    private func bannerSeasonCover(_ season: IPTVSeason) -> some View {
+        if let cover = season.coverURL {
+            ArtworkView(url: cover, fit: false) {
+                RoundedRectangle(cornerRadius: Desk.tv(5), style: .continuous).fill(EpisodeFacts.tint.opacity(0.30))
+            }
+            .frame(width: Desk.tv(23), height: Desk.tv(34))
+            .clipShape(RoundedRectangle(cornerRadius: Desk.tv(5), style: .continuous))
+        }
     }
     private var bannerRail: some View {
         let anchor = zapFocusID ?? playback.playingItem?.id
@@ -5733,7 +5866,13 @@ struct FluxScreen: View, Equatable {
             .environmentObject(library)
     }
     private func panel<V: View>(_ title: String, @ViewBuilder content: () -> V) -> some View {
-        ScrollView { VStack(alignment: .leading, spacing: 18) { Text(title).font(.title.bold()); content() }.padding(28).frame(maxWidth: .infinity, alignment: .leading) }.fluxSheetSize(width: 680, height: 500)
+        let sheet = ScrollView { VStack(alignment: .leading, spacing: 18) { Text(title).font(.title.bold()); content() }.padding(28).frame(maxWidth: .infinity, alignment: .leading) }.fluxSheetSize(width: 680, height: 500)
+        // The glass of the panels, in Quality only (lot F3, mission 0.9.64):
+        // « complète ce qui manque en Qualité seulement, sans rien coûter en
+        // Fluide ni en Équilibré ». The coverage was read screen by screen and
+        // these three sheets — Catégories, Sources, Listes — were the flat
+        // ones; elsewhere the sheet stays exactly as it was.
+        return appliedPreset == FluxQualityPreset.quality.rawValue ? AnyView(sheet.fluxWindow(radius: Desk.pt(26))) : AnyView(sheet)
     }
     private func mediaIcon(_ kind: IPTVMediaKind) -> String { switch kind { case .live: "tv"; case .movie: "film"; case .series: "rectangle.stack" } }
     private func updateColumns(_ width: CGFloat) {
@@ -7098,7 +7237,9 @@ extension FluxScreen {
     private var deskReservesDock: Bool { dockShown || shortcutDockVisible }
     private var sideDock: Bool { deskReservesDock && dockPosition.isVertical }
     private var catalogueSideInsets: EdgeInsets {
-        guard sideDock else { return EdgeInsets(top: 0, leading: Desk.pt(6), bottom: 0, trailing: Desk.pt(6)) }
+        guard deskReservesDock && dockPosition != .bottom else {
+            return EdgeInsets(top: 0, leading: Desk.pt(6), bottom: 0, trailing: Desk.pt(6))
+        }
         return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     }
 
@@ -7121,7 +7262,7 @@ extension FluxScreen {
         guard deskReservesDock else { return EdgeInsets() }
         switch dockPosition {
         case .bottom: return EdgeInsets(top: Desk.tv(6), leading: 0, bottom: FluxDockMetrics.thickness(.bottom), trailing: 0)
-        case .top: return EdgeInsets(top: FluxDockMetrics.thickness(.top), leading: 0, bottom: Desk.tv(8), trailing: 0)
+        case .top: return EdgeInsets(top: FluxDockMetrics.thickness(.top), leading: 0, bottom: 0, trailing: 0)
         case .leading: return EdgeInsets(top: 0, leading: deskDockInset, bottom: 0, trailing: 0)
         case .trailing: return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: deskDockInset)
         }
@@ -7402,33 +7543,6 @@ extension FluxScreen {
             .frame(maxWidth: .infinity)
             .padding(.bottom, FluxDockMetrics.edgeMargin)
     }
-
-    /// The plan of the screen, where the screen has several parts. "si on a
-    /// qu'une zone tu peux le virer l'indicateur c inutile" (David, 2/12): a
-    /// fiche, the home screen, the guide and the panels of the player are one
-    /// part each, with nothing to tell apart and no part to go to.
-    ///
-    /// "collision avec l'indicateur de zone" (the same day): floating in the
-    /// corner of the screen, the plan stood above the row of the search,
-    /// beyond the edge of the panel under it, and astride the window of the
-    /// settings. It now closes the row it belongs to: that of the search in
-    /// a catalogue (`deskTopBand`), the heading of the page in the settings
-    /// (`deskSettings`). Only beside a dock at the top of the screen does it
-    /// keep the corner, in the row of that dock.
-    @ViewBuilder private var cornerZoneHint: some View {
-        if catalogueShowsItsParts, zoneMapStandsByDock {
-            catalogueZoneMap
-                .padding(.top, DeskMiniMap.cornerInset)
-                .padding(.trailing, DeskMiniMap.cornerInset)
-        }
-    }
-
-    /// A catalogue that nothing covers: the search, the column, the titles and the bar.
-    private var catalogueShowsItsParts: Bool {
-        page == .catalogue && !library.sources.isEmpty && !deskCovered && programmeGuide == nil
-    }
-    /// A dock at the top of the screen leaves its corner to the plan of the parts.
-    private var zoneMapStandsByDock: Bool { deskReservesDock && dockPosition == .top }
 
     /// Every catalogue has a search and a navigation column. Drawing their outline
     /// does not require resolving the focus target or enumerating its categories.
@@ -10399,7 +10513,7 @@ extension FluxScreen {
             // and on the edge of the panel under it. The grid keeps the full width.
             // The player is one part (David, 2/12): a film keeps its catalogue
             // mounted behind it, out of sight, and the plan leaves the row with it.
-            if !zoneMapStandsByDock && page != .player { catalogueZoneMap.padding(.leading, Desk.pt(8)) }
+            if page != .player { catalogueZoneMap.padding(.leading, Desk.pt(8)) }
         }
         .deskLayoutProbe("catalog-top-band")
     }

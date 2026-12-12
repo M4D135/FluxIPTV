@@ -352,6 +352,7 @@ enum MainStackWatermark {
                 // Its asynchronous result is checked before capture readiness.
                 if let countryCode = fixture.countryCode { library.countryCode = countryCode }
                 if fixture.furnishesHome { try TVCatalogCapture.furnishHome(of: library) }
+                if fixture.favoritesUnderLanguageFilter { try TVCatalogCapture.favoritesKeptForLanguage(of: library) }
                 if let loading = fixture.loading {
                     library.showLoadingFixture(loading, hasList: ProcessInfo.processInfo.environment["FLUX_UI_FIRST_LOAD"] != "1")
                 }
@@ -436,6 +437,29 @@ enum MainStackWatermark {
                     playback.fixtureUnplayable = ["fixture-live-59"]
                     // And one is a dead channel: its stream opens, then fails.
                     playback.fixtureFailing = ["fixture-live-55"]
+                }
+            }
+            // FLUX_UI_END=1: the episode that plays is told read to its end a
+            // moment later, as an engine tells it (lot F, mission 0.9.64): the
+            // countdown of the next episode stands as at a television.
+            if ProcessInfo.processInfo.environment["FLUX_UI_END"] == "1" {
+                Task { @MainActor in
+                    var waited = 0
+                    while playback.playingItem == nil, waited < 60 {
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        waited += 1
+                    }
+                    guard playback.playingItem != nil else { return }
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    playback.endFixturePlayback()
+                }
+            }
+            // FLUX_UI_FRESH_OFFERS=1: the offer of the earlier episodes is asked
+            // again, as on a television that never answered it (lot F).
+            if ProcessInfo.processInfo.environment["FLUX_UI_FRESH_OFFERS"] == "1" {
+                for key in UserDefaults.standard.dictionaryRepresentation().keys
+                where key.hasPrefix("fluxiptv.earlierEpisodes.") {
+                    UserDefaults.standard.removeObject(forKey: key)
                 }
             }
             _playback = StateObject(wrappedValue: playback)
@@ -761,6 +785,12 @@ enum MainStackWatermark {
     }
 
     var opensCountryPicker: Bool { scenario == "country-picker" }
+    /// Lot F4, mission 0.9.64: two French films kept in the favourites of
+    /// films, in the catalogue of movies-many whose titles carry their
+    /// language, under a language filter that sorts them away.
+    var favoritesUnderLanguageFilter: Bool {
+        scenario == "movies-many" && ProcessInfo.processInfo.environment["FLUX_UI_LANGUAGES"] == "1"
+    }
     var measuresPerformance: Bool { ProcessInfo.processInfo.environment["FLUX_UI_PERFORMANCE"] != nil }
     var measuresDock: Bool { ProcessInfo.processInfo.environment["FLUX_UI_DOCK_POSITION"] != nil }
     var restoresBrowsing: Bool { scenario == "live-restored" }
@@ -1235,6 +1265,17 @@ enum MainStackWatermark {
         cache(try artwork(index: 3, title: "LES SAISONS", subtitle: "JAQUETTE LOCALE · 2014"), at: seriesURL)
         let seriesWide = artworkRoot.appendingPathComponent("series-wide.png")
         cache(try scenery(width: 640, height: 360, palette: 2), at: seriesWide)
+        // The series of the fixture carries its own trailer when the bench
+        // asks for one (FLUX_UI_TRAILER=1, lot F2, mission 0.9.64), as the
+        // film above does: the fiche of a series shows it and plays it by
+        // itself after its countdown.
+        var seriesTrailerURL: URL? = nil
+        if ProcessInfo.processInfo.environment["FLUX_UI_TRAILER"] == "1" {
+            guard let local = Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") else {
+                throw TVCatalogUIFailure.assertion("The local trailer video is missing from the fixture bundle.")
+            }
+            seriesTrailerURL = local
+        }
         let collection = IPTVItem(id: "fixture-series", sourceID: source.id, name: "Les saisons",
                                   group: "Séries · Drame", logoURL: seriesURL, kind: .series,
                                   directURL: nil, xtreamStreamID: nil, fileExtension: nil, isSeriesCollection: true,
@@ -1242,7 +1283,8 @@ enum MainStackWatermark {
                                   details: IPTVDetails(
                                     synopsis: "Dans une maison ouverte sur les montagnes, les membres d’une famille se retrouvent chaque année à la même date. Les retrouvailles font émerger des souvenirs, des secrets et de nouveaux départs. Douze saisons racontent les liens qui les unissent, au fil des paysages et des générations. Cette fiche conserve la saison 12 et l’épisode 15 sélectionnés lorsque l’on revient du lecteur.",
                                     year: "2014", duration: "42 min", genre: "Drame · Famille",
-                                    cast: "Sarah Valette, Julien Roche, Anaïs Mercier", director: "Émilie Bernard"))
+                                    cast: "Sarah Valette, Julien Roche, Anaïs Mercier", director: "Émilie Bernard",
+                                    trailerURL: seriesTrailerURL))
         items.append(collection)
         // An episode has a picture of its own, as a provider gives one: the
         // rail of a series is judged with pictures that differ.
@@ -1269,6 +1311,10 @@ enum MainStackWatermark {
                 season.name = "Saison 2"
             }
             season.technical = Dictionary(uniqueKeysWithValues: season.episodes.map { ($0.id, ["1080p", "H.264", "Dolby Digital", "5.1"]) })
+            // The season's own picture for the even numbers (lot D, mission
+            // 0.9.64): half of the tabs carry a cover and half do not, so one
+            // run walks both paths of the shelf.
+            if number % 2 == 0 { season.coverURL = stills[number % stills.count] }
             return season
         }
         let episodeID = "fixture-series-s12-e15"
@@ -1518,6 +1564,17 @@ enum MainStackWatermark {
         let launch = ProcessInfo.processInfo.environment["FLUX_UI_CAPTURE_ID"].flatMap(UUID.init(uuidString:))
         let filename = launch.map { "FluxTVCatalogUI-\($0.uuidString)-ready.json" } ?? "FluxTVCatalogUI-ready.json"
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(filename)
+    }
+
+    /// What a user keeps of a catalogue whose titles carry their language:
+    /// two French films in the favourites of films. Whatever language the
+    /// catalogue is filtered on, the list keeps them whole (lot F4, mission
+    /// 0.9.64).
+    static func favoritesKeptForLanguage(of library: IPTVLibrary) throws {
+        for id in ["fixture-movie-0", "fixture-movie-1"] {
+            guard let item = library.catalogItem(id: id) else { throw TVCatalogUIFailure.assertion("Missing fixture title \(id).") }
+            library.toggleFavorite(item, in: FavoritePresets.defaultID(for: .movie))
+        }
     }
 
     /// What a user keeps in the dock, through the production model: two

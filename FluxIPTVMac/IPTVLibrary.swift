@@ -84,6 +84,13 @@ final class IPTVLibrary: ObservableObject {
     private var catalogIndex = CatalogIndex()
     private var filterTask: Task<Void, Never>?
     private var filterToken = UUID()
+    /// The titles of a kind already sorted in a chosen order (lot C, mission
+    /// 0.9.64): the first titles in an order are sorted away from the main
+    /// thread, and the result is kept for the next time, until a new list is
+    /// installed. What the kept result holds are the places of its titles,
+    /// not copies of them (lot C2): a sorted list of 120 000 titles cost a
+    /// copy of 47 MB beside the index, it keeps a table of places now.
+    private var orderCache: [IPTVMediaKind: [CatalogOrder: CatalogResults]] = [:]
     private var detailCache: [String: IPTVTitleInfo] = [:]
     private var detailOrder: [String] = []
     /// The details of the neighbours of the selection, asked in the background
@@ -92,6 +99,10 @@ final class IPTVLibrary: ObservableObject {
     /// When the remote last served a browse change (lot P3, mission 0.9.64):
     /// the background list refresh of a modest machine waits for its rest.
     private var lastRemoteServed = Date()
+    /// How long the remote has last served, in seconds (lot P3): what waits for
+    /// a rest reads it — the background list refresh above, and the hidden
+    /// preheat of a modest machine (lot P8-fin), which waits a second and a half.
+    var remoteRested: TimeInterval { max(0, Date().timeIntervalSince(lastRemoteServed)) }
     /// The warming of the guide of the channels a screen will likely ask for.
     private var guideWarmTask: Task<Void, Never>?
     @Published private(set) var selectedSourceID: UUID?
@@ -729,6 +740,7 @@ final class IPTVLibrary: ObservableObject {
         // A list of favourites, a section of the dock and « À reprendre » show all they hold:
         // the languages kept of a kind sort its catalogue, not what the user kept (David, 10/12).
         let country = searchScreen || membership != nil || continueOnly ? [] : countryCodes
+        let order = keptOrder(for: kind)
         let base = catalogIndex.unfiltered(kind)
         if scopeGroupRevision != base.revision || scopeGroupCodes != countryCodes {
             scopeGroups = countryCodes.isEmpty ? base.groups : base.groups.filter { catalogIndex.facetCount(kind, group: $0, codes: countryCodes) > 0 }
@@ -736,8 +748,34 @@ final class IPTVLibrary: ObservableObject {
             scopeGroupCodes = countryCodes
         }
         if term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && membership == nil && country.isEmpty {
-            catalogResults = catalogIndex.unfiltered(kind); isFiltering = false
-            reconcileVisibleBrowsingSelection()
+            if order == .provider {
+                catalogResults = catalogIndex.unfiltered(kind); isFiltering = false
+                reconcileVisibleBrowsingSelection()
+                return
+            }
+            if let kept = orderCache[kind]?[order] {
+                catalogResults = kept; isFiltering = false
+                reconcileVisibleBrowsingSelection()
+                return
+            }
+            // The first titles in this order are sorted away from the main
+            // thread, as a search is: the list in front keeps its order
+            // until the new one is ready, and the sorted list is kept for
+            // the next time (lot C). On a modest machine the sort owes the
+            // remote its cores first, and a sort whose task was cancelled
+            // stops between tranches and is never kept (lot C2).
+            let index = catalogIndex
+            filterTask = Task { @MainActor [weak self] in
+                guard !Task.isCancelled else { return }
+                let worker = Task.detached(priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) {
+                    try index.unfiltered(kind, order: order)
+                }
+                let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
+                guard let self, !Task.isCancelled, self.filterToken == token, let result else { return }
+                self.orderCache[kind, default: [:]][order] = result
+                self.catalogResults = result
+                self.reconcileVisibleBrowsingSelection()
+            }
             return
         }
         if clear || catalogResults.kind != kind { catalogResults = CatalogResults(kind:kind) }
@@ -746,7 +784,10 @@ final class IPTVLibrary: ObservableObject {
         filterTask = Task { @MainActor [weak self] in
             if debounce { try? await Task.sleep(nanoseconds:150_000_000) }
             guard !Task.isCancelled else { return }
-            let worker = Task.detached(priority:.userInitiated) { try index.matching(kind:kind,search:term,membership:membership,countryCodes:country) }
+            // The search sorts what it keeps when an order is chosen (lot C):
+            // on a modest machine the sort owes the remote its cores first
+            // (lot C2, as P3), and a cancelled search stops between tranches.
+            let worker = Task.detached(priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) { try index.matching(kind:kind,search:term,membership:membership,countryCodes:country,order:order) }
             let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
             guard let self, !Task.isCancelled, self.filterToken == token else { return }
             if let result { self.catalogResults = result }
@@ -754,6 +795,18 @@ final class IPTVLibrary: ObservableObject {
             self.reconcileVisibleBrowsingSelection()
         }
     }
+
+    /// The order kept for the catalogue in front (Réglages › Bibliothèque,
+    /// lot C): «les plus récents» needs a provider that dates its titles and
+    /// falls back to the list of the provider otherwise, as on the page.
+    private func keptOrder(for kind: IPTVMediaKind) -> CatalogOrder {
+        let kept = CatalogOrder(rawValue: UserDefaults.standard.string(forKey: CatalogOrder.storageKey) ?? "") ?? .provider
+        return kept == .recent && !catalogIndex.isDated(kind) ? .provider : kept
+    }
+
+    /// The chosen order of the titles changed (Réglages › Bibliothèque): the
+    /// list in front is rebuilt in it.
+    func reorderCatalog() { updateResults() }
 
     private func installCatalog(_ index: CatalogIndex, unavailable: Set<IPTVMediaKind> = []) {
         favoriteCounts.removeAll()
@@ -767,7 +820,7 @@ final class IPTVLibrary: ObservableObject {
         }
         catalogIndex = index
         loadedCatalogSourceID = selectedSourceID
-        detailCache.removeAll(); detailOrder.removeAll()
+        detailCache.removeAll(); detailOrder.removeAll(); orderCache.removeAll()
         restoringBrowsing = true
         reconcileCatalog(index.items)
         restoringBrowsing = false
@@ -1353,7 +1406,7 @@ final class IPTVLibrary: ObservableObject {
             if FluxGraphics.device.modest {
                 while !Task.isCancelled {
                     guard self.loadID == token, self.selectedSourceID == id else { return }
-                    let rested = Duration.seconds(max(0, Date().timeIntervalSince(self.lastRemoteServed)))
+                    let rested = Duration.seconds(self.remoteRested)
                     if BackgroundWork.refreshOwed(modest: true, remoteRested: rested) { break }
                     try? await Task.sleep(for: .seconds(5))
                 }

@@ -23792,6 +23792,70 @@
      }
     }
    }
+  },
+  "Liste du fournisseur": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Liste du fournisseur"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Provider's list"
+     }
+    }
+   }
+  },
+  "Les plus récents": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les plus récents"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Most recent"
+     }
+    }
+   }
+  },
+  "Ordre des titres": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ordre des titres"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Title order"
+     }
+    }
+   }
+  },
+  "La liste du fournisseur, les titres de A à Z, ou les plus récents d’abord quand le fournisseur les date.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La liste du fournisseur, les titres de A à Z, ou les plus récents d’abord quand le fournisseur les date."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The provider's list, the titles from A to Z, or the most recent first when the provider dates them."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

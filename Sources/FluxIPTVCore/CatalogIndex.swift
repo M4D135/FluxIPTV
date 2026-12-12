@@ -12,16 +12,29 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
     /// when the items are `storage` itself, from `lower`.
     private let picks: [Int32]?
     private let lower: Int
+    /// Whether the places keep the order of the part, not the order of the
+    /// catalogue (lot C2, mission 0.9.64): the places of a sorted list do
+    /// not ascend, and the binary search of the ascending places could not
+    /// answer them.
+    fileprivate let ordered: Bool
+    /// The inverse of the places of an ordered part (lot C2): the place of
+    /// the part of each place of the catalogue, -1 where the part does not
+    /// hold it. An ordered part of the whole kind answers a place through
+    /// it in constant time; the few places of a category or of a resumed
+    /// list are walked instead.
+    private let sliceOf: [Int32]?
     public let count: Int
 
     public init(_ items: [IPTVItem] = []) {
-        storage = items; picks = nil; lower = 0; count = items.count
+        storage = items; picks = nil; lower = 0; ordered = false; sliceOf = nil; count = items.count
     }
 
     public init(arrayLiteral elements: IPTVItem...) { self.init(elements) }
 
-    fileprivate init(storage: [IPTVItem], picks: [Int32]?, lower: Int = 0, count: Int) {
-        self.storage = storage; self.picks = picks; self.lower = lower; self.count = count
+    fileprivate init(storage: [IPTVItem], picks: [Int32]?, lower: Int = 0, count: Int,
+                      ordered: Bool = false, sliceOf: [Int32]? = nil) {
+        self.storage = storage; self.picks = picks; self.lower = lower
+        self.ordered = ordered; self.sliceOf = sliceOf; self.count = count
     }
 
     public var startIndex: Int { 0 }
@@ -45,12 +58,22 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
             let position = Int(place) - lower
             return position >= 0 && position < count ? position : nil
         }
-        var low = lower, high = lower + count
-        while low < high {
-            let middle = (low + high) / 2
-            if picks[middle] < place { low = middle + 1 } else { high = middle }
+        if let sliceOf {
+            let position = Int(sliceOf[Int(place)]) - lower
+            return position >= 0 && position < count ? position : nil
         }
-        return low < lower + count && picks[low] == place ? low - lower : nil
+        if !ordered {
+            var low = lower, high = lower + count
+            while low < high {
+                let middle = (low + high) / 2
+                if picks[middle] < place { low = middle + 1 } else { high = middle }
+            }
+            return low < lower + count && picks[low] == place ? low - lower : nil
+        }
+        // The places of an ordered part do not ascend (lot C2): a part
+        // without an inverse of its places answers by walking them.
+        for index in lower..<lower + count where picks[index] == place { return index - lower }
+        return nil
     }
 
     /// The category of the item at `position`, read without copying the item.
@@ -58,7 +81,8 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
 
     /// The items from `range`, without copying them.
     fileprivate func window(_ range: Range<Int>) -> CatalogItems {
-        CatalogItems(storage: storage, picks: picks, lower: lower + range.lowerBound, count: range.count)
+        CatalogItems(storage: storage, picks: picks, lower: lower + range.lowerBound, count: range.count,
+                     ordered: ordered, sliceOf: sliceOf)
     }
 
     /// The items at `positions`, which ascend.
@@ -67,14 +91,26 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
         return sharing(places)
     }
 
+    /// The items at `positions`, in the order they are given, which is the
+    /// order of the part, not of the catalogue (lot C2): the inverse of the
+    /// places answers a place in constant time, where the places do not
+    /// ascend and the binary search could not.
+    fileprivate func pickingInOrder(_ positions: [Int]) -> CatalogItems {
+        let places = positions.map { place($0) }
+        var inverse = [Int32](repeating: -1, count: storage.count)
+        for (position, place) in places.enumerated() { inverse[Int(place)] = Int32(position) }
+        return CatalogItems(storage: storage, picks: places, count: places.count, ordered: true, sliceOf: inverse)
+    }
+
     /// Other titles of the same catalogue, by their places, which ascend.
     fileprivate func sharing(_ places: [Int32]) -> CatalogItems {
         // Provider catalogues often keep a media kind or a whole category together.
         // The places are strictly increasing, so the endpoints prove a contiguous run.
-        if let first = places.first, let last = places.last, Int(last) - Int(first) == places.count - 1 {
+        // An ordered part never proves one: its places are kept in its own order.
+        if !ordered, let first = places.first, let last = places.last, Int(last) - Int(first) == places.count - 1 {
             return CatalogItems(storage: storage, picks: nil, lower: Int(first), count: places.count)
         }
-        return CatalogItems(storage: storage, picks: places, count: places.count)
+        return CatalogItems(storage: storage, picks: places, count: places.count, ordered: ordered)
     }
 
     /// The same titles of the same catalogue, told without reading one of
@@ -145,7 +181,11 @@ public struct CatalogSlice: Sendable {
     }
     /// History has at most 1000 IDs: look up these rather than rescanning 60k films.
     public func retaining(ids: Set<String>) -> CatalogSlice {
-        CatalogSlice(items: items.picking(ids.compactMap { index(of: $0) }.sorted()), places: places)
+        let positions = ids.compactMap { index(of: $0) }.sorted()
+        // The kept places follow the order of the part they come from (lot C2):
+        // an ordered part keeps its places in its own order.
+        let kept = items.ordered ? items.pickingInOrder(positions) : items.picking(positions)
+        return CatalogSlice(items: kept, places: places)
     }
     /// A virtual grid: no allocation of tens of thousands of focus IDs/rows per click.
     public func move(from current: String?, action: RemoteAction, prefix: [[String]], columns: Int,
@@ -366,6 +406,26 @@ struct CatalogSearchKeys: Sendable {
         }
     }
 
+    /// The folded names of two positions compared as bytes (lot C2, mission
+    /// 0.9.64): the order of the page at the case and the accents near, for
+    /// the price of a byte comparison instead of a collation per pair — two
+    /// millions of comparisons of 120 000 titles took several seconds of an
+    /// A8 core with a collation, and the folded bytes are already kept here.
+    /// What changes face to a collation per pair: numbers sort as bytes
+    /// (« Film 10 » before « Film 2 », as the page sorts them without its
+    /// numeric option) and ligatures a folding does not undo (Æ, Œ) sort
+    /// after the ASCII, at their UTF-8 bytes.
+    func compare(_ left: Int, _ right: Int) -> ComparisonResult {
+        let leftStart = left == 0 ? 0 : Int(ends[left - 1]), leftEnd = Int(ends[left])
+        let rightStart = right == 0 ? 0 : Int(ends[right - 1]), rightEnd = Int(ends[right])
+        let shared = min(leftEnd - leftStart, rightEnd - rightStart)
+        for offset in 0..<shared where names[leftStart + offset] != names[rightStart + offset] {
+            return names[leftStart + offset] < names[rightStart + offset] ? .orderedAscending : .orderedDescending
+        }
+        if leftEnd - leftStart == rightEnd - rightStart { return .orderedSame }
+        return leftEnd - leftStart < rightEnd - rightStart ? .orderedAscending : .orderedDescending
+    }
+
     /// The positions whose titles can hold `needle` of two bytes and more, in
     /// the order of the kind: the titles whose name holds it, found through
     /// the rarest pair of the query and tested against the name — and the
@@ -442,6 +502,9 @@ public struct CatalogIndex: Sendable {
     public let liveCountries: [LiveCountry]
     private let all: CatalogSlice
     private let kinds: [IPTVMediaKind: CatalogResults]
+    /// The kinds the provider dates with «added» or «last_modified»: the
+    /// order «les plus récents» is offered for them only, as on the page.
+    private let datedKinds: Set<IPTVMediaKind>
     private let groups: [IPTVMediaKind: CatalogGroups]
     private let keys: [IPTVMediaKind: CatalogSearchKeys]
     private let liveCountryByGroup: [String: String]
@@ -497,6 +560,9 @@ public struct CatalogIndex: Sendable {
         self.kinds = kinds
         self.groups = groups
         self.keys = keys
+        var dated: Set<IPTVMediaKind> = []
+        for (kind, titles) in slices where titles.contains(where: { $0.addedOn != nil }) { dated.insert(kind) }
+        self.datedKinds = dated
 
         // Parse each distinct provider category once while building the index,
         // never while the user moves the focus or redraws a channel card.
@@ -635,21 +701,110 @@ public struct CatalogIndex: Sendable {
 
     public func item(id: String?) -> IPTVItem? { all.item(id:id) }
     public func unfiltered(_ kind: IPTVMediaKind) -> CatalogResults { kinds[kind] ?? CatalogResults(kind:kind) }
+    /// Whether the provider dates the titles of a kind with «added» or
+    /// «last_modified»: the order «les plus récents» is offered for them
+    /// only, as the page offers it (lot C, mission 0.9.64).
+    public func isDated(_ kind: IPTVMediaKind) -> Bool { datedKinds.contains(kind) }
+    /// The titles of a kind in the order the user chose (lot C): the list of
+    /// the provider keeps its places; «A à Z» sorts the names as the folded
+    /// bytes of the search sort them (lot C2); «les plus récents» puts the
+    /// latest added first and keeps the titles the provider does not date
+    /// last, in their place of the list. Ties keep the list of the provider
+    /// between them. The sort yields to cancellation between tranches (lot
+    /// C2): a cancelled sort throws, and its half-done work is never kept.
+    public func unfiltered(_ kind: IPTVMediaKind, order: CatalogOrder) throws -> CatalogResults {
+        guard order != .provider, let base = kinds[kind], let numbered = groups[kind] else { return unfiltered(kind) }
+        // The sorted list keeps the places of its titles, not copies of them
+        // (lot C2): a copy of 120 000 titles weighed 47 MB beside the index,
+        // what the order costs now is the sort and a table of places.
+        let positions = try orderedPositions(Array(0..<base.all.items.count), of: kind, by: order)
+        return CatalogResults(kind: kind, all: CatalogSlice(items: base.all.items.pickingInOrder(positions), places: all.places),
+                              groups: numbered, positions: positions)
+    }
+    fileprivate func orderedPositions(_ positions: [Int], of kind: IPTVMediaKind, by order: CatalogOrder) throws -> [Int] {
+        guard order != .provider, let base = kinds[kind] else { return positions }
+        let items = base.all.items
+        switch order {
+        case .name:
+            guard let keys = keys[kind] else { return positions }
+            return try sortedPositions(positions) { a, b in
+                let verdict = keys.compare(a, b)
+                return verdict == .orderedAscending || (verdict == .orderedSame && a < b)
+            }
+        case .recent:
+            return try sortedPositions(positions) { a, b in
+                let left = items[a].addedOn, right = items[b].addedOn
+                if let left, let right { return left != right ? left > right : a < b }
+                if left != nil { return true }
+                if right != nil { return false }
+                return a < b
+            }
+        case .provider:
+            return positions
+        }
+    }
+    /// A sort that yields to cancellation between tranches, as the sweep of
+    /// the search yields (lot C2, mission 0.9.64): a press of the remote
+    /// cancels the sort behind the screen, and an A8 core owes no seconds of
+    /// work it will not use. The positions are sorted in chunks, then the
+    /// sorted runs are merged, a cancellation test between every tranche.
+    private func sortedPositions(_ positions: [Int], by less: (Int, Int) -> Bool) throws -> [Int] {
+        var items = positions
+        guard items.count > 1 else { return items }
+        let chunk = 512
+        var start = 0
+        while start < items.count {
+            try Task.checkCancellation()
+            let end = min(start + chunk, items.count)
+            items[start..<end].sort(by: less)
+            start = end
+        }
+        var width = chunk
+        while width < items.count {
+            var merged = [Int](repeating: 0, count: items.count)
+            start = 0
+            while start < items.count {
+                try Task.checkCancellation()
+                let mid = min(start + width, items.count)
+                let end = min(mid + width, items.count)
+                var i = start, j = mid, k = start
+                while i < mid && j < end {
+                    if less(items[j], items[i]) { merged[k] = items[j]; j += 1 } else { merged[k] = items[i]; i += 1 }
+                    k += 1
+                }
+                while i < mid { merged[k] = items[i]; i += 1; k += 1 }
+                while j < end { merged[k] = items[j]; j += 1; k += 1 }
+                start = end
+            }
+            items = merged
+            width *= 2
+        }
+        try Task.checkCancellation()
+        return items
+    }
     /// `countryCode` is the country of a channel's category, or the language
     /// of a film or series: each kind has one such filter.
-    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCode: String? = nil) throws -> CatalogResults {
-        try matching(kind: kind, search: search, membership: membership, countryCodes: countryCode.map { [$0] } ?? [])
+    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCode: String? = nil, order: CatalogOrder = .provider) throws -> CatalogResults {
+        try matching(kind: kind, search: search, membership: membership, countryCodes: countryCode.map { [$0] } ?? [], order: order)
     }
 
-    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCodes: Set<String>) throws -> CatalogResults {
+    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCodes: Set<String>, order: CatalogOrder = .provider) throws -> CatalogResults {
         let base = unfiltered(kind)
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
-        if needle.isEmpty && membership == nil && countryCodes.isEmpty { return base }
+        if needle.isEmpty && membership == nil && countryCodes.isEmpty { return try unfiltered(kind, order: order) }
         guard let numbered = groups[kind] else { return CatalogResults(kind: kind) }
         var found: [Int] = []
         try scan(kind: kind, needle: needle, membership: membership, codes: countryCodes) { found.append($0) }
-        return CatalogResults(kind: kind, all: CatalogSlice(items: base.all.items.picking(found), places: all.places),
-                              groups: numbered, positions: found)
+        // The order chosen sorts what the search and the filters keep, as
+        // the page sorts its rows (web/app.mjs); the list of the provider
+        // keeps the places it was built with, without a new table. The
+        // sorted list keeps places, not copies of its titles (lot C2).
+        let kept = order == .provider ? found : try orderedPositions(found, of: kind, by: order)
+        return CatalogResults(kind: kind,
+                              all: CatalogSlice(items: order == .provider ? base.all.items.picking(found)
+                                                                          : base.all.items.pickingInOrder(kept),
+                                                places: all.places),
+                              groups: numbered, positions: kept)
     }
 
     /// How many titles of `kind` the search finds, without gathering them.

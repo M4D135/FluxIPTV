@@ -412,6 +412,13 @@ final class PlaybackController: ObservableObject {
             }
         }
     }
+    /// FLUX_UI_END=1: the episode the fixture shows is told read to its end a
+    /// moment after it plays, as an engine tells it: the countdown of the next
+    /// episode stands over the picture as at a television (lot F, 0.9.64).
+    func endFixturePlayback() {
+        guard let item = playingItem, item.kind != .live, endedItemID == nil else { return }
+        endedItemID = item.id
+    }
     /// What is asked to play is shown as playing, without a connection,
     /// for a scenario that starts outside the player.
     func simulateFixturePlayback() { fixtureTracks = true }

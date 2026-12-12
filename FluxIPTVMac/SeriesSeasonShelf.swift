@@ -34,7 +34,11 @@ struct SeriesSeasonShelf: View {
     static func sleeve(series: IPTVItem, season: IPTVSeason) -> IPTVItem {
         IPTVItem(id: "\(series.id)::season::\(season.number)", sourceID: series.sourceID,
                  name: "\(series.name) · \(title(season))", group: series.group,
-                 logoURL: series.logoURL, kind: .series, directURL: nil,
+                 // The season's own picture when the provider gives one (lot D,
+                 // mission 0.9.64), the series' jacket otherwise. The flight
+                 // keeps its identity and the case keeps the series' jacket:
+                 // no jacket changes image during its flight to the fiche.
+                 logoURL: season.coverURL ?? series.logoURL, kind: .series, directURL: nil,
                  xtreamStreamID: nil, fileExtension: nil, backdropURL: series.backdropURL,
                  details: series.details, seasonNumber: season.number)
     }
