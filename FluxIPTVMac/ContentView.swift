@@ -558,6 +558,9 @@ struct FluxScreen: View, Equatable {
     @State private var homeHover: String?
     /// The folder of the dock that is open above it, by its identifier.
     @State private var dockFan: String?
+    #if os(macOS)
+    @State private var pendingFanRow: String?
+    #endif
     /// The folder that the open fan shows when it is not the one of the
     /// bar: a folder opened inside it.
     @State private var dockFanFolder: String?
@@ -1381,6 +1384,13 @@ struct FluxScreen: View, Equatable {
         #if os(macOS)
         // The selection is where it was: the window only hears the keys.
         if id == Self.windowKeysID { return }
+        if let requested = pendingFanRow {
+            // AppKit can still report the icon while its new row is mounting.
+            // A deliberate arrow to the icon has already changed focusID.
+            if dockFan != nil, remoteNavigationActive, !voiceOverEnabled,
+               focusID == requested, id != requested { return }
+            pendingFanRow = nil
+        }
         if id != nil, windowHoldsKeys { windowHoldsKeys = false }
         #endif
         #if os(tvOS)
@@ -1885,7 +1895,18 @@ struct FluxScreen: View, Equatable {
                 // bench that fails where it cannot be watched.
                 var trace = [seen()]
                 for action in fixtureActions {
+                    #if os(macOS)
+                    let oldDockIcon = dockFan == nil && action == .select ? focusID : nil
+                    #endif
                     if loadingCovers { library.loadingPanel(action) } else { dispatch(action, at: clock) }
+                    #if os(macOS)
+                    // The window can report the icon it just left while the fan's
+                    // first row is mounting. Deliver that callback before the next OK.
+                    if let oldDockIcon, dockFan == oldDockIcon,
+                       UserDefaults.standard.bool(forKey: "fluxiptv.fixture.lateDockIconFocus") {
+                        focusRelay.moved?(oldDockIcon)
+                    }
+                    #endif
                     try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000))
                     clock += step
                     trace.append(seen())
@@ -8117,12 +8138,23 @@ extension FluxScreen {
         // Its rows come with this update: the one wanted takes the remote after it.
         holdRemote(on: id) { dockFan == anchor && focusID == id }
         #else
-        Task { @MainActor in
-            await Task.yield()
-            if dockFan == anchor, focusID == id { systemFocus = id }
-        }
+        requestFanFocus(id, anchor: anchor)
         #endif
     }
+
+    #if os(macOS)
+    private func requestFanFocus(_ id: String, anchor: String) {
+        if remoteNavigationActive, !voiceOverEnabled {
+            pendingFanRow = systemFocus == id ? nil : id
+        } else {
+            // A click can open the fan without showing the keyboard selection.
+            Task { @MainActor in
+                await Task.yield()
+                if dockFan == anchor, focusID == id { systemFocus = id }
+            }
+        }
+    }
+    #endif
 
     /// A press on an icon of the dock.
     func dockActivate(_ entry: DockEntry) {
@@ -8192,10 +8224,7 @@ extension FluxScreen {
         // Its titles come with this update: the first takes the remote after it.
         holdRemote(on: first) { dockFan == id }
         #else
-        Task { @MainActor in
-            await Task.yield()
-            if dockFan == id, focusID == first { systemFocus = first }
-        }
+        requestFanFocus(first, anchor: id)
         #endif
     }
 

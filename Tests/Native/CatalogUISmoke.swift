@@ -665,11 +665,18 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         // on the folder inside shows its titles, and Back returns to its row.
         scenarios.append(Scenario(kind: .movie, filename: "dock-dossier.png", dock: "folders",
                                   defaults: ["fluxiptv.fixture.dockFan": "dock-folder-first"]))
+        let openDockFolder: [RemoteAction] = [.down, .down, .down] + Array(repeating: .right, count: 9) + [.select]
         scenarios.append(Scenario(kind: .movie, filename: "keys-dossier.png",
-                                  actions: [.down, .down, .down] + Array(repeating: .right, count: 9) + [.select, .select],
-                                  expectedFocus: DockEntry.fanPrefix + "fixture-movie-7", dock: "folders"))
+                                  actions: openDockFolder + [.select],
+                                  expectedFocus: DockEntry.fanPrefix + "fixture-movie-7", dock: "folders",
+                                  defaults: ["fluxiptv.fixture.lateDockIconFocus": true]))
+        // From the fan's nearest row, Down intentionally returns to its icon.
+        // OK closes it and the next OK reopens it on the nested folder.
+        scenarios.append(Scenario(kind: .movie, filename: "keys-dossier-reopen.png",
+                                  actions: openDockFolder + [.down, .select, .select],
+                                  expectedFocus: DockEntry.fanFolderPrefix + "*", dock: "folders"))
         scenarios.append(Scenario(kind: .movie, filename: "keys-dossier-back.png",
-                                  actions: [.down, .down, .down] + Array(repeating: .right, count: 9) + [.select, .select, .back],
+                                  actions: openDockFolder + [.select, .back],
                                   expectedFocus: DockEntry.fanFolderPrefix + "*", dock: "folders", gallery: true))
         // The top row of a folder fan: the folder opens among the favourites,
         // on the detail of all that it keeps at any depth, and the remote
