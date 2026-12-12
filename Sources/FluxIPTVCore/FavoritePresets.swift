@@ -47,6 +47,19 @@ public struct FavoritePresets: Codable, Sendable {
         }
     }
 
+    public init(portable lists: [PersonalFavoriteList]) {
+        self.init()
+        for list in lists {
+            if list.isDefault, let i = self.lists.firstIndex(where: { $0.isDefault && $0.kind == list.kind }) {
+                self.lists[i].itemIDs.formUnion(list.itemIDs)
+                self.lists[i].name = list.name
+            } else if !list.isDefault {
+                self.lists.append(FavoritePreset(id: list.id, kind: list.kind, name: list.name,
+                                                 itemIDs: Set(list.itemIDs), isDefault: false))
+            }
+        }
+    }
+
     public static func defaultID(for kind: IPTVMediaKind) -> String { "default-\(kind.rawValue)" }
     public func lists(for kind: IPTVMediaKind) -> [FavoritePreset] { lists.filter { $0.kind == kind } }
     public func list(id: String) -> FavoritePreset? { lists.first { $0.id == id } }
