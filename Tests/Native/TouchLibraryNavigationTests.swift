@@ -12,6 +12,16 @@ import XCTest
         menu.tap()
         let sources = app.buttons["decision-navigation-sources"]
         XCTAssertTrue(sources.waitForExistence(timeout: 8))
+        let actions = ["sources", "lists", "remote", "settings", "cancel"].map { app.buttons["decision-navigation-" + $0] }
+        var previousBottom = CGFloat.zero
+        for row in actions {
+            XCTAssertTrue(row.isHittable, row.label)
+            XCTAssertGreaterThanOrEqual(row.frame.height, 44, row.label)
+            XCTAssertGreaterThanOrEqual(row.frame.width, 200, row.label)
+            XCTAssertGreaterThanOrEqual(row.frame.minY, previousBottom, row.label)
+            previousBottom = row.frame.maxY
+        }
+        print("NAVIGATION_TOUCH_HEIGHTS", actions.map { $0.frame.height })
         let menuImage = XCTAttachment(screenshot: app.screenshot())
         menuImage.name = "iphone-menu-navigation"
         menuImage.lifetime = .keepAlways
@@ -27,6 +37,11 @@ import XCTest
         app.buttons["Fermer"].tap()
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == YES AND hittable == YES"), object: menu)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
+        menu.tap()
+        let cancel = app.buttons["decision-navigation-cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+        cancel.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 6))
     }
 
     func testChooseMovieVersionAndReturnToCatalogue() {
