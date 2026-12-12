@@ -886,6 +886,7 @@ struct PlaybackSettingsView: View {
                 if sharedReportCode != nil { sharedReportCode = nil }
                 else if let filter = CIFilter(name: "CIQRCodeGenerator") { sharedReportCode = reportCode(report, filter: filter) }
             }
+            .accessibilityIdentifier("settings-diagnostic-export")
             if let code = sharedReportCode {
                 Image(decorative: code, scale: 1).interpolation(.none).resizable()
                     .frame(width: 350, height: 350).padding(24).background(.white)
