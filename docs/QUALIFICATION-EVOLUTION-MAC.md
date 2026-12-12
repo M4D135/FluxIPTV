@@ -42,7 +42,7 @@ Trois passages en mode optimisé sur le Mac arm64. La série native mesure la cr
 | 60 000 | 156,8 → 230,5 ms | 26,5 → 18,1 ms | 51,0 → 53,2 Mio | 634 → 408 ms | 141 ms | < 0,01 ms |
 | 165 000 | 320,1 → 522,3 ms | 69,1 → 47,1 ms | 114,7 → 120,5 Mio | 2 249 → 1 410 ms | 435 ms | < 0,01 ms |
 
-L’index des variantes augmente le coût d’entrée et la mémoire. En JS, la projection avec cache du tri retient environ 10 et 30,1 Mio sur les deux volumes, contre 0,84 et 2,44 Mio pour le tri historique seul. Le plus long intervalle entre deux restitutions du contrôle à la boucle d’événements JS a atteint 65 et 122 ms. Ces mesures sur le Mac ne caractérisent pas la fluidité d’une télécommande sur Apple TV HD. Le banc JS est disponible dans `Tests/Web/catalog-performance.mjs`.
+L’index des variantes augmente le coût d’entrée et la mémoire. En JS, la projection avec cache du tri retient environ 10 et 30,1 Mio sur les deux volumes, contre 0,84 et 2,44 Mio pour le tri historique seul. Le plus long intervalle entre deux restitutions du contrôle à la boucle d’événements JS a atteint 65 et 122 ms. Ces mesures sur le Mac ne caractérisent pas la fluidité d’une télécommande sur Apple TV HD. Depuis le checkout à mesurer, compilez le même banc Swift avec `swiftc -O -whole-module-optimization -parse-as-library Sources/FluxIPTVCore/*.swift /chemin/vers/CatalogSortBenchmark.swift -o /tmp/DockCatalogSort`, puis exécutez `/usr/bin/time -l /tmp/DockCatalogSort 60000` et `/usr/bin/time -l /tmp/DockCatalogSort 165000`. La source commune se trouve dans `Tests/Native/CatalogSortBenchmark.swift`. Le banc web se lance avec `node --expose-gc Tests/Web/catalog-performance.mjs`.
 
 ## Journal du 12 décembre
 
