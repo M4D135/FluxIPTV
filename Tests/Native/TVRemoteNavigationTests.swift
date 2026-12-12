@@ -3865,7 +3865,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // The commands hide as during a stream; over the bare picture, OK is
         // the card's « Marquer comme vus » (David, 9/12): the answer stands
         // for the season.
-        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands must hide under the offer.")
+        XCTAssertTrue(commands.waitForNonExistence(timeout: TimeInterval(Self.pastTheCommands)), "The commands must hide under the offer.")
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(offer.waitForNonExistence(timeout: 4), "OK on the bare picture marks the earlier episodes watched.")
 
