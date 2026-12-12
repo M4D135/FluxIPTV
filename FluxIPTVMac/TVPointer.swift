@@ -85,6 +85,7 @@ import UIKit.UIGestureRecognizerSubclass
     /// end control of the catalogue, once per move, for the screen that
     /// checks its own rest there (0.9.58).
     var catalogueFocusSettled: (() -> Void)?
+    var leaveCatalogueSearchUp: (() -> Bool)?
 
     /// Whether a move command moves the selection of a screen that moves
     /// its own: with the pointer, a swipe moves the pointer only, and the
@@ -642,6 +643,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// Which directional focus animation the settle control belongs to: an
     /// animation that has been superseded no longer reports its end.
     private var focusSettleGeneration: UInt = 0
+    private var pendingSearchExit = false
     /// The control the pointer asked the focus for, and when.
     private var asking: (id: String, at: CFTimeInterval)?
     /// A press of the arrows still goes from one control to the next: while
@@ -904,6 +906,16 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
         guard super.shouldUpdateFocus(in: context) else { return false }
+        if context.focusHeading == .up, !pointerActive, FluxPointerState.shared.controller === self,
+           presentedViewController == nil, screens.presentedViewController == nil {
+            if pendingSearchExit { return false }
+            if FluxPointerState.shared.leaveCatalogueSearchUp?() == true {
+                // UIKit can propose several destinations for one arrow before the Dock takes focus.
+                pendingSearchExit = true
+                DispatchQueue.main.async { [weak self] in self?.pendingSearchExit = false }
+                return false
+            }
+        }
         // A swipe goes no longer from one control to the next: the pointer
         // goes where the thumb goes. What the screens move themselves, and
         // the arrows, still move.

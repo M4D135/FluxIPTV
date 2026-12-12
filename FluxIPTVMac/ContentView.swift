@@ -1154,6 +1154,7 @@ struct FluxScreen: View, Equatable {
         // The end of a directional focus animation: the catalogue checks its
         // rest there, once, without rebuilding the screen.
         let _ = (FluxPointerState.shared.catalogueFocusSettled = { settleCatalogueStrips() })
+        let _ = (FluxPointerState.shared.leaveCatalogueSearchUp = { leaveCatalogueSearchUp() })
         #endif
         activeCatalogue
             // Read here once for every tile and every panel of the screens.
@@ -1756,6 +1757,19 @@ struct FluxScreen: View, Equatable {
             handEdge(to: id)
         } else {
             place.focus(false)
+        }
+        return true
+    }
+
+    /// Above the search field the catalogue wraps to its Dock icon. UIKit can otherwise
+    /// wrap to a channel in the first row before reaching the edge of the screen.
+    private func leaveCatalogueSearchUp() -> Bool {
+        guard searchFocus, page == .catalogue, dockVisible, dockPosition == .bottom,
+              !voiceOverEnabled, !modalOpen else { return false }
+        Task { @MainActor in
+            guard searchFocus, page == .catalogue, dockVisible, !modalOpen else { return }
+            searchFocus = false
+            handEdge(to: currentDockID)
         }
         return true
     }
