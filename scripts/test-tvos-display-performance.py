@@ -231,6 +231,9 @@ def run(args, temp):
         command += ["-clonedSourcePackagesDirPath", str(args.packages)]
     with (args.output / "build.log").open("w") as log:
         subprocess.run(command + ["build-for-testing"], stdout=log, stderr=subprocess.STDOUT, check=True, env=environment)
+    if args.keep_products:
+        # Keep the application and its matched XCTest runner for alternating runs without a rebuild.
+        shutil.copytree(derived / "Build/Products", args.output / "Products", symlinks=True)
     binary = products / "FluxIPTVTV.app/FluxIPTVTV"
     if args.stacks:
         # The symbols of this exact build, kept beside the samples that need them.
@@ -312,6 +315,7 @@ def main():
     parser.add_argument("--sources", type=Path, default=ROOT, help="Production tree to compare using this copy of the test")
     parser.add_argument("--packages", type=Path, help="Optional Xcode package checkout/cache directory")
     parser.add_argument("--samples", type=int, default=3, help="Repeated launches of the same freshly built app")
+    parser.add_argument("--keep-products", action="store_true", help="Retain Products and its xctestrun file for test-without-building")
     parser.add_argument("--detail-openings", action="store_true", help="Compare cold, warm and alternating fiches using the remote")
     parser.add_argument("--stacks", action="store_true",
                         help="Diagnostic pass: sample the main thread's stack during pauses, and keep the dSYM")

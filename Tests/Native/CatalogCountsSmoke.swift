@@ -181,6 +181,75 @@ enum ListLoadingSmoke {
         throw Failure(description: "The load of a list, line \(line): waited six seconds for \(what)")
     }
 
+    /// Times the real library with a deterministic provider and verifies an abandoned request stays abandoned.
+    @MainActor static func checkDetailEnrichment() async throws {
+        URLProtocol.registerClass(LoadingProvider.self)
+        defer { URLProtocol.unregisterClass(LoadingProvider.self) }
+        let provider = LoadingProvider.state
+        let now = { ProcessInfo.processInfo.systemUptime }
+        for sample in 1...3 {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("FluxDetail-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let source = IPTVSource(id: UUID(), name: "Fiches", kind: .xtream)
+            let secret = IPTVSecret(endpoint: "http://list-loading.invalid", username: "test", password: "fixture", liveExtension: "m3u8")
+            func load() async -> IPTVLibrary {
+                let library = IPTVLibrary(providerFixture: [(source, secret)], directory: directory)
+                library.fixtureGuideFetch = { _ in .empty }
+                await library.selectSource(source.id)
+                return library
+            }
+            let shown = await load()
+            guard let item = shown.catalogItem(id: source.id.uuidString + ":movie:3") else { throw Failure(description: "Missing fixture film") }
+            let action = "get_vod_info"
+            let previous = provider.asked(action)
+            provider.hold(action)
+            defer { provider.release(action) }
+            let abandoned = Task { await shown.info(for: item) }
+            try await until("request for the abandoned fiche") { provider.asked(action) == previous + 1 }
+            abandoned.cancel()
+            _ = await abandoned.value
+            provider.release(action)
+            try require(shown.knownInfo(for: item) == nil, "cancelled details entered the active cache")
+            let start = now()
+            let supplied = await shown.info(for: item)
+            let coldMS = (now() - start) * 1000
+            let hot = now()
+            let cached = await shown.info(for: item)
+            let warmMS = (now() - hot) * 1000
+            try require(cached.details.synopsis == "Synopsis du film 3" && supplied.details.synopsis == cached.details.synopsis,
+                        "the visible film received its own metadata")
+            let fiches = directory.appendingPathComponent("fiches")
+            try await until("persisted title enrichment") {
+                let files = (try? FileManager.default.contentsOfDirectory(at: fiches, includingPropertiesForKeys: nil)) ?? []
+                return files.contains { url in
+                    guard url.pathExtension == "json", let bytes = try? Data(contentsOf: url) else { return false }
+                    return (try? JSONDecoder().decode(IPTVTitleInfo.self, from: bytes))?.details.synopsis == cached.details.synopsis
+                }
+            }
+            let relaunched = await load()
+            let disk = now()
+            let restored = await relaunched.info(for: item)
+            let diskMS = (now() - disk) * 1000
+            try require(restored.details.synopsis == cached.details.synopsis && provider.asked(action) == previous + 2,
+                        "disk metadata matches=\(restored.details.synopsis == cached.details.synopsis), provider reads=\(provider.asked(action) - previous)")
+            guard let base = ProcessInfo.processInfo.environment["FLUX_DETAIL_FIXTURE_COVER"],
+                  var components = URLComponents(string: base), components.host == "127.0.0.1" else {
+                throw Failure(description: "The local artwork fixture is missing")
+            }
+            components.queryItems = [URLQueryItem(name: "sample", value: String(sample))]
+            let poster = components.url!
+            let imageStart = now()
+            let image = await ArtworkLoader.load(poster, caseHD: true)
+            let firstImageMS = (now() - imageStart) * 1000
+            let cachedStart = now()
+            let reused = await ArtworkLoader.load(poster, caseHD: true)
+            let cachedImageMS = (now() - cachedStart) * 1000
+            try require(image != nil && reused === image, "the usable HD artwork was not retained")
+            print(String(format: "DETAIL_METADATA sample=%d coldMS=%.3f warmMS=%.3f diskMS=%.3f imageMS=%.3f cachedImageMS=%.3f",
+                         sample, coldMS, warmMS, diskMS, firstImageMS, cachedImageMS))
+        }
+    }
+
     @MainActor static func run() async throws {
         URLProtocol.registerClass(LoadingProvider.self)
         defer { URLProtocol.unregisterClass(LoadingProvider.self) }
@@ -551,6 +620,7 @@ private final class LoadingProvider: URLProtocol {
             switch action {
             case "": answer = Self.state.refuses ? #"{"user_info":{"auth":0}}"# : #"{"user_info":{"auth":1}}"#
             case "get_live_streams": answer = #"[{"name":"Une","stream_id":1},{"name":"Deux","stream_id":2}]"#
+            case "get_vod_info": answer = #"{"info":{"plot":"Synopsis du film 3"}}"#
             case "get_vod_streams": answer = #"[{"name":"Film","stream_id":3,"container_extension":"mkv"}]"#
             default: answer = "[]"
             }
