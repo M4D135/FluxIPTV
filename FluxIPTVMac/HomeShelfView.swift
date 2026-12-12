@@ -58,11 +58,45 @@ struct HomeTileFocus: Equatable {
     private func build(_ library: IPTVLibrary, history: ViewingHistory, language: String) {
         var next: [FluxDockItem: HomeShelf] = [:]
         let resume = unfinished(library, history: history)
-        func show(_ item: FluxDockItem, _ shelf: HomeShelf) { if !shelf.isEmpty { next[item] = shelf } }
+        let preferences = library.personalProfile.preferences
+        func show(_ item: FluxDockItem, _ shelf: HomeShelf) {
+            guard item != .settings && item != .search else { if !shelf.isEmpty { next[item] = shelf }; return }
+            func section(_ group: HomeShelf.Group) -> String {
+                switch group.part {
+                case .resume: return "continue"
+                case .channels, .list: return group.key?.hasPrefix("collection:") == true ? "collections"
+                    : group.key?.hasPrefix("smart:") == true ? "smart" : group.key == "followed" ? "followed" : "favorites"
+                case .live: return "live"
+                default: return "recent"
+                }
+            }
+            let ordered = preferences.homeSections.flatMap { key in shelf.groups.filter { section($0) == key } }
+            let selected = HomeShelf(ordered)
+            if !selected.isEmpty { next[item] = selected }
+        }
         func titles(_ kind: IPTVMediaKind) -> HomeShelf {
             let pick = picks[kind]
-            return HomeShelf.titles(resume: resume.filter { $0.item?.kind == kind },
+            let base = HomeShelf.titles(resume: resume.filter { $0.item?.kind == kind },
                                     newest: pick?.newest == true ? pick?.items ?? [] : [], discover: pick?.newest == false ? pick?.items ?? [] : [])
+            var groups = base.groups
+            if kind == .series {
+                let items = library.personalProfile.followedSeries.compactMap { library.catalogItem(id: $0.id) }
+                groups.append(HomeShelf.Group(.list, shape: .cover, name: personalText("Séries suivies", "Followed series"), key: "followed",
+                                              tiles: items.prefix(16).map { HomeTile(.title($0)) }))
+            }
+            for list in library.ruleLists where list.kind == kind {
+                let order = library.ruleOrder[list.id] ?? []
+                let ids = order.prefix(16).compactMap { library.catalogItem(id: $0) }
+                groups.append(HomeShelf.Group(.list, shape: .cover, name: list.name, key: list.id, tiles: ids.map { HomeTile(.title($0)) }))
+            }
+            return HomeShelf(preferences.homeSections.flatMap { key in groups.filter { group in
+                switch group.part {
+                case .resume: return key == "continue"
+                case .list: return key == (group.key == "followed" ? "followed" : group.key?.hasPrefix("smart:") == true ? "smart" : "collections")
+                default: return key == "recent"
+                }
+            } })
+
         }
         show(.movie, titles(.movie))
         show(.series, titles(.series))

@@ -69,6 +69,7 @@ struct MediaDetailPresentation: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var trailer = TrailerPreviewController()
+    @State private var personalSheet = false
     @State private var automaticTrailerCancelled = false
     /// What was learnt on line about the trailer of this title (`TrailerFinder`).
     @State private var trailerPlan: TrailerPlan?
@@ -147,6 +148,12 @@ struct MediaDetailPresentation: View {
     private var episodes: [IPTVItem] { selectedSeason?.episodes ?? [] }
     /// The lists of the title, with the episode chosen here: the dock can
     /// keep an episode as it keeps its series.
+    private var personalControl: some View {
+        control("personal", title: personalText("Ma bibliothèque", "My library"), icon: "books.vertical", iconOnly: true) {
+            cancelAutomaticTrailer()
+            personalSheet = true
+        }
+    }
     private func askFavorites() { favorite(item.isSeriesCollection ? selectedEpisode : nil) }
     private var selectedEpisode: IPTVItem? {
         episodes.first(where: { $0.id == selectedEpisodeID }) ?? episodes.first
@@ -195,11 +202,11 @@ struct MediaDetailPresentation: View {
         return InterfaceLanguage.format(resumable ? "Reprendre S%lld · E%lld" : "Voir S%lld · E%lld", season, number)
     }
     private var selectionKey: String {
-        "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")|\(seasonReload)"
+        "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")|\(seasonReload)|\(library.spoilerRevision)"
     }
     private var focusRows: [[String]] {
         if !item.isSeriesCollection {
-            var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite", "description"]
+            var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite", "personal", "description"]
                         + (trailerFocusable ? ["trailer"] : [])]
             #if os(macOS) || os(tvOS)
             if castPageCount > 1 {
@@ -211,7 +218,7 @@ struct MediaDetailPresentation: View {
         }
         #if os(macOS)
         if !expandedDescription {
-            let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite"]
+            let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite", "personal"]
                 + (canMarkWatched ? ["watched"] : []) + ["description"] + (trailerFocusable ? ["trailer"] : [])
             return [["back"], actions]
         }
@@ -221,7 +228,7 @@ struct MediaDetailPresentation: View {
         if canMarkWatched { playbackActions.append("watched") }
         // One trailer for the whole series, next to what plays its episodes (10/12).
         if trailerFocusable { playbackActions.append("trailer") }
-        var rows = [["back", "description", "favorite"], playbackActions]
+        var rows = [["back", "description", "favorite", "personal"], playbackActions]
         if seasonFailed { rows.append(["retry-episodes"]) }
         if !episodes.isEmpty { rows.append(episodes.map { "episode:\($0.id)" }) }
         return rows
@@ -236,6 +243,9 @@ struct MediaDetailPresentation: View {
     /// comportements s'instancient dans une seule chaîne de modificateurs.
     var body: some View {
         sheetBehaviour(sheetPresentation(sheetContent))
+            .sheet(isPresented: $personalSheet) {
+                PersonalLibraryPanel(library: library, playback: playback, item: item)
+            }
     }
 
     /// The sheet itself: the whole description when it is open, else the
@@ -473,6 +483,7 @@ struct MediaDetailPresentation: View {
             }
             Spacer(minLength: 4)
             if !compact, item.isSeriesCollection { descriptionControl }
+            personalControl
             control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
         }
     }
@@ -815,7 +826,7 @@ struct MediaDetailPresentation: View {
         seasonLoading = initialSeasons.isEmpty; seasonFailed = false
         do {
             let result: [IPTVSeason]
-            if initialSeasons.isEmpty { result = try await library.seasons(for: item) }
+            if initialSeasons.isEmpty || library.personalProfile.preferences.hideSpoilers { result = try await library.seasons(for: item) }
             else { result = initialSeasons }
             guard !Task.isCancelled else { return }
             seasons = result; seasonLoading = false
@@ -905,7 +916,7 @@ struct MediaDetailPresentation: View {
         }
     }
     private func handle(_ action: RemoteAction) {
-        guard !suspended, scenePhase == .active else { return }
+        guard !personalSheet, !suspended, scenePhase == .active else { return }
         cancelAutomaticTrailer()
         if expandedDescription {
             switch action {
@@ -935,6 +946,7 @@ struct MediaDetailPresentation: View {
         case .select:
             switch focusedID {
             case "back": dismiss()
+            case "personal": cancelAutomaticTrailer(); personalSheet = true
             case "favorite": askFavorites()
             case "watched": toggleWatched()
             case "trailer": operateTrailer()
@@ -1753,7 +1765,8 @@ extension MediaDetailPresentation {
             chips
             HStack(spacing: Desk.tv(12)) {
                 playbackControl
-                control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"),
+                personalControl
+            control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"),
                         icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
@@ -1933,7 +1946,8 @@ extension MediaDetailPresentation {
             seriesChips
             HStack(spacing: Desk.tv(12)) {
                 playbackControl
-                control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
+                personalControl
+            control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
                 watchedControl
                 control("description", title: "Description complète", icon: "text.alignleft", iconOnly: true) {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
@@ -2228,7 +2242,7 @@ extension MediaDetailPresentation {
     func deskSeriesMove(_ action: RemoteAction) {
         let seasonIDs = seasons.map { "season:\($0.number)" }
         let episodeIDs = episodes.map { "episode:\($0.id)" }
-        let actions = (startingPlayback || selectedEpisode == nil ? [] : ["play"]) + ["favorite"]
+        let actions = (startingPlayback || selectedEpisode == nil ? [] : ["play"]) + ["favorite", "personal"]
             + (selectedEpisode == nil ? [] : ["watched"]) + ["description"]
         let season = selectedSeason.map { "season:\($0.number)" } ?? seasonIDs.first
         let episode = selectedEpisodeID.map { "episode:\($0)" }.flatMap { episodeIDs.contains($0) ? $0 : nil } ?? episodeIDs.first

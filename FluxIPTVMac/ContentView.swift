@@ -1797,7 +1797,15 @@ struct FluxScreen: View, Equatable {
 
     private func responsiveBrowser(geometry: GeometryProxy) -> some View {
         browserChrome(width: geometry.size.width)
+        .onChange(of: playback.sleepStopID) { _, value in
+            if value != nil, page == .player { stopPlayback() }
+        }
+        .onReceive(playback.$history) { library.updatePersonalHistory($0) }
         .onAppear {
+            playback.historyIDForItem = { [weak library] item in library?.historyID(for: item) ?? item.id }
+            playback.fallbackOptions = { [weak library] item in library?.variants(for: item) ?? [] }
+            playback.fallbackURLs = { [weak library] item in (try? library?.playbackURLs(for: item)) ?? [] }
+            playback.replayChannel = { [weak library] item in library?.channel(forReplay: item) }
             browserHeight = geometry.size.height; updateColumns(geometry.size.width)
             if library.sources.isEmpty { focusID = "add-source"; systemFocus = "add-source" }
             #if os(macOS) || os(tvOS)
@@ -2640,6 +2648,7 @@ struct FluxScreen: View, Equatable {
         }
     }
     private func showCase(_ item: IPTVItem, season: Int? = nil, episodeID: String? = nil, returning: Bool = false) {
+        guard library.mayOpen(item) else { return }
         if item.isSeriesCollection && season == nil {loadSeries(item);return}
         caseTransitionTask?.cancel()
         let token=UUID(); caseToken=token
@@ -4180,7 +4189,7 @@ struct FluxScreen: View, Equatable {
     }
 
     private func card(_ item: IPTVItem, height: CGFloat? = nil) -> some View {
-        let entry = playback.history.entries[item.id]
+        let entry = playback.history.entries[library.historyID(for: item)]
         #if os(macOS)
         let held = sleeveHeld(item)
         let selected = remoteNavigationActive ? focusID == item.id : hoveredCatalogItemID == item.id
@@ -5520,7 +5529,7 @@ struct FluxScreen: View, Equatable {
     }
 
     private var playerTimeline: some View {
-        PlayerTimeline(progress: playback.progress, scrubbing: $scrubbing,
+        PlayerTimeline(playback: playback, progress: playback.progress, scrubbing: $scrubbing,
                        seek: { playback.seek($0) }, liveRange: { playback.liveSeekRange },
                        seekLive: { playback.seekLive(to: $0) }, reveal: { revealPlayerControls() })
     }
@@ -6193,6 +6202,7 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     private func openItem(_ item: IPTVItem) {
+        guard library.mayOpen(item) else { return }
         // While a query is filtering, visibleSlice can still contain the old
         // matches. A quick second OK must not open one of those stale items.
         guard page != .catalogue || !library.isFiltering else { return }
@@ -6245,9 +6255,12 @@ struct FluxScreen: View, Equatable {
         seasonNumber=season.number;focusID=SeriesSeasonShelf.focusID(season)
         showCase(collection,season:season.number,episodeID:episodeID, returning: returning)
     }
-    private func playItem(_ item: IPTVItem) {
+    private func playItem(_ requested: IPTVItem) {
+        guard library.mayOpen(requested) else { return }
+        let item = library.preferredVersion(for: requested)
+        library.rememberIdentity(of: item)
         guard !item.isSeriesCollection else { loadSeries(item); return }
-        if item.kind != .live, playback.resumeEnabled, let seconds = playback.history.resumeSeconds(for: item.id) {
+        if item.kind != .live, playback.resumeEnabled, let seconds = playback.history.resumeSeconds(for: library.historyID(for: item)) {
             resumeChoice = ResumeChoice(item: item, seconds: seconds)
         } else {
             beginPlayback(item, fromBeginning: false)
@@ -6265,7 +6278,10 @@ struct FluxScreen: View, Equatable {
         beginPlayback(choice.item, fromBeginning: fromBeginning)
     }
 
-    private func beginPlayback(_ item: IPTVItem, fromBeginning: Bool) {
+    private func beginPlayback(_ requested: IPTVItem, fromBeginning: Bool) {
+        guard library.mayOpen(requested) else { return }
+        let item = library.preferredVersion(for: requested)
+        library.rememberIdentity(of: item)
         cancelEntrance()
         do {
             #if FLUX_CATALOG_UI_TESTING
@@ -6322,6 +6338,7 @@ struct FluxScreen: View, Equatable {
     /// its series, and a channel once it has been watched a moment — a
     /// remote that runs through the channels leaves none behind.
     private func rememberInDock(_ item: IPTVItem) {
+        guard !item.id.hasPrefix("replay:") else { return }
         #if os(macOS) || os(tvOS)
         if item.kind == .live {
             Task { @MainActor in
@@ -7738,7 +7755,7 @@ extension FluxScreen {
         let stacks = arrangement.entries.compactMap { entry -> String? in
             switch entry {
             case .stack(let id):
-                guard let list = library.presets.list(id: id) else { return nil }
+                guard let list = library.displayList(id: id) else { return nil }
                 return "\(id)|\(list.name)|\(list.itemIDs.count)|\(list.itemIDs.hashValue)"
             case .folder(let id):
                 guard let folder = shelf.section(id: id) else { return nil }
@@ -7776,10 +7793,10 @@ extension FluxScreen {
         guard !library.sources.isEmpty else {
             return DockLayout(arrangement: DockArrangement(groups: [destinations.map(DockEntry.destination)]), compact: true)
         }
-        let shelf = library.dockShelf
+        let shelf = library.displayDockShelf
         let resume = dockShowsResume ? dockResume(shelf) : nil
         var arrangement = shelf.arrangement(destinations: destinations, sourceID: library.selectedSourceID,
-                                            lists: library.presets.lists.map(\.id), recentCount: dockRecents ? 3 : 0, resume: resume)
+                                            lists: library.allDisplayLists.map(\.id), recentCount: dockRecents ? 3 : 0, resume: resume)
         let room = dockLength(position)
         if hero {
             // One bar, as under the other screens, at the size of the home
@@ -7806,7 +7823,8 @@ extension FluxScreen {
     /// keeps them in none. Only those shown are ordered (`sortedPrefix`):
     /// the covers of a list are asked at each move along the bar.
     private func dockListItems(_ listID: String, limit: Int) -> [IPTVItem] {
-        guard let list = library.presets.list(id: listID) else { return [] }
+        if let ids = library.ruleOrder[listID] { return ids.prefix(limit).compactMap { library.catalogItem(id: $0) } }
+        guard let list = library.displayList(id: listID) else { return [] }
         return list.itemIDs.lazy.compactMap { library.catalogItem(id: $0) }
             .sortedPrefix(limit) { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -7832,7 +7850,7 @@ extension FluxScreen {
                                 face: .title(dockItem(shortcut), kind: shortcut.kind, badge: shortcut.badge,
                                              progress: Double(plan.progress ?? 0) / 50))
             case .stack(let listID):
-                let list = library.presets.list(id: listID)
+                let list = library.displayList(id: listID)
                 let count = list?.itemIDs.count ?? 0
                 let name = list?.name ?? "Liste"
                 return DockTile(entry: entry, name: name,
@@ -7888,7 +7906,7 @@ extension FluxScreen {
         let fanRoom = showsHome ? homeFanRoom(plan) : dockFanRoom
         switch entry {
         case .stack(let listID):
-            guard let list = library.presets.list(id: listID) else { return nil }
+            guard let list = library.displayList(id: listID) else { return nil }
             let rows = dockListItems(listID, limit: fanRoom).map { DockFanRow(shortcut: DockShortcut(item: $0), item: $0) }
             return DockFan(anchorID: id, title: list.name, rows: rows, more: max(0, list.itemIDs.count - rows.count), listTitle: nil)
         case .folder(let top):
@@ -7933,7 +7951,7 @@ extension FluxScreen {
                     row = DockFanRow(folder: folderID, name: folder.name, count: titles.count, symbol: folder.symbol,
                                      covers: titles.prefix(1).compactMap { dockItem($0) })
                 case .stack(let listID):
-                    guard let list = library.presets.list(id: listID) else { continue }
+                    guard let list = library.displayList(id: listID) else { continue }
                     row = DockFanRow(folder: listID, name: list.name, count: list.itemIDs.count, symbol: "star.fill", covers: [])
                 default:
                     guard let shortcut = entry.shortcut else { continue }
@@ -8177,7 +8195,7 @@ extension FluxScreen {
         }
         dockFan = nil
         guard id.hasPrefix(DockEntry.stackPrefix),
-              let list = library.presets.list(id: String(id.dropFirst(DockEntry.stackPrefix.count))) else { return }
+              let list = library.displayList(id: String(id.dropFirst(DockEntry.stackPrefix.count))) else { return }
         enterFavorites()
         selectFavoriteList(list)
         #if os(tvOS)
@@ -8804,7 +8822,7 @@ extension FluxScreen {
             return true
         }
         if id.hasPrefix("favorite-list-") {
-            if let preset = library.presets.list(id: String(id.dropFirst("favorite-list-".count))) { selectFavoriteList(preset) }
+            if let preset = library.displayList(id: String(id.dropFirst("favorite-list-".count))) { selectFavoriteList(preset) }
             return true
         }
         if id.hasPrefix(Self.favoriteShelfPrefix) {
@@ -9274,7 +9292,7 @@ extension FluxScreen {
             if item.kind == .live, let playing = livePreview.takePlayingPlayer(for: item.id) { homeMemory.keepPicture(playing, of: item.id) }
             // Where a film begins is asked on the home screen, which stays.
             if let resume = tile.resume, resume.target == .film, playback.resumeEnabled,
-               let film = dockItem(resume), let seconds = playback.history.resumeSeconds(for: film.id) {
+               let film = dockItem(resume), let seconds = playback.history.resumeSeconds(for: library.historyID(for: film)) {
                 resumeChoice = ResumeChoice(item: film, seconds: seconds, home: origin)
                 return
             }
@@ -9320,11 +9338,12 @@ extension FluxScreen {
         let lists: [FavoritePreset]
         let queries: [String]
         let watched: Date?
+        let personalRevision: UUID
     }
     private var homeContents: HomeContents {
         HomeContents(source: library.selectedSourceID, revision: library.browsingRevision, loading: library.isLoading,
                      recents: library.dockShelf.recents, lists: library.presets.lists, queries: library.recentSearches,
-                     watched: playback.history.entries.values.lazy.map(\.updated).max())
+                     watched: playback.history.entries.values.lazy.map(\.updated).max(), personalRevision: library.personalRevision)
     }
 
     /// What the home screen says of the icon being pointed at: a
@@ -9374,7 +9393,7 @@ extension FluxScreen {
                 return (shortcut.title, InterfaceLanguage.format("Reprendre · %lld %% vus", Int((plan.progress ?? 0) * 2)), id)
             case .recent(let shortcut): return (shortcut.title, InterfaceLanguage.format("%@ · %@", InterfaceLanguage.text(kind(shortcut)), InterfaceLanguage.text("vu récemment")), id)
             case .stack(let listID):
-                let list = library.presets.list(id: listID)
+                let list = library.displayList(id: listID)
                 let count = list?.itemIDs.count ?? 0
                 return (list?.name ?? InterfaceLanguage.text("Liste"), InterfaceLanguage.format("%@ · %@", InterfaceLanguage.text(list?.kind.frenchTitle ?? "Favoris"), countLabel(count, "titre", "titres")), id)
             case .folder(let sectionID):
@@ -10663,7 +10682,7 @@ extension FluxScreen {
                         .background(CatalogDetailControlFrameProbe(identifier: "sleeve-lift-" + item.id).allowsHitTesting(false))
                         #endif
                         .overlay(alignment: .bottom) {
-                            if let history = playback.history.entries[item.id], history.resumable {
+                            if let history = playback.history.entries[library.historyID(for: item)], history.resumable {
                                 ProgressView(value: history.fraction).tint(themeAccent)
                                     .padding(.horizontal, Desk.tv(12)).padding(.bottom, Desk.tv(10))
                             }
