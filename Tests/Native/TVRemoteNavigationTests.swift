@@ -2423,6 +2423,57 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testRepeatedFilmDetailOpenings() throws {
+        #if FLUX_DISPLAY_PERFORMANCE
+        let connection = UUID().uuidString
+        let app = launch("movies", environment: ["FLUX_UI_PERFORMANCE": connection, "FLUX_UI_EFFECTS": "full",
+                                                  "FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_DOCK_POSITION": "bottom"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let state = element("catalog-fixture-pacing", in: app)
+        let play = element("media-detail-play", in: app)
+        let titleControl = element("media-detail-title", in: app)
+        let first = element("catalog-card-fixture-movie-1", in: app)
+        assertFocus(first, logical: "fixture-movie-1", in: app)
+        assertCondition(NSPredicate(format: "value == %@", "ready"), on: state, in: app)
+        func signal(_ phase: String, _ event: String) {
+            XCTAssertEqual(notify_post("com.m4d135.FluxIPTV.pacing." + connection + "." + phase + "." + event), UInt32(NOTIFY_STATUS_OK))
+        }
+        func cardTitleMatches(_ sleeve: String, header: String) -> Bool {
+            !header.isEmpty && (sleeve == header || sleeve.contains(header) || header.contains(sleeve) && !sleeve.isEmpty)
+        }
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND hasFocus == true", "catalog-card-fixture-movie-")).firstMatch
+        for (phase, movement) in [("detail-cold", nil), ("detail-warm", nil), ("detail-next", .right),
+                                  ("detail-previous", .left), ("detail-repeat", nil)] as [(String, XCUIRemote.Button?)] {
+            if let movement { remote.press(movement) }
+            XCTAssertTrue(appears(card))
+            let selectedID = card.identifier
+            let title = card.label
+            signal(phase, "begin")
+            Thread.sleep(forTimeInterval: 0.1)
+            let start = ProcessInfo.processInfo.systemUptime
+            remote.press(.select)
+            XCTAssertTrue(appears(titleControl))
+            XCTAssertTrue(cardTitleMatches(title, header: titleControl.label), "Unexpected fiche title: " + titleControl.label + " (sleeve: " + title + ")")
+            let visible = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            assertFocus(play, in: app)
+            let usable = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            print("TV_DETAIL_OPEN \(phase) \(visible) \(usable)")
+            signal(phase, "end")
+            assertCondition(NSPredicate(format: "value == %@", "done-" + phase), on: state, in: app)
+            remote.press(.menu)
+            assertFocus(element(selectedID, in: app), in: app)
+        }
+        signal("detail-settled", "begin")
+        Thread.sleep(forTimeInterval: 3)
+        signal("detail-settled", "end")
+        assertCondition(NSPredicate(format: "value == %@", "done-detail-settled"), on: state, in: app)
+        #else
+        throw XCTSkip("Runs in the optimized display performance fixture.")
+        #endif
+    }
+
+    @MainActor
     func testFocusedCatalogueSearchRespectsTheTopInset() throws {
         #if !targetEnvironment(simulator)
         XCUIRemote.shared.press(.home)

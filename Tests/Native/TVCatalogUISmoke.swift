@@ -21,7 +21,8 @@ import UIKit
 
     func observe(_ connection: String, playback: PlaybackController) {
         guard tokens.isEmpty, UUID(uuidString: connection) != nil else { return }
-        let phases = ["rest", "grid", "detail", "video", "return", "settled"]
+        let phases = ["rest", "grid", "detail", "video", "return", "settled",
+                      "detail-cold", "detail-warm", "detail-next", "detail-previous", "detail-repeat", "detail-settled"]
         for phase in phases {
             for event in ["begin", "end"] {
                 var token: Int32 = 0
@@ -1126,6 +1127,11 @@ enum MainStackWatermark {
                                         year: "2024", duration: "1 h 58 min", rating: "8.4", genre: "Aventure · Drame",
                                         cast: "Camille Morel, Gabriel Martin, Louise Perrin", director: "Alexandre Laurent",
                                         trailerURL: index == 1 ? (youtubeOnly ? URL(string: "https://youtu.be/abcdefghijk") : trailerURL) : nil)))
+            }
+            if ProcessInfo.processInfo.environment["FLUX_UI_PERSONAL_VERSIONS"] == "1", let base = items.first(where: { $0.id == "fixture-movie-1" }) {
+                items.append(IPTVItem(id: "fixture-variant-4k", sourceID: source.id, name: base.name + " 4K", group: base.group,
+                                      logoURL: base.logoURL, kind: .movie, directURL: nil, xtreamStreamID: nil, fileExtension: nil,
+                                      backdropURL: base.backdropURL, details: base.details))
             }
             return items
         }
