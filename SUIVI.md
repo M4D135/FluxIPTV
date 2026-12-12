@@ -1,6 +1,6 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
-## 12 décembre, 4 h 05 · 0.9.65 (108) publiée — fluidité des machines faibles, lots Apple A à F, bandes-annonces YouTube dans la fiche de l'Apple TV
+## 12 décembre, 4 h 05 · 0.9.65 (108) publiée et installée sur les deux Apple TV — fluidité des machines faibles, lots Apple A à F, bandes-annonces YouTube dans la fiche de l'Apple TV
 
 David, 11/12 : « Avec A–F, relus ». Le 12/12 : « les bandes annonce ne marchent plus, avant avant youtube cr integré
 et marchait mais now c mort », puis « je ne veux pas ouvrir d'appli mais incruster la video youtube comme on fesait au
@@ -44,6 +44,11 @@ debut », confié au Spark « après ses lots ». Le Spark a écrit, Claude a re
   - Le Mac est signé du même certificat que les versions publiées.
   - L'APK est signé du certificat de `release-cert.sha256`.
   - L'annonce Sparkle donne la 0.9.65.
+- Apple TV, le 12/12 vers 9 h 55, sur le go de David : la 108 est installée sur « Chambre » et « Séjour », sans être
+  lancée ; aucun processus de l'appli après l'installation.
+  - Au séjour, l'appli tournait en arrière-plan : David a demandé de la fermer à distance (`fermer.py`).
+  - À la chambre, l'appli était fermée mais l'écran allumé : David a dit d'installer quand même
+    (`appletv.py install … --ecran-allume`).
 
 **Pas vérifié.**
 - Les Apple TV réelles : la lecture YouTube dans la fiche n'y a pas encore été vue.
@@ -51,9 +56,8 @@ debut », confié au Spark « après ses lots ». Le Spark a écrit, Claude a re
   et IT.
 
 **Ce qui attend David.**
-1. Le go pour installer sur les deux Apple TV, l'appli fermée.
-2. Ouvrir la fiche d'un film dont la bande-annonce vient de YouTube.
-3. Le banc P8 sur « Chambre », s'il le veut.
+1. Sur une Apple TV, ouvrir la fiche d'un film dont la bande-annonce vient de YouTube.
+2. Le banc P8 sur « Chambre », s'il le veut.
 
 ## 11 décembre · 0.9.64, la suite du chantier — en cours, non publiée
 
