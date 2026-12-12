@@ -55,6 +55,12 @@ struct PersonalBackupView: View {
                 Button("Examiner un fichier") { importing = true }
                 #endif
                 if let preview {
+                    Text(verbatim: [
+                        personalText("Favoris", "Favorites") + " · \(preview.summary.favorites)",
+                        personalText("Collections", "Collections") + " · \(preview.summary.collections)",
+                        personalText("Historique", "History") + " · \(preview.summary.history)",
+                        personalText("Corrections", "Overrides") + " · \(preview.summary.corrections)"
+                    ].joined(separator: "   "))
                     ForEach(preview.sourceAliases, id: \.self) { alias in
                         VStack(alignment: .leading) {
                             Text(verbatim: String(alias.prefix(12))).font(.caption.monospaced())

@@ -4,6 +4,7 @@ import Foundation
 /// Metadata and display names are never used to guess the identity of a title.
 public enum PersonalBackupTransfer {
     public struct Preview {
+        public var summary: PersonalBackupSummary
         public var profiles: [PersonalProfile]
         public var sourceAliases: [String]
         public var matched: Int
@@ -113,7 +114,7 @@ public enum PersonalBackupTransfer {
             return mapped
         }
         let profiles = backup.profiles.map { rewrite($0, item: route, source: source) }
-        return Preview(profiles: profiles, sourceAliases: aliases.sorted(), matched: found.count, missing: absent.count, ambiguous: ambiguous.count)
+        return Preview(summary: backup.summary, profiles: profiles, sourceAliases: aliases.sorted(), matched: found.count, missing: absent.count, ambiguous: ambiguous.count)
     }
 
     private static func rewrite(_ profile: PersonalProfile, item: (String) -> String, source: (String) -> String) -> PersonalProfile {
