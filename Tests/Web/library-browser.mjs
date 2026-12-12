@@ -161,6 +161,17 @@ try {
   if(verifyGlass){await assertSolid(panel);await assertSolid(panel.locator(".episode-panel-row button").first());}
   assert.doesNotMatch(await panel.innerText(),/Révélation|Dénouement/);assert.equal(await panel.locator('img[src*="secret-"]').count(),0);
   const second=panel.locator(".episode-panel-row").nth(1);
+  if (legacy) {
+    const currentEpisode = panel.locator('[aria-current="true"]');
+    await currentEpisode.focus();
+    await page.locator("#player").evaluate(video => { video.playbackRate = 0.25; return video.play(); });
+    await page.locator("#play-dialog.hide-controls").waitFor();
+    await page.keyboard.press("ArrowDown");
+    assert.ok(await second.locator("button").first().evaluate(button => button.matches(":focus")),
+      "Une seule pression sur Bas doit sélectionner l’épisode suivant quand la barre est masquée.");
+    assert.ok(await currentEpisode.evaluate(button => !button.matches(":focus")));
+    await page.locator("#player").evaluate(video => { video.pause(); video.playbackRate = 1; });
+  }
   await second.locator(".episode-panel-mark").click();await second.getByText("Révélation 2",{exact:true}).waitFor();
   assert.ok(await second.locator(".episode-panel-mark").evaluate(b=>b===document.activeElement));
   await second.locator(".episode-panel-mark").click();await second.locator("strong").filter({hasText:"Épisode 2"}).waitFor();

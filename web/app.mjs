@@ -1856,6 +1856,17 @@ async function openEpisodePanel(season, markIndex) {
   const close = namedButton(uiText("Fermer la liste des épisodes"), closeEpisodePanel, "close");
   head.append(previousSeason, name, nextSeason, close);
   const rows = el("div", null, "episode-panel-list");
+  rows.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    const row = event.target.closest(".episode-panel-row");
+    if (!row) return;
+    const adjacent = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+    if (!adjacent) return;
+    const column = event.target.closest(".episode-panel-mark") ? ".episode-panel-mark" : "button:first-child";
+    event.preventDefault();
+    adjacent.querySelector(column).focus();
+  });
   let current;
   list.forEach((ep, index) => {
     const key = keys[index];

@@ -260,6 +260,8 @@ export function mountControls(
     });
     dialog.addEventListener("keydown", event => {
       if (!dialog.classList.contains("hide-controls")) return;
+      // Visible episode controls still own their first key while the transport bar is hidden.
+      if (event.target.closest("#episode-panel, #next-episode, #episode-offer")) return;
       if (event.key !== "Enter" && event.key !== " " && !event.key.startsWith("Arrow")) return;
       event.preventDefault();
       event.stopPropagation();

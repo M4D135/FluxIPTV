@@ -1645,8 +1645,13 @@ html.device-video #play-dialog * {
   gap: 0.6em;
   text-align: start;
 }
-.episode-panel-row button[aria-current="true"] {
-  border-color: var(--selection);
+/* The play glyph stays with the current episode as focus moves through the list. */
+.episode-panel-row button[aria-current="true"]::after {
+  content: "";
+  flex: none;
+  border-top: .4em solid transparent;
+  border-bottom: .4em solid transparent;
+  border-left: .65em solid currentColor;
 }
 .episode-panel-row button:focus {
   outline: var(--selection-line) solid var(--selection);

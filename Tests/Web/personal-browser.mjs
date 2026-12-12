@@ -166,9 +166,28 @@ try {
   await btn("Guide et replay").click();await page.waitForFunction(()=>document.querySelector("#player")?.currentSrc.includes("view=live") && !document.querySelector("#player").currentSrc.includes("archive="));
   await route("demo");await page.locator("body.room-home").waitFor();await route("series");await page.locator(".media-item").first().click();
   await page.locator(".episode-list button").first().click();await btn("Épisodes").click();
-  const episode=page.locator(".episode-panel-row button").first();await episode.focus();
-  const outline=await episode.evaluate(node=>{const style=getComputedStyle(node);return {active:node.matches(":focus"),color:style.outlineColor,style:style.outlineStyle,width:parseFloat(style.outlineWidth)};});
-  assert.equal(outline.active,true);assert.equal(outline.style,"solid");assert.equal(outline.color,"rgb(255, 51, 56)");assert.ok(outline.width>=2);
+  const episodeButtons = page.locator(".episode-panel-row > button:first-child");
+  const playingEpisode = episodeButtons.first();
+  const nextEpisode = episodeButtons.nth(1);
+  assert.equal(await playingEpisode.getAttribute("aria-current"), "true");
+  await playingEpisode.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(() => document.querySelectorAll(".episode-panel-row > button:first-child")[1]?.matches(":focus"));
+  const selection = await nextEpisode.evaluate(node => {
+    const {outlineColor, outlineStyle, outlineWidth} = getComputedStyle(node);
+    return {color: outlineColor, style: outlineStyle, width: parseFloat(outlineWidth)};
+  });
+  assert.equal(selection.color, "rgb(255, 51, 56)");
+  assert.equal(selection.style, "solid");
+  assert.ok(selection.width >= 2);
+  assert.equal(await playingEpisode.getAttribute("aria-current"), "true");
+  assert.equal(await nextEpisode.getAttribute("aria-current"), null);
+  const marker = await playingEpisode.evaluate(node => ({
+    border: getComputedStyle(node).borderTopColor,
+    playIcon: getComputedStyle(node, "::after").borderLeftWidth
+  }));
+  assert.notEqual(marker.border, selection.color);
+  assert.ok(parseFloat(marker.playIcon) > 0);
   await btn("Fermer la liste des épisodes").click();await btn("Minuterie").click();await btn("Arrêter après ces épisodes").click();
   await page.locator("#player").evaluate(v=>{v.currentTime=v.duration-.25;return v.play();});
   await page.locator("#play-dialog").waitFor({state:"hidden"});assert.equal(await page.locator("#next-episode:visible").count(),0);
