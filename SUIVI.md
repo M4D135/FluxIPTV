@@ -1,6 +1,6 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
-## 12 décembre, 22 h 15 · 0.9.66 (109) publiée — bibliothèque personnelle, profils et contrôle parental, versions des titres, dossiers intelligents, replay du guide, lecteur
+## 12 décembre, 22 h 15 · 0.9.66 (109) publiée et installée sur les deux Apple TV — bibliothèque personnelle, profils et contrôle parental, versions des titres, dossiers intelligents, replay du guide, lecteur
 
 David, 12/12 au soir : « reprend le projet dock iptv », puis un go à chaque étape : relire la PR de Codex, passer le banc
 sur « Chambre », en faire la 0.9.66, la publier. Codex a écrit le chantier (entrée suivante, PR brouillon
@@ -43,14 +43,20 @@ réécriture, puis publié depuis `c92ffec`.
   - 61 fichiers du site identiques au dépôt, `version.json` à 0.9.66 (109) ;
   - le Mac est signé du même certificat que les versions publiées, l'APK du certificat de `release-cert.sha256` ;
   - l'annonce Sparkle donne la 0.9.66.
+- Apple TV, le 12/12 vers 22 h 40, sur le go de David : la 109 est installée sur « Chambre » et « Séjour », sans être
+  lancée ; aucun processus de l'appli après l'installation.
+  - Au séjour, l'appli tournait en arrière-plan : David a dit « go sur sejour », elle a été fermée à distance
+    (`fermer.py`).
+  - À la chambre, l'écran était allumé : David a dit « chambre pas de limite » (`appletv.py install … --ecran-allume`).
+  - Profil de signature gratuit des deux constructions : échéance le 17/12/2026 à 13 h 27.
 
 **Pas vérifié.**
 - Les Apple TV réelles, avec les points que la matrice laisse ouverts (F24) : télécommande, zapping, HDR, son,
-  cadence, VoiceOver. La 0.9.66 n'y est pas installée.
+  cadence, VoiceOver. La 0.9.66 y est installée mais n'y a pas encore été ouverte.
 - Le code parental accepte 4 à 12 chiffres côté Apple, 6 à 12 côté web : à unifier.
 
 **Ce qui attend David.**
-1. Le go pour installer la 0.9.66 sur « Chambre » et « Séjour ».
+1. Sur une Apple TV, ouvrir la 0.9.66 et essayer les nouveautés : profils, versions d'un titre, replay du guide.
 2. La règle du code parental : 4 ou 6 chiffres au moins.
 3. La PR brouillon #1 : son travail est maintenant publié ; la fermer ou la garder pour la suite du chantier.
 
