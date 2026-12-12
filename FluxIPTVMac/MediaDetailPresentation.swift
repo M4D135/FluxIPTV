@@ -605,6 +605,11 @@ struct MediaDetailPresentation: View {
     private func episodeButton(_ episode: IPTVItem, metrics: MediaDetailMetrics) -> some View {
         let id = "episode:\(episode.id)"
         let selected = episode.id == selectedEpisodeID
+        #if os(iOS)
+        let highlighted = nativeFocus.map { $0 == id } ?? selected
+        #else
+        let highlighted = focusedID == id
+        #endif
         let number = episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
         return Button {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
@@ -636,11 +641,11 @@ struct MediaDetailPresentation: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(selected ? Color.cyan.opacity(0.2) : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(FluxSelection.frame(focusedID == id, otherwise: selected ? Color.cyan.opacity(0.85) : Color.white.opacity(0.2)), lineWidth: focusedID == id ? FluxSelection.line : 1))
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focusedID == id)
+            .fluxWindow(radius: 16)
+            .overlay { if highlighted { FluxSelectionFrame(radius: 16) } }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
         }
-        .buttonStyle(MediaDetailEpisodeStyle(highlighted: focusedID == id))
+        .buttonStyle(MediaDetailEpisodeStyle(highlighted: highlighted))
         #if os(macOS)
         .focusable()
         #endif
@@ -797,11 +802,14 @@ struct MediaDetailPresentation: View {
                     .font(.system(size: textSize * 0.6)).foregroundStyle(.white.opacity(0.65)).frame(maxWidth: .infinity)
             }
             .padding(padding)
+            .frame(maxWidth: contentWidth, maxHeight: .infinity)
+            .fluxWindow(radius: Desk.tv(26))
+            .padding(Desk.pt(12))
+            .frame(maxWidth: .infinity)
             #if os(macOS) || os(tvOS)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(fullScreenBackdrop)
             #else
-            .frame(maxWidth: contentWidth).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(backdrop)
             #endif
             .onChange(of: chunks.count, initial: true) { _, value in
                 descriptionChunkCount = value
