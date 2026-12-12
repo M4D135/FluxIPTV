@@ -4,7 +4,9 @@ Branche de travail `work/dock-evolution-mac-20261212`, issue de `f922f81`. Branc
 
 ## Suivi des parcours
 
-Les entrées indiquent le parcours cible. La preuve courante figure dans la dernière colonne et le journal ci-dessous.
+Les 24 entrées ci-dessous sont raccordées au produit. La dernière colonne précise ce qui a été exercé pour chacune. Les vérifications sur les deux boîtiers physiques restent ouvertes.
+
+Les variantes et la recherche s’appuient sur les identités du catalogue. Les dossiers, les collections, les corrections et les droits parentaux s’appuient sur le profil et ses règles de persistance. Le lecteur consomme ces mêmes identités pour la reprise, les variantes et le replay. Le lot Apple a intégré les vues et la bibliothèque Swift. Le lot web a intégré le navigateur et les ports. Le lot lecture a qualifié les moteurs et la performance des fiches. L’intégration a vérifié la migration, l’échange de sauvegardes et les éditions de distribution.
 
 | Point | Parcours dans l’application | Fichiers ou modules | Preuve et portée |
 |---|---|---|---|
@@ -25,7 +27,7 @@ Les entrées indiquent le parcours cible. La preuve courante figure dans la dern
 | F15 · Diagnostic | Lecteur / Réglages → diagnostic → exporter | PlaybackExperience, PlaybackSettingsView, playback-panels | Chrome a exporté le diagnostic d’une vidéo réellement décodée. Le JSON autorise uniquement les mesures prévues. |
 | F16 · Vignettes de position | Lecteur → déplacement sur la barre | PlayerChrome, PlaybackController, playback-experience | Banc AVPlayer sur image du décodeur actif, instant différent et vignette absente. La lecture native externe et les surfaces vidéo non accessibles n’exposent pas nécessairement d’image. |
 | F17 · Minuterie | Lecteur → minuterie en minutes ou après N épisodes | PlaybackController, PlaybackSettingsView, playback-experience | Horloge contrôlée et fin répétée. Banc AVPlayer avec arrêt avant l’épisode suivant. Panneau exercé au navigateur. |
-| F18 · Profils | Réglages → profils, autorisations, code parental | PersonalProfileStorage, IPTVLibrary, profile-session, personal-library | Relance et ancien domaine sur Mac. Chrome a contrôlé la sortie verrouillée et refusé l’ouverture directe d’un contenu interdit. |
+| F18 · Profils | Réglages → profils, autorisations, code parental | PersonalProfileStorage, IPTVLibrary, profile-session, personal-library | Sur le Mac, la copie éphémère des préférences publiées retrouve ses 2 clés et ses 3 listes vides après relance. La fixture historique couvre les favoris, le Dock et l’historique non vides. Chrome a contrôlé la sortie verrouillée et refusé l’ouverture directe d’un contenu interdit. |
 | F19 · Sauvegarde | Profil adulte → sauvegarde → aperçu, association et ajout | PersonalBackupTransfer, PersonalBackupView, personal-backup | Test réciproque réel sur deux sérialiseurs. Références absentes, ambiguïtés, relecture déjà vue, reprise manuelle et plus de 1 000 entrées testées. La copie locale tvOS utilise le cache. |
 | F20 · Confort et focus | Réglages du profil ; guide, fenêtres et lecteur | GlassStyle, ThemeWindows, EpisodeCard, PersonalLibraryPanel, style.css | Captures tvOS et test de pixels du cadre sur deux épisodes. Le focus change indépendamment de l’épisode en lecture. Chrome en Qualité/Verre confirme le même flou et la même couleur de fond pour le guide et la barre. Le parcours de fiche sur iPhone a également réussi en taille d’accessibilité « Large ». Le recours à VoiceOver sur TV physique reste à qualifier. |
 | F21 · Fiches | Ouvertures à froid, à chaud et alternées | ContentView, IPTVLibrary, TVDisplayPerformance, test-tvos-display-performance.py | Banc tvOS Release sur 120 000 films synthétiques. Résultats de comparaison consignés dans les mesures ci-dessous. |
@@ -38,11 +40,12 @@ Les entrées indiquent le parcours cible. La preuve courante figure dans la dern
 | Environnement | Build / outil | Essais effectués | Limite de la preuve |
 |---|---|---|---|
 | Chambre · Apple TV HD (AppleTV5,3), tvOS 26.6.1 | Version publiée 0.9.65 (108) | Lecture de l’état installé, écran allumé | Le candidat n’a pas été installé. Mesurer à froid/chaud sur le boîtier, contrôler toutes les directions, reprise, décodage, tampon après coupures et transitions entre épisodes. |
-| Séjour · Apple TV 4K première génération (AppleTV6,2), tvOS 26.6.1 | Version publiée 0.9.65 (108) | Lecture de l’état installé, processus de lecture actif | Qualification physique de l’interface et de la sortie HDMI restante, dont 4K/HDR, pistes audio et continuité entre épisodes. |
-| Apple TV simulée · tvOS 27.2 | XCUIRemote, version de travail | Direct, barre, guide, listes, cadre des épisodes, langues, fiche, clavier et filtre de langue | Tests d’interface et pixels, sans conclusion sur le décodage ou la fluidité des deux boîtiers. |
+| Séjour · Apple TV 4K première génération (AppleTV6,2), tvOS 26.6.1 | Version publiée 0.9.65 (108) | Lecture de l’état installé, processus Dock IPTV présent et écran éteint | Qualification physique de l’interface et de la sortie HDMI restante, dont 4K/HDR, pistes audio et continuité entre épisodes. |
+| Apple TV simulée · tvOS 27.2 | XCUIRemote, version de travail | Direct, barre, guide, listes, cadre des épisodes, langues, fiche, clavier et filtre de langue | Neuf parcours intégrés, plus un parcours séparé de création de dossier. Tests d’interface et de pixels, sans conclusion sur le décodage ou la fluidité des deux boîtiers. |
 | iPhone 17 Pro simulé · iOS 26.5 | XCUITest, fixture sur ContentView | Fiche → Ma bibliothèque → choix coché → retour au catalogue, y compris au niveau de texte d’accessibilité Large | Contrôle tactile simulé. |
 | Mac arm64 · macOS 27.2.1 | Xcode 27.2 / Swift 6.4.2 | Cœur, jalons de lecture, double moteur AVPlayer/VLC, HLS temporairement indisponible, guide, stockage, sauvegarde réciproque | Les médias de test sont synthétiques. |
 | Navigateur Mac, bundle TV et Android | Chromium, mode Android TV et tests Java | Navigation, verre, replay, minuterie, profils et contrôle des ressources effectivement incluses dans l’APK | Le décodeur matériel Android et le compositeur vidéo webOS demandent un appareil. |
+| Ubuntu 24.04 x64 et Windows Server 2025 x64 | Paquets Electron du commit `92f6ad4` | 230 tests web sur chaque hôte. Le paquet Debian installé et le ZIP Windows extrait ouvrent chacun le Dock, conservent la saisie de recherche et lisent les images du direct HLS et d’une bande-annonce synthétique distincte | [Résultats des deux exécutables](https://github.com/M4D135/FluxIPTV/actions/runs/48964767910). |
 
 ## Mesures du grand catalogue
 
@@ -54,6 +57,20 @@ Trois passages en mode optimisé sur le Mac arm64. La série native mesure la cr
 | 165 000 | 320,1 → 522,3 ms | 69,1 → 47,1 ms | 114,7 → 120,5 Mio | 2 249 → 1 410 ms | 435 ms | < 0,01 ms |
 
 L’index des variantes augmente le coût d’entrée et la mémoire. En JS, la projection avec cache du tri retient environ 10 et 30,1 Mio sur les deux volumes, contre 0,84 et 2,44 Mio pour le tri historique seul. Le plus long intervalle entre deux restitutions du contrôle à la boucle d’événements JS a atteint 65 et 122 ms. Ces mesures sur le Mac ne caractérisent pas la fluidité d’une télécommande sur Apple TV HD. Depuis le checkout à mesurer, compilez le même banc Swift avec `swiftc -O -whole-module-optimization -parse-as-library Sources/FluxIPTVCore/*.swift /chemin/vers/CatalogSortBenchmark.swift -o /tmp/DockCatalogSort`, puis exécutez `/usr/bin/time -l /tmp/DockCatalogSort 60000` et `/usr/bin/time -l /tmp/DockCatalogSort 165000`. La source commune se trouve dans `Tests/Native/CatalogSortBenchmark.swift`. Le banc web se lance avec `node --expose-gc Tests/Web/catalog-performance.mjs`.
+
+## Fiches sur le simulateur Apple TV
+
+Simulateur tvOS 27.2, application Release et profil de rendu de l’Apple TV HD forcé, sur le même Mac. Le catalogue synthétique contient 120 000 films. Les deux binaires alternent en ordre A/B/B/A/A/B pendant un créneau réservé. Chaque lancement ouvre cinq fiches. Le banc vérifie aussi le titre, le focus et le retour. Les temps médians sont en millisecondes.
+
+| Parcours | Affichage du titre, socle → branche | Bouton Lecture, socle → branche |
+|---|---:|---:|
+| Première ouverture | 297 → 294 | 377 → 373 |
+| Même fiche à chaud | 305 → 292 | 379 → 366 |
+| Fiches alternées | 303 → 293 | 384 → 370 |
+
+Sur ces trente ouvertures, les temps de la branche sont proches du socle. Le coût mémoire au repos après cinq fiches passe de 175,5 à 187,9 Mio. Les allocations signalées par l’outil de recherche de fuites représentent 160 octets sur la base et 208 sur la branche après cinq ouvertures. Cette série courte ne permet pas de conclure à l’absence de fuite à long terme. Sous compilations concurrentes, les temps ont fortement varié, jusqu’à plusieurs secondes. Une comparaison directe sur l’Apple TV HD physique reste à faire.
+
+Le banc complémentaire `bash scripts/test-list-refresh.sh --fiches` utilise une image JPEG et un serveur local. Il vérifie l’annulation de la requête précédente, le cache disque et l’absence d’une nouvelle requête de métadonnées à chaud. Il chronomètre séparément le décodage de l’image, avant sa présentation à l’écran. Sur trois essais au calme, la médiane de disponibilité des métadonnées du fournisseur local passe de 0,323 à 0,306 ms, celle du cache disque de 0,095 à 0,101 ms. Le décodage des pixels du JPEG 1920 × 1080 passe de 14,231 à 14,099 ms. La réutilisation en mémoire prend moins de 0,01 ms de chaque côté.
 
 ## Fiches dans Chrome
 
@@ -72,4 +89,5 @@ Les deux premières ouvertures par version donnent un ordre de grandeur. Après 
 - F23 sur la passation avec les projets régénérés, simulateur tvOS 27.2 neuf. `testCountrySearchFiltersAndRestoresSelection` réussi en 36,952 s. Le défaut historique ne s’est pas reproduit dans cet essai.
 - Appareils physiques, inspection uniquement. Chambre (Apple TV HD) 0.9.65/108, écran allumé. Séjour (Apple TV 4K première génération) 0.9.65/108, application en cours. Aucun lancement ni installation.
 - Spark a accepté les revues. Claude Code 2.1.335 installé, exécution refusée faute de session authentifiée.
+- Contrôle intégré au commit `92f6ad4`. Sur Mac, 499 tests Swift recensés, 497 réussis et 2 ignorés, et 230 tests web réussis. Les produits personnels macOS, tvOS et iOS ont été compilés avec Xcode 27.2 puis comparés aux exécutables inclus dans les paquets. Les deux Apple TV étaient toujours sur 0.9.65 (108) au second contrôle de l’état.
 - Verre du lecteur et des vignettes harmonisé avec le guide en `06b86ed`.

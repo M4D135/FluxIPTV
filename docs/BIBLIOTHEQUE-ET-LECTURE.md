@@ -2,6 +2,8 @@
 
 ## Français
 
+**Apparence.** Dans Réglages, choisissez le thème Verre. Le guide, la barre du direct, la liste des chaînes, les fenêtres de la bibliothèque et les vignettes d’épisodes reprennent ce matériau. Pour voir le flou sur un appareil compatible, sélectionnez Qualité et activez Liquid Glass. Les réglages de transparence et les profils graphiques plus légers adaptent le rendu.
+
 **Profils.** Ouvrez Réglages, puis Ma bibliothèque ou Profils selon la plateforme. Le profil principal reprend les favoris et les positions de l’installation existante. Créez un autre profil pour disposer de ses propres listes, de sa progression et de ses préférences. Pour un enfant, configurez le code parental sur cet appareil et choisissez les titres ou séries autorisés. Le code est nécessaire pour quitter le profil enfant.
 
 **Fiches et versions.** Dans la fiche d’un film, ouvrez Ma bibliothèque ou Versions. Sélectionnez une version précise, ou choisissez Automatique. Pendant une lecture en échec, Autre version présente les variantes disponibles. Vérifiez la position proposée avant de lancer un autre montage. Dans la fiche d’une série, Suivre conserve le relevé des épisodes. Activez le masquage des spoilers dans le profil pour parcourir les épisodes par saison et numéro.
@@ -15,6 +17,8 @@
 **Sauvegarde.** Dans le profil adulte, ouvrez Sauvegarde et restauration. Sur Mac, iPhone, iPad ou le web, exportez le fichier JSON. Sur Apple TV, le panneau propose une copie locale dans le cache et accepte une sauvegarde JSON collée avec le clavier. Conservez une copie extérieure pour un changement d’appareil. À l’import, vérifiez l’aperçu et associez les sources correspondantes avant de confirmer. L’opération ajoute des profils distincts. Les références non reconnues sont signalées. Les identifiants de connexion IPTV et le code parental restent sur leur appareil.
 
 ## English
+
+**Appearance.** In Settings, choose the Glass theme. The guide, live playback bar, channel list, library panels and episode thumbnails share the same material. For background blur on a compatible device, select Quality and enable Liquid Glass. Transparency settings and lighter graphics presets adjust the effect.
 
 **Profiles.** Open Settings, then My library or Profiles. The principal profile keeps the installation’s existing favorites and viewing progress. Create another profile for independent lists, progress and settings. For a child, set a parent PIN on this device and allow specific titles or series. Leaving the child profile requires the parent PIN.
 
