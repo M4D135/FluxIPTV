@@ -1178,8 +1178,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try await library.installGuideFixture(Data((xml + "</tv>").utf8), sourceID: source.id)
         let controller = CatalogCaptureOptions.background ? ProgrammeGuideController() : nil
         var closed = false
+        var keyTrace = [String]()
         let guide = ProgrammeGuideView(channels: library.guideChannels, initial: channels[0], mode: .playerOverlay,
-                                       controller: controller, watch: { _ in }, close: { closed = true })
+                                       controller: controller, fixtureKeyTrace: { keyTrace.append($0) },
+                                       watch: { _ in }, close: { closed = true })
             .environmentObject(library).environment(\.locale, Locale(identifier: "fr_FR"))
         let host = NSHostingView(rootView: guide)
         let window = CatalogCaptureOptions.window(title: "FLUX — Guide TV")
@@ -1198,9 +1200,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             }
             let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
             let probe = observation(host)
-            throw CatalogUIFailure.assertion("Guide after \(step) expected \(title), detail=\(detail); selection=\(probe?.controlIdentifier ?? "none"), \(probe?.spokenText ?? ""), keyWindow=\(window.isKeyWindow), firstResponder=\(responder).")
+            throw CatalogUIFailure.assertion("Guide after \(step) expected \(title), detail=\(detail); selection=\(probe?.controlIdentifier ?? "none"), \(probe?.spokenText ?? ""), keyWindow=\(window.isKeyWindow), firstResponder=\(responder). Trace: \(keyTrace.suffix(24).joined(separator: " | ")).")
         }
         func press(_ action: RemoteAction) throws {
+            keyTrace.append("\(controller == nil ? "NSEvent" : "controller") \(action)")
             if let controller {
                 try require(controller.handle(action), "Guide ignored \(action) in its window.")
                 return
@@ -1226,23 +1229,20 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try await expect("Le grand atelier", after: "Down")
         try press(.up)
         try await expect("Les gardiens du phare", after: "Up")
-        try press(.right)
-        try await expect("Traversée de nuit", after: "Right before details")
-        try press(.select)
-        try await expect("Traversée de nuit", detail: true, after: "Return")
-        try press(.back)
-        try await expect("Traversée de nuit", after: "Escape from details")
-        try require(!closed, "Escape closed the guide before returning from details.")
-        try press(.left)
-        try await expect("Les gardiens du phare", after: "Left after details")
-        // Escape and Left can also arrive before SwiftUI updates the native responder.
-        try press(.right)
-        try await expect("Traversée de nuit", after: "Right before rapid dismissal")
-        try press(.select)
-        try await expect("Traversée de nuit", detail: true, after: "Return before rapid dismissal")
-        try press(.back)
-        try press(.left)
-        try await expect("Les gardiens du phare", after: "consecutive Escape and Left")
+        for pass in 1...8 {
+            try press(.right)
+            try await expect("Traversée de nuit", after: "Right before details #\(pass)")
+            try press(.select)
+            try await expect("Traversée de nuit", detail: true, after: "Return #\(pass)")
+            try press(.back)
+            // Alternate a mounted grid and consecutive keys before the responder updates.
+            if !pass.isMultiple(of: 2) {
+                try await expect("Traversée de nuit", after: "Escape from details #\(pass)")
+            }
+            try require(!closed, "Escape closed the guide before returning from details.")
+            try press(.left)
+            try await expect("Les gardiens du phare", after: "Left after details #\(pass)")
+        }
         try press(.back)
         for _ in 0..<40 where !closed { try await Task.sleep(nanoseconds: 25_000_000) }
         try require(closed, "Escape did not leave the programme guide.")

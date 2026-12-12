@@ -112,6 +112,9 @@ struct ProgrammeGuideView: View {
     var sliceToken: String = ""
     var controller: ProgrammeGuideController? = nil
     var onExitToColumn: (() -> Void)? = nil
+    #if os(macOS) && FLUX_CATALOG_UI_TESTING
+    var fixtureKeyTrace: ((String) -> Void)? = nil
+    #endif
     let watch: (IPTVItem) -> Void
     let close: () -> Void
 
@@ -350,7 +353,10 @@ struct ProgrammeGuideView: View {
             viewport.fetchTask = nil
             if controller?.actionHandler != nil { controller?.actionHandler = nil }
         }
-        .onChange(of: focus) { _, target in
+        .onChange(of: focus) { old, target in
+            #if os(macOS) && FLUX_CATALOG_UI_TESTING
+            fixtureKeyTrace?("focus \(focusLabel(old)) → \(focusLabel(target))")
+            #endif
             if target != nil, mode == .embedded, controller?.active == false {
                 controller?.active = true
             }
@@ -387,20 +393,26 @@ struct ProgrammeGuideView: View {
             if press.phase == .repeat && (action == .select || action == .playPause || action == .back) {
                 return .handled
             }
+            #if FLUX_CATALOG_UI_TESTING
+            fixtureKeyTrace?("onKeyPress \(action) from \(focusLabel(focus))")
+            #endif
             return handleAction(action) ? .handled : .ignored
         }
         #endif
     }
 
+    #if os(macOS) && FLUX_CATALOG_UI_TESTING
+    private func focusLabel(_ target: Target?) -> String {
+        if case let .listing(listing) = target { return listing.programme?.title ?? "channel" }
+        return target.map { String(describing: $0) } ?? "none"
+    }
+    #endif
+
     private var guidePresentation: some View {
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
         let title: String = detail?.programme?.title ?? highlighted?.programme?.title ?? ""
-        let focused: String = {
-            if case let .listing(listing) = focus { return listing.programme?.title ?? "channel" }
-            return focus.map { String(describing: $0) } ?? "none"
-        }()
         let probe = CatalogDetailControlFrameProbe(identifier: "guide-view-" + title, selected: detail != nil,
-            spokenText: "focus=\(focused), restoring=\(returnToListing?.programme?.title ?? "none")")
+            spokenText: "focus=\(focusLabel(focus)), restoring=\(returnToListing?.programme?.title ?? "none")")
         let navigation = guideNavigation.background { probe.allowsHitTesting(false) }
         #else
         let navigation = guideNavigation
@@ -412,6 +424,9 @@ struct ProgrammeGuideView: View {
             // A key received while the grid was becoming enabled may
             // already have moved to another programme.
             guard !Task.isCancelled, returnToListing == listing, detail == nil else { return }
+            #if os(macOS) && FLUX_CATALOG_UI_TESTING
+            fixtureKeyTrace?("restore \(focusLabel(.listing(listing)))")
+            #endif
             claimFocus(.listing(listing))
             #if os(tvOS)
             // The Siri Remote then navigates directly from the focused cell.
@@ -1422,6 +1437,9 @@ struct ProgrammeGuideView: View {
             ensureRowWindowCovers(nextIndex)
             destination = Listing(channel: channel, programme: listing.programme == nil ? nil : programme(on: channel, at: cursorTime))
         }
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        fixtureKeyTrace?("move \(focusLabel(.listing(listing))) → \(focusLabel(.listing(destination)))")
+        #endif
         highlighted = destination
         focus = .listing(destination)
     }
