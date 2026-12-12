@@ -1741,12 +1741,14 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE film credits and cast pagination keep the selected title and Menu restores its sleeve.")
     }
 
-    /// "extrait du film tu demarres le film c nase" (David, 3/12): a
-    /// television has no player for a video of YouTube. The fiche of a film
-    /// that has nothing else offers no trailer, and never starts the film.
+    /// "extrait du film tu demarres le film c nase" (David, 3/12): the fiche
+    /// of a film that has no trailer offers none, and never starts the film.
+    /// Until the lot YT (12/12) the bench said it with a film whose source
+    /// names a video of YouTube, which a television could not read; it reads
+    /// it now (the flow below), so the film here has no trailer at all.
     @MainActor
     func testAFilmWithoutATrailerOffersNoneAndNeverStartsItself() {
-        let app = launch("movies", environment: ["FLUX_UI_YOUTUBE_ONLY": "1", "FLUX_UI_LONG_SYNOPSIS": "1"])
+        let app = launch("movies", environment: ["FLUX_UI_LONG_SYNOPSIS": "1"])
         defer { app.terminate() }
         assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
         XCUIRemote.shared.press(.select)
@@ -1762,6 +1764,29 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertFalse(trailer.isEnabled, "A trailer is offered where there is none.")
         assertFocus(play, in: app)
         readCompleteFilmSynopsis(in: app)
+    }
+
+    /// Lot YT (12/12), « je ne veux pas ouvrir d'appli mais incruster la video
+    /// youtube comme on fesait au debut » (David): a film whose source names a
+    /// video of YouTube and nothing else offers its trailer on the Apple TV,
+    /// and its own stream is never taken for it (David, 3/12). The bench asks
+    /// nothing of the network, so the resolution fails at once here; the real
+    /// one is played by scripts/test-native-youtube.sh --live.
+    @MainActor
+    func testAYouTubeOnlyFilmOffersItsTrailerAndNeverStartsTheFilm() {
+        let app = launch("movies", environment: ["FLUX_UI_YOUTUBE_ONLY": "1"])
+        defer { app.terminate() }
+        assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.select)
+        let play = element("media-detail-play", in: app)
+        assertFocus(play, in: app)
+        let trailer = element("media-detail-trailer", in: app)
+        XCTAssertTrue(appears(trailer), "The trailer key left the row.")
+        XCTAssertTrue(trailer.isEnabled, "The YouTube trailer of the source is not offered on the Apple TV.")
+        // Longer than the countdown of a trailer.
+        Thread.sleep(forTimeInterval: 8)
+        XCTAssertFalse(element("media-detail-trailer-inline", in: app).exists, "The film started by itself.")
+        assertFocus(play, in: app)
     }
 
     @MainActor

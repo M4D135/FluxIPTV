@@ -134,6 +134,12 @@ import Foundation
     private var resolutionTask: Task<Void, Never>?
 
     private func resolveYouTube(_ video: YouTubeTrailer, token: UUID) {
+        #if FLUX_CATALOG_UI_TESTING
+        // A bench asks nothing of the network (TrailerFinder.enabled): the
+        // route is offered, and its resolution fails at once.
+        _ = video
+        fail(NativeYouTubeTrailerResolver.Failure.network.message, token: token)
+        #else
         // 720 on the modest machines (the Apple TV HD), 1080 elsewhere.
         let maximum = FluxGraphics.device.modest ? 720 : 1080
         if let cached = NativeYouTubeTrailerResolver.cachedResolution(video, maximumResolution: maximum) {
@@ -161,6 +167,7 @@ import Foundation
                 self.fail(NativeYouTubeTrailerResolver.Failure.invalidResponse.message, token: token)
             }
         }
+        #endif
     }
     #endif
 
