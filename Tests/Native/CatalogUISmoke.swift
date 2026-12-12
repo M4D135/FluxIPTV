@@ -1215,9 +1215,19 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             return view.subviews.lazy.compactMap(observation).first
         }
         func expect(_ title: String, detail: Bool = false, requireGridFocus: Bool = false, after step: String) async throws {
+            var enteredFromHeader = false
             for _ in 0..<120 {
                 if let probe = observation(host), probe.controlIdentifier == "guide-view-" + title,
-                   probe.selectedControl == detail, !requireGridFocus || probe.spokenText.hasPrefix("focus=\(title),") { return }
+                   probe.selectedControl == detail {
+                    if !requireGridFocus || probe.spokenText.hasPrefix("focus=\(title),") { return }
+                    if CatalogCaptureOptions.background, !enteredFromHeader, probe.spokenText.hasPrefix("focus=close,") {
+                        // An inactive host can start on the header's Back button.
+                        // Its real Down action must enter the highlighted listing.
+                        enteredFromHeader = true
+                        try press(.down)
+                        print("Background guide entered the current programme from the Back button with Down.")
+                    }
+                }
                 try await Task.sleep(nanoseconds: 25_000_000)
             }
             let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
