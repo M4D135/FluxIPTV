@@ -3825,7 +3825,7 @@ final class TVRemoteNavigationTests: XCTestCase {
 
         // The episode that followed stands in the banner, over its picture.
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands of the episode that followed must hide.")
+        XCTAssertTrue(commands.waitForNonExistence(timeout: TimeInterval(Self.pastTheCommands)), "The commands of the episode that followed must hide.")
         XCUIRemote.shared.press(.select)
         assertFocus(commands, in: app)
         move(.left, to: seasons, maximumPresses: 4, in: app)
