@@ -1,0 +1,225 @@
+import Foundation
+
+/// Conservative work identities. A trailer's fuzzy title matching is deliberately
+/// not used: sequels, remakes, editions, regional/+1 channels and episodes stay apart.
+public struct CatalogVersions: Sendable {
+    private let items: [IPTVItem]
+    private let places: [String: Int32]
+    private let members: [String: [Int32]]
+    private let workKeys: [String: String]
+    private let representativeByKey: [String: String]
+    /// Includes removed IDs only when a current work has the same unambiguous identity.
+    public let aliases: [String: String]
+    public var hasGroups: Bool { !members.isEmpty }
+
+    public init(_ items: [IPTVItem], previous: CatalogVersions? = nil) {
+        var places: [String: Int32] = [:]
+        var unique: [IPTVItem] = []
+        unique.reserveCapacity(items.count)
+        for item in items where places[item.id] == nil {
+            places[item.id] = Int32(unique.count); unique.append(item)
+        }
+        self.init(unique, places: places, previous: previous)
+    }
+
+    init(_ items: [IPTVItem], places: [String: Int32], previous: CatalogVersions? = nil) {
+        self.items = items; self.places = places
+        struct Bucket {
+            var positions: [Int32] = []
+            var years: Set<Int> = []
+            var directors: Set<String> = []
+        }
+        var buckets: [String: Bucket] = [:]
+        var facts: [Int32: Identity] = [:]
+        for (position, item) in items.enumerated() {
+            guard let identity = Self.identity(item) else { continue }
+            let place = Int32(position)
+            facts[place] = identity
+            buckets[identity.base, default: Bucket()].positions.append(place)
+            if let year = identity.year { buckets[identity.base, default: Bucket()].years.insert(year) }
+            if let director = identity.director { buckets[identity.base, default: Bucket()].directors.insert(director) }
+        }
+        var partitions: [String: [Int32]] = [:]
+        for (base, bucket) in buckets {
+            if bucket.years.count <= 1 && bucket.directors.count <= 1 {
+                // Include known facts in the persistent key, so a later correction
+                // cannot silently make a preference point at a different remake.
+                let year = bucket.years.first.map(String.init) ?? "?"
+                let director = bucket.directors.first ?? "?"
+                partitions[base + "|y:" + year + "|d:" + director] = bucket.positions
+            } else {
+                for position in bucket.positions {
+                    guard let info = facts[position] else { continue }
+                    let item = items[Int(position)]
+                    // Unknown facts never bridge two contradictory sets.
+                    let year = info.year.map(String.init) ?? (bucket.years.count > 1 ? "id:" + item.id : "?")
+                    let director = info.director ?? (bucket.directors.count > 1 ? "id:" + item.id : "?")
+                    partitions[base + "|y:" + year + "|d:" + director, default: []].append(position)
+                }
+            }
+        }
+        var members: [String: [Int32]] = [:], aliases: [String: String] = [:]
+        var keys: [String: String] = [:], representatives: [String: String] = [:]
+        for (key, positions) in partitions {
+            guard let first = positions.min(by: { items[Int($0)].id < items[Int($1)].id }) else { continue }
+            let representative = items[Int(first)].id
+            representatives[key] = representative
+            if positions.count > 1 { members[representative] = positions }
+            for position in positions {
+                let id = items[Int(position)].id
+                keys[id] = key
+                if id != representative { aliases[id] = representative }
+            }
+        }
+        if let previous {
+            for (id, key) in previous.workKeys where places[id] == nil {
+                guard let representative = representatives[key] else { continue }
+                aliases[id] = representative
+                keys[id] = key
+            }
+        }
+        self.members = members; self.aliases = aliases
+        workKeys = keys; representativeByKey = representatives
+    }
+
+    public func representativeID(for id: String) -> String { aliases[id] ?? id }
+    public func rawItem(id: String) -> IPTVItem? { places[id].map { items[Int($0)] } }
+    public func representative(for id: String) -> IPTVItem? { rawItem(id: representativeID(for: id)) }
+    public func key(for id: String) -> String? { workKeys[id] }
+    public func variants(for id: String) -> [IPTVItem] {
+        let representative = representativeID(for: id)
+        if let positions = members[representative] { return positions.map { items[Int($0)] } }
+        return rawItem(id: representative).map { [$0] } ?? []
+    }
+    public func equivalentIDs(to id: String) -> Set<String> {
+        let representative = representativeID(for: id)
+        var ids = Set(variants(for: id).map(\.id))
+        ids.insert(id); ids.insert(representative)
+        return ids
+    }
+    /// Membership is expanded before applying language/text filters, so an old
+    /// favourite of a hidden version still finds its work in the current catalogue.
+    public func expanding(_ ids: Set<String>) -> Set<String> {
+        guard hasGroups || !aliases.isEmpty else { return ids }
+        var result = ids
+        for id in ids { result.formUnion(equivalentIDs(to: id)) }
+        return result
+    }
+    public func choice(for item: IPTVItem, preferences: CatalogVersionPreferences, languages: Set<String> = []) -> IPTVItem {
+        let options = variants(for: item.id)
+        guard !options.isEmpty else { return item }
+        if let key = key(for: item.id), let selected = preferences.choices[key], let kept = options.first(where: { $0.id == selected }) { return kept }
+        if !languages.isEmpty, let same = options.first(where: {
+            let language = MediaLanguage.detectCode(in: MediaLanguage.titleLabel(of: $0.name) ?? "")
+                ?? MediaLanguage.detectCode(in: $0.group)
+            return language.map(languages.contains) ?? false
+        }) { return same }
+        return representative(for: item.id) ?? options[0]
+    }
+
+    /// Only known equivalent IDs are migrated. Unknown sources/episodes survive.
+    /// The latest position wins, while having watched the work stays remembered.
+    public func reconciledHistory(_ history: ViewingHistory) -> ViewingHistory {
+        var result = history, grouped: [String: [ViewingHistory.Entry]] = [:]
+        for entry in history.entries.values { grouped[representativeID(for: entry.id), default: []].append(entry) }
+        for (id, entries) in grouped where entries.count > 1 || entries.first?.id != id {
+            guard let latest = entries.max(by: { $0.updated < $1.updated }) else { continue }
+            for entry in entries { result.remove(id: entry.id) }
+            if let resume = latest.resumeAt {
+                result.record(id: id, seconds: resume, duration: latest.duration, now: latest.updated)
+                result.markWatched(id: id, now: latest.updated)
+            } else {
+                if entries.contains(where: { $0.completed || $0.previouslyCompleted == true }) {
+                    result.record(id: id, seconds: latest.duration, duration: latest.duration, now: latest.updated)
+                    result.markWatched(id: id, now: latest.updated)
+                }
+                result.record(id: id, seconds: latest.seconds, duration: latest.duration, now: latest.updated)
+            }
+        }
+        return result
+    }
+
+    /// Labels are claims from the provider's title, not a probe of the stream.
+    public static func label(for item: IPTVItem) -> String { item.name }
+
+    private struct Identity { let base: String; let year: Int?; let director: String? }
+    private static let marks: Set<String> = ["4k", "uhd", "fhd", "hd", "sd", "hdr", "hdr10", "dv", "2160p", "1080p", "720p", "480p", "hevc", "h264", "h265", "x264", "x265", "avc", "bluray", "bdrip", "webrip", "webdl", "vf", "vff", "vfq", "vo", "vost", "vostfr", "multi", "french", "english", "truefrench", "aac", "ac3", "dts", "atmos"]
+    private static let languageLabels: Set<String> = ["fr", "en", "es", "it", "de", "pt", "nl", "pl", "tr", "ar", "uk", "ru", "ja", "ko", "zh", "vf", "vff", "vfq", "vo", "vost", "vostfr", "multi"]
+    private static func folded(_ value: String) -> String {
+        value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+    private static func plainWords(_ value: String) -> [String] {
+        folded(value).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+    }
+    private static func identity(_ item: IPTVItem) -> Identity? {
+        guard item.kind != .series || item.isSeriesCollection else { return nil }
+        let tmdb = item.details.tmdbID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validTMDB = tmdb.map { !$0.isEmpty && $0.count <= 9 && $0.first != "0" && $0.utf8.allSatisfy { (48...57).contains($0) } } ?? false
+        var year = CatalogQuery.year(item.details.year)
+        // Most lists/synthetic test catalogues have no identity evidence at all:
+        // do not normalize every string just to find that out.
+        if item.kind != .live && !validTMDB && year == nil && !item.name.contains("(") && !item.name.contains("[") { return nil }
+        var title = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Remove one explicit language prefix, only from a known label vocabulary.
+        if let label = MediaLanguage.titleLabel(of: title), Self.languageLabels.contains(folded(label)),
+           let range = title.range(of: label) {
+            let tail = title[range.upperBound...].drop(while: { $0.isWhitespace || "|:]-–—".contains($0) })
+            if !tail.isEmpty { title = String(tail) }
+        }
+        var clean = "", bracket = "", closing: Character?
+        for character in title {
+            if closing == nil, character == "(" || character == "[" {
+                closing = character == "(" ? ")" : "]"; bracket = ""; continue
+            }
+            if let expected = closing {
+                if character == expected {
+                    let inside = bracket.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let bracketYear = CatalogQuery.year(inside), inside.count == 4 { year = year ?? bracketYear }
+                    else if !plainWords(inside).allSatisfy({ marks.contains($0) || languageLabels.contains($0) }) { clean += " " + String(expected == ")" ? "(" : "[") + bracket + String(expected) }
+                    closing = nil
+                } else { bracket.append(character) }
+            } else { clean.append(character) }
+        }
+        if closing != nil { clean += " " + bracket }
+        var words = folded(clean).split(separator: " ").map(String.init)
+        while words.count > 1, let last = words.last, marks.contains(last.trimmingCharacters(in: CharacterSet(charactersIn: "|_-"))) { words.removeLast() }
+        while words.count > 1, let first = words.first, marks.contains(first.trimmingCharacters(in: CharacterSet(charactersIn: "|_-"))) { words.removeFirst() }
+        let name = words.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        let prefix = item.sourceID.uuidString + "|" + item.kind.rawValue + "|"
+        if item.kind == .live {
+            guard let guide = item.epgChannelID?.trimmingCharacters(in: .whitespacesAndNewlines), !guide.isEmpty else { return nil }
+            let country = LiveCountry.detectCode(in: item.group) ?? LiveCountry.unknownCode
+            return Identity(base: prefix + "guide:" + guide + "|" + name + "|" + country + "|" + folded(item.group), year: nil, director: nil)
+        }
+        let tokens = Set(plainWords(name))
+        let edition = ["extended", "remastered", "imax", "uncut", "director", "longue", "theatrical"].filter { tokens.contains($0) }.joined(separator: ",")
+        let director = item.details.director.map(folded).flatMap { $0.isEmpty ? nil : $0 }
+        if validTMDB { return Identity(base: prefix + "tmdb:" + tmdb! + "|edition:" + edition, year: year, director: director) }
+        guard let year else { return nil }
+        return Identity(base: prefix + "name:" + name + "|edition:" + edition, year: year, director: director)
+    }
+}
+
+public struct CatalogVersionPreferences: Codable, Equatable, Sendable {
+    public static let storageKey = "fluxiptv.catalog.versions.v1"
+    private var version = 1
+    public private(set) var choices: [String: String] = [:]
+    public init() {}
+    public static func decoded(_ data: Data?) -> Self {
+        guard let data, data.count <= 2_000_000, let value = try? JSONDecoder().decode(Self.self, from: data), value.version == 1,
+              value.choices.count <= 10_000,
+              value.choices.allSatisfy({ !$0.key.isEmpty && $0.key.count <= 2000 && !$0.value.isEmpty && $0.value.count <= 500 }) else { return Self() }
+        return value
+    }
+    @discardableResult public mutating func choose(_ id: String?, for item: IPTVItem, in versions: CatalogVersions) -> Bool {
+        guard let key = versions.key(for: item.id), key.count <= 2000 else { return false }
+        if let id {
+            guard versions.variants(for: item.id).contains(where: { $0.id == id }), choices.count < 10_000 || choices[key] != nil else { return false }
+            choices[key] = id
+        } else { choices.removeValue(forKey: key) }
+        return true
+    }
+    public mutating func removeSource(_ id: UUID) { choices = choices.filter { !$0.key.hasPrefix(id.uuidString + "|") } }
+}
