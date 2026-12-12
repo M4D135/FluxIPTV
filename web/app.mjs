@@ -2780,9 +2780,22 @@ async function browse(path) {
     ),
     summary = el("small");
   titles.append(header, summary);
+  // The catalogue can finish indexing while someone is typing. Restore the
+  // editing position only when we redraw the same room in the same library.
+  frame.dataset.catalogLocation = JSON.stringify([path, scope, library.activeProfileID, sourceScope()]);
+  const editing = document.activeElement;
+  const keepCaret = editing?.matches(".catalog-search input") &&
+    editing.closest(".catalog")?.dataset.catalogLocation === frame.dataset.catalogLocation;
+  const caret = keepCaret ? [editing.selectionStart, editing.selectionEnd, editing.selectionDirection] : null;
   const search = el("input");
   search.type = "search";
   search.value = query;
+  let redrawSearch;
+  search.oninput = () => {
+    query = search.value;
+    page = 0;
+    redrawSearch?.();
+  };
   const placeholder = uiText({
     direct: "Rechercher une chaîne",
     films: "Rechercher un film",
@@ -2865,6 +2878,10 @@ async function browse(path) {
   content.append(top, banner, stage);
   frame.append(side, content);
   main.replaceChildren(frame);
+  if (caret) {
+    search.focus({preventScroll:true});
+    search.setSelectionRange(...caret);
+  }
   const sideTop = el("div", null, "side-title");
   sideTop.append(
     screenNavigation(leaveScreen, backLabel()),
@@ -3397,11 +3414,7 @@ async function browse(path) {
   gridObserver?.disconnect();
   gridObserver = new ResizeObserver(positionZoom);
   gridObserver.observe(stage);
-  search.oninput = () => {
-    query = search.value;
-    page = 0;
-    draw();
-  };
+  redrawSearch = draw;
   draw();
   if (path === "recherche" && !query) search.focus();
 }

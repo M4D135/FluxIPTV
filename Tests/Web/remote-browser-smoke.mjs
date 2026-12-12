@@ -122,13 +122,34 @@ export async function remoteSettingsSmoke(page, {screenshots, prefix = "web"} = 
     await page.screenshot({path:screenshots + "/" + prefix + "-remote-capture.png"});
     await page.keyboard.press("Escape");
   }
-  // Form input retains characters, modifiers and native arrow movement.
-  await page.evaluate(() => { location.hash = "demo"; });
+  // Hold the first real catalogue read until input has started. Its completion
+  // redraws the room, which must preserve the text, focus and selection.
+  await page.evaluate(() => {
+    const original = IDBFactory.prototype.open;
+    let resume;
+    const pending = new Promise(resolve => { resume = resolve; });
+    window.releaseCatalogRead = async () => { (await pending)(); };
+    IDBFactory.prototype.open = function(...args) {
+      const request = original.apply(this, args);
+      if (args[0] === "dockiptv.catalog-observations") {
+        IDBFactory.prototype.open = original;
+        request.addEventListener("success", event => {
+          event.stopImmediatePropagation();
+          resume(() => request.onsuccess.call(request, event));
+        }, {once:true});
+      }
+      return request;
+    };
+    location.hash = "demo";
+  });
   await page.waitForURL(/#accueil$/);
   await page.keyboard.press("F2");
   await page.waitForURL(/#films$/);
   const search = page.locator(".catalog-search input");
   await search.fill("m");
+  await page.evaluate(() => window.releaseCatalogRead());
+  await page.locator(".media-item").first().waitFor();
+  assert.ok(await search.evaluate(input => input === document.activeElement));
   await page.keyboard.press("m");
   assert.equal(await search.inputValue(), "mm");
   assert.equal(await page.evaluate(() => location.hash), "#films");

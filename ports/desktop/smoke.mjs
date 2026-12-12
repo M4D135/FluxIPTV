@@ -90,8 +90,11 @@ try {
   await page.locator(".add-source").click();
   await page.locator('[data-format="xtream"]').click();
   await page.locator("#server").fill("https://fixture.invalid");await page.locator("#username").fill("fixture");await page.locator("#password").fill("fixture");
-  await page.locator("#connect").click();await page.locator("#source-dialog").waitFor({state:"hidden"});
-  await page.evaluate(()=>location.hash="films");
+  await page.locator("#connect").click();
+  // Loading hides the form while the request is still in flight. Its close
+  // and the return to Home mark the successful activation of the new source.
+  await page.locator("#source-dialog[open]").waitFor({state:"detached"});
+  await page.locator(".room-home #dock [data-room=films]").click();
   await page.getByRole("option",{name:"Film de validation",exact:true}).click();
   await page.locator(".preview-actions .trailer-key").click();
   await page.waitForFunction(()=>{
