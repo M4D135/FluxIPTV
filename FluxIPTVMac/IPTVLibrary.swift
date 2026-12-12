@@ -289,7 +289,7 @@ final class IPTVLibrary: ObservableObject {
         personalDestination = PersonalDestination(session: personalSession, kind: kind, query: query, languages: languages, order: order)
     }
     private var advancedOrder: CatalogOrder?
-    func applyAdvanced(_ query: CatalogQuery, languages: Set<String>, order: CatalogOrder) {
+    func applyAdvanced(_ query: CatalogQuery, languages: Set<String>, order: CatalogOrder? = nil) {
         advancedOrder = order; advancedLanguages = languages; advancedQuery = query; search = query.text; updateResults(clear: true)
     }
     @Published var advancedQuery = CatalogQuery() { didSet { if oldValue != advancedQuery { updateResults(clear: true) } } }
