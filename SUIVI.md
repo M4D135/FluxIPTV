@@ -1,5 +1,11 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 12 décembre · Branche de qualification du Dock, des profils et du lecteur
+
+La branche `work/dock-evolution-mac-20261212` reprend la passation `f922f81`. Le guide, la barre du direct, la liste des chaînes, les fenêtres de réglages et les cartes d’épisodes partagent le matériau du thème. Le cadre suit la télécommande, y compris quand une autre vignette représente l’épisode en lecture. Six parcours XCUIRemote ont réussi sur le simulateur tvOS 27.2. Le test du cadre vérifie les pixels de deux vignettes après un déplacement.
+
+Les 24 points, leurs entrées dans le produit, les preuves, les mesures et la qualification résiduelle sont suivis dans [la matrice du chantier](docs/QUALIFICATION-EVOLUTION-MAC.md). Les commandes destinées aux utilisateurs sont décrites dans [le guide français et anglais](docs/BIBLIOTHEQUE-ET-LECTURE.md). Le canal de validation est la [PR brouillon](https://github.com/M4D135/FluxIPTV/pull/1). Chambre et Séjour étaient toujours sur la version publiée 0.9.65 (108) lors du contrôle de leur état.
+
 ## 12 décembre, 4 h 05 · 0.9.65 (108) publiée et installée sur les deux Apple TV — fluidité des machines faibles, lots Apple A à F, bandes-annonces YouTube dans la fiche de l'Apple TV
 
 David, 11/12 : « Avec A–F, relus ». Le 12/12 : « les bandes annonce ne marchent plus, avant avant youtube cr integré
