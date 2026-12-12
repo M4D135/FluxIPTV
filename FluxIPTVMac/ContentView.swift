@@ -2022,9 +2022,10 @@ struct FluxScreen: View, Equatable {
             if heldItem != nil { dispatch(.back) } else { back() }
         }
         #if os(tvOS)
-        // The screen takes the remote back where it was when a panel closes.
-        .onChange(of: panelCovers) { _, covered in
-            guard !covered, !loadingCovers else { return }
+        // The settings pane restores its own control after a notice. A second request
+        // here would hand the remote to the Settings icon in the Dock instead.
+        .onChange(of: panelCovers && (page != .settings || library.alertMessage == nil)) { _, covered in
+            guard !covered, !deskCovered else { return }
             if page == .player { restorePlayerFocus(); return }
             // An icon that the lists have just taken out of the dock is
             // no longer there to take the remote back.
