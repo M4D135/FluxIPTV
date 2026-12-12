@@ -2,6 +2,18 @@ import SwiftUI
 
 #if os(macOS) || os(tvOS)
 
+#if os(macOS) && FLUX_CATALOG_UI_TESTING
+private struct GuideKeyTraceKey: EnvironmentKey {
+    static let defaultValue: ((String) -> Void)? = nil
+}
+extension EnvironmentValues {
+    var guideKeyTrace: ((String) -> Void)? {
+        get { self[GuideKeyTraceKey.self] }
+        set { self[GuideKeyTraceKey.self] = newValue }
+    }
+}
+#endif
+
 struct ProgrammeGuideRequest: Identifiable {
     let id = UUID()
     let channels: CatalogSlice
@@ -113,7 +125,7 @@ struct ProgrammeGuideView: View {
     var controller: ProgrammeGuideController? = nil
     var onExitToColumn: (() -> Void)? = nil
     #if os(macOS) && FLUX_CATALOG_UI_TESTING
-    var fixtureKeyTrace: ((String) -> Void)? = nil
+    @Environment(\.guideKeyTrace) private var fixtureKeyTrace
     #endif
     let watch: (IPTVItem) -> Void
     let close: () -> Void
@@ -1277,6 +1289,9 @@ struct ProgrammeGuideView: View {
     // MARK: - Navigation
 
     private func handleAction(_ action: RemoteAction) -> Bool {
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        fixtureKeyTrace?("handle \(action) from \(focusLabel(focus))")
+        #endif
         if searchingGuide { return false }
         if action == .back {
             if detail != nil { leaveDetail() } else { focus = nil; close() }

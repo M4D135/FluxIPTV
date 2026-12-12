@@ -175,7 +175,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     try await verifyLiveProgrammeKeyboard(output: output)
                 }
                 if CatalogCaptureOptions.only?.contains("guide-tv.png") ?? true {
-                    try await verifyProgrammeGuide(output: output)
+                    if CatalogCaptureOptions.background {
+                        try await verifyProgrammeGuide(output: output, controller: ProgrammeGuideController())
+                    }
+                    try await verifyProgrammeGuide(output: output, controller: nil)
                 }
                 if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("country-search.png") ?? true {
                     try await verifyCountrySearch(output: output)
@@ -1050,7 +1053,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                                isARepeat: false, keyCode: code) else {
                 throw CatalogUIFailure.assertion("AppKit could not create the fixture keystroke.")
             }
-            NSApp.sendEvent(event)
+            if CatalogCaptureOptions.background {
+                // NSApp delivers keyboard events to its key window. A background
+                // capture has none; address the fixture window's responder chain.
+                window.sendEvent(event)
+            } else {
+                NSApp.sendEvent(event)
+            }
         }
     }
 
@@ -1133,8 +1142,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     }
 
     /// Navigate the programme grid in a real window. Only the XML listings and channels are fixtures.
-    @MainActor private static func verifyProgrammeGuide(output: URL) async throws {
-        beginStage("guide-tv.png")
+    @MainActor private static func verifyProgrammeGuide(output: URL, controller: ProgrammeGuideController?) async throws {
+        beginStage(controller == nil ? "guide-tv.png" : "off-screen guide controller")
         let source = IPTVSource(id: UUID(), name: "Guide local", kind: .m3uFile)
         let names = ["Horizon", "Studio Cinéma", "Panorama", "Grand Sport", "Ondes", "Canal sans guide"]
         let titles = [["Le large", "Les gardiens du phare", "Traversée de nuit", "Carnet des îles"],
@@ -1176,14 +1185,23 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             }
         }
         try await library.installGuideFixture(Data((xml + "</tv>").utf8), sourceID: source.id)
-        let controller = CatalogCaptureOptions.background ? ProgrammeGuideController() : nil
         var closed = false
         var keyTrace = [String]()
-        let guide = ProgrammeGuideView(channels: library.guideChannels, initial: channels[0], mode: .playerOverlay,
-                                       controller: controller, fixtureKeyTrace: { keyTrace.append($0) },
-                                       watch: { _ in }, close: { closed = true })
-            .environmentObject(library).environment(\.locale, Locale(identifier: "fr_FR"))
-        let host = NSHostingView(rootView: guide)
+        var playerFocus: CatalogSearchFocusSnapshot?
+        let playback = PlaybackController()
+        defer { playback.stop() }
+        let screen: AnyView
+        if let controller {
+            screen = AnyView(ProgrammeGuideView(channels: library.guideChannels, initial: channels[0], mode: .playerOverlay,
+                                                controller: controller, watch: { _ in }, close: { closed = true }))
+        } else {
+            playback.showFixture(channels[0], playing: true)
+            screen = AnyView(ContentView(fixtureSelection: channels[0], fixtureSearchObservation: { playerFocus = $0 },
+                                         fixturePlayer: true, fixtureBanner: true))
+        }
+        let host = NSHostingView(rootView: screen.environmentObject(library).environmentObject(playback)
+            .environment(\.locale, Locale(identifier: "fr_FR")).environment(\.scenePhase, .active)
+            .environment(\.guideKeyTrace, { keyTrace.append($0) }).preferredColorScheme(.dark))
         let window = CatalogCaptureOptions.window(title: "FLUX — Guide TV")
         window.contentView = host
         CatalogCaptureOptions.show(window)
@@ -1219,8 +1237,25 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             default: throw CatalogUIFailure.assertion("Unexpected guide fixture command \(action).")
             }
         }
+        if controller == nil {
+            func expectPlayerFocus(_ id: String) async throws {
+                for _ in 0..<120 where playerFocus?.focusID != id || (!CatalogCaptureOptions.background && !window.isKeyWindow) {
+                    try await Task.sleep(nanoseconds: 25_000_000)
+                }
+                try require((CatalogCaptureOptions.background || window.isKeyWindow) && playerFocus?.focusID == id,
+                            "Expected player control \(id), got \(playerFocus?.focusID ?? "none").")
+            }
+            try await expectPlayerFocus("cinema-controls")
+            try press(.right)
+            try await expectPlayerFocus(PlayerProgrammeBrowser.card)
+            try press(.down)
+            try await expectPlayerFocus(PlayerProgrammeBrowser.guide)
+            try press(.select)
+        }
         try await expect("Les gardiens du phare", after: "opening")
-        try await capture(host, window: window, to: output.appendingPathComponent("guide-tv.png"))
+        if controller == nil {
+            try await capture(host, window: window, to: output.appendingPathComponent("guide-tv.png"))
+        }
         try press(.right)
         try await expect("Traversée de nuit", after: "Right")
         try press(.left)
@@ -1239,16 +1274,21 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             if !pass.isMultiple(of: 2) {
                 try await expect("Traversée de nuit", after: "Escape from details #\(pass)")
             }
-            try require(!closed, "Escape closed the guide before returning from details.")
+            try require(!closed && observation(host) != nil, "Escape closed the guide before returning from details.")
             try press(.left)
             try await expect("Les gardiens du phare", after: "Left after details #\(pass)")
         }
         try press(.back)
-        for _ in 0..<40 where !closed { try await Task.sleep(nanoseconds: 25_000_000) }
-        try require(closed, "Escape did not leave the programme guide.")
+        if controller == nil {
+            for _ in 0..<120 where observation(host) != nil { try await Task.sleep(nanoseconds: 25_000_000) }
+            try require(observation(host) == nil && playback.playingItem?.id == channels[0].id,
+                        "Escape did not return from the programme guide to the original live channel.")
+        } else {
+            try require(closed, "Escape did not leave the programme guide.")
+        }
         print("PASS: \(controller == nil ? "AppKit" : "Off-screen controller") programme grid, four directions across programmes and channels, full details and restored grid navigation.")
         window.orderOut(nil)
-        if controller == nil { try await verifyHomeAndSearchAndTVGuide(library: library) }
+        if !CatalogCaptureOptions.background { try await verifyHomeAndSearchAndTVGuide(library: library) }
     }
 
     /// On-demand Xtream guide fixture: current programmes, short & long shows,
