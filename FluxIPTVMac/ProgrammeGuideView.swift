@@ -174,6 +174,12 @@ struct ProgrammeGuideView: View {
     @State private var detail: Listing?
     @State private var returnToListing: Listing?
     @FocusState private var focus: Target?
+    #if os(macOS)
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    // Native focus can lag behind several physical keys. The first element is
+    // the responder at dispatch and the last is the requested destination.
+    @State private var keyboardFocusPath: [Target] = []
+    #endif
     @State private var cursorTime = Date()
     @State private var viewport = GuideViewportState()
     @State private var selectionKey = GuideSelectionKey()
@@ -369,8 +375,11 @@ struct ProgrammeGuideView: View {
         }
         #if os(macOS)
         .onChange(of: highlighted) { _, _ in syncSelectionKey() }
-        .onChange(of: focus) { _, _ in syncSelectionKey() }
-        .onChange(of: isActive) { _, _ in syncSelectionKey() }
+        .onChange(of: isActive) { _, active in
+            if !active { keyboardFocusPath.removeAll() }
+            syncSelectionKey()
+        }
+        .onKeyPress(.tab) { keyboardFocusPath.removeAll(); return .ignored }
         #endif
         .onDisappear {
             viewport.fetchTask?.cancel()
@@ -383,6 +392,10 @@ struct ProgrammeGuideView: View {
         .onChange(of: focus) { old, target in
             #if os(macOS) && FLUX_CATALOG_UI_TESTING
             fixtureKeyTrace?("focus \(focusLabel(old)) → \(focusLabel(target))")
+            #endif
+            #if os(macOS)
+            defer { syncSelectionKey() }
+            guard acceptsNativeFocus(target) else { return }
             #endif
             if target != nil, mode == .embedded, controller?.active == false {
                 controller?.active = true
@@ -505,8 +518,8 @@ struct ProgrammeGuideView: View {
     }
 
     private var activeListing: Listing? {
-        if case let .listing(listing) = focus { return listing }
-        return focus == nil ? highlighted : nil
+        if case let .listing(listing) = navigationFocus { return listing }
+        return navigationFocus == nil ? highlighted : nil
     }
 
     // MARK: - Header & Controls
@@ -894,7 +907,12 @@ struct ProgrammeGuideView: View {
                     windowEdgePreferLast = false
                     if let chosen { cursorTime = max(windowStart, chosen.start) }
                     highlighted = Listing(channel: channel, programme: chosen)
-                    if case .listing = focus { focus = highlighted.map(Target.listing) }
+                    if case .listing = navigationFocus {
+                        #if os(macOS)
+                        keyboardFocusPath.removeAll()
+                        #endif
+                        focus = highlighted.map(Target.listing)
+                    }
                     if let idx = channels.index(of: channel.id), !viewport.visibleIndices.contains(idx) {
                         reader.scrollTo(idx)
                     }
@@ -944,7 +962,51 @@ struct ProgrammeGuideView: View {
         }
     }
 
+    private var navigationFocus: Target? {
+        #if os(macOS)
+        if let requested = keyboardFocusPath.last,
+           focus.map({ keyboardFocusPath.contains($0) }) ?? true { return requested }
+        #endif
+        return focus
+    }
+
+    private func moveKeyboardFocus(to target: Target) {
+        #if os(macOS)
+        if let focus, !keyboardFocusPath.contains(focus) { keyboardFocusPath = [focus] }
+        if keyboardFocusPath.last != target { keyboardFocusPath.append(target) }
+        #endif
+        focus = target
+    }
+
+    #if os(macOS)
+    private func acceptsNativeFocus(_ target: Target?) -> Bool {
+        guard let requested = keyboardFocusPath.last else { return true }
+        // Tab and pointer/VoiceOver focus keep their own native destination.
+        let externalInput = NSApp.currentEvent.map { event in
+            switch event.type {
+            case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp: true
+            case .keyDown, .keyUp: event.keyCode == 48 // Tab or Shift-Tab
+            default: false
+            }
+        } ?? false
+        if target == requested || externalInput || voiceOverEnabled {
+            keyboardFocusPath.removeAll()
+            return true
+        }
+        guard let target else { return false }
+        if let previous = keyboardFocusPath.firstIndex(of: target) {
+            keyboardFocusPath.removeFirst(previous)
+            return false
+        }
+        keyboardFocusPath.removeAll()
+        return true
+    }
+    #endif
+
     private func claimFocus(_ target: Target) {
+        #if os(macOS)
+        keyboardFocusPath.removeAll()
+        #endif
         focus = target
         #if os(tvOS)
         Task { @MainActor in
@@ -1127,8 +1189,8 @@ struct ProgrammeGuideView: View {
         #if os(macOS)
         let target: String?
         if isActive {
-            if case let .listing(focused) = focus { target = focused.selectionKey }
-            else if focus == nil { target = highlighted?.selectionKey }
+            if case let .listing(focused) = navigationFocus { target = focused.selectionKey }
+            else if navigationFocus == nil { target = highlighted?.selectionKey }
             else { target = nil }
         } else {
             target = nil
@@ -1305,7 +1367,7 @@ struct ProgrammeGuideView: View {
 
     private func handleAction(_ action: RemoteAction) -> Bool {
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
-        fixtureKeyTrace?("handle \(action) from \(focusLabel(focus))")
+        fixtureKeyTrace?("handle \(action) from \(focusLabel(navigationFocus)), native \(focusLabel(focus))")
         #endif
         if searchingGuide { return false }
         if action == .back {
@@ -1340,7 +1402,7 @@ struct ProgrammeGuideView: View {
             watch(channel)
             return true
         }
-        if returning == nil, let current = focus, isToolbarTarget(current) {
+        if returning == nil, let current = navigationFocus, isToolbarTarget(current) {
             switch action {
             case .left: moveInToolbar(from: current, key: .leftArrow); return true
             case .right: moveInToolbar(from: current, key: .rightArrow); return true
@@ -1391,7 +1453,7 @@ struct ProgrammeGuideView: View {
         let targets = toolbarTargets
         if key == .downArrow {
             if let listing = highlighted {
-                focus = .listing(listing)
+                moveKeyboardFocus(to: .listing(listing))
             } else if let first = channels.items.first {
                 preferCurrent(on: first, now: Date(), claimFocus: true)
             }
@@ -1400,14 +1462,14 @@ struct ProgrammeGuideView: View {
         guard let index = targets.firstIndex(of: target) else { return }
         if key == .leftArrow {
             if index > 0 {
-                focus = targets[index - 1]
+                moveKeyboardFocus(to: targets[index - 1])
             } else if mode == .embedded, let exit = onExitToColumn {
                 controller?.leave()
                 focus = nil
                 exit()
             }
         } else if key == .rightArrow, index + 1 < targets.count {
-            focus = targets[index + 1]
+            moveKeyboardFocus(to: targets[index + 1])
         }
     }
 
@@ -1433,7 +1495,7 @@ struct ProgrammeGuideView: View {
                 if key == .rightArrow, let next = programme(on: listing.channel, at: cursorTime) {
                     let pick = Listing(channel: listing.channel, programme: next)
                     highlighted = pick
-                    focus = .listing(pick)
+                    moveKeyboardFocus(to: .listing(pick))
                 }
                 return
             }
@@ -1459,7 +1521,7 @@ struct ProgrammeGuideView: View {
             let nextIndex = index + (key == .upArrow ? -1 : 1)
             guard channels.items.indices.contains(nextIndex) else {
                 if nextIndex < 0 {
-                    focus = .day(dayOffsets.contains(selectedDayOffset) ? selectedDayOffset : (dayOffsets.first ?? 0))
+                    moveKeyboardFocus(to: .day(dayOffsets.contains(selectedDayOffset) ? selectedDayOffset : (dayOffsets.first ?? 0)))
                 }
                 return
             }
@@ -1471,7 +1533,7 @@ struct ProgrammeGuideView: View {
         fixtureKeyTrace?("move \(focusLabel(.listing(listing))) → \(focusLabel(.listing(destination)))")
         #endif
         highlighted = destination
-        focus = .listing(destination)
+        moveKeyboardFocus(to: .listing(destination))
     }
 
     private func replayItem(_ listing: Listing) -> IPTVItem? {

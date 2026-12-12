@@ -1276,6 +1276,26 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         if controller == nil {
             try await capture(host, window: window, to: output.appendingPathComponent("guide-tv.png"))
         }
+        // A key-down can arrive before AppKit publishes the preceding focus
+        // change. Send the real commands in one main-actor turn.
+        let burstStart = keyTrace.count
+        for action in [RemoteAction.right, .right, .left, .left, .down, .up, .right, .select] {
+            try press(action)
+        }
+        let expectedMoves = [
+            "Les gardiens du phare → Traversée de nuit", "Traversée de nuit → Carnet des îles",
+            "Carnet des îles → Traversée de nuit", "Traversée de nuit → Les gardiens du phare",
+            "Les gardiens du phare → Le grand atelier", "Le grand atelier → Les gardiens du phare",
+            "Les gardiens du phare → Traversée de nuit"
+        ].map { "move " + $0 }
+        let actualMoves = keyTrace.dropFirst(burstStart).filter { $0.hasPrefix("move ") }
+        try require(Array(actualMoves) == expectedMoves,
+                    "Rapid guide keys took the wrong path: " + actualMoves.joined(separator: " | "))
+        try await expect("Traversée de nuit", detail: true, after: "seven rapid arrows and Return")
+        try press(.back)
+        try press(.left)
+        try await expect("Les gardiens du phare", after: "returning from the rapid navigation")
+        print("PASS: Seven consecutive arrows reached seven ordered destinations and Return opened the last programme.")
         try press(.right)
         try await expect("Traversée de nuit", after: "Right")
         try press(.left)
