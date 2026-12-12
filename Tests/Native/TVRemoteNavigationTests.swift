@@ -3068,7 +3068,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.select)
         XCTAssertTrue(appears(element("decision-resume-continue", in: app)), "The film asks where to begin.")
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertTrue(home.exists, "The home screen stays under the question.")
+        XCTAssertTrue(element("decision-resume-restart", in: app).isHittable)
         retainScreenshot("accueil-09-reprendre", in: app)
         remote.press(.menu)
         assertCondition("exists == true", on: home, in: app)

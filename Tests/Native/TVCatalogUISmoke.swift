@@ -1417,7 +1417,7 @@ enum MainStackWatermark {
             return IPTVItem(id: "home-\(kind.rawValue)-\(index)", sourceID: source.id, name: "FR - \(name) (\(details.year ?? ""))",
                             group: kind == .movie ? "FR | DERNIERS AJOUTS" : "FR | SÉRIES", logoURL: cover, kind: kind,
                             directURL: nil, xtreamStreamID: String(9_000 - index), fileExtension: nil, isSeriesCollection: kind == .series,
-                            backdropURL: wide.url, details: details)
+                            backdropURL: wide.url, details: details, addedOn: 20_600 - index)
         }
         return try films.enumerated().map { index, film in
             try title(index, .movie, name: film.name, art: film.picture,
