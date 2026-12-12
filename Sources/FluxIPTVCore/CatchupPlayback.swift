@@ -8,13 +8,15 @@ public struct IPTVCatchup: Hashable, Codable, Sendable {
     public let days: Int
     public let mode: String?
     public let template: String?
+    public let timeZoneID: String?
     public let correctionSeconds: Int?
 
-    public init(kind: Kind, days: Int, mode: String? = nil, template: String? = nil, correctionSeconds: Int = 0) {
+    public init(kind: Kind, days: Int, mode: String? = nil, template: String? = nil, correctionSeconds: Int = 0, timeZoneID: String? = nil) {
         self.kind = kind
         self.days = min(90, max(0, days))
         self.mode = mode
         self.template = template
+        self.timeZoneID = timeZoneID
         self.correctionSeconds = min(86_400, max(-86_400, correctionSeconds))
     }
 }
@@ -43,7 +45,20 @@ public enum CatchupPlayback {
         let start = programme.start.addingTimeInterval(Double(capability.correctionSeconds ?? 0))
         let end = start.addingTimeInterval(length)
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        if let identifier = capability.timeZoneID {
+            guard let zone = TimeZone(identifier: identifier) else { return nil }
+            calendar.timeZone = zone
+            // The archive route carries a wall clock without a UTC offset.
+            // Neither occurrence of a repeated local time identifies one programme.
+            let offset = zone.secondsFromGMT(for: start)
+            for day in [-86_400.0, 86_400.0] {
+                let otherOffset = zone.secondsFromGMT(for: start.addingTimeInterval(day))
+                if otherOffset != offset,
+                   zone.secondsFromGMT(for: start.addingTimeInterval(Double(offset - otherOffset))) == otherOffset { return nil }
+            }
+        } else {
+            calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        }
         let components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: start)
         func padded(_ n: Int?) -> String { String(format: "%02d", n ?? 0) }
         let stamp = "\(components.year ?? 1970)-\(padded(components.month))-\(padded(components.day)):\(padded(components.hour))-\(padded(components.minute))"

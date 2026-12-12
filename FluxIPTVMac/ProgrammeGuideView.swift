@@ -1,5 +1,6 @@
-#if os(macOS) || os(tvOS)
 import SwiftUI
+
+#if os(macOS) || os(tvOS)
 
 struct ProgrammeGuideRequest: Identifiable {
     let id = UUID()
@@ -114,7 +115,7 @@ struct ProgrammeGuideView: View {
     let watch: (IPTVItem) -> Void
     let close: () -> Void
 
-    private struct Listing: Hashable {
+    private struct Listing: Hashable, Sendable {
         let channel: IPTVItem
         let programme: EPGProgramme?
 
@@ -123,16 +124,35 @@ struct ProgrammeGuideView: View {
         }
     }
 
+    private struct SearchEntry: Sendable {
+        let listing: Listing
+        let text: String
+    }
+
     private enum Target: Hashable {
         case listing(Listing)
         case day(Int)
         case now, earlier, later, close, retry
-        case detailWatch, detailBack
+        case detailWatch, detailReplay, detailBack, search
     }
 
     @State private var windowStart = Self.halfHour(containing: Date(), calendar: .current)
     @State private var anchorWindowStart = Self.halfHour(containing: Date(), calendar: .current)
     @State private var highlighted: Listing?
+    private struct ArchiveWindow: Equatable {
+        var channel: String?
+        var revision: Int
+        var today: Date
+    }
+
+    @State private var pastGuideDays: Set<Int> = []
+    @State private var searchingGuide = false
+    @State private var guideQuery = ""
+    @State private var searchSnapshot: [SearchEntry] = []
+    @State private var searchMatches: [Listing] = []
+    @State private var searchChannelCount = 0
+    @State private var searchSelection: Listing?
+    @State private var replayAvailable = false
     @State private var detail: Listing?
     @State private var returnToListing: Listing?
     @FocusState private var focus: Target?
@@ -221,7 +241,8 @@ struct ProgrammeGuideView: View {
         if !foundFuture && (library.guideStatus == .ready || library.isGuideOnDemand) {
             days.insert(1)
         }
-        if (0...6).contains(selectedDayOffset) {
+        days.formUnion(pastGuideDays)
+        if (-90...6).contains(selectedDayOffset) {
             days.insert(selectedDayOffset)
         }
         return days.sorted()
@@ -363,6 +384,35 @@ struct ProgrammeGuideView: View {
             claimFocus(.listing(listing))
             returnToListing = nil
         }
+        .sheet(isPresented: $searchingGuide, onDismiss: {
+            searchSnapshot = []; searchMatches = []
+            if let selected = searchSelection, channels.item(id: selected.channel.id) == selected.channel {
+                searchSelection = nil
+                openDetail(selected)
+            } else { focus = .search }
+        }) { programmeSearch }
+        .onChange(of: library.selectedSourceID) { _, _ in
+            searchSelection = nil; searchingGuide = false
+        }
+        .onChange(of: library.personalSession) { _, _ in
+            searchSelection = nil
+            searchingGuide = false
+            searchSnapshot = []; searchMatches = []; detail = nil
+        }
+        .task(id: ArchiveWindow(channel: (highlighted?.channel ?? initial ?? channels.items.first)?.id,
+                                revision: library.guideRevision, today: calendar.startOfDay(for: Date()))) {
+            pastGuideDays = []
+            guard let channel = highlighted?.channel ?? initial ?? channels.items.first, let days = channel.catchup?.days, days > 0 else { return }
+            let today = calendar.startOfDay(for: Date())
+            var known = Set<Int>()
+            for n in 1...min(90, days) {
+                if n.isMultiple(of: 8) { await Task.yield(); if Task.isCancelled { return } }
+                guard let start = calendar.date(byAdding: .day, value: -n, to: today),
+                      let end = calendar.date(byAdding: .day, value: 1, to: start) else { continue }
+                if !library.programmes(for: channel, from: start, before: end, limit: 1).isEmpty { known.insert(-n) }
+            }
+            if !Task.isCancelled { pastGuideDays = known }
+        }
         .task(id: library.selectedSourceID) { await library.monitorGuide() }
     }
 
@@ -402,6 +452,14 @@ struct ProgrammeGuideView: View {
                     .shadow(color: .black.opacity(0.5), radius: Desk.pt(4), y: 1)
             }
             Spacer(minLength: Desk.tv(12))
+            Button(action: startProgrammeSearch) {
+                Image(systemName: "magnifyingglass").padding(Desk.tv(8))
+            }
+            .deskKey()
+            .guideFocus($focus, equals: .search)
+            .guideMove { moveInToolbar(from: .search, key: $0) }
+            .accessibilityLabel("Rechercher un programme")
+            .accessibilityIdentifier("guide-search")
             if mode == .playerOverlay, let channel = initial {
                 Text(channel.name)
                     .font(Desk.font(.callout, .medium))
@@ -410,6 +468,69 @@ struct ProgrammeGuideView: View {
             }
         }
         .padding(.horizontal, Desk.pt(DeskTopBandFit.edge))
+    }
+
+    private func startProgrammeSearch() {
+        searchSelection = nil
+        guideQuery = ""
+        searchMatches = []
+        let indices = rowWindowRange
+        searchChannelCount = indices.count
+        searchSnapshot = indices.flatMap { index in
+            let channel = channels.items[index]
+            return library.programmes(for: channel, from: windowStart, before: windowEnd, limit: 128).map { show in
+                let text = [show.title, show.subtitle, show.summary, show.category, channel.name].compactMap { $0 }.joined(separator: " ")
+                return SearchEntry(listing: Listing(channel: channel, programme: show), text: String(decoding: CatalogSearch.fold(text), as: UTF8.self))
+            }
+        }
+        searchingGuide = true
+    }
+
+    private var programmeSearch: some View {
+        VStack(alignment: .leading, spacing: Desk.tv(12)) {
+            Text("Rechercher un programme").font(Desk.font(.title2, .bold))
+            Text(verbatim: windowStart.formatted(date: .abbreviated, time: .shortened) + " – " + windowEnd.formatted(date: .abbreviated, time: .shortened))
+            Text("Guide partiel · \(searchChannelCount) chaînes de cette page, programmes déjà chargés.")
+                .font(Desk.font(.caption))
+            TextField("Titre, chaîne ou résumé", text: $guideQuery)
+                .accessibilityIdentifier("guide-search-query")
+            if searchMatches.isEmpty, !guideQuery.isEmpty { Text("Aucun programme trouvé") }
+            ScrollView {
+                LazyVStack(alignment: .leading) {
+                    ForEach(searchMatches.prefix(100), id: \.selectionKey) { listing in
+                        if let show = listing.programme {
+                            Button {
+                                searchSelection = listing
+                                searchingGuide = false
+                            } label: {
+                                VStack(alignment: .leading) {
+                                    Text(verbatim: show.title)
+                                    Text(verbatim: listing.channel.name + " · " + time(show.start)).font(Desk.font(.caption))
+                                }
+                            }.deskKey()
+                        }
+                    }
+                    if searchMatches.count > 100 { Text("Affinez la recherche pour voir d’autres programmes.") }
+                }
+            }
+            Button("Retour au guide") { searchingGuide = false }.deskKey()
+        }
+        .padding(Desk.tv(24))
+        .task(id: guideQuery) {
+            let terms = String(decoding: CatalogSearch.fold(guideQuery), as: UTF8.self).split(separator: " ").map(String.init)
+            searchMatches = []
+            guard !terms.isEmpty else { return }
+            do { try await Task.sleep(nanoseconds: 120_000_000) } catch { return }
+            var matches: [Listing] = []
+            for (index, entry) in searchSnapshot.enumerated() {
+                if index.isMultiple(of: 64) { await Task.yield(); if Task.isCancelled { return } }
+                if terms.allSatisfy(entry.text.contains) {
+                    matches.append(entry.listing)
+                    if matches.count == 101 { break }
+                }
+            }
+            if !Task.isCancelled { searchMatches = matches }
+        }
     }
 
     private var dayAndTimeBar: some View {
@@ -482,6 +603,7 @@ struct ProgrammeGuideView: View {
         if mode == .playerOverlay { items.append(.close) }
         items.append(contentsOf: dayOffsets.map { .day($0) })
         items.append(.now)
+        items.append(.search)
         #if os(macOS)
         items.append(.earlier)
         items.append(.later)
@@ -494,7 +616,7 @@ struct ProgrammeGuideView: View {
         let now = Date()
         cursorTime = now
         let base = Self.halfHour(containing: now, calendar: calendar)
-        anchorWindowStart = base
+        anchorWindowStart = calendar.startOfDay(for: now)
         windowEdgePreferLast = false
         windowStart = base
         guard let channel = highlighted?.channel ?? initial ?? channels.items.first else { return }
@@ -507,7 +629,7 @@ struct ProgrammeGuideView: View {
         let now = Date()
         if offset == 0 {
             let base = Self.halfHour(containing: now, calendar: calendar)
-            anchorWindowStart = base
+            anchorWindowStart = calendar.startOfDay(for: now)
             windowEdgePreferLast = false
             windowStart = base
             cursorTime = now
@@ -1067,6 +1189,17 @@ struct ProgrammeGuideView: View {
                 .guideMove { moveInDetail(from: .detailWatch, key: $0) }
                 .accessibilityIdentifier("guide-watch")
 
+                if replayAvailable {
+                    Button { watchReplay(listing) } label: {
+                        GuideActionPill(title: InterfaceLanguage.text("Revoir"), symbol: "arrow.counterclockwise",
+                                        prominent: true, focused: isActive && focus == .detailReplay, accent: themeAccent)
+                    }
+                    .buttonStyle(FluxBareButtonStyle())
+                    .focusEffectDisabled()
+                    .guideFocus($focus, equals: .detailReplay)
+                    .guideMove { moveInDetail(from: .detailReplay, key: $0) }
+                    .accessibilityIdentifier("guide-detail-replay")
+                }
                 Button(action: leaveDetail) {
                     GuideActionPill(title: InterfaceLanguage.text("Retour au guide"), symbol: "chevron.backward",
                                     prominent: false, focused: isActive && focus == .detailBack, accent: themeAccent)
@@ -1090,6 +1223,7 @@ struct ProgrammeGuideView: View {
     // MARK: - Navigation
 
     private func handleAction(_ action: RemoteAction) -> Bool {
+        if searchingGuide { return false }
         if action == .back {
             if detail != nil { leaveDetail() } else { focus = nil; close() }
             return true
@@ -1097,13 +1231,13 @@ struct ProgrammeGuideView: View {
         if let detail {
             switch action {
             case .left:
-                focus = .detailWatch
+                moveInDetail(from: focus ?? .detailWatch, key: .leftArrow)
                 return true
             case .right:
-                focus = .detailBack
+                moveInDetail(from: focus ?? .detailWatch, key: .rightArrow)
                 return true
             case .select:
-                if focus == .detailBack { leaveDetail() } else { watch(detail.channel) }
+                if focus == .detailBack { leaveDetail() } else if focus == .detailReplay { watchReplay(detail) } else { watch(detail.channel) }
                 return true
             case .playPause:
                 watch(detail.channel)
@@ -1145,7 +1279,7 @@ struct ProgrammeGuideView: View {
 
     private func isToolbarTarget(_ target: Target) -> Bool {
         switch target {
-        case .day, .now, .earlier, .later, .close, .retry: return true
+        case .day, .now, .earlier, .later, .close, .retry, .search: return true
         default: return false
         }
     }
@@ -1153,6 +1287,7 @@ struct ProgrammeGuideView: View {
     private func activateToolbar(_ target: Target) {
         switch target {
         case .day(let offset): chooseDayOffset(offset)
+        case .search: startProgrammeSearch()
         case .now: showNow()
         case .earlier: shiftWindow(by: -Self.span)
         case .later: shiftWindow(by: Self.span)
@@ -1187,8 +1322,10 @@ struct ProgrammeGuideView: View {
     }
 
     private func moveInDetail(from target: Target, key: KeyEquivalent) {
-        if key == .leftArrow { focus = .detailWatch }
-        else if key == .rightArrow { focus = .detailBack }
+        let actions: [Target] = replayAvailable ? [.detailWatch, .detailReplay, .detailBack] : [.detailWatch, .detailBack]
+        guard let i = actions.firstIndex(of: target) else { return }
+        if key == .leftArrow { focus = actions[max(0, i - 1)] }
+        else if key == .rightArrow { focus = actions[min(actions.count - 1, i + 1)] }
     }
 
     private func moveInGrid(from listing: Listing, key: KeyEquivalent) {
@@ -1218,7 +1355,7 @@ struct ProgrammeGuideView: View {
                 cursorTime = max(windowStart, next.start)
                 destination = Listing(channel: listing.channel, programme: next)
             } else if key == .leftArrow {
-                if windowStart > anchorWindowStart {
+                if windowStart > anchorWindowStart || listing.channel.catchup != nil && windowStart > calendar.startOfDay(for: windowStart) {
                     shiftWindow(by: -Self.span, preferLast: true)
                     return
                 }
@@ -1244,7 +1381,23 @@ struct ProgrammeGuideView: View {
         focus = .listing(destination)
     }
 
+    private func replayItem(_ listing: Listing) -> IPTVItem? {
+        guard let programme = listing.programme, let channel = channels.item(id: listing.channel.id),
+              channel.sourceID == listing.channel.sourceID else { return nil }
+        return library.catchupItem(for: channel, programme: programme)
+    }
+
+    private func watchReplay(_ listing: Listing) {
+        guard let item = replayItem(listing) else {
+            replayAvailable = false
+            focus = .detailWatch
+            return
+        }
+        watch(item)
+    }
+
     private func openDetail(_ listing: Listing) {
+        replayAvailable = replayItem(listing) != nil
         highlighted = listing
         detail = listing
         claimFocus(.detailWatch)
@@ -1425,6 +1578,70 @@ private extension View {
         #else
         focused(binding, equals: value)
         #endif
+    }
+}
+#endif
+
+@MainActor extension IPTVLibrary {
+    func catchupItem(for channel: IPTVItem, programme: EPGProgramme) -> IPTVItem? {
+        guard programme.end <= Date(), mayOpen(channel),
+              CatchupPlayback.isAvailable(channel: channel, programme: programme),
+              let urls = try? playbackURLs(for: channel),
+              let replay = urls.lazy.compactMap({ CatchupPlayback.item(channel: channel, programme: programme, liveURL: $0) }).first else { return nil }
+        return authorizeReplay(replay, from: channel)
+    }
+}
+
+#if os(iOS)
+/// The phone's player opens the schedule of its active channel, in the chosen local day.
+struct MobileProgrammeSearch: View {
+    @EnvironmentObject private var library: IPTVLibrary
+    @Environment(\.dismiss) private var dismiss
+    let channel: IPTVItem
+    let watch: (IPTVItem) -> Void
+    @State private var date = Date()
+    @State private var query = ""
+    @State private var liveURLs: [URL] = []
+
+    var body: some View {
+        let start = Calendar.current.startOfDay(for: date)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
+        let programmes = library.programmes(for: channel, from: start, before: end, limit: 256)
+        NavigationStack {
+            List {
+                Section {
+                    Text(verbatim: channel.name)
+                    DatePicker("Date du programme", selection: $date, displayedComponents: .date)
+                    Text("Guide partiel · programmes déjà chargés pour cette chaîne.").font(.caption)
+                }
+                ForEach(programmes.filter { show in
+                    CatalogSearch.matches([show.title, show.subtitle, show.summary].compactMap { $0 }.joined(separator: " "), term: query)
+                }) { show in
+                    VStack(alignment: .leading) {
+                        Text(verbatim: show.title)
+                        Text(show.start, style: .time).font(.caption)
+                        if show.end <= Date(), CatchupPlayback.isAvailable(channel: channel, programme: show),
+                           liveURLs.contains(where: { CatchupPlayback.url(channel: channel, programme: show, liveURL: $0) != nil }) {
+                            Button("Revoir") {
+                                guard let replay = library.catchupItem(for: channel, programme: show) else { return }
+                                watch(replay)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Guide TV")
+            .searchable(text: $query, prompt: "Titre, chaîne ou résumé")
+            .toolbar { Button("Fermer") { dismiss() } }
+        }
+        .task(id: channel.id) {
+            guard library.mayOpen(channel) else { dismiss(); return }
+            liveURLs = (try? library.playbackURLs(for: channel)) ?? []
+            library.wantProgrammes(for: [channel])
+            await library.monitorGuide()
+        }
+        .onChange(of: library.personalSession) { _, _ in dismiss() }
+        .onChange(of: library.selectedSourceID) { _, _ in dismiss() }
     }
 }
 #endif

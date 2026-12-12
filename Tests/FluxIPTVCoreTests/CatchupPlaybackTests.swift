@@ -29,6 +29,21 @@ final class CatchupPlaybackTests: XCTestCase {
         XCTAssertEqual(replay.kind, .movie)
         XCTAssertNil(replay.xtreamStreamID)
     }
+    func testProviderZoneAndAmbiguousAutumnClock() throws {
+        let item = channel(IPTVCatchup(kind: .xtream, days: 7, timeZoneID: "Europe/Paris"), id: "42")
+        let live = URL(string: "https://example.test/live/u/p/42.ts")!
+        let formatter = ISO8601DateFormatter()
+        func replay(start: String) throws -> URL? {
+            let at = try XCTUnwrap(formatter.date(from: start))
+            let show = EPGProgramme(channelID: "1", title: "Test", start: at, end: at.addingTimeInterval(1800))
+            return CatchupPlayback.url(channel: item, programme: show, liveURL: live, now: at.addingTimeInterval(3600))
+        }
+        XCTAssertTrue(try XCTUnwrap(replay(start: "2026-03-29T01:15:00Z")).path.contains("2026-03-29:03-15"))
+        XCTAssertNil(try replay(start: "2026-10-25T00:15:00Z"))
+        XCTAssertNil(try replay(start: "2026-10-25T01:15:00Z"))
+        XCTAssertTrue(try XCTUnwrap(replay(start: "2026-10-25T02:15:00Z")).path.contains("2026-10-25:03-15"))
+    }
+
     func testTemplateUsesUTCAndRefusesUnknownTokensOrUnsafeScheme() throws {
         let live = URL(string: "https://example.test/live.ts")!
         let item = channel(IPTVCatchup(kind: .template, days: 7, mode: "default", template: "https://example.test/replay?start={utc}&end={utcend}&minutes={duration:60}"))
