@@ -7,11 +7,15 @@ import { fixtureBrowser } from "./remote-browser-smoke.mjs";
 const browser=await fixtureBrowser(), context=await browser.newContext({locale:"fr-FR",viewport:{width:1600,height:1000}});
 const root=resolve(fileURLToPath(new URL("../../web",import.meta.url)));
 const types={mjs:"text/javascript",js:"text/javascript",html:"text/html",css:"text/css",json:"application/json",svg:"image/svg+xml",png:"image/png"};
+const legacy=process.env.FLUX_QA_MODE==="androidtv";
+if(legacy) await context.addInitScript(()=>{delete Object.hasOwn;});
 const page=await context.newPage(),errors=[];
+let loadedTVBundle=false;
 let films=[1,2];
 const episodes=[1,2].map(n=>({id:100+n,title:"Révélation "+n,season:1,episode_num:n,container_extension:"mp4",info:{plot:"Dénouement "+n,movie_image:"https://dock.test/secret-"+n+".png"}}));
 await page.route("**/*",async route=>{
   const u=new URL(route.request().url()),action=u.searchParams.get("action");
+  if(u.pathname==="/tv-compat.js") loadedTVBundle=true;
   if(u.hostname==="media.test" && u.pathname==="/player_api.php"){
     let data=[];
     if(!action) data={user_info:{auth:1,status:"Active"}};
@@ -58,7 +62,7 @@ async function endVideo(){
   await page.waitForFunction(()=>document.querySelector("#player").ended);
 }
 try {
-  await page.goto("https://dock.test/");await page.locator(".welcome-load").click();await page.locator('[data-format="xtream"]').click();
+  await page.goto("https://dock.test/?platform="+(legacy ? "androidtv" : "web"));await page.locator(".welcome-load").click();await page.locator('[data-format="xtream"]').click();
   await page.locator("#server").fill("https://media.test");await page.locator("#username").fill("fixture");await page.locator("#password").fill("fixture");
   await page.locator("#source-options summary").click();await page.locator("#remember-source").check();await page.locator("#connect").click();await page.locator(".home-name").waitFor();
   await go("films");await btn("Filtres de recherche").focus();await page.keyboard.press("Enter");
@@ -97,6 +101,7 @@ try {
   await btn("Révéler cet épisode").click();
   await detail.getByRole("heading",{name:"Révélation 2",exact:true}).waitFor();await detail.getByText("Dénouement 2",{exact:true}).waitFor();
   assert.ok(await detail.locator('img[src*="secret-2"]').count()>0);assert.deepEqual(errors,[]);
-  console.log("Chrome · dossier intelligent créé, relancé et réévalué après marque manuelle, fin de lecture et nouveau catalogue ; spoilers masqués sur fiche, vignettes, liste du lecteur et épisode suivant ; révélation volontaire vérifiée.");
+  assert.equal(loadedTVBundle,legacy);
+  console.log((legacy ? "Chrome/bundle TV" : "Chrome")+" · dossier intelligent créé, relancé et réévalué après marque manuelle, fin de lecture et nouveau catalogue ; spoilers masqués sur fiche, vignettes, liste du lecteur et épisode suivant ; révélation volontaire vérifiée.");
 } catch(error){console.error(stage,error.message?.slice(0,600),errors,await page.locator("#dock").innerText(),await page.evaluate(()=>JSON.parse(localStorage.getItem("dockiptv.personal-library.v1"))?.profiles?.[0]?.smartShelves?.map(x=>x.name)),new URL(page.url()).hash,await page.locator("#source-result").textContent(),(await page.locator("main").textContent()).slice(0,240),(await page.locator("dialog[open]").allTextContents()).map(s=>s.slice(0,380)));throw error;}
 finally {await browser.close();}
