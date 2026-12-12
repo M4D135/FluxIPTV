@@ -87,7 +87,9 @@ final class IPTVLibrary: ObservableObject {
     /// The titles of a kind already sorted in a chosen order (lot C, mission
     /// 0.9.64): the first titles in an order are sorted away from the main
     /// thread, and the result is kept for the next time, until a new list is
-    /// installed.
+    /// installed. What the kept result holds are the places of its titles,
+    /// not copies of them (lot C2): a sorted list of 120 000 titles cost a
+    /// copy of 47 MB beside the index, it keeps a table of places now.
     private var orderCache: [IPTVMediaKind: [CatalogOrder: CatalogResults]] = [:]
     private var detailCache: [String: IPTVTitleInfo] = [:]
     private var detailOrder: [String] = []
@@ -755,13 +757,17 @@ final class IPTVLibrary: ObservableObject {
             // The first titles in this order are sorted away from the main
             // thread, as a search is: the list in front keeps its order
             // until the new one is ready, and the sorted list is kept for
-            // the next time (lot C).
+            // the next time (lot C). On a modest machine the sort owes the
+            // remote its cores first, and a sort whose task was cancelled
+            // stops between tranches and is never kept (lot C2).
             let index = catalogIndex
             filterTask = Task { @MainActor [weak self] in
                 guard !Task.isCancelled else { return }
-                let worker = Task.detached(priority:.userInitiated) { index.unfiltered(kind, order: order) }
-                let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
-                guard let self, !Task.isCancelled, self.filterToken == token else { return }
+                let worker = Task.detached(priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) {
+                    try index.unfiltered(kind, order: order)
+                }
+                let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
+                guard let self, !Task.isCancelled, self.filterToken == token, let result else { return }
                 self.orderCache[kind, default: [:]][order] = result
                 self.catalogResults = result
                 self.reconcileVisibleBrowsingSelection()
@@ -774,7 +780,10 @@ final class IPTVLibrary: ObservableObject {
         filterTask = Task { @MainActor [weak self] in
             if debounce { try? await Task.sleep(nanoseconds:150_000_000) }
             guard !Task.isCancelled else { return }
-            let worker = Task.detached(priority:.userInitiated) { try index.matching(kind:kind,search:term,membership:membership,countryCodes:country,order:order) }
+            // The search sorts what it keeps when an order is chosen (lot C):
+            // on a modest machine the sort owes the remote its cores first
+            // (lot C2, as P3), and a cancelled search stops between tranches.
+            let worker = Task.detached(priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) { try index.matching(kind:kind,search:term,membership:membership,countryCodes:country,order:order) }
             let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
             guard let self, !Task.isCancelled, self.filterToken == token else { return }
             if let result { self.catalogResults = result }
