@@ -263,12 +263,19 @@ enum PlaybackResumeSmoke {
         let context = CIContext()
         var samples = Set<Data>()
         var timestamps: [Double] = []
+        var lastFrameTime: Double?
+        defer {
+            if timestamps.count < 3 || samples.count < 3 || audio.blocks == 0 {
+                print("AV output clock=\(controller.player.currentTime().seconds) lastFrame=\(lastFrameTime.map { String($0) } ?? "none") distinct=\(samples.count) audio=\(audio.blocks) layerReady=\(controller.pictureLayer?.isReadyForDisplay == true)")
+            }
+        }
         try await wait("AVPlayer did not render distinct pictures near \(expected) s", seconds: 10) {
             let time = output.itemTime(forHostTime: CACurrentMediaTime())
             guard output.hasNewPixelBuffer(forItemTime: time) else { return false }
             var stamp = CMTime.invalid
-            guard let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &stamp),
-                  stamp.seconds >= expected - 1, stamp.seconds <= expected + 10,
+            guard let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &stamp) else { return false }
+            lastFrameTime = stamp.seconds
+            guard stamp.seconds >= expected - 1, stamp.seconds <= expected + 10,
                   controller.pictureLayer?.isReadyForDisplay == true else { return false }
             let image = CIImage(cvPixelBuffer: frame)
             let sample = image.transformed(by: CGAffineTransform(scaleX: 16 / image.extent.width, y: 12 / image.extent.height))
@@ -519,6 +526,16 @@ enum PlaybackResumeSmoke {
             guard playback.playbackError == nil, playback.engine == engine.preferred, playback.playingItem?.id == nextID else {
                 throw SmokeFailure(playback.playbackError ?? "Recovery changed the engine or selected media")
             }
+            func decoderTime() -> Double {
+                if engine == .native { return playback.player.currentTime().seconds }
+                return (vlcDecoder(playback)?.time.value?.doubleValue ?? .nan) / 1000
+            }
+            // Record the start before AppKit takes the focus and animates the window. An
+            // episode can be past ten seconds by the time the fullscreen picture is probed.
+            let initialTime = decoderTime()
+            guard initialTime.isFinite, initialTime >= -1, initialTime < 10 else {
+                throw SmokeFailure("A fresh \(kind.rawValue) began at \(initialTime) s after the prior title")
+            }
             if engine == .vlc, kind == .movie {
                 lateStops.isSuspended = false
                 try await wait("Late VLC stop commands did not finish") { lateStops.operationCount == 0 }
@@ -550,8 +567,10 @@ enum PlaybackResumeSmoke {
                 print("AVPlayer · transport notification, reopened movie, bookmark, measured report and stale-end rejection")
             }
             func checkRecoveredOutput() async throws {
-                if engine == .native { try await checkAV(playback, expected: kind == .movie ? playback.player.currentTime().seconds : 0) }
-                else { try await checkVLC(playback, expected: 0) }
+                let clock = decoderTime()
+                guard clock.isFinite else { throw SmokeFailure("No decoder clock to verify \(kind.rawValue)") }
+                if engine == .native { try await checkAV(playback, expected: max(0, clock)) }
+                else { try await checkVLC(playback, expected: max(0, clock)) }
             }
             #if os(macOS)
             // No window gets the focus while the screen is locked:
