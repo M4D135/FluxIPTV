@@ -43,7 +43,7 @@ réécriture, puis publié depuis `c92ffec`.
   - 61 fichiers du site identiques au dépôt, `version.json` à 0.9.66 (109) ;
   - le Mac est signé du même certificat que les versions publiées, l'APK du certificat de `release-cert.sha256` ;
   - l'annonce Sparkle donne la 0.9.66.
-- Apple TV, le 12/12 vers 22 h 40, sur le go de David : la 109 est installée sur « Chambre » et « Séjour », sans être
+- Apple TV, le 12/12 vers 22 h 20, sur le go de David : la 109 est installée sur « Chambre » et « Séjour », sans être
   lancée ; aucun processus de l'appli après l'installation.
   - Au séjour, l'appli tournait en arrière-plan : David a dit « go sur sejour », elle a été fermée à distance
     (`fermer.py`).
