@@ -32,6 +32,33 @@ final class CatalogProjectionTests: XCTestCase {
         XCTAssertEqual(CatalogIndex(titles).unfiltered(.movie).all.items.count, titles.count)
     }
 
+    func testReplayOfCompletedWorkKeepsPositionAndManualMarkCanBeUndone() {
+        let hd = movie("a","Film HD"), uhd = movie("b","Film 4K"), versions = CatalogVersions([hd,uhd])
+        let first = Date(timeIntervalSince1970: 1), last = Date(timeIntervalSince1970: 2)
+        var history = ViewingHistory()
+        history.record(id: hd.id, seconds: 1000, duration: 1000, now: first)
+        history.record(id: uhd.id, seconds: 240, duration: 1000, now: last)
+        var merged = versions.reconciledHistory(history)
+        XCTAssertEqual(merged.resumeSeconds(for: hd.id),240); XCTAssertEqual(merged.entries[hd.id]?.completed,true)
+        history = ViewingHistory(); history.record(id: uhd.id, seconds: 150, duration: 1000, now: last)
+        history.markWatched(id: uhd.id)
+        merged = versions.reconciledHistory(history); merged.markUnwatched(id: hd.id)
+        XCTAssertEqual(merged.resumeSeconds(for: hd.id),150); XCTAssertEqual(merged.entries[hd.id]?.completed,false)
+    }
+
+    func testPreviousSourceCannotAliasAnAbsentIDAndEpisodesStaySeparate() {
+        let previous = CatalogVersions([movie("old","Film HD")])
+        let changedSource = CatalogVersions([movie("new","Film HD",source: UUID())], previous: previous)
+        XCTAssertNil(changedSource.representative(for: "old"))
+        let episode = { (id: String, number: Int) in
+            IPTVItem(id: id, sourceID: self.source, name: "Épisode", group: "", logoURL: nil,
+                     kind: .series, directURL: nil, xtreamStreamID: id, fileExtension: nil,
+                     details: IPTVDetails(year: "2020",tmdbID: "42"), seasonNumber: 1, episodeNumber: number)
+        }
+        let catalog = CatalogIndex([episode("e1",1),episode("e2",2)])
+        XCTAssertEqual(catalog.unfiltered(.series).all.items.count,2)
+    }
+
     func testComposedRuleAndUnknownDuration() throws {
         var history = ViewingHistory(); history.markWatched(id: "a")
         let a = movie("a","Café 2",director: "Agnès"), b = movie("b","Film 10",tmdb: "45")

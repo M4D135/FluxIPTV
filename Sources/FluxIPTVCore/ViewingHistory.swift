@@ -63,6 +63,18 @@ public struct ViewingHistory: Codable, Sendable {
         entries[id] = Entry(id: id, seconds: place, duration: old.duration, updated: old.updated)
     }
     public mutating func remove(id: String) { entries.removeValue(forKey: id) }
+    /// Reconcile old variant IDs in one write. A completed work can still have a
+    /// resumable rewatch, and a manual mark can carry an undo position.
+    mutating func reconcile(_ entriesToMerge: [Entry], into id: String) {
+        guard let latest = entriesToMerge.max(by: { a, b in
+            a.updated == b.updated ? a.id > b.id : a.updated < b.updated
+        }) else { return }
+        let completed = entriesToMerge.contains { $0.completed }
+        for old in entriesToMerge { entries.removeValue(forKey: old.id) }
+        entries[id] = Entry(id: id, seconds: latest.seconds, duration: latest.duration, updated: latest.updated,
+                            previouslyCompleted: completed ? true : nil, resumeAt: latest.resumeAt)
+    }
+
     public mutating func restoreEntries(_ ids: Set<String>, from previous: Self) {
         for id in ids { entries[id] = previous.entries[id] }
     }

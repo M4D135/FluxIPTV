@@ -21,6 +21,11 @@ public enum PersonalProfileStorage {
         let name = (Bundle.main.bundleIdentifier ?? "DockIPTV") + ".profile." + profileID
         return UserDefaults(suiteName: name)!
     }
+    public static func removeDomain(for id: String) {
+        guard id != "principal" else { return }
+        let domain = (Bundle.main.bundleIdentifier ?? "DockIPTV") + ".profile." + id
+        UserDefaults.standard.removePersistentDomain(forName: domain)
+    }
     public static func activate(_ id: String) {
         lock.lock()
         selected = id

@@ -47,7 +47,8 @@ public struct CatalogVersions: Sendable {
         }
         if let previous {
             for (id, key) in previous.workKeys where places[id] == nil {
-                guard let representative = representatives[key] else { continue }
+                guard let representative = representatives[key], let place = places[representative],
+                      key.hasPrefix(items[Int(place)].sourceID.uuidString + "|") else { continue }
                 aliases[id] = representative
                 keys[id] = key
             }
@@ -135,18 +136,7 @@ public struct CatalogVersions: Sendable {
         var result = history, grouped: [String: [ViewingHistory.Entry]] = [:]
         for entry in history.entries.values { grouped[representativeID(for: entry.id), default: []].append(entry) }
         for (id, entries) in grouped where entries.count > 1 || entries.first?.id != id {
-            guard let latest = entries.max(by: { $0.updated < $1.updated }) else { continue }
-            for entry in entries { result.remove(id: entry.id) }
-            if let resume = latest.resumeAt {
-                result.record(id: id, seconds: resume, duration: latest.duration, now: latest.updated)
-                result.markWatched(id: id, now: latest.updated)
-            } else {
-                if entries.contains(where: { $0.completed || $0.previouslyCompleted == true }) {
-                    result.record(id: id, seconds: latest.duration, duration: latest.duration, now: latest.updated)
-                    result.markWatched(id: id, now: latest.updated)
-                }
-                result.record(id: id, seconds: latest.seconds, duration: latest.duration, now: latest.updated)
-            }
+            result.reconcile(entries, into: id)
         }
         return result
     }
@@ -165,7 +155,8 @@ public struct CatalogVersions: Sendable {
         folded(value).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
     }
     private static func identity(_ item: IPTVItem) -> Identity? {
-        guard item.kind != .series || item.isSeriesCollection else { return nil }
+        guard item.seasonNumber == nil, item.episodeNumber == nil,
+              item.kind != .series || item.isSeriesCollection else { return nil }
         if item.kind == .live, item.epgChannelID?.isEmpty != false { return nil }
         let tmdb = item.details.tmdbID?.trimmingCharacters(in: .whitespacesAndNewlines)
         let validTMDB = tmdb.map { !$0.isEmpty && $0.count <= 9 && $0.first != "0" && $0.utf8.allSatisfy { (48...57).contains($0) } } ?? false
