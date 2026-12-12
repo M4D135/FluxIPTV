@@ -182,6 +182,10 @@ final class PlaybackController: ObservableObject {
     func setNextEpisodeEnabled(_ value: Bool) { nextEpisodeEnabled = value; PersonalProfileStorage.defaults.set(value, forKey: "fluxiptv.nextEpisode") }
     /// The film or episode that was read to its end, once; cleared when another one opens.
     @Published private(set) var endedItemID: String?
+    func adoptMigratedHistory(_ migrated: ViewingHistory) {
+        history = migrated
+    }
+
     func clearHistory() { history.clear(); pendingResume = nil; persistHistory() }
     func forgetProgress(_ id: String) { history.remove(id: id); persistHistory() }
     /// « Marquer comme vu » / « Marquer comme non vu » (David, 9/12).
@@ -232,7 +236,8 @@ final class PlaybackController: ObservableObject {
     var fallbackURLs: (IPTVItem) -> [URL] = { _ in [] }
     private var triedVersions: Set<String> = []
 
-    private var fallbackReferenceDuration: Double?
+    private var versionReferenceDuration: Double?
+    private var rewindAfterDurationCheck = false
 
     private func progressID(for item: IPTVItem) -> String {
         let own = "version:" + item.id
@@ -263,7 +268,7 @@ final class PlaybackController: ObservableObject {
         let collection = trackCollection
         let referenceDuration = lastReliableTime?.duration ?? history.entries[progressID(for: old)]?.duration
         play(option, urls: addresses, collection: collection)
-        if history.entries["version:" + option.id] == nil { fallbackReferenceDuration = referenceDuration }
+        if history.entries["version:" + option.id] == nil { versionReferenceDuration = referenceDuration }
         triedVersions = tried
     }
 
@@ -754,11 +759,16 @@ final class PlaybackController: ObservableObject {
         trackCollection = collection
         blindURLs = blind
         self.urls = PlaybackPlan.candidateURLs(urls)
-        if fromBeginning, history.entries[progressID(for: item)] != nil {
+        let previous = history.entries[progressID(for: item)]
+        if let previous, previous.duration > 0, history.entries["version:" + item.id] == nil,
+           item.kind == .movie, fallbackOptions(item).count > 1 {
+            versionReferenceDuration = previous.duration
+            rewindAfterDurationCheck = fromBeginning
+        } else if fromBeginning, previous != nil {
             rewindHistory(progressID(for: item))
             persistHistory()
         }
-        pendingResume = resumeEnabled && item.kind != .live ? history.resumeSeconds(for: progressID(for: item)) : nil
+        pendingResume = !fromBeginning && resumeEnabled && item.kind != .live ? history.resumeSeconds(for: progressID(for: item)) : nil
         startPlan(preview: preview)
     }
 
@@ -1509,8 +1519,8 @@ final class PlaybackController: ObservableObject {
     }
 
     private func checkOpeningPicture() {
-        if let reference = fallbackReferenceDuration, durationSeconds.isFinite, durationSeconds > 0, let item = playingItem {
-            fallbackReferenceDuration = nil
+        if let reference = versionReferenceDuration, durationSeconds.isFinite, durationSeconds > 0, let item = playingItem {
+            versionReferenceDuration = nil
             // Provider metadata can group the same film with a different cut. Never apply
             // a bookmark to that timeline; keep the work's existing history untouched.
             if !OnDemandRecovery.compatibleDuration(reference, durationSeconds) {
@@ -1518,7 +1528,11 @@ final class PlaybackController: ObservableObject {
                 persistHistory()
                 pendingResume = nil
                 resumeSeekIssued = false
+            } else if rewindAfterDurationCheck {
+                rewindHistory(progressID(for: item))
+                persistHistory()
             }
+            rewindAfterDurationCheck = false
         }
         if pictureDeadline == nil { pictureDeadline = Date().addingTimeInterval(12) }
         guard hasOpeningPicture() else { return }
@@ -2061,7 +2075,8 @@ final class PlaybackController: ObservableObject {
         recoveringVOD = false
         lastReliableTime = nil
         triedVersions = []
-        fallbackReferenceDuration = nil
+        versionReferenceDuration = nil
+        rewindAfterDurationCheck = false
         #if os(macOS)
         accountDiagnostic = nil
         #endif
