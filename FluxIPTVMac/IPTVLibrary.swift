@@ -548,11 +548,17 @@ final class IPTVLibrary: ObservableObject {
         }.value
     }
     func setFavorite(_ items: [IPTVItem], enabled: Bool, restore: [String: Bool]? = nil) {
+        var referencesChanged = false
         for item in items where mayOpen(item) {
             let list = FavoritePresets.defaultID(for: item.kind)
             let desired = restore?[item.id] ?? enabled
-            if (presets.list(id: list)?.itemIDs.contains(item.id) == true) != desired { _ = presets.toggle(item, in: list) }
+            let representative = catalogIndex.versions.representative(for: item.id) ?? item
+            if (presets.list(id: list)?.itemIDs.contains(representative.id) == true) != desired {
+                _ = presets.toggle(representative, in: list)
+                if rememberWorkReferences(of: item) { referencesChanged = true }
+            }
         }
+        if referencesChanged { persistIdentities() }
         persistPresets()
     }
 
@@ -671,7 +677,10 @@ final class IPTVLibrary: ObservableObject {
         return options.min() ?? item.sourceID.uuidString + ":work:" + StableID.hash(key)
     }
     func rememberIdentity(of item: IPTVItem) {
-        guard let key = catalogIndex.versions.key(for: item.id) else { return }
+        if rememberWorkReferences(of: item) { persistIdentities() }
+    }
+    private func rememberWorkReferences(of item: IPTVItem) -> Bool {
+        guard let key = catalogIndex.versions.key(for: item.id) else { return false }
         var changed = false
         if historyAnchors[key] == nil {
             let anchor = stableAnchor(for: key, item: item)
@@ -680,7 +689,7 @@ final class IPTVLibrary: ObservableObject {
         for variant in catalogIndex.versions.variants(for: item.id) where rememberedKeys[variant.id] == nil {
             rememberedKeys[variant.id] = key; changed = true
         }
-        if changed { persistIdentities() }
+        return changed
     }
     private func persistIdentities() {
         guard browsingDefaults != nil else { return }
@@ -2260,7 +2269,7 @@ final class IPTVLibrary: ObservableObject {
         // A star describes the title everywhere, not only in the list
         // currently selected in the sidebar. An explicit list still asks
         // about that one membership, for controls that edit just it.
-        if let id { return presets.list(id: id)?.itemIDs.contains(item.id) == true }
+        if let id { return presets.list(id: id)?.itemIDs.contains(catalogIndex.versions.representativeID(for: item.id)) == true }
         return favoriteMembership(of: item).isFavorite
     }
 

@@ -87,6 +87,12 @@ enum CatalogCountsSmoke {
         let chosen = library.preferredVersion(for: hd)
         let urls = try library.playbackURLs(for: chosen)
         precondition(chosen.id == uhd.id && urls.first == uhd.directURL)
+        let filmList = FavoritePresets.defaultID(for: .movie)
+        precondition(library.isFavorite(uhd, in: filmList))
+        library.setFavorite([uhd], enabled: false)
+        precondition(!library.isFavorite(hd, in: filmList))
+        library.setFavorite([uhd], enabled: true)
+        precondition(library.isFavorite(hd, in: filmList))
         let absent = try open([hd,stranger])
         precondition(absent.preferredVersion(for: hd).id == hd.id && absent.historyID(for: hd) == uhd.id)
         let returned = try open([hd,uhd,stranger])
@@ -118,7 +124,8 @@ enum CatalogCountsSmoke {
         precondition(returned.mayOpen(hd) && !returned.mayOpen(uhd) && !returned.mayOpen(stranger))
         precondition(returned.visibleDockShelf.sections[0].shortcuts.map(\.itemID) == [hd.id])
         precondition(returned.catalogItem(id: stranger.id) == nil && returned.variants(for: hd).map(\.id) == [hd.id])
-        precondition((try? returned.playbackURLs(for: stranger)) == nil && !returned.isFavorite(hd))
+        precondition((try? returned.playbackURLs(for: stranger)) == nil)
+        precondition(!returned.isFavorite(hd, in: FavoritePresets.defaultID(for: .movie)))
         let afterRestart = try open([hd,uhd,stranger]); precondition(afterRestart.personalProfile.id == childID)
         do {
             try afterRestart.selectProfile("principal", pin: "0000", beforeChange: {})
@@ -126,6 +133,32 @@ enum CatalogCountsSmoke {
         } catch { precondition(afterRestart.personalProfile.id == childID) }
         try afterRestart.selectProfile("principal", pin: "7619", beforeChange: {})
         precondition(afterRestart.isFavorite(hd) && afterRestart.preferredVersion(for: hd).id == uhd.id)
+        let rule = SmartShelfRule(name: "À reprendre", kind: .movie, query: CatalogQuery(watched: .progress),
+                                  order: .name, sourceID: source.id)
+        try afterRestart.editProfile { profile in
+            profile.smartShelves.append(rule)
+            profile.collections.append(PersonalCollection(name: "Ordre personnel", itemIDs: [stranger.id, hd.id]))
+        }
+        let folder = "smart:" + rule.id
+        func waitForFolder(_ library: IPTVLibrary, _ count: Int) async throws {
+            for _ in 0..<200 {
+                if library.ruleLists.first(where: { $0.id == folder })?.itemIDs.count == count { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            preconditionFailure("Le dossier n’a pas atteint le compte attendu " + String(count))
+        }
+        try await waitForFolder(afterRestart, 1)
+        let reopened = try open([hd,stranger])
+        try await waitForFolder(reopened, 1)
+        let filtered = await reopened.searchPersonal(kind: .movie, query: rule.query, languages: [], order: .name)
+        precondition(filtered.items.map(\.id) == [hd.id])
+        let collection = reopened.personalProfile.collections[0]
+        precondition(reopened.ruleOrder["collection:movie:" + collection.id] == [stranger.id, hd.id])
+        var watched = reopened.sessionHistory
+        watched.markWatched(id: reopened.historyID(for: hd))
+        reopened.updatePersonalHistory(watched)
+        try await waitForFolder(reopened, 0)
+        print("PASS: dossier intelligent conservé après relance, filtre hérité d’une version absente, marqué vu et collection ordonnée")
         print("PASS: migration et reprise par variante, flux choisi, relance, profil enfant, accès direct et PIN")
     }
 

@@ -22,6 +22,7 @@ import SwiftUI
         WindowGroup {
             ContentView(fixtureSelection: movie)
                 .environmentObject(library).environmentObject(playback)
+                .preferredColorScheme(.dark)
         }
     }
 }
