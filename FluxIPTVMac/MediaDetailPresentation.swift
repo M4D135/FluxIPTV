@@ -2248,8 +2248,8 @@ extension MediaDetailPresentation {
             selected = selectedEpisode.map { "episode:\($0.id)" }
         } else if value.hasPrefix("season:"), old?.hasPrefix("season:") != true {
             selected = selectedSeason.map { "season:\($0.number)" }
-        } else if ["favorite", "watched", "description"].contains(value), old?.hasPrefix("season:") == true,
-                  selectedEpisode != nil, !startingPlayback {
+        } else if old?.hasPrefix("season:") == true, selectedEpisode != nil, !startingPlayback,
+                  detailActionRow.contains(value) {
             selected = "play"
         } else { return nil }
         return selected == value ? nil : selected
