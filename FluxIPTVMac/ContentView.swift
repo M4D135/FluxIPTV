@@ -2654,8 +2654,11 @@ struct FluxScreen: View, Equatable {
         let token=UUID(); caseToken=token
         searchFocus=false
         heldSeasonNumber=season;heldEpisodeID=episodeID
-        heldDetails=item.details;heldCredits=library.knownInfo(for: item)?.credits ?? IPTVTitleInfo(item: item).credits
-        heldInfo=library.knownInfo(for: item).map { (item.id, $0) }
+        let cached = library.knownInfo(for: item)
+        let initial = cached ?? IPTVTitleInfo(item: item)
+        heldDetails = initial.details
+        heldCredits = initial.credits
+        heldInfo = (item.id, initial)
         #if os(tvOS)
         deskReturnTarget = nil
         #endif
@@ -2671,7 +2674,12 @@ struct FluxScreen: View, Equatable {
                 withAnimation(caseOpening) { caseExpanded = true }
             }
         }
-        requestCaseDetails(item,token:token)
+        if cached == nil, item.xtreamStreamID != nil, library.selectedSource?.kind == .xtream {
+            requestCaseDetails(item, token: token)
+        } else {
+            caseDetailTask?.cancel()
+            caseDetailTask = nil
+        }
     }
     /// On a Mac the case of a fiche flies from its sleeve and back. The
     /// sleeves of an Apple TV lean under the remote and fly nowhere: there the
@@ -2782,7 +2790,8 @@ struct FluxScreen: View, Equatable {
         return playback.history.episodeToResume(among: episodes.map(\.id))
     }
     private func heldOverlay(_ item:IPTVItem,reader:ScrollViewProxy)->some View {
-        MediaDetailPresentation(item:item,details:heldDetails,
+        let info = library.knownInfo(for: item) ?? (heldInfo?.id == item.id ? heldInfo?.info : nil)
+        return MediaDetailPresentation(item:item,details:info?.details ?? heldDetails,
             close:{putCaseBack(reader:reader)},play:{playHeld()},
             playEpisode:{playHeldEpisode($0,$1)},favorite:{chooseFavorites(item, episode: $0)}, quickFavorite:{quickFavorite(item)},
             isFavorite:library.isFavorite(item),remoteEvent:caseRemoteEvent,
@@ -2790,8 +2799,8 @@ struct FluxScreen: View, Equatable {
             initialSeasonNumber:heldSeasonNumber,initialEpisodeID:heldEpisodeID ?? episodeToResume(in: heldSeasonNumber),
             suspended:modalOpen, automaticallyPreview: !returningToCase,
             expanded: usesDesk ? caseExpanded : true, hero: caseHero(item),
-            credits: library.knownInfo(for: item)?.credits ?? heldCredits,
-            info: library.knownInfo(for: item) ?? (heldInfo?.id == item.id ? heldInfo?.info : nil),
+            credits: info?.credits ?? heldCredits,
+            info: info,
             seasonChanged: { number in heldSeasonNumber = number; heldEpisodeID = nil; seasonNumber = number })
         .id(item.id)
         .frame(maxWidth:.infinity,maxHeight:.infinity)

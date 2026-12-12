@@ -1960,16 +1960,16 @@ final class IPTVLibrary: ObservableObject {
             return correctedInfo(cached, for: item)
         }
         let known = IPTVTitleInfo(item: item)
-        guard let source = sources.first(where: { $0.id == item.sourceID }), source.kind == .xtream,
-              let secret = try? unlockedSecret(for: item.sourceID), let server = try? IPTVURL.validated(secret.endpoint) else { return known }
+        guard let source = sources.first(where: { $0.id == item.sourceID }), source.kind == .xtream else { return known }
         // What the device kept of this title opens from its disk, not from its provider.
         if let kept = await titleInfoStore.read(item), !Task.isCancelled, token == loadID, session == personalSession {
             keepDetail(kept, for: item)
             return correctedInfo(kept, for: item)
         }
-        guard token == loadID, session == personalSession else { return known }
+        guard !Task.isCancelled, token == loadID, session == personalSession,
+              let secret = try? unlockedSecret(for: item.sourceID), let server = try? IPTVURL.validated(secret.endpoint) else { return known }
         guard let result = try? await XtreamClient().fetchTitleInfo(server: server, username: secret.username, password: secret.password, item: item),
-              !Task.isCancelled, token == loadID else { return known }
+              !Task.isCancelled, token == loadID, session == personalSession, mayOpen(item) else { return known }
         keepDetail(result, for: item)
         Task.detached(priority: .utility) { [titleInfoStore] in await titleInfoStore.write(result, for: item) }
         return correctedInfo(result, for: item)
