@@ -828,22 +828,33 @@ extension View {
         self.textFieldStyle(.roundedBorder)
         #endif
     }
+    /// The panel supplies its own themed surface. Let that material sample the
+    /// presenting scene instead of the sheet controller's opaque background.
+    func fluxSheet<Panel: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+                                @ViewBuilder content: @escaping () -> Panel) -> some View {
+        sheet(isPresented: isPresented, onDismiss: onDismiss) { content().presentationBackground(.clear) }
+    }
+    func fluxSheet<Item: Identifiable, Panel: View>(item: Binding<Item?>,
+                                                     @ViewBuilder content: @escaping (Item) -> Panel) -> some View {
+        sheet(item: item) { value in content(value).presentationBackground(.clear) }
+    }
+
     /// A form takes the whole television screen, where a sheet would cut it
     /// and make it scroll; elsewhere it stays a sheet.
     @ViewBuilder func fluxFormCover<Content: View>(isPresented: Binding<Bool>,
                                                    @ViewBuilder content: @escaping () -> Content) -> some View {
         #if os(tvOS)
-        fullScreenCover(isPresented: isPresented, content: content)
+        fullScreenCover(isPresented: isPresented) { content().presentationBackground(.clear) }
         #else
-        sheet(isPresented: isPresented, content: content)
+        fluxSheet(isPresented: isPresented, content: content)
         #endif
     }
     @ViewBuilder func fluxFormCover<Item: Identifiable, Content: View>(item: Binding<Item?>,
                                                                        @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         #if os(tvOS)
-        fullScreenCover(item: item, content: content)
+        fullScreenCover(item: item) { value in content(value).presentationBackground(.clear) }
         #else
-        sheet(item: item, content: content)
+        fluxSheet(item: item, content: content)
         #endif
     }
     @ViewBuilder func fluxSheetSize(width: CGFloat, height: CGFloat? = nil) -> some View {

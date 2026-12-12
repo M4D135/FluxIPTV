@@ -133,8 +133,7 @@ struct ScreenCalibrationView: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 44).padding(.vertical, 34)
-        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+        .fluxWindow(radius: 30)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

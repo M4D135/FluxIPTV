@@ -62,7 +62,7 @@ struct RemoteKeySettings: View {
         .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: Desk.pt(18)))
         .onAppear { keys.configuring = true }
         .onDisappear { keys.configuring = false; keys.cancelCapture(); keys.releaseAll() }
-        .sheet(isPresented: Binding(get: { keys.captureVisible }, set: { if !$0 { keys.cancelCapture() } })) {
+        .fluxSheet(isPresented: Binding(get: { keys.captureVisible }, set: { if !$0 { keys.cancelCapture() } })) {
             RemoteKeyCaptureView()
         }
         .alert("Réinitialiser ce profil ?", isPresented: $resetting) {

@@ -384,7 +384,7 @@ struct ProgrammeGuideView: View {
             claimFocus(.listing(listing))
             returnToListing = nil
         }
-        .sheet(isPresented: $searchingGuide, onDismiss: {
+        .fluxSheet(isPresented: $searchingGuide, onDismiss: {
             searchSnapshot = []; searchMatches = []
             if let selected = searchSelection, channels.item(id: selected.channel.id) == selected.channel {
                 searchSelection = nil
@@ -516,6 +516,7 @@ struct ProgrammeGuideView: View {
             Button("Retour au guide") { searchingGuide = false }.deskKey()
         }
         .padding(Desk.tv(24))
+        .fluxWindow(radius: Desk.tv(26))
         .task(id: guideQuery) {
             let terms = String(decoding: CatalogSearch.fold(guideQuery), as: UTF8.self).split(separator: " ").map(String.init)
             searchMatches = []
@@ -1630,6 +1631,8 @@ struct MobileProgrammeSearch: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .fluxWindow(radius: Desk.pt(26))
             .navigationTitle("Guide TV")
             .searchable(text: $query, prompt: "Titre, chaîne ou résumé")
             .toolbar { Button("Fermer") { dismiss() } }

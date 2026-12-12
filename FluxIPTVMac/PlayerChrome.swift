@@ -160,7 +160,7 @@ struct PlayerTimeline: View {
                     if preview.image == nil { Text("Aperçu indisponible").font(.caption) }
                     Text(verbatim: PlaybackController.timeLabel(preview.seconds)).monospacedDigit()
                 }
-                .padding(6).background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
+                .padding(6).fluxThemedMedia(radius: Desk.pt(8))
                 .alignmentGuide(.top) { $0.height + 4 }
                 .allowsHitTesting(false)
                 .accessibilityLabel("Position de lecture")
