@@ -6,32 +6,43 @@ Branche de travail `work/dock-evolution-mac-20261212`, issue de `f922f81`. Branc
 
 Les entrées indiquent le parcours cible. La preuve courante figure dans la dernière colonne et le journal ci-dessous.
 
-| Point | Responsable | Dépendance | Entrée | Fichiers principaux | Contrôle attendu | État |
-|---|---|---|---|---|---|---|
-| F01 · Une seule œuvre, plusieurs versions accessibles | Catalogue Apple / Web | Identités et profil | Fiche → Versions | CatalogIndex.swift, app.mjs | Disparition et retour de variante | À qualifier |
-| F02 · Dossiers intelligents dans le Dock | Catalogue Apple / Web | Identités et profil | Favoris et Dock | CatalogIndex.swift, app.mjs | Règle réévaluée après vu | À qualifier |
-| F03 · Recherche enrichie et filtres combinables | Catalogue Apple / Web | Identités et profil | Recherche et guide | CatalogIndex.swift, app.mjs | Filtres composés et annulation | À qualifier |
-| F04 · Replay fournisseur depuis le guide | Lecteur Apple / Web | Identités et profil | Guide → Revoir | ProgrammeGuideView.swift, catalogue.mjs | Archive datée suivie du direct | À qualifier |
-| F05 · Accueil configurable et choix selon le temps disponible | Bibliothèque Apple / Web | Identités et profil | Accueil → Rangées | IPTVLibrary.swift, personal-library.mjs | Reclassement et durée connue | À qualifier |
-| F06 · Séries suivies et nouveaux épisodes disponibles | Bibliothèque Apple / Web | Identités et profil | Fiche série → Suivre | IPTVLibrary.swift, personal-library.mjs | Inventaire complet puis nouvel épisode | À qualifier |
-| F07 · Protection contre les spoilers | Bibliothèque Apple / Web | Identités et profil | Profil → Masquer les spoilers | IPTVLibrary.swift, personal-library.mjs | Titres et images en lecture | À qualifier |
-| F08 · Collections et sagas ordonnées | Bibliothèque Apple / Web | Identités et profil | Favoris → Collections | IPTVLibrary.swift, personal-library.mjs | Ordre après restauration | À qualifier |
-| F09 · Corriger localement une fiche ou une affiche | Bibliothèque Apple / Web | Identités et profil | Fiche → Corriger | IPTVLibrary.swift, personal-library.mjs | Rétablissement des données fournisseur | À qualifier |
-| F10 · Masquage, sélection multiple et annulation | Bibliothèque Apple / Web | Identités et profil | Catalogue → Sélection | IPTVLibrary.swift, personal-library.mjs | Annulation et portée source | À qualifier |
-| F11 · Bilan des changements après actualisation | Bibliothèque Apple / Web | Identités et profil | Sources → Actualiser | IPTVLibrary.swift, personal-library.mjs | Échec réseau sans retraits | À qualifier |
-| F12 · Reconnexion VOD sans perdre la reprise | Lecteur Apple / Web | Session de lecture | Lecteur de films et séries | PlaybackController.swift, player.mjs | Coupure puis reprise bornée | À qualifier |
-| F13 · Variante de secours proposée explicitement | Lecteur Apple / Web | Identités et profil | Lecteur → Autre version | PlaybackController.swift, player.mjs | Échec puis choix explicite | À qualifier |
-| F14 · Préférences audio et sous-titres cohérentes | Lecteur Apple / Web | Session de lecture | Lecteur → Langues | PlaybackController.swift, player.mjs | Ordre des pistes et sous-titres forcés | À qualifier |
-| F15 · Diagnostic lisible et exportable | Lecteur Apple / Web | Session de lecture | Lecteur → Diagnostic | PlaybackController.swift, player.mjs | Rapport expurgé | À qualifier |
-| F16 · Aperçus pendant la recherche temporelle | Lecteur Apple / Web | Session de lecture | Lecteur → Position | PlaybackController.swift, player.mjs | Changement rapide de position | À qualifier |
-| F17 · Minuterie et arrêt après des épisodes | Lecteur Apple / Web | Session de lecture | Lecteur → Minuterie | PlaybackController.swift, player.mjs | Fin en double et minuterie | À qualifier |
-| F18 · Profils locaux et profil enfant | Bibliothèque Apple / Web | Identités et profil | Réglages → Profils | IPTVLibrary.swift, personal-library.mjs | Migration et refus enfant | À qualifier |
-| F19 · Sauvegarde et restauration portables | Intégration | Identités et profil | Réglages → Sauvegarde | IPTVLibrary.swift, personal-library.mjs | Import Apple et web réciproque | À qualifier |
-| F20 · Confort canapé et accessibilité | Bibliothèque Apple / Web | Catalogue et environnement | Réglages → Confort | IPTVLibrary.swift, personal-library.mjs | Focus, contraste et taille | À qualifier |
-| F21 · Fiches plus rapides sur les petites machines | Intégration | Catalogue et environnement | Ouverture de fiche | CatalogIndex.swift, app.mjs | Froid/chaud sur même appareil | À qualifier |
-| F22 · Tri naturel avec le coût du tri rapide | Catalogue Apple / Web | Catalogue et environnement | Catalogue → Tri | CatalogIndex.swift, app.mjs | 60 000 et 165 000 entrées | À qualifier |
-| F23 · Sélecteur de pays/langues, clavier et sélection multiple | Intégration | Catalogue et environnement | Pays et langues → Recherche | LiveCountryPicker.swift, TVRemoteNavigationTests.swift | Clavier, Menu, ES et IT | À qualifier |
-| F24 · Qualification réelle Apple TV HD/4K et lecture | Intégration | Catalogue et environnement | Appareils et distribution | scripts/, ports/ | Parcours sur HD et 4K | À qualifier |
+| Point | Parcours dans l’application | Fichiers ou modules | Preuve et portée |
+|---|---|---|---|
+| F01 · Versions | Fiche → Ma bibliothèque / Versions → version ou Automatique | CatalogVersions, CatalogIndex, profile-catalog, catalog-versions | Tests Swift/JS des éditions, années, sources et variantes disparues. Chrome lit le fichier 4K explicitement choisi. Banc Mac sur les favoris, la reprise et la relance. |
+| F02 · Dossiers intelligents | Recherche et dossiers → enregistrer la règle → Dock | SmartShelf, PersonalSearchPanel, personal-panels | Requête composée, état vu et contenu inconnu exercés dans le cœur. Le parcours de création entièrement à la télécommande reste à qualifier. |
+| F03 · Recherche | Recherche → filtres combinés ; guide → recherche dans les horaires chargés | CatalogQuery, PersonalSearchPanel, ProgrammeGuideView, catalog-discovery | Tests de filtre, de normalisation et des durées absentes. Le guide indique sa couverture. ES/IT et le clavier ont un contrôle tvOS distinct en F23. |
+| F04 · Replay | Guide → émission passée → Revoir → direct | CatchupPlayback, ProgrammeGuideView, playback-experience, playlist-guide | Chrome lit le replay XMLTV de la fixture puis le direct. Le banc Apple vérifie l’archive calculée et le retour. Les horloges et modèles non documentés des fournisseurs réels restent propres à la source. |
+| F05 · Accueil | Ma bibliothèque → accueil, ordre et temps disponible | PersonalLibraryPanel, HomeShelfView, personal-panels, app | Raccordé au profil et aux durées connues. Cas métier des durées manquantes vérifiés. Parcours de toutes les rangées sur chaque appareil à qualifier. |
+| F06 · Suivis | Fiche série → suivre → séries suivies | PersonalLibrary, IPTVLibrary, catalog-observations | Référence initiale, inventaire suivant, échec et acquittement couverts par tests métier. La vérification avec une série fournisseur évoluant entre deux dates reste ouverte. |
+| F07 · Spoilers | Préférence du profil, listes et offre d’épisode suivant | IPTVLibrary, EpisodeCard, profile-catalog, app | Protection appliquée aux données affichées. Parcours tvOS du bandeau en lecture. Audit visuel exhaustif d’un profil avec masquage activé sur matériel à faire. |
+| F08 · Collections | Bibliothèque → collections, ordre et prochain titre | PersonalCollection dans PersonalLibrary, PersonalLibraryPanel, personal-panels | Ordre et sauvegarde testés dans les modèles. Import d’une collection Apple ↔ web rejoué. |
+| F09 · Corrections locales | Fiche → Ma bibliothèque → corriger ou rétablir | PersonalMetadataOverride, PersonalLibraryPanel, personal-panels | Validation métier des titres et images, restauration de la source. L’export Apple écarte les chemins d’images non reconnus comme publics. |
+| F10 · Masquage et actions groupées | Recherche → sélectionner → masquer ou ajouter → annuler | PersonalSearchPanel, profile-catalog, personal-panels | Filtrage appliqué avant regroupement. Protection enfant testée par commande directe et au navigateur. |
+| F11 · Changements | Après une actualisation réussie → bilan → ajouts / acquitter | PersonalProfileStorage, IPTVLibrary, catalog-observations | Premier état de référence, catalogue vide et relance couverts dans les tests des deux cœurs. |
+| F12 · Reconnexion | Lecteur → interruption d’un film ou d’une série | PlaybackController, PlaybackExperience, player | Banc AVPlayer sur média synthétique. Budget, pause, fin, changements de session et position repris dans les tests de contrôleur JS. |
+| F13 · Secours | Erreur du lecteur → Autre version → choix explicite | PlaybackController, CatalogVersions, playback-experience | Banc Mac sur le changement effectif de média et la position. Modèles séparés et interdictions enfant contrôlés. |
+| F14 · Pistes | Réglages de lecture → langues ; lecteur → pistes | PlaybackLanguagePolicy, TrackMemory, playback-experience | Tests des priorités, de l’ordre changé et des pistes forcées. La capacité audio et les pistes exposées dépendent du moteur et du média. |
+| F15 · Diagnostic | Lecteur / Réglages → diagnostic → exporter | PlaybackExperience, PlaybackSettingsView, playback-panels | Chrome a exporté le diagnostic d’une vidéo réellement décodée. Le JSON autorise uniquement les mesures prévues. |
+| F16 · Vignettes de position | Lecteur → déplacement sur la barre | PlayerChrome, PlaybackController, playback-experience | Banc AVPlayer sur image du décodeur actif, instant différent et vignette absente. La lecture native externe et les surfaces vidéo non accessibles n’exposent pas nécessairement d’image. |
+| F17 · Minuterie | Lecteur → minuterie en minutes ou après N épisodes | PlaybackController, PlaybackSettingsView, playback-experience | Horloge contrôlée et fin répétée. Banc AVPlayer avec arrêt avant l’épisode suivant. Panneau exercé au navigateur. |
+| F18 · Profils | Réglages → profils, autorisations, code parental | PersonalProfileStorage, IPTVLibrary, profile-session, personal-library | Relance et ancien domaine sur Mac. Chrome a contrôlé la sortie verrouillée et refusé l’ouverture directe d’un contenu interdit. |
+| F19 · Sauvegarde | Profil adulte → sauvegarde → aperçu, association et ajout | PersonalBackupTransfer, PersonalBackupView, personal-backup | Test réciproque réel sur deux sérialiseurs. Références absentes, ambiguïtés, relecture déjà vue, reprise manuelle et plus de 1 000 entrées testées. La copie locale tvOS utilise le cache. |
+| F20 · Confort et focus | Réglages du profil ; guide, fenêtres et lecteur | GlassStyle, ThemeWindows, EpisodeCard, PersonalLibraryPanel, style.css | Captures tvOS et test de pixels du cadre sur deux épisodes. Le focus change indépendamment de l’épisode en lecture. Le test ne remplace pas un essai VoiceOver/TV physique. |
+| F21 · Fiches | Ouvertures à froid, à chaud et alternées | ContentView, IPTVLibrary, TVDisplayPerformance, test-tvos-display-performance.py | Banc tvOS Release sur 120 000 films synthétiques. Résultats de comparaison consignés dans les mesures ci-dessous. |
+| F22 · Tri naturel | Catalogue → ordre alphabétique | CatalogIndex, catalog-versions, catalog-discovery | Trois passages sur 60 000 et 165 000 entrées. Mesures ci-dessous. |
+| F23 · Filtres et clavier | Pays/langues → recherche, Menu, sélection multiple et réouverture | LiveCountryPicker, TVRemoteNavigationTests | Simulateur tvOS 27.2. Clavier, ES, ES+IT, IT, retour au menu et favoris sous filtre réussis. L’incident signalé n’a pas été reproduit sur la base de départ. |
+| F24 · Appareils | Chambre / Séjour, moteurs et sorties vidéo | scripts, ports, archives de qualification | Inspection de l’état installé. Tests de télécommande, zapping, HDR, audio, cadence et mémoire sur ces deux Apple TV physiques encore ouverts. |
+
+## Mesures du grand catalogue
+
+Trois passages en mode optimisé sur le Mac arm64. La série native mesure la création de l’index fournisseur puis un tri sur le même jeu mélangé. La série JS mesure la projection, puis le tri à froid et à chaud. Les valeurs sont les médianes sauf la pause JS indiquée comme maximum.
+
+| Catalogue | Swift, index avant → après | Swift, tri avant → après | Pic RSS Swift avant → après | JS, tri avant → après à froid | Projection JS | Tri JS à chaud |
+|---|---:|---:|---:|---:|---:|---:|
+| 60 000 | 156,8 → 230,5 ms | 26,5 → 18,1 ms | 51,0 → 53,2 Mio | 634 → 408 ms | 141 ms | < 0,01 ms |
+| 165 000 | 320,1 → 522,3 ms | 69,1 → 47,1 ms | 114,7 → 120,5 Mio | 2 249 → 1 410 ms | 435 ms | < 0,01 ms |
+
+L’index des variantes augmente le coût d’entrée et la mémoire. En JS, la projection avec cache du tri retient environ 10 et 30,1 Mio sur les deux volumes, contre 0,84 et 2,44 Mio pour le tri historique seul. Le plus long intervalle entre deux rendus de contrôle du banc JS a atteint 65 et 122 ms. Ces mesures sur le Mac ne caractérisent pas la fluidité d’une télécommande sur Apple TV HD. Le banc JS est disponible dans `Tests/Web/catalog-performance.mjs`.
 
 ## Journal du 12 décembre
 
