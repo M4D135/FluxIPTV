@@ -345,7 +345,7 @@ final class IPTVLibrary: ObservableObject {
     }
     private func rebuildRuleLists() {
         rulesTask?.cancel()
-        let profile = personalProfile, index = catalogIndex, history = sessionHistory
+        let profile = personalProfile, index = catalogIndex, history = sessionHistory, anchors = historyAnchors
         let source = selectedSourceID
         guard !profile.smartShelves.isEmpty || !profile.collections.isEmpty else { ruleLists = []; ruleOrder = [:]; return }
         let worker = Task.detached(priority: .utility) { () throws -> ([FavoritePreset], [String: [String]]) in
@@ -353,7 +353,7 @@ final class IPTVLibrary: ObservableObject {
             for rule in profile.smartShelves where rule.enabled != false && (rule.sourceID == nil || rule.sourceID == source) {
                 try Task.checkCancellation()
                 let result = try index.matching(kind: rule.kind, search: rule.query.text, countryCodes: Set(rule.languageCodes ?? []), order: rule.order,
-                                                query: rule.query, history: history)
+                                                query: rule.query, history: history, historyAnchors: anchors)
                 let ids = result.all.items.map(\.id)
                 let listID = "smart:" + rule.id
                 lists.append(FavoritePreset(id: listID, kind: rule.kind, name: rule.name, itemIDs: Set(ids), isDefault: false))
@@ -529,9 +529,9 @@ final class IPTVLibrary: ObservableObject {
     }
     func searchPersonal(kind: IPTVMediaKind, query: CatalogQuery, languages: Set<String>, order: CatalogOrder) async -> CatalogSlice {
         guard query.isValid else { return CatalogSlice() }
-        let index = catalogIndex, history = sessionHistory
+        let index = catalogIndex, history = sessionHistory, anchors = historyAnchors
         let worker = Task.detached(priority: .userInitiated) { try index.matching(kind: kind, search: query.text,
-            countryCodes: languages, order: order, query: query, history: history).all }
+            countryCodes: languages, order: order, query: query, history: history, historyAnchors: anchors).all }
         return await withTaskCancellationHandler(operation: { (try? await worker.value) ?? CatalogSlice() }, onCancel: { worker.cancel() })
     }
     func changedItems(_ changes: PersonalCatalogueChanges) async -> [IPTVItem] {
@@ -1212,7 +1212,7 @@ final class IPTVLibrary: ObservableObject {
         // A list of favourites, a section of the dock and « À reprendre » show all they hold:
         // the languages kept of a kind sort its catalogue, not what the user kept (David, 10/12).
         let country = searchScreen ? advancedLanguages : (membership != nil || continueOnly ? [] : countryCodes)
-        let query = advancedQuery.hasFilters ? advancedQuery : nil, history = sessionHistory
+        let query = advancedQuery.hasFilters ? advancedQuery : nil, history = sessionHistory, anchors = historyAnchors
         let order = searchScreen ? (advancedOrder ?? keptOrder(for: kind)) : keptOrder(for: kind)
         let base = catalogIndex.unfiltered(kind)
         if scopeGroupRevision != base.revision || scopeGroupCodes != countryCodes {
@@ -1260,7 +1260,7 @@ final class IPTVLibrary: ObservableObject {
             // The search sorts what it keeps when an order is chosen (lot C):
             // on a modest machine the sort owes the remote its cores first
             // (lot C2, as P3), and a cancelled search stops between tranches.
-            let worker = Task.detached(priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) { try index.matching(kind:kind,search:term,membership:membership,countryCodes:country,order:order,query:query,history:history) }
+            let worker = Task.detached(priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) { try index.matching(kind:kind,search:term,membership:membership,countryCodes:country,order:order,query:query,history:history,historyAnchors:anchors) }
             let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
             guard let self, !Task.isCancelled, self.filterToken == token else { return }
             if let result { self.catalogResults = result }

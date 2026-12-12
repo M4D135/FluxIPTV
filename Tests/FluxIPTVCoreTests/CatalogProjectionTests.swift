@@ -26,6 +26,19 @@ final class CatalogProjectionTests: XCTestCase {
         XCTAssertEqual(CatalogIndex([uhd, hd]).versions.choice(for: hd, preferences: restored).id, uhd.id)
     }
 
+    func testProgressFilterUsesTheSavedAnchorWhenTheOriginalVersionIsAbsent() throws {
+        let hd = movie("a", "Film HD"), uhd = movie("b", "Film 4K"), unrelated = movie("c", "Film 2", tmdb: "42")
+        let working = CatalogIndex([hd, uhd, unrelated]), refreshed = CatalogIndex([hd, unrelated])
+        let work = try XCTUnwrap(working.versions.key(for: uhd.id))
+        var history = ViewingHistory()
+        history.record(id: uhd.id, seconds: 100, duration: 3600)
+        for index in [working, refreshed] {
+            let progress = try index.matching(kind: .movie, search: "", countryCodes: [],
+                query: CatalogQuery(watched: .progress), history: history, historyAnchors: [work: uhd.id])
+            XCTAssertEqual(progress.all.items.map(\.id), [hd.id])
+        }
+    }
+
     func testEditionsYearsSourcesAndAmbiguousRecordsRemainSeparate() throws {
         let titles = [movie("a","Film HD"), movie("b","Film Extended HD"), movie("c","Film HD",year: "1980"),
                       movie("d","Film HD",year: ""), movie("e","Film HD",source: UUID())]

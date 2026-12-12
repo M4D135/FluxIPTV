@@ -845,7 +845,7 @@ public struct CatalogIndex: Sendable {
     }
 
     public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCodes: Set<String>, order: CatalogOrder = .provider,
-                         query: CatalogQuery? = nil, history: ViewingHistory = ViewingHistory()) throws -> CatalogResults {
+                         query: CatalogQuery? = nil, history: ViewingHistory = ViewingHistory(), historyAnchors: [String: String] = [:]) throws -> CatalogResults {
         guard let base = kinds[kind] else { return CatalogResults(kind: kind) }
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
         if needle.isEmpty && membership == nil && countryCodes.isEmpty && query == nil { return try unfiltered(kind, order: order) }
@@ -855,7 +855,14 @@ public struct CatalogIndex: Sendable {
         var seen = Set<String>()
         try scan(kind: kind, needle: needle, membership: expanded, codes: countryCodes) { position in
             let item = base.all.items[position]
-            if let query, !query.matches(item, history: history.entries[versions.representativeID(for: item.id)], checkText: false) { return }
+            if let query {
+                var progress: ViewingHistory.Entry?
+                if query.watched != .any {
+                    let anchor = versions.key(for: item.id).flatMap { historyAnchors[$0] } ?? versions.representativeID(for: item.id)
+                    progress = history.entries[anchor]
+                }
+                if !query.matches(item, history: progress, checkText: false) { return }
+            }
             if versions.hasGroups, !seen.insert(versions.representativeID(for: item.id)).inserted { return }
             found.append(position)
         }
