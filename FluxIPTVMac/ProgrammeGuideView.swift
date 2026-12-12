@@ -354,7 +354,11 @@ struct ProgrammeGuideView: View {
             if target != nil, mode == .embedded, controller?.active == false {
                 controller?.active = true
             }
-            if detail == nil, returnToListing == nil, case let .listing(value) = target {
+            if detail == nil, case let .listing(value) = target {
+                if let returning = returnToListing {
+                    guard value == returning else { return }
+                    returnToListing = nil
+                }
                 highlighted = value
             }
         }
@@ -391,7 +395,12 @@ struct ProgrammeGuideView: View {
     private var guidePresentation: some View {
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
         let title: String = detail?.programme?.title ?? highlighted?.programme?.title ?? ""
-        let probe = CatalogDetailControlFrameProbe(identifier: "guide-view-" + title, selected: detail != nil)
+        let focused: String = {
+            if case let .listing(listing) = focus { return listing.programme?.title ?? "channel" }
+            return focus.map { String(describing: $0) } ?? "none"
+        }()
+        let probe = CatalogDetailControlFrameProbe(identifier: "guide-view-" + title, selected: detail != nil,
+            spokenText: "focus=\(focused), restoring=\(returnToListing?.programme?.title ?? "none")")
         let navigation = guideNavigation.background { probe.allowsHitTesting(false) }
         #else
         let navigation = guideNavigation
@@ -400,10 +409,14 @@ struct ProgrammeGuideView: View {
         .task(id: returnToListing) {
             guard let listing = returnToListing else { return }
             await Task.yield()
-            guard !Task.isCancelled, detail == nil else { return }
-            highlighted = listing
+            // A key received while the grid was becoming enabled may
+            // already have moved to another programme.
+            guard !Task.isCancelled, returnToListing == listing, detail == nil else { return }
             claimFocus(.listing(listing))
+            #if os(tvOS)
+            // The Siri Remote then navigates directly from the focused cell.
             returnToListing = nil
+            #endif
         }
         .fluxSheet(isPresented: $searchingGuide, onDismiss: {
             searchSnapshot = []; searchMatches = []
@@ -1272,11 +1285,17 @@ struct ProgrammeGuideView: View {
                 return true
             }
         }
-        if action == .playPause, let channel = activeListing?.channel {
+        // Closing the card and restoring its native responder are separate
+        // events. The first command in the grid starts on the card's listing,
+        // even if AppKit is still reporting a detail button or a toolbar item.
+        let returning = returnToListing
+        if returning != nil { returnToListing = nil }
+        let selected = returning ?? activeListing
+        if action == .playPause, let channel = selected?.channel {
             watch(channel)
             return true
         }
-        if let current = focus, isToolbarTarget(current) {
+        if returning == nil, let current = focus, isToolbarTarget(current) {
             switch action {
             case .left: moveInToolbar(from: current, key: .leftArrow); return true
             case .right: moveInToolbar(from: current, key: .rightArrow); return true
@@ -1285,7 +1304,7 @@ struct ProgrammeGuideView: View {
             default: return true
             }
         }
-        guard let listing = activeListing else {
+        guard let listing = selected else {
             if let first = channels.items.first {
                 preferCurrent(on: first, now: Date(), claimFocus: true)
             }

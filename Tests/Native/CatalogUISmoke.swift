@@ -174,7 +174,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("player-programmes.png") ?? true {
                     try await verifyLiveProgrammeKeyboard(output: output)
                 }
-                if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("guide-tv.png") ?? true {
+                if CatalogCaptureOptions.only?.contains("guide-tv.png") ?? true {
                     try await verifyProgrammeGuide(output: output)
                 }
                 if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("country-search.png") ?? true {
@@ -1169,9 +1169,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             }
         }
         try await library.installGuideFixture(Data((xml + "</tv>").utf8), sourceID: source.id)
+        let controller = CatalogCaptureOptions.background ? ProgrammeGuideController() : nil
         var closed = false
         let guide = ProgrammeGuideView(channels: library.guideChannels, initial: channels[0], mode: .playerOverlay,
-                                       watch: { _ in }, close: { closed = true })
+                                       controller: controller, watch: { _ in }, close: { closed = true })
             .environmentObject(library).environment(\.locale, Locale(identifier: "fr_FR"))
         let host = NSHostingView(rootView: guide)
         let window = CatalogCaptureOptions.window(title: "FLUX — Guide TV")
@@ -1189,34 +1190,58 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 try await Task.sleep(nanoseconds: 25_000_000)
             }
             let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
-            throw CatalogUIFailure.assertion("Guide after \(step) expected \(title), detail=\(detail); selection=\(observation(host)?.controlIdentifier ?? "none"), keyWindow=\(window.isKeyWindow), firstResponder=\(responder).")
+            let probe = observation(host)
+            throw CatalogUIFailure.assertion("Guide after \(step) expected \(title), detail=\(detail); selection=\(probe?.controlIdentifier ?? "none"), \(probe?.spokenText ?? ""), keyWindow=\(window.isKeyWindow), firstResponder=\(responder).")
+        }
+        func press(_ action: RemoteAction) throws {
+            if let controller {
+                try require(controller.handle(action), "Guide ignored \(action) in its window.")
+                return
+            }
+            let arrows: NSEvent.ModifierFlags = [.numericPad, .function]
+            switch action {
+            case .left: try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
+            case .right: try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
+            case .down: try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrows)
+            case .up: try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrows)
+            case .select: try nativeKey("\r", code: 36, in: window)
+            case .back: try nativeKey("\u{1B}", code: 53, in: window)
+            default: throw CatalogUIFailure.assertion("Unexpected guide fixture command \(action).")
+            }
         }
         try await expect("Les gardiens du phare", after: "opening")
         try await capture(host, window: window, to: output.appendingPathComponent("guide-tv.png"))
-        let arrows: NSEvent.ModifierFlags = [.numericPad, .function]
-        try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
+        try press(.right)
         try await expect("Traversée de nuit", after: "Right")
-        try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
+        try press(.left)
         try await expect("Les gardiens du phare", after: "Left")
-        try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrows)
+        try press(.down)
         try await expect("Le grand atelier", after: "Down")
-        try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrows)
+        try press(.up)
         try await expect("Les gardiens du phare", after: "Up")
-        try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
+        try press(.right)
         try await expect("Traversée de nuit", after: "Right before details")
-        try nativeKey("\r", code: 36, in: window)
+        try press(.select)
         try await expect("Traversée de nuit", detail: true, after: "Return")
-        try nativeKey("\u{1B}", code: 53, in: window)
+        try press(.back)
         try await expect("Traversée de nuit", after: "Escape from details")
         try require(!closed, "Escape closed the guide before returning from details.")
-        try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
+        try press(.left)
         try await expect("Les gardiens du phare", after: "Left after details")
-        try nativeKey("\u{1B}", code: 53, in: window)
+        // Escape and Left can also arrive before SwiftUI updates the native responder.
+        try press(.right)
+        try await expect("Traversée de nuit", after: "Right before rapid dismissal")
+        try press(.select)
+        try await expect("Traversée de nuit", detail: true, after: "Return before rapid dismissal")
+        try press(.back)
+        try press(.left)
+        try await expect("Les gardiens du phare", after: "consecutive Escape and Left")
+        try press(.back)
         for _ in 0..<40 where !closed { try await Task.sleep(nanoseconds: 25_000_000) }
         try require(closed, "Escape did not leave the programme guide.")
-        print("PASS: AppKit programme grid, four directions across programmes and channels, full details and restored grid navigation.")
+        print("PASS: \(controller == nil ? "AppKit" : "Off-screen controller") programme grid, four directions across programmes and channels, full details and restored grid navigation.")
         window.orderOut(nil)
-        try await verifyHomeAndSearchAndTVGuide(library: library)
+        if controller == nil { try await verifyHomeAndSearchAndTVGuide(library: library) }
     }
 
     /// On-demand Xtream guide fixture: current programmes, short & long shows,
