@@ -29,7 +29,7 @@ Les variantes et la recherche s’appuient sur les identités du catalogue. Les 
 | F17 · Minuterie | Lecteur → minuterie en minutes ou après N épisodes | PlaybackController, PlaybackSettingsView, playback-experience | Horloge contrôlée et fin répétée. Banc AVPlayer avec arrêt avant l’épisode suivant. Panneau exercé au navigateur. |
 | F18 · Profils | Réglages → profils, autorisations, code parental | PersonalProfileStorage, IPTVLibrary, profile-session, personal-library | Sur le Mac, la copie éphémère des préférences publiées retrouve ses 2 clés et ses 3 listes vides après relance. La fixture historique couvre les favoris, le Dock et l’historique non vides. Chrome a contrôlé la sortie verrouillée et refusé l’ouverture directe d’un contenu interdit. |
 | F19 · Sauvegarde | Profil adulte → sauvegarde → aperçu, association et ajout | PersonalBackupTransfer, PersonalBackupView, personal-backup | Test réciproque réel sur deux sérialiseurs. Références absentes, ambiguïtés, relecture déjà vue, reprise manuelle et plus de 1 000 entrées testées. La copie locale tvOS utilise le cache. |
-| F20 · Confort et focus | Réglages du profil ; guide, fenêtres et lecteur | GlassStyle, ThemeWindows, EpisodeCard, PersonalLibraryPanel, style.css | Captures tvOS et test de pixels du cadre sur deux épisodes. Le focus change indépendamment de l’épisode en lecture. Chrome en Qualité/Verre confirme le même flou et la même couleur de fond pour le guide et la barre. Le parcours de fiche sur iPhone a également réussi en taille d’accessibilité « Large ». Le recours à VoiceOver sur TV physique reste à qualifier. |
+| F20 · Confort et focus | Réglages du profil ; guide, fenêtres et lecteur | GlassStyle, ThemeWindows, EpisodeCard, PersonalLibraryPanel, style.css | Captures tvOS et test de pixels du cadre sur deux épisodes. Le focus change indépendamment de l’épisode en lecture. Chrome en Qualité/Verre confirme le même flou et la même couleur de fond pour le guide et la barre. La fenêtre de reprise utilise le verre partagé. Sur tvOS, Menu remet le focus sur « Voir le film » et le choix de recommencer atteint le lecteur. Dans Chrome et le bundle TV, les lignes de l’éventail, le message de favori et les commandes du studio partagent ce rendu. Les préférences de contraste et de transparence réduite rendent les surfaces opaques. Le parcours de fiche sur iPhone a également réussi en taille d’accessibilité « Large ». Le recours à VoiceOver sur TV physique reste à qualifier. |
 | F21 · Fiches | Ouvertures à froid, à chaud et alternées | ContentView, IPTVLibrary, TVDisplayPerformance, test-tvos-display-performance.py | Banc tvOS Release sur 120 000 films synthétiques. Résultats de comparaison consignés dans les mesures ci-dessous. |
 | F22 · Tri naturel | Catalogue → ordre alphabétique | CatalogIndex, catalog-versions, catalog-discovery | Trois passages sur 60 000 et 165 000 entrées. Mesures ci-dessous. |
 | F23 · Filtres et clavier | Pays/langues → recherche, Menu, sélection multiple et réouverture | LiveCountryPicker, TVRemoteNavigationTests | Simulateur tvOS 27.2. Clavier, ES, ES+IT, IT, retour au menu et favoris sous filtre réussis. Les sélections ES/IT et la restitution du focus passent aussi dans Chrome et dans tv-compat.js avec le mode Android TV. L’incident signalé n’a pas été reproduit sur la base de départ. |
@@ -60,7 +60,7 @@ L’index des variantes augmente le coût d’entrée et la mémoire. En JS, la 
 
 ## Fiches sur le simulateur Apple TV
 
-Simulateur tvOS 27.2, application Release et profil de rendu de l’Apple TV HD forcé, sur le même Mac. Le catalogue synthétique contient 120 000 films. Les deux binaires alternent en ordre A/B/B/A/A/B pendant un créneau réservé. Chaque lancement ouvre cinq fiches. Le banc vérifie aussi le titre, le focus et le retour. Les temps médians sont en millisecondes.
+Simulateur tvOS 27.2, application Release et politique machine de l’Apple TV HD forcée, sur le même Mac. Le réglage Qualité maximale active le verre, le mouvement, les reflets des panneaux, le fond Orbite et les aperçus du direct. Un contrôle supplémentaire en mode Fluide ouvre la fiche, visite les favoris et rend le focus à la pochette d’origine. Le catalogue synthétique contient 120 000 films. Les deux binaires alternent en ordre A/B/B/A/A/B pendant un créneau réservé. Chaque lancement ouvre cinq fiches. Le banc vérifie aussi le titre, le focus et le retour. Les temps médians sont en millisecondes.
 
 | Parcours | Affichage du titre, socle → branche | Bouton Lecture, socle → branche |
 |---|---:|---:|
@@ -74,14 +74,25 @@ Le banc complémentaire `bash scripts/test-list-refresh.sh --fiches` utilise une
 
 ## Fiches dans Chrome
 
-Chromium headless sur Mac, catalogue Xtream synthétique, métadonnées rendues après 20 ms, deux contextes propres par version en ordre A/B/B/A, 40 ouvertures par contexte. Les mesures d’apparition de la fiche illustrée sont en millisecondes. L’instant de remplissage d’un autre champ comme le synopsis peut être ultérieur.
+Chromium headless sur Mac, catalogue Xtream synthétique, métadonnées rendues après 20 ms, préréglage Équilibré, deux contextes propres par version en ordre A/B/B/A, 40 ouvertures par contexte. Les mesures d’apparition de la fiche illustrée sont en millisecondes. L’instant de remplissage d’un autre champ comme le synopsis peut être ultérieur.
 
 | Films | Première ouverture, socle → branche | Même film, chaud | Films alternés | Tas JS après GC, avant / 20 / 40 ouvertures, socle → branche |
 |---|---:|---:|---:|---|
-| 60 000 | 10,8 → 19,3 | 11,1 → 6,5 | 32,0 → 31,6 | 16,50 / 16,95 / 16,97 → 19,99 / 20,37 / 20,38 Mio |
-| 165 000 | 14,0 → 18,0 | 11,8 → 10,5 | 32,0 → 32,0 | 40,87 / 41,12 / 41,14 → 52,87 / 53,16 / 53,18 Mio |
+| 60 000 | 8,5 → 14,8 | 16,1 → 14,6 | 32,8 → 33,0 | 16,51 / 16,96 / 16,98 → 19,87 / 20,36 / 20,37 Mio |
+| 165 000 | 20,2 → 23,8 | 24,6 → 23,6 | 33,0 → 33,0 | 40,88 / 41,13 / 41,15 → 52,68 / 53,17 / 53,19 Mio |
 
-Les deux premières ouvertures par version donnent un ordre de grandeur. Après avoir retardé de 160 ms la réponse à une ancienne sélection, le test retrouve l’affiche et le synopsis de la sélection courante dans les quatre contextes. Sur 165 000 films, le synopsis en alternance arrive en 32,4 → 32,5 ms. Le tas initial augmente de 12 Mio. La variation entre les ouvertures 20 et 40 est de 0,02 Mio pour cette série. Ces instantanés ne démontrent pas l’absence générale de fuite. Banc dans `Tests/Web/film-sheet-performance.mjs`.
+Les chiffres résument les deux contextes par version après la correction `e913f84`. La première ouverture garde une forte dispersion. Après avoir retardé de 160 ms la réponse à une ancienne sélection, le test retrouve l’affiche et le synopsis de la sélection courante dans les quatre contextes. Sur 165 000 films, le synopsis en alternance arrive en 33 ms environ sur les deux versions. Le tas initial augmente de 12 Mio. La variation entre les ouvertures 20 et 40 est de 0,02 Mio pour cette série. Ces instantanés ne démontrent pas l’absence générale de fuite. Banc dans `Tests/Web/film-sheet-performance.mjs`.
+
+## Fluide et Qualité sur 165 000 films dans Chrome
+
+Sur le Mac M5, Chrome headless 158 a ouvert 40 fiches par contexte, deux fois par version et par profil graphique, soit 320 ouvertures. Chaque série vérifie la restitution de la bonne affiche et du bon synopsis après une réponse tardive de l’ancienne sélection. Les temps ci-dessous donnent les médianes de chaque passage, en millisecondes.
+
+| Profil | Affiche et synopsis en alternance, socle → branche | Fermeture, socle → branche | Synopsis à chaud, socle → branche |
+|---|---:|---:|---:|
+| Fluide | 32,7–33,3 → 32,2–32,8 | 32,8–32,9 → 33,1 | 52,0–55,5 → 25,2–28,0 |
+| Qualité | 32,6–32,9 → 32,5–32,8 | 32,9–33,6 → 33,0–33,2 | 25,2–58,4 → 22,2–29,0 |
+
+La navigation alternée garde des délais voisins. Lors du premier passage de qualification, le synopsis à chaud attendait à nouveau le fournisseur. La fiche affiche maintenant les métadonnées déjà reçues dès son ouverture, puis les vérifie en arrière-plan. Les adresses de lecture et les corrections personnelles sont traitées séparément. L’index et le profil ajoutent environ 12 Mio de tas JS après récupération mémoire. À 40 ouvertures, on mesure 41,15 Mio sur le socle et 53,18–53,20 Mio sur la branche. Le banc se relance en réglant `FLUX_QUALITY_PRESET` sur `fluid` puis `quality`, `FLUX_CATALOG_SIZE=165000`, `FLUX_SHEET_OPENINGS=40`, `FLUX_SHEET_MODES=base,branche,branche,base` et `FLUX_BASE_WEB` sur le répertoire web du socle, pour `node Tests/Web/film-sheet-performance.mjs`.
 
 ## Journal du 12 décembre
 
@@ -90,4 +101,5 @@ Les deux premières ouvertures par version donnent un ordre de grandeur. Après 
 - Appareils physiques, inspection uniquement. Chambre (Apple TV HD) 0.9.65/108, écran allumé. Séjour (Apple TV 4K première génération) 0.9.65/108, application en cours. Aucun lancement ni installation.
 - Spark a accepté les revues. Claude Code 2.1.335 installé, exécution refusée faute de session authentifiée.
 - Contrôle intégré au commit `92f6ad4`. Sur Mac, 499 tests Swift recensés, 497 réussis et 2 ignorés, et 230 tests web réussis. Les produits personnels macOS, tvOS et iOS ont été compilés avec Xcode 27.2 puis comparés aux exécutables inclus dans les paquets. Les deux Apple TV étaient toujours sur 0.9.65 (108) au second contrôle de l’état.
+- Confirmations de l’application et fenêtre des réglages en lecture intégrées en `21ec564`. Le parcours de reprise avec Menu puis redémarrage depuis le début passe sur simulateur tvOS. Verre du studio et de l’éventail web en `24d4015`, contraste et transparence réduite contrôlés sur ces surfaces en `a5e600a`.
 - Verre du lecteur et des vignettes harmonisé avec le guide en `06b86ed`.
