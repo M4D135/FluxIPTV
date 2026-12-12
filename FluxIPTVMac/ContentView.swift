@@ -244,6 +244,7 @@ struct FluxScreen: View, Equatable {
     @State private var editingSource: IPTVSource?
     @State private var presetEditor: PresetEditor?
     @State private var deletingPreset: FavoritePreset?
+    @State private var afterListsDismiss: (() -> Void)?
     @State private var itemOptions: IPTVItem?
     @State private var favoriteFeedback: String?
     @State private var favoriteFeedbackTask: Task<Void, Never>?
@@ -2306,7 +2307,11 @@ struct FluxScreen: View, Equatable {
             NavigationStack { PersonalSearchPanel(library: library, playback: playback) }
                 .fluxWindow(radius: Desk.pt(26))
         }
-        .fluxSheet(isPresented: $showingLists) { listsPanel }
+        .fluxSheet(isPresented: $showingLists, onDismiss: {
+            let action = afterListsDismiss
+            afterListsDismiss = nil
+            action?()
+        }) { listsPanel }
         .fluxSheet(isPresented: $showingGroups) { groupsPanel }
         .fluxSheet(isPresented: $showingCountries) {
             LiveCountryPicker(entries: facetEntries, live: library.contentKind == .live, selection: library.countryCodes,
@@ -2330,40 +2335,62 @@ struct FluxScreen: View, Equatable {
     }
 
     private var catalogueDialogs: some View {
-        catalogueSheets
-        .alert(Text(verbatim: resumeChoice?.item.name ?? ""), isPresented: Binding(
-            get: { resumeChoice != nil }, set: { if !$0 { resumeChoice = nil } }
-        ), presenting: resumeChoice) { choice in
-            Button(InterfaceLanguage.format("Reprendre à %@", PlaybackController.timeLabel(choice.seconds))) {
-                answer(choice, fromBeginning: false)
-            }
-            Button("Lire depuis le début") { answer(choice, fromBeginning: true) }
-            Button("Annuler", role: .cancel) {
-                #if os(macOS) || os(tvOS)
-                if let tile = choice.home { restOnHomeTile(tile) }
-                // Asked from a tile of the home screen, with nothing of its section open.
-                else if page != .player, heldItem == nil { _ = returnsHome() }
-                #endif
-            }
+        catalogueSheets.fluxDecision(catalogueDecision, dismiss: closeCatalogueDecision)
+    }
+
+    private var catalogueDecision: FluxDecision? {
+        let cancel = FluxDecision.Choice("cancel", InterfaceLanguage.text("Annuler"), role: .cancel)
+        if let choice = resumeChoice {
+            return FluxDecision(id: "resume", title: choice.item.name, choices: [
+                .init("continue", InterfaceLanguage.format("Reprendre à %@", PlaybackController.timeLabel(choice.seconds))) {
+                    answer(choice, fromBeginning: false)
+                },
+                .init("restart", InterfaceLanguage.text("Lire depuis le début")) { answer(choice, fromBeginning: true) },
+                .init("cancel", cancel.title, role: .cancel) {
+                    #if os(macOS) || os(tvOS)
+                    if let tile = choice.home { restOnHomeTile(tile) }
+                    else if page != .player, heldItem == nil { _ = returnsHome() }
+                    #endif
+                }
+            ])
         }
-        .confirmationDialog("Navigation", isPresented: $showingNavigationMenu, titleVisibility: .visible) {
-            Button("Sources") { showingSources = true }
-            Button("Listes et favoris") { showingLists = true }
+        if showingNavigationMenu {
+            var choices: [FluxDecision.Choice] = [
+                .init("sources", InterfaceLanguage.text("Sources")) { showingSources = true },
+                .init("lists", InterfaceLanguage.text("Listes et favoris")) { showingLists = true }
+            ]
             #if !os(tvOS)
-            Button(showRemote ? "Masquer la télécommande" : "Télécommande") { showRemote.toggle() }
+            choices.append(.init("remote", InterfaceLanguage.text(showRemote ? "Masquer la télécommande" : "Télécommande")) { showRemote.toggle() })
             #endif
-            Button("Réglages") { showingEngines = true }
-            Button("Annuler", role: .cancel) {}
+            choices.append(.init("settings", InterfaceLanguage.text("Réglages")) { showingEngines = true })
+            choices.append(cancel)
+            return FluxDecision(id: "navigation", title: InterfaceLanguage.text("Navigation"), choices: choices)
         }
-        .confirmationDialog("Supprimer la liste ?", isPresented: Binding(get: { deletingPreset != nil }, set: { if !$0 { deletingPreset = nil } }), presenting: deletingPreset) { preset in
-            Button("Supprimer « \(preset.name) »", role: .destructive) { library.deletePreset(preset); deletingPreset = nil; group = nil }
-            Button("Annuler", role: .cancel) { deletingPreset = nil }
+        if let preset = deletingPreset {
+            return FluxDecision(id: "delete-list", title: InterfaceLanguage.text("Supprimer la liste ?"), choices: [
+                .init("delete", InterfaceLanguage.format("Supprimer « %@ »", preset.name), role: .destructive) {
+                    library.deletePreset(preset); group = nil
+                }, cancel
+            ])
         }
         #if os(iOS)
-        .alert("Dock IPTV", isPresented: Binding(get: { library.alertMessage != nil }, set: { if !$0 { library.alertMessage = nil } })) {
-            Button("OK", role: .cancel) { library.alertMessage = nil }
-        } message: { Text(LocalizedStringKey(library.alertMessage ?? "")) }
+        if let message = library.alertMessage {
+            return FluxDecision(id: "notice", title: "Dock IPTV", message: InterfaceLanguage.text(message), choices: [
+                .init("ok", InterfaceLanguage.text("OK"), role: .cancel)
+            ])
+        }
         #endif
+        return nil
+    }
+
+    private func closeCatalogueDecision(_ id: String) {
+        switch id {
+        case "resume": resumeChoice = nil
+        case "navigation": showingNavigationMenu = false
+        case "delete-list": deletingPreset = nil
+        case "notice": library.alertMessage = nil
+        default: break
+        }
     }
 
     private var sourceObservedCatalogue: some View {
@@ -5890,12 +5917,12 @@ struct FluxScreen: View, Equatable {
                         showingLists = false
                     } label: { Label(presetName(preset) + " (\(preset.itemIDs.count))", systemImage: "star").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.bordered)
                     if !preset.isDefault {
-                        Button("Renommer") { showingLists = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { presetEditor = PresetEditor(kind: preset.kind, existing: preset) } }
-                        Button(role: .destructive) { showingLists = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { deletingPreset = preset } } label: { Image(systemName: "trash") }
+                        Button("Renommer") { afterListsDismiss = { presetEditor = PresetEditor(kind: preset.kind, existing: preset) }; showingLists = false }
+                        Button(role: .destructive) { afterListsDismiss = { deletingPreset = preset }; showingLists = false } label: { Image(systemName: "trash") }
                     }
                 }
             }
-            Button("Nouvelle liste") { showingLists = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { presetEditor = PresetEditor(kind: library.contentKind, existing: nil) } }.buttonStyle(.borderedProminent)
+            Button("Nouvelle liste") { afterListsDismiss = { presetEditor = PresetEditor(kind: library.contentKind, existing: nil) }; showingLists = false }.buttonStyle(.borderedProminent)
             Button("Fermer") { showingLists = false }
         }
     }

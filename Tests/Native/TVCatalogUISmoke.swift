@@ -1106,6 +1106,8 @@ enum MainStackWatermark {
                 }
                 trailerURL = local
             }
+            let resumeClip = ProcessInfo.processInfo.environment["FLUX_UI_RESUME_CHOICE"] == "1"
+                ? Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") : nil
             var items: [IPTVItem] = []
             for (index, title) in titles.enumerated() {
                 let url = artworkRoot.appendingPathComponent("movie-\(index).png")
@@ -1121,7 +1123,7 @@ enum MainStackWatermark {
                 }
                 items.append(IPTVItem(id: "fixture-movie-\(index)", sourceID: source.id, name: title,
                                       group: "Cinéma · Aventure", logoURL: url, kind: .movie,
-                                      directURL: youtubeOnly && index == 1 ? trailerURL : nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
+                                      directURL: index == 1 ? (youtubeOnly ? trailerURL : resumeClip) : nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
                                       details: IPTVDetails(
                                         synopsis: index == 1 && ProcessInfo.processInfo.environment["FLUX_UI_LONG_SYNOPSIS"] == "1" ? longSynopsis : synopsis,
                                         year: "2024", duration: "1 h 58 min", rating: "8.4", genre: "Aventure · Drame",

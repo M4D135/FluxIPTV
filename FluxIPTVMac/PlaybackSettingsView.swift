@@ -325,11 +325,10 @@ struct PlaybackSettingsView: View {
         #endif
         .fluxSheet(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
         #endif
-        .confirmationDialog("Effacer les positions de reprise ?",
-                            isPresented: Binding(get: { confirmingClear && !inline }, set: { confirmingClear = $0 })) {
-            Button("Effacer", role: .destructive) { playback.clearHistory() }
-            Button("Annuler", role: .cancel) {}
-        }
+        .fluxDecision(confirmingClear ? FluxDecision(id: "clear-history", title: InterfaceLanguage.text("Effacer les positions de reprise ?"), choices: [
+            .init("clear", InterfaceLanguage.text("Effacer"), role: .destructive) { playback.clearHistory() },
+            .init("cancel", InterfaceLanguage.text("Annuler"), role: .cancel)
+        ]) : nil) { _ in confirmingClear = false }
     }
 
     private var sheetBody: some View {
@@ -361,7 +360,7 @@ struct PlaybackSettingsView: View {
                 if draft != playback.settings { saveBar }
             }
             .padding(Desk.pt(24)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background { if playback.playingItem == nil { FluxBackdrop() } else { Color.black } }
+            .fluxWindow(radius: Desk.pt(26))
         }
         #if os(macOS)
         .frame(minWidth: Desk.pt(850), minHeight: Desk.pt(610))
@@ -771,16 +770,7 @@ struct PlaybackSettingsView: View {
                 section("Historique et confidentialité", "Les listes et les positions restent sur votre appareil.") {
                     Text("\(playback.history.entries.count) positions enregistrées")
                     DeskToggle(title: "Reprise automatique", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
-                    if inline && confirmingClear {
-                        HStack(spacing: Desk.pt(10)) {
-                            Text("Effacer les positions de reprise ?").font(Desk.font(.callout, .semibold))
-                            Spacer(minLength: Desk.pt(8))
-                            actionButton("Annuler", icon: "xmark") { confirmingClear = false }
-                            actionButton("Effacer", icon: "trash", tint: .red) { playback.clearHistory(); confirmingClear = false }
-                        }
-                    } else {
-                        settingsKey("Effacer l’historique", role: .destructive) { confirmingClear = true }
-                    }
+                    settingsKey("Effacer l’historique", role: .destructive) { confirmingClear = true }
                     Text("Les identifiants restent dans le stockage choisi pour chaque source. Les sources et les favoris ne sont pas supprimés par cette action.").font(Desk.font(.caption)).foregroundStyle(.secondary)
                     settingsKey(InterfaceLanguage.text("Politique de confidentialité")) { showingPrivacyPolicy = true }
                         .accessibilityIdentifier("settings-privacy-policy")

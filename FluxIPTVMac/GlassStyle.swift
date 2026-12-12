@@ -850,6 +850,10 @@ extension View {
         self.textFieldStyle(.roundedBorder)
         #endif
     }
+    func fluxDecision(_ request: FluxDecision?, dismiss: @escaping (String) -> Void) -> some View {
+        modifier(FluxDecisionPresenter(request: request, dismiss: dismiss))
+    }
+
     /// The panel supplies its own themed surface. Let that material sample the
     /// presenting scene instead of the sheet controller's opaque background.
     func fluxSheet<Panel: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
@@ -964,3 +968,109 @@ struct FluxTelevisionMargins: UIViewRepresentable {
     }
 }
 #endif
+
+/// A decision owned by the application, shown on the same material as its other windows.
+struct FluxDecision: Identifiable {
+    struct Choice: Identifiable {
+        let id: String
+        let title: String
+        var role: ButtonRole?
+        var action: () -> Void
+        init(_ id: String, _ title: String, role: ButtonRole? = nil, action: @escaping () -> Void = {}) {
+            self.id = id
+            self.title = title
+            self.role = role
+            self.action = action
+        }
+    }
+
+    let id: String
+    let title: String
+    var message: String?
+    var choices: [Choice]
+    var cancel: Choice { choices.first(where: { $0.role == .cancel }) ?? Choice("cancel", InterfaceLanguage.text("Annuler"), role: .cancel) }
+}
+
+private struct FluxDecisionPresenter: ViewModifier {
+    let request: FluxDecision?
+    let dismiss: (String) -> Void
+    @State private var afterDismiss: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: Binding(get: { request }, set: { updated in
+            guard updated == nil, let request else { return }
+            if afterDismiss == nil { afterDismiss = request.cancel.action }
+            dismiss(request.id)
+        }), onDismiss: {
+            let action = afterDismiss
+            afterDismiss = nil
+            action?()
+        }) { current in
+            FluxDecisionCard(request: current) { choice in
+                guard afterDismiss == nil else { return }
+                afterDismiss = choice.action
+                dismiss(current.id)
+            }
+            .presentationBackground(.clear)
+            #if os(iOS)
+            .presentationDetents([.medium, .large])
+            #endif
+        }
+    }
+}
+
+private struct FluxDecisionCard: View {
+    let request: FluxDecision
+    let choose: (FluxDecision.Choice) -> Void
+    @FocusState private var focus: String?
+
+    private var initial: String? {
+        request.choices.first(where: { $0.role == nil })?.id ?? request.cancel.id
+    }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            card
+            ScrollView { card }
+        }
+        .padding(Desk.pt(12))
+        #if os(macOS)
+        .frame(minWidth: 340, idealWidth: 420)
+        #elseif os(tvOS)
+        .frame(width: Desk.tv(660))
+        #endif
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("decision-" + request.id)
+        .accessibilityAction(.escape) { choose(request.cancel) }
+        #if os(macOS) || os(tvOS)
+        .defaultFocus($focus, initial)
+        .onExitCommand { choose(request.cancel) }
+        #endif
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: Desk.pt(14)) {
+            Text(verbatim: request.title).font(Desk.font(.title2, .bold)).accessibilityAddTraits(.isHeader)
+            if let message = request.message {
+                Text(verbatim: message).font(Desk.font(.body)).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(request.choices) { choice in
+                let button = Button(role: choice.role) { choose(choice) } label: {
+                    Text(verbatim: choice.title).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .focused($focus, equals: choice.id)
+                .accessibilityIdentifier("decision-" + request.id + "-" + choice.id)
+                #if os(tvOS)
+                button
+                #else
+                if choice.role == .cancel { button.keyboardShortcut(.cancelAction) }
+                else { button }
+                #endif
+            }
+        }
+        .padding(Desk.pt(22))
+        .frame(maxWidth: 620, alignment: .leading)
+        .fluxWindow(radius: Desk.pt(22))
+    }
+}

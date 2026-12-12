@@ -1508,15 +1508,23 @@ final class TVRemoteNavigationTests: XCTestCase {
         let play = element("media-detail-play", in: app)
         assertFocus(play, in: app)
         XCUIRemote.shared.press(.select)
-        let prompt = app.alerts.firstMatch
-        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
-        XCTAssertTrue(prompt.buttons["Reprendre à 1:04"].exists)
-        XCTAssertTrue(prompt.buttons["Lire depuis le début"].exists)
-        XCTAssertTrue(prompt.buttons["Annuler"].exists)
+        let resume = element("decision-resume-continue", in: app)
+        let restart = element("decision-resume-restart", in: app)
+        let cancel = element("decision-resume-cancel", in: app)
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        XCTAssertEqual(resume.label, "Reprendre à 1:04")
+        XCTAssertTrue(restart.exists && cancel.exists)
         retainScreenshot("reprise-choix", in: app)
         XCUIRemote.shared.press(.menu)
-        assertCondition("exists == false", on: prompt, in: app)
+        assertCondition("exists == false", on: resume, in: app)
         assertFocus(play, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(resume, in: app)
+        move(.down, to: restart, maximumPresses: 3, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "label == %@", "Pause"),
+                        on: element("player-playpause", in: app), in: app)
+        XCTAssertFalse(restart.exists)
     }
 
     @MainActor
@@ -3058,7 +3066,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.left)
         reach("movie-home-movie-3", "left unfinished")
         remote.press(.select)
-        XCTAssertTrue(appears(app.alerts.firstMatch), "The film asks where to begin.")
+        XCTAssertTrue(appears(element("decision-resume-continue", in: app)), "The film asks where to begin.")
         Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(home.exists, "The home screen stays under the question.")
         retainScreenshot("accueil-09-reprendre", in: app)

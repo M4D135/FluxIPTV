@@ -65,12 +65,11 @@ struct RemoteKeySettings: View {
         .fluxSheet(isPresented: Binding(get: { keys.captureVisible }, set: { if !$0 { keys.cancelCapture() } })) {
             RemoteKeyCaptureView()
         }
-        .alert("Réinitialiser ce profil ?", isPresented: $resetting) {
-            Button("Annuler", role: .cancel) {}
-            Button("Réinitialiser", role: .destructive) { keys.reset() }
-        } message: {
-            Text("Les autres profils et les réglages de lecture seront conservés.")
-        }
+        .fluxDecision(resetting ? FluxDecision(id: "reset-remote", title: InterfaceLanguage.text("Réinitialiser ce profil ?"),
+            message: InterfaceLanguage.text("Les autres profils et les réglages de lecture seront conservés."), choices: [
+                .init("cancel", InterfaceLanguage.text("Annuler"), role: .cancel),
+                .init("reset", InterfaceLanguage.text("Réinitialiser"), role: .destructive) { keys.reset() }
+            ]) : nil) { _ in resetting = false }
     }
 }
 
