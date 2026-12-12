@@ -78,11 +78,13 @@ final class TrailerLookupTests: XCTestCase {
         XCTAssertFalse(urls.contains { $0.host == "www.youtube.com" })
     }
 
-    func testTheNumberOfAFilmIsAskedFirst() async {
+    func testTheNumberOfAFilmIsAskedFirstForItsWikidataIdentity() async throws {
         let asked = Asked()
         _ = await lookup(asked).search(TrailerFilm(name: "IO2", year: nil, tmdbID: "1022789"), interface: "fr", playsYouTube: false)
         let urls = await asked.urls
-        XCTAssertTrue(urls[0].absoluteString.contains("P4947"))
+        // The independent store excerpt lookup can start on another executor first.
+        let firstIdentityRequest = try XCTUnwrap(urls.first { $0.host == "www.wikidata.org" })
+        XCTAssertTrue(firstIdentityRequest.absoluteString.contains("P4947"))
         XCTAssertTrue(urls.contains { ($0.absoluteString.removingPercentEncoding ?? "").contains("title:(inside out 2)") })
     }
 
