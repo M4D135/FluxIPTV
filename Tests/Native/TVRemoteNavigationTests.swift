@@ -1545,6 +1545,29 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPersonalLibraryMovieVersionChoiceWithRemote() {
+        let app = launch("movies", environment: ["FLUX_UI_PERSONAL_VERSIONS": "1"])
+        defer { app.terminate() }
+        let card = element("catalog-card-fixture-movie-1", in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.select)
+        let play = element("media-detail-play", in: app), personal = element("media-detail-personal", in: app)
+        assertFocus(play, in: app)
+        move(.right, to: personal, maximumPresses: 6, in: app)
+        XCUIRemote.shared.press(.select)
+        let version = element("personal-version-fixture-variant-4k", in: app)
+        XCTAssertTrue(version.waitForExistence(timeout: 8), "La variante doit être disponible depuis la fiche.")
+        move(.down, to: version, maximumPresses: 7, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "value == %@", "selected"), on: version, in: app)
+        retainScreenshot("bibliotheque-version-4k", in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: version, in: app)
+        XCTAssertTrue(personal.exists)
+        print("PASS: TV_REMOTE fiche, bibliothèque, choix explicite de la version et retour à la fiche")
+    }
+
+    @MainActor
     func testFilmFicheHoldsTheRemoteAndGivesItBack() {
         let app = launch("movies")
         defer { app.terminate() }
