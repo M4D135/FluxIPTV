@@ -3866,7 +3866,7 @@ final class TVRemoteNavigationTests: XCTestCase {
 
     @MainActor
     func testTheOfferOfTheEarlierEpisodesMarksThemOrIsIgnored() {
-        let app = launch("player-episode", environment: ["FLUX_UI_FRESH_OFFERS": "1"])
+        let app = launch("player-episode", environment: ["FLUX_UI_FRESH_OFFERS": "1", "FLUX_UI_UNWATCHED_SEASON": "1"])
         defer { app.terminate() }
         let seasons = element("player-zap-list", in: app)
         let e15 = element("zap-episode-fixture-series-s12-e15", in: app)
@@ -3908,7 +3908,7 @@ final class TVRemoteNavigationTests: XCTestCase {
 
     @MainActor
     func testTheFicheMarksTheSelectedEpisodeWatchedAndBack() {
-        let app = launch("series")
+        let app = launch("series", environment: ["FLUX_UI_UNWATCHED_SEASON": "1"])
         defer { app.terminate() }
         let play = element("media-detail-play", in: app)
         let watched = element("media-detail-watched", in: app)

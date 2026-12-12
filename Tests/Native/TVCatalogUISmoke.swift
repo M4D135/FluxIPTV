@@ -379,6 +379,11 @@ enum MainStackWatermark {
             self.restoredDefaultsSuite = restoredDefaultsSuite
             _library = StateObject(wrappedValue: library)
             let playback = PlaybackController()
+            // The mark and the offer tests both begin with an unwatched season.
+            if ProcessInfo.processInfo.environment["FLUX_UI_UNWATCHED_SEASON"] == "1",
+               let season = fixture.seasons.first(where: { $0.number == fixture.openSeason }) {
+                playback.restoreHistoryEntries(Set(season.episodes.map(\.id)), from: ViewingHistory())
+            }
             if fixture.measuresDock, let film = fixture.items.last, let clip = film.directURL {
                 playback.bundledFixtureMovie = clip
                 library.visitDock(DockShortcut(item: film))
