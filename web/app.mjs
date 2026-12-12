@@ -1380,6 +1380,7 @@ function goBack() {
     return;
   }
   if (opened) {
+    if (opened.exitRegionSearch?.()) return;
     opened.close();
     return;
   }
@@ -3043,6 +3044,26 @@ async function browse(path) {
         b.replaceChildren(el("h2", kind === "live" ? uiText("Pays") : uiText("Langues")));
         const original = [...selectedRegions];
         const rows = new Map();
+        const search=el("input");
+        search.type="search";
+        search.placeholder=kind==="live" ? uiText("Rechercher un pays") : uiText("Rechercher une langue");
+        search.setAttribute("aria-label",search.placeholder);
+        b.append(search);
+        const firstMatch=()=>[...rows.values()].find(row=>!row.hidden) || b.querySelector(".action-confirm");
+        search.oninput=()=>{
+          const term=normalized(search.value.trim());
+          for(const [code,row] of rows) row.hidden=!!term && (!code || !normalized(code+" "+row.textContent).includes(term));
+        };
+        d.exitRegionSearch=()=>{
+          if(document.activeElement!==search) return false;
+          firstMatch()?.focus();return true;
+        };
+        search.onkeydown=event=>{
+          if(event.isComposing || !["ArrowDown","Escape","BrowserBack","GoBack"].includes(event.key)) return;
+          event.preventDefault();event.stopPropagation();d.exitRegionSearch();
+        };
+        const keyboardBack=event=>{if(d.exitRegionSearch()) event.preventDefault();};
+        d.addEventListener("cancel",keyboardBack);
         function mark() {
           for (const [code, row] of rows) {
             const on = code ? selectedRegions.includes(code) : !selectedRegions.length;
@@ -3062,6 +3083,7 @@ async function browse(path) {
         mark();
         b.append(button(uiText("Terminé"), () => d.close(), "check", "action-confirm"));
         d.addEventListener("close", () => {
+          d.removeEventListener("cancel",keyboardBack); delete d.exitRegionSearch;
           if (route() !== path || gen !== viewGeneration) return;
           if (original.join() !== selectedRegions.join()) {
             regionPreferences[scope] = selectedRegions;
