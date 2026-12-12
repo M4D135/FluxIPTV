@@ -204,10 +204,20 @@ struct MediaDetailPresentation: View {
     private var selectionKey: String {
         "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")|\(seasonReload)|\(library.spoilerRevision)"
     }
+    private var detailActionRow: [String] {
+        var actions: [String] = []
+        if !startingPlayback && (!item.isSeriesCollection || selectedEpisode != nil) { actions.append("play") }
+        actions.append("favorite")
+        if item.isSeriesCollection && canMarkWatched { actions.append("watched") }
+        actions.append("description")
+        if trailerFocusable { actions.append("trailer") }
+        actions.append("personal")
+        return actions
+    }
+
     private var focusRows: [[String]] {
         if !item.isSeriesCollection {
-            var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite", "description"]
-                        + (trailerFocusable ? ["trailer"] : []) + ["personal"]]
+            var rows = [["back"], detailActionRow]
             #if os(macOS) || os(tvOS)
             if castPageCount > 1 {
                 rows.append((castPage > 0 ? ["cast-previous"] : [])
@@ -218,9 +228,7 @@ struct MediaDetailPresentation: View {
         }
         #if os(macOS)
         if !expandedDescription {
-            let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite"]
-                + (canMarkWatched ? ["watched"] : []) + ["description"] + (trailerFocusable ? ["trailer"] : []) + ["personal"]
-            return [["back"], actions]
+            return [["back"], detailActionRow]
         }
         #endif
         var playbackActions: [String] = []
