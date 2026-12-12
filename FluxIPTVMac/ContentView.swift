@@ -6613,7 +6613,7 @@ struct FluxScreen: View, Equatable {
         if let item = playback.playingItem {
             Group {
                 #if os(macOS) || os(tvOS)
-                TimelineView(.periodic(from: .now, by: 30)) { tick in
+                TimelineView(.periodic(from: Calendar.current.startOfDay(for: .now), by: 30)) { tick in
                     PlayerChannelBanner(number: visibleSlice.index(of: item.id).map { $0 + 1 },
                                         name: item.name, group: item.group, logoURL: item.logoURL,
                                         favorite: library.isFavorite(item), status: liveBannerStatus,
