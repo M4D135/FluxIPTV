@@ -1800,7 +1800,7 @@ struct FluxScreen: View, Equatable {
             // On narrow mobile displays it is presented separately.
             if showRemote && page != .player && !cinema && !loadingCovers && width >= 800 {
                 Divider().overlay(.white.opacity(0.08))
-                remotePanel.padding(12)
+                remotePanel.fluxWindow(radius: 24).padding(12)
             }
             #endif
         }
@@ -1814,7 +1814,7 @@ struct FluxScreen: View, Equatable {
             if let favoriteFeedback {
                 Label(favoriteFeedback, systemImage: "checkmark.circle.fill")
                     .font(.callout.weight(.semibold)).padding(14)
-                    .fluxFrosted(radius: 18).padding(.top, 18)
+                    .fluxWindow(radius: 18).padding(.top, 18)
                     .allowsHitTesting(false).transition(.opacity)
             }
         }
@@ -3998,7 +3998,7 @@ struct FluxScreen: View, Equatable {
                     Text("Lecture Apple activée après une interruption de VLC.").font(.caption)
                     Spacer(minLength: 4)
                     Button("Diagnostic") { presentSettings(diagnostic: true) }.buttonStyle(.bordered)
-                }.padding(12).fluxFrosted(radius: 16)
+                }.padding(12).fluxWindow(radius: 16)
             }
             if let issue = library.credentialIssue, let source = library.selectedSource, source.kind != .m3uFile {
                 VStack(alignment: .leading, spacing: 9) {
@@ -4006,7 +4006,7 @@ struct FluxScreen: View, Equatable {
                         .font(usesDesk ? Desk.font(.headline) : .headline).lineLimit(2)
                     Text(LocalizedStringKey(issue)).font(usesDesk ? Desk.font(.caption) : .caption).foregroundStyle(.secondary)
                     navButton("Reconnecter", icon: "arrow.clockwise", id: "reconnect-source") { presentEditSource(source) }
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).fluxFrosted(radius: 18)
+                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).fluxWindow(radius: 18)
             }
         }
         .deskBoxed()
@@ -4146,7 +4146,7 @@ struct FluxScreen: View, Equatable {
                     Text("Mode de récupération : lecture Apple uniquement après une session VLC non terminée.").font(.callout)
                     Spacer()
                     Button("Diagnostic") { presentSettings(diagnostic: true) }.buttonStyle(.bordered)
-                }.padding(12).fluxFrosted(radius: 14).padding(.horizontal, 28)
+                }.padding(12).fluxWindow(radius: 14).padding(.horizontal, 28)
             }
             if showingSearch {
                 HStack {
@@ -4191,7 +4191,7 @@ struct FluxScreen: View, Equatable {
                     }
                     Spacer(minLength: 6)
                     navButton("Reconnecter", icon: "arrow.clockwise", id: "reconnect-source") { presentEditSource(source) }
-                }.padding(16).fluxFrosted(radius: 16).padding(.horizontal, 30)
+                }.padding(16).fluxWindow(radius: 16).padding(.horizontal, 30)
             }
             if library.isLoading && visible.isEmpty { Spacer(); ProgressView("Chargement du catalogue…").frame(maxWidth: .infinity); Spacer() }
             else if library.isFiltering && visible.isEmpty { Spacer(); ProgressView("Recherche…").frame(maxWidth: .infinity); Spacer() }

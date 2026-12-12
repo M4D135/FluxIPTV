@@ -443,8 +443,7 @@ struct HomeShelfView: View {
     }
 
     private func plate(symbol: String, tint: Color, text: Text, focused: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18 * metrics.unit, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             Image(systemName: symbol).font(.system(size: 38 * metrics.unit, weight: .medium)).foregroundStyle(tint)
                 .frame(height: 46 * metrics.unit)
             Spacer(minLength: 4)
@@ -453,8 +452,7 @@ struct HomeShelfView: View {
         }
         .padding(20 * metrics.unit)
         .frame(width: metrics.plate.width, height: metrics.plate.height, alignment: .leading)
-        .background(Color(red: 0.06, green: 0.07, blue: 0.10).opacity(0.80), in: shape)
-        .overlay { shape.strokeBorder(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
+        .fluxWindow(radius: 18 * metrics.unit)
         .overlay { if focused { FluxSelectionFrame(radius: 18 * metrics.unit) } }
         .contentShape(Rectangle())
     }

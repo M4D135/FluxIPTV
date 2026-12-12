@@ -63,7 +63,6 @@ struct RemotePad: View {
                 }
             }.padding(13)
         }.frame(width: 190).frame(maxHeight: expanded ? 660 : 460)
-            .fluxFrosted(radius: 24)
     }
 
     private var remoteBody: some View {

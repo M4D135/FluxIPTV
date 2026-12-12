@@ -595,7 +595,7 @@ struct PlaybackSettingsView: View {
         }.padding(Desk.pt(12))
         return Group {
             // Inside a glass panel the bar stays translucent.
-            if inline { bar.modifier(SettingsCard()) } else { bar.fluxFrosted(radius: Desk.pt(16)) }
+            if inline { bar.modifier(SettingsCard()) } else { bar.fluxWindow(radius: Desk.pt(16)) }
         }
     }
 
@@ -625,7 +625,7 @@ struct PlaybackSettingsView: View {
             content()
         }.font(Desk.font(.body)).padding(Desk.pt(18)).frame(maxWidth: .infinity, alignment: .leading)
         return Group {
-            if inline { card.modifier(SettingsCard()) } else { card.fluxFrosted(radius: Desk.pt(20)) }
+            if inline { card.modifier(SettingsCard()) } else { card.fluxWindow(radius: Desk.pt(20)) }
         }
     }
 
