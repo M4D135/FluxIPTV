@@ -2276,8 +2276,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         sleep(Self.pastTheCommands)
         assertFocus(described, in: app)
         XCUIRemote.shared.press(.menu)
-        assertCondition("exists == false", on: described, in: app)
         assertFocus(languages, in: app)
+        assertCondition("exists == false", on: described, in: app)
 
         // Menu leaves the stream for the list it was opened from.
         XCUIRemote.shared.press(.menu)
