@@ -9,6 +9,10 @@ const root=resolve(fileURLToPath(new URL("../../web",import.meta.url)));
 const types={mjs:"text/javascript",js:"text/javascript",html:"text/html",css:"text/css",json:"application/json",svg:"image/svg+xml",png:"image/png"};
 const legacy=process.env.FLUX_QA_MODE==="androidtv";
 if(legacy) await context.addInitScript(()=>{delete Object.hasOwn;});
+const verifyGlass=!legacy || process.env.FLUX_QA_QUALITY==="quality";
+if (verifyGlass) await context.addInitScript(()=>{
+  if(!localStorage.getItem("flux.web.preferences")) localStorage.setItem("flux.web.preferences",JSON.stringify({quality:"quality"}));
+});
 const page=await context.newPage(),errors=[];
 let loadedTVBundle=false;
 let films=[1,2];
@@ -45,7 +49,46 @@ const btn=name=>page.getByRole("button",{name,exact:true}).last();
 const modal=()=>page.locator("dialog.personal-dialog[open]").last();
 const go=room=>page.evaluate(room=>location.hash=room,room);
 const fan=page.locator(".dock-fan[open]");
-let stage="source";
+let stage="source",fanChecked=false;
+const material=element=>element.evaluate(node=>{
+  const style=getComputedStyle(node);
+  return {blur:style.backdropFilter,tint:style.backgroundColor,sheen:style.backgroundImage,shadow:style.boxShadow};
+});
+async function checkStudio() {
+  stage="studio";
+  await go("reglages"); await btn("Apparence").click(); await btn("Fonds").click();
+  const studio=page.getByRole("dialog",{name:"Studio d’apparence"}),tabs=studio.locator(".studio-tabs"),scopes=studio.locator(".studio-scopes");
+  const dock=await material(page.locator("#dock"));
+  assert.match(dock.blur,/blur\(/);
+  for(const control of [tabs,scopes,studio.locator(".studio-actions"),studio.locator('[data-choice="none"]')]){
+    const style=await material(control);
+    assert.equal(style.blur,dock.blur); assert.equal(style.tint,dock.tint);
+    assert.match(style.sheen,/gradient/); assert.notEqual(style.shadow,"none");
+  }
+  assert.match(await studio.evaluate(node=>getComputedStyle(node).backgroundImage),/url\(/);
+  const picture=studio.locator(".studio-choices img").first();
+  await picture.evaluate(img=>img.decode()); assert.ok(await picture.evaluate(img=>img.naturalWidth>0));
+  const selected=tabs.locator('[aria-pressed="true"]');
+  assert.equal((await material(selected)).tint,"rgb(21, 98, 131)");
+  const done=studio.getByRole("button",{name:"Terminé"});
+  assert.equal((await material(done)).tint,"rgb(183, 231, 200)");
+  await done.focus();
+  assert.ok(await done.evaluate(node=>node===document.activeElement && getComputedStyle(node).outlineStyle==="solid" && getComputedStyle(node).outlineColor==="rgb(255, 51, 56)"));
+  await page.keyboard.press("Enter");
+  await studio.waitFor({state:"detached"});
+}
+async function checkFavorite() {
+  stage="favori";
+  await go("films");await page.getByRole("option",{name:"Film 1",exact:true}).click();
+  const star=page.locator("#detail-dialog .favorite-control");await star.focus();await page.keyboard.down("Enter");
+  try{
+    const message=page.getByRole("status").filter({hasText:"Ajouté aux favoris"});
+    await message.waitFor();
+    const [feedback,dock]=await Promise.all([material(message),material(page.locator("#dock"))]);
+    assert.equal(feedback.blur,dock.blur);assert.equal(feedback.tint,dock.tint);assert.match(feedback.sheen,/gradient/);
+  }finally{await page.keyboard.up("Enter");}
+  await btn("Retour au catalogue").click();
+}
 async function readFolder(expected) {
   stage="ouvrir dossier "+JSON.stringify(expected);
   await go("accueil");await page.locator("body.room-home").waitFor();
@@ -53,6 +96,15 @@ async function readFolder(expected) {
   if (!await btn("Films à voir").count()) {await btn("Autres").focus();await page.keyboard.press("Enter");}
   await btn("Films à voir").focus();await page.keyboard.press("Enter");
   await fan.locator("button").first().waitFor();
+  if(verifyGlass && !fanChecked && expected.length){
+    const row=fan.locator(".dock-fan-item").filter({hasText:expected[0]}).first();
+    const [tile,dock,background]=await Promise.all([material(row),material(page.locator("#dock")),fan.evaluate(node=>getComputedStyle(node,"::backdrop").backdropFilter)]);
+    assert.match(dock.blur,/blur\(/); assert.equal(tile.blur,dock.blur);assert.equal(tile.tint,dock.tint);
+    assert.match(tile.sheen,/gradient/);assert.notEqual(tile.shadow,"none");
+    assert.equal(background,"none");assert.equal((await material(fan)).blur,"none");
+    await row.focus(); assert.ok(await row.evaluate(node=>node===document.activeElement && getComputedStyle(node).outlineStyle==="solid"));
+    fanChecked=true;
+  }
   const members=(await fan.getByRole("button").allTextContents()).filter(s=>s.includes("Film ")).map(s=>s.trim());
   assert.deepEqual(members.sort(),expected); await page.keyboard.press("Escape");
 }
@@ -74,7 +126,9 @@ try {
   await go("films");await page.getByRole("option",{name:"Film 2",exact:true}).click();await btn("Voir le film").click();
   await endVideo();await page.keyboard.press("Escape");await page.locator("#play-dialog").waitFor({state:"hidden"});await go("accueil");
   await readFolder([]);films.push(3);await go("films");await btn("Actualiser").click();
-  await page.getByRole("option",{name:"Film 3",exact:true}).waitFor();await readFolder(["Film 3"]);stage="spoilers";
+  await page.getByRole("option",{name:"Film 3",exact:true}).waitFor();await readFolder(["Film 3"]);
+  if(verifyGlass){await checkStudio();await checkFavorite();}
+  stage="spoilers";
   await go("reglages");await btn("Profils").click();await btn("Gérer les profils").click();
   await modal().getByLabel("Masquer les spoilers").selectOption("on");await btn("Enregistrer les préférences").click();
   await modal().getByLabel("Masquer les spoilers").waitFor();await go("series");await page.locator(".media-item").first().click();
@@ -101,7 +155,8 @@ try {
   await btn("Révéler cet épisode").click();
   await detail.getByRole("heading",{name:"Révélation 2",exact:true}).waitFor();await detail.getByText("Dénouement 2",{exact:true}).waitFor();
   assert.ok(await detail.locator('img[src*="secret-2"]').count()>0);assert.deepEqual(errors,[]);
-  assert.equal(loadedTVBundle,legacy);
+  assert.equal(loadedTVBundle,legacy);assert.equal(fanChecked,verifyGlass);
+  if(verifyGlass) console.log("Qualité/Verre · éventail sans voile, message de favori, commandes et vignettes du studio, aperçu, couleur de validation et focus.");
   console.log((legacy ? "Chrome/bundle TV" : "Chrome")+" · dossier intelligent créé, relancé et réévalué après marque manuelle, fin de lecture et nouveau catalogue ; spoilers masqués sur fiche, vignettes, liste du lecteur et épisode suivant ; révélation volontaire vérifiée.");
 } catch(error){console.error(stage,error.message?.slice(0,600),errors,await page.locator("#dock").innerText(),await page.evaluate(()=>JSON.parse(localStorage.getItem("dockiptv.personal-library.v1"))?.profiles?.[0]?.smartShelves?.map(x=>x.name)),new URL(page.url()).hash,await page.locator("#source-result").textContent(),(await page.locator("main").textContent()).slice(0,240),(await page.locator("dialog[open]").allTextContents()).map(s=>s.slice(0,380)));throw error;}
 finally {await browser.close();}

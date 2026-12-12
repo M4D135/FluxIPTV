@@ -2697,7 +2697,7 @@ body[data-dock="off"] .settings-symbol {display:none}
 body:not(.room-home):not(.is-welcome):is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock .dock-item { width: var(--cell); }
 body:not(.room-home):not(.is-welcome):is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock .dock-tile { transform: none; }
 .dock-fan { position: fixed; inset: auto; margin: 0; padding: 4px; width: max-content; overflow-y: auto; overscroll-behavior: contain; border: 0; border-radius: 14px; background: transparent; box-shadow: none; color: white; }
-.dock-fan::backdrop { background: transparent; backdrop-filter: none; }
+.dock-fan::backdrop { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .dock-fan-item { display: flex; justify-content: start; width: 100%; min-height: 44px; padding: .45em .8em; background: #191b20f5; text-align: start; }
 .dock-fan-item + .dock-fan-item { margin-block-start: 7px; }
 .dock-fan-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2756,7 +2756,7 @@ body[data-quality="fluid"] * {
   backdrop-filter: none !important;
   text-shadow: none !important;
 }
-body[data-quality="fluid"] dialog::backdrop { background: #000000b8; }
+body[data-quality="fluid"] dialog:not(.dock-fan)::backdrop { background: #000000b8; }
 body[data-quality="fluid"] #shade { display: none; }
 body[data-quality="fluid"] :is(#dock, .glass, .pill, .list-panel, .next-episode, .episode-offer, .episode-panel, .detail-poster > span, .player-head .play-names) {
   background-image: none !important;
@@ -2815,20 +2815,26 @@ body[data-quality="quality"][data-glass="on"][data-theme="glass"] {
   --liquid-rim: inset 0 1px 0 rgba(255,255,255,.40), inset 0 0 0 1px rgba(255,255,255,.10), inset 0 -1px 0 rgba(255,255,255,.07);
   --liquid-depth: 0 14px 36px rgba(0,0,0,.32);
 }
-body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill, .sheet:not(#play-dialog), .list-panel, .next-episode, .episode-offer, .episode-panel, .series-preview, .player-head .play-names) {
-  background-color: var(--liquid-tint);
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill, .sheet:not(#play-dialog), .list-panel, .next-episode, .episode-offer, .episode-panel, .series-preview, .player-head .play-names, .dock-fan-item, .favorite-feedback, .studio-tabs, .studio-scopes, .studio-actions, .studio-slides, .studio-choices button) {
+  background-color: var(--liquid-control-tint, var(--liquid-tint));
   background-image: var(--liquid-sheen);
   -webkit-backdrop-filter: var(--liquid-blur);
   backdrop-filter: var(--liquid-blur);
   box-shadow: var(--liquid-rim), var(--liquid-depth);
 }
-body[data-quality="quality"][data-glass="on"][data-theme="glass"] dialog::backdrop {
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] dialog:not(.dock-fan)::backdrop {
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
   backdrop-filter: blur(14px) saturate(1.3);
 }
-body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(.prefs-card, .quality-preset, .episode-list button, .episode-panel-row > button, .series-seasons button, .catalog-top button, .catalog-search, #details button, .settings button, .player-head button, .preview-actions button) {
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(.prefs-card, .quality-preset, .episode-list button, .episode-panel-row > button, .series-seasons button, .catalog-top button, .catalog-search, #details button, .settings button, .player-head button, .preview-actions button, .studio-tabs button, .studio-scopes button, .studio-actions button, .studio-slides select) {
   background-image: linear-gradient(170deg, rgba(255,255,255,.14), rgba(255,255,255,.02) 45%, rgba(255,255,255,0));
   box-shadow: var(--liquid-rim);
+}
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(.studio-tabs, .studio-scopes, .studio-actions, .studio-slides) {
+  border-radius: .68em;
+}
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] .studio-choices button[aria-pressed="true"] {
+  --liquid-control-tint: rgba(21, 98, 131, .75);
 }
 body[data-quality="quality"][data-glass="on"][data-theme="glass"][data-motion="on"] :is(#dock, .sidebar, .grid-stage, .settings-panel, .series-preview, .episode-panel) {
   background-image: linear-gradient(105deg, transparent 42%, rgba(255,255,255,.16) 50%, transparent 58%), var(--liquid-sheen);
