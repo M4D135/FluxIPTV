@@ -264,6 +264,12 @@ struct ProgrammeGuideView: View {
 
     var body: some View {
         let _ = (controller?.actionHandler = { action in handleAction(action) })
+        guidePresentation
+            .task(id: archiveWindow) { await updateArchiveDays() }
+            .task(id: library.selectedSourceID) { await library.monitorGuide() }
+    }
+
+    private var guideLayout: some View {
         VStack(alignment: .leading, spacing: Desk.pt(8)) {
             headerBand
             ZStack(alignment: .top) {
@@ -310,6 +316,10 @@ struct ProgrammeGuideView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("live-programme-guide")
+    }
+
+    private var guideNavigation: some View {
+        guideLayout
         #if os(tvOS)
         .onExitCommand(perform: controller == nil ? {
             if detail != nil { leaveDetail() } else { close() }
@@ -376,6 +386,10 @@ struct ProgrammeGuideView: View {
         .background(CatalogDetailControlFrameProbe(identifier: "guide-view-" + (detail?.programme?.title ?? highlighted?.programme?.title ?? ""),
                                                  selected: detail != nil).allowsHitTesting(false))
         #endif
+    }
+
+    private var guidePresentation: some View {
+        guideNavigation
         .task(id: returnToListing) {
             guard let listing = returnToListing else { return }
             await Task.yield()
@@ -399,21 +413,25 @@ struct ProgrammeGuideView: View {
             searchingGuide = false
             searchSnapshot = []; searchMatches = []; detail = nil
         }
-        .task(id: ArchiveWindow(channel: (highlighted?.channel ?? initial ?? channels.items.first)?.id,
-                                revision: library.guideRevision, today: calendar.startOfDay(for: Date()))) {
-            pastGuideDays = []
-            guard let channel = highlighted?.channel ?? initial ?? channels.items.first, let days = channel.catchup?.days, days > 0 else { return }
-            let today = calendar.startOfDay(for: Date())
-            var known = Set<Int>()
-            for n in 1...min(90, days) {
-                if n.isMultiple(of: 8) { await Task.yield(); if Task.isCancelled { return } }
-                guard let start = calendar.date(byAdding: .day, value: -n, to: today),
-                      let end = calendar.date(byAdding: .day, value: 1, to: start) else { continue }
-                if !library.programmes(for: channel, from: start, before: end, limit: 1).isEmpty { known.insert(-n) }
-            }
-            if !Task.isCancelled { pastGuideDays = known }
+    }
+
+    private var archiveWindow: ArchiveWindow {
+        ArchiveWindow(channel: (highlighted?.channel ?? initial ?? channels.items.first)?.id,
+                      revision: library.guideRevision, today: calendar.startOfDay(for: Date()))
+    }
+
+    private func updateArchiveDays() async {
+        pastGuideDays = []
+        guard let channel = highlighted?.channel ?? initial ?? channels.items.first, let days = channel.catchup?.days, days > 0 else { return }
+        let today = calendar.startOfDay(for: Date())
+        var known = Set<Int>()
+        for n in 1...min(90, days) {
+            if n.isMultiple(of: 8) { await Task.yield(); if Task.isCancelled { return } }
+            guard let start = calendar.date(byAdding: .day, value: -n, to: today),
+                  let end = calendar.date(byAdding: .day, value: 1, to: start) else { continue }
+            if !library.programmes(for: channel, from: start, before: end, limit: 1).isEmpty { known.insert(-n) }
         }
-        .task(id: library.selectedSourceID) { await library.monitorGuide() }
+        if !Task.isCancelled { pastGuideDays = known }
     }
 
     private var showsGlobalStatus: Bool {
