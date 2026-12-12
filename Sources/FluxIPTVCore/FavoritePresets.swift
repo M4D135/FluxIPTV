@@ -47,6 +47,19 @@ public struct FavoritePresets: Codable, Sendable {
         }
     }
 
+    public init(portable lists: [PersonalFavoriteList]) {
+        self.init()
+        for list in lists {
+            if list.isDefault, let i = self.lists.firstIndex(where: { $0.isDefault && $0.kind == list.kind }) {
+                self.lists[i].itemIDs.formUnion(list.itemIDs)
+                self.lists[i].name = list.name
+            } else if !list.isDefault {
+                self.lists.append(FavoritePreset(id: list.id, kind: list.kind, name: list.name,
+                                                 itemIDs: Set(list.itemIDs), isDefault: false))
+            }
+        }
+    }
+
     public static func defaultID(for kind: IPTVMediaKind) -> String { "default-\(kind.rawValue)" }
     public func lists(for kind: IPTVMediaKind) -> [FavoritePreset] { lists.filter { $0.kind == kind } }
     public func list(id: String) -> FavoritePreset? { lists.first { $0.id == id } }
@@ -96,6 +109,16 @@ public struct FavoritePresets: Codable, Sendable {
         draft.pendingM3U.remove(item.id)
         self = draft
         return true
+    }
+
+    @discardableResult public mutating func remapKnownWorks(_ aliases: [String: String]) -> Bool {
+        guard !aliases.isEmpty else { return false }
+        var changed = false
+        for n in lists.indices where !lists[n].itemIDs.isDisjoint(with: aliases.keys) {
+            let ids = Set(lists[n].itemIDs.map { aliases[$0] ?? $0 })
+            if ids != lists[n].itemIDs { lists[n].itemIDs = ids; changed = true }
+        }
+        return changed
     }
 
     public mutating func removeSource(_ sourceID: UUID) {

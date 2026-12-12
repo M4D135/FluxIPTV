@@ -476,30 +476,6 @@ private struct FluxGlassChrome: ViewModifier {
     }
 }
 
-/// Clear Liquid Glass is designed for controls above rich media. A small,
-/// local dimming layer keeps the white controls legible even over a bright shot.
-/// The system remains responsible for the refraction and live material.
-private struct FluxMediaGlass: ViewModifier {
-    @Environment(\.fluxRichGlass) private var richGlass
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    let radius: CGFloat
-
-    @ViewBuilder func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        if richGlass && !reduceTransparency {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, iOS 26.0, tvOS 26.0, *), FluxAppearance.systemGlass {
-                content
-                    .glassEffect(.clear, in: shape)
-                    .background(.black.opacity(0.30), in: shape)
-            } else { content.fluxLegacyMediaMaterial(shape: shape, radius: radius) }
-            #else
-            content.fluxLegacyMediaMaterial(shape: shape, radius: radius)
-            #endif
-        } else { content.fluxOpaque(radius: radius) }
-    }
-}
-
 /// Independent navigation capsules reveal the room between controls. Selected
 /// destinations use a tinted native glass; other destinations stay clear.
 private struct FluxNavigationGlass: ViewModifier {
@@ -581,25 +557,12 @@ extension View {
         fluxFrosted(radius: radius)
         #endif
     }
-    @ViewBuilder func fluxLegacyMediaMaterial(shape: RoundedRectangle, radius: CGFloat) -> some View {
-        #if os(tvOS)
-        fluxTelevisionGlass(radius: radius)
-        #else
-        background(.ultraThinMaterial, in: shape)
-            .background(.black.opacity(0.22), in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.7).allowsHitTesting(false))
-        #endif
-    }
     func fluxNavigationGlass(selected: Bool = false, tint: Color = .cyan, radius: CGFloat = 22) -> some View {
         modifier(FluxNavigationGlass(selected: selected, tint: tint, radius: radius))
     }
 
     func fluxGlass(radius: CGFloat = 20) -> some View {
         modifier(FluxGlassChrome(radius: radius))
-    }
-
-    func fluxMediaGlass(radius: CGFloat = 26) -> some View {
-        modifier(FluxMediaGlass(radius: radius))
     }
 
     /// Large moving case panel: static translucent fill instead of sampling the
@@ -665,6 +628,28 @@ extension View {
 }
 #endif
 
+/// Font sizes used by the television and desktop also follow profile and system settings.
+@Observable final class DeskTextScale {
+    static let shared = DeskTextScale()
+    var value: CGFloat = 1
+
+    static func systemFactor(_ type: DynamicTypeSize) -> CGFloat {
+        switch type {
+        case .xSmall: return 0.88
+        case .small: return 0.94
+        case .xLarge: return 1.12
+        case .xxLarge: return 1.23
+        case .xxxLarge: return 1.35
+        case .accessibility1: return 1.5
+        case .accessibility2: return 1.65
+        case .accessibility3: return 1.85
+        case .accessibility4: return 2
+        case .accessibility5: return 2.2
+        default: return 1
+        }
+    }
+}
+
 enum Desk {
     static let catalogSelectionScale: CGFloat = 1.12
     /// The tile of a channel under the remote grows less than a sleeve does:
@@ -727,7 +712,7 @@ enum Desk {
         case .caption2: size = 18
         @unknown default: size = 23
         }
-        return .system(size: size * scale, weight: weight ?? (style == .headline ? .semibold : .regular))
+        return .system(size: size * scale * DeskTextScale.shared.value, weight: weight ?? (style == .headline ? .semibold : .regular))
         #else
         let font = Font.system(style)
         return weight.map { font.weight($0) } ?? font
@@ -737,9 +722,9 @@ enum Desk {
     /// A text size stated for a phone, as a television needs it.
     static func size(_ value: CGFloat) -> CGFloat {
         #if os(iOS)
-        value
+        value * DeskTextScale.shared.value
         #else
-        max(17, value * 1.6) * scale
+        max(17, value * 1.6) * scale * DeskTextScale.shared.value
         #endif
     }
 
@@ -865,22 +850,37 @@ extension View {
         self.textFieldStyle(.roundedBorder)
         #endif
     }
+    func fluxDecision(_ request: FluxDecision?, dismiss: @escaping (String) -> Void) -> some View {
+        modifier(FluxDecisionPresenter(request: request, dismiss: dismiss))
+    }
+
+    /// The panel supplies its own themed surface. Let that material sample the
+    /// presenting scene instead of the sheet controller's opaque background.
+    func fluxSheet<Panel: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+                                @ViewBuilder content: @escaping () -> Panel) -> some View {
+        sheet(isPresented: isPresented, onDismiss: onDismiss) { content().presentationBackground(.clear) }
+    }
+    func fluxSheet<Item: Identifiable, Panel: View>(item: Binding<Item?>,
+                                                     @ViewBuilder content: @escaping (Item) -> Panel) -> some View {
+        sheet(item: item) { value in content(value).presentationBackground(.clear) }
+    }
+
     /// A form takes the whole television screen, where a sheet would cut it
     /// and make it scroll; elsewhere it stays a sheet.
     @ViewBuilder func fluxFormCover<Content: View>(isPresented: Binding<Bool>,
                                                    @ViewBuilder content: @escaping () -> Content) -> some View {
         #if os(tvOS)
-        fullScreenCover(isPresented: isPresented, content: content)
+        fullScreenCover(isPresented: isPresented) { content().presentationBackground(.clear) }
         #else
-        sheet(isPresented: isPresented, content: content)
+        fluxSheet(isPresented: isPresented, content: content)
         #endif
     }
     @ViewBuilder func fluxFormCover<Item: Identifiable, Content: View>(item: Binding<Item?>,
                                                                        @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         #if os(tvOS)
-        fullScreenCover(item: item, content: content)
+        fullScreenCover(item: item) { value in content(value).presentationBackground(.clear) }
         #else
-        sheet(item: item, content: content)
+        fluxSheet(item: item, content: content)
         #endif
     }
     @ViewBuilder func fluxSheetSize(width: CGFloat, height: CGFloat? = nil) -> some View {
@@ -965,6 +965,150 @@ struct FluxTelevisionMargins: UIViewRepresentable {
                                        bottom: wanted.bottom - system.bottom, right: wanted.trailing - system.right)
             if margins != added { root.additionalSafeAreaInsets = margins }
         }
+    }
+}
+#endif
+
+/// A decision owned by the application, shown on the same material as its other windows.
+struct FluxDecision: Identifiable {
+    struct Choice: Identifiable {
+        let id: String
+        let title: String
+        var role: ButtonRole?
+        var action: () -> Void
+        init(_ id: String, _ title: String, role: ButtonRole? = nil, action: @escaping () -> Void = {}) {
+            self.id = id
+            self.title = title
+            self.role = role
+            self.action = action
+        }
+    }
+
+    let id: String
+    let title: String
+    var message: String?
+    var choices: [Choice]
+    var cancel: Choice { choices.first(where: { $0.role == .cancel }) ?? Choice("cancel", InterfaceLanguage.text("Annuler"), role: .cancel) }
+}
+
+private struct FluxDecisionPresenter: ViewModifier {
+    let request: FluxDecision?
+    let dismiss: (String) -> Void
+    @State private var afterDismiss: (() -> Void)?
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #endif
+
+    func body(content: Content) -> some View {
+        content.sheet(item: Binding(get: { request }, set: { updated in
+            guard updated == nil, let request else { return }
+            if afterDismiss == nil { afterDismiss = request.cancel.action }
+            dismiss(request.id)
+        }), onDismiss: {
+            let action = afterDismiss
+            afterDismiss = nil
+            action?()
+        }) { current in
+            FluxDecisionCard(request: current) { choice in
+                guard afterDismiss == nil else { return }
+                afterDismiss = choice.action
+                dismiss(current.id)
+            }
+            .presentationBackground(.clear)
+            #if os(iOS)
+            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+            #endif
+        }
+    }
+}
+
+private struct FluxDecisionCard: View {
+    let request: FluxDecision
+    let choose: (FluxDecision.Choice) -> Void
+    @FocusState private var focus: String?
+
+    private var initial: String? {
+        request.choices.first(where: { $0.role == nil })?.id ?? request.cancel.id
+    }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            card
+            ScrollView { card }
+        }
+        .padding(Desk.pt(12))
+        #if os(macOS)
+        .frame(minWidth: 340, idealWidth: 420)
+        #elseif os(tvOS)
+        .frame(width: Desk.tv(660))
+        #endif
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("decision-" + request.id)
+        .accessibilityAction(.escape) { choose(request.cancel) }
+        #if os(macOS) || os(tvOS)
+        .defaultFocus($focus, initial)
+        .onExitCommand { choose(request.cancel) }
+        #endif
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: Desk.pt(14)) {
+            Text(verbatim: request.title).font(Desk.font(.title2, .bold)).accessibilityAddTraits(.isHeader)
+            if let message = request.message {
+                Text(verbatim: message).font(Desk.font(.body)).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(request.choices) { choice in
+                let button = Button(role: choice.role) { choose(choice) } label: {
+                    #if os(iOS)
+                    HStack(spacing: 12) {
+                        if choice.role == .destructive {
+                            Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                        }
+                        Text(verbatim: choice.title)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        if request.id == "navigation" && choice.role == nil {
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary).accessibilityHidden(true)
+                        }
+                    }
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(choice.role == .destructive ? Color.red : Color.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
+                    #else
+                    Text(verbatim: choice.title).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    #endif
+                }
+                #if os(iOS)
+                .buttonStyle(FluxDecisionRowStyle())
+                #endif
+                .focused($focus, equals: choice.id)
+                .accessibilityIdentifier("decision-" + request.id + "-" + choice.id)
+                #if os(tvOS)
+                button
+                #else
+                if choice.role == .cancel { button.keyboardShortcut(.cancelAction) }
+                else { button }
+                #endif
+            }
+        }
+        .padding(Desk.pt(22))
+        .frame(maxWidth: 620, alignment: .leading)
+        .fluxWindow(radius: Desk.pt(22))
+    }
+}
+
+#if os(iOS)
+private struct FluxDecisionRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(.primary.opacity(configuration.isPressed ? 0.20 : 0.09),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 #endif

@@ -63,7 +63,10 @@ struct RemotePad: View {
                 }
             }.padding(13)
         }.frame(width: 190).frame(maxHeight: expanded ? 660 : 460)
-            .fluxFrosted(radius: 24)
+        #if os(macOS)
+        .foregroundStyle(Color.white)
+        .environment(\.colorScheme, .dark)
+        #endif
     }
 
     private var remoteBody: some View {

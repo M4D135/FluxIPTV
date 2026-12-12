@@ -1,6 +1,6 @@
 import { _electron as electron } from "playwright-core";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { remoteSettingsSmoke } from "../../Tests/Web/remote-browser-smoke.mjs";
@@ -13,7 +13,7 @@ const app = await electron.launch({
 try {
   const page = await app.firstWindow();
   await page.locator(".welcome-load").waitFor();
-  await page.evaluate(() => localStorage.setItem("flux.web.preferences", JSON.stringify({interfaceLanguage:"fr"})));
+  await page.evaluate(() => localStorage.setItem("flux.web.preferences", JSON.stringify({interfaceLanguage:"fr",ficheFacts:"off",trailers:"off"})));
   await page.reload();
   await page.locator(".welcome-load").waitFor();
   assert.equal(await page.evaluate(() => typeof window.require), "undefined");
@@ -58,8 +58,8 @@ try {
   await page.mouse.click(panel.x / 2, panel.y + panel.height / 2);
   await assignment.waitFor({state:"hidden"});
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flux.web.collections")).Favoris.length), 0);
-  await page.locator(".preview-actions button").first().click();
-  await page.waitForFunction(() => document.querySelector(".film-preview video")?.currentTime > 0.2);
+  assert.ok(await page.locator(".preview-actions .trailer-key").isDisabled());
+  assert.equal(await page.locator(".film-preview video").count(),0);
   await page.getByRole("button", {name:"Retour au catalogue"}).click();
   await page.locator(".screen-navigation").getByRole("button", {name:"Accueil", exact:true}).click();
   await page.locator("#dock [data-room=direct]").click();
@@ -68,7 +68,40 @@ try {
     const video = document.querySelector("#player");
     return video?.currentTime > 0.25 && video.videoWidth > 0;
   });
-  console.log(process.platform, process.arch, "dock, verre, extrait et direct HLS vérifiés");
+  // Only a source that supplies a distinct trailer should enable the control.
+  // Intercept the synthetic provider before entering its dummy account.
+  const trailer=await readFile(new URL("../../web/assets/series.mp4",import.meta.url));
+  await page.route("https://fixture.invalid/**",async route=>{
+    const url=new URL(route.request().url()),headers={"access-control-allow-origin":"*"};
+    if (url.pathname==="/bande-annonce.mp4") {
+      return route.fulfill({contentType:"video/mp4",headers,body:trailer});
+    }
+    if (url.pathname!=="/player_api.php") return route.abort();
+    const action=url.searchParams.get("action");
+    let json=[];
+    if (!action) json={user_info:{auth:1,status:"Active"}};
+    else if(action.endsWith("_categories")) json=[{category_id:"1",category_name:"Validation"}];
+    else if(action==="get_vod_streams") json=[{name:"Film de validation",stream_id:1,category_id:"1",container_extension:"mp4"}];
+    else if(action==="get_vod_info") json={info:{plot:"Film de validation",trailer_url:"https://fixture.invalid/bande-annonce.mp4"}};
+    return route.fulfill({json,headers});
+  });
+  await page.evaluate(()=>location.hash="reglages");
+  await page.getByRole("button",{name:"Sources",exact:true}).click();
+  await page.locator(".add-source").click();
+  await page.locator('[data-format="xtream"]').click();
+  await page.locator("#server").fill("https://fixture.invalid");await page.locator("#username").fill("fixture");await page.locator("#password").fill("fixture");
+  await page.locator("#connect").click();
+  // Loading hides the form while the request is still in flight. Its close
+  // and the return to Home mark the successful activation of the new source.
+  await page.locator("#source-dialog[open]").waitFor({state:"detached"});
+  await page.locator(".room-home #dock [data-room=films]").click();
+  await page.getByRole("option",{name:"Film de validation",exact:true}).click();
+  await page.locator(".preview-actions .trailer-key").click();
+  await page.waitForFunction(()=>{
+    const video=document.querySelector(".film-preview video");
+    return video?.currentSrc==="https://fixture.invalid/bande-annonce.mp4" && video.currentTime>0.2 && video.videoWidth>0;
+  });
+  console.log(process.platform, process.arch, "Dock, verre, direct HLS et bande-annonce synthétique distincte du film vérifiés");
 } finally {
   try { await app.close(); } finally { await rm(profile, {recursive:true, force:true, maxRetries:5}); }
 }

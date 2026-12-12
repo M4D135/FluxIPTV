@@ -39,3 +39,32 @@ public enum PlaybackDiagnostics {
         return kind.message + (codes.isEmpty ? "." : " (\(codes.joined(separator: " ; "))).")
     }
 }
+
+/// A report built from an allow-list, not from redacting arbitrary logs. It
+/// cannot contain a title, source identifier, URL, header, user or password.
+public struct PlaybackReport: Codable, Equatable, Sendable {
+    public enum Engine: String, Codable, Sendable { case apple, vlc, browser, unknown }
+    public enum State: String, Codable, Sendable { case idle, opening, playing, paused, reconnecting, failed, ended }
+    public var formatVersion = 1
+    public var engine: Engine = .unknown
+    public var state: State = .idle
+    public var live = false
+    public var firstPictureMS: Int?
+    public var reconnects = 0
+    public var stalls: Int?
+    public var width: Int?
+    public var height: Int?
+    public var observedBitrate: Int?
+    public var displayedFrames: Int?
+    public var droppedFrames: Int?
+    public var positionSeconds: Int?
+    public var bufferMS: Int?
+    public var hardwareRequested: Bool?
+    public init() {}
+
+    public func json() -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return (try? encoder.encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+}

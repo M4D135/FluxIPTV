@@ -263,12 +263,19 @@ enum PlaybackResumeSmoke {
         let context = CIContext()
         var samples = Set<Data>()
         var timestamps: [Double] = []
+        var lastFrameTime: Double?
+        defer {
+            if timestamps.count < 3 || samples.count < 3 || audio.blocks == 0 {
+                print("AV output clock=\(controller.player.currentTime().seconds) lastFrame=\(lastFrameTime.map { String($0) } ?? "none") distinct=\(samples.count) audio=\(audio.blocks) layerReady=\(controller.pictureLayer?.isReadyForDisplay == true)")
+            }
+        }
         try await wait("AVPlayer did not render distinct pictures near \(expected) s", seconds: 10) {
             let time = output.itemTime(forHostTime: CACurrentMediaTime())
             guard output.hasNewPixelBuffer(forItemTime: time) else { return false }
             var stamp = CMTime.invalid
-            guard let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &stamp),
-                  stamp.seconds >= expected - 1, stamp.seconds <= expected + 10,
+            guard let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &stamp) else { return false }
+            lastFrameTime = stamp.seconds
+            guard stamp.seconds >= expected - 1, stamp.seconds <= expected + 10,
                   controller.pictureLayer?.isReadyForDisplay == true else { return false }
             let image = CIImage(cvPixelBuffer: frame)
             let sample = image.transformed(by: CGAffineTransform(scaleX: 16 / image.extent.width, y: 12 / image.extent.height))
@@ -455,6 +462,52 @@ enum PlaybackResumeSmoke {
         }
         print("\(engine.rawValue) · interrupted resume, then real missing-media error")
 
+        if engine == .native {
+            let alternative = IPTVItem(id: "qa-alternative", sourceID: resumed.sourceID, name: "Version HD", group: "Integration", logoURL: nil,
+                                       kind: .movie, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov")
+            let unrelated = IPTVItem(id: "other-source", sourceID: UUID(), name: "Version HD", group: "Integration", logoURL: nil,
+                                     kind: .movie, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov")
+            playback.historyIDForItem = { $0.id == alternative.id ? id : $0.id }
+            playback.fallbackOptions = { _ in [resumed, alternative, unrelated] }
+            playback.fallbackURLs = { item in item.id == alternative.id ? [mediaURL] : [] }
+            guard playback.availableFallbacks.map(\.id) == [alternative.id] else { throw SmokeFailure("Fallback list crossed source or repeated the failed version") }
+            playback.playFallback(unrelated.id)
+            guard playback.playingItem?.id == id else { throw SmokeFailure("An unrelated version was opened") }
+            playback.playFallback(alternative.id)
+            try await wait("Explicit alternative did not resume the same work", playback: playback) {
+                !playback.opening && playback.isPlaying && playback.playingItem?.id == alternative.id
+            }
+            try await checkAV(playback, expected: 64)
+            playback.stop()
+            playback.historyIDForItem = { $0.id }
+            playback.fallbackOptions = { _ in [] }
+            print("AVPlayer · explicit equivalent version and its actual frames at the shared bookmark")
+
+            let channel = IPTVItem(id: "qa-live", sourceID: resumed.sourceID, name: "Chaîne", group: "TV", logoURL: nil,
+                                   kind: .live, directURL: mediaURL, xtreamStreamID: nil, fileExtension: "mov",
+                                   catchup: IPTVCatchup(kind: .template, days: 1, mode: "append", template: "?utc={utc}"))
+            let now = Date()
+            let show = EPGProgramme(channelID: "qa", title: "Programme passé", start: now.addingTimeInterval(-3600),
+                                    end: now.addingTimeInterval(-1800))
+            guard let replay = CatchupPlayback.item(channel: channel, programme: show, liveURL: mediaURL, now: now),
+                  let address = replay.directURL else { throw SmokeFailure("Local archive fixture did not resolve") }
+            playback.play(replay, urls: [address])
+            try await wait("Archive fixture never played", playback: playback) {
+                playback.isPlaying && !playback.opening && playback.playingItem?.id == replay.id
+            }
+            try await checkAV(playback, expected: 0)
+            playback.replayChannel = { $0 == replay ? channel : nil }
+            playback.fallbackURLs = { $0 == channel ? [mediaURL] : [] }
+            playback.returnToLive()
+            try await wait("Return to the archive's live channel did not open", playback: playback) {
+                playback.playingItem?.id == channel.id && playback.isPlaying && !playback.opening
+            }
+            playback.stop()
+            playback.replayChannel = { _ in nil }
+            playback.fallbackURLs = { _ in [] }
+            print("AVPlayer · supplier-template replay using loopback fixture, distinct media and return to live")
+        }
+
         #if os(macOS)
         let windowProbe = FullScreenProbe()
         window.delegate = windowProbe
@@ -473,14 +526,51 @@ enum PlaybackResumeSmoke {
             guard playback.playbackError == nil, playback.engine == engine.preferred, playback.playingItem?.id == nextID else {
                 throw SmokeFailure(playback.playbackError ?? "Recovery changed the engine or selected media")
             }
+            func decoderTime() -> Double {
+                if engine == .native { return playback.player.currentTime().seconds }
+                return (vlcDecoder(playback)?.time.value?.doubleValue ?? .nan) / 1000
+            }
+            // Record the start before AppKit takes the focus and animates the window. An
+            // episode can be past ten seconds by the time the fullscreen picture is probed.
+            let initialTime = decoderTime()
+            guard initialTime.isFinite, initialTime >= -1, initialTime < 10 else {
+                throw SmokeFailure("A fresh \(kind.rawValue) began at \(initialTime) s after the prior title")
+            }
             if engine == .vlc, kind == .movie {
                 lateStops.isSuspended = false
                 try await wait("Late VLC stop commands did not finish") { lateStops.operationCount == 0 }
                 print("VLC · delivered late stop to both retired decoders during the next film")
             }
+            if engine == .native, kind == .movie {
+                // A transport failure delivered by AVFoundation is reproducible with its
+                // documented notification. The reopened asset, seek and frames are real.
+                playback.seek(0.35)
+                try await wait("VOD never reached the interruption bookmark", playback: playback) {
+                    playback.isPlaying && playback.position > 0.34
+                }
+                try await Task.sleep(nanoseconds: 900_000_000)
+                guard let interrupted = playback.player.currentItem else { throw SmokeFailure("Missing native item") }
+                let previousTime = interrupted.currentTime().seconds
+                let lost = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
+                NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: interrupted,
+                                                userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: lost])
+                try await wait("Interrupted VOD did not resume on a new item", playback: playback) {
+                    playback.reconnectCount == 1 && !playback.opening && playback.isPlaying &&
+                        playback.player.currentItem !== interrupted && playback.player.currentTime().seconds >= previousTime - 2
+                }
+                let report = playback.diagnosticReport()
+                guard report.engine == .apple, report.reconnects == 1, report.firstPictureMS != nil,
+                      report.width != nil, !report.json().contains(mediaURL.absoluteString) else { throw SmokeFailure("Missing or unsafe native diagnostic") }
+                NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: interrupted)
+                try await Task.sleep(nanoseconds: 120_000_000)
+                guard playback.endedItemID == nil else { throw SmokeFailure("A retired VOD ended the new item") }
+                print("AVPlayer · transport notification, reopened movie, bookmark, measured report and stale-end rejection")
+            }
             func checkRecoveredOutput() async throws {
-                if engine == .native { try await checkAV(playback, expected: 0) }
-                else { try await checkVLC(playback, expected: 0) }
+                let clock = decoderTime()
+                guard clock.isFinite else { throw SmokeFailure("No decoder clock to verify \(kind.rawValue)") }
+                if engine == .native { try await checkAV(playback, expected: max(0, clock)) }
+                else { try await checkVLC(playback, expected: max(0, clock)) }
             }
             #if os(macOS)
             // No window gets the focus while the screen is locked:
@@ -500,7 +590,29 @@ enum PlaybackResumeSmoke {
             }
             #endif
             try await checkRecoveredOutput()
-            print("\(engine.rawValue) · recovered \(kind.rawValue) has new pictures and audio from the beginning")
+            print("\(engine.rawValue) · recovered \(kind.rawValue) has new pictures and audio")
+            if engine == .native, kind == .movie {
+                // The remote preview reads the existing decoder output. Its label is tied
+                // to the captured frame's timestamp, even when the slider moves rapidly.
+                try await wait("No cached native thumbnail during seek", seconds: 14, playback: playback) {
+                    playback.previewSeek(playback.position)
+                    return playback.progress.seekPreview?.image != nil
+                }
+                playback.previewSeek(0.9)
+                guard playback.progress.seekPreview?.image == nil else { throw SmokeFailure("Wrong-time thumbnail survived a seek") }
+                playback.dismissSeekPreview()
+                print("AVPlayer · cached thumbnail at the sampled time, no image at another position")
+            }
+            if engine == .native, kind == .series, let media = playback.player.currentItem {
+                playback.setSleepEpisodes(1)
+                NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: media)
+                NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: media)
+                try await wait("End-of-episode timer did not stop the decoder", playback: playback) { playback.sleepStopID != nil }
+                guard playback.endedItemID == nil, !playback.sleepTimer.isActive, playback.playingItem == nil else {
+                    throw SmokeFailure("Sleep timer allowed auto-next or kept a decoder")
+                }
+                print("AVPlayer · episode timer stopped on repeated end notification without auto-next")
+            }
             playback.stop()
             window.unmountPlayback()
         }
@@ -563,6 +675,43 @@ enum PlaybackResumeSmoke {
     }
 
     #if os(macOS)
+    @MainActor private static func checkNetworkOutage(server: URL, folder: URL, window: SmokeWindow) async throws {
+        let domain = Bundle.main.bundleIdentifier!
+        UserDefaults.standard.removePersistentDomain(forName: domain)
+        defer { UserDefaults.standard.removePersistentDomain(forName: domain) }
+        let stream = server.appendingPathComponent("outage.m3u8")
+        let fixture = IPTVItem(id: "qa-outage", sourceID: UUID(), name: "VOD locale", group: "Fixture", logoURL: nil,
+                               kind: .movie, directURL: stream, xtreamStreamID: nil, fileExtension: "m3u8")
+        let playback = PlaybackController()
+        var settings = PlaybackSettings(cacheMS: 500, timeout: 20, stallTimeout: 5, retries: 2)
+        settings.engine = .native
+        settings.nativeWait = false
+        playback.setVolume(0)
+        playback.saveSettings(settings, restart: false)
+        playback.clearHistory()
+        window.mountPlayback(playback)
+        defer { playback.stop(); window.unmountPlayback() }
+        playback.play(fixture, urls: [stream])
+        try await wait("HLS did not play its first available segments", seconds: 45, playback: playback) {
+            playback.isPlaying && !playback.opening && playback.player.currentTime().seconds > 1
+        }
+        try Data().write(to: folder.appendingPathComponent("armed"), options: .atomic)
+        try await wait("No bounded reconnect after the server withheld HLS segments", seconds: 65, playback: playback) {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent("cut").path) && playback.reconnectCount > 0
+        }
+        let bookmark = playback.history.entries[fixture.id]?.seconds ?? 0
+        guard bookmark > 0 else { throw SmokeFailure("Outage lost the last reliable bookmark") }
+        try Data().write(to: folder.appendingPathComponent("restored"), options: .atomic)
+        try await wait("Restored HLS endpoint did not resume beyond the outage", seconds: 40, playback: playback) {
+            playback.isPlaying && !playback.opening && playback.player.currentTime().seconds > max(13, bookmark)
+        }
+        let report = playback.diagnosticReport()
+        guard report.reconnects > 0, report.reconnects <= settings.retries, playback.endedItemID == nil else {
+            throw SmokeFailure("Outage used an invalid retry budget or reported a normal end")
+        }
+        print("PASS: real loopback HLS 503 outage, saved bookmark \(Int(bookmark)) s, resumed \(Int(playback.player.currentTime().seconds)) s, reconnects \(report.reconnects)")
+    }
+
     @MainActor private static func run() async throws {
         let args = CommandLine.arguments
         guard args.count == 5 || (args.count == 7 && args[5] == "--engine"),
@@ -575,12 +724,17 @@ enum PlaybackResumeSmoke {
         case "vlc": engines = [.vlc]
         default: throw SmokeFailure("Expected --engine all, native or vlc")
         }
-        try await writeMedia(video: URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]))
         let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 320, height: 180), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.collectionBehavior = [.fullScreenPrimary]
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
 
+        if ProcessInfo.processInfo.environment["FLUX_RESUME_OUTAGE"] == "1" {
+            try await checkNetworkOutage(server: mediaURL.deletingLastPathComponent(),
+                                         folder: URL(fileURLWithPath: args[2]).deletingLastPathComponent(), window: window)
+            return
+        }
+        try await writeMedia(video: URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]))
         try await run(engines: engines, mediaURL: mediaURL, transport: URL(fileURLWithPath: args[4]), window: window)
     }
     #endif

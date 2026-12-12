@@ -153,6 +153,12 @@ export function parseM3U(text, base) {
     if (row.kind === "live" && Number.isInteger(number) && number > 0 && number < 100000) row.number = number;
     const days = Number(attrs["catchup-days"] ?? attrs["timeshift"]);
     if (row.kind === "live" && (attrs.catchup || attrs["catchup-source"] || attrs.timeshift) && days > 0) row.catchup = Math.min(days, 90);
+    if (row.catchup) {
+      const mode=(attrs.catchup || "default").toLowerCase(), hours=Number(attrs["catchup-correction"] ?? 0);
+      if (Number.isFinite(hours) && Math.abs(hours)<=24 && (mode==="xc" || (["default","append","shift"].includes(mode) && attrs["catchup-source"]))) {
+        row.archive={mode,days:Math.floor(row.catchup),zone:attrs["catchup-timezone"] || attrs["tvg-timezone"],correctionSeconds:Math.round(hours*3600),...(attrs["catchup-source"] ? {template:attrs["catchup-source"]} : {})};
+      }
+    }
     // The guide identifier of a channel (« TF1.fr »), when the list gives it: the logo of a
     // channel without a picture can then be computed from it (channel-logo.mjs, 10/12).
     const guide = typeof attrs["tvg-id"] === "string" ? attrs["tvg-id"].trim().slice(0, 80) : "";
@@ -425,7 +431,10 @@ export async function loadXtream(
         const number = Number(stream.num);
         if (Number.isInteger(number) && number > 0 && number < 100000) item.number = number;
         const days = Number(stream.tv_archive_duration);
-        if ([true, 1, "1"].includes(stream.tv_archive) && days > 0) item.catchup = Math.min(days, 90);
+        if ([true,1,"1"].includes(stream.tv_archive) && days>=1) {
+          item.catchup=Math.min(Math.floor(days),90);
+          item.archive={mode:"xc",days:item.catchup,liveURL:mediaURLs("live",id,"ts")[0],zone:info.server_info?.timezone};
+        }
         // The guide identifier of the channel, when the panel gives one: it serves the logo of a
         // channel without a picture (channel-logo.mjs, 10/12), never an address of the provider.
         const guide = typeof stream.epg_channel_id === "string" ? stream.epg_channel_id.trim().slice(0, 80) : "";
@@ -522,16 +531,16 @@ export async function loadXtream(
     // The guide of a channel, asked of the provider when the channel is watched and not with
     // the list: "guide des programme aussi on active ou pas car ça fait charger longtemps la
     // playlist" (David, 2/12). What is on, and what follows.
-    async programmes(id, guideSignal) {
-      channels ||= new Map(items.filter(item => item.kind === "live" && item.streamId).map(item => [item.id, item.streamId]));
-      const stream = channels.get(id);
+    async programmes(id, guideSignal, archives=false) {
+      channels ||= new Map(items.filter(item=>item.kind==="live" && item.streamId).map(item=>[item.id,item.streamId]));
+      const stream=channels.get(id);
       if (!stream) return [];
-      const data = await request("get_short_epg", { stream_id: stream, limit: 6 }, guideSignal);
-      const rows = Array.isArray(data?.epg_listings) ? data.epg_listings : [];
-      return rows.map(row => ({ title: said(row?.title), description: said(row?.description),
-        start: moment(row?.start_timestamp, row?.start), end: moment(row?.stop_timestamp, row?.end ?? row?.stop) }))
-        .filter(programme => programme.title && programme.start < programme.end)
-        .sort((a, b) => a.start - b.start);
+      const data=await request(archives ? "get_simple_data_table" : "get_short_epg", {stream_id:stream,...(archives ? {} : {limit:6})},guideSignal);
+      const rows=Array.isArray(data?.epg_listings) ? data.epg_listings : [];
+      return rows.slice(0,2000).map(row=>({title:said(row?.title),description:said(row?.description),
+        start:moment(row?.start_timestamp,row?.start),end:moment(row?.stop_timestamp,row?.end ?? row?.stop),
+        archiveClock: Number(row?.start_timestamp)>0 && Number(row?.stop_timestamp)>0}))
+        .filter(p=>p.title && p.start<p.end).sort((a,b)=>a.start-b.start);
     },
     async details(id, detailSignal) {
       const item = movies.get(id);

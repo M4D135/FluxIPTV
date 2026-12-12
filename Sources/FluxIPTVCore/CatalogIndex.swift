@@ -348,6 +348,17 @@ struct CatalogSearchKeys: Sendable {
             CatalogSearch.append(item.name, to: &names)
             ends.append(Int32(names.count))
         }
+        var orderBytes: [UInt8] = [], boundaries: [Int32] = []
+        orderBytes.reserveCapacity(names.count)
+        boundaries.reserveCapacity(ends.count)
+        var start = 0
+        for end in ends {
+            Self.appendOrderKey(names[start..<Int(end)], to: &orderBytes)
+            boundaries.append(Int32(orderBytes.count))
+            start = Int(end)
+        }
+        self.orderKeys = orderBytes
+        self.orderEnds = boundaries
         self.names = names
         self.ends = ends
         self.groups = groups.names.map(CatalogSearch.fold)
@@ -406,24 +417,52 @@ struct CatalogSearchKeys: Sendable {
         }
     }
 
-    /// The folded names of two positions compared as bytes (lot C2, mission
-    /// 0.9.64): the order of the page at the case and the accents near, for
-    /// the price of a byte comparison instead of a collation per pair — two
-    /// millions of comparisons of 120 000 titles took several seconds of an
-    /// A8 core with a collation, and the folded bytes are already kept here.
-    /// What changes face to a collation per pair: numbers sort as bytes
-    /// (« Film 10 » before « Film 2 », as the page sorts them without its
-    /// numeric option) and ligatures a folding does not undo (Æ, Œ) sort
-    /// after the ASCII, at their UTF-8 bytes.
-    func compare(_ left: Int, _ right: Int) -> ComparisonResult {
-        let leftStart = left == 0 ? 0 : Int(ends[left - 1]), leftEnd = Int(ends[left])
-        let rightStart = right == 0 ? 0 : Int(ends[right - 1]), rightEnd = Int(ends[right])
-        let shared = min(leftEnd - leftStart, rightEnd - rightStart)
-        for offset in 0..<shared where names[leftStart + offset] != names[rightStart + offset] {
-            return names[leftStart + offset] < names[rightStart + offset] ? .orderedAscending : .orderedDescending
+    /// Each decimal run is encoded as its significant length and digits at build time.
+    /// Comparing keys costs one byte comparison, even for an integer too large for Int.
+    /// A zero terminates a text run, so a shared text prefix sorts first.
+    private let orderKeys: [UInt8]
+    private let orderEnds: [Int32]
+
+    private static func appendOrderKey(_ name: ArraySlice<UInt8>, to bytes: inout [UInt8]) {
+        var i = name.startIndex
+        while i < name.endIndex {
+            let digit = name[i] &- 48 < 10
+            if !digit {
+                while i < name.endIndex, name[i] &- 48 >= 10 {
+                    // Escape low bytes, reserving zero for the end of a text run.
+                    let byte = name[i]
+                    if byte < 2 { bytes.append(1); bytes.append(byte + 1) } else { bytes.append(byte) }
+                    i += 1
+                }
+                bytes.append(0)
+            } else {
+                let start = i
+                while i < name.endIndex, name[i] &- 48 < 10 { i += 1 }
+                var significant = start
+                while significant + 1 < i, name[significant] == 48 { significant += 1 }
+                bytes.append(48)
+                let length = UInt32(i - significant)
+                // Variable length prefix keeps short numbers compact.
+                let width = max(1, (32 - length.leadingZeroBitCount + 7) / 8)
+                bytes.append(UInt8(width))
+                for n in (0..<width).reversed() { bytes.append(UInt8(truncatingIfNeeded: length >> (n * 8))) }
+                bytes.append(contentsOf: name[significant..<i])
+            }
         }
-        if leftEnd - leftStart == rightEnd - rightStart { return .orderedSame }
-        return leftEnd - leftStart < rightEnd - rightStart ? .orderedAscending : .orderedDescending
+    }
+
+    func compare(_ left: Int, _ right: Int) -> ComparisonResult {
+        let a = left == 0 ? 0 : Int(orderEnds[left - 1]), b = right == 0 ? 0 : Int(orderEnds[right - 1])
+        let aCount = Int(orderEnds[left]) - a, bCount = Int(orderEnds[right]) - b
+        let shared = min(aCount, bCount)
+        if shared > 0 {
+            let difference = orderKeys.withUnsafeBufferPointer {
+                memcmp($0.baseAddress! + a, $0.baseAddress! + b, shared)
+            }
+            if difference != 0 { return difference < 0 ? .orderedAscending : .orderedDescending }
+        }
+        if aCount == bCount { return .orderedSame }
+        return aCount < bCount ? .orderedAscending : .orderedDescending
     }
 
     /// The positions whose titles can hold `needle` of two bytes and more, in
@@ -499,6 +538,8 @@ public struct CatalogIndex: Sendable {
     public static let titleLabelThreshold = 3
 
     public let items: [IPTVItem]
+    public let versions: CatalogVersions
+    private var displayed: [IPTVMediaKind: CatalogResults] = [:]
     public let liveCountries: [LiveCountry]
     private let all: CatalogSlice
     private let kinds: [IPTVMediaKind: CatalogResults]
@@ -515,7 +556,7 @@ public struct CatalogIndex: Sendable {
     private let mediaLanguages: [IPTVMediaKind: [MediaLanguage]]
     private let mediaLanguagesByGroup: [IPTVMediaKind: [String: [String: Int]]]
 
-    public init(_ items: [IPTVItem] = []) {
+    public init(_ items: [IPTVItem] = [], sourceVersions: CatalogVersions? = nil) {
         // Provider duplicates would otherwise violate SwiftUI's stable identity contract.
         var places: [String: Int32] = [:]
         places.reserveCapacity(items.count)
@@ -539,6 +580,7 @@ public struct CatalogIndex: Sendable {
         } else { unique = items }
         var picksOfKind: [IPTVMediaKind: [Int32]] = [:]
         for (place, item) in unique.enumerated() { picksOfKind[item.kind, default: []].append(Int32(place)) }
+        versions = CatalogVersions(unique, places: places, sourceVersions: sourceVersions)
         self.items = unique
         let all = CatalogSlice(items: CatalogItems(unique), places: places)
         self.all = all
@@ -655,6 +697,19 @@ public struct CatalogIndex: Sendable {
                 return $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
         }
+        if versions.hasGroups {
+            for (kind, base) in kinds {
+                guard let numbered = groups[kind] else { continue }
+                let positions = base.all.items.indices.filter { position in
+                    let id = base.all.items[position].id
+                    return versions.representativeID(for: id) == id
+                }
+                if positions.count < base.all.items.count {
+                    displayed[kind] = CatalogResults(kind: kind, all: CatalogSlice(items: base.all.items.picking(positions), places: places),
+                                                     groups: numbered, positions: positions)
+                }
+            }
+        }
     }
     /// Languages found in the films or in the series; empty for channels.
     public func languages(for kind: IPTVMediaKind) -> [MediaLanguage] { mediaLanguages[kind] ?? [] }
@@ -700,7 +755,7 @@ public struct CatalogIndex: Sendable {
     }
 
     public func item(id: String?) -> IPTVItem? { all.item(id:id) }
-    public func unfiltered(_ kind: IPTVMediaKind) -> CatalogResults { kinds[kind] ?? CatalogResults(kind:kind) }
+    public func unfiltered(_ kind: IPTVMediaKind) -> CatalogResults { displayed[kind] ?? kinds[kind] ?? CatalogResults(kind:kind) }
     /// Whether the provider dates the titles of a kind with «added» or
     /// «last_modified»: the order «les plus récents» is offered for them
     /// only, as the page offers it (lot C, mission 0.9.64).
@@ -717,7 +772,8 @@ public struct CatalogIndex: Sendable {
         // The sorted list keeps the places of its titles, not copies of them
         // (lot C2): a copy of 120 000 titles weighed 47 MB beside the index,
         // what the order costs now is the sort and a table of places.
-        let positions = try orderedPositions(Array(0..<base.all.items.count), of: kind, by: order)
+        let candidates = displayed[kind]?.all.items.compactMap { base.all.index(of: $0.id) } ?? Array(base.all.items.indices)
+        let positions = try orderedPositions(candidates, of: kind, by: order)
         return CatalogResults(kind: kind, all: CatalogSlice(items: base.all.items.pickingInOrder(positions), places: all.places),
                               groups: numbered, positions: positions)
     }
@@ -788,13 +844,28 @@ public struct CatalogIndex: Sendable {
         try matching(kind: kind, search: search, membership: membership, countryCodes: countryCode.map { [$0] } ?? [], order: order)
     }
 
-    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCodes: Set<String>, order: CatalogOrder = .provider) throws -> CatalogResults {
-        let base = unfiltered(kind)
+    public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCodes: Set<String>, order: CatalogOrder = .provider,
+                         query: CatalogQuery? = nil, history: ViewingHistory = ViewingHistory(), historyAnchors: [String: String] = [:]) throws -> CatalogResults {
+        guard let base = kinds[kind] else { return CatalogResults(kind: kind) }
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
-        if needle.isEmpty && membership == nil && countryCodes.isEmpty { return try unfiltered(kind, order: order) }
+        if needle.isEmpty && membership == nil && countryCodes.isEmpty && query == nil { return try unfiltered(kind, order: order) }
         guard let numbered = groups[kind] else { return CatalogResults(kind: kind) }
         var found: [Int] = []
-        try scan(kind: kind, needle: needle, membership: membership, codes: countryCodes) { found.append($0) }
+        let expanded = membership.map(versions.expanding)
+        var seen = Set<String>()
+        try scan(kind: kind, needle: needle, membership: expanded, codes: countryCodes) { position in
+            let item = base.all.items[position]
+            if let query {
+                var progress: ViewingHistory.Entry?
+                if query.watched != .any {
+                    let anchor = versions.key(for: item.id).flatMap { historyAnchors[$0] } ?? versions.representativeID(for: item.id)
+                    progress = history.entries[anchor]
+                }
+                if !query.matches(item, history: progress, checkText: false) { return }
+            }
+            if versions.hasGroups, !seen.insert(versions.representativeID(for: item.id)).inserted { return }
+            found.append(position)
+        }
         // The order chosen sorts what the search and the filters keep, as
         // the page sorts its rows (web/app.mjs); the list of the provider
         // keeps the places it was built with, without a new table. The
@@ -811,6 +882,7 @@ public struct CatalogIndex: Sendable {
     public func count(kind: IPTVMediaKind, search: String) throws -> Int {
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
         if needle.isEmpty { return unfiltered(kind).all.items.count }
+        if displayed[kind] != nil { return try matching(kind: kind, search: search).all.items.count }
         var count = 0
         try scan(kind: kind, needle: needle, membership: nil, codes: []) { _ in count += 1 }
         return count
@@ -820,7 +892,7 @@ public struct CatalogIndex: Sendable {
     /// search and the filters keep, in the order of the kind.
     private func scan(kind: IPTVMediaKind, needle: [UInt8], membership: Set<String>?, codes: Set<String>,
                       hit: (Int) -> Void) throws {
-        let base = unfiltered(kind).all
+        guard let base = kinds[kind]?.all else { return }
         guard let numbered = groups[kind], let keys = keys[kind] else { return }
         // What depends on the category alone is decided once per category.
         let groupHolds: [Bool]? = needle.isEmpty ? nil : keys.groups.map { CatalogSearch.contains($0, needle) }

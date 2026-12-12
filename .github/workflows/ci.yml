@@ -30,7 +30,7 @@ jobs:
         with:
           swift-version: '6.2'
       - name: Run core tests
-        run: swift test 2>&1 | tee build/logs/core-tests.log
+        run: stdbuf -oL -eL swift test 2>&1 | tee build/logs/core-tests.log
       - name: Check source declarations
         run: |
           mkdir -p build/logs

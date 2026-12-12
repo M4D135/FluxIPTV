@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 #if canImport(FoundationXML)
 import FoundationXML
 #endif
@@ -557,7 +558,7 @@ public enum XtreamGuide {
             return number
         case let value as NSNumber:
             // JSON booleans bridge as NSNumber; reject them.
-            guard type(of: value) !== type(of: NSNumber(value: true)) else { return nil }
+            guard CFGetTypeID(value) != CFBooleanGetTypeID() else { return nil }
             let number = value.doubleValue
             guard number.isFinite, number > 0 else { return nil }
             return number

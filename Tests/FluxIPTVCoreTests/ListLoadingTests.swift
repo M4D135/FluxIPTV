@@ -1,3 +1,7 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import FluxIPTVCore
 
@@ -143,6 +147,28 @@ final class ListLoadingTests: XCTestCase {
         }
     }
 
+    func testCancellingALoadStopsThePendingRequestAndReleasesItsCaller() async {
+        let began = expectation(forNotification: PausedProvider.began, object: nil)
+        let stopped = expectation(forNotification: PausedProvider.stopped, object: nil)
+        let finished = expectation(description: "catalogue fetch returned")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PausedProvider.self]
+        let client = XtreamClient(session: URLSession(configuration: config))
+        let load = Task {
+            defer { finished.fulfill() }
+            do {
+                _ = try await client.fetchCatalog(server: URL(string: "https://paused-source.invalid")!,
+                                                   username: "test", password: "test", sourceID: UUID())
+                XCTFail("An interrupted request must not install a catalogue")
+            } catch {
+                XCTAssertTrue(error is CancellationError || (error as? URLError)?.code == .cancelled)
+            }
+        }
+        await fulfillment(of: [began], timeout: 5)
+        load.cancel()
+        await fulfillment(of: [stopped, finished], timeout: 5)
+    }
+
     func testAProgrammeGuideSaysHowManyProgrammesItHolds() throws {
         XCTAssertEqual(EPGIndex.empty.programmeCount, 0)
         let xml = """
@@ -184,4 +210,18 @@ private final class ProviderFixture: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+}
+
+/// Holds the account read until the caller cancels it, without any network.
+private final class PausedProvider: URLProtocol {
+    static let began = Notification.Name("FluxIPTVTests.pausedProvider.began")
+    static let stopped = Notification.Name("FluxIPTVTests.pausedProvider.stopped")
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "paused-source.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        XCTAssertEqual(request.url?.host, "paused-source.invalid")
+        XCTAssertEqual(request.timeoutInterval, 30)
+        NotificationCenter.default.post(name: Self.began, object: nil)
+    }
+    override func stopLoading() { NotificationCenter.default.post(name: Self.stopped, object: nil) }
 }

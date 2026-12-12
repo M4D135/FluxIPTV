@@ -23,6 +23,7 @@ import {
   normalized,
   storeGet,
   storePut,
+  useStorageProfile,
   textCount,
   showDialog,
   notice,
@@ -51,6 +52,17 @@ import { mountContinuousGrid } from "./continuous-grid.mjs";
 import { automaticPreset, effectivePreset, followsPreset, isTelevision, machinePlatform, measureSpeed, migratedChoice,
   presetSettings } from "./device-quality.mjs";
 
+import { portableScope, capturePortable, restorePortable, inspectReferences } from "./personal-backup.mjs";
+import { createSleepTimer,archiveItem,framePreviews,movieResumeKey,sameCut } from "./playback-experience.mjs";
+import { timerPanel,diagnosticPanel,audioPanel } from "./playback-panels.mjs";
+import { personalLibrary as library } from "./profile-session.mjs";
+import { reconcileKeys } from "./profile-aliases.mjs";
+import { projectCatalogue, itemReference, sortedCatalogRows } from "./profile-catalog.mjs";
+import { readObservation, saveAliases, recordObservation, acknowledgeObservation } from "./catalog-observations.mjs";
+import { setVersionPreference } from "./catalog-versions.mjs";
+import { matchesCatalogQuery, normalizeCatalogQuery } from "./catalog-discovery.mjs";
+import { openProfilePanel, openItemTools, filterPanel, openPersonalList } from "./personal-panels.mjs";
+
 const platform = new URLSearchParams(location.search).get("platform");
 const androidTV = platform === "androidtv";
 if (androidTV) {
@@ -68,8 +80,7 @@ const main = $("#main"),
   detail = $("#detail-dialog"),
   playDialog = $("#play-dialog");
 const storedPrefs = storeGet("preferences", {});
-const prefs = Object.assign(
-  {
+const defaultPrefs = {
     motion: "on",
     glass: "on",
     dock: "off",
@@ -95,9 +106,8 @@ const prefs = Object.assign(
     ficheFacts: "on",
     passthrough: "off",
     catalogScrollAxis: "vertical",
-  },
-  storedPrefs,
-);
+};
+const prefs = {...defaultPrefs,...storedPrefs};
 // The graphics preset (Réglages › Graphismes), new in 0.9.62. A version that had only the two
 // switches leaves its choice: both on, the default, becomes « Automatique », which on an old box
 // is Fluide (« rapide doit etre vraiment rapide meme sur les boitier android ancienne gen »,
@@ -135,13 +145,13 @@ else if (prefs.dockPosition === "aboveColumn") prefs.dockPosition = "top";
 // The guide has no setting any more (David, 7/12): it is always read, per channel
 // when one is watched. The saved "off" is dropped.
 if (prefs.guide !== undefined) { delete prefs.guide; storePut("preferences", prefs); }
-const remoteControls = installRemoteControls({
+const makeRemoteControls = () => installRemoteControls({
   read: () => storeGet("remote-controls", null),
   write: state => storePut("remote-controls", state),
   profile: androidTV ? "android-basic" : webOSTV ? "multimedia" : "keyboard",
   execute: executeRemoteAction,
 });
-let remoteDockOrigin;
+let remoteControls=makeRemoteControls(), remoteDockOrigin;
 function executeRemoteAction(action, {token} = {}) {
   if (action === "back") {
     if (!document.querySelector("dialog[open]") && route() === "accueil" && token === "BrowserBack") return false;
@@ -253,10 +263,11 @@ let indexed = null;
 // The player that fills the screen is one of the device where the application has some.
 // "on", the choice of a new installation, is « Automatique »: VLC, then Android's own player.
 const wantedPlayers = () => ({ off: [], device: ["device"], vlc: ["vlc"] })[prefs.devicePlayer] || ["vlc", "device"];
+let liveChoices=liveMemory(() => storeGet("live-choices", null), kept => storePut("live-choices", kept));
 const player = createPlayer($("#player"), (m, details) => {
   $("#play-status").textContent = uiText(m) + (details ? "\n" + details : "");
 }, () => Number(prefs.timeout), () => prefs.liveBufferMinutes, wantedPlayers,
-  liveMemory(() => storeGet("live-choices", null), kept => storePut("live-choices", kept)));
+  {choice:channel=>liveChoices.choice(channel),remember:(channel,choice)=>liveChoices.remember(channel,choice)});
 /** What a channel is remembered by, and its category: their names are kept nowhere. */
 const channelOf = item => item?.kind === "live" ? { source: sourceKey, id: item.id, group: item.group || "" } : null;
 setTimeout(() => warmDevicePlayers(wantedPlayers(), { passthrough: prefs.passthrough === "on" }), 1500);
@@ -282,7 +293,7 @@ function activeKind() {
   return rooms[activeScope]?.kind || "live";
 }
 function count(kind) {
-  return source?.items.filter((i) => i.kind === kind).length || 0;
+  return projection?.byKind[kind]?.length || 0;
 }
 function savePref(k, v) {
   // A switch of the preset changed by hand leaves « Automatique » for the preset it was in:
@@ -309,6 +320,7 @@ function savePref(k, v) {
   if (route() === "reglages") dress("reglages");
 }
 function applyPrefs() {
+  applyComfort();
   for (const k of ["motion", "glass", "dock", "dockPosition", "magnify", "focusLook"])
     document.body.dataset[k] = prefs[k];
   document.body.dataset.selection = prefs.selectionColor;
@@ -350,31 +362,216 @@ function readRoom(path) {
   folded = v.folded || false;
   lastFocus = v.selectedID || v.lastFocus || "";
 }
+let projection, projectionJob, visibleItems = [], observation;
+let versionPreferences = storeGet("versions", {version: 1, choices: {}});
+let activeQuery = normalizeCatalogQuery(), queryLanguages = [], resultSelection;
+const revealedEpisodes = new Set(), itemHistoryKeys = new Map(), metadataCache = new Map();
+const sourceScope = () => portableScope(source?.filterID);
+const reference = item => itemReference(sourceScope(), projection?.stableID(item.id) || item.id);
+function permitted(item) {
+  if (!item || !source) return false;
+  const scope = sourceScope(), parent = item.parentalSeries || item.parentalChannel;
+  if (parent && !projection?.byID.has(parent)) return false;
+  if (!parent && !projection?.byID.has(item.id)) return false;
+  return library.canPlay(itemReference(scope, projection.exactID(item.id)), { sourceID: scope, group: item.group, seriesID: parent && itemReference(scope, projection.exactID(parent)) });
+}
 function keyFor(i) {
-  if (!itemKeys.has(i.id)) itemKeys.set(i.id, digest(sourceKey + "\n" + i.id));
-  return itemKeys.get(i.id);
+  const id = projection?.stableID(i.id) || i.id;
+  const origin = projection;
+  if (!itemKeys.has(id)) itemKeys.set(id, digest(sourceKey + "\n" + id).then(key => { if (projection===origin) itemHistoryKeys.set(id, key); return key; }));
+  return itemKeys.get(id);
+}
+function physicalRef(item) { return itemReference(sourceScope(), projection?.exactID(item.id) || item.id); }
+function separateRef(item) { return itemReference(sourceScope(), "version-"+projection.exactID(item.id)); }
+function exactVersion(stream) {
+  if (!stream?.startsWith("version-") || !projection) return;
+  const physical=stream.slice("version-".length), item=projection.resolve(physical);
+  if (item?.kind==="movie" && projection.exactID(item.id)===physical) return item;
+}
+function playableKey(item,shared,progress) {
+  if (item.kind!=="movie" || item.parentalChannel) return shared;
+  const separate=separateRef(item), physical=physicalRef(item);
+  if (viewed[separate] || Object.hasOwn(progress,separate)) return separate;
+  if (!projection.versions.key(item.id) || !projection.workIDs.has(item.id)) return shared;
+  return movieResumeKey({shared,separate,physical,history:viewed,progress,duration:measuredDurations[physical]});
+}
+let comfortSettings;
+async function migrateVariantKeys(catalog, job) {
+  if (!catalog.ledger.length) return;
+  if (!Object.keys(viewed).length && !recent.length && !Object.values(favorites).some(keys=>keys.length) &&
+    !readSections().some(section=>section.keys.length) && !Object.keys(storeGet("progress",{})).length) return;
+  const aliases = new Map(), hashes = new Map(), physical = new Map(), namespace = sourceKey;
+  async function hashed(id) {
+    if (!hashes.has(id)) hashes.set(id,digest(namespace+"\n"+id));
+    return hashes.get(id);
+  }
+  for (const [at,[id]] of catalog.ledger.entries()) {
+    if (at && at % 128 === 0) { await pause(); if (job.signal.aborted) return; }
+    const current = catalog.resolve(id);
+    if (!current) continue;
+    const canonical = catalog.stableID(current.id);
+    const key=await hashed(id);
+    if (current.kind==="movie") physical.set(key,{ref:itemReference(catalog.scope,id),separate:itemReference(catalog.scope,"version-"+id)});
+    if (canonical !== id) aliases.set(key,await hashed(canonical));
+  }
+  if (!aliases.size || job.signal.aborted) return;
+  const before = {collections:favorites,sections:readSections(),progress:storeGet("progress",{}),viewed,recents:recent};
+  const after = reconcileKeys(before,aliases,physical);
+  for (const key of Object.keys(after)) {
+    if (JSON.stringify(before[key])===JSON.stringify(after[key])) continue;
+    if (!keptOrTold(storePut(key,after[key]))) continue;
+    if (key==="collections") favorites=after.collections;
+    if (key==="recents") recent=after.recents;
+    if (key==="viewed") { for (const id of Object.keys(viewed)) delete viewed[id]; Object.assign(viewed,after.viewed); }
+  }
+}
+const sleepTimer=createSleepTimer(), thumbnails=framePreviews();
+let timerAlarm=0, playbackSerial=0, playbackPolicy, triedVersions=new Set(), measuredDurations=storeGet("measuredDurations",{});
+function sleepLabel() {
+  const {deadline,count}=sleepTimer.state;
+  if(deadline) return uiText("Minuterie")+" · "+new Date(deadline).toLocaleTimeString(interfaceLocale,{hour:"2-digit",minute:"2-digit"});
+  return count ? uiText("Minuterie")+" · "+uiText("%@ épisodes",count) : uiText("Minuterie");
+}
+function syncSleep() {
+  clearTimeout(timerAlarm);
+  if(sleepTimer.expired() && playDialog.open) {recordPosition();cancelNextEpisode();playDialog.close();}
+  else if (sleepTimer.state.deadline) timerAlarm=setTimeout(syncSleep,Math.max(1,sleepTimer.state.deadline-Date.now()));
+  $("#player").dispatchEvent(new Event("fluxplaystate"));
+}
+function trackSettings() {
+  return storeGet("tracks",library.activeProfile.portableState.audioPreferences);
+}
+function profileAudio() {
+  audioPanel(trackSettings(),value=>{
+    if(!storePut("tracks",value)) throw Error(uiText("Stockage plein"));
+    if(playbackPolicy) Object.assign(playbackPolicy,value);
+    player.applyPolicy();
+  });
+}
+function manualTrack(kind,id) {
+  const track=player.tracks(true)[kind]?.find(t=>t.id===id); if(!track || !playbackPolicy) return;
+  const selection={off:id===-1,label:track.label,language:track.language};
+  playbackPolicy.manual[kind]=selection;
+  if(resumeKey) {
+    const saved=storeGet("trackChoices",{}), keys=[resumeKey];
+    if(nowPlaying?.kind==="episode" && nowPlaying.seriesKey) keys.push("series:"+nowPlaying.seriesKey);
+    for(const key of keys) { delete saved[key]; saved[key]=playbackPolicy.manual; }
+    keptOrTold(storePut("trackChoices",keptMarks(saved,200)));
+  }
+  player.selectTrack(kind,id);
+}
+function remainingVersions() {
+  if(!nowPlaying || !projection || nowPlaying.kind==="episode" || nowPlaying.parentalChannel) return [];
+  return projection.versions.variants(nowPlaying.id).filter(i=>permitted(i) && !triedVersions.has(i.id) && i.id!==nowPlaying.id);
+}
+function offerVersion() {
+  const alternatives=remainingVersions(); if(!alternatives.length) return;
+  const exact=physicalRef;
+  const duration=measuredDurations[exact(nowPlaying)], position=player.lastPosition;
+  const compatible=i=>sameCut(duration,measuredDurations[exact(i)]) && position>=1 && position<duration-2;
+  const actions=alternatives.map(i=>[i.title+" · "+(compatible(i) ? uiText("Reprendre à %@",playbackTime(position)) : uiText("Lire depuis le début")),()=>{
+    if(!permitted(i)) return;
+    triedVersions.add(nowPlaying.id);triedVersions.add(i.id);
+    const sharing=compatible(i);
+    startPlayer(i,sharing ? resumeKey : separateRef(i),sharing ? position : 0,true);
+  }]);
+  const panel=openPersonalList(uiText("Autre version"),[],openItem,actions);
+  panel.body.prepend(el("p",uiText("Ce choix s’applique à cette lecture.")));
+
+}
+async function archiveGuide() {
+  const item=nowPlaying;
+  if(item?.parentalChannel) {const live=projection?.byID.get(item.parentalChannel);if(permitted(live)) openPlayer(live);return;}
+  if(!permitted(item) || item.kind!=="live" || !source?.programmes) return;
+  const panel=openPersonalList(uiText("Guide et replay"),[],openItem), job=new AbortController();
+  panel.box.addEventListener("close",()=>job.abort(),{once:true});
+  panel.body.append(el("p",uiText("Chargement…")));
+  try {
+    const list=await source.programmes(item.id,job.signal,!!item.archive);
+    if(job.signal.aborted || nowPlaying!==item || !permitted(item)) return;
+    rememberGuide(item,list);panel.body.replaceChildren();
+    let playable=0;
+    for(const entry of list) {
+      const row=el("div",null,"personal-order");row.append(el("span",new Date(entry.start).toLocaleString(interfaceLocale)+" · "+entry.title));panel.body.append(row);
+      const replay=entry.archiveClock!==false && archiveItem(item,entry);
+      if(replay) { playable++; panel.action(uiText("Revoir"),()=>{const fresh=archiveItem(item,entry);if(fresh && permitted(fresh)) {panel.close();openPlayer(fresh);}},row); }
+    }
+    if(!list.length) panel.body.append(el("p",uiText("Aucun programme dans le guide disponible.")));
+    else if(!playable) panel.body.prepend(el("p",uiText("Aucun replay disponible pour ces programmes.")));
+  } catch { if(!job.signal.aborted) panel.body.replaceChildren(el("p",uiText("Guide indisponible pour cette chaîne."))); }
+}
+function profileSettings() { return comfortSettings ||= library.activeProfile.preferences; }
+const solidSurfacePreference = matchMedia("(prefers-contrast: more), (prefers-reduced-transparency: reduce)");
+if (solidSurfacePreference.addEventListener) solidSurfacePreference.addEventListener("change", applyComfort);
+else solidSurfacePreference.addListener(applyComfort);
+function applyComfort() {
+  const p = profileSettings();
+  document.body.style.setProperty("--profile-text", p.textScale);
+  document.body.classList.toggle("profile-contrast", p.highContrast || solidSurfacePreference.matches);
+  document.body.classList.toggle("profile-reduce-motion", p.reduceMotion);
+}
+const observationKey = () => "catalog:" + library.activeProfileID + ":" + sourceScope();
+async function rebuildProjection(observe = false) {
+  projectionJob?.abort();
+  const job = projectionJob = new AbortController(), origin = source;
+  indexed = null; projection = null; visibleItems = []; itemKeys.clear(); itemHistoryKeys.clear(); homePicks = null; resultSelection = null;
+  shelfCache=new Map(); observeSeriesJob?.abort();
+  if (!origin) return;
+  const scope = sourceScope(), aliasKey = "aliases:" + scope, watchKey = observationKey();
+  try {
+    const ledger = await readObservation(aliasKey).catch(() => undefined);
+    if (job.signal.aborted) return;
+    const made = await projectCatalogue(origin.items, scope, library, ledger, pause, job.signal);
+    if (job.signal.aborted || source !== origin) return;
+    await migrateVariantKeys(made,job);
+    if (job.signal.aborted || source !== origin) return;
+    projection = made; visibleItems = made.rows; indexed = null;
+    if (made.ledger.length) void saveAliases(aliasKey, made.ledger).catch(() => keptOrTold(false));
+    if (observe && !origin.partial && made.rows.length) {
+      observation = await recordObservation(watchKey, made.collapse(made.rows).map(i => made.stableID(i.id)));
+    } else observation = await readObservation(watchKey);
+    if (job.signal.aborted || source !== origin) return;
+    if (observe) void observeFollowed(origin,scope);
+    prepareIndex(); render();
+  } catch (error) {
+    if (job.signal.aborted) return;
+    if (!projection) notice(uiText("Bibliothèque"), uiText("Impossible de préparer le catalogue local."));
+    else { keptOrTold(false); prepareIndex(); render(); }
+  }
+}
+function spoiler(ep, key) {
+  return profileSettings().hideSpoilers && !viewed[key]?.completed && !revealedEpisodes.has(key);
+}
+function cleanEpisode(ep, key) {
+  return spoiler(ep, key) ? { ...ep, title: uiText("Épisode %@", ep.episode), synopsis: "", art: "", backdrop: "" } : ep;
 }
 // The keys of a whole list held a box for seconds in one go (Favoris: 0,9 s at ×6 for 50 000
 // titles, 10/12): they are made by small batches, the page drawing in between, and at rest after a
 // list arrives when favourites or recent titles will ask for them.
 const pause = () => globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise(resolve => {
   const channel = new MessageChannel();
-  channel.port1.onmessage = () => resolve();
+  channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve(); };
   channel.port2.postMessage(0);
 });
 async function indexItems() {
   if (!source) return new Map();
   if (indexed) return indexed;
-  const list = source.items;
-  const version = source;
+  const list = visibleItems;
+  const version = projection;
   indexed = (async () => {
     const m = new Map();
     for (let n = 0; n < list.length; n += 200) {
-      if (source !== version) return new Map();
+      if (projection !== version) return new Map();
       const batch = list.slice(n, n + 200);
       const keys = await Promise.all(batch.map(keyFor));
-      batch.forEach((i, j) => m.set(keys[j], i));
+      if (projection!==version) return new Map();
+      batch.forEach((i, j) => m.set(keys[j], version.choose(i, versionPreferences)));
+      for (const i of batch) if (version.exactID(i.id)===i.id && version.stableID(i.id) !== i.id) m.set(await digest(sourceKey + "\n" + i.id), i);
       await pause();
+    }
+    for (const key of Object.keys(viewed)) {
+      const item=exactVersion(localID(key));
+      if (item) m.set(key,item);
     }
     return m;
   })();
@@ -387,7 +584,210 @@ function prepareIndex() {
   const idle = window.requestIdleCallback || (run => setTimeout(run, 300));
   idle(() => { void indexItems(); }, { timeout: 4000 });
 }
+const episodeRefs = new Map(Object.entries(storeGet("episodeRefs",{}))), guideCache = new Map();
+let previousSelectionAction, observeSeriesJob;
+let shelfCache = new Map();
+async function observeFollowed(origin, scope) {
+  observeSeriesJob?.abort();
+  const job = observeSeriesJob = new AbortController();
+  if (!origin.episodes || origin.partial) return;
+  for (const f of library.activeProfile.followedSeries) {
+    if (f.sourceID !== scope || source !== origin || job.signal.aborted) continue;
+    const series = itemForReference(f.id); if (!series) continue;
+    try {
+      const episodes = await origin.episodes(series.id,job.signal);
+      if (episodes?.length && !job.signal.aborted && source === origin) library.observeEpisodes(f.id,episodes.map(ep=>itemReference(scope,ep.id)));
+    } catch { if (job.signal.aborted) return; }
+    await pause();
+  }
+}
+function rememberGuide(item,list) {
+  if (!permitted(item) || !Array.isArray(list)) return;
+  if (guideCache.size >= 128 && !guideCache.has(item.id)) guideCache.delete(guideCache.keys().next().value);
+  guideCache.set(item.id,list);
+}
+function programmeSearch() {
+  const panel=openPersonalList(uiText("Rechercher dans le guide"),[],openItem);
+  panel.body.prepend(el("p",uiText("Guide partiel des chaînes consultées sur cette source.")));
+  const term=panel.field(uiText("Programme")), start=panel.field(uiText("Du"),new Date().toISOString().slice(0,10),"date"),
+    end=panel.field(uiText("Au"),new Date(Date.now()+86400000).toISOString().slice(0,10),"date");
+  const results=el("div"); panel.body.append(results);
+  panel.action(uiText("Rechercher"),()=>{
+    const from=new Date(start.value+"T00:00:00").getTime(), until=new Date(end.value+"T23:59:59.999").getTime();
+    if (!Number.isFinite(from) || !Number.isFinite(until) || from>until) throw Error(uiText("Vérifiez les bornes des filtres."));
+    results.replaceChildren();
+    for(const [id,list] of guideCache) {
+      const channel=projection?.byID.get(id); if(!permitted(channel)) continue;
+      for(const row of list) if(row.start<=until && row.end>=from && normalized(row.title).includes(normalized(term.value))) {
+        results.append(button(channel.title+" · "+new Date(row.start).toLocaleString(interfaceLocale)+" · "+row.title,()=>{panel.close();openItem(channel);}));
+      }
+    }
+    if(!results.children.length) results.append(el("p",uiText("Aucun programme dans le guide disponible.")));
+  });
+}
+const localID = ref => ref.startsWith(sourceScope()+":") ? ref.slice(sourceScope().length+1) : null;
+const itemForReference = ref => projection?.resolve(localID(ref));
+function hasFilters() {
+  return Object.entries(activeQuery).some(([k,v]) => k === "watched" ? v !== "any" : !!v);
+}
+function matchesQuery(i, criteria = activeQuery) {
+  const key = itemHistoryKeys.get(projection?.stableID(i.id));
+  const history = viewed[key];
+  return matchesCatalogQuery(i, criteria, history && {...history,seconds:history.resumable ? 60 : 0,duration:history.resumable ? 600 : 0}, metadataCache.get(i.id));
+}
+async function folderItems(id) {
+  const profile = library.activeProfile, catalog = projection;
+  if (!catalog) return [];
+  const c = profile.collections.find(c => c.id === id);
+  if (c) return c.itemIDs.map(itemForReference).filter(Boolean);
+  const rule = profile.smartShelves.find(r => r.id === id);
+  if (!rule || rule.enabled === false || (rule.sourceID && rule.sourceID !== sourceScope()) || storeGet("disabledShelves",[]).includes(id)) return [];
+  if (rule.query.watched !== "any") await indexItems();
+  const cache=shelfCache;
+  if (cache.has(id)) return cache.get(id);
+  const results = [];
+  for (const [at,i] of (catalog.byKind[rule.kind] || []).entries()) {
+    if (at && at % 512 === 0) { await pause(); if (projection !== catalog) return []; }
+    if ((!rule.languageCodes?.length || rule.languageCodes.includes(localeFor(i))) && matchesQuery(i,rule.query)) results.push(i);
+  }
+  if (rule.order === "name") results.sort(catalog.compare);
+  if (rule.order === "recent") results.sort((a,b)=>(b.added || 0)-(a.added || 0));
+  const answer = catalog.collapse(results); cache.set(id,answer); return answer;
+}
+async function openFilters(kind,path,rule) {
+  const profile = library.activeProfile, catalog=projection, codes=new Set(rule?.languageCodes || queryLanguages);
+  for (const [n,item] of (catalog?.byKind[kind] || []).entries()) {
+    if (n && n%512===0) { await pause(); if (catalog!==projection || route()!==path) return; }
+    codes.add(localeFor(item));
+  }
+  filterPanel({query:rule?.query || {...activeQuery,text:query}, name:rule?.name, kind, manage:!profile.isChild, source:source?.label,
+    languages:[...codes].sort().map(code=>[code,localeName(code,kind)]), selected:rule?.languageCodes || queryLanguages,
+    apply: rule ? undefined : async (q,languages)=>{
+      if (q.watched !== "any") await indexItems();
+      activeQuery = {...q,text:""}; queryLanguages=languages; query=q.text; page=0; await browse(path);
+    },
+    async save(value) {
+      const shelves = library.activeProfile.smartShelves;
+      const updated = {...value, id:rule?.id || value.id, sourceID:rule?.sourceID || sourceScope(),order:rule?.order || (sortOrder === "az" ? "name" : sortOrder === "recent" ? "recent" : "provider"),...(rule?.enabled===false ? {enabled:false} : {})};
+      library.setSmartShelves(rule ? shelves.map(r=>r.id===rule.id ? updated : r) : [...shelves,updated]);
+      await drawDock(); render();
+    },
+  });
+}
+async function profileChanged() {
+  comfortSettings = null; applyComfort();
+  cancelNextEpisode(); stopPreview(); detailJob?.abort();
+  if (detail.open) detail.close();
+  await rebuildProjection(); if(nowPlaying && !permitted(nowPlaying)) playDialog.close(); render();
+}
+function itemTools(item, episodes) {
+  if (!permitted(item)) return;
+  const opts = projection.versions.variants(item.id).filter(permitted);
+  const work = projection.versions.key(item.id);
+  openItemTools({item,library, profile:library.activeProfile,ref:reference(item), exact:itemReference(sourceScope(),projection.exactID(item.id)),scope:sourceScope(),variants:opts,
+    current:versionPreferences.choices?.[work] || "", episodes,
+    changed:profileChanged,
+    async onChoose(id) {
+      const next = setVersionPreference(versionPreferences,item,id,projection.versions);
+      if (!storePut("versions",next)) throw Error(uiText("Stockage plein"));
+      versionPreferences=next;
+      if (detail.open) { detailJob?.abort(); openItem(item); }
+      else render();
+    }});
+}
+async function captureCurrentProfile() {
+  const map = await indexItems();
+  const keyRef = key => localID(key)?.startsWith("version-") ? key : map.has(key) ? reference(map.get(key)) : episodeRefs.get(key);
+  const state = capturePortable({favorites,sections:readSections(),viewed,progress:storeGet("progress",{}), keyRef,
+    kindFor:key=>map.get(key)?.kind, audioPreferences:trackSettings()});
+  library.setPortableState(state);
+}
+async function switchUser(id,pin) {
+  if (id === library.activeProfileID) return;
+  recordPosition();
+  await captureCurrentProfile();
+  const target = library.document.profiles.find(p=>p.id === id);
+  await library.switchProfile(id,{pin,apply:async (_,p)=>{
+    if (p.id !== target.id || p.id === "principal") return;
+    const key = "flux.web.import." + p.id;
+    if (localStorage.getItem(key) != null) return;
+    const snapshot = await restorePortable(p.portableState, async ref => {
+      const id = localID(ref);
+      if (!id || id.startsWith("version-")) return ref;
+      const item = projection?.resolve(id);
+      // A child imports against the provider inventory; its current allow-list will still
+      // gate projecting and opening media when that profile takes control.
+      return digest(sourceKey + "\n" + (item ? projection.stableID(item.id) : id));
+    });
+    localStorage.setItem(key,JSON.stringify(snapshot));
+  }});
+  // Stop every producer before changing its namespace. Reuse the in-memory source so
+  // a session-only playlist survives the switch without being written to disk.
+  playRequest++; viewGeneration++; resumeKey=""; sleepTimer.cancel();clearTimeout(timerAlarm);thumbnails.clear();
+  detailJob?.abort(); guideJob?.abort(); homeRestJob?.abort(); refreshJob?.abort(); observeSeriesJob?.abort();
+  stopPreview(); player.stop(); player.forgetReport(); cancelNextEpisode(); closeEpisodePanel(); closeEpisodeOffer();
+  nowPlaying=null; shownItem=null; detailLauncher=null; playerLauncher=null;
+  for (const modal of [...document.querySelectorAll("dialog[open]")].reverse()) modal.close();
+  remoteControls.dispose(); useStorageProfile(id);
+  for (const k of Object.keys(prefs)) delete prefs[k];
+  Object.assign(prefs,defaultPrefs,storeGet("preferences",{}));
+  prefs.quality ||= migratedChoice(prefs); prefs.dockResume ??= prefs.dockRecents;
+  remoteControls=makeRemoteControls(); liveChoices=liveMemory(()=>storeGet("live-choices",null),v=>storePut("live-choices",v));
+  favorites=storeGet("collections",{Favoris:[]}); if (!Array.isArray(favorites.Favoris)) favorites.Favoris=[];
+  recent=storeGet("recents",[]);
+  for (const key of Object.keys(viewed)) delete viewed[key];
+  Object.assign(viewed,storeGet("viewed",{}));
+  versionPreferences=storeGet("versions",{version:1,choices:{}});
+  episodeRefs.clear(); for (const [k,v] of Object.entries(storeGet("episodeRefs",{}))) episodeRefs.set(k,v);
+  measuredDurations=storeGet("measuredDurations",{});
+  previousSelectionAction=null;activeQuery=normalizeCatalogQuery(); queryLanguages=[]; section="Profils"; homeDetails.clear(); homeProgrammes.clear(); homeContent=null; currentRows=[];
+  comfortSettings=null; applyQuality(); applyPrefs();
+  const next=source && {...source}; setSource(next,sourceKey,"accueil");
+  if (await setInterfaceLanguage(prefs.interfaceLanguage || "system")) {translateTemplate(); render();}
+}
+function profilePanel() {
+  const changes = observation;
+  openProfilePanel({library,open:profilePanel, changed:profileChanged, switchProfile:switchUser,
+    title:id=>itemForReference(id)?.title, completed:id=>!!viewed[itemHistoryKeys.get(localID(id))]?.completed,rawTitle:id=>source?.items.find(i=>i.id===localID(id))?.title,
+    changes, disabled:library.activeProfile.smartShelves.filter(r => r.enabled === false).map(r=>r.id),
+    editRule:rule=>openFilters(rule.kind,route(),rule),
+    toggleRule:id=>library.setSmartShelves(library.activeProfile.smartShelves.map(rule=>rule.id===id ? {...rule,enabled:rule.enabled === false} : rule)),
+    acknowledge:()=>acknowledgeObservation(observationKey()),
+    showAdditions:()=>openPersonalList(uiText("Derniers ajouts"),(changes?.added || []).map(id=>projection?.resolve(id)).filter(Boolean).slice(0,200),openItem),
+    async exportBackup() {
+      await captureCurrentProfile();
+      const blob=new Blob([library.exportBackup()],{type:"application/json"}), url=URL.createObjectURL(blob);
+      const a=el("a"); a.href=url; a.download="Dock-IPTV-bibliotheque.json"; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    },
+    preview:(text,alias)=>inspectReferences(text,alias,source && sourceScope(),id=>!!(id.startsWith("version-") ? exactVersion(id) : projection?.resolve(id))),
+  });
+}
+function selectionTools() {
+  const selection = [...resultSelection.values()], ids = [...resultSelection.keys()];
+  const done = async run => { await run(); resultSelection=null; await profileChanged(); };
+  const actions = [[uiText("Quitter la sélection"),()=>{resultSelection=null; browse(route());}]];
+  if (ids.length) {
+    actions.push([uiText("Masquer"),()=>done(()=>library.hideItems(ids))]);
+    actions.push([uiText("Ajouter aux favoris"),()=>done(async()=>{
+      const keys=await Promise.all(selection.map(keyFor)), added=new Set(keys.filter(key=>!favorites.Favoris.includes(key)));
+      const next={...favorites,Favoris:[...favorites.Favoris,...added]};
+      if (!storePut("collections",next)) throw Error(uiText("Stockage plein"));
+      favorites=next; previousSelectionAction=()=>{
+        const restored={...favorites,Favoris:favorites.Favoris.filter(key=>!added.has(key))};
+        if (!storePut("collections",restored)) throw Error(uiText("Stockage plein"));
+        favorites=restored;
+      };
+    })]);
+    for (const c of library.activeProfile.collections) actions.push([uiText("Ajouter à la collection")+" · "+c.name,()=>done(()=>library.updateCollection(c.id,{itemIDs:[...c.itemIDs,...ids]}))]);
+    for (const state of [true,false]) actions.push([uiText(state ? "Marquer comme vu" : "Marquer comme non vu"),()=>done(async()=>{
+      previousSelectionAction=await changeWatched(selection.filter(i=>i.kind!=="live"),state);
+    })]);
+  }
+  if (previousSelectionAction || library.canUndo) actions.push([uiText("Annuler la dernière modification"),()=>done(()=>{if(previousSelectionAction){previousSelectionAction(); previousSelectionAction=null;}else library.undo();})]);
+  openPersonalList(uiText("%@ sélectionnés",ids.length),[],openItem,actions);
+}
 function openSource(destination) {
+  if (library.activeProfile.isChild) return;
   const d = $("#source-dialog");
   d.dataset.destination = typeof destination === "string" && rooms[destination] ? destination : "accueil";
   $("#source-result").textContent = "";
@@ -397,8 +797,15 @@ function openSource(destination) {
 function setSource(next, key, destination = "accueil") {
   refreshJob?.abort();
   stopPreview();
+  if (source !== next && playDialog.open) {
+    recordPosition(); resumeKey=""; playDialog.close();
+  }
+  homeRestJob?.abort(); detailJob?.abort(); guideJob?.abort();
+  homeDetails.clear(); homeProgrammes.clear(); homeContent=null; currentRows=[];
   source = next;
   sourceKey = key;
+  activeQuery=normalizeCatalogQuery(); queryLanguages=[]; metadataCache.clear(); revealedEpisodes.clear(); guideCache.clear(); observeSeriesJob?.abort(); observation = null;
+  void rebuildProjection(true);
   indexed = null;
   itemKeys.clear();
   forgetLocales();
@@ -425,7 +832,7 @@ async function keepList(read) {
   if (read.items?.length && read.items.every(item => !item.group)) return;
   try {
     const { build } = await installedRelease();
-    const savedAt = await saveCatalogue({ items: read.items, account: read.account, transportOrigin: read.transportOrigin }, build);
+    const savedAt = await saveCatalogue({ items: read.items, account: read.account, guideURL:read.guideURL, transportOrigin: read.transportOrigin }, build);
     // Over the cap the list is not kept (audit of 0.9.61, finding 8): the Diagnostic says why it
     // is read again at every opening, and the card of the settings must not claim a list stays on
     // the device when none does — the one kept before, if any, still opens.
@@ -710,7 +1117,10 @@ async function refresh() {
     if (!data.items?.length) throw new Error();
     await sync.finish();
     if (source !== old || job.signal.aborted) return;
+    if (!data.programmes) { delete old.programmes; delete old.guideURL; }
     Object.assign(old, data);
+    old.partial = !!data.partial;
+    void rebuildProjection(true);
     indexed = null;
     itemKeys.clear();
     forgetLocales();
@@ -748,7 +1158,10 @@ async function silentListRefresh(atLaunch = false) {
     const data = await old.refresh(job.signal, undefined);
     if (source !== old || job.signal.aborted) return;
     if (!data.items?.length) return;
+    if (!data.programmes) { delete old.programmes; delete old.guideURL; }
     Object.assign(old, data);
+    old.partial = !!data.partial;
+    void rebuildProjection(true);
     indexed = null;
     itemKeys.clear();
     forgetLocales();
@@ -785,7 +1198,7 @@ function updateStars() {
   }
 }
 async function addGeneralFavorite(item) {
-  if (!item) return;
+  if (!permitted(item)) return;
   const origin = source;
   const key = item.seriesKey || await keyFor(item);
   if (!origin || source !== origin) return;
@@ -943,6 +1356,7 @@ async function openCollection(item) {
   error.hidden = true;
   box.append(el("small", uiText("Listes"), "eyebrow"), listRows, createList,
     el("small", uiText("Dock"), "eyebrow"), dockRows, createDock(false), createDock(true), error);
+  box.append(button(uiText("Options du titre"),()=>{dialog.close(); itemTools(item);}));
   listRows.querySelector("button")?.focus();
 }
 
@@ -970,6 +1384,7 @@ function goBack() {
     return;
   }
   if (opened) {
+    if (opened.exitRegionSearch?.()) return;
     opened.close();
     return;
   }
@@ -1109,9 +1524,10 @@ async function drawDock() {
     disposeDockLayout = renderSections(dock, roomButtons, sections, items, openItem, openCollection, (folder) => {
       // "Voir dans Favoris": the folder among the favourites, on the detail
       // of what it keeps (David, 6/12: no more « Gérer le dossier » there).
-      const kind = folder.keys.map(key => items.get(key)).find(Boolean)?.kind;
+      const kind = folder.kind || folder.keys.map(key => items.get(key)).find(Boolean)?.kind;
       activeScope = Object.keys(rooms).find(key => rooms[key].kind === kind) ?? activeScope;
-      sublist = "dock:" + folder.id;
+      sublist = (folder.personal ? "personal:" : "dock:") + folder.id;
+      byRoom.set("favoris",{sublist});
       subgroup = "";
       if (route() === "favoris") void browse("favoris");
       else location.hash = "favoris";
@@ -1121,9 +1537,18 @@ async function drawDock() {
   install([], new Map());
   const sections = readSections();
   const activity = recent.length && (prefs.dockResume === "on" || prefs.dockRecents === "on");
-  if (source && (activity || sections.some(s => s.folder || s.keys.length))) {
+  const profile = library.activeProfile, disabled = new Set(storeGet("disabledShelves",[]));
+  const personal = [...profile.collections,...profile.smartShelves.filter(r=>r.enabled !== false && !disabled.has(r.id) && (!r.sourceID || r.sourceID === sourceScope()))];
+  if (source && (personal.length || activity || sections.some(s => s.folder || s.keys.length))) {
     const token = source;
     const items = activity || sections.some(s => s.keys.length) ? await indexItems() : new Map();
+    for (const folder of personal) {
+      const members = (await folderItems(folder.id)).slice(0,12);
+      if (revision !== dockRevision || source !== token) return;
+      const keys = await Promise.all(members.map(keyFor));
+      members.forEach((i,n)=>items.set(keys[n],i));
+      sections.push({id:folder.id,name:folder.name,kind:folder.kind || members[0]?.kind || "movie",personal:true,folder:true,keys});
+    }
     if (activity) {
       // Episode history uses the episode key. Its series opens at the saved episode.
       const activityItem = key => items.has(key) ? key : viewed[key]?.seriesKey;
@@ -1235,33 +1660,35 @@ function pickHomeTitles() {
     return own.length ? own : kind === "live" ? [] : [interfaceLocale.slice(0, 2), "mul"];
   };
   const stamp = JSON.stringify([day, codes("movie"), codes("series"), codes("live")]);
-  if (homePicks?.items === source.items && homePicks.stamp === stamp) return homePicks;
+  if (homePicks?.items === visibleItems && homePicks.stamp === stamp) return homePicks;
   const of = kind => {
-    const wanted = new Set(codes(kind)), items = source.items.filter(item => item.kind === kind);
+    const wanted = new Set(codes(kind)), items = (projection?.byKind[kind] || []);
     return homeShelves.pickTitles(items, day, wanted.size ? { accepts: item => wanted.has(localeFor(item)) } : {});
   };
   const own = new Set(codes("live"));
-  homePicks = { items: source.items, stamp, movie: of("movie"), series: of("series"),
-    live: homeShelves.categoryChannels(source.items.filter(item => item.kind === "live"),
+  homePicks = { items: visibleItems, stamp, movie: of("movie"), series: of("series"),
+    live: homeShelves.categoryChannels((projection?.byKind.live || []),
       { seen: byRoom.get("direct")?.subgroup, accepts: item => !own.size || own.has(localeFor(item)) }) };
   return homePicks;
 }
 async function readHome() {
   const origin = source, generation = viewGeneration;
   const current = () => source === origin && generation === viewGeneration && route() === "accueil" && homeShelf;
-  const show = (map) => {
+  const show = async (map) => {
     if (!current()) return;
-    homeContent = buildHome(map);
+    const built = await buildHome(map);
+    if (!current()) return;
+    homeContent = built;
     showHomeShelf();
   };
   await new Promise(resolve => setTimeout(resolve, 0));
   if (!current()) return;
   const known = recent.length || Object.keys(viewed).length || pinnedKeys().length || Object.values(favorites).some(keys => keys.length);
   // The shelf first: what the keys of a whole list name is read behind it.
-  if (!known || !indexed) show(new Map());
+  if (!known || !indexed) await show(new Map());
   if (known) show(await indexItems());
 }
-function buildHome(map) {
+async function buildHome(map) {
   const picks = pickHomeTitles();
   const resume = { movie: [], series: [] }, seen = new Set();
   const unfinished = Object.entries(viewed).filter(([, entry]) => entry?.resumable).sort((a, b) => (b[1].time || 0) - (a[1].time || 0));
@@ -1281,14 +1708,30 @@ function buildHome(map) {
         name: name === "Favoris" ? label : name + " · " + label });
     }
   }
+  const p = library.activeProfile, order = p.preferences.homeSections;
+  const fits = i => !p.preferences.availableMinutes || matchesQuery(i,{maxMinutes:p.preferences.availableMinutes});
+  const covers = (name,list) => ({part:"list",name,shape:"cover",tiles:list.filter(fits).slice(0,16).map(item=>({id:item.id,item}))});
+  const shelves = [];
+  if (order.includes("smart")) for (const rule of p.smartShelves) shelves.push(covers(rule.name,await folderItems(rule.id)));
+  function titles(kind) {
+    const pick = picks[kind], sections = {
+      continue:[{part:"resume",shape:"cover",tiles:resume[kind].filter(tile=>fits(tile.item)).slice(0,5)}],
+      recent:[covers(pick.newest ? uiText("Derniers ajouts") : uiText("À découvrir"),pick.items)],
+      followed:kind === "series" ? [{part:"list",name:uiText("Séries suivies"),shape:"cover",tiles:p.followedSeries.flatMap(f=>{
+        const item=itemForReference(f.id);
+        return item && fits(item) ? [{id:item.id,item,episodeCount:f.newEpisodeIDs.length}] : [];
+      }).slice(0,16)}] : [],
+      collections:p.collections.map(c=>covers(c.name,c.itemIDs.map(itemForReference).filter(i=>i?.kind===kind))),
+      smart:shelves.map(s=>({...s,tiles:s.tiles.filter(t=>t.item.kind===kind)})),
+    };
+    return homeShelves.makeShelf(order.flatMap(key=>sections[key] || []));
+  }
   return {
-    direct: homeShelves.channelShelf({ recent: items(recent, "live").filter(item => !homeShelves.isAdult(item.group)),
-      favorites: byName(items(savedKeys("Favoris"), "live")), category: picks.live.items, name: picks.live.name }),
-    films: homeShelves.titleShelf(resume.movie, picks.movie),
-    series: homeShelves.titleShelf(resume.series, picks.series),
-    favoris: homeShelves.listShelf(lists),
+    direct: homeShelves.channelShelf({ recent: order.includes("live") ? items(recent, "live").filter(item => !homeShelves.isAdult(item.group)) : [],
+      favorites: order.includes("favorites") ? byName(items(savedKeys("Favoris"), "live")) : [], category: order.includes("live") ? picks.live.items : [], name: picks.live.name }),
+    films: titles("movie"), series: titles("series"), favoris: order.includes("favorites") ? homeShelves.listShelf(lists) : [],
     recherche: homeShelves.searchShelf(storeGet("searches", []), picks.movie.items.length ? picks.movie : picks.series),
-    reglages: homeShelves.pageShelf(settingsPages),
+    reglages: homeShelves.pageShelf(p.isChild ? settingsPages.filter(([key])=>key==="Profils") : settingsPages),
   };
 }
 function homeHeading(group) {
@@ -1310,6 +1753,7 @@ function homeTile(tile, shape) {
       bar.append(line);
       cover.append(bar);
     }
+    if(tile.episodeCount) cover.append(el("span",uiText("%@ nouveaux épisodes",tile.episodeCount),"episode-count"));
     cover.append(el("span", "★", "saved-star"));
     b.append(cover);
     if (shape === "screen") b.append(el("strong", item.title), el("small", homeProgrammes.get(item.id)?.now?.title || item.group || ""));
@@ -1370,7 +1814,7 @@ function offerNextEpisode() {
   let left = 10;
   const card = $("#next-episode"), time = $("#next-episode-time");
   const tell = () => { time.textContent = uiText("Épisode suivant dans %@ s", left); };
-  $("#next-episode-title").textContent = next.title;
+  $("#next-episode-title").textContent = cleanEpisode(next, itemHistoryKeys.get(next.id)).title;
   const play = button(uiText("Lire maintenant"), () => { cancelNextEpisode(); openPlayer(next); }, "play", "accent");
   $("#next-episode-actions").replaceChildren(play, button(uiText("Annuler"), cancelNextEpisode, "close", "action-cancel"));
   tell();
@@ -1392,7 +1836,7 @@ function closeEpisodePanel() {
   panel.replaceChildren();
   return true;
 }
-async function openEpisodePanel(season) {
+async function openEpisodePanel(season, markIndex) {
   const item = nowPlaying;
   if (item?.kind !== "episode" || !Array.isArray(item.sequence)) return;
   const panel = $("#episode-panel");
@@ -1412,9 +1856,21 @@ async function openEpisodePanel(season) {
   const close = namedButton(uiText("Fermer la liste des épisodes"), closeEpisodePanel, "close");
   head.append(previousSeason, name, nextSeason, close);
   const rows = el("div", null, "episode-panel-list");
+  rows.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    const row = event.target.closest(".episode-panel-row");
+    if (!row) return;
+    const adjacent = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+    if (!adjacent) return;
+    const column = event.target.closest(".episode-panel-mark") ? ".episode-panel-mark" : "button:first-child";
+    event.preventDefault();
+    adjacent.querySelector(column).focus();
+  });
   let current;
   list.forEach((ep, index) => {
     const key = keys[index];
+    ep = cleanEpisode(ep, key);
     const line = el("div", null, "episode-panel-row");
     const play = button("", () => { closeEpisodePanel(); openPlayer({ ...ep, kind: "episode", seriesKey: item.seriesKey, sequence: item.sequence }); });
     const title = el("span", null, "episode-name");
@@ -1430,7 +1886,7 @@ async function openEpisodePanel(season) {
     if (ep.id === item.id) { play.setAttribute("aria-current", "true"); current = play; }
     const mark = button("", async () => {
       await setWatched({ ...ep, seriesKey: item.seriesKey }, !viewed[key]?.completed);
-      tell();
+      if (playDialog.open && nowPlaying===item && !panel.hidden) await openEpisodePanel(shown,index);
     }, "check", "episode-panel-mark");
     const tell = () => {
       const text = uiText(viewed[key]?.completed ? "Marquer comme non vu" : "Marquer comme vu");
@@ -1445,7 +1901,7 @@ async function openEpisodePanel(season) {
   panel.setAttribute("aria-label", uiText("Liste des épisodes"));
   panel.replaceChildren(head, rows);
   panel.hidden = false;
-  const target = current || rows.querySelector("button");
+  const target = rows.children[markIndex]?.querySelector(".episode-panel-mark") || current || rows.querySelector("button");
   target?.scrollIntoView({ block: "center" });
   target?.focus();
 }
@@ -1480,7 +1936,7 @@ async function offerEarlierEpisodes(item) {
   const yes = button(uiText("Marquer comme vus"), async () => {
     remember();
     closeEpisodeOffer();
-    for (const ep of unseen) await setWatched({ ...ep, seriesKey: item.seriesKey }, true);
+    try { await changeWatched(unseen.map(ep=>({...ep,seriesKey:item.seriesKey})),true); } catch { keptOrTold(false); }
   }, "check", "accent");
   $("#episode-offer-actions").replaceChildren(yes, button(uiText("Ignorer"), () => { remember(); closeEpisodeOffer(); }, "close", "action-cancel"));
   $("#episode-offer").hidden = false;
@@ -1502,7 +1958,7 @@ async function resumeEpisode(tile) {
   let stopped = false;
   try {
     const seriesKey = await keyFor(series);
-    const sequence = episodeOrder(await origin.episodes(series.id, job.signal));
+    const sequence = episodeOrder((await origin.episodes(series.id, job.signal)).map(ep => ({ ...ep, parentalSeries: series.id, group: series.group })).filter(permitted));
     // The badge « S2 · E5 » the mark keeps names the episode among the others: a whole series
     // need not be digested key by key on a slow box. A series that does not hold it is read
     // whole, as before.
@@ -1555,6 +2011,7 @@ function restOnTile(tile, node) {
       if (typeof origin?.programmes !== "function") return;
       if (!programme || programme.until < Date.now()) {
         const list = await origin.programmes(item.id, job.signal).catch(() => null);
+        if (source===origin && !job.signal.aborted) rememberGuide(item,list);
         if (!list) return;
         const time = Date.now(), now = list.find(show => show.start <= time && time < show.end);
         homeProgrammes.set(item.id, { now, until: now ? now.end : time + 15 * 60000 });
@@ -1606,6 +2063,7 @@ function stopPreview() {
   }
 }
 function previewItem(i, cover) {
+  if (!permitted(i)) return;
   stopPreview();
   if (
     i.kind !== "live" ||
@@ -1654,22 +2112,45 @@ function watchMarker(node, key) {
   node.hidden = !node.textContent;
 }
 /** An episode or a film marked by hand (David, 9/12): watched, or neither watched nor to resume. */
+function writeWatchMaps(next, positions) {
+  const prior=storeGet("progress",{});
+  if (!storePut("progress",positions)) return false;
+  if (!storePut("viewed",next)) { storePut("progress",prior);return false; }
+  for(const key of Object.keys(viewed)) delete viewed[key];
+  Object.assign(viewed,next);shelfCache=new Map();
+  for(const node of document.querySelectorAll("[data-watch-key]")) watchMarker(node,node.dataset.watchKey);
+  return true;
+}
+async function changeWatched(items, watched) {
+  const origin=source,active=library.activeProfileID;
+  const keys=await Promise.all(items.map(keyFor));
+  if (source!==origin || library.activeProfileID!==active) return;
+  const before={...viewed}, progress=storeGet("progress",{}), next={...before}, positions={...progress};
+  items.forEach((item,index)=>{
+    const key=keys[index], old=before[key];
+    const entry=watched ? watchedEntry(old,{code:episodeCode(item),seriesKey:item.seriesKey,legacy:progress[key]}) : unwatchedEntry(old);
+    delete next[key]; delete positions[key];
+    if(entry) next[key]={...entry,time:Date.now()};
+    if(!watched && entry?.resumable && Number(old?.kept?.time)>=30) positions[key]=Number(old.kept.time);
+  });
+  const retained=keptMarks(next,MARKS_KEPT), remaining=keptMarks(positions,MARKS_KEPT);
+  if (!writeWatchMaps(retained,remaining)) throw Error(uiText("Stockage plein"));
+  // Undo the rows that still contain this action's result, including an oldest
+  // row evicted by the limit. Keep more recent playback and unrelated edits.
+  return ()=>{
+    const current={...viewed}, times=storeGet("progress",{}), reverted={...current}, restored={...times};
+    for (const key of new Set([...Object.keys(before),...keys,...Object.keys(progress)])) {
+      if (JSON.stringify(current[key])!==JSON.stringify(retained[key]) || times[key]!==remaining[key]) continue;
+      if (before[key]===undefined) delete reverted[key]; else reverted[key]=before[key];
+      if (progress[key]===undefined) delete restored[key]; else restored[key]=progress[key];
+    }
+    if (!writeWatchMaps(keptMarks(reverted,MARKS_KEPT),keptMarks(restored,MARKS_KEPT))) throw Error(uiText("Stockage plein"));
+  };
+}
 async function setWatched(item, watched) {
-  const key = await keyFor(item);
-  const saved = storeGet("progress", {});
-  const before = viewed[key], legacy = saved[key];
-  delete saved[key];
-  keptOrTold(storePut("progress", keptMarks(saved, MARKS_KEPT)));
-  // A place being watched is kept under « vu », and « non vu » gives it back (watched.mjs).
-  const next = watched ? watchedEntry(before, { code: episodeCode(item), seriesKey: item.seriesKey, legacy }) : unwatchedEntry(before);
-  delete viewed[key];
-  if (next) viewed[key] = next;
-  keepViewed();
-  keptOrTold(storePut("viewed", viewed));
-  for (const marker of document.querySelectorAll("[data-watch-key]")) {
-    if (marker.dataset.watchKey === key) watchMarker(marker, key);
-  }
-  return key;
+  previousSelectionAction=null;
+  try { await changeWatched([item],watched); } catch { keptOrTold(false); }
+  return keyFor(item);
 }
 function watchedButton(item, key, after) {
   const control = button(uiText("Marquer comme vu"), async () => {
@@ -1702,9 +2183,10 @@ function recordPosition() {
   delete saved[resumeKey];
   if (!complete) saved[resumeKey] = Math.floor(media.currentTime);
   const before = viewed[resumeKey];
+  if ((!before?.completed && complete) || !!before?.resumable!==resumable) shelfCache=new Map();
   const code = (nowPlaying?.kind === "episode" && episodeCode(nowPlaying)) || before?.code;
   delete viewed[resumeKey];
-  viewed[resumeKey] = { seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: media.currentTime / media.duration, time: Date.now() };
+  viewed[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: media.currentTime / media.duration, duration: media.duration, time: Date.now() };
   keepViewed();
   keptOrTold(storePut("progress", keptMarks(saved, MARKS_KEPT)));
   keptOrTold(storePut("viewed", viewed));
@@ -1725,6 +2207,7 @@ function showProgramme(item) {
   const job = (guideJob = new AbortController());
   source.programmes(item.id, job.signal).then(list => {
     if (job.signal.aborted || nowPlaying !== item) return;
+    rememberGuide(item,list);
     const now = Date.now();
     const current = list.find(programme => programme.start <= now && now < programme.end);
     const next = list.find(programme => programme.start >= (current?.end ?? now));
@@ -1745,12 +2228,14 @@ function restoreLauncher(node) {
   if (!opened || opened.contains(node)) node.focus();
 }
 async function openPlayer(i) {
+  if (!permitted(i)) return;
   if (!playDialog.open) playerLauncher = document.activeElement;
   const request = ++playRequest;
   const origin = source, generation = viewGeneration;
-  const key = await keyFor(i);
+  const shared = await keyFor(i);
   if (request !== playRequest || source !== origin || generation !== viewGeneration) return;
-  const position = Number(storeGet("progress", {})[key]);
+  const progress=storeGet("progress",{}), key=playableKey(i,shared,progress);
+  const position = Number(progress[key]);
   if (i.kind !== "live" && prefs.resume === "on" && Number.isFinite(position) &&
       position >= 30 && (viewed[key]?.resumable ?? true)) {
     $("#resume-title").textContent = i.title;
@@ -1769,14 +2254,25 @@ async function openPlayer(i) {
   startPlayer(i, key, 0);
 }
 
-function startPlayer(i, key, seconds) {
+function startPlayer(i, key, seconds, fallback=false) {
+  if (!permitted(i)) return;
+  if (sleepTimer.expired()) { recordPosition(); cancelNextEpisode(); if(playDialog.open) playDialog.close(); return; }
   cancelNextEpisode();
+  if(!fallback) triedVersions=new Set([i.id]);
+  playbackSerial++;thumbnails.clear();
+  sleepTimer.enter(i.kind==="episode" ? i.seriesKey : "");syncSleep();
   closeEpisodePanel();
   recordPosition();
   resumeKey = i.kind === "live" ? "" : key;
   requestedStart = seconds;
   lastProgressWrite = Date.now();
   stopPreview();
+  if (i.kind === "episode") i = cleanEpisode(i, key);
+  if (i.kind === "episode") {
+    episodeRefs.set(key, itemReference(sourceScope(),i.id));
+    if (episodeRefs.size > 1000) episodeRefs.delete(episodeRefs.keys().next().value);
+    storePut("episodeRefs",Object.fromEntries(episodeRefs));
+  }
   nowPlaying = i;
   $("#play-title").textContent = i.title;
   $("#play-status").textContent = "";
@@ -1787,8 +2283,12 @@ function startPlayer(i, key, seconds) {
   const v = $("#player");
   v.muted = prefs.muted === "on";
   v.dataset.kind = i.kind;
-  player.play(i.url, prefs.autoplay === "on", i.alternatives, seconds, true, channelOf(i));
-  recent = [key, ...recent.filter(x => x !== key)].slice(0, 70);
+  const remembered=storeGet("trackChoices",{}), ownTracks={...(i.seriesKey ? remembered["series:"+i.seriesKey] : {}),...remembered[key]};
+  playbackPolicy={...trackSettings(),manual:{...ownTracks,...(fallback ? playbackPolicy?.manual : {})}};
+  if(playbackPolicy.subtitleMode==="auto" && prefs.subs==="off") playbackPolicy.subtitleMode="off";
+  player.play(i.url, prefs.autoplay === "on", i.alternatives, seconds, true, channelOf(i),{policy:playbackPolicy});
+  const recentKey = itemHistoryKeys.get(projection.stableID(i.id)) || key;
+  recent = [recentKey, ...recent.filter(x => x !== recentKey)].slice(0, 70);
   storePut("recents", recent);
 }
 /** The searches that led somewhere, the last one first; six of them, as on the Mac. */
@@ -1800,7 +2300,8 @@ function rememberSearch() {
 }
 function openItem(i) {
   clearCatalogFront();
-  if (!i) return;
+  if (!permitted(i)) return;
+  i = projection.choose(i, versionPreferences);
   rememberSearch();
   stopPreview();
   if (i.kind === "live" || i.kind === "episode") {
@@ -1889,7 +2390,7 @@ function filmSheet(i) {
   const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal, trailerOptions()) : null;
   const top = el("div", null, "detail-top");
   const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
-  top.append(back, badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
+  top.append(back, button(uiText("Options du titre"), () => itemTools(i)), badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
@@ -2032,7 +2533,9 @@ function filmSheet(i) {
   // Lot 2 — ce que le fournisseur laisse vide est combé de l'extérieur, une fois par ouverture,
   // jamais pour les tuiles d'une grille : le résumé de la langue de l'interface (Wikipédia), les
   // faits TMDB avec la clé, et ce que le fournisseur donne prime toujours (MISSION.md, 10/12).
-  let supplied = i, fill = {};
+  const cachedMetadata = metadataCache.get(i.id);
+  let supplied = cachedMetadata ? library.corrected({ ...i, ...cachedMetadata }, reference(i)) : i;
+  let fill = {};
   const draw = ready => renderDetail({ ...supplied, ...Object.fromEntries(Object.entries(fill).filter(([key, value]) => value && !supplied[key])) }, ready);
   draw(!source?.details);
   if (source?.details) {
@@ -2044,7 +2547,16 @@ function filmSheet(i) {
       clearTimeout(timeout);
       job.signal.removeEventListener("abort", abort);
       if (job.signal.aborted || !detail.open || shownItem !== i) return;
-      if (data) { supplied = { ...i, ...data }; draw(true); }
+      if (data) {
+        supplied = library.corrected({ ...i, ...data }, reference(i));
+        // Reopening may reuse the synopsis and artwork. Playback uses the current
+        // catalogue or fresh provider response, and profile edits are applied at display time.
+        const { url, alternatives, ...descriptiveMetadata } = data;
+        metadataCache.delete(i.id);
+        if (metadataCache.size >= 300) metadataCache.delete(metadataCache.keys().next().value);
+        metadataCache.set(i.id, descriptiveMetadata);
+        draw(true);
+      }
       else preview?.update(i, previewControls, media, true);
     });
   }
@@ -2068,7 +2580,7 @@ async function seriesScreen(i) {
   box.replaceChildren(el("p", uiText("Chargement des saisons…"), "loading"));
   let entries;
   try {
-    entries = await source.episodes(i.id, job.signal);
+    entries = (await source.episodes(i.id, job.signal)).map(ep => ({ ...ep, parentalSeries: i.id, group: i.group })).filter(permitted);
   } catch {
     if (!job.signal.aborted) {
       box.replaceChildren(
@@ -2093,10 +2605,13 @@ async function seriesScreen(i) {
   const seriesKey = await keyFor(i);
   const keys = new Map(await Promise.all(entries.map(async ep => [ep.id, await keyFor(ep)])));
   if (job.signal.aborted || !detail.open) return;
+  if (entries.length && library.activeProfile.followedSeries.some(s => s.id === reference(i))) {
+    library.observeEpisodes(reference(i), entries.map(ep => itemReference(sourceScope(), ep.id)));
+  }
   const legacy = storeGet("progress", {});
   const state = ep => viewed[keys.get(ep.id)] || { resumable: Number(legacy[keys.get(ep.id)]) >= 30 };
   const ordered = numbers.flatMap(number => seasons.get(number));
-  const episodeItem = ep => ({ ...ep, kind: "episode", seriesKey, sequence: ordered });
+  const episodeItem = ep => ({ ...cleanEpisode(ep, keys.get(ep.id)), kind: "episode", seriesKey, sequence: ordered });
   const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
   const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
   box.replaceChildren();
@@ -2106,7 +2621,7 @@ async function seriesScreen(i) {
   const back = button(uiText("Retour"), () => detail.close(), "back");
   const picker = el("div", null, "series-seasons");
   picker.setAttribute("aria-label", uiText("Saisons"));
-  rail.append(back, sleeve(series, "series-cover"), picker);
+  rail.append(back, button(uiText("Options du titre"), () => itemTools(i,entries.map(ep=>itemReference(sourceScope(),ep.id)))), sleeve(series, "series-cover"), picker);
   const column = el("section", null, "series-episodes");
   const heading = el("div", null, "series-count");
   const seasonNote = el("p", null, "series-season-note");
@@ -2143,13 +2658,14 @@ async function seriesScreen(i) {
     picker.append(tab);
   }
   function select(ep, row) {
+    ep = cleanEpisode(ep, keys.get(ep.id));
     if (selectedRow === row) return;
     shown = { season: String(ep.season ?? 1), episode: ep.id };
     selectedRow?.removeAttribute("aria-current");
     selectedRow = row;
     row.setAttribute("aria-current", "true");
     const still = el("div", null, "series-still");
-    const photo = safeImage(ep.art || series.backdrop || series.art);
+    const photo = safeImage(spoiler(ep,keys.get(ep.id)) ? "" : ep.art || series.backdrop || series.art);
     if (photo) still.append(image(photo));
     const code = episodeCode(ep) || ep.title;
     still.append(badge(code));
@@ -2161,8 +2677,15 @@ async function seriesScreen(i) {
     const actions = el("div", null, "inline");
     const primaryActions = el("div", null, "detail-primary-actions");
     primaryActions.append(button(uiText("Regarder") + " " + code, () => openPlayer(episodeItem(ep)), "play", "accent"), filmFavorite(i));
-    actions.append(primaryActions, watchedButton({ ...ep, seriesKey }, keys.get(ep.id)));
-    const synopsis = ep.synopsis || series.synopsis;
+    const mark=watchedButton({ ...ep, seriesKey }, keys.get(ep.id),()=>{
+      if (!detail.open || job.signal.aborted) return;
+      display(String(ep.season ?? 1),ep.id);
+      panel.querySelector(".episode-watch-toggle")?.focus({preventScroll:true});
+    });
+    mark.classList.add("episode-watch-toggle");actions.append(primaryActions,mark);
+    const masked = spoiler(ep, keys.get(ep.id));
+    if (masked) actions.append(button(uiText("Révéler cet épisode"), () => { revealedEpisodes.add(keys.get(ep.id)); display(String(ep.season ?? 1), ep.id); }));
+    const synopsis = masked ? "" : ep.synopsis || series.synopsis;
     if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
     panel.replaceChildren(still, el("h2", ep.title), tags, actions);
     if (synopsis) panel.append(el("p", synopsis));
@@ -2171,13 +2694,14 @@ async function seriesScreen(i) {
     for (const tab of picker.children) tab.setAttribute("aria-pressed", String(tab.dataset.season === number));
     const list = seasons.get(number) || [];
     const fact = seasonFacts?.get(Number(number));
-    const own = fact ? ownSeasonName(fact.name) : undefined;
+    const own = fact && !profileSettings().hideSpoilers ? ownSeasonName(fact.name) : undefined;
     heading.replaceChildren(el("strong", own ? seasonName(number) + " — " + own : seasonName(number)),
       el("span", textCount(list.length, "épisode", "épisodes")));
-    seasonNote.textContent = fact?.synopsis || "";
+    seasonNote.textContent = profileSettings().hideSpoilers ? "" : fact?.synopsis || "";
     grid.replaceChildren();
     let target;
-    for (const ep of list) {
+    for (const original of list) {
+      const ep = cleanEpisode(original, keys.get(original.id));
       const row = button("", () => openPlayer(episodeItem(ep)));
       const photo = safeImage(ep.art || series.art);
       if (photo) row.append(image(photo, "episode-art"));
@@ -2216,6 +2740,9 @@ async function seriesScreen(i) {
     if (dest) { event.preventDefault(); event.stopPropagation(); dest.focus(); }
   };
   display(String(first?.season ?? numbers[0] ?? 1), first?.id);
+  const refreshAfterPlayer=()=>{if (detail.open && !job.signal.aborted) display(shown.season,shown.episode);};
+  detail.addEventListener("flux-playback-return",refreshAfterPlayer);
+  job.signal.addEventListener("abort",()=>detail.removeEventListener("flux-playback-return",refreshAfterPlayer),{once:true});
   // Lot 2 — la fiche de la série et ses épisodes, combés de l'extérieur une fois par ouverture :
   // les images d'épisodes servent dans toutes les langues, leurs résumés en anglais seulement,
   // et ce que le fournisseur donne prime toujours (MISSION.md, 10/12).
@@ -2274,9 +2801,22 @@ async function browse(path) {
     ),
     summary = el("small");
   titles.append(header, summary);
+  // The catalogue can finish indexing while someone is typing. Restore the
+  // editing position only when we redraw the same room in the same library.
+  frame.dataset.catalogLocation = JSON.stringify([path, scope, library.activeProfileID, sourceScope()]);
+  const editing = document.activeElement;
+  const keepCaret = editing?.matches(".catalog-search input") &&
+    editing.closest(".catalog")?.dataset.catalogLocation === frame.dataset.catalogLocation;
+  const caret = keepCaret ? [editing.selectionStart, editing.selectionEnd, editing.selectionDirection] : null;
   const search = el("input");
   search.type = "search";
   search.value = query;
+  let redrawSearch;
+  search.oninput = () => {
+    query = search.value;
+    page = 0;
+    redrawSearch?.();
+  };
   const placeholder = uiText({
     direct: "Rechercher une chaîne",
     films: "Rechercher un film",
@@ -2298,10 +2838,15 @@ async function browse(path) {
   reveal.hidden = !folded;
   if (folded) top.append(screenNavigation(leaveScreen, backLabel()));
   top.append(reveal, titles, searchBox);
+  top.append(namedButton(uiText("Filtres de recherche"), () => openFilters(kind, path), "search"));
+  if (path === "recherche" && kind === "live") top.append(namedButton(uiText("Rechercher dans le guide"),programmeSearch,"clock"));
+  if (!library.activeProfile.isChild) top.append(namedButton(uiText("Sélection multiple"), () => {
+    if (resultSelection) selectionTools(); else { resultSelection = new Map(); browse(path); }
+  }, "list"));
   if (scope !== "direct") {
     // The list of the provider, A to Z, then the latest added first when the provider dates its
     // titles (« recupere le max d'informations depuis le flux iptv », David, 10/12).
-    const dated = source.items.some(item => item.kind === kind && item.added);
+    const dated = (projection?.byKind[kind] || []).some(item => item.added);
     const orders = ["", "az", ...(dated ? ["recent"] : [])];
     if (!orders.includes(sortOrder)) sortOrder = "";
     const orderNames = { "": "liste du fournisseur", az: "A à Z", recent: "les plus récents" };
@@ -2354,6 +2899,10 @@ async function browse(path) {
   content.append(top, banner, stage);
   frame.append(side, content);
   main.replaceChildren(frame);
+  if (caret) {
+    search.focus({preventScroll:true});
+    search.setSelectionRange(...caret);
+  }
   const sideTop = el("div", null, "side-title");
   sideTop.append(
     screenNavigation(leaveScreen, backLabel()),
@@ -2376,9 +2925,10 @@ async function browse(path) {
     ),
   );
   side.append(sideTop);
-  const items = source.items.filter((i) => i.kind === kind);
+  const items = projection?.byKind[kind] || [];
   let subset = items;
-  const keysNeeded = Boolean(sublist) || path === "favoris";
+  const personalFolder = sublist.startsWith("personal:") && path === "favoris";
+  const keysNeeded = !personalFolder && (Boolean(sublist) || path === "favoris");
   const listRows = el("div");
   side.append(listRows);
   function choose(fn) {
@@ -2542,6 +3092,26 @@ async function browse(path) {
         b.replaceChildren(el("h2", kind === "live" ? uiText("Pays") : uiText("Langues")));
         const original = [...selectedRegions];
         const rows = new Map();
+        const search=el("input");
+        search.type="search";
+        search.placeholder=kind==="live" ? uiText("Rechercher un pays") : uiText("Rechercher une langue");
+        search.setAttribute("aria-label",search.placeholder);
+        b.append(search);
+        const firstMatch=()=>[...rows.values()].find(row=>!row.hidden) || b.querySelector(".action-confirm");
+        search.oninput=()=>{
+          const term=normalized(search.value.trim());
+          for(const [code,row] of rows) row.hidden=!!term && (!code || !normalized(code+" "+row.textContent).includes(term));
+        };
+        d.exitRegionSearch=()=>{
+          if(document.activeElement!==search) return false;
+          firstMatch()?.focus();return true;
+        };
+        search.onkeydown=event=>{
+          if(event.isComposing || !["ArrowDown","Escape","BrowserBack","GoBack"].includes(event.key)) return;
+          event.preventDefault();event.stopPropagation();d.exitRegionSearch();
+        };
+        const keyboardBack=event=>{if(d.exitRegionSearch()) event.preventDefault();};
+        d.addEventListener("cancel",keyboardBack);
         function mark() {
           for (const [code, row] of rows) {
             const on = code ? selectedRegions.includes(code) : !selectedRegions.length;
@@ -2561,6 +3131,7 @@ async function browse(path) {
         mark();
         b.append(button(uiText("Terminé"), () => d.close(), "check", "action-confirm"));
         d.addEventListener("close", () => {
+          d.removeEventListener("cancel",keyboardBack); delete d.exitRegionSearch;
           if (route() !== path || gen !== viewGeneration) return;
           if (original.join() !== selectedRegions.join()) {
             regionPreferences[scope] = selectedRegions;
@@ -2674,6 +3245,8 @@ async function browse(path) {
     // What was kept, or begun, is shown whole: the languages sort the catalogue, not a list.
     subset = ids.map(k => map.get(k)).filter(i => i && i.kind === kind);
   }
+  if (personalFolder) subset = (await folderItems(sublist.slice(9))).filter(i=>i.kind === kind);
+  if (gen !== viewGeneration || route() !== path) return;
   const bannerEnabled =
     kind !== "live" && path !== "recherche" && path !== "favoris";
   banner.hidden = !bannerEnabled;
@@ -2730,26 +3303,39 @@ async function browse(path) {
   }
   const tileMap = new Map();
   let rows = [];
-  function draw() {
+  let drawRequest=0, previousSearch;
+  async function draw() {
+    const request=++drawRequest, catalog=projection;
+    const current=()=>request===drawRequest && gen===viewGeneration && projection===catalog;
     stopPreview();
     raise(null);
     const needle = normalized(query.trim());
-    rows = subset.filter(
-      (i) =>
-        (!subgroup || i.group === subgroup) &&
-        (!needle ||
-          normalized(i.title + " " + (i.group || "")).includes(needle)),
-    );
-    if (sortOrder === "az")
-      rows = [...rows].sort((a, b) => a.title.localeCompare(b.title, interfaceLocale));
-    else if (sortOrder === "recent")
-      rows = [...rows].sort((a, b) => (b.added || 0) - (a.added || 0));
-    currentRows = rows;
+    const filtersActive = hasFilters();
+    const preordered=catalog && subset===catalog.byKind[kind] && (sortOrder==="az" || sortOrder==="recent");
+    const base=preordered ? await catalog.sortedKind(kind,sortOrder,pause,current) : subset;
+    if (!current()) return;
+    const candidates=needle && previousSearch && needle.startsWith(previousSearch.needle) ? previousSearch.results : base;
+    const matches=[];
+    for (let at=0; at<candidates.length; at++) {
+      if (at && at % 768 === 0) { await pause(); if (!current()) return; }
+      const i=candidates[at];
+      if ((!subgroup || i.group===subgroup) && (!needle || catalog?.searchKey(i).includes(needle)) && (!queryLanguages.length || queryLanguages.includes(localeFor(i))) && (!filtersActive || matchesQuery(i))) matches.push(i);
+    }
+    if (!current()) return;
+    previousSearch={needle,results:matches};
+    let ordered=catalog?.collapse(matches) || [];
+    if (!preordered && (sortOrder==="az" || sortOrder==="recent")) {
+      const compare=sortOrder==="az" ? catalog.compare : (a,b)=>(b.added || 0)-(a.added || 0);
+      ordered=await sortedCatalogRows(ordered,compare,pause,current);
+      if (!current()) return;
+    }
+    rows=ordered; currentRows=rows;
     // Read a legacy in-memory page only once, then keep the title by stable ID.
     const active = rows.find(i => i.id === lastFocus) ||
       rows[Math.min(rows.length - 1, Math.max(0, page) * (kind === "live" ? 100 : 84))] || rows[0];
     page = 0;
-    summary.textContent = textCount(rows.length, r.one, r.many) + " · " + source.label;
+    const filterValues=Object.entries(activeQuery).filter(([k,v])=>k==="watched" ? v!=="any" : !!v).map(([,v])=>String(v));
+    summary.textContent = [textCount(rows.length,r.one,r.many),source.label,...filterValues,...queryLanguages.map(code=>localeName(code,kind))].join(" · ");
     catalogGrid?.destroy(); catalogGrid = null;
     grid.replaceChildren(); tileMap.clear(); selectedTile = null;
     if (!rows.length) {
@@ -2778,7 +3364,14 @@ async function browse(path) {
     banner.hidden = !bannerEnabled;
     const kept = new Set([...Object.values(favorites).flat(), ...pinnedKeys()]);
     function createTile(i, j) {
-      const b = button("", () => openItem(i), null, "media-item");
+      const b = button("", () => {
+        if (!resultSelection) return openItem(i);
+        const id = reference(i);
+        if (resultSelection.has(id)) resultSelection.delete(id); else resultSelection.set(id, i);
+        b.setAttribute("aria-pressed", String(resultSelection.has(id)));
+        summary.textContent = uiText("%@ sélectionnés", resultSelection.size);
+      }, null, "media-item");
+      if (resultSelection) b.setAttribute("aria-pressed", String(resultSelection.has(reference(i))));
       b.setAttribute("aria-label", i.title);
       const cover = sleeve(i);
       b.append(cover);
@@ -2842,11 +3435,7 @@ async function browse(path) {
   gridObserver?.disconnect();
   gridObserver = new ResizeObserver(positionZoom);
   gridObserver.observe(stage);
-  search.oninput = () => {
-    query = search.value;
-    page = 0;
-    draw();
-  };
+  redrawSearch = draw;
   draw();
   if (path === "recherche" && !query) search.focus();
 }
@@ -2879,10 +3468,13 @@ function render(returnToDock = false, entry = undefined) {
   dress(initial ? "accueil" : p);
   drawDock();
   if (p === "reglages") {
+    if (library.activeProfile.isChild) section = "Profils";
     main.replaceChildren(
       settings(
         {
           source,
+          profiles: profilePanel, audioPreferences:profileAudio, diagnostic:()=>diagnosticPanel(player.report()),
+          child: library.activeProfile.isChild,
           prefs,
           quality: qualityState,
           television,
@@ -2952,7 +3544,8 @@ detail.addEventListener("close", () => {
   detailLauncher = null;
 });
 playDialog.addEventListener("close", () => {
-  if (playDialog.open) return;
+  if(playDialog.open) return;
+  sleepTimer.cancel();clearTimeout(timerAlarm);thumbnails.clear();playbackPolicy=null;
   cancelNextEpisode();
   closeEpisodePanel();
   closeEpisodeOffer();
@@ -2960,6 +3553,7 @@ playDialog.addEventListener("close", () => {
   resumeKey = "";
   // The page comes back from under the picture of the device before the remote is given its place.
   player.stop();
+  if(detail.open) detail.dispatchEvent(new Event("flux-playback-return"));
   restoreLauncher(playerLauncher);
   playerLauncher = null;
   nowPlaying = null;
@@ -2969,12 +3563,17 @@ playDialog.addEventListener("close", () => {
 });
 const video = $("#player");
 video.addEventListener("ended", recordPosition);
-video.addEventListener("ended", offerNextEpisode);
+video.addEventListener("ended",()=>{
+  if (!playDialog.open || !nowPlaying || !video.ended) return;
+  if(sleepTimer.end(playbackSerial,nowPlaying.seriesKey)) { cancelNextEpisode();playDialog.close(); }
+  else offerNextEpisode();
+});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible") syncSleep();});
 // Back while the next episode is told cancels it and leaves the player as it is: the key is
 // taken before the player, the remote or the dialog sees it.
 // The list of the episodes and the offer close the same way, before the player.
 function closeOverPlayer() {
-  if (!playDialog.open) return false;
+  if (!playDialog.open || [...document.querySelectorAll("dialog[open]")].at(-1)!==playDialog) return false;
   if (closeEpisodePanel()) return true;
   if (!$("#next-episode").hidden) { cancelNextEpisode(); return true; }
   return closeEpisodeOffer();
@@ -2997,6 +3596,7 @@ playDialog.addEventListener("cancel", event => {
 $("#player-next").onclick = () => { const next = nextEpisode(); if (next) { cancelNextEpisode(); openPlayer(next); } };
 
 video.addEventListener("timeupdate", () => {
+  if(nowPlaying && !document.documentElement.classList.contains("device-video")) thumbnails.capture(video);
   if (Date.now() - lastProgressWrite > 15000) {
     recordPosition();
     lastProgressWrite = Date.now();
@@ -3008,17 +3608,20 @@ mountControls(
   video,
   {
     liveRange: player.liveRange,
-    retry: () => nowPlaying && player.play(nowPlaying.url, true, nowPlaying.alternatives, requestedStart, true, channelOf(nowPlaying)),
+    retry: () => permitted(nowPlaying) && player.play(nowPlaying.url, true, nowPlaying.alternatives, player.lastPosition || requestedStart, true, channelOf(nowPlaying),{policy:playbackPolicy}),
     tracks: () => player.tracks(),
-    selectTrack: (k, n) => player.selectTrack(k, n),
+    selectTrack: manualTrack,
   },
   {
+    timer:()=>timerPanel(sleepTimer,nowPlaying,syncSleep),timerLabel:sleepLabel,
+    diagnostic:()=>diagnosticPanel(player.report()),archive:archiveGuide,canArchive:()=>!!nowPlaying?.parentalChannel || (nowPlaying?.kind==="live" && !!source?.programmes),
+    recoveryVersion:offerVersion,canChangeVersion:()=>remainingVersions().length>0,seekPreview:t=>thumbnails.nearest(t),
     skipSeconds: () => Number(prefs.skipSeconds) || 15,
     remote: tvRemote,
     channels: () => { playDialog.close(); if (route() !== "direct") location.hash = "direct"; },
     changeChannel(step) {
       const pool = currentRows.some(i => i.kind === "live" && i.id === nowPlaying?.id)
-        ? currentRows.filter(i => i.kind === "live") : source?.items.filter(i => i.kind === "live") || [];
+        ? currentRows.filter(i => i.kind === "live") : projection?.byKind.live || [];
       const index = pool.findIndex(i => i.id === nowPlaying?.id);
       if (index >= 0 && pool.length > 1) openPlayer(pool[(index + step + pool.length) % pool.length]);
     },
@@ -3048,8 +3651,13 @@ mountControls(
   },
 );
 video.addEventListener("loadedmetadata", () => {
-  for (const track of video.textTracks)
+  if (nowPlaying && nowPlaying.kind==="movie" && !nowPlaying.parentalChannel && projection && Number.isFinite(video.duration) && video.duration>0) {
+    const id=itemReference(sourceScope(),projection.exactID(nowPlaying.id));
+    if(measuredDurations[id]!==video.duration) {delete measuredDurations[id];measuredDurations[id]=video.duration;measuredDurations=keptMarks(measuredDurations,500);storePut("measuredDurations",measuredDurations);}
+  }
+  for (const track of video.textTracks || []) if(["captions","subtitles"].includes(track.kind))
     track.mode = prefs.subs === "on" ? "showing" : "disabled";
+  player.applyPolicy();
 });
 window.addEventListener("hashchange", () => {
   for (const d of document.querySelectorAll("dialog[open]")) d.close();

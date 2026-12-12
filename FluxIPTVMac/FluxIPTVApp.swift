@@ -9,6 +9,8 @@ struct FluxIPTVApp: App {
     @AppStorage(InterfaceLanguage.preferenceKey) private var language = "system"
     /// The colour of the frame of what is selected, read everywhere.
     @AppStorage(SelectionColor.storageKey) private var selectionColor: SelectionColor = .defaultValue
+    @Environment(\.dynamicTypeSize) private var systemTypeSize
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @StateObject private var library = IPTVLibrary()
     @StateObject private var playback = PlaybackController()
 
@@ -30,13 +32,37 @@ struct FluxIPTVApp: App {
         FluxGraphics.applyAutomatic()
     }
 
+    private var effectiveTextScale: CGFloat {
+        let user = CGFloat(library.personalProfile.preferences.textScale)
+        let system = DeskTextScale.systemFactor(systemTypeSize)
+        return user == 1 ? system : max(user, system)
+    }
+
+    @ViewBuilder private var profileScreen: some View {
+        if let message = library.personalStoreError {
+            Text(message).padding()
+        } else {
+            ContentView()
+                .id(library.personalSession)
+                .dynamicTypeSize((library.personalProfile.preferences.textScale > 1.3 ? DynamicTypeSize.accessibility1 : .xSmall)...DynamicTypeSize.accessibility5)
+                .contrast(library.personalProfile.preferences.highContrast ? 1.25 : 1)
+                .onChange(of: effectiveTextScale, initial: true) { _, value in
+                    if DeskTextScale.shared.value != value { DeskTextScale.shared.value = value }
+                }
+                .transaction { if systemReduceMotion || library.personalProfile.preferences.reduceMotion {
+                    $0.animation = nil
+                    $0.disablesAnimations = true
+                } }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             #if os(tvOS)
             // The screens of a television stand under the controller of the
             // pointer, for the remote in the mode « Souris ».
             FluxRemoteHost {
-                ContentView()
+                profileScreen
                     #if !FLUX_APP_STORE
                     .modifier(FluxPlatformUpdate())
                     #endif
@@ -48,7 +74,7 @@ struct FluxIPTVApp: App {
                     .preferredColorScheme(.dark)
             }
             #else
-            ContentView()
+            profileScreen
                 #if os(iOS) && !FLUX_APP_STORE
                 .modifier(FluxPlatformUpdate())
                 #endif

@@ -1018,6 +1018,11 @@ private struct FluxDockFanView: View {
         }
         #else
         .focusable().focused(systemFocus, equals: id).focusEffectDisabled()
+        .onChange(of: focusedID == id, initial: true) { _, selected in
+            // The keyboard can select a folder's first row before its button
+            // joins the window. Request native focus from the mounted row.
+            if selected, systemFocus.wrappedValue != id { systemFocus.wrappedValue = id }
+        }
         #endif
         .id(id)
         .accessibilityLabel(LocalizedStringKey(name))

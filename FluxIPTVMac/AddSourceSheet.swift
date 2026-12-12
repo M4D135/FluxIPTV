@@ -103,7 +103,7 @@ struct AddSourceSheet: View {
                 televisionForm
                 #else
                 if inline { form.frame(maxWidth: 760, alignment: .leading) }
-                else { ScrollView { form }.fluxSheetSize(width: sourceWidth, height: 650) }
+                else { ScrollView { form }.fluxSheetSize(width: sourceWidth, height: 650).fluxWindow(radius: Desk.pt(26)) }
                 #endif
             }
         }

@@ -225,16 +225,31 @@ export function normalized(s) {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 }
+// A page keeps its storage namespace for its lifetime, including pagehide callbacks.
+let storageProfile = "principal";
+export function useStorageProfile(id) { storageProfile = id; }
+export function profileStorageKey(key, profile = storageProfile) {
+  const personal = ["collections", "sections", "raccourcis", "viewed", "progress", "recents",
+    "earlierEpisodesAsked", "searches", "preferences", "remote-controls", "live-choices",
+    "versions", "disabledShelves", "tracks", "trackChoices", "measuredDurations", "episodeRefs"].includes(key) || key.startsWith("regions.");
+  return "flux.web." + (personal && profile !== "principal" ? "profile." + profile + "." : "") + key;
+}
 export function storeGet(key, fallback) {
   try {
-    return JSON.parse(localStorage.getItem("flux.web." + key)) ?? fallback;
+    const name = profileStorageKey(key), raw = localStorage.getItem(name);
+    if (raw != null) return JSON.parse(raw) ?? fallback;
+    if (storageProfile !== "principal" && name.startsWith("flux.web.profile.")) {
+      const imported = localStorage.getItem("flux.web.import." + storageProfile);
+      if (imported) return JSON.parse(imported)[key] ?? fallback;
+    }
+    return fallback;
   } catch {
     return fallback;
   }
 }
 export function storePut(key, value) {
   try {
-    localStorage.setItem("flux.web." + key, JSON.stringify(value));
+    localStorage.setItem(profileStorageKey(key), JSON.stringify(value));
     return true;
   } catch { return false; }
 }

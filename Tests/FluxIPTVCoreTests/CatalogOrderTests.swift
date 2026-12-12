@@ -33,13 +33,16 @@ final class CatalogOrderTests: XCTestCase {
     func testTheNumbersAndTheLigaturesOfTheFoldedSort() throws {
         let index = CatalogIndex([item(1, name: "Film 2"), item(2, name: "Film 10"), item(3, name: "Œuvre de nuit"),
                                   item(4, name: "Oeuvre de jour"), item(5, name: "Zulu")])
-        // What the folded bytes change face to a collation per pair (lot C2,
-        // reported): numbers sort as bytes — « Film 10 » before « Film 2 »,
-        // as the page sorts them without its numeric option (web/app.mjs) —
-        // and a ligature a folding does not undo (Œ) sorts after the ASCII,
-        // at its UTF-8 bytes, where a collation would put it at O.
         XCTAssertEqual(try index.unfiltered(.movie, order: .name).all.items.map(\.name),
-                       ["Film 10", "Film 2", "Oeuvre de jour", "Zulu", "Œuvre de nuit"])
+                       ["Film 2", "Film 10", "Oeuvre de jour", "Zulu", "Œuvre de nuit"])
+    }
+
+    func testNaturalRunsKeepProviderTiesAndNeverOverflow() throws {
+        let names = ["Été 02 partie 10", "été 2 partie 3", "ETE 002 partie 3",
+                     "été 200000000000000000000000000000000", "été 11111111111111111111111111111111"]
+        let index = CatalogIndex(names.enumerated().map { item($0.offset, name: $0.element) })
+        XCTAssertEqual(try index.unfiltered(.movie, order: .name).all.items.map(\.name),
+                       [names[1], names[2], names[0], names[4], names[3]])
     }
 
     func testTheLatestAddedFirstAndTheUndatedLast() throws {

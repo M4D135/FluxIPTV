@@ -174,8 +174,11 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("player-programmes.png") ?? true {
                     try await verifyLiveProgrammeKeyboard(output: output)
                 }
-                if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("guide-tv.png") ?? true {
-                    try await verifyProgrammeGuide(output: output)
+                if CatalogCaptureOptions.only?.contains("guide-tv.png") ?? true {
+                    if CatalogCaptureOptions.background {
+                        try await verifyProgrammeGuide(output: output, controller: ProgrammeGuideController())
+                    }
+                    try await verifyProgrammeGuide(output: output, controller: nil)
                 }
                 if !CatalogCaptureOptions.background, CatalogCaptureOptions.only?.contains("country-search.png") ?? true {
                     try await verifyCountrySearch(output: output)
@@ -378,6 +381,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try require(seasons.first(where: { $0.number == 12 })?.episodes.contains(where: { $0.id == restoredEpisodeID }) == true,
                     "The requested S12/E15 restoration fixture is missing or has an unexpected identifier.")
         defer { ArtworkLoader.cache.removeAllObjects() }
+        // The first Right enters the language row. At the reference window
+        // size, the 25th Down reaches the last control of Appearance.
+        let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 25)
         var scenarios = [
             Scenario(kind: .live, filename: "home.png", home: true),
             Scenario(kind: .live, filename: "catalog-tv.png"),
@@ -485,7 +491,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .movie, filename: "keys-settings-themes.png", settings: .appearance,
                      actions: [.up, .right, .down, .down, .down, .down, .down, .down, .down, .right, .select], expectedFocus: "dock-theme-*"),
             Scenario(kind: .movie, filename: "keys-settings-appearance-bottom.png", settings: .appearance,
-                     actions: [.up, .right] + Array(repeating: .down, count: 27), expectedFocus: "appearance-reset"),
+                     actions: appearanceToReset, expectedFocus: "appearance-reset"),
+            Scenario(kind: .movie, filename: "keys-settings-appearance-exit.png", settings: .appearance,
+                     actions: appearanceToReset + [.down], expectedFocus: FluxDockItem.settings.focusID),
             // Past the last row of the column the keyboard returns to the dock.
             Scenario(kind: .movie, filename: "keys-settings-dock.png", settings: .appearance,
                      actions: [.up] + Array(repeating: .down, count: 9), expectedFocus: FluxDockItem.settings.focusID),
@@ -660,11 +668,18 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         // on the folder inside shows its titles, and Back returns to its row.
         scenarios.append(Scenario(kind: .movie, filename: "dock-dossier.png", dock: "folders",
                                   defaults: ["fluxiptv.fixture.dockFan": "dock-folder-first"]))
+        let openDockFolder: [RemoteAction] = [.down, .down, .down] + Array(repeating: .right, count: 9) + [.select]
         scenarios.append(Scenario(kind: .movie, filename: "keys-dossier.png",
-                                  actions: [.down, .down, .down] + Array(repeating: .right, count: 9) + [.select, .select],
-                                  expectedFocus: DockEntry.fanPrefix + "fixture-movie-7", dock: "folders"))
+                                  actions: openDockFolder + [.select],
+                                  expectedFocus: DockEntry.fanPrefix + "fixture-movie-7", dock: "folders",
+                                  defaults: ["fluxiptv.fixture.lateDockIconFocus": true]))
+        // From the fan's nearest row, Down intentionally returns to its icon.
+        // OK closes it and the next OK reopens it on the nested folder.
+        scenarios.append(Scenario(kind: .movie, filename: "keys-dossier-reopen.png",
+                                  actions: openDockFolder + [.down, .select, .select],
+                                  expectedFocus: DockEntry.fanFolderPrefix + "*", dock: "folders"))
         scenarios.append(Scenario(kind: .movie, filename: "keys-dossier-back.png",
-                                  actions: [.down, .down, .down] + Array(repeating: .right, count: 9) + [.select, .select, .back],
+                                  actions: openDockFolder + [.select, .back],
                                   expectedFocus: DockEntry.fanFolderPrefix + "*", dock: "folders", gallery: true))
         // The top row of a folder fan: the folder opens among the favourites,
         // on the detail of all that it keeps at any depth, and the remote
@@ -1029,7 +1044,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try await verifySearchSubmission(source: source, items: items, playback: playback)
     }
 
-    @MainActor private static func nativeKey(_ character: String, code: UInt16, in window: NSWindow, modifiers: NSEvent.ModifierFlags = []) throws {
+    @MainActor private static func nativeKey(_ character: String, code: UInt16, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [],
+                                             routeBackgroundWindow: Bool = false) throws {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
                                                timestamp: ProcessInfo.processInfo.systemUptime,
@@ -1038,7 +1054,15 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                                isARepeat: false, keyCode: code) else {
                 throw CatalogUIFailure.assertion("AppKit could not create the fixture keystroke.")
             }
-            NSApp.sendEvent(event)
+            if CatalogCaptureOptions.background {
+                // NSApp delivers keyboard events to its key window. A background
+                // capture has none; address the fixture window's responder chain.
+                if !routeBackgroundWindow || !FluxRemoteKeys.routeBackgroundFixtureKey(event, in: window) {
+                    window.sendEvent(event)
+                }
+            } else {
+                NSApp.sendEvent(event)
+            }
         }
     }
 
@@ -1121,8 +1145,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     }
 
     /// Navigate the programme grid in a real window. Only the XML listings and channels are fixtures.
-    @MainActor private static func verifyProgrammeGuide(output: URL) async throws {
-        beginStage("guide-tv.png")
+    @MainActor private static func verifyProgrammeGuide(output: URL, controller: ProgrammeGuideController?) async throws {
+        beginStage(controller == nil ? "guide-tv.png" : "off-screen guide controller")
         let source = IPTVSource(id: UUID(), name: "Guide local", kind: .m3uFile)
         let names = ["Horizon", "Studio Cinéma", "Panorama", "Grand Sport", "Ondes", "Canal sans guide"]
         let titles = [["Le large", "Les gardiens du phare", "Traversée de nuit", "Carnet des îles"],
@@ -1165,10 +1189,22 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         }
         try await library.installGuideFixture(Data((xml + "</tv>").utf8), sourceID: source.id)
         var closed = false
-        let guide = ProgrammeGuideView(channels: library.guideChannels, initial: channels[0], mode: .playerOverlay,
-                                       watch: { _ in }, close: { closed = true })
-            .environmentObject(library).environment(\.locale, Locale(identifier: "fr_FR"))
-        let host = NSHostingView(rootView: guide)
+        var keyTrace = [String]()
+        var playerFocus: CatalogSearchFocusSnapshot?
+        let playback = PlaybackController()
+        defer { playback.stop() }
+        let screen: AnyView
+        if let controller {
+            screen = AnyView(ProgrammeGuideView(channels: library.guideChannels, initial: channels[0], mode: .playerOverlay,
+                                                controller: controller, watch: { _ in }, close: { closed = true }))
+        } else {
+            playback.showFixture(channels[0], playing: true)
+            screen = AnyView(ContentView(fixtureSelection: channels[0], fixtureSearchObservation: { playerFocus = $0 },
+                                         fixturePlayer: true, fixtureBanner: true))
+        }
+        let host = NSHostingView(rootView: screen.environmentObject(library).environmentObject(playback)
+            .environment(\.locale, Locale(identifier: "fr_FR")).environment(\.scenePhase, .active)
+            .environment(\.guideKeyTrace, { keyTrace.append($0) }).preferredColorScheme(.dark))
         let window = CatalogCaptureOptions.window(title: "FLUX — Guide TV")
         window.contentView = host
         CatalogCaptureOptions.show(window)
@@ -1178,40 +1214,116 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             if let probe = view as? CatalogDetailControlProbeView, probe.controlIdentifier.hasPrefix("guide-view-") { return probe }
             return view.subviews.lazy.compactMap(observation).first
         }
-        func expect(_ title: String, detail: Bool = false, after step: String) async throws {
+        func expect(_ title: String, detail: Bool = false, requireGridFocus: Bool = false, after step: String) async throws {
+            var enteredFromHeader = false
             for _ in 0..<120 {
-                if let probe = observation(host), probe.controlIdentifier == "guide-view-" + title, probe.selectedControl == detail { return }
+                if let probe = observation(host), probe.controlIdentifier == "guide-view-" + title,
+                   probe.selectedControl == detail {
+                    if !requireGridFocus || probe.spokenText.hasPrefix("focus=\(title),") { return }
+                    if CatalogCaptureOptions.background, !enteredFromHeader, probe.spokenText.hasPrefix("focus=close,") {
+                        // An inactive host can start on the header's Back button.
+                        // Its real Down action must enter the highlighted listing.
+                        enteredFromHeader = true
+                        try press(.down)
+                        print("Background guide entered the current programme from the Back button with Down.")
+                    }
+                }
                 try await Task.sleep(nanoseconds: 25_000_000)
             }
             let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
-            throw CatalogUIFailure.assertion("Guide after \(step) expected \(title), detail=\(detail); selection=\(observation(host)?.controlIdentifier ?? "none"), keyWindow=\(window.isKeyWindow), firstResponder=\(responder).")
+            let probe = observation(host)
+            throw CatalogUIFailure.assertion("Guide after \(step) expected \(title), detail=\(detail); selection=\(probe?.controlIdentifier ?? "none"), \(probe?.spokenText ?? ""), keyWindow=\(window.isKeyWindow), firstResponder=\(responder). Trace: \(keyTrace.suffix(24).joined(separator: " | ")).")
         }
-        try await expect("Les gardiens du phare", after: "opening")
-        try await capture(host, window: window, to: output.appendingPathComponent("guide-tv.png"))
-        let arrows: NSEvent.ModifierFlags = [.numericPad, .function]
-        try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
+        let suspendedKeys = FluxRemoteKeys(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        suspendedKeys.suspended = true
+        func restoringDirection(_ action: RemoteKeyAction) -> Bool {
+            guard let direction = RemoteAction(rawValue: action.rawValue) else { return false }
+            return controller?.returningDirection?(direction) ?? false
+        }
+        func press(_ action: RemoteAction) throws {
+            keyTrace.append("\(controller == nil ? "NSEvent" : "controller") \(action)")
+            if let controller {
+                try require(controller.handle(action), "Guide ignored \(action) in its window.")
+                return
+            }
+            let arrows: NSEvent.ModifierFlags = [.numericPad, .function]
+            switch action {
+            case .left: try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows, routeBackgroundWindow: true)
+            case .right: try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows, routeBackgroundWindow: true)
+            case .down: try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrows, routeBackgroundWindow: true)
+            case .up: try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrows, routeBackgroundWindow: true)
+            case .select: try nativeKey("\r", code: 36, in: window, routeBackgroundWindow: true)
+            case .back: try nativeKey("\u{1B}", code: 53, in: window, routeBackgroundWindow: true)
+            default: throw CatalogUIFailure.assertion("Unexpected guide fixture command \(action).")
+            }
+        }
+        if controller == nil {
+            func expectPlayerFocus(_ id: String) async throws {
+                for _ in 0..<120 where playerFocus?.focusID != id || (!CatalogCaptureOptions.background && !window.isKeyWindow) {
+                    try await Task.sleep(nanoseconds: 25_000_000)
+                }
+                try require((CatalogCaptureOptions.background || window.isKeyWindow) && playerFocus?.focusID == id,
+                            "Expected player control \(id), got \(playerFocus?.focusID ?? "none").")
+            }
+            try await expectPlayerFocus("cinema-controls")
+            try press(.right)
+            try await expectPlayerFocus(PlayerProgrammeBrowser.card)
+            try press(.down)
+            try await expectPlayerFocus(PlayerProgrammeBrowser.guide)
+            try press(.select)
+        }
+        try await expect("Les gardiens du phare", requireGridFocus: true, after: "opening on the first programme")
+        if controller == nil {
+            try await capture(host, window: window, to: output.appendingPathComponent("guide-tv.png"))
+        }
+        try press(.right)
         try await expect("Traversée de nuit", after: "Right")
-        try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
+        try press(.left)
         try await expect("Les gardiens du phare", after: "Left")
-        try nativeKey("\u{F701}", code: 125, in: window, modifiers: arrows)
+        try press(.down)
         try await expect("Le grand atelier", after: "Down")
-        try nativeKey("\u{F700}", code: 126, in: window, modifiers: arrows)
+        try press(.up)
         try await expect("Les gardiens du phare", after: "Up")
-        try nativeKey("\u{F703}", code: 124, in: window, modifiers: arrows)
-        try await expect("Traversée de nuit", after: "Right before details")
-        try nativeKey("\r", code: 36, in: window)
-        try await expect("Traversée de nuit", detail: true, after: "Return")
-        try nativeKey("\u{1B}", code: 53, in: window)
-        try await expect("Traversée de nuit", after: "Escape from details")
-        try require(!closed, "Escape closed the guide before returning from details.")
-        try nativeKey("\u{F702}", code: 123, in: window, modifiers: arrows)
-        try await expect("Les gardiens du phare", after: "Left after details")
-        try nativeKey("\u{1B}", code: 53, in: window)
-        for _ in 0..<40 where !closed { try await Task.sleep(nanoseconds: 25_000_000) }
-        try require(closed, "Escape did not leave the programme guide.")
-        print("PASS: AppKit programme grid, four directions across programmes and channels, full details and restored grid navigation.")
+        for pass in 1...8 {
+            try press(.right)
+            try await expect("Traversée de nuit", after: "Right before details #\(pass)")
+            try press(.select)
+            try await expect("Traversée de nuit", detail: true, after: "Return #\(pass)")
+            try press(.back)
+            // Alternate a mounted grid and consecutive keys before the responder updates.
+            if !pass.isMultiple(of: 2) {
+                try await expect("Traversée de nuit", after: "Escape from details #\(pass)")
+            }
+            try require(!closed && observation(host) != nil, "Escape closed the guide before returning from details.")
+            let previousEvents = keyTrace.count
+            if controller != nil && pass.isMultiple(of: 2) {
+                let left = RemoteKeyStroke("key.arrowLeft")
+                try require(!suspendedKeys.began(left, editingText: true, responderDirection: restoringDirection)
+                            && !suspendedKeys.began(.init(left.code, systemModifier: true), responderDirection: restoringDirection),
+                            "The pending guide took a text or system shortcut.")
+                try require(suspendedKeys.began(left, responderDirection: restoringDirection), "The window router lost the first arrow while the detail responder was leaving.")
+                try require(!suspendedKeys.began(left, repeating: true, responderDirection: restoringDirection) && !suspendedKeys.ended(left) && !suspendedKeys.began(left, responderDirection: restoringDirection),
+                            "The restored guide still intercepted a repeat, release or subsequent press.")
+            } else {
+                try press(.left)
+            }
+            try await expect("Les gardiens du phare", after: "Left after details #\(pass)")
+            let handled = keyTrace.dropFirst(previousEvents).filter { $0.hasPrefix("handle left from ") }
+            try require(handled.count == 1, "Left after details #\(pass) reached the guide \(handled.count) times.")
+        }
+        let intercepted = keyTrace.filter { $0 == "window left while restoring" }.count
+        print("PASS: Eight detail returns received exactly one Left each; the window routed \(intercepted) during focus restoration.")
+        try press(.back)
+        if controller == nil {
+            for _ in 0..<120 where observation(host) != nil { try await Task.sleep(nanoseconds: 25_000_000) }
+            try require(observation(host) == nil && playback.playingItem?.id == channels[0].id,
+                        "Escape did not return from the programme guide to the original live channel.")
+        } else {
+            try require(closed, "Escape did not leave the programme guide.")
+        }
+        print("PASS: \(controller == nil ? "AppKit" : "Off-screen controller") programme grid, four directions across programmes and channels, full details and restored grid navigation.")
         window.orderOut(nil)
-        try await verifyHomeAndSearchAndTVGuide(library: library)
+        if !CatalogCaptureOptions.background { try await verifyHomeAndSearchAndTVGuide(library: library) }
     }
 
     /// On-demand Xtream guide fixture: current programmes, short & long shows,

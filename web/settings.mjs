@@ -31,6 +31,7 @@ export const pages = [
   ["Réseau", "globe"],
   ["Audio et sous-titres", "audio"],
   ["Bibliothèque", "folder"],
+  ["Profils", "folder"],
   ["Diagnostic", "list"],
 ];
 export function settings(ctx, section, change) {
@@ -43,6 +44,7 @@ export function settings(ctx, section, change) {
   heading.append(screenNavigation(ctx.goBack, ctx.backLabel), settingsIcon, cap);
   nav.append(heading);
   for (const [name, sym] of pages) {
+    if (ctx.child && name !== "Profils") continue;
     const item = button(uiText(name), () => change(name), sym, name === section ? "selected" : "");
     if (name === section) {
       item.setAttribute("aria-current", "page");
@@ -60,7 +62,7 @@ export function settings(ctx, section, change) {
   let group = panel;
   const subtitles = {Sources:"Vos abonnements et vos playlists.", Apparence:"Studio, image du titre, thème, couleurs des écrans et fiches.", Graphismes:"Qualité et réglages graphiques de l’appareil.", Dock:"Emplacement, loupe, icônes, raccourcis et dossiers.", Télécommande:"Profils, détection et affectation des touches.", Clavier:"Navigation et touche Retour.", Vidéo:"Moteur de lecture et déplacements dans la vidéo.", Réseau:"Compromis entre zapping et stabilité.", "Audio et sous-titres":"Pistes du média en cours et volume.", Bibliothèque:"Historique de lecture et confidentialité.", Diagnostic:"État du lecteur, sans adresse ni mot de passe."};
   const intro = el("header", null, "settings-heading");
-  intro.append(panel.firstChild, el("p", uiText(subtitles[section])));
+  intro.append(panel.firstChild, el("p", uiText(subtitles[section] || "Bibliothèque personnelle")));
   panel.append(intro);
   function card(title, description) {
     group = el("section", null, "prefs-card");
@@ -116,7 +118,9 @@ export function settings(ctx, section, change) {
     label.append(language);
     panel.append(label);
   }
-  if (section === "Sources") {
+  if (section === "Profils") {
+    panel.append(button(uiText("Gérer les profils"), ctx.profiles, "folder", "accent"));
+  } else if (section === "Sources") {
     if (source) {
       const row = el("div", null, "source-row active-source");
       row.append(icon("file"));
@@ -484,6 +488,7 @@ export function settings(ctx, section, change) {
     if (source)
       panel.append(button(uiText("Actualiser la source"), ctx.refresh, "refresh"));
   } else if (section === "Audio et sous-titres") {
+    panel.append(button(uiText("Préférences de pistes du profil"),ctx.audioPreferences,"audio"));
     choice("Son à l’ouverture", "muted", [
       ["off", "Activé"],
       ["on", "Muet"],
@@ -552,5 +557,6 @@ export function settings(ctx, section, change) {
     version.textContent = "Dock IPTV " + release.version + " (" + release.build + ")";
   }).catch(() => {});
   layout.append(nav, panel);
+  if(section==="Diagnostic") panel.append(button(uiText("Diagnostic de lecture"),ctx.diagnostic,"list"));
   return layout;
 }

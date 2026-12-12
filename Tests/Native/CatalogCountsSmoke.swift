@@ -51,8 +51,117 @@ enum CatalogCountsSmoke {
         old.recordCounts(CatalogIndex([film]).totals(excluding: [.live]))
         let persisted = try JSONDecoder().decode(IPTVSource.self, from: JSONEncoder().encode(old))
         precondition(persisted.catalogTotals == ["live": 2, "movie": 1, "series": 0])
+        try await checkPersonalLibrary(source)
         print("PASS: TV totals, multi-country lists, unvisited movie favorites, source migration, partial response and relaunch")
     }
+    @MainActor private static func checkPersonalLibrary(_ source: IPTVSource) async throws {
+        let suite = "dock-personal-fixture-" + UUID().uuidString
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { try? FileManager.default.removeItem(at: directory); PersonalProfileStorage.activate("principal") }
+        let store = PersonalLibraryStore(directory: directory)
+        let childID = UUID().uuidString
+        func domain(_ id: String) -> UserDefaults { UserDefaults(suiteName: suite + id)! }
+        defer {
+            for id in ["principal",childID] { domain(id).removePersistentDomain(forName: suite + id) }
+        }
+        let prefix = source.id.uuidString + ":movie:"
+        let raw: (String, String, String) -> IPTVItem = { id, title, tmdb in
+            IPTVItem(id: prefix + id, sourceID: source.id, name: title, group: "Films", logoURL: nil, kind: .movie,
+                     directURL: directory.appendingPathComponent(id + ".mp4"), xtreamStreamID: nil, fileExtension: "mp4",
+                     details: IPTVDetails(year: "2020", duration: "70", tmdbID: tmdb))
+        }
+        let hd = raw("1","Film HD","1"), uhd = raw("2","Film 4K","1"), stranger = raw("3","Suite","2")
+        var history = ViewingHistory(); history.record(id: uhd.id, seconds: 60, duration: 3600)
+        domain("principal").set(try JSONEncoder().encode(history), forKey: "fluxiptv.history.v1")
+        var old = FavoritePresets(); _ = old.toggle(uhd, in: FavoritePresets.defaultID(for: .movie))
+        domain("principal").set(try JSONEncoder().encode(old), forKey: "fluxiptv.favoritePresets.v2")
+        func open(_ items: [IPTVItem]) throws -> IPTVLibrary {
+            let lib = IPTVLibrary(catalogFixture: source, items: items, kind: .movie, browsingDefaults: domain("principal"))
+            try lib.usePersonalFixture(store, defaults: domain)
+            return lib
+        }
+        let library = try open([hd,uhd,stranger])
+        precondition(library.catalogResults.all.items.count == 2 && library.isFavorite(hd))
+        precondition(library.historyID(for: hd) == uhd.id)
+        library.chooseVersion(uhd.id, for: hd)
+        let chosen = library.preferredVersion(for: hd)
+        let urls = try library.playbackURLs(for: chosen)
+        precondition(chosen.id == uhd.id && urls.first == uhd.directURL)
+        let filmList = FavoritePresets.defaultID(for: .movie)
+        precondition(library.isFavorite(uhd, in: filmList))
+        library.setFavorite([uhd], enabled: false)
+        precondition(!library.isFavorite(hd, in: filmList))
+        library.setFavorite([uhd], enabled: true)
+        precondition(library.isFavorite(hd, in: filmList))
+        let absent = try open([hd,stranger])
+        precondition(absent.preferredVersion(for: hd).id == hd.id && absent.historyID(for: hd) == uhd.id)
+        let returned = try open([hd,uhd,stranger])
+        precondition(returned.preferredVersion(for: hd).id == uhd.id && returned.isFavorite(hd))
+        var originalDock = DockShelf()
+        for item in [hd,stranger] {
+            _ = originalDock.assign(DockShortcut(item: item), to: [DockShelf.defaultSectionID])
+        }
+        let dockBytes = try JSONEncoder().encode(originalDock)
+        domain(childID).set(dockBytes, forKey: DockShelf.storageKey)
+        _ = returned.assignDock(DockShortcut(item: stranger), to: [DockShelf.defaultSectionID])
+        try returned.editProfile { $0.hiddenIDs.insert(stranger.id) }
+        precondition(returned.visibleDockShelf.sections[0].shortcuts.isEmpty)
+        precondition(returned.dockShelf.sections[0].shortcuts.contains { $0.itemID == stranger.id })
+        try returned.editProfile { $0.hiddenIDs.remove(stranger.id) }
+        precondition(returned.visibleDockShelf.sections[0].shortcuts.contains { $0.itemID == stranger.id })
+        try returned.configureParentLock("7619")
+        try returned.modifyProfiles { doc in
+            var child = PersonalProfile(id: childID, name: "Enfant", isChild: true); child.allowedIDs.insert(hd.id); doc.profiles.append(child)
+        }
+        domain(childID).set(Data("bad".utf8), forKey: "fluxiptv.history.v1")
+        do {
+            try returned.selectProfile(childID, pin: "", beforeChange: { preconditionFailure("La session doit rester ouverte") })
+            preconditionFailure("Un historique illisible doit interrompre le changement de profil")
+        } catch { precondition(returned.personalProfile.id == "principal" && returned.isFavorite(hd)) }
+        domain(childID).removeObject(forKey: "fluxiptv.history.v1")
+        try returned.selectProfile(childID, pin: "", beforeChange: {})
+        for _ in 0..<120 where returned.catalogItem(id: hd.id) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(returned.mayOpen(hd) && !returned.mayOpen(uhd) && !returned.mayOpen(stranger))
+        precondition(returned.visibleDockShelf.sections[0].shortcuts.map(\.itemID) == [hd.id])
+        precondition(returned.catalogItem(id: stranger.id) == nil && returned.variants(for: hd).map(\.id) == [hd.id])
+        precondition((try? returned.playbackURLs(for: stranger)) == nil)
+        precondition(!returned.isFavorite(hd, in: FavoritePresets.defaultID(for: .movie)))
+        let afterRestart = try open([hd,uhd,stranger]); precondition(afterRestart.personalProfile.id == childID)
+        do {
+            try afterRestart.selectProfile("principal", pin: "0000", beforeChange: {})
+            preconditionFailure("La sortie du profil enfant doit vérifier le code")
+        } catch { precondition(afterRestart.personalProfile.id == childID) }
+        try afterRestart.selectProfile("principal", pin: "7619", beforeChange: {})
+        precondition(afterRestart.isFavorite(hd) && afterRestart.preferredVersion(for: hd).id == uhd.id)
+        let rule = SmartShelfRule(name: "À reprendre", kind: .movie, query: CatalogQuery(watched: .progress),
+                                  order: .name, sourceID: source.id)
+        try afterRestart.editProfile { profile in
+            profile.smartShelves.append(rule)
+            profile.collections.append(PersonalCollection(name: "Ordre personnel", itemIDs: [stranger.id, hd.id]))
+        }
+        let folder = "smart:" + rule.id
+        func waitForFolder(_ library: IPTVLibrary, _ count: Int) async throws {
+            for _ in 0..<200 {
+                if library.ruleLists.first(where: { $0.id == folder })?.itemIDs.count == count { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            preconditionFailure("Le dossier n’a pas atteint le compte attendu " + String(count))
+        }
+        try await waitForFolder(afterRestart, 1)
+        let reopened = try open([hd,stranger])
+        try await waitForFolder(reopened, 1)
+        let filtered = await reopened.searchPersonal(kind: .movie, query: rule.query, languages: [], order: .name)
+        precondition(filtered.items.map(\.id) == [hd.id])
+        let collection = reopened.personalProfile.collections[0]
+        precondition(reopened.ruleOrder["collection:movie:" + collection.id] == [stranger.id, hd.id])
+        var watched = reopened.sessionHistory
+        watched.markWatched(id: reopened.historyID(for: hd))
+        reopened.updatePersonalHistory(watched)
+        try await waitForFolder(reopened, 0)
+        print("PASS: dossier intelligent conservé après relance, filtre hérité d’une version absente, marqué vu et collection ordonnée")
+        print("PASS: migration et reprise par variante, flux choisi, relance, profil enfant, accès direct et PIN")
+    }
+
 }
 
 /// The load of a list behind its panel, from its provider to its guide. The
@@ -70,6 +179,75 @@ enum ListLoadingSmoke {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         throw Failure(description: "The load of a list, line \(line): waited six seconds for \(what)")
+    }
+
+    /// Times the real library with a deterministic provider and verifies an abandoned request stays abandoned.
+    @MainActor static func checkDetailEnrichment() async throws {
+        URLProtocol.registerClass(LoadingProvider.self)
+        defer { URLProtocol.unregisterClass(LoadingProvider.self) }
+        let provider = LoadingProvider.state
+        let now = { ProcessInfo.processInfo.systemUptime }
+        for sample in 1...3 {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("FluxDetail-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let source = IPTVSource(id: UUID(), name: "Fiches", kind: .xtream)
+            let secret = IPTVSecret(endpoint: "http://list-loading.invalid", username: "test", password: "fixture", liveExtension: "m3u8")
+            func load() async -> IPTVLibrary {
+                let library = IPTVLibrary(providerFixture: [(source, secret)], directory: directory)
+                library.fixtureGuideFetch = { _ in .empty }
+                await library.selectSource(source.id)
+                return library
+            }
+            let shown = await load()
+            guard let item = shown.catalogItem(id: source.id.uuidString + ":movie:3") else { throw Failure(description: "Missing fixture film") }
+            let action = "get_vod_info"
+            let previous = provider.asked(action)
+            provider.hold(action)
+            defer { provider.release(action) }
+            let abandoned = Task { await shown.info(for: item) }
+            try await until("request for the abandoned fiche") { provider.asked(action) == previous + 1 }
+            abandoned.cancel()
+            _ = await abandoned.value
+            provider.release(action)
+            try require(shown.knownInfo(for: item) == nil, "cancelled details entered the active cache")
+            let start = now()
+            let supplied = await shown.info(for: item)
+            let coldMS = (now() - start) * 1000
+            let hot = now()
+            let cached = await shown.info(for: item)
+            let warmMS = (now() - hot) * 1000
+            try require(cached.details.synopsis == "Synopsis du film 3" && supplied.details.synopsis == cached.details.synopsis,
+                        "the visible film received its own metadata")
+            let fiches = directory.appendingPathComponent("fiches")
+            try await until("persisted title enrichment") {
+                let files = (try? FileManager.default.contentsOfDirectory(at: fiches, includingPropertiesForKeys: nil)) ?? []
+                return files.contains { url in
+                    guard url.pathExtension == "json", let bytes = try? Data(contentsOf: url) else { return false }
+                    return (try? JSONDecoder().decode(IPTVTitleInfo.self, from: bytes))?.details.synopsis == cached.details.synopsis
+                }
+            }
+            let relaunched = await load()
+            let disk = now()
+            let restored = await relaunched.info(for: item)
+            let diskMS = (now() - disk) * 1000
+            try require(restored.details.synopsis == cached.details.synopsis && provider.asked(action) == previous + 2,
+                        "disk metadata matches=\(restored.details.synopsis == cached.details.synopsis), provider reads=\(provider.asked(action) - previous)")
+            guard let base = ProcessInfo.processInfo.environment["FLUX_DETAIL_FIXTURE_COVER"],
+                  var components = URLComponents(string: base), components.host == "127.0.0.1" else {
+                throw Failure(description: "The local artwork fixture is missing")
+            }
+            components.queryItems = [URLQueryItem(name: "sample", value: String(sample))]
+            let poster = components.url!
+            let imageStart = now()
+            let image = await ArtworkLoader.load(poster, caseHD: true)
+            let firstImageMS = (now() - imageStart) * 1000
+            let cachedStart = now()
+            let reused = await ArtworkLoader.load(poster, caseHD: true)
+            let cachedImageMS = (now() - cachedStart) * 1000
+            try require(image != nil && reused === image, "the usable HD artwork was not retained")
+            print(String(format: "DETAIL_METADATA sample=%d coldMS=%.3f warmMS=%.3f diskMS=%.3f imageMS=%.3f cachedImageMS=%.3f",
+                         sample, coldMS, warmMS, diskMS, firstImageMS, cachedImageMS))
+        }
     }
 
     @MainActor static func run() async throws {
@@ -442,6 +620,7 @@ private final class LoadingProvider: URLProtocol {
             switch action {
             case "": answer = Self.state.refuses ? #"{"user_info":{"auth":0}}"# : #"{"user_info":{"auth":1}}"#
             case "get_live_streams": answer = #"[{"name":"Une","stream_id":1},{"name":"Deux","stream_id":2}]"#
+            case "get_vod_info": answer = #"{"info":{"plot":"Synopsis du film 3"}}"#
             case "get_vod_streams": answer = #"[{"name":"Film","stream_id":3,"container_extension":"mkv"}]"#
             default: answer = "[]"
             }

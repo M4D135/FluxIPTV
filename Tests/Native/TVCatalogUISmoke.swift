@@ -1,8 +1,6 @@
 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
 import AVFoundation
-#if FLUX_DISPLAY_PERFORMANCE
 import notify
-#endif
 import CoreGraphics
 import CoreText
 import Darwin
@@ -21,7 +19,8 @@ import UIKit
 
     func observe(_ connection: String, playback: PlaybackController) {
         guard tokens.isEmpty, UUID(uuidString: connection) != nil else { return }
-        let phases = ["rest", "grid", "detail", "video", "return", "settled"]
+        let phases = ["rest", "grid", "detail", "video", "return", "settled",
+                      "detail-cold", "detail-warm", "detail-next", "detail-previous", "detail-repeat", "detail-settled"]
         for phase in phases {
             for event in ["begin", "end"] {
                 var token: Int32 = 0
@@ -380,6 +379,11 @@ enum MainStackWatermark {
             self.restoredDefaultsSuite = restoredDefaultsSuite
             _library = StateObject(wrappedValue: library)
             let playback = PlaybackController()
+            // The mark and the offer tests both begin with an unwatched season.
+            if ProcessInfo.processInfo.environment["FLUX_UI_UNWATCHED_SEASON"] == "1",
+               let season = fixture.seasons.first(where: { $0.number == fixture.openSeason }) {
+                playback.restoreHistoryEntries(Set(season.episodes.map(\.id)), from: ViewingHistory())
+            }
             if fixture.measuresDock, let film = fixture.items.last, let clip = film.directURL {
                 playback.bundledFixtureMovie = clip
                 library.visitDock(DockShortcut(item: film))
@@ -524,8 +528,16 @@ enum MainStackWatermark {
                 .preferredColorScheme(.dark)
                 .task {
                     if fixture.scenario == "live-guide" || fixture.furnishesHome {
-                        do { try await library.installGuideFixture(fixture.guideXML(), sourceID: fixture.source.id) }
-                        catch { TVCatalogCapture.fail(error) }
+                        do {
+                            if let arrival = ProcessInfo.processInfo.environment["FLUX_UI_GUIDE_ARRIVAL"] {
+                                try await TVCatalogCapture.waitForGuideArrival(arrival)
+                            }
+                            try await library.installGuideFixture(fixture.guideXML(), sourceID: fixture.source.id)
+                        } catch is CancellationError {
+                            return
+                        } catch {
+                            TVCatalogCapture.fail(error)
+                        }
                     }
                     // Synthetic preview pose for screenshots only: "x,y"
                     // selects its tilt. Physical tvOS focus projection uses
@@ -1105,6 +1117,8 @@ enum MainStackWatermark {
                 }
                 trailerURL = local
             }
+            let resumeClip = ProcessInfo.processInfo.environment["FLUX_UI_RESUME_CHOICE"] == "1"
+                ? Bundle.main.url(forResource: "fixture-trailer", withExtension: "mp4", subdirectory: "Backdrops") : nil
             var items: [IPTVItem] = []
             for (index, title) in titles.enumerated() {
                 let url = artworkRoot.appendingPathComponent("movie-\(index).png")
@@ -1120,12 +1134,17 @@ enum MainStackWatermark {
                 }
                 items.append(IPTVItem(id: "fixture-movie-\(index)", sourceID: source.id, name: title,
                                       group: "Cinéma · Aventure", logoURL: url, kind: .movie,
-                                      directURL: youtubeOnly && index == 1 ? trailerURL : nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
+                                      directURL: index == 1 ? (youtubeOnly ? trailerURL : resumeClip) : nil, xtreamStreamID: nil, fileExtension: nil, backdropURL: wide,
                                       details: IPTVDetails(
                                         synopsis: index == 1 && ProcessInfo.processInfo.environment["FLUX_UI_LONG_SYNOPSIS"] == "1" ? longSynopsis : synopsis,
                                         year: "2024", duration: "1 h 58 min", rating: "8.4", genre: "Aventure · Drame",
                                         cast: "Camille Morel, Gabriel Martin, Louise Perrin", director: "Alexandre Laurent",
                                         trailerURL: index == 1 ? (youtubeOnly ? URL(string: "https://youtu.be/abcdefghijk") : trailerURL) : nil)))
+            }
+            if ProcessInfo.processInfo.environment["FLUX_UI_PERSONAL_VERSIONS"] == "1", let base = items.first(where: { $0.id == "fixture-movie-1" }) {
+                items.append(IPTVItem(id: "fixture-variant-4k", sourceID: source.id, name: base.name + " 4K", group: base.group,
+                                      logoURL: base.logoURL, kind: .movie, directURL: nil, xtreamStreamID: nil, fileExtension: nil,
+                                      backdropURL: base.backdropURL, details: base.details))
             }
             return items
         }
@@ -1217,7 +1236,9 @@ enum MainStackWatermark {
             for index in items.count..<58_093 {
                 let group = categories[index % categories.count]
                 let language = String(group.prefix(2))
-                let sequel = index / titles.count % 4
+                // Geometry tests walk distinct works by provider position. Cycling four suffixes
+                // would repeat the title and year and correctly collapse cards into versions.
+                let sequel = index / titles.count
                 let name = "\(language) - \(titles[index % titles.count])\(sequel == 0 ? "" : " \(sequel + 1)") (\(1990 + index % 37))"
                 var url: URL? = nil
                 if index < 84 {
@@ -1244,7 +1265,8 @@ enum MainStackWatermark {
                               "FR - DOCUMENTAIRES", "FR - SÉRIES 4K", "EN - DRAMA SERIES", "EN - COMEDY SERIES", "EN - KIDS"]
             for index in 0..<15_796 {
                 let group = categories[index % categories.count]
-                let title = titles[index % titles.count]
+                let seriesNumber = index / titles.count + 1
+                let title = titles[index % titles.count] + (seriesNumber == 1 ? "" : " \(seriesNumber)")
                 var url: URL? = nil
                 if index < 84 {
                     let file = artworkRoot.appendingPathComponent("show-many-\(index).png")
@@ -1409,7 +1431,7 @@ enum MainStackWatermark {
             return IPTVItem(id: "home-\(kind.rawValue)-\(index)", sourceID: source.id, name: "FR - \(name) (\(details.year ?? ""))",
                             group: kind == .movie ? "FR | DERNIERS AJOUTS" : "FR | SÉRIES", logoURL: cover, kind: kind,
                             directURL: nil, xtreamStreamID: String(9_000 - index), fileExtension: nil, isSeriesCollection: kind == .series,
-                            backdropURL: wide.url, details: details)
+                            backdropURL: wide.url, details: details, addedOn: 20_600 - index)
         }
         return try films.enumerated().map { index, film in
             try title(index, .movie, name: film.name, art: film.picture,
@@ -1559,6 +1581,23 @@ enum MainStackWatermark {
 }
 
 @MainActor private enum TVCatalogCapture {
+    /// The controller releases this fixture's EPG after observing real video
+    /// on the same channel. A per-test notification state survives launch.
+    static func waitForGuideArrival(_ identifier: String) async throws {
+        try require(UUID(uuidString: identifier) != nil, "Invalid guide fixture identifier.")
+        var token: Int32 = 0
+        let status = notify_register_check("com.m4d135.FluxIPTV.guide." + identifier, &token)
+        try require(status == UInt32(NOTIFY_STATUS_OK), "Could not register the guide fixture signal.")
+        defer { notify_cancel(token) }
+        while true {
+            var state: UInt64 = 0
+            try require(notify_get_state(token, &state) == UInt32(NOTIFY_STATUS_OK), "Could not read the guide fixture signal.")
+            if state == 1 { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+
     static let bundleID = "com.m4d135.FluxIPTV.TVCatalogUISmoke"
     private static var reportURL: URL {
         let launch = ProcessInfo.processInfo.environment["FLUX_UI_CAPTURE_ID"].flatMap(UUID.init(uuidString:))

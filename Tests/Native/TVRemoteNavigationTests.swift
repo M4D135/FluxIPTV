@@ -1,7 +1,5 @@
 import XCTest
-#if FLUX_DISPLAY_PERFORMANCE
 import notify
-#endif
 import Vision
 import CoreImage
 
@@ -800,8 +798,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.down, to: engine, maximumPresses: 3, in: app)
         assertCondition(NSPredicate(format: "label BEGINSWITH %@", "Moteur choisi"), on: engine, in: app)
         retainScreenshot("diagnostic-02-engine", in: app)
+        let export = element("settings-diagnostic-export", in: app)
+        move(.down, to: export, maximumPresses: 22, in: app)
         let last = element("settings-diagnostic-licences-end", in: app)
-        move(.down, to: last, maximumPresses: 14, in: app)
+        move(.down, to: last, maximumPresses: 8, in: app)
         retainScreenshot("diagnostic-03-last-line", in: app)
         print("PASS: TV_REMOTE the diagnostic page took the remote on every line, told the chosen engine without a stream, and walked down to its last licence line with the page scrolling to it")
     }
@@ -1508,15 +1508,23 @@ final class TVRemoteNavigationTests: XCTestCase {
         let play = element("media-detail-play", in: app)
         assertFocus(play, in: app)
         XCUIRemote.shared.press(.select)
-        let prompt = app.alerts.firstMatch
-        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
-        XCTAssertTrue(prompt.buttons["Reprendre à 1:04"].exists)
-        XCTAssertTrue(prompt.buttons["Lire depuis le début"].exists)
-        XCTAssertTrue(prompt.buttons["Annuler"].exists)
+        let resume = element("decision-resume-continue", in: app)
+        let restart = element("decision-resume-restart", in: app)
+        let cancel = element("decision-resume-cancel", in: app)
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        XCTAssertEqual(resume.label, "Reprendre à 1:04")
+        XCTAssertTrue(restart.exists && cancel.exists)
         retainScreenshot("reprise-choix", in: app)
         XCUIRemote.shared.press(.menu)
-        assertCondition("exists == false", on: prompt, in: app)
+        assertCondition("exists == false", on: resume, in: app)
         assertFocus(play, in: app)
+        XCUIRemote.shared.press(.select)
+        assertFocus(resume, in: app)
+        move(.down, to: restart, maximumPresses: 3, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "label == %@", "Pause"),
+                        on: element("player-playpause", in: app), in: app)
+        XCTAssertFalse(restart.exists)
     }
 
     @MainActor
@@ -1542,6 +1550,30 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(general, in: app)
         assertCondition(NSPredicate(format: "value == %@", "Sélectionnée"), on: general, in: app)
         XCTAssertNotEqual(element("favorite-dock-0", in: app).value as? String, "Sélectionnée")
+    }
+
+    @MainActor
+    func testPersonalLibraryMovieVersionChoiceWithRemote() {
+        let app = launch("movies", environment: ["FLUX_UI_PERSONAL_VERSIONS": "1"])
+        defer { app.terminate() }
+        let card = element("catalog-card-fixture-movie-1", in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        XCUIRemote.shared.press(.select)
+        let play = element("media-detail-play", in: app), personal = element("media-detail-personal", in: app)
+        assertFocus(play, in: app)
+        move(.right, to: personal, maximumPresses: 6, in: app)
+        XCUIRemote.shared.press(.select)
+        let version = element("personal-version-fixture-variant-4k", in: app)
+        XCTAssertTrue(version.waitForExistence(timeout: 8), "La variante doit être disponible depuis la fiche.")
+        let row = app.cells.containing(.button, identifier: "personal-version-fixture-variant-4k").firstMatch
+        move(.down, to: row, maximumPresses: 7, in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition(NSPredicate(format: "value == %@", "selected"), on: version, in: app)
+        retainScreenshot("bibliotheque-version-4k", in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: version, in: app)
+        XCTAssertTrue(personal.exists)
+        print("PASS: TV_REMOTE fiche, bibliothèque, choix explicite de la version et retour à la fiche")
     }
 
     @MainActor
@@ -1959,6 +1991,8 @@ final class TVRemoteNavigationTests: XCTestCase {
               let index = Int(destination.identifier.dropFirst(prefix.count)) else {
             return XCTFail("The remapped direction left the catalogue.")
         }
+        XCTAssertEqual(destination.frame.midY, secondFrame.midY, accuracy: 3,
+                       "Holding Right must keep the original visual row.")
         XCTAssertGreaterThanOrEqual(index, 1 + 2 * rows)
         XCTAssertEqual((index - 1) % rows, 0)
         assertFocus(element(prefix + String(index), in: app), logical: "fixture-movie-\(index)", in: app)
@@ -2240,8 +2274,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         sleep(Self.pastTheCommands)
         assertFocus(described, in: app)
         XCUIRemote.shared.press(.menu)
-        assertCondition("exists == false", on: described, in: app)
         assertFocus(languages, in: app)
+        assertCondition("exists == false", on: described, in: app)
 
         // Menu leaves the stream for the list it was opened from.
         XCUIRemote.shared.press(.menu)
@@ -2419,6 +2453,57 @@ final class TVRemoteNavigationTests: XCTestCase {
         measure("settled") { Thread.sleep(forTimeInterval: 8) }
         #else
         throw XCTSkip("Runs in the optimized, explicitly selected device qualification.")
+        #endif
+    }
+
+    @MainActor
+    func testRepeatedFilmDetailOpenings() throws {
+        #if FLUX_DISPLAY_PERFORMANCE
+        let connection = UUID().uuidString
+        let app = launch("movies", environment: ["FLUX_UI_PERFORMANCE": connection, "FLUX_UI_EFFECTS": "full",
+                                                  "FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_DOCK_POSITION": "bottom"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let state = element("catalog-fixture-pacing", in: app)
+        let play = element("media-detail-play", in: app)
+        let titleControl = element("media-detail-title", in: app)
+        let first = element("catalog-card-fixture-movie-1", in: app)
+        assertFocus(first, logical: "fixture-movie-1", in: app)
+        assertCondition(NSPredicate(format: "value == %@", "ready"), on: state, in: app)
+        func signal(_ phase: String, _ event: String) {
+            XCTAssertEqual(notify_post("com.m4d135.FluxIPTV.pacing." + connection + "." + phase + "." + event), UInt32(NOTIFY_STATUS_OK))
+        }
+        func cardTitleMatches(_ sleeve: String, header: String) -> Bool {
+            !header.isEmpty && (sleeve == header || sleeve.contains(header) || header.contains(sleeve) && !sleeve.isEmpty)
+        }
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND hasFocus == true", "catalog-card-fixture-movie-")).firstMatch
+        for (phase, movement) in [("detail-cold", nil), ("detail-warm", nil), ("detail-next", .right),
+                                  ("detail-previous", .left), ("detail-repeat", nil)] as [(String, XCUIRemote.Button?)] {
+            if let movement { remote.press(movement) }
+            XCTAssertTrue(appears(card))
+            let selectedID = card.identifier
+            let title = card.label
+            signal(phase, "begin")
+            Thread.sleep(forTimeInterval: 0.1)
+            let start = ProcessInfo.processInfo.systemUptime
+            remote.press(.select)
+            XCTAssertTrue(appears(titleControl))
+            XCTAssertTrue(cardTitleMatches(title, header: titleControl.label), "Unexpected fiche title: " + titleControl.label + " (sleeve: " + title + ")")
+            let visible = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            assertFocus(play, in: app)
+            let usable = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            print("TV_DETAIL_OPEN \(phase) \(visible) \(usable)")
+            signal(phase, "end")
+            assertCondition(NSPredicate(format: "value == %@", "done-" + phase), on: state, in: app)
+            remote.press(.menu)
+            assertFocus(element(selectedID, in: app), in: app)
+        }
+        signal("detail-settled", "begin")
+        Thread.sleep(forTimeInterval: 3)
+        signal("detail-settled", "end")
+        assertCondition(NSPredicate(format: "value == %@", "done-detail-settled"), on: state, in: app)
+        #else
+        throw XCTSkip("Runs in the optimized display performance fixture.")
         #endif
     }
 
@@ -2983,9 +3068,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.left)
         reach("movie-home-movie-3", "left unfinished")
         remote.press(.select)
-        XCTAssertTrue(appears(app.alerts.firstMatch), "The film asks where to begin.")
+        XCTAssertTrue(appears(element("decision-resume-continue", in: app)), "The film asks where to begin.")
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertTrue(home.exists, "The home screen stays under the question.")
+        XCTAssertTrue(element("decision-resume-restart", in: app).isHittable)
         retainScreenshot("accueil-09-reprendre", in: app)
         remote.press(.menu)
         assertCondition("exists == true", on: home, in: app)
@@ -3048,19 +3133,13 @@ final class TVRemoteNavigationTests: XCTestCase {
     /// A channel of the home screen goes on in the player, and Menu comes
     /// back to its tile.
     @MainActor
-    func testAChannelOfTheHomeScreenPlaysAndComesHome() {
+    func testAChannelOfTheHomeScreenPlaysAndComesHome() throws {
         let app = launch("home-full")
         defer { app.terminate() }
         let remote = XCUIRemote.shared
         let home = element("desk-home-screen", in: app), preview = element("flux-home-preview", in: app)
         let tile = element("home-tile-live-fixture-guide-2", in: app)
-        // A television shows a hint of its centre de contrôle for a moment
-        // after the simulator boots, and while that banner stands the system
-        // keeps the first Menu of the session for itself (the application
-        // never sees the press). The home screen has nothing to exit, so one
-        // Menu here spends the hint when it is there, and the press below
-        // stays the only one the application has to answer.
-        remote.press(.menu)
+        // Menu at the root belongs to tvOS. Exercise it after the channel starts.
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
         remote.press(.up)
         assertFocus(tile, logical: "home-tile-live-fixture-guide-2", in: app)
@@ -3069,6 +3148,23 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("exists == false", on: home, in: app)
         assertFocus(element("player-catcher", in: app), in: app)
         retainScreenshot("accueil-20-lecteur", in: app)
+        // A newly booted tvOS can reserve Menu while its temporary system hint is
+        // visible. Let that hint expire before testing the player's single Menu press.
+        func showsControlCenterHint() throws -> Bool {
+            let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["fr-FR", "en-US"]
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                .joined(separator: " ").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            return ["centre de controle", "control center", "control centre"].contains(where: text.contains)
+        }
+        let hintDeadline = Date().addingTimeInterval(15 * Self.patience)
+        while try showsControlCenterHint() {
+            guard Date() < hintDeadline else { return XCTFail("The tvOS Control Center hint stayed on screen.") }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
         remote.press(.menu)
         assertCondition("exists == true", on: home, in: app)
         assertFocus(tile, logical: "home-tile-live-fixture-guide-2", in: app)
@@ -3355,6 +3451,34 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testLiveBannerReceivesProgrammesWhileTheSameChannelPlays() throws {
+        let signal = UUID().uuidString
+        var token: Int32 = 0
+        XCTAssertEqual(notify_register_check("com.m4d135.FluxIPTV.guide." + signal, &token), UInt32(NOTIFY_STATUS_OK))
+        defer { notify_cancel(token) }
+        XCTAssertEqual(notify_set_state(token, 0), UInt32(NOTIFY_STATUS_OK))
+        let app = launch("live-guide", environment: ["FLUX_UI_GUIDE_ARRIVAL": signal, "FLUX_UI_PATIENCE": "10"])
+        defer { app.terminate() }
+        let media = element("guide-fixture-playback", in: app)
+        let banner = element("player-banner", in: app)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "advancing=1"), on: media, in: app)
+        assertCondition("exists == true", on: banner, in: app)
+        let initialValue = try XCTUnwrap(banner.value as? String)
+        XCTAssertFalse(initialValue.contains("Fenêtre sur le littoral"))
+        XCTAssertFalse(initialValue.contains("Traversée nocturne"))
+        let before = try XCTUnwrap(media.value as? String)
+        let item = try XCTUnwrap(before.split(separator: "|").first(where: { $0.hasPrefix("item=") }))
+        XCTAssertNotEqual(item, "item=none")
+        XCTAssertTrue(before.contains("channel=fixture-guide-1|"))
+
+        XCTAssertEqual(notify_set_state(token, 1), UInt32(NOTIFY_STATUS_OK))
+        assertCondition(NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@ AND value CONTAINS %@",
+                                    "Fenêtre sur le littoral", "Traversée nocturne", "%"), on: banner, in: app)
+        assertCondition(NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@ AND value CONTAINS %@",
+                                    String(item), "channel=fixture-guide-1|", "advancing=1"), on: media, in: app)
+    }
+
+    @MainActor
     func testLiveProgrammeBannerKeepsChannelPlayingWhileBrowsing() throws {
         let app = launch("live-guide")
         defer { app.terminate() }
@@ -3589,7 +3713,7 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testEpisodeBannerWalksTheSeasonsAndPlaysWithOK() {
+    func testEpisodeBannerWalksTheSeasonsAndPlaysWithOK() throws {
         let app = launch("player-episode")
         defer { app.terminate() }
         let play = element("player-playpause", in: app)
@@ -3602,6 +3726,27 @@ final class TVRemoteNavigationTests: XCTestCase {
         let e14 = card("s12-e14")
         let s11e1 = card("s11-e1")
         let playing = NSPredicate(format: "value CONTAINS %@", "En cours")
+
+        // A button can own native focus while its label fails to draw the ring.
+        // Sample both long sides midway down the card, clear of the picture and badges.
+        func redFrame(_ element: XCUIElement) throws -> Bool {
+            let frame = element.frame
+            let shot = try XCTUnwrap(app.screenshot().image.cgImage)
+            let ci = CIImage(cgImage: shot)
+            let raster = CIContext()
+            let scale = CGFloat(shot.width) / app.frame.width
+            let y = CGFloat(shot.height) - frame.midY * scale
+            return [frame.minX, frame.maxX].allSatisfy { edge in
+                let strip = CGRect(x: floor(edge * scale - 12 * scale), y: floor(y),
+                                   width: ceil(24 * scale), height: 1)
+                var bytes = [UInt8](repeating: 0, count: Int(strip.width) * 4)
+                raster.render(ci, toBitmap: &bytes, rowBytes: bytes.count, bounds: strip,
+                              format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                return stride(from: 0, to: bytes.count, by: 4).filter { i in
+                    bytes[i] > 170 && bytes[i + 1] < 115 && bytes[i + 2] < 125
+                }.count >= 2
+            }
+        }
 
         // The commands open on play and pause, then hide as during a stream.
         assertFocus(play, in: app, leavesByItself: true)
@@ -3617,6 +3762,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(e15, in: app)
         assertCondition(playing, on: e15, in: app)
         XCTAssertFalse(play.exists, "The banner of the episodes stands alone over the picture.")
+        XCTAssertTrue(try redFrame(e15), "The focused episode must draw its red frame.")
         retainScreenshot("ep-01-banner-on-the-watched-episode", in: app)
 
         // Right and Left walk the rail of the season being watched. The
@@ -3625,6 +3771,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         // the key again, as the rail of the fiche does.
         RunLoop.current.run(until: Date().addingTimeInterval(3.0))
         move(.right, to: e16, maximumPresses: 6, in: app)
+        XCTAssertTrue(try redFrame(e16), "The frame must follow the remote.")
+        XCTAssertFalse(try redFrame(e15), "The playing episode must release the frame.")
+        retainScreenshot("ep-01b-focus-on-next-episode", in: app)
         XCUIRemote.shared.press(.left)
         XCUIRemote.shared.press(.left)
         assertFocus(e14, in: app)
@@ -3704,7 +3853,7 @@ final class TVRemoteNavigationTests: XCTestCase {
 
         // The episode that followed stands in the banner, over its picture.
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands of the episode that followed must hide.")
+        XCTAssertTrue(commands.waitForNonExistence(timeout: TimeInterval(Self.pastTheCommands)), "The commands of the episode that followed must hide.")
         XCUIRemote.shared.press(.select)
         assertFocus(commands, in: app)
         move(.left, to: seasons, maximumPresses: 4, in: app)
@@ -3717,7 +3866,7 @@ final class TVRemoteNavigationTests: XCTestCase {
 
     @MainActor
     func testTheOfferOfTheEarlierEpisodesMarksThemOrIsIgnored() {
-        let app = launch("player-episode", environment: ["FLUX_UI_FRESH_OFFERS": "1"])
+        let app = launch("player-episode", environment: ["FLUX_UI_FRESH_OFFERS": "1", "FLUX_UI_UNWATCHED_SEASON": "1"])
         defer { app.terminate() }
         let seasons = element("player-zap-list", in: app)
         let e15 = element("zap-episode-fixture-series-s12-e15", in: app)
@@ -3744,7 +3893,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // The commands hide as during a stream; over the bare picture, OK is
         // the card's « Marquer comme vus » (David, 9/12): the answer stands
         // for the season.
-        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands must hide under the offer.")
+        XCTAssertTrue(commands.waitForNonExistence(timeout: TimeInterval(Self.pastTheCommands)), "The commands must hide under the offer.")
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(offer.waitForNonExistence(timeout: 4), "OK on the bare picture marks the earlier episodes watched.")
 
@@ -3759,7 +3908,7 @@ final class TVRemoteNavigationTests: XCTestCase {
 
     @MainActor
     func testTheFicheMarksTheSelectedEpisodeWatchedAndBack() {
-        let app = launch("series")
+        let app = launch("series", environment: ["FLUX_UI_UNWATCHED_SEASON": "1"])
         defer { app.terminate() }
         let play = element("media-detail-play", in: app)
         let watched = element("media-detail-watched", in: app)
@@ -3855,6 +4004,40 @@ final class TVRemoteNavigationTests: XCTestCase {
     /// language filter of a catalogue sorts its titles, not what the user
     /// kept: the favourites stand whole under it (« gros souci favoris zero
     /// dans serie-favoris et dans menu favoris full », David, 10/12).
+    @MainActor
+    func testSpanishAndItalianMovieFiltersSurviveMenuAndReopening() {
+        let app = launch("movies-many", environment: ["FLUX_UI_LANGUAGES": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let first = element("catalog-card-fixture-movie-0", in: app)
+        XCTAssertTrue(appears(first))
+        remote.press(.left)
+        remote.press(.left)
+        let languages = element("navigation-countries", in: app)
+        move(.up, to: languages, maximumPresses: 8, in: app)
+        remote.press(.select)
+        let spanish = element("live-country-option-es", in: app)
+        let italian = element("live-country-option-it", in: app)
+        move(.down, to: spanish, maximumPresses: 9, in: app)
+        remote.press(.select)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: spanish, in: app)
+        move(.down, to: italian, maximumPresses: 9, in: app)
+        remote.press(.select)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: italian, in: app)
+        remote.press(.menu)
+        assertFocus(languages, logical: "countries", in: app)
+        remote.press(.select)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: spanish, in: app)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: italian, in: app)
+        if !holdsFocus(spanish) { move(.up, to: spanish, maximumPresses: 9, in: app) }
+        remote.press(.select)
+        assertCondition("NOT (value CONTAINS[c] 'sélectionné')", on: spanish, in: app)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: italian, in: app)
+        remote.press(.menu)
+        assertFocus(languages, logical: "countries", in: app)
+        XCTAssertFalse(first.exists)
+    }
+
     @MainActor
     func testFavoritesStayWholeUnderTheLanguageFilter() {
         let app = launch("movies-many", environment: ["FLUX_UI_LANGUAGES": "1"])

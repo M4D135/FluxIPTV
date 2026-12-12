@@ -84,22 +84,22 @@ private struct FluxUpdatePrompt: ViewModifier {
     #endif
 
     func body(content: Content) -> some View {
-        let presented = Binding(get: { offer != nil }, set: { if !$0 { offer = nil } })
-        content.alert(Text(verbatim: InterfaceLanguage.text("Mise à jour disponible")), isPresented: presented, presenting: offer) { _ in
-            #if os(iOS)
-            Button(InterfaceLanguage.text("Télécharger la mise à jour")) {
-                openURL(URL(string: "https://flux.estrasse.fr/applications.html")!)
-            }
-            #endif
-            Button(InterfaceLanguage.text("Plus tard"), role: .cancel) {}
-        } message: { release in
-            let version = "Dock IPTV " + release.version + " (" + String(release.build) + ")"
-            #if os(tvOS)
-            Text(verbatim: version + "\n" + InterfaceLanguage.text("Pour mettre à jour Dock IPTV sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur."))
-            #else
-            Text(verbatim: version)
-            #endif
-        }
+        content.fluxDecision(updateDecision) { _ in offer = nil }
+    }
+
+    private var updateDecision: FluxDecision? {
+        guard let release = offer else { return nil }
+        var message = "Dock IPTV " + release.version + " (" + String(release.build) + ")"
+        var choices: [FluxDecision.Choice] = []
+        #if os(iOS)
+        choices.append(.init("download", InterfaceLanguage.text("Télécharger la mise à jour")) {
+            openURL(URL(string: "https://flux.estrasse.fr/applications.html")!)
+        })
+        #elseif os(tvOS)
+        message += "\n" + InterfaceLanguage.text("Pour mettre à jour Dock IPTV sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur.")
+        #endif
+        choices.append(.init("later", InterfaceLanguage.text("Plus tard"), role: .cancel))
+        return FluxDecision(id: "update", title: InterfaceLanguage.text("Mise à jour disponible"), message: message, choices: choices)
     }
 }
 

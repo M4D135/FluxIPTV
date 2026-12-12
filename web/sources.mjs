@@ -1,3 +1,4 @@
+import { declaredGuide,playlistGuide } from "./playlist-guide.mjs";
 import { canSaveSource, saveSource, forgetSource, hasSavedSource } from "./saved-source.mjs";
 import { t as uiText, interfaceLocale } from "./interface-language.mjs";
 import { advanceList, beginList, listFraction, listStatus, listSteps } from "./list-loading.mjs";
@@ -310,7 +311,7 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
       route.search = url.search;
     }
     refresh = async (signal, report, kept) => {
-      if (kept) return { items: kept.items };
+      if (kept) return { items: kept.items,...playlistGuide(kept.guideURL || declaredGuide(config.text),kept.items) };
       report?.({ type: "list" });
       let text = config.text, base;
       if (url) {
@@ -341,7 +342,7 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
       for (const item of items) item.art = artworkURL(item.art, base, transportOrigin);
       for (const kind of ["live", "movie", "series"])
         report?.({ type: "part", kind, state: "done", count: items.reduce((count, item) => count + Number(item.kind === kind), 0) });
-      return { items };
+      return { items,...playlistGuide(declaredGuide(text,base),items) };
     };
   }
   try {

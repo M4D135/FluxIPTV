@@ -772,7 +772,7 @@ struct LiveTVScopeLabel: View {
         #if os(iOS)
         Desk.font(style, weight)
         #else
-        .system(size: Desk.tv(size), weight: weight)
+        .system(size: Desk.tv(size) * DeskTextScale.shared.value, weight: weight)
         #endif
     }
 }

@@ -52,6 +52,7 @@ public struct XtreamClient: Sendable {
         }
         guard Self.string(info["auth"]) == "1" else { throw IPTVError.authenticationFailed }
         let subscription = Self.subscription(info)
+        let archiveTimeZone = (user["server_info"] as? [String: Any])?["timezone"] as? String
 
         @Sendable func load(_ kind: IPTVMediaKind) async -> [IPTVItem]? {
             let actions: (String, String)
@@ -61,7 +62,7 @@ public struct XtreamClient: Sendable {
             case .series: actions = ("get_series", "get_series_categories")
             }
             let items = await section(server: server, username: username, password: password, streams: actions.0,
-                                      categories: actions.1, sourceID: sourceID, kind: kind)
+                                      categories: actions.1, sourceID: sourceID, kind: kind, archiveTimeZone: archiveTimeZone)
             // A section given up is not one the provider failed to give.
             if !Task.isCancelled { await progress?(.ended(kind, count: items?.count)) }
             return items
@@ -111,7 +112,7 @@ public struct XtreamClient: Sendable {
     }
 
     private func section(server: URL, username: String, password: String, streams: String, categories: String,
-                         sourceID: UUID, kind: IPTVMediaKind) async -> [IPTVItem]? {
+                         sourceID: UUID, kind: IPTVMediaKind, archiveTimeZone: String?) async -> [IPTVItem]? {
         async let groups = try? request(server: server, username: username, password: password, action: categories)
         for attempt in 0...1 {
             do {
@@ -119,7 +120,7 @@ public struct XtreamClient: Sendable {
                 let response = try await request(server: server, username: username, password: password, action: streams)
                 guard let rows = Self.catalogRows(response) else { throw IPTVError.invalidResponse }
                 let names = await groups.flatMap(Self.catalogRows) ?? []
-                return Self.decodeItems(rows, categories: names, sourceID: sourceID, kind: kind)
+                return Self.decodeItems(rows, categories: names, sourceID: sourceID, kind: kind, archiveTimeZone: archiveTimeZone)
             } catch {
                 if Task.isCancelled || attempt == 1 { return nil }
                 if let error = error as? IPTVError, case .serverError(let status) = error,
@@ -337,7 +338,11 @@ public struct XtreamClient: Sendable {
         request.timeoutInterval = 30
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        #if canImport(FoundationNetworking)
+        let (data, response) = try await cancellableData(for: request)
+        #else
         let (data, response) = try await session.data(for: request)
+        #endif
         guard let http = response as? HTTPURLResponse else { throw IPTVError.invalidResponse }
         if action == nil && (http.statusCode == 401 || http.statusCode == 403) { throw IPTVError.authenticationFailed }
         guard (200...299).contains(http.statusCode) else { throw IPTVError.serverError(http.statusCode) }
@@ -347,8 +352,38 @@ public struct XtreamClient: Sendable {
         return json
     }
 
+    #if canImport(FoundationNetworking)
+    /// Swift 6.2's FoundationNetworking synchronously cancels a data task while Swift
+    /// holds its cancellation lock. A simultaneous reply can wait on that same lock
+    /// (swift-corelibs-foundation #5412). Cancel the original task off the handler.
+    private func cancellableData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try Task.checkCancellation()
+        let replies = AsyncThrowingStream<(Data, URLResponse), Error> { reply in
+            let task = session.dataTask(with: request) { data, response, error in
+                if let error {
+                    reply.finish(throwing: error)
+                } else if let data, let response {
+                    reply.yield((data, response))
+                    reply.finish()
+                } else {
+                    reply.finish(throwing: URLError(.badServerResponse))
+                }
+            }
+            reply.onTermination = { reason in
+                if case .cancelled = reason {
+                    DispatchQueue.global().async { task.cancel() }
+                }
+            }
+            task.resume()
+        }
+        var iterator = replies.makeAsyncIterator()
+        guard let response = try await iterator.next() else { throw CancellationError() }
+        return response
+    }
+    #endif
+
     static func decodeItems(
-        _ object: Any, categories: Any, sourceID: UUID, kind: IPTVMediaKind
+        _ object: Any, categories: Any, sourceID: UUID, kind: IPTVMediaKind, archiveTimeZone: String? = nil
     ) -> [IPTVItem] {
         guard let streams = object as? [[String: Any]] else { return [] }
         var labels: [String: String] = [:]
@@ -380,7 +415,9 @@ public struct XtreamClient: Sendable {
                 channelNumber: kind == .live ? Self.string(stream["num"]).flatMap { Int($0) } : nil,
                 catchupDays: kind == .live && Self.string(stream["tv_archive"]) == "1"
                     ? Self.string(stream["tv_archive_duration"]).flatMap { Int($0) } : nil,
-                addedOn: Self.addedDay(stream["added"]) ?? Self.addedDay(stream["last_modified"])
+                addedOn: Self.addedDay(stream["added"]) ?? Self.addedDay(stream["last_modified"]),
+                catchup: kind == .live && Self.string(stream["tv_archive"]) == "1"
+                    ? Self.string(stream["tv_archive_duration"]).flatMap { Int($0) }.flatMap { $0 > 0 ? IPTVCatchup(kind: .xtream, days: $0, timeZoneID: archiveTimeZone) : nil } : nil
             )
         }
     }

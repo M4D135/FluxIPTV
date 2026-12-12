@@ -1645,8 +1645,17 @@ html.device-video #play-dialog * {
   gap: 0.6em;
   text-align: start;
 }
-.episode-panel-row button[aria-current="true"] {
-  outline: 2px solid var(--accent, #e50914);
+/* The play glyph stays with the current episode as focus moves through the list. */
+.episode-panel-row button[aria-current="true"]::after {
+  content: "";
+  flex: none;
+  border-top: .4em solid transparent;
+  border-bottom: .4em solid transparent;
+  border-left: .65em solid currentColor;
+}
+.episode-panel-row button:focus {
+  outline: var(--selection-line) solid var(--selection);
+  outline-offset: calc(-1 * var(--selection-line));
 }
 .episode-panel-mark {
   opacity: 0.55;
@@ -1726,7 +1735,7 @@ body[data-magnify="off"] .dock-tile {
 body[data-magnify="off"] .dock-tile {
   transform: none !important;
 }
-body[data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill) {
+body[data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill, .sheet.compact, .list-panel, .episode-panel, .next-episode, .series-preview, .player-head .play-names) {
   background-color: rgba(24, 25, 31, .55);
   background-image: linear-gradient(145deg, #ffffff16, transparent 34%, #ffffff05 78%, #ffffff0f);
   -webkit-backdrop-filter: saturate(1.35) blur(16px);
@@ -1736,15 +1745,10 @@ body[data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill) {
 /* The channel banner of a television wears the glass of the room over the picture,
    as the dock does (David, 6/12 : « bandeau tv pas d'effet liquid glass ??? »). */
 body[data-glass="on"][data-theme="glass"] .player-head .play-names {
-  background-color: rgba(24, 25, 31, .55);
-  background-image: linear-gradient(145deg, #ffffff16, transparent 34%, #ffffff05 78%, #ffffff0f);
-  -webkit-backdrop-filter: saturate(1.35) blur(16px);
-  backdrop-filter: saturate(1.35) blur(16px);
-  box-shadow: inset 0 1px 1px #ffffff52, inset 0 -1px 1px #ffffff1c, 0 3px 14px #0004;
   border-radius: 1.2em;
   padding: .4em .85em;
 }
-body[data-glass="off"] :is(.glass, #dock, .pill) {
+body[data-glass="off"] :is(.glass, #dock, .pill, .sheet.compact, .list-panel, .episode-panel, .next-episode, .series-preview) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: #27272c;
@@ -2698,7 +2702,7 @@ body[data-dock="off"] .settings-symbol {display:none}
 body:not(.room-home):not(.is-welcome):is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock .dock-item { width: var(--cell); }
 body:not(.room-home):not(.is-welcome):is([data-dock-position="leading"],[data-dock-position="trailing"]) #dock .dock-tile { transform: none; }
 .dock-fan { position: fixed; inset: auto; margin: 0; padding: 4px; width: max-content; overflow-y: auto; overscroll-behavior: contain; border: 0; border-radius: 14px; background: transparent; box-shadow: none; color: white; }
-.dock-fan::backdrop { background: transparent; backdrop-filter: none; }
+.dock-fan::backdrop { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .dock-fan-item { display: flex; justify-content: start; width: 100%; min-height: 44px; padding: .45em .8em; background: #191b20f5; text-align: start; }
 .dock-fan-item + .dock-fan-item { margin-block-start: 7px; }
 .dock-fan-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2757,7 +2761,7 @@ body[data-quality="fluid"] * {
   backdrop-filter: none !important;
   text-shadow: none !important;
 }
-body[data-quality="fluid"] dialog::backdrop { background: #000000b8; }
+body[data-quality="fluid"] dialog:not(.dock-fan)::backdrop { background: #000000b8; }
 body[data-quality="fluid"] #shade { display: none; }
 body[data-quality="fluid"] :is(#dock, .glass, .pill, .list-panel, .next-episode, .episode-offer, .episode-panel, .detail-poster > span, .player-head .play-names) {
   background-image: none !important;
@@ -2816,20 +2820,26 @@ body[data-quality="quality"][data-glass="on"][data-theme="glass"] {
   --liquid-rim: inset 0 1px 0 rgba(255,255,255,.40), inset 0 0 0 1px rgba(255,255,255,.10), inset 0 -1px 0 rgba(255,255,255,.07);
   --liquid-depth: 0 14px 36px rgba(0,0,0,.32);
 }
-body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill, .sheet, .list-panel, .next-episode, .episode-offer, .episode-panel, .series-preview, .player-head .play-names) {
-  background-color: var(--liquid-tint);
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(#dock, .glass, .pill, .sheet:not(#play-dialog), .list-panel, .next-episode, .episode-offer, .episode-panel, .series-preview, .player-head .play-names, .dock-fan-item, .favorite-feedback, .studio-tabs, .studio-scopes, .studio-actions, .studio-slides, .studio-choices button) {
+  background-color: var(--liquid-control-tint, var(--liquid-tint));
   background-image: var(--liquid-sheen);
   -webkit-backdrop-filter: var(--liquid-blur);
   backdrop-filter: var(--liquid-blur);
   box-shadow: var(--liquid-rim), var(--liquid-depth);
 }
-body[data-quality="quality"][data-glass="on"][data-theme="glass"] dialog::backdrop {
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] dialog:not(.dock-fan)::backdrop {
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
   backdrop-filter: blur(14px) saturate(1.3);
 }
-body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(.prefs-card, .quality-preset, .episode-list button, .series-seasons button, .catalog-top button, .catalog-search, #details button, .settings button, .player-head button, .preview-actions button) {
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(.prefs-card, .quality-preset, .episode-list button, .episode-panel-row > button, .series-seasons button, .catalog-top button, .catalog-search, #details button, .settings button, .player-head button, .preview-actions button, .studio-tabs button, .studio-scopes button, .studio-actions button, .studio-slides select) {
   background-image: linear-gradient(170deg, rgba(255,255,255,.14), rgba(255,255,255,.02) 45%, rgba(255,255,255,0));
   box-shadow: var(--liquid-rim);
+}
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] :is(.studio-tabs, .studio-scopes, .studio-actions, .studio-slides) {
+  border-radius: .68em;
+}
+body[data-quality="quality"][data-glass="on"][data-theme="glass"] .studio-choices button[aria-pressed="true"] {
+  --liquid-control-tint: rgba(21, 98, 131, .75);
 }
 body[data-quality="quality"][data-glass="on"][data-theme="glass"][data-motion="on"] :is(#dock, .sidebar, .grid-stage, .settings-panel, .series-preview, .episode-panel) {
   background-image: linear-gradient(105deg, transparent 42%, rgba(255,255,255,.16) 50%, transparent 58%), var(--liquid-sheen);
@@ -2847,3 +2857,40 @@ body[data-quality="quality"][data-glass="on"][data-theme="glass"][data-motion="o
 @media (prefers-reduced-motion: reduce) {
   body[data-quality="quality"] :is(#dock, .sidebar, .grid-stage, .settings-panel, .series-preview, .episode-panel):focus-within { animation: none; }
 }
+
+.personal-dialog { width:min(42rem,92vw); max-height:84vh; overflow:auto; padding:1.4em; color:white; }
+.personal-dialog h2 { margin:0 0 .5em; }
+.personal-fields { display:grid; gap:.6em; padding-block:1em; }
+.personal-fields label,.personal-order { display:flex; align-items:center; justify-content:space-between; gap:.65em; flex-wrap:wrap; }
+.personal-fields input,.personal-fields select { min-width:5em; max-width:100%; min-height:2.5em; font:inherit; }
+.personal-fields button { min-height:2.5em; white-space:normal; }
+.personal-order { padding:.35em 0; }
+.personal-order span,.personal-order label { flex:1 1 10em; overflow-wrap:anywhere; }
+.personal-error { color:#ffb5ab; }
+/* An explicit comfort preference takes precedence over every theme and its glint.
+   Keep the studio artwork and the coloured confirmation, selection and focus. */
+body.profile-contrast :is(#dock, .glass, .pill, .sheet:not(#play-dialog), .detail-copy, .personal-dialog,
+  .list-panel, .next-episode, .episode-offer, .episode-panel, .episode-panel-row button,
+  .series-preview, .player-head .play-names, .dock-fan-item, .favorite-feedback,
+  .studio-tabs, .studio-scopes, .studio-actions, .studio-slides, .studio-choices button) {
+  color: white;
+  background-color: var(--contrast-surface, #10131a) !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  animation: none !important;
+}
+body.profile-contrast .studio-choices button[aria-pressed="true"] { --contrast-surface: #156283; }
+body.profile-contrast .episode-panel-mark { opacity: 1; }
+body.profile-contrast dialog::backdrop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+body.profile-reduce-motion *,body.profile-reduce-motion *::before,body.profile-reduce-motion *::after { animation-duration:.001ms!important; transition-duration:.001ms!important; scroll-behavior:auto!important; }
+body { font-size:calc(1rem * var(--profile-text,1)); }
+.media-item[aria-pressed=true] { outline:3px solid var(--selection); outline-offset:-3px; }
+@media (prefers-reduced-motion:reduce) { .personal-dialog *, .home-strip, .dock-fan { transition:none; animation:none; scroll-behavior:auto; } }
+.seek-thumbnail { position:absolute; inset:auto auto 100% 1em; background:#141820; color:white; padding:.45em; border-radius:.45em; }
+.seek-thumbnail:not([hidden]) { display:grid; }
+.seek-thumbnail canvas { width:9em; max-width:32vw; }
+.episode-count { position:absolute; inset:auto .25em .25em; padding:.2em .4em; border-radius:.3em; background:#10131a; color:white; }

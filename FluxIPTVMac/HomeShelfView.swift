@@ -58,16 +58,63 @@ struct HomeTileFocus: Equatable {
     private func build(_ library: IPTVLibrary, history: ViewingHistory, language: String) {
         var next: [FluxDockItem: HomeShelf] = [:]
         let resume = unfinished(library, history: history)
-        func show(_ item: FluxDockItem, _ shelf: HomeShelf) { if !shelf.isEmpty { next[item] = shelf } }
+        let preferences = library.personalProfile.preferences
+        func show(_ item: FluxDockItem, _ shelf: HomeShelf) {
+            guard item != .settings && item != .search else { if !shelf.isEmpty { next[item] = shelf }; return }
+            func section(_ group: HomeShelf.Group) -> String {
+                switch group.part {
+                case .resume: return "continue"
+                case .channels, .list: return group.key?.hasPrefix("collection:") == true ? "collections"
+                    : group.key?.hasPrefix("smart:") == true ? "smart" : group.key == "followed" ? "followed" : "favorites"
+                case .live: return "live"
+                default: return "recent"
+                }
+            }
+            let ordered = preferences.homeSections.flatMap { key in shelf.groups.filter { section($0) == key } }
+            let selected = HomeShelf(ordered.map { group in
+                guard preferences.availableMinutes > 0 else { return group }
+                let tiles = group.tiles.filter { tile in
+                    guard let title = tile.item, title.kind != .live else { return true }
+                    if let id = tile.resume?.playedID, let entry = history.entries[id], entry.resumable {
+                        return entry.duration - entry.seconds <= Double(preferences.availableMinutes * 60)
+                    }
+                    guard let minutes = CatalogQuery.minutes(title.details.duration) else { return false }
+                    return minutes <= preferences.availableMinutes
+                }
+                return HomeShelf.Group(group.part, shape: group.shape, name: group.name, key: group.key, tiles: tiles)
+            })
+            if !selected.isEmpty { next[item] = selected }
+        }
         func titles(_ kind: IPTVMediaKind) -> HomeShelf {
             let pick = picks[kind]
-            return HomeShelf.titles(resume: resume.filter { $0.item?.kind == kind },
+            let base = HomeShelf.titles(resume: resume.filter { $0.item?.kind == kind },
                                     newest: pick?.newest == true ? pick?.items ?? [] : [], discover: pick?.newest == false ? pick?.items ?? [] : [])
+            var groups = base.groups
+            if kind == .series {
+                let items = library.personalProfile.followedSeries.compactMap { library.catalogItem(id: $0.id) }
+                let unread = library.personalProfile.followedSeries.reduce(0) { $0 + $1.newEpisodeIDs.count }
+                let name = personalText("Séries suivies", "Followed series") + (unread == 0 ? "" : " · +" + String(unread))
+                groups.append(HomeShelf.Group(.list, shape: .cover, name: name, key: "followed",
+                                              tiles: items.prefix(16).map { HomeTile(.title($0)) }))
+            }
+            for list in library.ruleLists where list.kind == kind {
+                let order = library.ruleOrder[list.id] ?? []
+                let ids = order.prefix(16).compactMap { library.catalogItem(id: $0) }
+                groups.append(HomeShelf.Group(.list, shape: .cover, name: list.name, key: list.id, tiles: ids.map { HomeTile(.title($0)) }))
+            }
+            return HomeShelf(preferences.homeSections.flatMap { key in groups.filter { group in
+                switch group.part {
+                case .resume: return key == "continue"
+                case .list: return key == (group.key == "followed" ? "followed" : group.key?.hasPrefix("smart:") == true ? "smart" : "collections")
+                default: return key == "recent"
+                }
+            } })
+
         }
         show(.movie, titles(.movie))
         show(.series, titles(.series))
         if let source = library.homeSource(.live, language: language) {
-            let recent = library.dockShelf.recents.filter { $0.target == .channel && $0.sourceID == library.selectedSourceID }
+            let recent = library.visibleDockShelf.recents.filter { $0.target == .channel && $0.sourceID == library.selectedSourceID }
                 .compactMap { library.catalogItem(id: $0.itemID) }.filter { !AdultCategory.matches($0.group) }
             let favorites = library.presets.lists(for: .live).flatMap { contents(of: $0, library, limit: HomeShelf.channelLimit) }
             let category = library.homeChannels(from: source)
@@ -89,7 +136,7 @@ struct HomeTileFocus: Equatable {
     /// The films and the episodes left unfinished, the last one first. A
     /// series stands once, on the episode watched last.
     private func unfinished(_ library: IPTVLibrary, history: ViewingHistory) -> [HomeTile] {
-        let source = library.selectedSourceID, shelf = library.dockShelf
+        let source = library.selectedSourceID, shelf = library.visibleDockShelf
         var seen = Set<String>()
         return history.entries.values.lazy.filter(\.resumable).sortedPrefix(40) { $0.updated > $1.updated }.compactMap { entry in
             let shortcut: DockShortcut
@@ -396,8 +443,7 @@ struct HomeShelfView: View {
     }
 
     private func plate(symbol: String, tint: Color, text: Text, focused: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18 * metrics.unit, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             Image(systemName: symbol).font(.system(size: 38 * metrics.unit, weight: .medium)).foregroundStyle(tint)
                 .frame(height: 46 * metrics.unit)
             Spacer(minLength: 4)
@@ -406,8 +452,7 @@ struct HomeShelfView: View {
         }
         .padding(20 * metrics.unit)
         .frame(width: metrics.plate.width, height: metrics.plate.height, alignment: .leading)
-        .background(Color(red: 0.06, green: 0.07, blue: 0.10).opacity(0.80), in: shape)
-        .overlay { shape.strokeBorder(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
+        .fluxWindow(radius: 18 * metrics.unit)
         .overlay { if focused { FluxSelectionFrame(radius: 18 * metrics.unit) } }
         .contentShape(Rectangle())
     }

@@ -25,6 +25,10 @@ struct CatalogDetailControlFrameProbe: View {
 struct ListRefreshRunner {
     @MainActor static func main() async {
         do {
+            if CommandLine.arguments.contains("--fiches") {
+                try await ListLoadingSmoke.checkDetailEnrichment()
+                return
+            }
             try await CatalogCountsSmoke.run()
             try await ListLoadingSmoke.run()
         } catch {

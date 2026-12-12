@@ -62,15 +62,14 @@ struct RemoteKeySettings: View {
         .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: Desk.pt(18)))
         .onAppear { keys.configuring = true }
         .onDisappear { keys.configuring = false; keys.cancelCapture(); keys.releaseAll() }
-        .sheet(isPresented: Binding(get: { keys.captureVisible }, set: { if !$0 { keys.cancelCapture() } })) {
+        .fluxSheet(isPresented: Binding(get: { keys.captureVisible }, set: { if !$0 { keys.cancelCapture() } })) {
             RemoteKeyCaptureView()
         }
-        .alert("Réinitialiser ce profil ?", isPresented: $resetting) {
-            Button("Annuler", role: .cancel) {}
-            Button("Réinitialiser", role: .destructive) { keys.reset() }
-        } message: {
-            Text("Les autres profils et les réglages de lecture seront conservés.")
-        }
+        .fluxDecision(resetting ? FluxDecision(id: "reset-remote", title: InterfaceLanguage.text("Réinitialiser ce profil ?"),
+            message: InterfaceLanguage.text("Les autres profils et les réglages de lecture seront conservés."), choices: [
+                .init("cancel", InterfaceLanguage.text("Annuler"), role: .cancel),
+                .init("reset", InterfaceLanguage.text("Réinitialiser"), role: .destructive) { keys.reset() }
+            ]) : nil) { _ in resetting = false }
     }
 }
 
@@ -112,7 +111,7 @@ private struct RemoteKeyCaptureView: View {
         .multilineTextAlignment(.center)
         .padding(Desk.pt(36))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black.opacity(0.95))
+        .fluxWindow(radius: Desk.pt(26))
         #if os(tvOS)
         .onExitCommand { keys.cancelCapture() }
         .onMoveCommand(perform: keys.capture.waiting ? { _ = keys.receiveMove($0) } : nil)

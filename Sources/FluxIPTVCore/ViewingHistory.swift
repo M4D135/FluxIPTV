@@ -18,13 +18,21 @@ public struct ViewingHistory: Codable, Sendable {
     }
     public private(set) var entries: [String: Entry] = [:]
     public init() {}
+    public init(portable progress: [PersonalProgress]) {
+        for p in progress {
+            entries[p.id] = Entry(id: p.id, seconds: p.seconds, duration: p.duration, updated: p.updated,
+                                  previouslyCompleted: p.completed ? true : nil, resumeAt: p.resumeAt)
+        }
+    }
+
     public mutating func record(id: String, seconds: Double, duration: Double, now: Date = Date()) {
         guard !id.isEmpty, seconds.isFinite, duration.isFinite, duration > 0, seconds >= 0 else { return }
+        let capacity = max(1000, entries.count)
         let completed = entries[id]?.completed == true
         entries[id] = Entry(id: id, seconds: min(seconds, duration), duration: duration, updated: now,
                             previouslyCompleted: completed ? true : nil)
-        if entries.count > 1000 {
-            let keep = entries.values.sorted { $0.updated > $1.updated }.prefix(1000)
+        if entries.count > capacity {
+            let keep = entries.values.sorted { $0.updated > $1.updated }.prefix(capacity)
             entries = Dictionary(uniqueKeysWithValues: keep.map { ($0.id, $0) })
         }
     }
@@ -63,5 +71,20 @@ public struct ViewingHistory: Codable, Sendable {
         entries[id] = Entry(id: id, seconds: place, duration: old.duration, updated: old.updated)
     }
     public mutating func remove(id: String) { entries.removeValue(forKey: id) }
+    /// Reconcile old variant IDs in one write. A completed work can still have a
+    /// resumable rewatch, and a manual mark can carry an undo position.
+    mutating func reconcile(_ entriesToMerge: [Entry], into id: String) {
+        guard let latest = entriesToMerge.max(by: { a, b in
+            a.updated == b.updated ? a.id > b.id : a.updated < b.updated
+        }) else { return }
+        let completed = entriesToMerge.contains { $0.completed }
+        for old in entriesToMerge { entries.removeValue(forKey: old.id) }
+        entries[id] = Entry(id: id, seconds: latest.seconds, duration: latest.duration, updated: latest.updated,
+                            previouslyCompleted: completed ? true : nil, resumeAt: latest.resumeAt)
+    }
+
+    public mutating func restoreEntries(_ ids: Set<String>, from previous: Self) {
+        for id in ids { entries[id] = previous.entries[id] }
+    }
     public mutating func clear() { entries.removeAll() }
 }

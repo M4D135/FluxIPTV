@@ -69,6 +69,7 @@ struct MediaDetailPresentation: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var trailer = TrailerPreviewController()
+    @State private var personalSheet = false
     @State private var automaticTrailerCancelled = false
     /// What was learnt on line about the trailer of this title (`TrailerFinder`).
     @State private var trailerPlan: TrailerPlan?
@@ -147,6 +148,12 @@ struct MediaDetailPresentation: View {
     private var episodes: [IPTVItem] { selectedSeason?.episodes ?? [] }
     /// The lists of the title, with the episode chosen here: the dock can
     /// keep an episode as it keeps its series.
+    private var personalControl: some View {
+        control("personal", title: personalText("Ma bibliothèque", "My library"), icon: "books.vertical", iconOnly: true) {
+            cancelAutomaticTrailer()
+            personalSheet = true
+        }
+    }
     private func askFavorites() { favorite(item.isSeriesCollection ? selectedEpisode : nil) }
     private var selectedEpisode: IPTVItem? {
         episodes.first(where: { $0.id == selectedEpisodeID }) ?? episodes.first
@@ -195,12 +202,22 @@ struct MediaDetailPresentation: View {
         return InterfaceLanguage.format(resumable ? "Reprendre S%lld · E%lld" : "Voir S%lld · E%lld", season, number)
     }
     private var selectionKey: String {
-        "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")|\(seasonReload)"
+        "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")|\(seasonReload)|\(library.spoilerRevision)"
     }
+    private var detailActionRow: [String] {
+        var actions: [String] = []
+        if !startingPlayback && (!item.isSeriesCollection || selectedEpisode != nil) { actions.append("play") }
+        actions.append("favorite")
+        if item.isSeriesCollection && canMarkWatched { actions.append("watched") }
+        actions.append("description")
+        if trailerFocusable { actions.append("trailer") }
+        actions.append("personal")
+        return actions
+    }
+
     private var focusRows: [[String]] {
         if !item.isSeriesCollection {
-            var rows = [["back"], (startingPlayback ? [] : ["play"]) + ["favorite", "description"]
-                        + (trailerFocusable ? ["trailer"] : [])]
+            var rows = [["back"], detailActionRow]
             #if os(macOS) || os(tvOS)
             if castPageCount > 1 {
                 rows.append((castPage > 0 ? ["cast-previous"] : [])
@@ -211,9 +228,7 @@ struct MediaDetailPresentation: View {
         }
         #if os(macOS)
         if !expandedDescription {
-            let actions = (startingPlayback || (item.isSeriesCollection && selectedEpisode == nil) ? [] : ["play"]) + ["favorite"]
-                + (canMarkWatched ? ["watched"] : []) + ["description"] + (trailerFocusable ? ["trailer"] : [])
-            return [["back"], actions]
+            return [["back"], detailActionRow]
         }
         #endif
         var playbackActions: [String] = []
@@ -221,7 +236,7 @@ struct MediaDetailPresentation: View {
         if canMarkWatched { playbackActions.append("watched") }
         // One trailer for the whole series, next to what plays its episodes (10/12).
         if trailerFocusable { playbackActions.append("trailer") }
-        var rows = [["back", "description", "favorite"], playbackActions]
+        var rows = [["back", "description", "favorite", "personal"], playbackActions]
         if seasonFailed { rows.append(["retry-episodes"]) }
         if !episodes.isEmpty { rows.append(episodes.map { "episode:\($0.id)" }) }
         return rows
@@ -236,6 +251,10 @@ struct MediaDetailPresentation: View {
     /// comportements s'instancient dans une seule chaîne de modificateurs.
     var body: some View {
         sheetBehaviour(sheetPresentation(sheetContent))
+            .onChange(of: library.personalDestination?.id) { _, id in if id != nil { personalSheet = false } }
+            .fluxSheet(isPresented: $personalSheet) {
+                PersonalLibraryPanel(library: library, playback: playback, item: item)
+            }
     }
 
     /// The sheet itself: the whole description when it is open, else the
@@ -474,6 +493,7 @@ struct MediaDetailPresentation: View {
             Spacer(minLength: 4)
             if !compact, item.isSeriesCollection { descriptionControl }
             control("favorite", title: isFavorite ? InterfaceLanguage.text("Dans les favoris") : InterfaceLanguage.text("Favoris"), icon: isFavorite ? "star.fill" : "star", action: askFavorites)
+            personalControl
         }
     }
 
@@ -593,6 +613,11 @@ struct MediaDetailPresentation: View {
     private func episodeButton(_ episode: IPTVItem, metrics: MediaDetailMetrics) -> some View {
         let id = "episode:\(episode.id)"
         let selected = episode.id == selectedEpisodeID
+        #if os(iOS)
+        let highlighted = nativeFocus.map { $0 == id } ?? selected
+        #else
+        let highlighted = focusedID == id
+        #endif
         let number = episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
         return Button {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
@@ -624,11 +649,11 @@ struct MediaDetailPresentation: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(selected ? Color.cyan.opacity(0.2) : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(FluxSelection.frame(focusedID == id, otherwise: selected ? Color.cyan.opacity(0.85) : Color.white.opacity(0.2)), lineWidth: focusedID == id ? FluxSelection.line : 1))
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focusedID == id)
+            .fluxWindow(radius: 16)
+            .overlay { if highlighted { FluxSelectionFrame(radius: 16) } }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
         }
-        .buttonStyle(MediaDetailEpisodeStyle(highlighted: focusedID == id))
+        .buttonStyle(MediaDetailEpisodeStyle(highlighted: highlighted))
         #if os(macOS)
         .focusable()
         #endif
@@ -742,9 +767,10 @@ struct MediaDetailPresentation: View {
             let wide = true
             #endif
             let padding = wide ? Desk.tv(60) : 24
+            let inset = Desk.pt(12)
             let lineSpacing = Desk.tv(10)
-            let textWidth = min(geometry.size.width, contentWidth) - 2 * padding
-            let room = max(textSize * 2, geometry.size.height - 2 * padding - titleSize * 1.7 - Desk.tv(60))
+            let textWidth = min(geometry.size.width - 2 * inset, contentWidth) - 2 * padding
+            let room = max(textSize * 2, geometry.size.height - 2 * (padding + inset) - titleSize * 1.7 - Desk.tv(60))
             let fitted = Self.fittedDescriptionSize(synopsis, width: textWidth, height: room, textSize: textSize, lineSpacing: lineSpacing)
             let chunks = fitted.scrollable
                 ? MediaDetailReading.pages(synopsis, width: textWidth, height: room / 3, navigationHeight: 0, fontSize: fitted.size, lineSpacing: lineSpacing)
@@ -785,11 +811,14 @@ struct MediaDetailPresentation: View {
                     .font(.system(size: textSize * 0.6)).foregroundStyle(.white.opacity(0.65)).frame(maxWidth: .infinity)
             }
             .padding(padding)
+            .frame(maxWidth: contentWidth, maxHeight: .infinity)
+            .fluxWindow(radius: Desk.tv(26))
+            .padding(inset)
+            .frame(maxWidth: .infinity)
             #if os(macOS) || os(tvOS)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(fullScreenBackdrop)
             #else
-            .frame(maxWidth: contentWidth).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(backdrop)
             #endif
             .onChange(of: chunks.count, initial: true) { _, value in
                 descriptionChunkCount = value
@@ -815,7 +844,7 @@ struct MediaDetailPresentation: View {
         seasonLoading = initialSeasons.isEmpty; seasonFailed = false
         do {
             let result: [IPTVSeason]
-            if initialSeasons.isEmpty { result = try await library.seasons(for: item) }
+            if initialSeasons.isEmpty || library.personalProfile.preferences.hideSpoilers { result = try await library.seasons(for: item) }
             else { result = initialSeasons }
             guard !Task.isCancelled else { return }
             seasons = result; seasonLoading = false
@@ -905,7 +934,7 @@ struct MediaDetailPresentation: View {
         }
     }
     private func handle(_ action: RemoteAction) {
-        guard !suspended, scenePhase == .active else { return }
+        guard !personalSheet, !suspended, scenePhase == .active else { return }
         cancelAutomaticTrailer()
         if expandedDescription {
             switch action {
@@ -935,6 +964,7 @@ struct MediaDetailPresentation: View {
         case .select:
             switch focusedID {
             case "back": dismiss()
+            case "personal": cancelAutomaticTrailer(); personalSheet = true
             case "favorite": askFavorites()
             case "watched": toggleWatched()
             case "trailer": operateTrailer()
@@ -1759,6 +1789,7 @@ extension MediaDetailPresentation {
                     descriptionChunk = 0; expandedDescription = true; setFocus("description-back")
                 }
                 trailerControlWithStatus
+                personalControl
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .deskFocusSection()
@@ -1941,6 +1972,7 @@ extension MediaDetailPresentation {
                 // The key of the trailer of a series is there only when one is known: most series
                 // have none, above all on an Apple TV, which plays no YouTube (10/12).
                 if hasTrailer { trailerControlWithStatus }
+                personalControl
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let episode = selectedEpisode {
@@ -2216,8 +2248,8 @@ extension MediaDetailPresentation {
             selected = selectedEpisode.map { "episode:\($0.id)" }
         } else if value.hasPrefix("season:"), old?.hasPrefix("season:") != true {
             selected = selectedSeason.map { "season:\($0.number)" }
-        } else if ["favorite", "watched", "description"].contains(value), old?.hasPrefix("season:") == true,
-                  selectedEpisode != nil, !startingPlayback {
+        } else if old?.hasPrefix("season:") == true, selectedEpisode != nil, !startingPlayback,
+                  detailActionRow.contains(value) {
             selected = "play"
         } else { return nil }
         return selected == value ? nil : selected
@@ -2229,7 +2261,7 @@ extension MediaDetailPresentation {
         let seasonIDs = seasons.map { "season:\($0.number)" }
         let episodeIDs = episodes.map { "episode:\($0.id)" }
         let actions = (startingPlayback || selectedEpisode == nil ? [] : ["play"]) + ["favorite"]
-            + (selectedEpisode == nil ? [] : ["watched"]) + ["description"]
+            + (selectedEpisode == nil ? [] : ["watched"]) + ["description", "personal"]
         let season = selectedSeason.map { "season:\($0.number)" } ?? seasonIDs.first
         let episode = selectedEpisodeID.map { "episode:\($0)" }.flatMap { episodeIDs.contains($0) ? $0 : nil } ?? episodeIDs.first
         var target = focusedID

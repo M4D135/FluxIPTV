@@ -240,7 +240,7 @@ public enum HomePicks {
             return !adult
         }
         let numbered = titles.lazy.compactMap { item -> (number: Int, item: IPTVItem)? in
-            guard item.hasPicture || !pictures, let number = item.xtreamStreamID.flatMap({ Int($0) }) else { return nil }
+            guard item.hasPicture || !pictures, let number = item.addedOn.map(Int.init) else { return nil }
             return (number, item)
         }
         // Several versions of a film come together: enough are kept to find

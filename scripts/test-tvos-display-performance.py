@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = "com.m4d135.FluxIPTV.PacingQualification"
 TESTS = "com.m4d135.FluxIPTV.PacingRemoteTests"
 PHASES = ("rest", "grid", "detail", "video", "return", "settled")
-INPUTS = ("FluxIPTVMac", "Sources", "FluxIPTV-AppleTV.xcodeproj", "web")
+DETAIL_PHASES = ("detail-cold", "detail-warm", "detail-next", "detail-previous", "detail-repeat", "detail-settled")
+INPUTS = ("FluxIPTVMac", "Sources", "FluxIPTV-AppleTV.xcodeproj", "web", "vendor/YouTubeKit")
 
 
 def digest(path):
@@ -105,6 +106,9 @@ def simulator_container(udid, bundle):
 
 def prepare(args, tree):
     for name in (*INPUTS, "docs"):
+        if name == "vendor/YouTubeKit" and not (args.sources / name).is_dir():
+            if "vendor/YouTubeKit" not in (args.sources / "FluxIPTV-AppleTV.xcodeproj/project.pbxproj").read_text():
+                continue
         shutil.copytree(args.sources / name, tree / name, ignore=shutil.ignore_patterns("xcuserdata", ".DS_Store"))
     native = ROOT / "Tests/Native"
     tests = tree / "Tests/Native/TVRemoteNavigationTests.swift"
@@ -142,8 +146,19 @@ def prepare(args, tree):
         let model = named ?? (machine.hasPrefix("AppleTV") ? machine
             : ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? machine)
 """, 1))
-    fixture = (native / "TVCatalogUISmoke.swift").read_text().replace("com.m4d135.FluxIPTV.TVCatalogUISmoke", APP)
-    (tree / "FluxIPTVMac/FluxIPTVApp.swift").write_text(fixture + "\n" + (native / "TVDisplayPerformance.swift").read_text())
+    fixture_sources = native
+    if args.detail_openings and (args.sources / "Tests/Native/TVCatalogUISmoke.swift").is_file():
+        # The app-side fixtures call library APIs from their own revision. The same XCUI runner
+        # drives both products. Older fixtures need the names of the additional timing phases.
+        fixture_sources = args.sources / "Tests/Native"
+    fixture = (fixture_sources / "TVCatalogUISmoke.swift").read_text().replace("com.m4d135.FluxIPTV.TVCatalogUISmoke", APP)
+    if args.detail_openings and '"detail-cold"' not in fixture:
+        existing = 'let phases = ["rest", "grid", "detail", "video", "return", "settled"]'
+        if fixture.count(existing) != 1:
+            raise SystemExit("Cannot find the display phase observer in the selected fixture")
+        fixture = fixture.replace(existing, 'let phases = ["rest", "grid", "detail", "video", "return", "settled",\n'
+                                  '                      "detail-cold", "detail-warm", "detail-next", "detail-previous", "detail-repeat", "detail-settled"]')
+    (tree / "FluxIPTVMac/FluxIPTVApp.swift").write_text(fixture + "\n" + (fixture_sources / "TVDisplayPerformance.swift").read_text())
     shutil.copyfile(native / "Fixtures/trailer.mp4", tree / "FluxIPTVMac/BackdropsTV/Backdrops/fixture-trailer.mp4")
     project_helper = importlib.util.spec_from_file_location("remote_target", ROOT / "scripts/add-tvos-remote-test-target.py")
     remote_target = importlib.util.module_from_spec(project_helper)
@@ -227,6 +242,9 @@ def run(args, temp):
         command += ["-clonedSourcePackagesDirPath", str(args.packages)]
     with (args.output / "build.log").open("w") as log:
         subprocess.run(command + ["build-for-testing"], stdout=log, stderr=subprocess.STDOUT, check=True, env=environment)
+    if args.keep_products:
+        # Keep the application and its matched XCTest runner for alternating runs without a rebuild.
+        shutil.copytree(derived / "Build/Products", args.output / "Products", symlinks=True)
     binary = products / "FluxIPTVTV.app/FluxIPTVTV"
     if args.stacks:
         # The symbols of this exact build, kept beside the samples that need them.
@@ -255,19 +273,29 @@ def run(args, temp):
         for index in range(1, args.samples + 1):
             sample = args.output / f"sample-{index}"
             sample.mkdir()
+            test = "testRepeatedFilmDetailOpenings" if args.detail_openings else "testDisplayPacingAtMaximumQuality"
             with (sample / "test.log").open("w") as log:
-                subprocess.run(command + ["-only-testing:FluxIPTVTVRemoteNavigationTests/TVRemoteNavigationTests/testDisplayPacingAtMaximumQuality",
+                subprocess.run(command + [f"-only-testing:FluxIPTVTVRemoteNavigationTests/TVRemoteNavigationTests/{test}",
                                           "-resultBundlePath", str(sample / "pacing.xcresult"), "test-without-building"],
                                stdout=log, stderr=subprocess.STDOUT, check=True, env=environment)
             if args.stacks:
                 copy_from_app("pacing-images.json", sample / "pacing-images.json")
             data = {}
-            for phase in PHASES:
+            for phase in (DETAIL_PHASES if args.detail_openings else PHASES):
                 name = f"pacing-{phase}.json"
                 copy_from_app(name, sample / name)
                 entry = json.loads((sample / name).read_text())
                 if entry["phase"] != phase or entry["intervals"] <= 0 or (phase == "video" and entry.get("playerSeconds", 0) <= 0):
                     raise ValueError(f"Invalid phase result: {name}")
+                if args.detail_openings and phase != "detail-settled":
+                    for line in (sample / "test.log").read_text().splitlines():
+                        if line.startswith("TV_DETAIL_OPEN " + phase + " "):
+                            box, action = map(float, line.split()[2:4])
+                            entry["visibleTitleXCTestMS"] = box
+                            entry["usableActionXCTestMS"] = action
+                            break
+                    else:
+                        raise ValueError(f"No remote-to-fiche measurements for {phase}")
                 data[phase] = entry
             # The sampled stacks stay in each phase file; the summary keeps the figures.
             report["samples"].append({phase: {key: value for key, value in entry.items() if key != "stacks"}
@@ -298,6 +326,8 @@ def main():
     parser.add_argument("--sources", type=Path, default=ROOT, help="Production tree to compare using this copy of the test")
     parser.add_argument("--packages", type=Path, help="Optional Xcode package checkout/cache directory")
     parser.add_argument("--samples", type=int, default=3, help="Repeated launches of the same freshly built app")
+    parser.add_argument("--keep-products", action="store_true", help="Retain Products and its xctestrun file for test-without-building")
+    parser.add_argument("--detail-openings", action="store_true", help="Compare cold, warm and alternating fiches using the remote")
     parser.add_argument("--stacks", action="store_true",
                         help="Diagnostic pass: sample the main thread's stack during pauses, and keep the dSYM")
     args = parser.parse_args()
