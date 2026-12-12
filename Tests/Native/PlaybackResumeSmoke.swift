@@ -656,6 +656,43 @@ enum PlaybackResumeSmoke {
     }
 
     #if os(macOS)
+    @MainActor private static func checkNetworkOutage(server: URL, folder: URL, window: SmokeWindow) async throws {
+        let domain = Bundle.main.bundleIdentifier!
+        UserDefaults.standard.removePersistentDomain(forName: domain)
+        defer { UserDefaults.standard.removePersistentDomain(forName: domain) }
+        let stream = server.appendingPathComponent("outage.m3u8")
+        let fixture = IPTVItem(id: "qa-outage", sourceID: UUID(), name: "VOD locale", group: "Fixture", logoURL: nil,
+                               kind: .movie, directURL: stream, xtreamStreamID: nil, fileExtension: "m3u8")
+        let playback = PlaybackController()
+        var settings = PlaybackSettings(cacheMS: 500, timeout: 20, stallTimeout: 5, retries: 2)
+        settings.engine = .native
+        settings.nativeWait = false
+        playback.setVolume(0)
+        playback.saveSettings(settings, restart: false)
+        playback.clearHistory()
+        window.mountPlayback(playback)
+        defer { playback.stop(); window.unmountPlayback() }
+        playback.play(fixture, urls: [stream])
+        try await wait("HLS did not play its first available segments", seconds: 45, playback: playback) {
+            playback.isPlaying && !playback.opening && playback.player.currentTime().seconds > 1
+        }
+        try Data().write(to: folder.appendingPathComponent("armed"), options: .atomic)
+        try await wait("No bounded reconnect after the server withheld HLS segments", seconds: 65, playback: playback) {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent("cut").path) && playback.reconnectCount > 0
+        }
+        let bookmark = playback.history.entries[fixture.id]?.seconds ?? 0
+        guard bookmark > 0 else { throw SmokeFailure("Outage lost the last reliable bookmark") }
+        try Data().write(to: folder.appendingPathComponent("restored"), options: .atomic)
+        try await wait("Restored HLS endpoint did not resume beyond the outage", seconds: 40, playback: playback) {
+            playback.isPlaying && !playback.opening && playback.player.currentTime().seconds > max(13, bookmark)
+        }
+        let report = playback.diagnosticReport()
+        guard report.reconnects > 0, report.reconnects <= settings.retries, playback.endedItemID == nil else {
+            throw SmokeFailure("Outage used an invalid retry budget or reported a normal end")
+        }
+        print("PASS: real loopback HLS 503 outage, saved bookmark \(Int(bookmark)) s, resumed \(Int(playback.player.currentTime().seconds)) s, reconnects \(report.reconnects)")
+    }
+
     @MainActor private static func run() async throws {
         let args = CommandLine.arguments
         guard args.count == 5 || (args.count == 7 && args[5] == "--engine"),
@@ -668,12 +705,17 @@ enum PlaybackResumeSmoke {
         case "vlc": engines = [.vlc]
         default: throw SmokeFailure("Expected --engine all, native or vlc")
         }
-        try await writeMedia(video: URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]))
         let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 320, height: 180), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.collectionBehavior = [.fullScreenPrimary]
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
 
+        if ProcessInfo.processInfo.environment["FLUX_RESUME_OUTAGE"] == "1" {
+            try await checkNetworkOutage(server: mediaURL.deletingLastPathComponent(),
+                                         folder: URL(fileURLWithPath: args[2]).deletingLastPathComponent(), window: window)
+            return
+        }
+        try await writeMedia(video: URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]))
         try await run(engines: engines, mediaURL: mediaURL, transport: URL(fileURLWithPath: args[4]), window: window)
     }
     #endif

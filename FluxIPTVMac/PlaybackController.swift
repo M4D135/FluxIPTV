@@ -1035,7 +1035,9 @@ final class PlaybackController: ObservableObject {
         media.preferredMaximumResolution = UIScreen.main.nativeBounds.size
         matchDisplay(to: media.asset, token: token)
         #endif
-        player.automaticallyWaitsToMinimizeStalling = activeSettings.nativeWait
+        // HLS must acquire its first segment before low-latency playback can take over.
+        // Starting HLS with waiting disabled can leave AVPlayer at rate zero indefinitely.
+        player.automaticallyWaitsToMinimizeStalling = activeSettings.nativeWait || url.pathExtension.lowercased() == "m3u8"
         playerObservation = nativePlayer.publisher(for: \.status, options: [.initial, .new])
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak nativePlayer] status in
@@ -1236,13 +1238,13 @@ final class PlaybackController: ObservableObject {
             while !Task.isCancelled {
                 guard let self, self.generation == token else { return }
                 #if os(macOS) && !FLUX_MAC_VLC
-                let playing = self.player.timeControlStatus == .playing
+                let playing = self.player.timeControlStatus == .playing && self.player.rate != 0
                 self.updateTime(current: self.player.currentTime().seconds, total: self.player.currentItem?.duration.seconds ?? 0, playing: playing)
                 #else
                 if self.engine == .vlc { self.startVLCIfReady() }
                 let playing: Bool
                 if self.engine == .native {
-                    playing = self.player.timeControlStatus == .playing
+                    playing = self.player.timeControlStatus == .playing && self.player.rate != 0
                     let current = self.player.currentTime().seconds
                     let total = self.player.currentItem?.duration.seconds ?? 0
                     self.updateTime(current: current, total: total, playing: playing)
@@ -1268,6 +1270,10 @@ final class PlaybackController: ObservableObject {
                     playing = false
                 }
                 #endif
+                if self.engine == .native, !self.activeSettings.nativeWait, self.player.automaticallyWaitsToMinimizeStalling,
+                   playing, self.player.currentTime().seconds > 0.1 {
+                    self.player.automaticallyWaitsToMinimizeStalling = false
+                }
                 let live = self.playsLive
                 if self.durationSeconds > 30 && self.currentSeconds > 0 { nearEnd = self.currentSeconds >= self.durationSeconds - 1 }
                 // A film or an episode read to its end: told once, the position saved as complete.

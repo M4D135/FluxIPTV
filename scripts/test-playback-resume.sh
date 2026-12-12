@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run with a graphical macOS session and Xcode. --engine selects the scope
 # (all by default). Two optional arguments reuse a local byte-range server.
+# FLUX_RESUME_OUTAGE=1 runs only the native HLS outage test with its private server.
 set -euo pipefail
 engine=all
 if [[ "${1:-}" == --engine ]]; then
@@ -10,6 +11,10 @@ if [[ "${1:-}" == --engine ]]; then
 fi
 case "$engine" in all|native|vlc) ;; *) echo "Expected --engine all, native or vlc." >&2; exit 2;; esac
 [[ $# == 0 || $# == 2 ]] || { echo "Usage: $0 [--engine all|native|vlc] [served-directory loopback-base-url]" >&2; exit 2; }
+if [[ "${FLUX_RESUME_OUTAGE:-0}" == 1 && ( $# != 0 || "$engine" == vlc ) ]]; then
+    echo "Use the native engine and private loopback server for the HLS outage check." >&2
+    exit 2
+fi
 [[ "$(uname -s)" == Darwin ]] || { echo "Requires macOS and Xcode." >&2; exit 1; }
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/flux-resume-smoke.XXXXXX")"
@@ -52,16 +57,24 @@ if [[ $# == 2 ]]; then
     base="${2%/}/${served##*/}"
 else
     served="$(mktemp -d "$work/media.XXXXXX")"
+    if [[ "${FLUX_RESUME_OUTAGE:-0}" == 1 ]]; then
+        mkdir "$served/hls"
+        /usr/bin/unzip -q "$repo/Tests/Native/Fixtures/transient-hls.zip" -d "$served/hls"
+    fi
     # WEBrick ships with macOS system Ruby and supports the byte-range requests
     # made by both decoders. Only this temporary fixture directory is served.
     echo "Serving the temporary test media on loopback for the duration of the smoke."
     /usr/bin/ruby --disable-gems -rwebrick -e '
         server=WEBrick::HTTPServer.new(BindAddress:"127.0.0.1", Port:0, DocumentRoot:ARGV[0],
             AccessLog:[], Logger:WEBrick::Log.new(File::NULL))
+        if ENV["FLUX_RESUME_OUTAGE"] == "1"
+          load ARGV[2]
+          mount_transient_hls(server, ARGV[0])
+        end
         File.write(ARGV[1], server.listeners.first.addr[1].to_s)
         trap("TERM"){server.shutdown}
         server.start
-    ' "$served" "$work/port" &
+    ' "$served" "$work/port" "$repo/Tests/Native/Fixtures/transient-hls.rb" &
     server=$!
     for _ in {1..100}; do [[ -s "$work/port" ]] && break; kill -0 "$server"; sleep 0.05; done
     base="http://127.0.0.1:$(cat "$work/port")"
