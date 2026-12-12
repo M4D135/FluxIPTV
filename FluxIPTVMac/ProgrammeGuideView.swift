@@ -386,14 +386,17 @@ struct ProgrammeGuideView: View {
             return handleAction(action) ? .handled : .ignored
         }
         #endif
-        #if os(macOS) && FLUX_CATALOG_UI_TESTING
-        .background(CatalogDetailControlFrameProbe(identifier: "guide-view-" + (detail?.programme?.title ?? highlighted?.programme?.title ?? ""),
-                                                 selected: detail != nil).allowsHitTesting(false))
-        #endif
     }
 
     private var guidePresentation: some View {
-        guideNavigation
+        #if os(macOS) && FLUX_CATALOG_UI_TESTING
+        let title: String = detail?.programme?.title ?? highlighted?.programme?.title ?? ""
+        let probe = CatalogDetailControlFrameProbe(identifier: "guide-view-" + title, selected: detail != nil)
+        let navigation = guideNavigation.background { probe.allowsHitTesting(false) }
+        #else
+        let navigation = guideNavigation
+        #endif
+        return navigation
         .task(id: returnToListing) {
             guard let listing = returnToListing else { return }
             await Task.yield()
