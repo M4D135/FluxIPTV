@@ -2281,6 +2281,7 @@ private struct FluxPrivacyPolicy: View {
             }
         }
         .padding()
+        .fluxWindow(radius: Desk.pt(26))
         #if os(macOS)
         .frame(minWidth: 480, idealWidth: 640, minHeight: 360, idealHeight: 580)
         #endif
