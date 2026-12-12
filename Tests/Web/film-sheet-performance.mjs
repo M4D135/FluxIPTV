@@ -6,6 +6,8 @@ import { fixtureBrowser } from "./remote-browser-smoke.mjs";
 // FLUX_BASE_WEB points to the baseline's web/ folder, FLUX_CHROMIUM to the
 // Chromium executable. Both checkouts run in fresh intercepted browser contexts.
 if (!process.env.FLUX_BASE_WEB) throw new Error("FLUX_BASE_WEB must contain the baseline web directory");
+const quality=process.env.FLUX_QUALITY_PRESET || "balanced";
+if (!["fluid","balanced","quality"].includes(quality)) throw new Error("FLUX_QUALITY_PRESET must be fluid, balanced or quality");
 const browser=await fixtureBrowser();
 const roots={base:resolve(process.env.FLUX_BASE_WEB),branche:resolve(fileURLToPath(new URL("../../web",import.meta.url)))};
 const n=Number(process.env.FLUX_CATALOG_SIZE || 60000), openings=Number(process.env.FLUX_SHEET_OPENINGS || 40);
@@ -17,7 +19,7 @@ try{
     const context=await browser.newContext({locale:"fr-FR",viewport:{width:1280,height:720}});
     const root=roots[mode], page=await context.newPage(), requests={details:0}, errors=[];
     page.setDefaultTimeout(90000);page.on("pageerror",error=>errors.push(error.message));let heapAfterFirst,heapAfter20,challenging=false;
-    await page.addInitScript(()=>localStorage.setItem("flux.web.preferences",JSON.stringify({quality:"balanced",ficheFacts:"off",trailers:"off",preview:"off"})));
+    await page.addInitScript(quality=>localStorage.setItem("flux.web.preferences",JSON.stringify({quality,ficheFacts:"off",trailers:"off",preview:"off"})),quality);
     await page.route("**/*",async route=>{
       const u=new URL(route.request().url()),action=u.searchParams.get("action");
       if(u.hostname==="media.test") {
@@ -40,6 +42,9 @@ try{
       await page.locator("#connect").click();await page.locator(".home-name").waitFor();
       await page.evaluate(()=>location.hash="films");await page.locator(".media-item").first().waitFor();
       await page.waitForFunction(()=>document.querySelectorAll(".media-item").length>=10);
+      const graphics=await page.locator("body").evaluate(({dataset})=>({quality:dataset.quality,glass:dataset.glass,motion:dataset.motion}));
+      const switchState=quality==="fluid" ? "off" : "on";
+      assert.deepEqual(graphics,{quality,glass:switchState,motion:switchState});
       const summary=await page.locator(".title-block small").innerText();
       assert.equal(Number(summary.replace(/[\s\u00a0\u202f]/g,"").match(/^([0-9]+)/)?.[1]),n,summary);
       await page.waitForTimeout(500);
@@ -86,7 +91,7 @@ try{
       assert.equal(await page.locator("#detail-dialog .film-synopsis p").textContent(),"Synopsis synthétique 2");
       await page.locator("#detail-dialog .detail-top button").first().evaluate(b=>b.click());
       const med=list=>[...list].sort((a,b)=>a-b)[Math.floor(list.length/2)];
-      const result={mode,n,openings,pass:pass+1,cold:data[0],hot:data[1],alternate:Object.fromEntries(["first","enriched","close"].map(k=>[k,med(data.slice(3).map(v=>v[k]))])),heapBeforeMiB:h0,heapFirstMiB:heapAfterFirst,heap20MiB:heapAfter20,heapEndMiB:hEnd,detailsInTimedPass,correctAfterDelayedPreviousReply:true,errors};
+      const result={mode,graphics,n,openings,pass:pass+1,cold:data[0],hot:data[1],alternate:Object.fromEntries(["first","enriched","close"].map(k=>[k,med(data.slice(3).map(v=>v[k]))])),heapBeforeMiB:h0,heapFirstMiB:heapAfterFirst,heap20MiB:heapAfter20,heapEndMiB:hEnd,detailsInTimedPass,correctAfterDelayedPreviousReply:true,errors};
       console.log(JSON.stringify(result));
     } catch (e) { console.error(mode,"main",(await page.locator("main").textContent()).slice(0,240),"dialogs",(await page.locator("dialog[open]").allTextContents()).map(s=>s.slice(0,180)), errors);throw e; }
     finally {await context.close();}
