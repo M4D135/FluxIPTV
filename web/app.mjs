@@ -2519,7 +2519,9 @@ function filmSheet(i) {
   // Lot 2 — ce que le fournisseur laisse vide est combé de l'extérieur, une fois par ouverture,
   // jamais pour les tuiles d'une grille : le résumé de la langue de l'interface (Wikipédia), les
   // faits TMDB avec la clé, et ce que le fournisseur donne prime toujours (MISSION.md, 10/12).
-  let supplied = i, fill = {};
+  const cachedMetadata = metadataCache.get(i.id);
+  let supplied = cachedMetadata ? library.corrected({ ...i, ...cachedMetadata }, reference(i)) : i;
+  let fill = {};
   const draw = ready => renderDetail({ ...supplied, ...Object.fromEntries(Object.entries(fill).filter(([key, value]) => value && !supplied[key])) }, ready);
   draw(!source?.details);
   if (source?.details) {
@@ -2533,8 +2535,13 @@ function filmSheet(i) {
       if (job.signal.aborted || !detail.open || shownItem !== i) return;
       if (data) {
         supplied = library.corrected({ ...i, ...data }, reference(i));
+        // Reopening may reuse the synopsis and artwork. Playback uses the current
+        // catalogue or fresh provider response, and profile edits are applied at display time.
+        const { url, alternatives, ...descriptiveMetadata } = data;
+        metadataCache.delete(i.id);
         if (metadataCache.size >= 300) metadataCache.delete(metadataCache.keys().next().value);
-        metadataCache.set(i.id, supplied); draw(true);
+        metadataCache.set(i.id, descriptiveMetadata);
+        draw(true);
       }
       else preview?.update(i, previewControls, media, true);
     });
