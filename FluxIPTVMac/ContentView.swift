@@ -1796,7 +1796,119 @@ struct FluxScreen: View, Equatable {
         .allowsHitTesting(entranceItem == nil)
     }
 
-    private func responsiveBrowser(geometry: GeometryProxy) -> some View {
+    private func prepareBrowser(geometry: GeometryProxy) {
+        playback.historyIDForItem = { [weak library] item in library?.historyID(for: item) ?? item.id }
+        playback.fallbackOptions = { [weak library] item in library?.variants(for: item) ?? [] }
+        playback.fallbackURLs = { [weak library] item in (try? library?.playbackURLs(for: item)) ?? [] }
+        playback.replayChannel = { [weak library] item in library?.channel(forReplay: item) }
+        browserHeight = geometry.size.height; updateColumns(geometry.size.width)
+        if library.sources.isEmpty { focusID = "add-source"; systemFocus = "add-source" }
+        #if os(macOS) || os(tvOS)
+        // The home screen starts on the section used last.
+        if showsHome { focusID = currentDockID; systemFocus = focusID }
+        #endif
+        #if FLUX_CATALOG_UI_TESTING
+        if fixtureRestoreBrowsing { restoreBrowsingContext() }
+        else if !library.sources.isEmpty, heldItem == nil {
+            #if os(tvOS)
+            // The player hands the remote over as it does when a stream opens.
+            if page == .player { restorePlayerFocus() } else { systemFocus = focusID }
+            #else
+            systemFocus = focusID
+            #endif
+        }
+        #if os(macOS) || os(tvOS)
+        if sidebarCountries {
+            // The list of countries opens on the one in use.
+            focusID = library.countryCode.map { "country-\($0)" } ?? "country-all"
+            systemFocus = focusID
+        }
+        if page == .settings {
+            focusID = FluxDockItem.settings.focusID
+            #if !os(tvOS)
+            systemFocus = focusID
+            #endif
+        }
+        // A folder of the dock, open as a press on its icon opens it.
+        if let folder = UserDefaults.standard.string(forKey: "fluxiptv.fixture.dockFan") {
+            Task { @MainActor in
+                // Once the window has given its first focus, which would close it.
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                let bar = dockPlan(hero: showsHome).arrangement
+                // "dock-folder-first": the first folder of shortcuts,
+                // whose identifier is made when the folder is.
+                let wanted = folder == "dock-folder-first"
+                    ? bar.entries.first { if case .folder = $0 { true } else { false } }?.id : folder
+                guard let wanted, let entry = bar.entry(id: wanted) else { return }
+                focusID = wanted
+                dockActivate(entry)
+            }
+        }
+        if page == .player, playerTracks {
+            // The languages open on the audio in use.
+            focusID = PlayerTracks.entry(audio: playback.audioTracks, subtitles: playback.subtitleTracks,
+                                         canBeOff: playback.subtitlesCanBeOff)
+            systemFocus = focusID
+        }
+        #endif
+        #if os(tvOS)
+        if fixtureZapList, let id = zapFocusID { systemFocus = "zap-\(id)" }
+        #endif
+        if !fixtureActions.isEmpty {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                #if os(macOS)
+                // A key window receives its first native focus a little
+                // after it appears, and that focus would overwrite the
+                // result of keys sent before it. Off screen it never comes.
+                if ProcessInfo.processInfo.environment["FLUX_CATALOG_UI_BACKGROUND"] != "1" {
+                    for _ in 0..<14 where systemFocus == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                }
+                let seen = { (page == .settings ? settingsKeys.focus ?? focusID : focusID) ?? "nothing" }
+                #else
+                let seen = { focusID ?? "nothing" }
+                #endif
+                // Keys follow each other closely, as a run of presses
+                // does; a scenario may leave a pause between them, which
+                // makes each one a fresh press that crosses an edge.
+                // They are timed by the scenario, not by the clock: on a
+                // hosted Mac that draws the window on screen, a key could
+                // wait behind the one before longer than the pause of a
+                // fresh press, and Down on the dock then went on to the
+                // top of the screen, Right at the end of the top line on
+                // to the dock (CI of the 0.9.17 and of the 0.9.18).
+                let gap = UserDefaults.standard.double(forKey: "fluxiptv.fixture.keyGap")
+                let step = gap > 0 ? gap : 0.06
+                var clock = ProcessInfo.processInfo.systemUptime
+                // Where each key left the selection, for the log of a
+                // bench that fails where it cannot be watched.
+                var trace = [seen()]
+                for action in fixtureActions {
+                    if loadingCovers { library.loadingPanel(action) } else { dispatch(action, at: clock) }
+                    try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000))
+                    clock += step
+                    trace.append(seen())
+                }
+                print("Keys trace: " + trace.joined(separator: " › "))
+                // The bench reads the selection once it is told that
+                // every key has been played, however long that took.
+                reportSearchFocusFixture(keysPlayed: true)
+            }
+        }
+        if let query = fixtureSearchSubmission {
+            library.search = query
+            focusFirstItem()
+            // Exercise the same early OK as the remote, while the
+            // debounced library still exposes the previous results.
+            activateFocus()
+            reportSearchFocusFixture()
+        }
+        #else
+        restoreBrowsingContext()
+        #endif
+    }
+
+    private func browserEvents(geometry: GeometryProxy) -> some View {
         browserChrome(width: geometry.size.width)
         .onChange(of: playback.sleepStopID) { _, value in
             if value != nil, page == .player { stopPlayback() }
@@ -1812,122 +1924,22 @@ struct FluxScreen: View, Equatable {
                 if item.isSeriesCollection { loadSeries(item) } else if item.kind == .live { playItem(item) } else { showCase(item) }
             } else {
                 search(); library.contentKind = request.kind
-                library.applyAdvanced(request.query, languages: request.languages)
+                library.applyAdvanced(request.query, languages: request.languages, order: request.order)
             }
+        }
+        .onChange(of: library.personalRevision) { _, _ in
+            guard let item = heldItem, !library.projectionPending else { return }
+            if let updated = library.catalogItem(id: item.id) {
+                if updated != item { heldItem = updated; heldInfo = nil; caseDetailTask?.cancel(); requestCaseDetails(updated, token: caseToken) }
+            } else { dismissCaseImmediately() }
         }
         .onChange(of: library.personalHistoryRevision) { _, _ in playback.adoptMigratedHistory(library.sessionHistory) }
         .onReceive(playback.$history) { library.updatePersonalHistory($0) }
-        .onAppear {
-            playback.historyIDForItem = { [weak library] item in library?.historyID(for: item) ?? item.id }
-            playback.fallbackOptions = { [weak library] item in library?.variants(for: item) ?? [] }
-            playback.fallbackURLs = { [weak library] item in (try? library?.playbackURLs(for: item)) ?? [] }
-            playback.replayChannel = { [weak library] item in library?.channel(forReplay: item) }
-            browserHeight = geometry.size.height; updateColumns(geometry.size.width)
-            if library.sources.isEmpty { focusID = "add-source"; systemFocus = "add-source" }
-            #if os(macOS) || os(tvOS)
-            // The home screen starts on the section used last.
-            if showsHome { focusID = currentDockID; systemFocus = focusID }
-            #endif
-            #if FLUX_CATALOG_UI_TESTING
-            if fixtureRestoreBrowsing { restoreBrowsingContext() }
-            else if !library.sources.isEmpty, heldItem == nil {
-                #if os(tvOS)
-                // The player hands the remote over as it does when a stream opens.
-                if page == .player { restorePlayerFocus() } else { systemFocus = focusID }
-                #else
-                systemFocus = focusID
-                #endif
-            }
-            #if os(macOS) || os(tvOS)
-            if sidebarCountries {
-                // The list of countries opens on the one in use.
-                focusID = library.countryCode.map { "country-\($0)" } ?? "country-all"
-                systemFocus = focusID
-            }
-            if page == .settings {
-                focusID = FluxDockItem.settings.focusID
-                #if !os(tvOS)
-                systemFocus = focusID
-                #endif
-            }
-            // A folder of the dock, open as a press on its icon opens it.
-            if let folder = UserDefaults.standard.string(forKey: "fluxiptv.fixture.dockFan") {
-                Task { @MainActor in
-                    // Once the window has given its first focus, which would close it.
-                    try? await Task.sleep(nanoseconds: 400_000_000)
-                    let bar = dockPlan(hero: showsHome).arrangement
-                    // "dock-folder-first": the first folder of shortcuts,
-                    // whose identifier is made when the folder is.
-                    let wanted = folder == "dock-folder-first"
-                        ? bar.entries.first { if case .folder = $0 { true } else { false } }?.id : folder
-                    guard let wanted, let entry = bar.entry(id: wanted) else { return }
-                    focusID = wanted
-                    dockActivate(entry)
-                }
-            }
-            if page == .player, playerTracks {
-                // The languages open on the audio in use.
-                focusID = PlayerTracks.entry(audio: playback.audioTracks, subtitles: playback.subtitleTracks,
-                                             canBeOff: playback.subtitlesCanBeOff)
-                systemFocus = focusID
-            }
-            #endif
-            #if os(tvOS)
-            if fixtureZapList, let id = zapFocusID { systemFocus = "zap-\(id)" }
-            #endif
-            if !fixtureActions.isEmpty {
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    #if os(macOS)
-                    // A key window receives its first native focus a little
-                    // after it appears, and that focus would overwrite the
-                    // result of keys sent before it. Off screen it never comes.
-                    if ProcessInfo.processInfo.environment["FLUX_CATALOG_UI_BACKGROUND"] != "1" {
-                        for _ in 0..<14 where systemFocus == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
-                    }
-                    let seen = { (page == .settings ? settingsKeys.focus ?? focusID : focusID) ?? "nothing" }
-                    #else
-                    let seen = { focusID ?? "nothing" }
-                    #endif
-                    // Keys follow each other closely, as a run of presses
-                    // does; a scenario may leave a pause between them, which
-                    // makes each one a fresh press that crosses an edge.
-                    // They are timed by the scenario, not by the clock: on a
-                    // hosted Mac that draws the window on screen, a key could
-                    // wait behind the one before longer than the pause of a
-                    // fresh press, and Down on the dock then went on to the
-                    // top of the screen, Right at the end of the top line on
-                    // to the dock (CI of the 0.9.17 and of the 0.9.18).
-                    let gap = UserDefaults.standard.double(forKey: "fluxiptv.fixture.keyGap")
-                    let step = gap > 0 ? gap : 0.06
-                    var clock = ProcessInfo.processInfo.systemUptime
-                    // Where each key left the selection, for the log of a
-                    // bench that fails where it cannot be watched.
-                    var trace = [seen()]
-                    for action in fixtureActions {
-                        if loadingCovers { library.loadingPanel(action) } else { dispatch(action, at: clock) }
-                        try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000))
-                        clock += step
-                        trace.append(seen())
-                    }
-                    print("Keys trace: " + trace.joined(separator: " › "))
-                    // The bench reads the selection once it is told that
-                    // every key has been played, however long that took.
-                    reportSearchFocusFixture(keysPlayed: true)
-                }
-            }
-            if let query = fixtureSearchSubmission {
-                library.search = query
-                focusFirstItem()
-                // Exercise the same early OK as the remote, while the
-                // debounced library still exposes the previous results.
-                activateFocus()
-                reportSearchFocusFixture()
-            }
-            #else
-            restoreBrowsingContext()
-            #endif
-        }
+        .onAppear { prepareBrowser(geometry: geometry) }
+    }
+
+    private func responsiveBrowser(geometry: GeometryProxy) -> some View {
+        browserEvents(geometry: geometry)
         .onChange(of: geometry.size.height) { _, height in browserHeight = height; updateColumns(geometry.size.width) }
         .onChange(of: geometry.size.width) { _, width in updateColumns(width) }
         .onChange(of: library.contentKind) { _, _ in
