@@ -41,9 +41,11 @@ function identity(item, sourceID) {
 }
 
 /** Index only groups/aliases. All arrays still refer to the raw catalogue's items. */
-export function buildCatalogVersions(items = [], { sourceID = "current", previous } = {}) {
+function* prepareVersions(items, { sourceID = "current", previous } = {}) {
+  let work = 0;
   const byID = new Map(), buckets = new Map();
   for (const item of items) {
+    if (++work % 512 === 0) yield;
     if (!item || typeof item.id !== "string" || !item.id || byID.has(item.id)) continue;
     byID.set(item.id, item);
     const info = identity(item, sourceID);
@@ -57,6 +59,7 @@ export function buildCatalogVersions(items = [], { sourceID = "current", previou
   const partitions = new Map();
   for (const [base, bucket] of buckets) {
     for (const { item, info } of bucket.rows) {
+      if (++work % 512 === 0) yield;
       const year = bucket.years.size > 1 ? info.year ?? "id:" + item.id : bucket.years.values().next().value ?? "?";
       const director = bucket.directors.size > 1 ? info.director ?? "id:" + item.id : bucket.directors.values().next().value ?? "?";
       const key = JSON.stringify([base, year, director]);
@@ -70,6 +73,7 @@ export function buildCatalogVersions(items = [], { sourceID = "current", previou
     representativeByKey.set(key, representative.id);
     if (rows.length > 1) groups.set(representative.id, rows);
     for (const item of rows) {
+      if (++work % 512 === 0) yield;
       workByID.set(item.id, key);
       if (item.id !== representative.id) aliases.set(item.id, representative.id);
     }
@@ -88,6 +92,21 @@ export function buildCatalogVersions(items = [], { sourceID = "current", previou
     key(id) { return workByID.get(id); },
   };
   return index;
+}
+
+export function buildCatalogVersions(items = [], options = {}) {
+  const run = prepareVersions(items, options);
+  for (;;) { const step = run.next(); if (step.done) return step.value; }
+}
+
+export async function buildCatalogVersionsAsync(items, options, pause, signal) {
+  const run = prepareVersions(items, options);
+  for (;;) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const step = run.next();
+    if (step.done) return step.value;
+    await pause();
+  }
 }
 
 /** Apply filters to real variants first, then collapse their works once. */

@@ -23856,6 +23856,1606 @@
      }
     }
    }
+  },
+  "Absent de cette source": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Absent de cette source"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unavailable from this source"
+     }
+    }
+   }
+  },
+  "Acquitter le bilan": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Acquitter le bilan"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Acknowledge changes"
+     }
+    }
+   }
+  },
+  "Acquitter les nouveaux épisodes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Acquitter les nouveaux épisodes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mark new episodes as seen in the list"
+     }
+    }
+   }
+  },
+  "Acteur ou réalisateur": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Acteur ou réalisateur"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Actor or director"
+     }
+    }
+   }
+  },
+  "Activer": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Activer"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enable"
+     }
+    }
+   }
+  },
+  "Adulte": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Adulte"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Adult"
+     }
+    }
+   }
+  },
+  "Affiche publique": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Affiche publique"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Public poster image"
+     }
+    }
+   }
+  },
+  "Afficher de nouveau": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Afficher de nouveau"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unhide"
+     }
+    }
+   }
+  },
+  "Ajouter les profils": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ajouter les profils"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Add profiles"
+     }
+    }
+   }
+  },
+  "Ajouter à la collection": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ajouter à la collection"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Add to collection"
+     }
+    }
+   }
+  },
+  "Annuler la dernière modification": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Annuler la dernière modification"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Undo the last change"
+     }
+    }
+   }
+  },
+  "Année maximale": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Année maximale"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Latest year"
+     }
+    }
+   }
+  },
+  "Année minimale": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Année minimale"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Earliest year"
+     }
+    }
+   }
+  },
+  "Aperçu avant import": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aperçu avant import"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preview import"
+     }
+    }
+   }
+  },
+  "Appliquer": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Appliquer"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Apply"
+     }
+    }
+   }
+  },
+  "Appliquer la correction": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Appliquer la correction"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Save correction"
+     }
+    }
+   }
+  },
+  "Au": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Au"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Through"
+     }
+    }
+   }
+  },
+  "Autoriser pour": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Autoriser pour"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Allow for"
+     }
+    }
+   }
+  },
+  "Choisissez un fichier de 2 Mio au maximum.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Choisissez un fichier de 2 Mio au maximum."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Choose a file up to 2 MiB."
+     }
+    }
+   }
+  },
+  "Code parental": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Code parental"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Parent PIN"
+     }
+    }
+   }
+  },
+  "Code parental incorrect.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Code parental incorrect."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Incorrect parent PIN."
+     }
+    }
+   }
+  },
+  "Collection": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Collection"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Collection"
+     }
+    }
+   }
+  },
+  "Collections": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Collections"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Collections"
+     }
+    }
+   }
+  },
+  "Confirmer la suppression": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Confirmer la suppression"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Confirm deletion"
+     }
+    }
+   }
+  },
+  "Contraste renforcé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Contraste renforcé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "High contrast"
+     }
+    }
+   }
+  },
+  "Créer la collection": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Créer la collection"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Create collection"
+     }
+    }
+   }
+  },
+  "Créer le profil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Créer le profil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Create profile"
+     }
+    }
+   }
+  },
+  "Descendre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Descendre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Move down"
+     }
+    }
+   }
+  },
+  "Donnez un nom au dossier.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Donnez un nom au dossier."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enter a folder name."
+     }
+    }
+   }
+  },
+  "Dossiers intelligents": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dossiers intelligents"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Smart folders"
+     }
+    }
+   }
+  },
+  "Du": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Du"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "From"
+     }
+    }
+   }
+  },
+  "Durée maximale (min)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Durée maximale (min)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Maximum runtime (min)"
+     }
+    }
+   }
+  },
+  "Durée minimale (min)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Durée minimale (min)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Minimum runtime (min)"
+     }
+    }
+   }
+  },
+  "Désactiver": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Désactiver"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Disable"
+     }
+    }
+   }
+  },
+  "Déverrouiller": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Déverrouiller"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unlock"
+     }
+    }
+   }
+  },
+  "Déverrouillez la gestion dans Profils.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Déverrouillez la gestion dans Profils."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unlock management in Profiles."
+     }
+    }
+   }
+  },
+  "Effacer les critères": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Effacer les critères"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Clear criteria"
+     }
+    }
+   }
+  },
+  "Employer cette version": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Employer cette version"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Use this version"
+     }
+    }
+   }
+  },
+  "Enfant": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enfant"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Child"
+     }
+    }
+   }
+  },
+  "Enregistrer le code parental": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enregistrer le code parental"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Save parent PIN"
+     }
+    }
+   }
+  },
+  "Enregistrer le dossier": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enregistrer le dossier"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Save folder"
+     }
+    }
+   }
+  },
+  "Enregistrer les préférences": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enregistrer les préférences"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Save preferences"
+     }
+    }
+   }
+  },
+  "Exporter la sauvegarde": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Exporter la sauvegarde"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Export backup"
+     }
+    }
+   }
+  },
+  "Fichier de sauvegarde": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Fichier de sauvegarde"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Backup file"
+     }
+    }
+   }
+  },
+  "Films et découvertes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Films et découvertes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Movies and discovery"
+     }
+    }
+   }
+  },
+  "Filtres de recherche": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Filtres de recherche"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Search filters"
+     }
+    }
+   }
+  },
+  "Genre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Genre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Genre"
+     }
+    }
+   }
+  },
+  "Gérer les profils": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Gérer les profils"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Manage profiles"
+     }
+    }
+   }
+  },
+  "Identifiant TMDB": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Identifiant TMDB"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "TMDB ID"
+     }
+    }
+   }
+  },
+  "Impossible de garder les modifications.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Impossible de garder les modifications."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Could not save your changes."
+     }
+    }
+   }
+  },
+  "Impossible de préparer le catalogue local.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Impossible de préparer le catalogue local."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Could not prepare the local catalogue."
+     }
+    }
+   }
+  },
+  "Les profils sont ajoutés. Les profils existants sont conservés.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les profils sont ajoutés. Les profils existants sont conservés."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profiles will be added. Existing profiles are preserved."
+     }
+    }
+   }
+  },
+  "Masquer": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Masquer"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hide"
+     }
+    }
+   }
+  },
+  "Masquer ce titre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Masquer ce titre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hide this title"
+     }
+    }
+   }
+  },
+  "Masquer cette catégorie": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Masquer cette catégorie"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hide this category"
+     }
+    }
+   }
+  },
+  "Masquer les spoilers": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Masquer les spoilers"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hide spoilers"
+     }
+    }
+   }
+  },
+  "Monter": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Monter"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Move up"
+     }
+    }
+   }
+  },
+  "Ne plus suivre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ne plus suivre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unfollow"
+     }
+    }
+   }
+  },
+  "Nom du dossier intelligent": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nom du dossier intelligent"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Smart folder name"
+     }
+    }
+   }
+  },
+  "Nom du profil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nom du profil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profile name"
+     }
+    }
+   }
+  },
+  "Non vu": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Non vu"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unwatched"
+     }
+    }
+   }
+  },
+  "Nouveau code parental (6 à 12 chiffres)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nouveau code parental (6 à 12 chiffres)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "New parent PIN (6 to 12 digits)"
+     }
+    }
+   }
+  },
+  "Nouvelle collection": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nouvelle collection"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "New collection"
+     }
+    }
+   }
+  },
+  "Options du titre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Options du titre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Title options"
+     }
+    }
+   }
+  },
+  "Organiser": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Organiser"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Organize"
+     }
+    }
+   }
+  },
+  "Ouvrir le profil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ouvrir le profil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Open profile"
+     }
+    }
+   }
+  },
+  "Profil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profile"
+     }
+    }
+   }
+  },
+  "Profils": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profils"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profiles"
+     }
+    }
+   }
+  },
+  "Programme": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Programme"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Programme"
+     }
+    }
+   }
+  },
+  "Quitter la sélection": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Quitter la sélection"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Leave selection"
+     }
+    }
+   }
+  },
+  "Rechercher dans le guide": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Rechercher dans le guide"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Search the guide"
+     }
+    }
+   }
+  },
+  "Renommer le profil sélectionné": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Renommer le profil sélectionné"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Rename selected profile"
+     }
+    }
+   }
+  },
+  "Retirer": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Retirer"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Remove"
+     }
+    }
+   }
+  },
+  "Retirer l’autorisation": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Retirer l’autorisation"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Remove permission"
+     }
+    }
+   }
+  },
+  "Réduire les mouvements": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Réduire les mouvements"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reduce motion"
+     }
+    }
+   }
+  },
+  "Réinitialiser la correction": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Réinitialiser la correction"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reset correction"
+     }
+    }
+   }
+  },
+  "Résumé corrigé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Résumé corrigé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Synopsis override"
+     }
+    }
+   }
+  },
+  "Révéler cet épisode": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Révéler cet épisode"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reveal this episode"
+     }
+    }
+   }
+  },
+  "Source sauvegardée à associer à la source ouverte": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Source sauvegardée à associer à la source ouverte"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Backup source to match to the open source"
+     }
+    }
+   }
+  },
+  "Suivre cette série": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Suivre cette série"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Follow this series"
+     }
+    }
+   }
+  },
+  "Supprimer cette collection": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Supprimer cette collection"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete this collection"
+     }
+    }
+   }
+  },
+  "Supprimer le profil sélectionné": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Supprimer le profil sélectionné"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete selected profile"
+     }
+    }
+   }
+  },
+  "Séries suivies": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Séries suivies"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Followed series"
+     }
+    }
+   }
+  },
+  "Taille du texte": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Taille du texte"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Text size"
+     }
+    }
+   }
+  },
+  "Temps disponible (min, 0 pour tous)": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Temps disponible (min, 0 pour tous)"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Available minutes (0 for all)"
+     }
+    }
+   }
+  },
+  "Texte": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Texte"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Text"
+     }
+    }
+   }
+  },
+  "Titre corrigé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Titre corrigé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Title override"
+     }
+    }
+   }
+  },
+  "Tous": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tous"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "All"
+     }
+    }
+   }
+  },
+  "Type de profil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Type de profil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profile type"
+     }
+    }
+   }
+  },
+  "Version": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Version"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Version"
+     }
+    }
+   }
+  },
+  "Visionnage": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Visionnage"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Watch status"
+     }
+    }
+   }
+  },
+  "Voir les ajouts": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Voir les ajouts"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "View additions"
+     }
+    }
+   }
+  },
+  "Vérifiez les bornes des filtres.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vérifiez les bornes des filtres."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Check the filter ranges."
+     }
+    }
+   }
+  },
+  "%@ sélectionnés": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ sélectionnés"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ selected"
+     }
+    }
+   }
+  },
+  "%@ ajouts · %@ retraits": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ ajouts · %@ retraits"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ additions · %@ removals"
+     }
+    }
+   }
+  },
+  "%@ profils · %@ correspondances · %@ absences": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ profils · %@ correspondances · %@ absences"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ profiles · %@ matched · %@ unavailable"
+     }
+    }
+   }
+  },
+  "Guide partiel des chaînes consultées sur cette source.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guide partiel des chaînes consultées sur cette source."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Partial guide for channels viewed on this source."
+     }
+    }
+   }
+  },
+  "Aucun programme dans le guide disponible.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aucun programme dans le guide disponible."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No programmes in the available guide."
+     }
+    }
+   }
+  },
+  "Bibliothèque personnelle": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bibliothèque personnelle"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Personal library"
+     }
+    }
+   }
+  },
+  "Refuser": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Refuser"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Decline"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

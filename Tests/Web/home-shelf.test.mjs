@@ -8,7 +8,7 @@ const film = (number, title = "Film " + number, extra = {}) => ({ id: "movie-" +
 const channel = number => ({ id: "live-" + number, kind: "live", title: "Chaîne " + number, group: "Général", art: "" });
 
 test("the last films come first, each once whatever its versions", () => {
-  const items = [film(1), film(50, "FR - Dune (2021) 4K"), film(60, "Dune (2021)"), film(7), film(30, "Blanc", { art: "" }), film(40, "Privé", { group: "XXX Adultes" })];
+  const items = [film(1, undefined, {added:1}), film(50, "FR - Dune (2021) 4K", {added:50}), film(60, "Dune (2021)", {added:60}), film(7, undefined, {added:7}), film(30, "Blanc", { art: "" }), film(40, "Privé", { group: "XXX Adultes" })];
   assert.deepEqual(newest(items, { limit: 3 }).map(item => item.id), ["movie-60", "movie-7", "movie-1"]);
   assert.deepEqual(newest(items, { limit: 2, accepts: item => item.id !== "movie-60" }).map(item => item.id), ["movie-50", "movie-7"]);
 });

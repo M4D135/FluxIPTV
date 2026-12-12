@@ -38,13 +38,12 @@ function distinct(items, limit) {
   }
   return result;
 }
-const numberOf = item => Number(/-(\d{1,12})$/.exec(item.id)?.[1] ?? NaN);
-/** The titles that came last: a panel numbers them as they come. Each film once. */
+/** Provider dates are the only evidence of a recent addition on the first observation. */
 export function newest(items, { limit = limits.newest, pictures = true, accepts = () => true } = {}) {
   const kept = [], room = limit * spare;
   for (const item of items) {
     if (pictures && !item.art) continue;
-    const number = numberOf(item);
+    const number = Number.isFinite(item.added) && item.added > 0 ? item.added : -1;
     if (!(number >= 0) || (kept.length === room && number <= kept[room - 1].number)) continue;
     if (isAdult(item.group) || !accepts(item)) continue;
     let low = 0, high = kept.length;

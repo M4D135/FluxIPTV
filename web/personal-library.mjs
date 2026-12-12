@@ -95,12 +95,14 @@ function validatePortable(raw) {
   return { favoriteLists, dockSections, history, audioPreferences: { audioLanguage: language(a.audioLanguage), subtitleLanguage: language(a.subtitleLanguage), subtitleMode: choice(a.subtitleMode, ["auto", "off", "forced", "always"], "Sous-titres") } };
 }
 function validateRule(v) {
-  object(v, ["id", "name", "kind", "query", "order", "sourceID"], "Dossier automatique");
+  object(v, ["id", "name", "kind", "query", "order", "sourceID", "languageCodes", "enabled"], "Dossier automatique");
   const q = object(v.query, ["text", "genre", "person", "minYear", "maxYear", "minMinutes", "maxMinutes", "watched"], "Règle");
   const query = { text: text(q.text, 256, "Recherche", true), genre: text(q.genre, 100, "Genre", true), person: text(q.person, 100, "Personne", true), watched: choice(q.watched, ["any", "seen", "unseen", "progress"], "État de visionnage") };
   for (const key of ["minYear", "maxYear", "minMinutes", "maxMinutes"]) if (q[key] != null) query[key] = number(q[key], key.endsWith("Year") ? 1800 : 1, key.endsWith("Year") ? 2199 : 1440, key, true);
   if (query.minYear > query.maxYear || query.minMinutes > query.maxMinutes) fail("Les bornes d’une règle sont inversées.");
-  return { id: id(v.id), name: text(v.name, 60, "Nom"), kind: choice(v.kind, ["live", "movie", "series"], "Type"), query, order: choice(v.order, ["provider", "name", "recent"], "Tri"), ...(v.sourceID != null ? { sourceID: id(v.sourceID) } : {}) };
+  const languageCodes = v.languageCodes == null ? undefined : ids(v.languageCodes,"Langues",60);
+  if (languageCodes?.some(code => !/^(?:[a-z]{2,3}|und)$/.test(code))) fail("Langue de recherche invalide.");
+  return { id: id(v.id), name: text(v.name, 60, "Nom"), kind: choice(v.kind, ["live", "movie", "series"], "Type"), query, ...(languageCodes ? {languageCodes} : {}), ...(v.enabled != null ? {enabled:bool(v.enabled,"Dossier activé")} : {}), order: choice(v.order, ["provider", "name", "recent"], "Tri"), ...(v.sourceID != null ? { sourceID: id(v.sourceID) } : {}) };
 }
 export function validatePersonalProfile(raw) {
   const p = object(raw, ["id", "name", "isChild", "allowedIDs", "hiddenIDs", "hiddenGroups", "collections", "followedSeries", "overrides", "smartShelves", "preferences", "portableState"], "Profil");
@@ -159,12 +161,12 @@ export function createPersonalLibrary({ storage = globalThis.localStorage, legac
   let document = initial ? validatePersonalDocument(initial) : { schemaVersion: 1, activeProfileID: "principal", profiles: [createPersonalProfile("Principal", false, "principal")] };
   let local = read(LOCAL_KEY) || { legacy: {}, snapshots: {}, changes: {} };
   let credential = read(PIN_KEY), unlockedUntil = 0, undoEntry, switching = false;
-  let permissionCache;
+  let permissionCache, overrideCache;
   if (!initial) { if (legacyState) local.legacy.principal = clone(legacyState); storage.setItem(LOCAL_KEY, JSON.stringify(local)); storage.setItem(PERSONAL_LIBRARY_KEY, JSON.stringify(document)); }
   const active = () => document.profiles.find(p => p.id === document.activeProfileID);
   const isUnlocked = () => !credential || unlockedUntil > now();
   function requireManagement() { if (active().isChild || !isUnlocked()) fail("Déverrouillez le profil adulte pour modifier cette organisation."); }
-  function emit() { permissionCache = undefined; onChange(clone(document)); }
+  function emit() { permissionCache = undefined; overrideCache = undefined; onChange(clone(document)); }
   function commit(candidate, undo = false) {
     const clean = validatePersonalDocument(candidate);
     storage.setItem(PERSONAL_LIBRARY_KEY, JSON.stringify(clean));
@@ -232,7 +234,7 @@ export function createPersonalLibrary({ storage = globalThis.localStorage, legac
     setAllowedIDs(profileID, values) { return mutate((_, d) => { const p = d.profiles.find(p => p.id === profileID); if (!p?.isChild) fail("Profil enfant introuvable."); p.allowedIDs = [...new Set(values)]; }); },
     canPlay(itemID, { group = "", sourceID = "", seriesID } = {}) { const p = permissions(); return !p.hidden.has(itemID) && !(seriesID && p.hidden.has(seriesID)) && !p.groups.has(sourceID + "\n" + group) && (!p.child || p.allowed.has(itemID) || (!!seriesID && p.allowed.has(seriesID))); },
     allows(itemID, context) { return api.canPlay(itemID, context); },
-    corrected(item, itemID = item?.id) { const o = active().overrides.find(o => o.id === itemID); return !o ? item : { ...item, ...(o.title ? { name: o.title } : {}), ...(o.synopsis != null ? { plot: o.synopsis, synopsis: o.synopsis } : {}), ...(o.artworkURL ? { logo: o.artworkURL, cover: o.artworkURL } : {}), ...(o.tmdbID ? { tmdb: o.tmdbID, tmdbID: o.tmdbID } : {}) }; },
+    corrected(item, itemID = item?.id) { overrideCache ||= new Map(active().overrides.map(o => [o.id, o])); const o = overrideCache.get(itemID); return !o ? item : { ...item, ...(o.title ? { title: o.title, name: o.title } : {}), ...(o.synopsis != null ? { plot: o.synopsis, synopsis: o.synopsis } : {}), ...(o.artworkURL ? { art: o.artworkURL, logo: o.artworkURL, cover: o.artworkURL } : {}), ...(o.tmdbID ? { tmdb: o.tmdbID, tmdbID: o.tmdbID } : {}) }; },
     setOverride(itemID, patch) { return mutate(p => { p.overrides = p.overrides.filter(o => o.id !== itemID); if (patch && Object.keys(patch).length) p.overrides.push({ ...patch, id: itemID }); }, { undo: true }); },
     hideItems(values, hidden = true) { return mutate(p => { const set = new Set(p.hiddenIDs); for (const value of ids([...new Set(values)])) hidden ? set.add(value) : set.delete(value); p.hiddenIDs = [...set]; }, { undo: true }); },
     hideGroup(sourceID, name, hidden = true) { return mutate(p => { p.hiddenGroups = p.hiddenGroups.filter(g => g.sourceID !== sourceID || g.name !== name); if (hidden) p.hiddenGroups.push({ sourceID, name }); }, { undo: true }); },

@@ -51,6 +51,15 @@ import { mountContinuousGrid } from "./continuous-grid.mjs";
 import { automaticPreset, effectivePreset, followsPreset, isTelevision, machinePlatform, measureSpeed, migratedChoice,
   presetSettings } from "./device-quality.mjs";
 
+import { portableScope, capturePortable, restorePortable, inspectReferences } from "./personal-backup.mjs";
+import { personalLibrary as library } from "./profile-session.mjs";
+import { reconcileKeys } from "./profile-aliases.mjs";
+import { projectCatalogue, itemReference } from "./profile-catalog.mjs";
+import { readObservation, saveAliases, recordObservation, acknowledgeObservation } from "./catalog-observations.mjs";
+import { setVersionPreference } from "./catalog-versions.mjs";
+import { matchesCatalogQuery, normalizeCatalogQuery } from "./catalog-discovery.mjs";
+import { openProfilePanel, openItemTools, filterPanel, openPersonalList } from "./personal-panels.mjs";
+
 const platform = new URLSearchParams(location.search).get("platform");
 const androidTV = platform === "androidtv";
 if (androidTV) {
@@ -282,7 +291,7 @@ function activeKind() {
   return rooms[activeScope]?.kind || "live";
 }
 function count(kind) {
-  return source?.items.filter((i) => i.kind === kind).length || 0;
+  return projection?.byKind[kind]?.length || 0;
 }
 function savePref(k, v) {
   // A switch of the preset changed by hand leaves « Automatique » for the preset it was in:
@@ -309,6 +318,7 @@ function savePref(k, v) {
   if (route() === "reglages") dress("reglages");
 }
 function applyPrefs() {
+  applyComfort();
   for (const k of ["motion", "glass", "dock", "dockPosition", "magnify", "focusLook"])
     document.body.dataset[k] = prefs[k];
   document.body.dataset.selection = prefs.selectionColor;
@@ -350,30 +360,115 @@ function readRoom(path) {
   folded = v.folded || false;
   lastFocus = v.selectedID || v.lastFocus || "";
 }
+let projection, projectionJob, visibleItems = [], observation;
+let versionPreferences = storeGet("versions", {version: 1, choices: {}});
+let activeQuery = normalizeCatalogQuery(), resultSelection;
+const revealedEpisodes = new Set(), itemHistoryKeys = new Map(), metadataCache = new Map();
+const sourceScope = () => portableScope(source?.filterID);
+const reference = item => itemReference(sourceScope(), projection?.stableID(item.id) || item.id);
+function permitted(item) {
+  if (!item || !source) return false;
+  const scope = sourceScope(), parent = item.parentalSeries || item.parentalChannel;
+  if (parent && !projection?.byID.has(parent)) return false;
+  if (!parent && !projection?.byID.has(item.id)) return false;
+  return library.canPlay(itemReference(scope, item.id), { sourceID: scope, group: item.group, seriesID: parent && itemReference(scope, parent) });
+}
 function keyFor(i) {
-  if (!itemKeys.has(i.id)) itemKeys.set(i.id, digest(sourceKey + "\n" + i.id));
-  return itemKeys.get(i.id);
+  const id = projection?.stableID(i.id) || i.id;
+  const origin = projection;
+  if (!itemKeys.has(id)) itemKeys.set(id, digest(sourceKey + "\n" + id).then(key => { if (projection===origin) itemHistoryKeys.set(id, key); return key; }));
+  return itemKeys.get(id);
+}
+let comfortSettings;
+async function migrateVariantKeys(catalog, job) {
+  if (!catalog.ledger.length) return;
+  const aliases = new Map(), hashes = new Map(), namespace = sourceKey;
+  async function hashed(id) {
+    if (!hashes.has(id)) hashes.set(id,digest(namespace+"\n"+id));
+    return hashes.get(id);
+  }
+  for (const [at,[id]] of catalog.ledger.entries()) {
+    if (at && at % 128 === 0) { await pause(); if (job.signal.aborted) return; }
+    const current = catalog.resolve(id);
+    if (!current) continue;
+    const canonical = catalog.stableID(current.id);
+    if (canonical !== id) aliases.set(await hashed(id),await hashed(canonical));
+  }
+  if (!aliases.size || job.signal.aborted) return;
+  const before = {collections:favorites,sections:readSections(),progress:storeGet("progress",{}),viewed,recents:recent};
+  const after = reconcileKeys(before,aliases);
+  for (const key of Object.keys(after)) {
+    if (JSON.stringify(before[key])===JSON.stringify(after[key])) continue;
+    if (!keptOrTold(storePut(key,after[key]))) continue;
+    if (key==="collections") favorites=after.collections;
+    if (key==="recents") recent=after.recents;
+    if (key==="viewed") { for (const id of Object.keys(viewed)) delete viewed[id]; Object.assign(viewed,after.viewed); }
+  }
+}
+function profileSettings() { return comfortSettings ||= library.activeProfile.preferences; }
+function applyComfort() {
+  const p = profileSettings();
+  document.body.style.setProperty("--profile-text", p.textScale);
+  document.body.classList.toggle("profile-contrast", p.highContrast);
+  document.body.classList.toggle("profile-reduce-motion", p.reduceMotion);
+}
+const observationKey = () => "catalog:" + library.activeProfileID + ":" + sourceScope();
+async function rebuildProjection(observe = false) {
+  projectionJob?.abort();
+  const job = projectionJob = new AbortController(), origin = source;
+  indexed = null; projection = null; visibleItems = []; itemKeys.clear(); itemHistoryKeys.clear(); homePicks = null; resultSelection = null;
+  shelfCache.clear(); observeSeriesJob?.abort();
+  if (!origin) return;
+  const scope = sourceScope(), aliasKey = "aliases:" + scope, watchKey = observationKey();
+  try {
+    const ledger = await readObservation(aliasKey).catch(() => undefined);
+    if (job.signal.aborted) return;
+    const made = await projectCatalogue(origin.items, scope, library, ledger, pause, job.signal);
+    if (job.signal.aborted || source !== origin) return;
+    await migrateVariantKeys(made,job);
+    if (job.signal.aborted || source !== origin) return;
+    projection = made; visibleItems = made.rows; indexed = null;
+    if (made.ledger.length) void saveAliases(aliasKey, made.ledger).catch(() => keptOrTold(false));
+    if (observe && !origin.partial && made.rows.length) {
+      observation = await recordObservation(watchKey, made.collapse(made.rows).map(i => made.stableID(i.id)));
+    } else observation = await readObservation(watchKey);
+    if (job.signal.aborted || source !== origin) return;
+    if (observe) void observeFollowed(origin,scope);
+    prepareIndex(); render();
+  } catch (error) {
+    if (job.signal.aborted) return;
+    if (!projection) notice(uiText("Bibliothèque"), uiText("Impossible de préparer le catalogue local."));
+    else { keptOrTold(false); prepareIndex(); render(); }
+  }
+}
+function spoiler(ep, key) {
+  return profileSettings().hideSpoilers && !viewed[key]?.completed && !revealedEpisodes.has(key);
+}
+function cleanEpisode(ep, key) {
+  return spoiler(ep, key) ? { ...ep, title: uiText("Épisode %@", ep.episode), synopsis: "", art: "", backdrop: "" } : ep;
 }
 // The keys of a whole list held a box for seconds in one go (Favoris: 0,9 s at ×6 for 50 000
 // titles, 10/12): they are made by small batches, the page drawing in between, and at rest after a
 // list arrives when favourites or recent titles will ask for them.
 const pause = () => globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise(resolve => {
   const channel = new MessageChannel();
-  channel.port1.onmessage = () => resolve();
+  channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); resolve(); };
   channel.port2.postMessage(0);
 });
 async function indexItems() {
   if (!source) return new Map();
   if (indexed) return indexed;
-  const list = source.items;
-  const version = source;
+  const list = visibleItems;
+  const version = projection;
   indexed = (async () => {
     const m = new Map();
     for (let n = 0; n < list.length; n += 200) {
-      if (source !== version) return new Map();
+      if (projection !== version) return new Map();
       const batch = list.slice(n, n + 200);
       const keys = await Promise.all(batch.map(keyFor));
-      batch.forEach((i, j) => m.set(keys[j], i));
+      if (projection!==version) return new Map();
+      batch.forEach((i, j) => m.set(keys[j], version.choose(i, versionPreferences)));
+      for (const i of batch) if (version.stableID(i.id) !== i.id) m.set(await digest(sourceKey + "\n" + i.id), i);
       await pause();
     }
     return m;
@@ -387,7 +482,181 @@ function prepareIndex() {
   const idle = window.requestIdleCallback || (run => setTimeout(run, 300));
   idle(() => { void indexItems(); }, { timeout: 4000 });
 }
+const episodeRefs = new Map(Object.entries(storeGet("episodeRefs",{}))), guideCache = new Map();
+let previousSelectionAction, observeSeriesJob;
+const shelfCache = new Map();
+async function observeFollowed(origin, scope) {
+  observeSeriesJob?.abort();
+  const job = observeSeriesJob = new AbortController();
+  if (!origin.episodes || origin.partial) return;
+  for (const f of library.activeProfile.followedSeries) {
+    if (f.sourceID !== scope || source !== origin || job.signal.aborted) continue;
+    const series = itemForReference(f.id); if (!series) continue;
+    try {
+      const episodes = await origin.episodes(series.id,job.signal);
+      if (episodes?.length && !job.signal.aborted && source === origin) library.observeEpisodes(f.id,episodes.map(ep=>itemReference(scope,ep.id)));
+    } catch { if (job.signal.aborted) return; }
+    await pause();
+  }
+}
+function rememberGuide(item,list) {
+  if (!permitted(item) || !Array.isArray(list)) return;
+  if (guideCache.size >= 128 && !guideCache.has(item.id)) guideCache.delete(guideCache.keys().next().value);
+  guideCache.set(item.id,list);
+}
+function programmeSearch() {
+  const panel=openPersonalList(uiText("Rechercher dans le guide"),[],openItem);
+  panel.body.prepend(el("p",uiText("Guide partiel des chaînes consultées sur cette source.")));
+  const term=panel.field(uiText("Programme")), start=panel.field(uiText("Du"),new Date().toISOString().slice(0,10),"date"),
+    end=panel.field(uiText("Au"),new Date(Date.now()+86400000).toISOString().slice(0,10),"date");
+  const results=el("div"); panel.body.append(results);
+  panel.action(uiText("Rechercher"),()=>{
+    const from=new Date(start.value+"T00:00:00").getTime(), until=new Date(end.value+"T23:59:59.999").getTime();
+    if (!Number.isFinite(from) || !Number.isFinite(until) || from>until) throw Error(uiText("Vérifiez les bornes des filtres."));
+    results.replaceChildren();
+    for(const [id,list] of guideCache) {
+      const channel=projection?.byID.get(id); if(!permitted(channel)) continue;
+      for(const row of list) if(row.start<=until && row.end>=from && normalized(row.title).includes(normalized(term.value))) {
+        results.append(button(channel.title+" · "+new Date(row.start).toLocaleString(interfaceLocale)+" · "+row.title,()=>{panel.close();openItem(channel);}));
+      }
+    }
+    if(!results.children.length) results.append(el("p",uiText("Aucun programme dans le guide disponible.")));
+  });
+}
+const localID = ref => ref.startsWith(sourceScope()+":") ? ref.slice(sourceScope().length+1) : null;
+const itemForReference = ref => projection?.resolve(localID(ref));
+function hasFilters() {
+  return Object.entries(activeQuery).some(([k,v]) => k === "watched" ? v !== "any" : !!v);
+}
+function matchesQuery(i, criteria = activeQuery) {
+  const key = itemHistoryKeys.get(projection?.stableID(i.id));
+  const history = viewed[key];
+  return matchesCatalogQuery(i, criteria, history && {...history,seconds:history.resumable ? 60 : 0,duration:history.resumable ? 600 : 0}, metadataCache.get(i.id));
+}
+async function folderItems(id) {
+  const profile = library.activeProfile, catalog = projection;
+  if (!catalog) return [];
+  const c = profile.collections.find(c => c.id === id);
+  if (c) return c.itemIDs.map(itemForReference).filter(Boolean);
+  const rule = profile.smartShelves.find(r => r.id === id);
+  if (!rule || rule.enabled === false || (rule.sourceID && rule.sourceID !== sourceScope()) || storeGet("disabledShelves",[]).includes(id)) return [];
+  if (rule.query.watched !== "any") await indexItems();
+  if (shelfCache.has(id)) return shelfCache.get(id);
+  const results = [];
+  for (const [at,i] of (catalog.byKind[rule.kind] || []).entries()) {
+    if (at && at % 512 === 0) { await pause(); if (projection !== catalog) return []; }
+    if ((!rule.languageCodes?.length || rule.languageCodes.includes(localeFor(i))) && matchesQuery(i,rule.query)) results.push(i);
+  }
+  if (rule.order === "name") results.sort(catalog.compare);
+  if (rule.order === "recent") results.sort((a,b)=>(b.added || 0)-(a.added || 0));
+  const answer = catalog.collapse(results); shelfCache.set(id,answer); return answer;
+}
+function openFilters(kind,path,rule) {
+  const profile = library.activeProfile;
+  filterPanel({query:rule?.query || {...activeQuery,text:query}, name:rule?.name, kind, manage:!profile.isChild,
+    async apply(q) {
+      if (q.watched !== "any") await indexItems();
+      activeQuery = {...q,text:""}; query=q.text; page=0; await browse(path);
+    },
+    async save(value) {
+      const shelves = library.activeProfile.smartShelves;
+      const updated = {...value, id:rule?.id || value.id, sourceID:sourceScope(),...(selectedRegions.length ? {languageCodes:[...selectedRegions]} : {}),order:sortOrder === "az" ? "name" : sortOrder === "recent" ? "recent" : "provider"};
+      library.setSmartShelves(rule ? shelves.map(r=>r.id===rule.id ? updated : r) : [...shelves,updated]);
+      await drawDock(); render();
+    },
+  });
+}
+async function profileChanged() {
+  comfortSettings = null; applyComfort();
+  cancelNextEpisode(); stopPreview(); detailJob?.abort();
+  if (detail.open) detail.close();
+  await rebuildProjection(); render();
+}
+function itemTools(item, episodes) {
+  if (!permitted(item)) return;
+  const opts = projection.versions.variants(item.id).filter(permitted);
+  const work = projection.versions.key(item.id);
+  openItemTools({item,library, profile:library.activeProfile,ref:reference(item), exact:itemReference(sourceScope(),item.id),scope:sourceScope(),variants:opts,
+    current:versionPreferences.choices?.[work] || "", episodes,
+    changed:profileChanged,
+    async onChoose(id) {
+      const next = setVersionPreference(versionPreferences,item,id,projection.versions);
+      if (!storePut("versions",next)) throw Error(uiText("Stockage plein"));
+      versionPreferences=next;
+      if (detail.open) { detailJob?.abort(); openItem(item); }
+      else render();
+    }});
+}
+async function captureCurrentProfile() {
+  const map = await indexItems();
+  const keyRef = key => map.has(key) ? reference(map.get(key)) : episodeRefs.get(key);
+  const state = capturePortable({favorites,sections:readSections(),viewed,progress:storeGet("progress",{}), keyRef,
+    kindFor:key=>map.get(key)?.kind, audioPreferences:library.activeProfile.portableState.audioPreferences});
+  library.setPortableState(state);
+}
+async function switchUser(id,pin) {
+  if (id === library.activeProfileID) return;
+  recordPosition();
+  await captureCurrentProfile();
+  const target = library.document.profiles.find(p=>p.id === id);
+  await library.switchProfile(id,{pin,apply:async (_,p)=>{
+    if (p.id !== target.id || p.id === "principal") return;
+    const key = "flux.web.import." + p.id;
+    if (localStorage.getItem(key) != null) return;
+    const snapshot = await restorePortable(p.portableState, async ref => {
+      const id = localID(ref);
+      if (!id) return ref;
+      const item = projection?.resolve(id);
+      // A child imports against the provider inventory; its current allow-list will still
+      // gate projecting and opening media when that profile takes control.
+      return digest(sourceKey + "\n" + (item ? projection.stableID(item.id) : id));
+    });
+    localStorage.setItem(key,JSON.stringify(snapshot));
+  }});
+  playRequest++; detailJob?.abort(); guideJob?.abort(); stopPreview(); player.stop(); resumeKey="";
+  if (sourceKey === "demo") history.replaceState(null,"","#demo");
+  location.reload();
+}
+function profilePanel() {
+  const changes = observation;
+  openProfilePanel({library,open:profilePanel, changed:profileChanged, switchProfile:switchUser,
+    title:id=>itemForReference(id)?.title, rawTitle:id=>source?.items.find(i=>i.id===localID(id))?.title,
+    changes, disabled:library.activeProfile.smartShelves.filter(r => r.enabled === false).map(r=>r.id),
+    editRule:rule=>openFilters(rule.kind,route(),rule),
+    toggleRule:id=>library.setSmartShelves(library.activeProfile.smartShelves.map(rule=>rule.id===id ? {...rule,enabled:rule.enabled === false} : rule)),
+    acknowledge:()=>acknowledgeObservation(observationKey()),
+    showAdditions:()=>openPersonalList(uiText("Derniers ajouts"),(changes?.added || []).map(id=>projection?.resolve(id)).filter(Boolean).slice(0,200),openItem),
+    async exportBackup() {
+      await captureCurrentProfile();
+      const blob=new Blob([library.exportBackup()],{type:"application/json"}), url=URL.createObjectURL(blob);
+      const a=el("a"); a.href=url; a.download="Dock-IPTV-bibliotheque.json"; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    },
+    preview:(text,alias)=>inspectReferences(text,alias,source && sourceScope(),id=>!!projection?.resolve(id)),
+  });
+}
+function selectionTools() {
+  const selection = [...resultSelection.values()], ids = [...resultSelection.keys()];
+  const done = async run => { await run(); resultSelection=null; await profileChanged(); };
+  const actions = [[uiText("Quitter la sélection"),()=>{resultSelection=null; browse(route());}]];
+  if (ids.length) {
+    actions.push([uiText("Masquer"),()=>done(()=>library.hideItems(ids))]);
+    actions.push([uiText("Ajouter aux favoris"),()=>done(async()=>{
+      const next = {...favorites,Favoris:[...new Set([...favorites.Favoris,...await Promise.all(selection.map(keyFor))])]};
+      if (!storePut("collections",next)) throw Error(uiText("Stockage plein"));
+      const previous=favorites; favorites=next; previousSelectionAction=()=>{if(storePut("collections",previous)) favorites=previous;};
+    })]);
+    for (const c of library.activeProfile.collections) actions.push([uiText("Ajouter à la collection")+" · "+c.name,()=>done(()=>library.updateCollection(c.id,{itemIDs:[...c.itemIDs,...ids]}))]);
+    for (const state of [true,false]) actions.push([uiText(state ? "Marquer comme vu" : "Marquer comme non vu"),()=>done(async()=>{
+      const before=JSON.parse(JSON.stringify(viewed)), progress=storeGet("progress",{});
+      for (const i of selection.filter(i=>i.kind!=="live")) await setWatched(i,state);
+      previousSelectionAction=()=>{if(storePut("progress",progress) && storePut("viewed",before)) {for (const k of Object.keys(viewed)) delete viewed[k]; Object.assign(viewed,before);} };
+    })]);
+  }
+  if (previousSelectionAction || library.canUndo) actions.push([uiText("Annuler la dernière modification"),()=>done(()=>{if(previousSelectionAction){previousSelectionAction(); previousSelectionAction=null;}else library.undo();})]);
+  openPersonalList(uiText("%@ sélectionnés",ids.length),[],openItem,actions);
+}
 function openSource(destination) {
+  if (library.activeProfile.isChild) return;
   const d = $("#source-dialog");
   d.dataset.destination = typeof destination === "string" && rooms[destination] ? destination : "accueil";
   $("#source-result").textContent = "";
@@ -399,6 +668,8 @@ function setSource(next, key, destination = "accueil") {
   stopPreview();
   source = next;
   sourceKey = key;
+  metadataCache.clear(); revealedEpisodes.clear(); guideCache.clear(); observeSeriesJob?.abort(); observation = null;
+  void rebuildProjection(true);
   indexed = null;
   itemKeys.clear();
   forgetLocales();
@@ -711,6 +982,8 @@ async function refresh() {
     await sync.finish();
     if (source !== old || job.signal.aborted) return;
     Object.assign(old, data);
+    old.partial = !!data.partial;
+    void rebuildProjection(true);
     indexed = null;
     itemKeys.clear();
     forgetLocales();
@@ -749,6 +1022,8 @@ async function silentListRefresh(atLaunch = false) {
     if (source !== old || job.signal.aborted) return;
     if (!data.items?.length) return;
     Object.assign(old, data);
+    old.partial = !!data.partial;
+    void rebuildProjection(true);
     indexed = null;
     itemKeys.clear();
     forgetLocales();
@@ -785,7 +1060,7 @@ function updateStars() {
   }
 }
 async function addGeneralFavorite(item) {
-  if (!item) return;
+  if (!permitted(item)) return;
   const origin = source;
   const key = item.seriesKey || await keyFor(item);
   if (!origin || source !== origin) return;
@@ -943,6 +1218,7 @@ async function openCollection(item) {
   error.hidden = true;
   box.append(el("small", uiText("Listes"), "eyebrow"), listRows, createList,
     el("small", uiText("Dock"), "eyebrow"), dockRows, createDock(false), createDock(true), error);
+  box.append(button(uiText("Options du titre"),()=>{dialog.close(); itemTools(item);}));
   listRows.querySelector("button")?.focus();
 }
 
@@ -1109,9 +1385,10 @@ async function drawDock() {
     disposeDockLayout = renderSections(dock, roomButtons, sections, items, openItem, openCollection, (folder) => {
       // "Voir dans Favoris": the folder among the favourites, on the detail
       // of what it keeps (David, 6/12: no more « Gérer le dossier » there).
-      const kind = folder.keys.map(key => items.get(key)).find(Boolean)?.kind;
+      const kind = folder.kind || folder.keys.map(key => items.get(key)).find(Boolean)?.kind;
       activeScope = Object.keys(rooms).find(key => rooms[key].kind === kind) ?? activeScope;
-      sublist = "dock:" + folder.id;
+      sublist = (folder.personal ? "personal:" : "dock:") + folder.id;
+      byRoom.set("favoris",{sublist});
       subgroup = "";
       if (route() === "favoris") void browse("favoris");
       else location.hash = "favoris";
@@ -1121,9 +1398,18 @@ async function drawDock() {
   install([], new Map());
   const sections = readSections();
   const activity = recent.length && (prefs.dockResume === "on" || prefs.dockRecents === "on");
-  if (source && (activity || sections.some(s => s.folder || s.keys.length))) {
+  const profile = library.activeProfile, disabled = new Set(storeGet("disabledShelves",[]));
+  const personal = [...profile.collections,...profile.smartShelves.filter(r=>r.enabled !== false && !disabled.has(r.id) && (!r.sourceID || r.sourceID === sourceScope()))];
+  if (source && (personal.length || activity || sections.some(s => s.folder || s.keys.length))) {
     const token = source;
     const items = activity || sections.some(s => s.keys.length) ? await indexItems() : new Map();
+    for (const folder of personal) {
+      const members = (await folderItems(folder.id)).slice(0,12);
+      if (revision !== dockRevision || source !== token) return;
+      const keys = await Promise.all(members.map(keyFor));
+      members.forEach((i,n)=>items.set(keys[n],i));
+      sections.push({id:folder.id,name:folder.name,kind:folder.kind || members[0]?.kind || "movie",personal:true,folder:true,keys});
+    }
     if (activity) {
       // Episode history uses the episode key. Its series opens at the saved episode.
       const activityItem = key => items.has(key) ? key : viewed[key]?.seriesKey;
@@ -1235,33 +1521,35 @@ function pickHomeTitles() {
     return own.length ? own : kind === "live" ? [] : [interfaceLocale.slice(0, 2), "mul"];
   };
   const stamp = JSON.stringify([day, codes("movie"), codes("series"), codes("live")]);
-  if (homePicks?.items === source.items && homePicks.stamp === stamp) return homePicks;
+  if (homePicks?.items === visibleItems && homePicks.stamp === stamp) return homePicks;
   const of = kind => {
-    const wanted = new Set(codes(kind)), items = source.items.filter(item => item.kind === kind);
+    const wanted = new Set(codes(kind)), items = (projection?.byKind[kind] || []);
     return homeShelves.pickTitles(items, day, wanted.size ? { accepts: item => wanted.has(localeFor(item)) } : {});
   };
   const own = new Set(codes("live"));
-  homePicks = { items: source.items, stamp, movie: of("movie"), series: of("series"),
-    live: homeShelves.categoryChannels(source.items.filter(item => item.kind === "live"),
+  homePicks = { items: visibleItems, stamp, movie: of("movie"), series: of("series"),
+    live: homeShelves.categoryChannels((projection?.byKind.live || []),
       { seen: byRoom.get("direct")?.subgroup, accepts: item => !own.size || own.has(localeFor(item)) }) };
   return homePicks;
 }
 async function readHome() {
   const origin = source, generation = viewGeneration;
   const current = () => source === origin && generation === viewGeneration && route() === "accueil" && homeShelf;
-  const show = (map) => {
+  const show = async (map) => {
     if (!current()) return;
-    homeContent = buildHome(map);
+    const built = await buildHome(map);
+    if (!current()) return;
+    homeContent = built;
     showHomeShelf();
   };
   await new Promise(resolve => setTimeout(resolve, 0));
   if (!current()) return;
   const known = recent.length || Object.keys(viewed).length || pinnedKeys().length || Object.values(favorites).some(keys => keys.length);
   // The shelf first: what the keys of a whole list name is read behind it.
-  if (!known || !indexed) show(new Map());
+  if (!known || !indexed) await show(new Map());
   if (known) show(await indexItems());
 }
-function buildHome(map) {
+async function buildHome(map) {
   const picks = pickHomeTitles();
   const resume = { movie: [], series: [] }, seen = new Set();
   const unfinished = Object.entries(viewed).filter(([, entry]) => entry?.resumable).sort((a, b) => (b[1].time || 0) - (a[1].time || 0));
@@ -1281,14 +1569,27 @@ function buildHome(map) {
         name: name === "Favoris" ? label : name + " · " + label });
     }
   }
+  const p = library.activeProfile, order = p.preferences.homeSections;
+  const fits = i => !p.preferences.availableMinutes || matchesQuery(i,{maxMinutes:p.preferences.availableMinutes});
+  const covers = (name,list) => ({part:"list",name,shape:"cover",tiles:list.filter(fits).slice(0,16).map(item=>({id:item.id,item}))});
+  const shelves = [];
+  if (order.includes("smart")) for (const rule of p.smartShelves) shelves.push(covers(rule.name,await folderItems(rule.id)));
+  function titles(kind) {
+    const pick = picks[kind], sections = {
+      continue:[{part:"resume",shape:"cover",tiles:resume[kind].filter(tile=>fits(tile.item)).slice(0,5)}],
+      recent:[covers(pick.newest ? uiText("Derniers ajouts") : uiText("À découvrir"),pick.items)],
+      followed:kind === "series" ? [covers(uiText("Séries suivies"),p.followedSeries.map(f=>itemForReference(f.id)).filter(Boolean))] : [],
+      collections:p.collections.map(c=>covers(c.name,c.itemIDs.map(itemForReference).filter(i=>i?.kind===kind))),
+      smart:shelves.map(s=>({...s,tiles:s.tiles.filter(t=>t.item.kind===kind)})),
+    };
+    return homeShelves.makeShelf(order.flatMap(key=>sections[key] || []));
+  }
   return {
-    direct: homeShelves.channelShelf({ recent: items(recent, "live").filter(item => !homeShelves.isAdult(item.group)),
-      favorites: byName(items(savedKeys("Favoris"), "live")), category: picks.live.items, name: picks.live.name }),
-    films: homeShelves.titleShelf(resume.movie, picks.movie),
-    series: homeShelves.titleShelf(resume.series, picks.series),
-    favoris: homeShelves.listShelf(lists),
+    direct: homeShelves.channelShelf({ recent: order.includes("live") ? items(recent, "live").filter(item => !homeShelves.isAdult(item.group)) : [],
+      favorites: order.includes("favorites") ? byName(items(savedKeys("Favoris"), "live")) : [], category: order.includes("live") ? picks.live.items : [], name: picks.live.name }),
+    films: titles("movie"), series: titles("series"), favoris: order.includes("favorites") ? homeShelves.listShelf(lists) : [],
     recherche: homeShelves.searchShelf(storeGet("searches", []), picks.movie.items.length ? picks.movie : picks.series),
-    reglages: homeShelves.pageShelf(settingsPages),
+    reglages: homeShelves.pageShelf(p.isChild ? settingsPages.filter(([key])=>key==="Profils") : settingsPages),
   };
 }
 function homeHeading(group) {
@@ -1370,7 +1671,7 @@ function offerNextEpisode() {
   let left = 10;
   const card = $("#next-episode"), time = $("#next-episode-time");
   const tell = () => { time.textContent = uiText("Épisode suivant dans %@ s", left); };
-  $("#next-episode-title").textContent = next.title;
+  $("#next-episode-title").textContent = cleanEpisode(next, itemHistoryKeys.get(next.id)).title;
   const play = button(uiText("Lire maintenant"), () => { cancelNextEpisode(); openPlayer(next); }, "play", "accent");
   $("#next-episode-actions").replaceChildren(play, button(uiText("Annuler"), cancelNextEpisode, "close", "action-cancel"));
   tell();
@@ -1415,6 +1716,7 @@ async function openEpisodePanel(season) {
   let current;
   list.forEach((ep, index) => {
     const key = keys[index];
+    ep = cleanEpisode(ep, key);
     const line = el("div", null, "episode-panel-row");
     const play = button("", () => { closeEpisodePanel(); openPlayer({ ...ep, kind: "episode", seriesKey: item.seriesKey, sequence: item.sequence }); });
     const title = el("span", null, "episode-name");
@@ -1502,7 +1804,7 @@ async function resumeEpisode(tile) {
   let stopped = false;
   try {
     const seriesKey = await keyFor(series);
-    const sequence = episodeOrder(await origin.episodes(series.id, job.signal));
+    const sequence = episodeOrder((await origin.episodes(series.id, job.signal)).map(ep => ({ ...ep, parentalSeries: series.id, group: series.group })).filter(permitted));
     // The badge « S2 · E5 » the mark keeps names the episode among the others: a whole series
     // need not be digested key by key on a slow box. A series that does not hold it is read
     // whole, as before.
@@ -1555,6 +1857,7 @@ function restOnTile(tile, node) {
       if (typeof origin?.programmes !== "function") return;
       if (!programme || programme.until < Date.now()) {
         const list = await origin.programmes(item.id, job.signal).catch(() => null);
+        if (source===origin && !job.signal.aborted) rememberGuide(item,list);
         if (!list) return;
         const time = Date.now(), now = list.find(show => show.start <= time && time < show.end);
         homeProgrammes.set(item.id, { now, until: now ? now.end : time + 15 * 60000 });
@@ -1606,6 +1909,7 @@ function stopPreview() {
   }
 }
 function previewItem(i, cover) {
+  if (!permitted(i)) return;
   stopPreview();
   if (
     i.kind !== "live" ||
@@ -1655,6 +1959,7 @@ function watchMarker(node, key) {
 }
 /** An episode or a film marked by hand (David, 9/12): watched, or neither watched nor to resume. */
 async function setWatched(item, watched) {
+  shelfCache.clear();
   const key = await keyFor(item);
   const saved = storeGet("progress", {});
   const before = viewed[key], legacy = saved[key];
@@ -1704,7 +2009,7 @@ function recordPosition() {
   const before = viewed[resumeKey];
   const code = (nowPlaying?.kind === "episode" && episodeCode(nowPlaying)) || before?.code;
   delete viewed[resumeKey];
-  viewed[resumeKey] = { seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: media.currentTime / media.duration, time: Date.now() };
+  viewed[resumeKey] = { seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: media.currentTime / media.duration, duration: media.duration, time: Date.now() };
   keepViewed();
   keptOrTold(storePut("progress", keptMarks(saved, MARKS_KEPT)));
   keptOrTold(storePut("viewed", viewed));
@@ -1725,6 +2030,7 @@ function showProgramme(item) {
   const job = (guideJob = new AbortController());
   source.programmes(item.id, job.signal).then(list => {
     if (job.signal.aborted || nowPlaying !== item) return;
+    rememberGuide(item,list);
     const now = Date.now();
     const current = list.find(programme => programme.start <= now && now < programme.end);
     const next = list.find(programme => programme.start >= (current?.end ?? now));
@@ -1745,6 +2051,7 @@ function restoreLauncher(node) {
   if (!opened || opened.contains(node)) node.focus();
 }
 async function openPlayer(i) {
+  if (!permitted(i)) return;
   if (!playDialog.open) playerLauncher = document.activeElement;
   const request = ++playRequest;
   const origin = source, generation = viewGeneration;
@@ -1770,6 +2077,7 @@ async function openPlayer(i) {
 }
 
 function startPlayer(i, key, seconds) {
+  if (!permitted(i)) return;
   cancelNextEpisode();
   closeEpisodePanel();
   recordPosition();
@@ -1777,6 +2085,12 @@ function startPlayer(i, key, seconds) {
   requestedStart = seconds;
   lastProgressWrite = Date.now();
   stopPreview();
+  if (i.kind === "episode") i = cleanEpisode(i, key);
+  if (i.kind === "episode") {
+    episodeRefs.set(key, itemReference(sourceScope(),i.id));
+    if (episodeRefs.size > 1000) episodeRefs.delete(episodeRefs.keys().next().value);
+    storePut("episodeRefs",Object.fromEntries(episodeRefs));
+  }
   nowPlaying = i;
   $("#play-title").textContent = i.title;
   $("#play-status").textContent = "";
@@ -1800,7 +2114,8 @@ function rememberSearch() {
 }
 function openItem(i) {
   clearCatalogFront();
-  if (!i) return;
+  if (!permitted(i)) return;
+  i = projection.choose(i, versionPreferences);
   rememberSearch();
   stopPreview();
   if (i.kind === "live" || i.kind === "episode") {
@@ -1889,7 +2204,7 @@ function filmSheet(i) {
   const preview = i.kind === "movie" ? filmPreview(i, detail, job.signal, trailerOptions()) : null;
   const top = el("div", null, "detail-top");
   const back = button(uiText("Retour au catalogue"), () => detail.close(), "back");
-  top.append(back, badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
+  top.append(back, button(uiText("Options du titre"), () => itemTools(i)), badge(i.kind === "series" ? uiText("Série") : uiText("Cinéma"), "orange"));
   const col = el("section", null, "detail-copy");
   const tags = el("div", null, "tags");
   const actions = el("div", null, "inline");
@@ -2044,7 +2359,11 @@ function filmSheet(i) {
       clearTimeout(timeout);
       job.signal.removeEventListener("abort", abort);
       if (job.signal.aborted || !detail.open || shownItem !== i) return;
-      if (data) { supplied = { ...i, ...data }; draw(true); }
+      if (data) {
+        supplied = library.corrected({ ...i, ...data }, reference(i));
+        if (metadataCache.size >= 300) metadataCache.delete(metadataCache.keys().next().value);
+        metadataCache.set(i.id, supplied); draw(true);
+      }
       else preview?.update(i, previewControls, media, true);
     });
   }
@@ -2068,7 +2387,7 @@ async function seriesScreen(i) {
   box.replaceChildren(el("p", uiText("Chargement des saisons…"), "loading"));
   let entries;
   try {
-    entries = await source.episodes(i.id, job.signal);
+    entries = (await source.episodes(i.id, job.signal)).map(ep => ({ ...ep, parentalSeries: i.id, group: i.group })).filter(permitted);
   } catch {
     if (!job.signal.aborted) {
       box.replaceChildren(
@@ -2093,10 +2412,13 @@ async function seriesScreen(i) {
   const seriesKey = await keyFor(i);
   const keys = new Map(await Promise.all(entries.map(async ep => [ep.id, await keyFor(ep)])));
   if (job.signal.aborted || !detail.open) return;
+  if (entries.length && library.activeProfile.followedSeries.some(s => s.id === reference(i))) {
+    library.observeEpisodes(reference(i), entries.map(ep => itemReference(sourceScope(), ep.id)));
+  }
   const legacy = storeGet("progress", {});
   const state = ep => viewed[keys.get(ep.id)] || { resumable: Number(legacy[keys.get(ep.id)]) >= 30 };
   const ordered = numbers.flatMap(number => seasons.get(number));
-  const episodeItem = ep => ({ ...ep, kind: "episode", seriesKey, sequence: ordered });
+  const episodeItem = ep => ({ ...cleanEpisode(ep, keys.get(ep.id)), kind: "episode", seriesKey, sequence: ordered });
   const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
   const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
   box.replaceChildren();
@@ -2106,7 +2428,7 @@ async function seriesScreen(i) {
   const back = button(uiText("Retour"), () => detail.close(), "back");
   const picker = el("div", null, "series-seasons");
   picker.setAttribute("aria-label", uiText("Saisons"));
-  rail.append(back, sleeve(series, "series-cover"), picker);
+  rail.append(back, button(uiText("Options du titre"), () => itemTools(i,entries.map(ep=>itemReference(sourceScope(),ep.id)))), sleeve(series, "series-cover"), picker);
   const column = el("section", null, "series-episodes");
   const heading = el("div", null, "series-count");
   const seasonNote = el("p", null, "series-season-note");
@@ -2143,13 +2465,14 @@ async function seriesScreen(i) {
     picker.append(tab);
   }
   function select(ep, row) {
+    ep = cleanEpisode(ep, keys.get(ep.id));
     if (selectedRow === row) return;
     shown = { season: String(ep.season ?? 1), episode: ep.id };
     selectedRow?.removeAttribute("aria-current");
     selectedRow = row;
     row.setAttribute("aria-current", "true");
     const still = el("div", null, "series-still");
-    const photo = safeImage(ep.art || series.backdrop || series.art);
+    const photo = safeImage(spoiler(ep,keys.get(ep.id)) ? "" : ep.art || series.backdrop || series.art);
     if (photo) still.append(image(photo));
     const code = episodeCode(ep) || ep.title;
     still.append(badge(code));
@@ -2162,7 +2485,9 @@ async function seriesScreen(i) {
     const primaryActions = el("div", null, "detail-primary-actions");
     primaryActions.append(button(uiText("Regarder") + " " + code, () => openPlayer(episodeItem(ep)), "play", "accent"), filmFavorite(i));
     actions.append(primaryActions, watchedButton({ ...ep, seriesKey }, keys.get(ep.id)));
-    const synopsis = ep.synopsis || series.synopsis;
+    const masked = spoiler(ep, keys.get(ep.id));
+    if (masked) actions.append(button(uiText("Révéler cet épisode"), () => { revealedEpisodes.add(keys.get(ep.id)); display(String(ep.season ?? 1), ep.id); }));
+    const synopsis = masked ? "" : ep.synopsis || series.synopsis;
     if (synopsis) actions.append(namedButton(uiText("Description complète"), () => notice(ep.title, synopsis), "list"));
     panel.replaceChildren(still, el("h2", ep.title), tags, actions);
     if (synopsis) panel.append(el("p", synopsis));
@@ -2171,13 +2496,14 @@ async function seriesScreen(i) {
     for (const tab of picker.children) tab.setAttribute("aria-pressed", String(tab.dataset.season === number));
     const list = seasons.get(number) || [];
     const fact = seasonFacts?.get(Number(number));
-    const own = fact ? ownSeasonName(fact.name) : undefined;
+    const own = fact && !profileSettings().hideSpoilers ? ownSeasonName(fact.name) : undefined;
     heading.replaceChildren(el("strong", own ? seasonName(number) + " — " + own : seasonName(number)),
       el("span", textCount(list.length, "épisode", "épisodes")));
-    seasonNote.textContent = fact?.synopsis || "";
+    seasonNote.textContent = profileSettings().hideSpoilers ? "" : fact?.synopsis || "";
     grid.replaceChildren();
     let target;
-    for (const ep of list) {
+    for (const original of list) {
+      const ep = cleanEpisode(original, keys.get(original.id));
       const row = button("", () => openPlayer(episodeItem(ep)));
       const photo = safeImage(ep.art || series.art);
       if (photo) row.append(image(photo, "episode-art"));
@@ -2298,10 +2624,15 @@ async function browse(path) {
   reveal.hidden = !folded;
   if (folded) top.append(screenNavigation(leaveScreen, backLabel()));
   top.append(reveal, titles, searchBox);
+  top.append(namedButton(uiText("Filtres de recherche"), () => openFilters(kind, path), "search"));
+  if (path === "recherche" && kind === "live") top.append(namedButton(uiText("Rechercher dans le guide"),programmeSearch,"clock"));
+  if (!library.activeProfile.isChild) top.append(namedButton(uiText("Sélection multiple"), () => {
+    if (resultSelection) selectionTools(); else { resultSelection = new Map(); browse(path); }
+  }, "list"));
   if (scope !== "direct") {
     // The list of the provider, A to Z, then the latest added first when the provider dates its
     // titles (« recupere le max d'informations depuis le flux iptv », David, 10/12).
-    const dated = source.items.some(item => item.kind === kind && item.added);
+    const dated = (projection?.byKind[kind] || []).some(item => item.added);
     const orders = ["", "az", ...(dated ? ["recent"] : [])];
     if (!orders.includes(sortOrder)) sortOrder = "";
     const orderNames = { "": "liste du fournisseur", az: "A à Z", recent: "les plus récents" };
@@ -2376,9 +2707,10 @@ async function browse(path) {
     ),
   );
   side.append(sideTop);
-  const items = source.items.filter((i) => i.kind === kind);
+  const items = projection?.byKind[kind] || [];
   let subset = items;
-  const keysNeeded = Boolean(sublist) || path === "favoris";
+  const personalFolder = sublist.startsWith("personal:") && path === "favoris";
+  const keysNeeded = !personalFolder && (Boolean(sublist) || path === "favoris");
   const listRows = el("div");
   side.append(listRows);
   function choose(fn) {
@@ -2674,6 +3006,8 @@ async function browse(path) {
     // What was kept, or begun, is shown whole: the languages sort the catalogue, not a list.
     subset = ids.map(k => map.get(k)).filter(i => i && i.kind === kind);
   }
+  if (personalFolder) subset = (await folderItems(sublist.slice(9))).filter(i=>i.kind === kind);
+  if (gen !== viewGeneration || route() !== path) return;
   const bannerEnabled =
     kind !== "live" && path !== "recherche" && path !== "favoris";
   banner.hidden = !bannerEnabled;
@@ -2730,20 +3064,26 @@ async function browse(path) {
   }
   const tileMap = new Map();
   let rows = [];
-  function draw() {
+  let drawRequest=0, previousSearch;
+  async function draw() {
+    const request=++drawRequest, catalog=projection;
+    const current=()=>request===drawRequest && gen===viewGeneration && projection===catalog;
     stopPreview();
     raise(null);
     const needle = normalized(query.trim());
-    rows = subset.filter(
-      (i) =>
-        (!subgroup || i.group === subgroup) &&
-        (!needle ||
-          normalized(i.title + " " + (i.group || "")).includes(needle)),
-    );
-    if (sortOrder === "az")
-      rows = [...rows].sort((a, b) => a.title.localeCompare(b.title, interfaceLocale));
-    else if (sortOrder === "recent")
-      rows = [...rows].sort((a, b) => (b.added || 0) - (a.added || 0));
+    const filtersActive = hasFilters();
+    const candidates=needle && previousSearch && needle.startsWith(previousSearch.needle) ? previousSearch.results : subset;
+    const matches=[];
+    for (let at=0; at<candidates.length; at++) {
+      if (at && at % 768 === 0) { await pause(); if (!current()) return; }
+      const i=candidates[at];
+      if ((!subgroup || i.group===subgroup) && (!needle || catalog?.searchKey(i).includes(needle)) && (!filtersActive || matchesQuery(i))) matches.push(i);
+    }
+    if (!current()) return;
+    previousSearch={needle,results:matches};
+    rows=catalog?.collapse(matches) || [];
+    if (sortOrder==="az") rows.sort((a,b)=>catalog.compare(a,b));
+    else if (sortOrder==="recent") rows.sort((a,b)=>(b.added || 0)-(a.added || 0));
     currentRows = rows;
     // Read a legacy in-memory page only once, then keep the title by stable ID.
     const active = rows.find(i => i.id === lastFocus) ||
@@ -2778,7 +3118,14 @@ async function browse(path) {
     banner.hidden = !bannerEnabled;
     const kept = new Set([...Object.values(favorites).flat(), ...pinnedKeys()]);
     function createTile(i, j) {
-      const b = button("", () => openItem(i), null, "media-item");
+      const b = button("", () => {
+        if (!resultSelection) return openItem(i);
+        const id = reference(i);
+        if (resultSelection.has(id)) resultSelection.delete(id); else resultSelection.set(id, i);
+        b.setAttribute("aria-pressed", String(resultSelection.has(id)));
+        summary.textContent = uiText("%@ sélectionnés", resultSelection.size);
+      }, null, "media-item");
+      if (resultSelection) b.setAttribute("aria-pressed", String(resultSelection.has(reference(i))));
       b.setAttribute("aria-label", i.title);
       const cover = sleeve(i);
       b.append(cover);
@@ -2879,10 +3226,13 @@ function render(returnToDock = false, entry = undefined) {
   dress(initial ? "accueil" : p);
   drawDock();
   if (p === "reglages") {
+    if (library.activeProfile.isChild) section = "Profils";
     main.replaceChildren(
       settings(
         {
           source,
+          profiles: profilePanel,
+          child: library.activeProfile.isChild,
           prefs,
           quality: qualityState,
           television,
@@ -3018,7 +3368,7 @@ mountControls(
     channels: () => { playDialog.close(); if (route() !== "direct") location.hash = "direct"; },
     changeChannel(step) {
       const pool = currentRows.some(i => i.kind === "live" && i.id === nowPlaying?.id)
-        ? currentRows.filter(i => i.kind === "live") : source?.items.filter(i => i.kind === "live") || [];
+        ? currentRows.filter(i => i.kind === "live") : projection?.byKind.live || [];
       const index = pool.findIndex(i => i.id === nowPlaying?.id);
       if (index >= 0 && pool.length > 1) openPlayer(pool[(index + step + pool.length) % pool.length]);
     },
