@@ -1,7 +1,5 @@
 import XCTest
-#if FLUX_DISPLAY_PERFORMANCE
 import notify
-#endif
 import Vision
 import CoreImage
 
@@ -3450,6 +3448,34 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertFalse(trail.last?.hasPrefix("settings-page-") ?? false, "Down left Apparence for the column: \(trail)")
         XCTAssertTrue(reached, "Down never reached Apparence par défaut: \(trail)")
         print("PASS: TV_REMOTE 33 language pills ordered, full and non-overlapping; unified Apparence has zero duplicate sections.")
+    }
+
+    @MainActor
+    func testLiveBannerReceivesProgrammesWhileTheSameChannelPlays() throws {
+        let signal = UUID().uuidString
+        var token: Int32 = 0
+        XCTAssertEqual(notify_register_check("com.m4d135.FluxIPTV.guide." + signal, &token), UInt32(NOTIFY_STATUS_OK))
+        defer { notify_cancel(token) }
+        XCTAssertEqual(notify_set_state(token, 0), UInt32(NOTIFY_STATUS_OK))
+        let app = launch("live-guide", environment: ["FLUX_UI_GUIDE_ARRIVAL": signal, "FLUX_UI_PATIENCE": "10"])
+        defer { app.terminate() }
+        let media = element("guide-fixture-playback", in: app)
+        let banner = element("player-banner", in: app)
+        assertCondition(NSPredicate(format: "value CONTAINS %@", "advancing=1"), on: media, in: app)
+        assertCondition("exists == true", on: banner, in: app)
+        let initialValue = try XCTUnwrap(banner.value as? String)
+        XCTAssertFalse(initialValue.contains("Fenêtre sur le littoral"))
+        XCTAssertFalse(initialValue.contains("Traversée nocturne"))
+        let before = try XCTUnwrap(media.value as? String)
+        let item = try XCTUnwrap(before.split(separator: "|").first(where: { $0.hasPrefix("item=") }))
+        XCTAssertNotEqual(item, "item=none")
+        XCTAssertTrue(before.contains("channel=fixture-guide-1|"))
+
+        XCTAssertEqual(notify_set_state(token, 1), UInt32(NOTIFY_STATUS_OK))
+        assertCondition(NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@ AND value CONTAINS %@",
+                                    "Fenêtre sur le littoral", "Traversée nocturne", "%"), on: banner, in: app)
+        assertCondition(NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@ AND value CONTAINS %@",
+                                    String(item), "channel=fixture-guide-1|", "advancing=1"), on: media, in: app)
     }
 
     @MainActor

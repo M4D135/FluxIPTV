@@ -1,8 +1,6 @@
 #if os(tvOS) && FLUX_CATALOG_UI_TESTING
 import AVFoundation
-#if FLUX_DISPLAY_PERFORMANCE
 import notify
-#endif
 import CoreGraphics
 import CoreText
 import Darwin
@@ -525,8 +523,16 @@ enum MainStackWatermark {
                 .preferredColorScheme(.dark)
                 .task {
                     if fixture.scenario == "live-guide" || fixture.furnishesHome {
-                        do { try await library.installGuideFixture(fixture.guideXML(), sourceID: fixture.source.id) }
-                        catch { TVCatalogCapture.fail(error) }
+                        do {
+                            if let arrival = ProcessInfo.processInfo.environment["FLUX_UI_GUIDE_ARRIVAL"] {
+                                try await TVCatalogCapture.waitForGuideArrival(arrival)
+                            }
+                            try await library.installGuideFixture(fixture.guideXML(), sourceID: fixture.source.id)
+                        } catch is CancellationError {
+                            return
+                        } catch {
+                            TVCatalogCapture.fail(error)
+                        }
                     }
                     // Synthetic preview pose for screenshots only: "x,y"
                     // selects its tilt. Physical tvOS focus projection uses
@@ -1570,6 +1576,23 @@ enum MainStackWatermark {
 }
 
 @MainActor private enum TVCatalogCapture {
+    /// The controller releases this fixture's EPG after observing real video
+    /// on the same channel. A per-test notification state survives launch.
+    static func waitForGuideArrival(_ identifier: String) async throws {
+        try require(UUID(uuidString: identifier) != nil, "Invalid guide fixture identifier.")
+        var token: Int32 = 0
+        let status = notify_register_check("com.m4d135.FluxIPTV.guide." + identifier, &token)
+        try require(status == UInt32(NOTIFY_STATUS_OK), "Could not register the guide fixture signal.")
+        defer { notify_cancel(token) }
+        while true {
+            var state: UInt64 = 0
+            try require(notify_get_state(token, &state) == UInt32(NOTIFY_STATUS_OK), "Could not read the guide fixture signal.")
+            if state == 1 { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+
     static let bundleID = "com.m4d135.FluxIPTV.TVCatalogUISmoke"
     private static var reportURL: URL {
         let launch = ProcessInfo.processInfo.environment["FLUX_UI_CAPTURE_ID"].flatMap(UUID.init(uuidString:))

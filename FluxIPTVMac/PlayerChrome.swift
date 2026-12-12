@@ -206,7 +206,7 @@ struct PlayerChannelBanner: View {
         var symbol: String? = nil
         var text: String? = nil
         let action: String
-        var id: String { action }
+        var id: String { symbol ?? text ?? action }
     }
 
     let number: Int?
@@ -250,11 +250,7 @@ struct PlayerChannelBanner: View {
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !compact {
-                        TimelineView(.everyMinute) { context in
-                            Text(context.date.formatted(.dateTime.hour().minute()))
-                                .font(Desk.font(.title3, .semibold).monospacedDigit())
-                        }
-                        .fixedSize()
+                        clock.fixedSize()
                     }
                 }
                 HStack(spacing: Desk.pt(9)) {
@@ -272,30 +268,8 @@ struct PlayerChannelBanner: View {
                 }
                 #if os(macOS) || os(tvOS)
                 if let schedule {
-                    VStack(alignment: .leading, spacing: Desk.tv(3)) {
-                        HStack(spacing: Desk.tv(9)) {
-                            if let current = schedule.current {
-                                Text(PlayerProgrammeSchedule.hours(current, relativeTo: schedule.now))
-                                    .font(Desk.font(.caption, .semibold).monospacedDigit()).foregroundStyle(accent)
-                                Text(current.title).font(Desk.font(.headline, .bold)).lineLimit(1)
-                            } else {
-                                Text(PlayerProgrammeSchedule.emptyText(guideStatus)).font(Desk.font(.callout))
-                            }
-                        }
-                        HStack(spacing: Desk.tv(9)) {
-                            if let fraction = schedule.progress {
-                                ProgressView(value: fraction)
-                                    .progressViewStyle(.linear).tint(accent).frame(width: Desk.tv(compact ? 44 : 104))
-                            }
-                            if let next = schedule.next {
-                                Text("À suivre").fontWeight(.semibold)
-                                Text(next.start, format: .dateTime.hour().minute()).monospacedDigit()
-                                Text(next.title).lineLimit(1)
-                            }
-                        }
-                        .font(Desk.font(.caption)).foregroundStyle(.secondary)
-                    }
-                    .frame(height: Desk.tv(56), alignment: .topLeading)
+                    ChannelBannerProgrammes(schedule: schedule, guideStatus: guideStatus,
+                                            accent: accent, compact: compact)
                 }
                 #endif
             }
@@ -312,6 +286,22 @@ struct PlayerChannelBanner: View {
         .accessibilityLabel(number.map { InterfaceLanguage.format("Chaîne %lld, %@", $0, name) } ?? name)
         .accessibilityValue(spoken)
         .accessibilityIdentifier("player-banner")
+    }
+
+    @ViewBuilder private var clock: some View {
+        #if os(macOS) || os(tvOS)
+        if let schedule {
+            clockLabel(schedule.now)
+        } else {
+            TimelineView(.everyMinute) { clockLabel($0.date) }
+        }
+        #else
+        TimelineView(.everyMinute) { clockLabel($0.date) }
+        #endif
+    }
+
+    private func clockLabel(_ date: Date) -> some View {
+        Text(date.formatted(.dateTime.hour().minute())).font(Desk.font(.title3, .semibold).monospacedDigit())
     }
 
     private var spoken: String {
@@ -366,6 +356,70 @@ struct PlayerChannelBanner: View {
 }
 
 #if os(macOS) || os(tvOS)
+/// Keep both lines in the layout while a channel’s guide arrives. Each stack
+/// that draws a programme has a fixed set of children.
+private struct ChannelBannerProgrammes: View {
+    let schedule: PlayerProgrammeSchedule
+    let guideStatus: EPGGuideStatus
+    let accent: Color
+    let compact: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Desk.tv(3)) {
+            Text(verbatim: " ").font(Desk.font(.headline, .bold)).hidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) { currentLine }
+            Text(verbatim: " ").font(Desk.font(.caption)).hidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    followingLine.font(Desk.font(.caption)).foregroundStyle(.secondary)
+                }
+        }
+        .frame(height: Desk.tv(56), alignment: .topLeading)
+    }
+
+    @ViewBuilder private var currentLine: some View {
+        if let current = schedule.current {
+            HStack(spacing: Desk.tv(9)) {
+                Text(PlayerProgrammeSchedule.hours(current, relativeTo: schedule.now))
+                    .font(Desk.font(.caption, .semibold).monospacedDigit()).foregroundStyle(accent)
+                Text(current.title).font(Desk.font(.headline, .bold)).lineLimit(1)
+            }
+        } else {
+            Text(PlayerProgrammeSchedule.emptyText(guideStatus)).font(Desk.font(.callout))
+        }
+    }
+
+    @ViewBuilder private var followingLine: some View {
+        switch (schedule.progress, schedule.next) {
+        case let (fraction?, next?):
+            HStack(spacing: Desk.tv(9)) {
+                progress(fraction)
+                followingProgramme(next)
+            }
+        case let (fraction?, nil):
+            progress(fraction)
+        case let (nil, next?):
+            followingProgramme(next)
+        case (nil, nil):
+            EmptyView()
+        }
+    }
+
+    private func progress(_ fraction: Double) -> some View {
+        ProgressView(value: fraction)
+            .progressViewStyle(.linear).tint(accent).frame(width: Desk.tv(compact ? 44 : 104))
+    }
+
+    private func followingProgramme(_ next: EPGProgramme) -> some View {
+        HStack(spacing: Desk.tv(9)) {
+            Text("À suivre").fontWeight(.semibold)
+            Text(next.start, format: .dateTime.hour().minute()).monospacedDigit()
+            Text(next.title).lineLimit(1)
+        }
+    }
+}
+
 /// The first position represents this instant, including a gap between listings.
 struct PlayerProgrammeSchedule {
     let now: Date
