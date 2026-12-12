@@ -378,6 +378,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try require(seasons.first(where: { $0.number == 12 })?.episodes.contains(where: { $0.id == restoredEpisodeID }) == true,
                     "The requested S12/E15 restoration fixture is missing or has an unexpected identifier.")
         defer { ArtworkLoader.cache.removeAllObjects() }
+        // The first Right enters the language row. At the reference window
+        // size, the 25th Down reaches the last control of Appearance.
+        let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 25)
         var scenarios = [
             Scenario(kind: .live, filename: "home.png", home: true),
             Scenario(kind: .live, filename: "catalog-tv.png"),
@@ -485,7 +488,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .movie, filename: "keys-settings-themes.png", settings: .appearance,
                      actions: [.up, .right, .down, .down, .down, .down, .down, .down, .down, .right, .select], expectedFocus: "dock-theme-*"),
             Scenario(kind: .movie, filename: "keys-settings-appearance-bottom.png", settings: .appearance,
-                     actions: [.up, .right] + Array(repeating: .down, count: 27), expectedFocus: "appearance-reset"),
+                     actions: appearanceToReset, expectedFocus: "appearance-reset"),
+            Scenario(kind: .movie, filename: "keys-settings-appearance-exit.png", settings: .appearance,
+                     actions: appearanceToReset + [.down], expectedFocus: FluxDockItem.settings.focusID),
             // Past the last row of the column the keyboard returns to the dock.
             Scenario(kind: .movie, filename: "keys-settings-dock.png", settings: .appearance,
                      actions: [.up] + Array(repeating: .down, count: 9), expectedFocus: FluxDockItem.settings.focusID),
