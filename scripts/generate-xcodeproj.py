@@ -190,7 +190,7 @@ def generate(platforms, project_name):
             settings = f"""
             ASSETCATALOG_COMPILER_APPICON_NAME = {icon};
             CODE_SIGN_STYLE = Automatic;
-            CURRENT_PROJECT_VERSION = 107;
+            CURRENT_PROJECT_VERSION = 108;
             GENERATE_INFOPLIST_FILE = NO;
             INFOPLIST_FILE = {info_path};
             SDKROOT = {p['sdk']};
