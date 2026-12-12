@@ -3881,6 +3881,40 @@ final class TVRemoteNavigationTests: XCTestCase {
     /// kept: the favourites stand whole under it (« gros souci favoris zero
     /// dans serie-favoris et dans menu favoris full », David, 10/12).
     @MainActor
+    func testSpanishAndItalianMovieFiltersSurviveMenuAndReopening() {
+        let app = launch("movies-many", environment: ["FLUX_UI_LANGUAGES": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let first = element("catalog-card-fixture-movie-0", in: app)
+        XCTAssertTrue(appears(first))
+        remote.press(.left)
+        remote.press(.left)
+        let languages = element("navigation-countries", in: app)
+        move(.up, to: languages, maximumPresses: 8, in: app)
+        remote.press(.select)
+        let spanish = element("live-country-option-es", in: app)
+        let italian = element("live-country-option-it", in: app)
+        move(.down, to: spanish, maximumPresses: 9, in: app)
+        remote.press(.select)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: spanish, in: app)
+        move(.down, to: italian, maximumPresses: 9, in: app)
+        remote.press(.select)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: italian, in: app)
+        remote.press(.menu)
+        assertFocus(languages, logical: "countries", in: app)
+        remote.press(.select)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: spanish, in: app)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: italian, in: app)
+        if !holdsFocus(spanish) { move(.up, to: spanish, maximumPresses: 9, in: app) }
+        remote.press(.select)
+        assertCondition("NOT (value CONTAINS[c] 'sélectionné')", on: spanish, in: app)
+        assertCondition("value CONTAINS[c] 'sélectionné'", on: italian, in: app)
+        remote.press(.menu)
+        assertFocus(languages, logical: "countries", in: app)
+        XCTAssertFalse(first.exists)
+    }
+
+    @MainActor
     func testFavoritesStayWholeUnderTheLanguageFilter() {
         let app = launch("movies-many", environment: ["FLUX_UI_LANGUAGES": "1"])
         defer { app.terminate() }
