@@ -1196,7 +1196,13 @@ struct MediaDetailPresentation: View {
             }
             .accessibilityValue(trailer.phase.rawValue)
         } else {
-            #if !os(tvOS)
+            #if os(tvOS)
+            // While the Apple TV resolves the YouTube route on the device
+            // (lot YT, 12/12), the sleeve stays black and says it is loading.
+            if trailer.phase == .loading {
+                ProgressView("Chargement de la bande-annonce…").allowsHitTesting(false)
+            }
+            #else
             if let youtube = trailer.youtube {
                 let token = trailer.generation
                 // The toolbar has its own row; it never covers the official player.

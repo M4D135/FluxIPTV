@@ -119,6 +119,12 @@ def generate(platforms, project_name):
     if any(p['suffix'] == 'ios' or (p['suffix'] == 'tv' and not APP_STORE) for p in platforms):
         objects.append(item('vlc-package', 'XCRemoteSwiftPackageReference', 'repositoryURL = "https://github.com/videolan/vlckit.git"; requirement = {kind = revision; revision = 7f98c70f9f0c11fbdf828220890bd6280361ae99; }'))
         package_keys.append('vlc-package')
+    if not APP_STORE and any(p['suffix'] == 'tv' for p in platforms):
+        # The Apple TV reads the YouTube trailer of the fiche itself, with the
+        # local package (lot YT, 12/12); the build sent to the App Store leaves
+        # it out, against the terms of YouTube (rules 5.2.2 and 5.2.3).
+        objects.append(item('youtube-package', 'XCLocalSwiftPackageReference', 'relativePath = vendor/YouTubeKit'))
+        package_keys.append('youtube-package')
     if not APP_STORE and any(p['suffix'] == 'mac' for p in platforms):
         objects.append(item('update-package', 'XCRemoteSwiftPackageReference', 'repositoryURL = "https://github.com/sparkle-project/Sparkle.git"; requirement = {kind = exactVersion; version = 2.10.1; }'))
         package_keys.append('update-package')
@@ -146,6 +152,11 @@ def generate(platforms, project_name):
             objects.append(item(k(p,'vlc-build'), 'PBXBuildFile', f'productRef = {u("vlc-product")}'))
             framework_keys.append(k(p, 'vlc-build'))
             product_keys.append(k(p, 'vlc-product'))
+        if p['suffix'] == 'tv' and not APP_STORE:
+            objects.append(item(k(p,'youtube-product'), 'XCSwiftPackageProductDependency', f'package = {uid("youtube-package")}; productName = YouTubeKit'))
+            objects.append(item(k(p,'youtube-build'), 'PBXBuildFile', f'productRef = {u("youtube-product")}'))
+            framework_keys.append(k(p, 'youtube-build'))
+            product_keys.append(k(p, 'youtube-product'))
         if p['suffix'] == 'mac' and not APP_STORE:
             objects.append(item(k(p,'update-product'), 'XCSwiftPackageProductDependency', f'package = {uid("update-package")}; productName = Sparkle'))
             objects.append(item(k(p,'update-build'), 'PBXBuildFile', f'productRef = {u("update-product")}'))
