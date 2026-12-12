@@ -628,6 +628,28 @@ extension View {
 }
 #endif
 
+/// Font sizes used by the television and desktop also follow profile and system settings.
+@Observable final class DeskTextScale {
+    static let shared = DeskTextScale()
+    var value: CGFloat = 1
+
+    static func systemFactor(_ type: DynamicTypeSize) -> CGFloat {
+        switch type {
+        case .xSmall: return 0.88
+        case .small: return 0.94
+        case .xLarge: return 1.12
+        case .xxLarge: return 1.23
+        case .xxxLarge: return 1.35
+        case .accessibility1: return 1.5
+        case .accessibility2: return 1.65
+        case .accessibility3: return 1.85
+        case .accessibility4: return 2
+        case .accessibility5: return 2.2
+        default: return 1
+        }
+    }
+}
+
 enum Desk {
     static let catalogSelectionScale: CGFloat = 1.12
     /// The tile of a channel under the remote grows less than a sleeve does:
@@ -690,7 +712,7 @@ enum Desk {
         case .caption2: size = 18
         @unknown default: size = 23
         }
-        return .system(size: size * scale, weight: weight ?? (style == .headline ? .semibold : .regular))
+        return .system(size: size * scale * DeskTextScale.shared.value, weight: weight ?? (style == .headline ? .semibold : .regular))
         #else
         let font = Font.system(style)
         return weight.map { font.weight($0) } ?? font
@@ -700,9 +722,9 @@ enum Desk {
     /// A text size stated for a phone, as a television needs it.
     static func size(_ value: CGFloat) -> CGFloat {
         #if os(iOS)
-        value
+        value * DeskTextScale.shared.value
         #else
-        max(17, value * 1.6) * scale
+        max(17, value * 1.6) * scale * DeskTextScale.shared.value
         #endif
     }
 
