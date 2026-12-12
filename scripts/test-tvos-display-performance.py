@@ -146,8 +146,19 @@ def prepare(args, tree):
         let model = named ?? (machine.hasPrefix("AppleTV") ? machine
             : ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? machine)
 """, 1))
-    fixture = (native / "TVCatalogUISmoke.swift").read_text().replace("com.m4d135.FluxIPTV.TVCatalogUISmoke", APP)
-    (tree / "FluxIPTVMac/FluxIPTVApp.swift").write_text(fixture + "\n" + (native / "TVDisplayPerformance.swift").read_text())
+    fixture_sources = native
+    if args.detail_openings and (args.sources / "Tests/Native/TVCatalogUISmoke.swift").is_file():
+        # The app-side fixtures call library APIs from their own revision. The same XCUI runner
+        # drives both products. Older fixtures need the names of the additional timing phases.
+        fixture_sources = args.sources / "Tests/Native"
+    fixture = (fixture_sources / "TVCatalogUISmoke.swift").read_text().replace("com.m4d135.FluxIPTV.TVCatalogUISmoke", APP)
+    if args.detail_openings and '"detail-cold"' not in fixture:
+        existing = 'let phases = ["rest", "grid", "detail", "video", "return", "settled"]'
+        if fixture.count(existing) != 1:
+            raise SystemExit("Cannot find the display phase observer in the selected fixture")
+        fixture = fixture.replace(existing, 'let phases = ["rest", "grid", "detail", "video", "return", "settled",\n'
+                                  '                      "detail-cold", "detail-warm", "detail-next", "detail-previous", "detail-repeat", "detail-settled"]')
+    (tree / "FluxIPTVMac/FluxIPTVApp.swift").write_text(fixture + "\n" + (fixture_sources / "TVDisplayPerformance.swift").read_text())
     shutil.copyfile(native / "Fixtures/trailer.mp4", tree / "FluxIPTVMac/BackdropsTV/Backdrops/fixture-trailer.mp4")
     project_helper = importlib.util.spec_from_file_location("remote_target", ROOT / "scripts/add-tvos-remote-test-target.py")
     remote_target = importlib.util.module_from_spec(project_helper)
