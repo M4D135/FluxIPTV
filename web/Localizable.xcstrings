@@ -25456,6 +25456,934 @@
      }
     }
    }
+  },
+  "Minuterie": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Minuterie"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sleep timer"
+     }
+    }
+   }
+  },
+  "La durée continue en pause. L’arrêt par épisodes suit la série en cours.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La durée continue en pause. L’arrêt par épisodes suit la série en cours."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The timer keeps running when paused. Episode counting follows the current series."
+     }
+    }
+   }
+  },
+  "Arrêt à %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Arrêt à %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Stop at %@"
+     }
+    }
+   }
+  },
+  "Épisodes restants : %lld": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Épisodes restants : %lld"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Episodes remaining: %lld"
+     }
+    }
+   }
+  },
+  "Durée": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Durée"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Duration"
+     }
+    }
+   }
+  },
+  "Arrêter après cette durée": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Arrêter après cette durée"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Stop after this time"
+     }
+    }
+   }
+  },
+  "Arrêter après ces épisodes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Arrêter après ces épisodes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Stop after these episodes"
+     }
+    }
+   }
+  },
+  "Annuler la minuterie": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Annuler la minuterie"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cancel sleep timer"
+     }
+    }
+   }
+  },
+  "Reconnexion des films et épisodes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reconnexion des films et épisodes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reconnect movies and episodes"
+     }
+    }
+   }
+  },
+  "Préférences de pistes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Préférences de pistes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Track preferences"
+     }
+    }
+   }
+  },
+  "Les choix effectués dans le lecteur sont prioritaires.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les choix effectués dans le lecteur sont prioritaires."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Choices made in the player take priority."
+     }
+    }
+   }
+  },
+  "Langue audio": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Langue audio"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Audio language"
+     }
+    }
+   }
+  },
+  "Langue des sous-titres": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Langue des sous-titres"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Subtitle language"
+     }
+    }
+   }
+  },
+  "Langue préférée": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Langue préférée"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preferred language"
+     }
+    }
+   }
+  },
+  "Sous-titres forcés": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sous-titres forcés"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Forced subtitles"
+     }
+    }
+   }
+  },
+  "Première image": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Première image"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "First picture"
+     }
+    }
+   }
+  },
+  "Résolution": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Résolution"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Resolution"
+     }
+    }
+   }
+  },
+  "Débit observé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Débit observé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Observed bitrate"
+     }
+    }
+   }
+  },
+  "Tampon disponible": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tampon disponible"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Available buffer"
+     }
+    }
+   }
+  },
+  "Interruptions": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Interruptions"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Stalls"
+     }
+    }
+   }
+  },
+  "Images affichées": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Images affichées"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Displayed frames"
+     }
+    }
+   }
+  },
+  "Images perdues": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Images perdues"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dropped frames"
+     }
+    }
+   }
+  },
+  "Décodage matériel observé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Décodage matériel observé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Observed hardware decoding"
+     }
+    }
+   }
+  },
+  "Mesures de lecture": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mesures de lecture"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Playback metrics"
+     }
+    }
+   }
+  },
+  "Les mesures dépendent du moteur et du média.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les mesures dépendent du moteur et du média."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Available measurements depend on the engine and the media."
+     }
+    }
+   }
+  },
+  "Exporter le diagnostic": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Exporter le diagnostic"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Export playback report"
+     }
+    }
+   }
+  },
+  "Code QR du diagnostic": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Code QR du diagnostic"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Playback report QR code"
+     }
+    }
+   }
+  },
+  "Revoir": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Revoir"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Watch replay"
+     }
+    }
+   }
+  },
+  "Essayer %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Essayer %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Try %@"
+     }
+    }
+   }
+  },
+  "Essayer une autre version": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Essayer une autre version"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Try another version"
+     }
+    }
+   }
+  },
+  "Rechercher un programme": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Rechercher un programme"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Search TV listings"
+     }
+    }
+   }
+  },
+  "Guide partiel · %lld chaînes de cette page, programmes déjà chargés.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guide partiel · %lld chaînes de cette page, programmes déjà chargés."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Partial guide · %lld channels on this page, previously loaded programmes."
+     }
+    }
+   }
+  },
+  "Titre, chaîne ou résumé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Titre, chaîne ou résumé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Title, channel or summary"
+     }
+    }
+   }
+  },
+  "Aucun programme trouvé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aucun programme trouvé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No programmes found"
+     }
+    }
+   }
+  },
+  "Affinez la recherche pour voir d’autres programmes.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Affinez la recherche pour voir d’autres programmes."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Refine the search to see other programmes."
+     }
+    }
+   }
+  },
+  "Aperçu indisponible": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aperçu indisponible"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preview unavailable"
+     }
+    }
+   }
+  },
+  "Version distincte · reprise séparée": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Version distincte · reprise séparée"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Different runtime · separate bookmark"
+     }
+    }
+   }
+  },
+  "Essayer cette version": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Essayer cette version"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Try this version"
+     }
+    }
+   }
+  },
+  "Date du programme": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Date du programme"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Programme date"
+     }
+    }
+   }
+  },
+  "Guide partiel · programmes déjà chargés pour cette chaîne.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Guide partiel · programmes déjà chargés pour cette chaîne."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Partial guide · previously loaded programmes for this channel."
+     }
+    }
+   }
+  },
+  "Sauvegarde des profils": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sauvegarde des profils"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profile backup"
+     }
+    }
+   }
+  },
+  "L’import ajoute de nouveaux profils. Choisissez la source de destination avant de confirmer.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "L’import ajoute de nouveaux profils. Choisissez la source de destination avant de confirmer."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Import adds new profiles. Select the destination source before confirming."
+     }
+    }
+   }
+  },
+  "Sauvegarder sur cet appareil": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sauvegarder sur cet appareil"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Save on this device"
+     }
+    }
+   }
+  },
+  "Sauvegarde enregistrée.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sauvegarde enregistrée."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Backup saved."
+     }
+    }
+   }
+  },
+  "Examiner la sauvegarde locale": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Examiner la sauvegarde locale"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preview the local backup"
+     }
+    }
+   }
+  },
+  "Coller une sauvegarde JSON": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Coller une sauvegarde JSON"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Paste a JSON backup"
+     }
+    }
+   }
+  },
+  "Examiner le texte": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Examiner le texte"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preview pasted backup"
+     }
+    }
+   }
+  },
+  "Exporter les profils": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Exporter les profils"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Export profiles"
+     }
+    }
+   }
+  },
+  "Examiner un fichier": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Examiner un fichier"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preview a file"
+     }
+    }
+   }
+  },
+  "Associer à la source": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Associer à la source"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Assign to source"
+     }
+    }
+   }
+  },
+  "Aucune correspondance": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Aucune correspondance"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No match"
+     }
+    }
+   }
+  },
+  "Profils : %lld · Reconnus : %lld · Absents : %lld · Ambigus : %lld": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profils : %lld · Reconnus : %lld · Absents : %lld · Ambigus : %lld"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profiles: %lld · Matched: %lld · Missing: %lld · Ambiguous: %lld"
+     }
+    }
+   }
+  },
+  "Écriture du fichier impossible.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Écriture du fichier impossible."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The file could not be written."
+     }
+    }
+   }
+  },
+  "Le fichier ne peut pas être lu ou enregistré.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le fichier ne peut pas être lu ou enregistré."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The file could not be read or saved."
+     }
+    }
+   }
+  },
+  "Fichier de sauvegarde invalide.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Fichier de sauvegarde invalide."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Invalid backup file."
+     }
+    }
+   }
+  },
+  "La sauvegarde dépasse 2 Mio.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La sauvegarde dépasse 2 Mio."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The backup is larger than 2 MiB."
+     }
+    }
+   }
+  },
+  "Écriture du profil impossible.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Écriture du profil impossible."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The profile could not be saved."
+     }
+    }
+   }
+  },
+  "Profils ajoutés.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profils ajoutés."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profiles added."
+     }
+    }
+   }
   }
  },
  "version": "1.0"
