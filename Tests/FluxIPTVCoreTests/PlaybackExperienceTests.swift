@@ -9,6 +9,30 @@ final class PlaybackExperienceTests: XCTestCase {
         XCTAssertNil(OnDemandRecovery.delay(attempt: 0, position: 100, duration: 600, paused: true))
         XCTAssertNil(OnDemandRecovery.delay(attempt: 0, position: .nan, duration: 600, paused: false))
     }
+    func testRecoveryOnlyRetriesKnownTemporaryTransportFailures() {
+        let lost = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
+        let wrapped = NSError(domain: "AVFoundationErrorDomain", code: -11800, userInfo: [NSUnderlyingErrorKey: lost])
+        XCTAssertTrue(OnDemandRecovery.isTransient(wrapped))
+        XCTAssertTrue(OnDemandRecovery.isTransient(nil, httpStatus: 503))
+        XCTAssertFalse(OnDemandRecovery.isTransient(wrapped, httpStatus: 401))
+        XCTAssertFalse(OnDemandRecovery.isTransient(wrapped, httpStatus: 403))
+        XCTAssertFalse(OnDemandRecovery.isTransient(NSError(domain: "AVFoundationErrorDomain", code: -11821)))
+        XCTAssertFalse(OnDemandRecovery.isTransient(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
+    }
+
+    func testAbsentOrAuxiliaryAudioKeepsTheMediaDefault() {
+        var policy = PlaybackLanguagePolicy()
+        policy.audioLanguages = ["fr"]
+        XCTAssertNil(policy.audioIndex(titles: ["English Stereo", "Deutsch 5.1"]))
+        XCTAssertNil(policy.audioIndex(titles: ["Français commentaire", "Français audiodescription"]))
+    }
+
+    func testFallbackDoesNotReuseASeparateEditionTimeline() {
+        XCTAssertTrue(OnDemandRecovery.compatibleDuration(7_202, 7_200))
+        XCTAssertFalse(OnDemandRecovery.compatibleDuration(7_200, 8_100))
+        XCTAssertFalse(OnDemandRecovery.compatibleDuration(.nan, 7_200))
+    }
+
     func testTimerConsumesEachEpisodeOnlyOnceAndCanBeCancelled() {
         var timer = PlaybackSleepTimer()
         timer.setEpisodes(2)

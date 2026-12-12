@@ -84,6 +84,7 @@ struct PlayerProgressTrack: View {
 /// one view that reads the progress, told 2.5 times a second while a film
 /// plays: it is drawn again alone, and the desk around it stays as it is.
 struct PlayerTimeline: View {
+    let playback: PlaybackController
     @ObservedObject var progress: PlaybackProgress
     /// The slider of a Mac is held: the position the stream tells waits.
     @Binding var scrubbing: Bool
@@ -96,9 +97,10 @@ struct PlayerTimeline: View {
     @State private var scrubRange: ClosedRange<Double>?
     #endif
 
-    init(progress: PlaybackProgress, scrubbing: Binding<Bool>,
+    init(playback: PlaybackController, progress: PlaybackProgress, scrubbing: Binding<Bool>,
          seek: @escaping (Double) -> Void, liveRange: @escaping () -> ClosedRange<Double>?,
          seekLive: @escaping (Double) -> Void, reveal: @escaping () -> Void) {
+        self.playback = playback
         self.progress = progress
         _scrubbing = scrubbing
         self.seek = seek
@@ -114,6 +116,11 @@ struct PlayerTimeline: View {
 
     var body: some View {
         HStack(spacing: Desk.pt(12)) {
+            if let item = playback.playingItem, item.id.hasPrefix("replay:"), playback.replayChannel(item) != nil {
+                Button("Retour au direct") { playback.returnToLive() }
+                    .deskKey()
+                    .accessibilityIdentifier("player-replay-live")
+            }
             Text(progress.liveWindowSeconds > 0 ? "−" + PlaybackController.timeLabel(progress.liveWindowSeconds) : progress.elapsed).font(Desk.font(.caption).monospacedDigit())
             #if os(tvOS)
             PlayerProgressTrack(fraction: progress.position)
@@ -134,12 +141,30 @@ struct PlayerTimeline: View {
                 reveal()
             }).labelsHidden().tint(.white)
                 .accessibilityLabel("Position de lecture")
-                .onDisappear { scrubbing = false; scrubRange = nil }
+                .onDisappear { scrubbing = false; scrubRange = nil; playback.dismissSeekPreview() }
+                .onChange(of: scrubPosition) { _, value in
+                    if scrubbing, scrubRange == nil { playback.previewSeek(value) }
+                }
                 .onChange(of: progress.position) { _, position in if !scrubbing { scrubPosition = position } }
             #endif
             Text(progress.liveWindowSeconds > 0
                  ? (progress.secondsBehindLive > 2 ? "−" + PlaybackController.timeLabel(progress.secondsBehindLive) + " · " : "") + InterfaceLanguage.text("Direct")
                  : progress.duration).font(Desk.font(.caption).monospacedDigit())
+        }
+        .overlay(alignment: .top) {
+            if let preview = progress.seekPreview {
+                VStack(spacing: 4) {
+                    if let image = preview.image {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxWidth: 200, maxHeight: 112)
+                    }
+                    if preview.image == nil { Text("Aperçu indisponible").font(.caption) }
+                    Text(verbatim: PlaybackController.timeLabel(preview.seconds)).monospacedDigit()
+                }
+                .padding(6).background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
+                .alignmentGuide(.top) { $0.height + 4 }
+                .allowsHitTesting(false)
+                .accessibilityLabel("Position de lecture")
+            }
         }
         .foregroundStyle(.white)
     }

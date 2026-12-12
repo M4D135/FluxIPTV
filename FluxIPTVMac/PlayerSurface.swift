@@ -219,6 +219,15 @@ struct PlayerSurface: View {
                     Button("Réessayer") { playback.retry(preferred: playback.preferredEngine) }
                         .deskKey(prominent: true)
                         .accessibilityIdentifier("player-retry")
+                    ForEach(playback.availableFallbacks) { item in
+                        Button {
+                            playback.playFallback(item.id)
+                        } label: {
+                            Label("Essayer \(item.name)", systemImage: "rectangle.2.swap")
+                        }
+                        .deskKey(prominent: false)
+                        .accessibilityIdentifier("player-try-version")
+                    }
                     #if os(macOS)
                     if playback.externalVLCVariants.count > 1 {
                         Menu("Ouvrir dans VLC externe") {

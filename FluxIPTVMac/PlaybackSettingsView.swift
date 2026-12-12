@@ -1,3 +1,4 @@
+import CoreImage
 import SwiftUI
 import AVKit
 
@@ -117,9 +118,18 @@ struct PlaybackSettingsView: View {
 
     @EnvironmentObject private var library: IPTVLibrary
     @State private var draft = PlaybackSettings()
+    #if os(tvOS)
+    @State private var sharedReportCode: CGImage?
+    #endif
+    #if os(iOS)
+    @State private var mobileProgrammeChannel: IPTVItem?
+    #endif
+    @State private var sleepMinutes = 30
+    @State private var sleepEpisodes = 1
     @State private var page: Page = .appearance
     @State private var sourceEditor: SourceEditor?
     @State private var removingSource: IPTVSource?
+    @State private var personalSheet = false
     @State private var confirmingClear = false
     @State private var showingPrivacyPolicy = false
     @AppStorage(FluxAppearance.glassKey) private var glass = FluxAppearance.richDefault
@@ -236,7 +246,8 @@ struct PlaybackSettingsView: View {
 
     var body: some View {
         Group {
-            if inline { inlineBody } else { sheetBody }
+            if library.personalProfile.isChild { PersonalLibraryPanel(library: library, playback: playback) }
+            else if inline { inlineBody } else { sheetBody }
         }
         .onAppear {
             draft = playback.settings
@@ -302,6 +313,16 @@ struct PlaybackSettingsView: View {
         .fullScreenCover(isPresented: $calibratingScreen) { ScreenCalibrationView { calibratingScreen = false } }
         .fullScreenCover(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
         #else
+        #if os(iOS)
+        .sheet(item: $mobileProgrammeChannel) { channel in
+            MobileProgrammeSearch(channel: channel) { replay in
+                guard library.mayOpen(replay), let urls = try? library.playbackURLs(for: replay), !urls.isEmpty else { return }
+                mobileProgrammeChannel = nil
+                playback.play(replay, urls: urls)
+                close()
+            }
+        }
+        #endif
         .sheet(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
         #endif
         .confirmationDialog("Effacer les positions de reprise ?",
@@ -651,6 +672,12 @@ struct PlaybackSettingsView: View {
             case .remote:
                 remoteSettings
             case .video:
+                #if os(iOS)
+                if let channel = playback.playingItem, channel.kind == .live {
+                    settingsKey("Guide TV") { mobileProgrammeChannel = channel }
+                }
+                #endif
+                if playback.playingItem != nil { sleepSection }
                 section("Lecture et décodage", "Choisissez le moteur, le décodage et les déplacements dans la vidéo.") {
                     #if os(macOS) && !FLUX_MAC_VLC
                     Label("AVPlayer natif · mode sécurisé", systemImage: "shield.checkered")
@@ -689,6 +716,8 @@ struct PlaybackSettingsView: View {
                             draft.liveBufferMinutes = old.liveBufferMinutes
                             draft.engine = old.engine; draft.hardware = old.hardware; draft.skipSeconds = old.skipSeconds
                             draft.bitrateMbps = old.bitrateMbps; draft.nativeWait = old.nativeWait; draft.reconnectLive = old.reconnectLive
+                            draft.reconnectOnDemand = old.reconnectOnDemand
+                            draft.languagePolicy = old.languagePolicy
                             draft.displayMatching = old.displayMatching
                         }
                         Button(action: apply) { Label(LocalizedStringKey(profile.title), systemImage: "slider.horizontal.3") }
@@ -698,12 +727,14 @@ struct PlaybackSettingsView: View {
                     choice("Cache réseau", value: $draft.cacheMS, values: [250, 500, 700, 1000, 1500, 2500, 5000, 10000, 15000], unit: "ms")
                     choice("Délai d’ouverture", value: $draft.timeout, values: [5, 10, 12, 15, 20, 30, 40, 60, 90], unit: "s")
                     DeskToggle(title: "Reconnexion du direct", isOn: $draft.reconnectLive)
-                    choice("Détection d’interruption", value: $draft.stallTimeout, values: [5, 10, 12, 15, 20, 30, 60, 90], unit: "s").disabled(!draft.reconnectLive)
-                    choice("Tentatives", value: $draft.retries, values: Array(0...5), unit: "").disabled(!draft.reconnectLive)
+                    DeskToggle(title: "Reconnexion des films et épisodes", isOn: $draft.reconnectOnDemand)
+                    choice("Détection d’interruption", value: $draft.stallTimeout, values: [5, 10, 12, 15, 20, 30, 60, 90], unit: "s").disabled(!draft.reconnectLive && !draft.reconnectOnDemand)
+                    choice("Tentatives", value: $draft.retries, values: Array(0...5), unit: "").disabled(!draft.reconnectLive && !draft.reconnectOnDemand)
                     choice("Débit maximal Apple (adaptatif)", value: $draft.bitrateMbps, values: [0, 1, 2, 4, 8, 15, 25, 50, 100], unit: "Mbit/s")
                     DeskToggle(title: "Apple : privilégier la stabilité", isOn: $draft.nativeWait)
                 }
             case .audio:
+                trackLanguageSection
                 section("Pistes du flux", "Ces choix s’appliquent tout de suite au média en cours, quel que soit le moteur.") {
                     if playback.playingItem == nil {
                         reachable(Text("Lancez une vidéo pour choisir ses pistes.").font(Desk.font(.body)).foregroundStyle(.secondary))
@@ -726,6 +757,8 @@ struct PlaybackSettingsView: View {
                     #endif
                 }
             case .library:
+                actionButton(personalText("Ma bibliothèque", "My library"), icon: "person.2", key: "personal-library") { personalSheet = true }
+                    .sheet(isPresented: $personalSheet) { PersonalLibraryPanel(library: library, playback: playback) }
                 section("Défilement du catalogue", "Choisissez le sens de la grille continue. Le titre sélectionné reste visible.") {
                     DeskChoice(title: InterfaceLanguage.text("Défilement du catalogue"), options: CatalogScrollAxis.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
                                selection: $catalogueScrollAxis)
@@ -778,9 +811,13 @@ struct PlaybackSettingsView: View {
                     } else {
                         reachable(Label("Mode normal", systemImage: "checkmark.circle"))
                     }
+                    ForEach(playback.availableFallbacks) { option in
+                        settingsKey(InterfaceLanguage.format("Essayer %@", option.name)) { playback.playFallback(option.id); close() }
+                    }
                     if playback.playingItem != nil { settingsKey("Réessayer le flux") { playback.retry(); close() } }
                     reachable(Text("Si l’app se ferme brutalement, conservez le rapport de crash macOS (.ips) pour identifier la cause exacte.").font(Desk.font(.caption)).foregroundStyle(.secondary))
                 }
+                reportSection
                 section("Licences", "Les composants libres que contient l’application, et l’adresse de leur code.") {
                     #if !os(macOS) || FLUX_MAC_VLC
                     licenceRow("VLCKit", "LGPL 2.1 · lecture des flux", "code.videolan.org/videolan/VLCKit")
@@ -796,6 +833,87 @@ struct PlaybackSettingsView: View {
             }
         }
     }
+
+    private var sleepSection: some View {
+        section("Minuterie", "La durée continue en pause. L’arrêt par épisodes suit la série en cours.") {
+            if let deadline = playback.sleepTimer.deadline {
+                reachable(Text("Arrêt à \(deadline.formatted(date: .omitted, time: .shortened))"))
+            } else if let remaining = playback.sleepTimer.episodesRemaining {
+                reachable(Text("Épisodes restants : \(remaining)"))
+            }
+            choice("Durée", value: $sleepMinutes, values: [5, 10, 15, 20, 30, 45, 60, 90, 120, 180], unit: "min")
+            settingsKey("Arrêter après cette durée") { playback.setSleepMinutes(sleepMinutes) }
+            if playback.playingItem?.kind == .series {
+                choice("Épisodes", value: $sleepEpisodes, values: Array(1...20), unit: "")
+                settingsKey("Arrêter après ces épisodes") { playback.setSleepEpisodes(sleepEpisodes) }
+            }
+            if playback.sleepTimer.isActive {
+                settingsKey("Annuler la minuterie") { playback.cancelSleepTimer() }
+            }
+        }
+    }
+
+    private var trackLanguageSection: some View {
+        let options = [("", InterfaceLanguage.text("Automatique")), ("fr", "Français"), ("en", "English"), ("de", "Deutsch"), ("es", "Español"), ("it", "Italiano"), ("pt", "Português"), ("ja", "日本語")]
+        let subtitles: [(PlaybackLanguagePolicy.Subtitles, String)] = [
+            (.remembered, InterfaceLanguage.text("Automatique")), (.off, InterfaceLanguage.text("Désactivés")),
+            (.preferred, InterfaceLanguage.text("Langue préférée")), (.forced, InterfaceLanguage.text("Sous-titres forcés"))
+        ]
+        return section("Préférences de pistes", "Les choix effectués dans le lecteur sont prioritaires.") {
+            DeskChoice(title: InterfaceLanguage.text("Langue audio"), options: options, selection: Binding(
+                get: { draft.languagePolicy.audioLanguages.first ?? "" },
+                set: { draft.languagePolicy.audioLanguages = $0.isEmpty ? [] : [$0] }))
+            DeskChoice(title: InterfaceLanguage.text("Sous-titres"), options: subtitles, selection: $draft.languagePolicy.subtitles)
+            DeskChoice(title: InterfaceLanguage.text("Langue des sous-titres"), options: options, selection: Binding(
+                get: { draft.languagePolicy.subtitleLanguage ?? "" },
+                set: { draft.languagePolicy.subtitleLanguage = $0.isEmpty ? nil : $0 }))
+        }
+    }
+
+    private var reportSection: some View {
+        let report = playback.diagnosticReport()
+        let unavailable = InterfaceLanguage.text("Indisponible")
+        func value(_ number: Int?, unit: String = "") -> String {
+            number.map { String($0) + unit } ?? unavailable
+        }
+        let rows = [
+            ("Première image", value(report.firstPictureMS, unit: " ms")),
+            ("Résolution", report.width.flatMap { w in report.height.map { "\(w) × \($0)" } } ?? unavailable),
+            ("Débit observé", value(report.observedBitrate, unit: " bit/s")),
+            ("Tampon disponible", value(report.bufferMS, unit: " ms")),
+            ("Interruptions", value(report.stalls)),
+            ("Images affichées", value(report.displayedFrames)),
+            ("Images perdues", value(report.droppedFrames)),
+            ("Décodage matériel observé", unavailable)
+        ]
+        return section("Mesures de lecture", "Les mesures dépendent du moteur et du média.") {
+            ForEach(rows, id: \.0) { row in
+                reachable(Text(verbatim: InterfaceLanguage.text(row.0) + " · " + row.1))
+            }
+            #if os(tvOS)
+            settingsKey("Exporter le diagnostic") {
+                if sharedReportCode != nil { sharedReportCode = nil }
+                else if let filter = CIFilter(name: "CIQRCodeGenerator") { sharedReportCode = reportCode(report, filter: filter) }
+            }
+            if let code = sharedReportCode {
+                Image(decorative: code, scale: 1).interpolation(.none).resizable()
+                    .frame(width: 350, height: 350).padding(24).background(.white)
+                    .accessibilityLabel("Code QR du diagnostic")
+            }
+            #else
+            ShareLink(item: report.json()) { Label("Exporter le diagnostic", systemImage: "square.and.arrow.up") }
+                .deskKey()
+            #endif
+        }
+    }
+
+    #if os(tvOS)
+    private func reportCode(_ report: PlaybackReport, filter: CIFilter) -> CGImage? {
+        filter.setValue(Data(report.json().utf8), forKey: "inputMessage")
+        guard let output = filter.outputImage else { return nil }
+        return CIContext().createCGImage(output, from: output.extent)
+    }
+    #endif
 
     // MARK: Sources
 

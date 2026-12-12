@@ -3,6 +3,28 @@ import Foundation
 /// A bounded recovery policy for a VOD which actually played. Initial opening
 /// still uses PlaybackPlan; pause, the end of a programme and Stop never retry.
 public enum OnDemandRecovery {
+    public static func compatibleDuration(_ original: Double, _ candidate: Double) -> Bool {
+        guard original.isFinite, candidate.isFinite, original > 0, candidate > 0 else { return false }
+        return abs(original - candidate) <= min(10, max(2, original * 0.001))
+    }
+
+    /// Only known temporary transport failures justify opening a played VOD again.
+    public static func isTransient(_ error: Error?, httpStatus: Int? = nil) -> Bool {
+        if let status = httpStatus, (400...599).contains(status) {
+            return [408, 429, 500, 502, 503, 504].contains(status)
+        }
+        var current = error as NSError?
+        var visited = Set<ObjectIdentifier>()
+        while let cause = current, visited.count < 6, visited.insert(ObjectIdentifier(cause)).inserted {
+            if cause.domain == NSURLErrorDomain {
+                return [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet,
+                        NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed].contains(cause.code)
+            }
+            current = cause.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
     public static func delay(attempt: Int, position: Double, duration: Double, paused: Bool,
                              enabled: Bool = true, limit: Int = 3) -> TimeInterval? {
         guard enabled, !paused, attempt >= 0, attempt < min(5, max(0, limit)),
@@ -62,7 +84,11 @@ public struct PlaybackLanguagePolicy: Codable, Equatable, Sendable {
             let format = lower.contains("atmos") ? 6 : lower.contains("truehd") ? 5 : lower.contains("eac3") || lower.contains("e-ac-3") ? 4 : lower.contains("dts") ? 3 : lower.contains("ac3") || lower.contains("ac-3") ? 2 : 1
             return (place, description ? 1 : 0, -(channels * 10 + format))
         }
-        return titles.indices.min { score(titles[$0]) < score(titles[$1]) }
+        let candidates = titles.indices.filter {
+            let scored = score(titles[$0])
+            return scored.0 < languages.count && scored.1 == 0
+        }
+        return candidates.min { score(titles[$0]) < score(titles[$1]) }
     }
 
     public func subtitleIndex(titles: [String]) -> Int? {
@@ -71,7 +97,7 @@ public struct PlaybackLanguagePolicy: Codable, Equatable, Sendable {
         return titles.indices.first { index in
             let title = titles[index].lowercased()
             let rightLanguage = language == nil || TrackLanguage.code(in: titles[index]) == language
-            return rightLanguage && (subtitles != .forced || title.contains("forced") || title.contains("forcé") || title.contains("force"))
+            return rightLanguage && (subtitles != .forced || title.contains("forced") || title.contains("forcé") || title.contains("forcés"))
         }
     }
 }

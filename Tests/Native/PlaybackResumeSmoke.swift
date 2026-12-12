@@ -478,8 +478,33 @@ enum PlaybackResumeSmoke {
                 try await wait("Late VLC stop commands did not finish") { lateStops.operationCount == 0 }
                 print("VLC · delivered late stop to both retired decoders during the next film")
             }
+            if engine == .native, kind == .movie {
+                // A transport failure delivered by AVFoundation is reproducible with its
+                // documented notification. The reopened asset, seek and frames are real.
+                playback.seek(0.35)
+                try await wait("VOD never reached the interruption bookmark", playback: playback) {
+                    playback.isPlaying && playback.position > 0.34
+                }
+                try await Task.sleep(nanoseconds: 900_000_000)
+                guard let interrupted = playback.player.currentItem else { throw SmokeFailure("Missing native item") }
+                let previousTime = interrupted.currentTime().seconds
+                let lost = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
+                NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: interrupted,
+                                                userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: lost])
+                try await wait("Interrupted VOD did not resume on a new item", playback: playback) {
+                    playback.reconnectCount == 1 && !playback.opening && playback.isPlaying &&
+                        playback.player.currentItem !== interrupted && playback.player.currentTime().seconds >= previousTime - 2
+                }
+                let report = playback.diagnosticReport()
+                guard report.engine == .apple, report.reconnects == 1, report.firstPictureMS != nil,
+                      report.width != nil, !report.json().contains(mediaURL.absoluteString) else { throw SmokeFailure("Missing or unsafe native diagnostic") }
+                NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: interrupted)
+                try await Task.sleep(nanoseconds: 120_000_000)
+                guard playback.endedItemID == nil else { throw SmokeFailure("A retired VOD ended the new item") }
+                print("AVPlayer · transport notification, reopened movie, bookmark, measured report and stale-end rejection")
+            }
             func checkRecoveredOutput() async throws {
-                if engine == .native { try await checkAV(playback, expected: 0) }
+                if engine == .native { try await checkAV(playback, expected: kind == .movie ? playback.player.currentTime().seconds : 0) }
                 else { try await checkVLC(playback, expected: 0) }
             }
             #if os(macOS)
@@ -500,7 +525,29 @@ enum PlaybackResumeSmoke {
             }
             #endif
             try await checkRecoveredOutput()
-            print("\(engine.rawValue) · recovered \(kind.rawValue) has new pictures and audio from the beginning")
+            print("\(engine.rawValue) · recovered \(kind.rawValue) has new pictures and audio")
+            if engine == .native, kind == .movie {
+                // The remote preview reads the existing decoder output. Its label is tied
+                // to the captured frame's timestamp, even when the slider moves rapidly.
+                try await wait("No cached native thumbnail during seek", seconds: 14, playback: playback) {
+                    playback.previewSeek(playback.position)
+                    return playback.progress.seekPreview?.image != nil
+                }
+                playback.previewSeek(0.9)
+                guard playback.progress.seekPreview?.image == nil else { throw SmokeFailure("Wrong-time thumbnail survived a seek") }
+                playback.dismissSeekPreview()
+                print("AVPlayer · cached thumbnail at the sampled time, no image at another position")
+            }
+            if engine == .native, kind == .series, let media = playback.player.currentItem {
+                playback.setSleepEpisodes(1)
+                NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: media)
+                NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: media)
+                try await wait("End-of-episode timer did not stop the decoder", playback: playback) { playback.sleepStopID != nil }
+                guard playback.endedItemID == nil, !playback.sleepTimer.isActive, playback.playingItem == nil else {
+                    throw SmokeFailure("Sleep timer allowed auto-next or kept a decoder")
+                }
+                print("AVPlayer · episode timer stopped on repeated end notification without auto-next")
+            }
             playback.stop()
             window.unmountPlayback()
         }

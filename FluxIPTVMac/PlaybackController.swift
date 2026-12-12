@@ -1,4 +1,5 @@
 import AVKit
+import CoreImage
 #if os(macOS)
 import AppKit
 typealias PlatformVideoView = NSView
@@ -48,6 +49,9 @@ struct PlaybackTrack: Identifiable, Hashable {
     let id: String
     let title: String
     let selected: Bool
+    var language: String? = nil
+    var forced: Bool? = nil
+    var auxiliary: Bool? = nil
 }
 
 /// Where the media is, told several times a second. Apart from the
@@ -56,11 +60,18 @@ struct PlaybackTrack: Identifiable, Hashable {
 /// a film played.
 @MainActor
 final class PlaybackProgress: ObservableObject {
+    @Published fileprivate(set) var seekPreview: PlaybackSeekPreview?
     @Published fileprivate(set) var position = 0.0
     @Published fileprivate(set) var elapsed = "0:00"
     @Published fileprivate(set) var duration = "–:––"
     @Published fileprivate(set) var liveWindowSeconds = 0.0
     @Published fileprivate(set) var secondsBehindLive = 0.0
+}
+
+/// A time is always available. Images carry their actual sample time.
+struct PlaybackSeekPreview {
+    let seconds: Double
+    let image: CGImage?
 }
 
 /// Times are in the decoder's media timeline. Only the intersection of the
@@ -152,8 +163,9 @@ final class PlaybackController: ObservableObject {
     private var requestedLiveTime: Double?
     private var liveSeekRevision = 0
     var liveSeekRange: ClosedRange<Double>? { seekable ? liveWindow.ranges.first : nil }
-    @Published private(set) var history = (UserDefaults.standard.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory())
-    @Published var resumeEnabled = UserDefaults.standard.object(forKey: "fluxiptv.resumeEnabled") as? Bool ?? true
+    var historyIDForItem: (IPTVItem) -> String = { $0.id }
+    @Published private(set) var history = (PersonalProfileStorage.defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory())
+    @Published var resumeEnabled = PersonalProfileStorage.defaults.object(forKey: "fluxiptv.resumeEnabled") as? Bool ?? true
     // Kept across attempts until the decoder confirms a picture at the bookmark.
     private var pendingResume: Double?
     private var resumeSeekIssued = false
@@ -163,28 +175,33 @@ final class PlaybackController: ObservableObject {
     private var lastHistoryWrite = Date.distantPast
     private var currentSeconds = 0.0
     private var hasPlayed = false
-    func setResumeEnabled(_ value: Bool) { resumeEnabled = value; UserDefaults.standard.set(value, forKey: "fluxiptv.resumeEnabled") }
+    func setResumeEnabled(_ value: Bool) { resumeEnabled = value; PersonalProfileStorage.defaults.set(value, forKey: "fluxiptv.resumeEnabled") }
     /// « Enchaîner les épisodes » (David, 9/12) : at the end of an episode the next one is offered,
     /// then opened after a short countdown.
-    @Published var nextEpisodeEnabled = UserDefaults.standard.object(forKey: "fluxiptv.nextEpisode") as? Bool ?? true
-    func setNextEpisodeEnabled(_ value: Bool) { nextEpisodeEnabled = value; UserDefaults.standard.set(value, forKey: "fluxiptv.nextEpisode") }
+    @Published var nextEpisodeEnabled = PersonalProfileStorage.defaults.object(forKey: "fluxiptv.nextEpisode") as? Bool ?? true
+    func setNextEpisodeEnabled(_ value: Bool) { nextEpisodeEnabled = value; PersonalProfileStorage.defaults.set(value, forKey: "fluxiptv.nextEpisode") }
     /// The film or episode that was read to its end, once; cleared when another one opens.
     @Published private(set) var endedItemID: String?
     func clearHistory() { history.clear(); pendingResume = nil; persistHistory() }
     func forgetProgress(_ id: String) { history.remove(id: id); persistHistory() }
     /// « Marquer comme vu » / « Marquer comme non vu » (David, 9/12).
-    func setWatched(_ id: String, _ watched: Bool) {
-        if watched { history.markWatched(id: id) } else { history.markUnwatched(id: id) }
-        if playingItem?.id == id, !watched { pendingResume = nil }
+    func restoreHistoryEntries(_ ids: Set<String>, from previous: ViewingHistory) {
+        history.restoreEntries(ids, from: previous)
         persistHistory()
     }
-    private func persistHistory() { if let data = try? JSONEncoder().encode(history) { UserDefaults.standard.set(data, forKey: "fluxiptv.history.v1") } }
+
+    func setWatched(_ id: String, _ watched: Bool) {
+        if watched { history.markWatched(id: id) } else { history.markUnwatched(id: id) }
+        if playingItem.map(historyIDForItem) == id, !watched { pendingResume = nil }
+        persistHistory()
+    }
+    private func persistHistory() { if let data = try? JSONEncoder().encode(history) { PersonalProfileStorage.defaults.set(data, forKey: "fluxiptv.history.v1") } }
     private func rewindHistory(_ id: String) {
         if let entry = history.entries[id] { history.record(id: id, seconds: 0, duration: entry.duration) }
     }
     private func saveProgress() {
-        guard hasPlayed, !opening, pendingResume == nil, let item = playingItem, item.kind != .live, currentSeconds >= 5, durationSeconds > 0 else { return }
-        history.record(id: item.id, seconds: currentSeconds, duration: durationSeconds)
+        guard endedItemID == nil, hasPlayed, !opening, pendingResume == nil, let item = playingItem, item.kind != .live, currentSeconds >= 5, durationSeconds > 0 else { return }
+        history.record(id: progressID(for: item), seconds: currentSeconds, duration: durationSeconds)
         persistHistory(); lastHistoryWrite = Date()
     }
     var elapsed: String { progress.elapsed }
@@ -193,12 +210,113 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var playbackError: String?
     @Published var preferredEngine: PlaybackEngine? = nil
     @Published private(set) var settings: PlaybackSettings = {
-        guard let data = UserDefaults.standard.data(forKey: "fluxiptv.playback.settings.v1"), let value = try? JSONDecoder().decode(PlaybackSettings.self, from: data) else { return PlaybackSettings() }
+        guard let data = PersonalProfileStorage.defaults.data(forKey: "fluxiptv.playback.settings.v1"), let value = try? JSONDecoder().decode(PlaybackSettings.self, from: data) else { return PlaybackSettings() }
         return value.normalized
     }()
     @Published private(set) var reconnectCount = 0
     private var activeSettings = PlaybackSettings()
     private var userPaused = false
+    private var sessionStarted = ProcessInfo.processInfo.systemUptime
+    private var sessionID = UUID()
+    private var firstPictureMS: Int?
+    private var lastReport = PlaybackReport()
+    private var lastReliableTime: (position: Double, duration: Double)?
+    private var recoveringVOD = false
+    private var endObservation: AnyCancellable?
+    private var failureObservation: AnyCancellable?
+    @Published private(set) var sleepTimer = PlaybackSleepTimer()
+    @Published private(set) var sleepStopID: UUID?
+    private var sleepTask: Task<Void, Never>?
+    var fallbackOptions: (IPTVItem) -> [IPTVItem] = { _ in [] }
+    var replayChannel: (IPTVItem) -> IPTVItem? = { _ in nil }
+    var fallbackURLs: (IPTVItem) -> [URL] = { _ in [] }
+    private var triedVersions: Set<String> = []
+
+    private var fallbackReferenceDuration: Double?
+
+    private func progressID(for item: IPTVItem) -> String {
+        let own = "version:" + item.id
+        return history.entries[own] != nil ? own : historyIDForItem(item)
+    }
+
+    var availableFallbacks: [IPTVItem] {
+        guard playbackError != nil, let current = playingItem else { return [] }
+        return fallbackOptions(current).filter {
+            $0.sourceID == current.sourceID && $0.kind == current.kind &&
+                $0.id != current.id && !triedVersions.contains($0.id)
+        }
+    }
+
+    func returnToLive() {
+        guard let replay = playingItem, let channel = replayChannel(replay), channel.kind == .live,
+              channel.sourceID == replay.sourceID else { return }
+        let addresses = fallbackURLs(channel)
+        guard !addresses.isEmpty else { return }
+        play(channel, urls: addresses)
+    }
+
+    func playFallback(_ id: String) {
+        guard let old = playingItem, let option = availableFallbacks.first(where: { $0.id == id }) else { return }
+        let addresses = fallbackURLs(option)
+        guard !addresses.isEmpty else { return }
+        let tried = triedVersions.union([old.id, option.id])
+        let collection = trackCollection
+        let referenceDuration = lastReliableTime?.duration ?? history.entries[progressID(for: old)]?.duration
+        play(option, urls: addresses, collection: collection)
+        if history.entries["version:" + option.id] == nil { fallbackReferenceDuration = referenceDuration }
+        triedVersions = tried
+    }
+
+    func setSleepMinutes(_ minutes: Int) {
+        cancelSleepTimer()
+        guard playingItem != nil, minutes > 0 else { return }
+        sleepTimer.setMinutes(minutes)
+        let deadline = sleepTimer.deadline
+        sleepTask = Task { @MainActor [weak self] in
+            guard let deadline else { return }
+            // Recheck the wall clock on wake, including after app suspension.
+            while !Task.isCancelled {
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining <= 0 { break }
+                do { try await Task.sleep(nanoseconds: UInt64(min(remaining, 15) * 1_000_000_000)) } catch { return }
+            }
+            guard let self, !Task.isCancelled, self.sleepTimer.deadline == deadline, self.sleepTimer.tick() else { return }
+            self.stopForSleep()
+        }
+    }
+
+    func setSleepEpisodes(_ count: Int) {
+        cancelSleepTimer()
+        guard playingItem?.kind == .series else { return }
+        sleepTimer.setEpisodes(count)
+    }
+
+    func cancelSleepTimer() {
+        sleepTask?.cancel()
+        sleepTask = nil
+        if sleepTimer.isActive || sleepTimer.stopped { sleepTimer.cancel() }
+    }
+
+    private func stopForSleep() {
+        stop()
+        sleepStopID = UUID()
+    }
+
+    private func finishNaturally() {
+        guard !userPaused, let item = playingItem, item.kind != .live, endedItemID == nil else { return }
+        if let time = lastReliableTime {
+            history.record(id: progressID(for: item), seconds: time.duration, duration: time.duration)
+            persistHistory()
+        }
+        let deadlineReached = sleepTimer.deadline != nil && sleepTimer.tick()
+        if deadlineReached || (item.kind == .series && sleepTimer.episodesRemaining != nil && sleepTimer.didFinish(sessionID.uuidString)) {
+            // The completed entry has already been saved. Stop owns this end event.
+            hasPlayed = false
+            stopForSleep()
+        } else {
+            endedItemID = item.id
+        }
+    }
     /// True while the stream on screen was opened with other settings than
     /// those saved now: the engine reads them when it opens a stream.
     var restartPending: Bool {
@@ -210,7 +328,7 @@ final class PlaybackController: ObservableObject {
     }
     func saveSettings(_ value: PlaybackSettings, restart: Bool) {
         settings = value.normalized
-        if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "fluxiptv.playback.settings.v1") }
+        if let data = try? JSONEncoder().encode(settings) { PersonalProfileStorage.defaults.set(data, forKey: "fluxiptv.playback.settings.v1") }
         if restart, playingItem != nil { retry(preferred: nil) }
     }
     // MARK: Tracks of the media on screen, for both engines
@@ -223,10 +341,20 @@ final class PlaybackController: ObservableObject {
     /// The sound and the subtitles chosen before, given again to each title
     /// that has them (`TrackMemory`): "faut les garder une fois setté", David, 2/12.
     private var trackMemory: TrackMemory = {
-        guard let data = UserDefaults.standard.data(forKey: TrackMemory.storageKey),
+        guard let data = PersonalProfileStorage.defaults.data(forKey: TrackMemory.storageKey),
               let memory = try? JSONDecoder().decode(TrackMemory.self, from: data) else { return TrackMemory() }
         return memory
     }()
+    /// Called after stopping in the old profile and selecting the new defaults.
+    func reloadPersonalProfile() {
+        let defaults = PersonalProfileStorage.defaults
+        history = defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()
+        trackMemory = defaults.data(forKey: TrackMemory.storageKey).flatMap { try? JSONDecoder().decode(TrackMemory.self, from: $0) } ?? TrackMemory()
+        settings = defaults.data(forKey: "fluxiptv.playback.settings.v1").flatMap { try? JSONDecoder().decode(PlaybackSettings.self, from: $0) }?.normalized ?? PlaybackSettings()
+        resumeEnabled = defaults.object(forKey: "fluxiptv.resumeEnabled") as? Bool ?? true
+        nextEpisodeEnabled = defaults.object(forKey: "fluxiptv.nextEpisode") as? Bool ?? true
+        lastReport = PlaybackReport()
+    }
     /// The series of the episode that plays: its sound is kept apart.
     private var trackCollection: String?
     private var audioMemoryApplied = false
@@ -234,7 +362,7 @@ final class PlaybackController: ObservableObject {
 
     private func keepTrackMemory() {
         guard let data = try? JSONEncoder().encode(trackMemory) else { return }
-        UserDefaults.standard.set(data, forKey: TrackMemory.storageKey)
+        PersonalProfileStorage.defaults.set(data, forKey: TrackMemory.storageKey)
     }
 
     /// Gives a title that has just published its tracks those chosen before,
@@ -242,10 +370,15 @@ final class PlaybackController: ObservableObject {
     /// changes by hand is never undone.
     private func applyTrackMemory() {
         guard playingItem != nil, playingItem?.kind != .live else { return }
+        let policy = settings.languagePolicy
         if !audioMemoryApplied, !audioTracks.isEmpty {
             audioMemoryApplied = true
-            if let choice = trackMemory.audioChoice(collection: trackCollection),
-               let index = choice.bestIndex(among: audioTracks.map(\.title)), !audioTracks[index].selected {
+            let titles = audioTracks.map(\.title)
+            let remembered = trackMemory.audioChoice(collection: trackCollection)?.bestIndex(among: titles)
+            let ranked = audioTracks.indices.filter { audioTracks[$0].auxiliary != true }
+            let labels = ranked.map { (audioTracks[$0].language ?? "") + " " + audioTracks[$0].title }
+            let preferred = policy.audioIndex(titles: labels).map { ranked[$0] }
+            if let index = remembered ?? preferred, !audioTracks[index].selected {
                 selectAudioTrack(audioTracks[index].id, remembered: true)
             }
         }
@@ -253,14 +386,24 @@ final class PlaybackController: ObservableObject {
         if audioMemoryApplied, !subtitleMemoryApplied, !subtitleTracks.isEmpty {
             subtitleMemoryApplied = true
             let sound = audioTracks.first(where: \.selected)?.title
-            switch trackMemory.subtitleChoice(underAudio: sound) {
-            case .off:
+            let choice = trackMemory.subtitleChoice(underAudio: sound)
+            if choice == .off {
                 if subtitlesCanBeOff, subtitleTracks.contains(where: \.selected) { selectSubtitleTrack(nil, remembered: true) }
-            case .track(let choice):
-                if let index = choice.bestIndex(among: subtitleTracks.map(\.title)), !subtitleTracks[index].selected {
-                    selectSubtitleTrack(subtitleTracks[index].id, remembered: true)
+                return
+            }
+            if case .track(let remembered) = choice, let index = remembered.bestIndex(among: subtitleTracks.map(\.title)) {
+                if !subtitleTracks[index].selected { selectSubtitleTrack(subtitleTracks[index].id, remembered: true) }
+                return
+            }
+            if policy.subtitles == .off, subtitlesCanBeOff { selectSubtitleTrack(nil, remembered: true) }
+            else {
+                let ranked = subtitleTracks.indices.filter { policy.subtitles != .forced || subtitleTracks[$0].forced != false }
+                let labels = ranked.map { i in
+                    (subtitleTracks[i].language ?? "") + " " + subtitleTracks[i].title + (subtitleTracks[i].forced == true ? " forced" : "")
                 }
-            case nil: break
+                if let i = policy.subtitleIndex(titles: labels), !subtitleTracks[ranked[i]].selected {
+                    selectSubtitleTrack(subtitleTracks[ranked[i]].id, remembered: true)
+                }
             }
         }
     }
@@ -323,7 +466,10 @@ final class PlaybackController: ObservableObject {
         guard let group = nativeGroup(characteristic), let media = nativeSelectionItem else { return [] }
         let current = media.currentMediaSelection.selectedMediaOption(in: group)
         return group.options.enumerated().map { index, option in
-            PlaybackTrack(id: "n\(index)", title: option.displayName, selected: option == current)
+            PlaybackTrack(id: "n\(index)", title: option.displayName, selected: option == current,
+                          language: option.extendedLanguageTag?.components(separatedBy: "-").first,
+                          forced: option.hasMediaCharacteristic(.containsOnlyForcedSubtitles),
+                          auxiliary: option.hasMediaCharacteristic(.describesVideoForAccessibility) || option.hasMediaCharacteristic(.isAuxiliaryContent))
         }
     }
 
@@ -417,7 +563,7 @@ final class PlaybackController: ObservableObject {
     /// episode stands over the picture as at a television (lot F, 0.9.64).
     func endFixturePlayback() {
         guard let item = playingItem, item.kind != .live, endedItemID == nil else { return }
-        endedItemID = item.id
+        finishNaturally()
     }
     /// What is asked to play is shown as playing, without a connection,
     /// for a scenario that starts outside the player.
@@ -508,6 +654,16 @@ final class PlaybackController: ObservableObject {
     private var urls: [URL] = []
     private var index = 0
     private var generation = UUID()
+    private var previewGeneration = UUID()
+    private var previewTask: Task<Void, Never>?
+    private var previewDismiss: Task<Void, Never>?
+    private var previewGenerator: AVAssetImageGenerator?
+    private var previewOutput: AVPlayerItemVideoOutput?
+    private var thumbnailTask: Task<Void, Never>?
+    private var samples: [PlaybackSeekPreview] = []
+    private var lastSampleUptime: TimeInterval = 0
+    private lazy var previewContext = CIContext(options: [.cacheIntermediates: false])
+
     private var pendingVLCURL: URL?
     private weak var surface: PlatformVideoView?
     weak var pictureLayer: AVPlayerLayer?
@@ -561,14 +717,19 @@ final class PlaybackController: ObservableObject {
     /// `collection`: the series of an episode, whose choice of sound is kept apart from the films'.
     /// `preview`: the player of the tile, which goes on as it is. `blind`: what that tile has read without a picture.
     func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil, blind: Set<URL> = [], fromBeginning: Bool = false, collection: String? = nil) {
-        endedItemID = nil
+        let sameSeries = collection != nil && collection == trackCollection && item.kind == .series
+        let retainTimer = sleepTimer.deadline != nil || sameSeries
+        if !retainTimer { cancelSleepTimer() }
+        sessionID = UUID()
         #if FLUX_CATALOG_UI_TESTING
         // The fixture changes channel as an engine would, without a connection:
         // the stream opens for a moment, then plays.
         if fixtureTracks {
-            if fromBeginning { rewindHistory(item.id) }
-            let entry = history.entries[item.id]
-            let seconds = resumeEnabled ? history.resumeSeconds(for: item.id) ?? 0 : 0
+            endedItemID = nil
+            trackCollection = collection
+            if fromBeginning { rewindHistory(progressID(for: item)) }
+            let entry = history.entries[progressID(for: item)]
+            let seconds = resumeEnabled ? history.resumeSeconds(for: progressID(for: item)) ?? 0 : 0
             let total = entry?.duration ?? 0
             generation = UUID()
             let token = generation
@@ -585,16 +746,19 @@ final class PlaybackController: ObservableObject {
             return
         }
         #endif
-        stop()
+        stop(preservingTimer: retainTimer)
+        sessionStarted = ProcessInfo.processInfo.systemUptime
+        firstPictureMS = nil
+        lastReport = PlaybackReport()
         playingItem = item
         trackCollection = collection
         blindURLs = blind
         self.urls = PlaybackPlan.candidateURLs(urls)
-        if fromBeginning, history.entries[item.id] != nil {
-            rewindHistory(item.id)
+        if fromBeginning, history.entries[progressID(for: item)] != nil {
+            rewindHistory(progressID(for: item))
             persistHistory()
         }
-        pendingResume = resumeEnabled && item.kind != .live ? history.resumeSeconds(for: item.id) : nil
+        pendingResume = resumeEnabled && item.kind != .live ? history.resumeSeconds(for: progressID(for: item)) : nil
         startPlan(preview: preview)
     }
 
@@ -606,7 +770,7 @@ final class PlaybackController: ObservableObject {
         #endif
         saveProgress()
         if pendingResume == nil, resumeEnabled, let item = playingItem, item.kind != .live {
-            pendingResume = history.resumeSeconds(for: item.id)
+            pendingResume = history.resumeSeconds(for: progressID(for: item))
         }
         preferredEngine = preferred
         blindURLs = []
@@ -616,6 +780,7 @@ final class PlaybackController: ObservableObject {
     private func startPlan(preview: AVPlayer? = nil) {
         activeSettings = settings
         reconnectCount = 0
+        recoveringVOD = false
         audioOnlyFallback = nil
         usingAudioOnlyFallback = false
         softwareTried = false
@@ -869,7 +1034,7 @@ final class PlaybackController: ObservableObject {
                 let error = nativePlayer.error
                 let description = PlaybackDiagnostics.native(Self.nativeFailureKind(error), error: error)
                 let variant = PlaybackPlan.variantTitle(url: url, index: self.urls.firstIndex(of: url) ?? 0)
-                self.fail(token: token, reason: "\(variant) : \(description)")
+                self.fail(token: token, reason: "\(variant) : \(description)", transient: OnDemandRecovery.isTransient(error, httpStatus: self.player.currentItem?.errorLog()?.events.last?.errorStatusCode))
             }
         observation = media.publisher(for: \.status, options: [.initial, .new])
             .receive(on: DispatchQueue.main)
@@ -883,7 +1048,7 @@ final class PlaybackController: ObservableObject {
                         self.noteRefusal(status)
                     }
                     let variant = PlaybackPlan.variantTitle(url: url, index: self.urls.firstIndex(of: url) ?? 0)
-                    self.fail(token: token, reason: "\(variant) : \(description)")
+                    self.fail(token: token, reason: "\(variant) : \(description)", transient: OnDemandRecovery.isTransient(error, httpStatus: self.player.currentItem?.errorLog()?.events.last?.errorStatusCode))
                 }
             }
         if pendingResume != nil {
@@ -891,6 +1056,20 @@ final class PlaybackController: ObservableObject {
             media.add(output)
             nativeResumeOutput = output
         }
+        endObservation = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: media)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak media] _ in
+                guard let self, self.generation == token, self.player.currentItem === media else { return }
+                self.finishNaturally()
+            }
+        failureObservation = NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: media)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak media] note in
+                guard let self, self.generation == token, self.player.currentItem === media else { return }
+                let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+                self.fail(token: token, reason: PlaybackDiagnostics.native(Self.nativeFailureKind(error), error: error),
+                          transient: OnDemandRecovery.isTransient(error, httpStatus: media?.errorLog()?.events.last?.errorStatusCode))
+            }
         if player.currentItem !== media { player.replaceCurrentItem(with: media) }
         loadNativeSelection(for: media, token: token)
         applyVolume()
@@ -1080,12 +1259,11 @@ final class PlaybackController: ObservableObject {
                 }
                 #endif
                 let live = self.playsLive
-                if self.durationSeconds > 30 && self.currentSeconds > 0 { nearEnd = self.currentSeconds >= self.durationSeconds - 10 }
+                if self.durationSeconds > 30 && self.currentSeconds > 0 { nearEnd = self.currentSeconds >= self.durationSeconds - 1 }
                 // A film or an episode read to its end: told once, the position saved as complete.
                 if !live, started, !playing, !self.userPaused, let item = self.playingItem, self.endedItemID != item.id,
-                   vlcEnded || (self.durationSeconds > 30 && self.currentSeconds >= self.durationSeconds - 2) {
-                    self.saveProgress()
-                    self.endedItemID = item.id
+                   vlcEnded {
+                    self.finishNaturally()
                 }
                 if live {
                     if self.opening && !self.usingAudioOnlyFallback { self.tellOpening() }
@@ -1137,13 +1315,21 @@ final class PlaybackController: ObservableObject {
                         return
                     }
                 }
+                if playing, !self.opening, !live, self.currentSeconds > 0, self.durationSeconds >= self.currentSeconds {
+                    self.lastReliableTime = (self.currentSeconds, self.durationSeconds)
+                    self.recoveringVOD = false
+                    self.samplePlayingFrame(token: token)
+                }
+                if self.firstPictureMS == nil, playing, self.pictureShown {
+                    self.firstPictureMS = Int((ProcessInfo.processInfo.systemUptime - self.sessionStarted) * 1000)
+                }
                 if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
                 if started && self.userPaused { lastPlaying = Date() }
-                if started && !playing && !self.userPaused && live && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
-                    self.fail(token: token, reason: "Flux direct interrompu."); return
+                if started && !playing && !self.userPaused && self.endedItemID == nil && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
+                    self.fail(token: token, reason: live ? "Flux direct interrompu." : "Lecture interrompue", transient: true); return
                 }
                 if !started && Date().timeIntervalSince(startedAt) > (live ? self.startPatience : Double(self.activeSettings.timeout)) {
-                    self.fail(token: token, reason: "\(self.engine.title) : délai d’ouverture dépassé."); return
+                    self.fail(token: token, reason: "\(self.engine.title) : délai d’ouverture dépassé.", transient: true); return
                 }
                 try? await Task.sleep(nanoseconds: 400_000_000)
             }
@@ -1323,6 +1509,17 @@ final class PlaybackController: ObservableObject {
     }
 
     private func checkOpeningPicture() {
+        if let reference = fallbackReferenceDuration, durationSeconds.isFinite, durationSeconds > 0, let item = playingItem {
+            fallbackReferenceDuration = nil
+            // Provider metadata can group the same film with a different cut. Never apply
+            // a bookmark to that timeline; keep the work's existing history untouched.
+            if !OnDemandRecovery.compatibleDuration(reference, durationSeconds) {
+                history.record(id: "version:" + item.id, seconds: 0, duration: durationSeconds)
+                persistHistory()
+                pendingResume = nil
+                resumeSeekIssued = false
+            }
+        }
         if pictureDeadline == nil { pictureDeadline = Date().addingTimeInterval(12) }
         guard hasOpeningPicture() else { return }
         if let target = pendingResume, !resumeSeekIssued {
@@ -1503,6 +1700,92 @@ final class PlaybackController: ObservableObject {
         #endif
     }
 
+    func previewSeek(_ fraction: Double, briefly: Bool = false) {
+        guard !playsLive, fraction.isFinite, durationSeconds.isFinite, durationSeconds > 0 else { return }
+        let seconds = min(1, max(0, fraction)) * durationSeconds
+        previewTask?.cancel()
+        previewGenerator?.cancelAllCGImageGeneration()
+        previewGenerator = nil
+        previewDismiss?.cancel()
+        previewGeneration = UUID()
+        let request = previewGeneration
+        let token = generation
+        let sample = samples.min { abs($0.seconds - seconds) < abs($1.seconds - seconds) }
+        let matching = sample.flatMap { abs($0.seconds - seconds) <= 1 ? $0 : nil }
+        progress.seekPreview = matching ?? PlaybackSeekPreview(seconds: seconds, image: nil)
+        if briefly {
+            previewDismiss = Task { @MainActor [weak self] in
+                do { try await Task.sleep(nanoseconds: 1_800_000_000) } catch { return }
+                guard let self, self.previewGeneration == request else { return }
+                self.dismissSeekPreview()
+            }
+        }
+        guard engine == .native, let media = player.currentItem, matching == nil else { return }
+        guard let asset = media.asset as? AVURLAsset, asset.url.isFileURL else {
+            // Remote media only contributes pictures already decoded by the active player.
+            if previewOutput == nil {
+                let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+                media.add(output)
+                previewOutput = output
+            }
+            return
+        }
+        previewTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 160_000_000) } catch { return }
+            guard let self, self.generation == token, self.previewGeneration == request else { return }
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.maximumSize = CGSize(width: 240, height: 135)
+            generator.appliesPreferredTrackTransform = true
+            generator.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+            generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+            self.previewGenerator = generator
+            guard let result = try? await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)),
+                  !Task.isCancelled, self.generation == token, self.previewGeneration == request,
+                  abs(result.actualTime.seconds - seconds) <= 1 else { return }
+            let preview = PlaybackSeekPreview(seconds: result.actualTime.seconds, image: result.image)
+            self.keepSample(preview)
+            self.progress.seekPreview = preview
+        }
+    }
+
+    private func keepSample(_ preview: PlaybackSeekPreview) {
+        if samples.count == 12 { samples.removeFirst() }
+        samples.append(preview)
+    }
+
+    private func samplePlayingFrame(token: UUID) {
+        guard let output = previewOutput, thumbnailTask == nil else { return }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        guard uptime - lastSampleUptime >= 8 else { return }
+        lastSampleUptime = uptime
+        let at = player.currentTime()
+        var actual = CMTime.invalid
+        guard at.seconds.isFinite, output.hasNewPixelBuffer(forItemTime: at),
+              let buffer = output.copyPixelBuffer(forItemTime: at, itemTimeForDisplay: &actual), actual.seconds.isFinite else { return }
+        let seconds = actual.seconds
+        let context = previewContext
+        thumbnailTask = Task { @MainActor [weak self] in
+            let image = await Task.detached(priority: .utility) {
+                let frame = CIImage(cvPixelBuffer: buffer)
+                let scale = min(1, 240 / max(1, frame.extent.width), 135 / max(1, frame.extent.height))
+                let small = frame.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                return context.createCGImage(small, from: small.extent)
+            }.value
+            guard let self, self.generation == token else { return }
+            if let image { self.keepSample(PlaybackSeekPreview(seconds: seconds, image: image)) }
+            self.thumbnailTask = nil
+        }
+    }
+
+    func dismissSeekPreview() {
+        previewGenerator?.cancelAllCGImageGeneration()
+        previewGenerator = nil
+        previewTask?.cancel(); previewTask = nil
+        previewDismiss?.cancel(); previewDismiss = nil
+        previewGeneration = UUID()
+        if progress.seekPreview != nil { progress.seekPreview = nil }
+    }
+
     func seek(_ fraction: Double) {
         guard seekable, !opening, fraction.isFinite else { return }
         if playingItem?.kind == .live {
@@ -1511,6 +1794,7 @@ final class PlaybackController: ObservableObject {
             return
         }
         let f = min(1, max(0, fraction))
+        previewSeek(f, briefly: true)
         progress.position = f
         if engine == .native, let total = player.currentItem?.duration.seconds, total.isFinite, total > 0 {
             player.seek(to: CMTime(seconds: total * f, preferredTimescale: 600))
@@ -1579,6 +1863,50 @@ final class PlaybackController: ObservableObject {
         #endif
     }
 
+    /// Sample expensive decoder counters only while a report is requested, or before teardown.
+    func diagnosticReport() -> PlaybackReport {
+        guard playingItem != nil else { return lastReport }
+        var report = (playbackError != nil || recoveringVOD) ? lastReport : PlaybackReport()
+        report.engine = engine == .native ? .apple : .vlc
+        report.live = playsLive
+        if playbackError != nil { report.state = .failed }
+        else if endedItemID != nil { report.state = .ended }
+        else if recoveringVOD { report.state = .reconnecting }
+        else if opening { report.state = .opening }
+        else if userPaused { report.state = .paused }
+        else if isPlaying { report.state = .playing }
+        else { report.state = .idle }
+        report.reconnects = reconnectCount
+        report.firstPictureMS = firstPictureMS
+        if hasPlayed { report.positionSeconds = Self.measured(currentSeconds) }
+        report.hardwareRequested = engine == .vlc ? activeSettings.hardware : nil
+        if engine == .native, let media = player.currentItem {
+            report.width = Self.measured(media.presentationSize.width, positive: true)
+            report.height = Self.measured(media.presentationSize.height, positive: true)
+            if let event = media.accessLog()?.events.last {
+                report.observedBitrate = Self.measured(event.observedBitrate, positive: true)
+                report.droppedFrames = event.numberOfDroppedVideoFrames >= 0 ? event.numberOfDroppedVideoFrames : nil
+                report.stalls = event.numberOfStalls >= 0 ? event.numberOfStalls : nil
+            }
+            let at = player.currentTime()
+            if let range = media.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(at) }) {
+                report.bufferMS = Self.measured((range.end.seconds - at.seconds) * 1000)
+            }
+        }
+        #if !os(macOS) || FLUX_MAC_VLC
+        if engine == .vlc, let decoder = vlcPlayer, vlcActive, let media = decoder.media {
+            let frames = Int(media.statistics.displayedPictures)
+            report.displayedFrames = frames >= 0 ? frames : nil
+        }
+        #endif
+        return report
+    }
+
+    private static func measured(_ value: Double, positive: Bool = false) -> Int? {
+        guard value.isFinite, value >= 0, value < Double(Int.max), !positive || value > 0 else { return nil }
+        return Int(value)
+    }
+
     private func noteCut(_ id: String) {
         let now = Date()
         streamCuts[id] = StreamPolicy.kept((streamCuts[id] ?? []) + [now], now: now)
@@ -1589,9 +1917,39 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    private func fail(token: UUID, reason: String, silent: Bool = false) {
-        guard generation == token else { return }
+    private func fail(token: UUID, reason: String, silent: Bool = false, transient: Bool = false) {
+        guard generation == token, endedItemID == nil else { return }
         lastDiagnostic = reason
+        if !playsLive, (!opening || recoveringVOD) {
+            lastReport = diagnosticReport()
+            if transient, let time = lastReliableTime,
+               let delay = OnDemandRecovery.delay(attempt: reconnectCount, position: time.position, duration: time.duration,
+                                                  paused: userPaused, enabled: activeSettings.reconnectOnDemand, limit: activeSettings.retries) {
+                if let item = playingItem {
+                    history.record(id: progressID(for: item), seconds: time.position, duration: time.duration)
+                    persistHistory()
+                    noteCut(item.id)
+                }
+                pendingResume = time.position
+                reconnectCount += 1
+                recoveringVOD = true
+                cancelEngine()
+                opening = true
+                let retryToken = generation
+                transition = Task { @MainActor [weak self] in
+                    do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+                    guard let self, self.generation == retryToken else { return }
+                    self.startAttempt()
+                }
+            } else {
+                saveProgress()
+                cancelEngine()
+                recoveringVOD = false
+                playbackError = reason
+                attemptLabel = "Lecture interrompue"
+            }
+            return
+        }
         // A stream that was playing and stopped: it opens again with more cache.
         if !opening, !silent, hasPlayed, let id = playingItem?.id { noteCut(id) }
         #if !os(macOS) || FLUX_MAC_VLC
@@ -1630,9 +1988,14 @@ final class PlaybackController: ObservableObject {
         diagnosticTask = nil
         #endif
         generation = UUID()
+        dismissSeekPreview()
+        thumbnailTask?.cancel(); thumbnailTask = nil
+        previewOutput = nil
+        samples.removeAll(keepingCapacity: true)
         monitor?.cancel(); monitor = nil
         transition?.cancel(); transition = nil
         observation = nil
+        endObservation = nil; failureObservation = nil
         playerObservation = nil
         cancelNativeSelection()
         nativeResumeOutput = nil
@@ -1690,7 +2053,15 @@ final class PlaybackController: ObservableObject {
         }
     }
     #endif
-    func stop() {
+    func stop() { stop(preservingTimer: false) }
+
+    private func stop(preservingTimer: Bool) {
+        if playingItem != nil { lastReport = diagnosticReport() }
+        if !preservingTimer { cancelSleepTimer() }
+        recoveringVOD = false
+        lastReliableTime = nil
+        triedVersions = []
+        fallbackReferenceDuration = nil
         #if os(macOS)
         accountDiagnostic = nil
         #endif
