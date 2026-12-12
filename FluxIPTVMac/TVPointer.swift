@@ -567,11 +567,26 @@ struct FluxRemoteHost<Content: View>: View {
 
 /// The phase of the scene, for screens hosted in a controller of their
 /// own: the environment of the scene does not cross into it.
-final class FluxPhaseRelay: ObservableObject {
-    @Published var phase: ScenePhase
+@MainActor final class FluxPhaseRelay: ObservableObject {
+    @Published private(set) var phase: ScenePhase
+    private var pendingPhase: ScenePhase?
     /// Whether the lists say where their titles stand (`fluxPointerTracks`).
     @Published var tracks = false
     init(_ phase: ScenePhase) { self.phase = phase }
+
+    func receive(_ next: ScenePhase) {
+        let deliveryScheduled = pendingPhase != nil
+        guard deliveryScheduled || next != phase else { return }
+        pendingPhase = next
+        guard !deliveryScheduled else { return }
+        // The nested hosting controller observes this object. Publishing while
+        // SwiftUI is updating its parent can re-enter the layout of its child.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let latest = pendingPhase else { return }
+            pendingPhase = nil
+            if latest != phase { phase = latest }
+        }
+    }
 }
 
 private struct FluxPhaseRoot<Content: View>: View {
@@ -600,7 +615,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: FluxPointerController, context: Context) {
-        if controller.relay.phase != phase { controller.relay.phase = phase }
+        controller.relay.receive(phase)
         controller.apply(settings)
     }
 }
