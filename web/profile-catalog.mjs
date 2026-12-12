@@ -15,6 +15,7 @@ export async function projectCatalogue(raw, scope, library, ledger, pause, signa
   }
   const versions = await buildCatalogVersionsAsync(permitted, { sourceID: scope }, pause, signal);
   const retained = new Map(saved), byWork = new Map(), rows = [], byKind = {live: [], movie: [], series: []};
+  const sortedKinds = new Map();
   const byID = new Map(), searchKeys = new WeakMap(), sortKeys = new WeakMap(), workIDs = new Map();
   for (const [id, work] of saved) if (!byWork.has(work)) byWork.set(work, id);
   for (let at = 0; at < permitted.length; at++) {
@@ -49,6 +50,40 @@ export async function projectCatalogue(raw, scope, library, ledger, pause, signa
     stableID(id) { return workIDs.get(id) || id; },
     choose(item, prefs) { const choice = chooseVersion(item, versions, prefs); return byID.get(choice?.id) || item; },
     searchKey(item) { if (!searchKeys.has(item)) searchKeys.set(item, normalized(item.title + " " + (item.group || ""))); return searchKeys.get(item); },
+    async sortedKind(kind, order, pause, current) {
+      const key=kind+":"+order;
+      if (sortedKinds.has(key)) return sortedKinds.get(key);
+      const cmp=order==="az" ? (a,b)=>compareNaturalKeys(sortKey(a),sortKey(b)) : (a,b)=>(b.added || 0)-(a.added || 0);
+      const result=await sortedCatalogRows(byKind[kind],cmp,pause,current);
+      if (current()) sortedKinds.set(key,result);
+      return result;
+    },
     compare(a,b) { return compareNaturalKeys(sortKey(a),sortKey(b)); },
   };
+}
+
+// Short native sorts followed by a yielding, stable merge. A new search or source can
+// discard a long sort before the grid adopts it. The caller retains provider order.
+export async function sortedCatalogRows(rows, compare, pause, current) {
+  const length=rows.length, chunk=1024;
+  if (length<=chunk) return [...rows].sort(compare);
+  let input=new Array(length), output=new Array(length);
+  for (let at=0; at<length; at+=chunk) {
+    if (!current()) return [];
+    const sorted=rows.slice(at,at+chunk).sort(compare);
+    for(let i=0;i<sorted.length;i++) input[at+i]=sorted[i];
+    await pause();
+  }
+  for(let width=chunk; width<length; width*=2) {
+    for(let start=0;start<length;start+=2*width) {
+      let left=start,right=Math.min(start+width,length);
+      const middle=right,end=Math.min(right+width,length);
+      for(let pos=start;pos<end;pos++) {
+        if (pos && pos % 4096===0) { await pause(); if(!current()) return []; }
+        output[pos]=right>=end || (left<middle && compare(input[left],input[right])<=0) ? input[left++] : input[right++];
+      }
+    }
+    const swap=input; input=output; output=swap;
+  }
+  return input;
 }

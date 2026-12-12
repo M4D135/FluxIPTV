@@ -76,20 +76,16 @@ export function matchesCatalogQuery(item, raw = {}, history, details) {
 }
 
 /** Prepare once per title, not a locale collation on each comparison. */
-export function naturalKey(value) { return fold(value).match(/\d+|\D+/g) ?? []; }
-export function compareNaturalKeys(left, right) {
-  for (let i = 0; i < Math.min(left.length, right.length); i++) {
-    const a = left[i], b = right[i];
-    if (a === b) continue;
-    if (/^\d/.test(a) && /^\d/.test(b)) {
-      const aa = a.replace(/^0+(?=\d)/, ""), bb = b.replace(/^0+(?=\d)/, "");
-      if (aa.length !== bb.length) return aa.length - bb.length;
-      if (aa !== bb) return aa < bb ? -1 : 1;
-      // Numerically identical fields retain provider order, even with zero padding.
-    } else return a < b ? -1 : 1;
-  }
-  return left.length - right.length;
+export function naturalKey(value) {
+  const tokens = fold(value).match(/\d+|\D+/g) || [];
+  return tokens.map(token => {
+    const first = token.charCodeAt(0);
+    if (first < 48 || first > 57) return token.replace(/\u0000/g, "\u0000\u0001");
+    const digits = token.replace(/^0+(?=\d)/, "");
+    return "0" + digits.length.toString(16).padStart(8,"0") + digits;
+  }).join("\u0000\u0000");
 }
+export function compareNaturalKeys(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 export function naturalCompare(left, right) { return compareNaturalKeys(naturalKey(left), naturalKey(right)); }
 
 export function filterCatalog(items, raw = {}, { history = {}, details = {}, order = "provider", kind, sourceID, signal } = {}) {
