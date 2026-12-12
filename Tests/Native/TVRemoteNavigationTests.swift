@@ -3589,7 +3589,7 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testEpisodeBannerWalksTheSeasonsAndPlaysWithOK() {
+    func testEpisodeBannerWalksTheSeasonsAndPlaysWithOK() throws {
         let app = launch("player-episode")
         defer { app.terminate() }
         let play = element("player-playpause", in: app)
@@ -3602,6 +3602,27 @@ final class TVRemoteNavigationTests: XCTestCase {
         let e14 = card("s12-e14")
         let s11e1 = card("s11-e1")
         let playing = NSPredicate(format: "value CONTAINS %@", "En cours")
+
+        // A button can own native focus while its label fails to draw the ring.
+        // Sample both long sides midway down the card, clear of the picture and badges.
+        func redFrame(_ element: XCUIElement) throws -> Bool {
+            let frame = element.frame
+            let shot = try XCTUnwrap(app.screenshot().image.cgImage)
+            let ci = CIImage(cgImage: shot)
+            let raster = CIContext()
+            let scale = CGFloat(shot.width) / app.frame.width
+            let y = CGFloat(shot.height) - frame.midY * scale
+            return [frame.minX, frame.maxX].allSatisfy { edge in
+                let strip = CGRect(x: floor(edge * scale - 12 * scale), y: floor(y),
+                                   width: ceil(24 * scale), height: 1)
+                var bytes = [UInt8](repeating: 0, count: Int(strip.width) * 4)
+                raster.render(ci, toBitmap: &bytes, rowBytes: bytes.count, bounds: strip,
+                              format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                return stride(from: 0, to: bytes.count, by: 4).filter { i in
+                    bytes[i] > 170 && bytes[i + 1] < 115 && bytes[i + 2] < 125
+                }.count >= 2
+            }
+        }
 
         // The commands open on play and pause, then hide as during a stream.
         assertFocus(play, in: app, leavesByItself: true)
@@ -3617,6 +3638,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(e15, in: app)
         assertCondition(playing, on: e15, in: app)
         XCTAssertFalse(play.exists, "The banner of the episodes stands alone over the picture.")
+        XCTAssertTrue(try redFrame(e15), "The focused episode must draw its red frame.")
         retainScreenshot("ep-01-banner-on-the-watched-episode", in: app)
 
         // Right and Left walk the rail of the season being watched. The
@@ -3625,6 +3647,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         // the key again, as the rail of the fiche does.
         RunLoop.current.run(until: Date().addingTimeInterval(3.0))
         move(.right, to: e16, maximumPresses: 6, in: app)
+        XCTAssertTrue(try redFrame(e16), "The frame must follow the remote.")
+        XCTAssertFalse(try redFrame(e15), "The playing episode must release the frame.")
+        retainScreenshot("ep-01b-focus-on-next-episode", in: app)
         XCUIRemote.shared.press(.left)
         XCUIRemote.shared.press(.left)
         assertFocus(e14, in: app)
