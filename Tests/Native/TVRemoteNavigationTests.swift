@@ -800,8 +800,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.down, to: engine, maximumPresses: 3, in: app)
         assertCondition(NSPredicate(format: "label BEGINSWITH %@", "Moteur choisi"), on: engine, in: app)
         retainScreenshot("diagnostic-02-engine", in: app)
+        let export = element("settings-diagnostic-export", in: app)
+        move(.down, to: export, maximumPresses: 22, in: app)
         let last = element("settings-diagnostic-licences-end", in: app)
-        move(.down, to: last, maximumPresses: 14, in: app)
+        move(.down, to: last, maximumPresses: 8, in: app)
         retainScreenshot("diagnostic-03-last-line", in: app)
         print("PASS: TV_REMOTE the diagnostic page took the remote on every line, told the chosen engine without a stream, and walked down to its last licence line with the page scrolling to it")
     }
