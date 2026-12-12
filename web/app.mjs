@@ -501,10 +501,13 @@ async function archiveGuide() {
   } catch { if(!job.signal.aborted) panel.body.replaceChildren(el("p",uiText("Guide indisponible pour cette chaîne."))); }
 }
 function profileSettings() { return comfortSettings ||= library.activeProfile.preferences; }
+const solidSurfacePreference = matchMedia("(prefers-contrast: more), (prefers-reduced-transparency: reduce)");
+if (solidSurfacePreference.addEventListener) solidSurfacePreference.addEventListener("change", applyComfort);
+else solidSurfacePreference.addListener(applyComfort);
 function applyComfort() {
   const p = profileSettings();
   document.body.style.setProperty("--profile-text", p.textScale);
-  document.body.classList.toggle("profile-contrast", p.highContrast);
+  document.body.classList.toggle("profile-contrast", p.highContrast || solidSurfacePreference.matches);
   document.body.classList.toggle("profile-reduce-motion", p.reduceMotion);
 }
 const observationKey = () => "catalog:" + library.activeProfileID + ":" + sourceScope();

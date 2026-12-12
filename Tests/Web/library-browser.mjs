@@ -54,6 +54,23 @@ const material=element=>element.evaluate(node=>{
   const style=getComputedStyle(node);
   return {blur:style.backdropFilter,tint:style.backgroundColor,sheen:style.backgroundImage,shadow:style.boxShadow};
 });
+async function assertSolid(element) {
+  const style=await material(element);
+  assert.equal(style.blur,"none");assert.equal(style.tint,"rgb(16, 19, 26)");assert.equal(style.sheen,"none");
+}
+async function checkSystemComfort(row) {
+  const cdp=await context.newCDPSession(page);
+  try{
+    for(const [name,value] of [["prefers-contrast","more"],["prefers-reduced-transparency","reduce"]]){
+      await cdp.send("Emulation.setEmulatedMedia",{features:[{name,value}]});
+      await page.waitForFunction(query=>matchMedia(query).matches && document.body.classList.contains("profile-contrast"),"("+name+": "+value+")");
+      await assertSolid(row);await assertSolid(page.locator("#dock"));
+      await cdp.send("Emulation.setEmulatedMedia",{features:[]});
+      await page.waitForFunction(()=>!document.body.classList.contains("profile-contrast"));
+    }
+    assert.match((await material(row)).blur,/blur\(/);
+  }finally{await cdp.detach();}
+}
 async function checkStudio() {
   stage="studio";
   await go("reglages"); await btn("Apparence").click(); await btn("Fonds").click();
@@ -103,6 +120,7 @@ async function readFolder(expected) {
     assert.match(tile.sheen,/gradient/);assert.notEqual(tile.shadow,"none");
     assert.equal(background,"none");assert.equal((await material(fan)).blur,"none");
     await row.focus(); assert.ok(await row.evaluate(node=>node===document.activeElement && getComputedStyle(node).outlineStyle==="solid"));
+    await checkSystemComfort(row);
     fanChecked=true;
   }
   const members=(await fan.getByRole("button").allTextContents()).filter(s=>s.includes("Film ")).map(s=>s.trim());
@@ -130,7 +148,9 @@ try {
   if(verifyGlass){await checkStudio();await checkFavorite();}
   stage="spoilers";
   await go("reglages");await btn("Profils").click();await btn("Gérer les profils").click();
+  if(verifyGlass) await modal().getByLabel("Contraste renforcé").selectOption("on");
   await modal().getByLabel("Masquer les spoilers").selectOption("on");await btn("Enregistrer les préférences").click();
+  if(verifyGlass){await page.waitForFunction(()=>document.body.classList.contains("profile-contrast"));await assertSolid(modal());}
   await modal().getByLabel("Masquer les spoilers").waitFor();await go("series");await page.locator(".media-item").first().click();
   const detail=page.locator("#detail-dialog"), rows=detail.locator(".episode-list button");
   await rows.nth(1).focus();assert.doesNotMatch(await detail.innerText(),/Révélation|Dénouement/);assert.equal(await detail.locator('img[src*="secret-"]').count(),0);
@@ -138,6 +158,7 @@ try {
   await page.waitForFunction(()=>document.querySelector("#player")?.currentTime>0);await page.locator("#player").evaluate(v=>v.pause());
   await btn("Épisodes").click();
   const panel=page.locator("#episode-panel");await panel.locator(".episode-panel-row button").first().waitFor();
+  if(verifyGlass){await assertSolid(panel);await assertSolid(panel.locator(".episode-panel-row button").first());}
   assert.doesNotMatch(await panel.innerText(),/Révélation|Dénouement/);assert.equal(await panel.locator('img[src*="secret-"]').count(),0);
   const second=panel.locator(".episode-panel-row").nth(1);
   await second.locator(".episode-panel-mark").click();await second.getByText("Révélation 2",{exact:true}).waitFor();
@@ -156,7 +177,7 @@ try {
   await detail.getByRole("heading",{name:"Révélation 2",exact:true}).waitFor();await detail.getByText("Dénouement 2",{exact:true}).waitFor();
   assert.ok(await detail.locator('img[src*="secret-2"]').count()>0);assert.deepEqual(errors,[]);
   assert.equal(loadedTVBundle,legacy);assert.equal(fanChecked,verifyGlass);
-  if(verifyGlass) console.log("Qualité/Verre · éventail sans voile, message de favori, commandes et vignettes du studio, aperçu, couleur de validation et focus.");
+  if(verifyGlass) console.log("Qualité/Verre · éventail sans voile, message de favori, commandes et vignettes du studio, aperçu, couleur de validation et focus ; contraste du profil, contraste système et transparence réduite.");
   console.log((legacy ? "Chrome/bundle TV" : "Chrome")+" · dossier intelligent créé, relancé et réévalué après marque manuelle, fin de lecture et nouveau catalogue ; spoilers masqués sur fiche, vignettes, liste du lecteur et épisode suivant ; révélation volontaire vérifiée.");
 } catch(error){console.error(stage,error.message?.slice(0,600),errors,await page.locator("#dock").innerText(),await page.evaluate(()=>JSON.parse(localStorage.getItem("dockiptv.personal-library.v1"))?.profiles?.[0]?.smartShelves?.map(x=>x.name)),new URL(page.url()).hash,await page.locator("#source-result").textContent(),(await page.locator("main").textContent()).slice(0,240),(await page.locator("dialog[open]").allTextContents()).map(s=>s.slice(0,380)));throw error;}
 finally {await browser.close();}

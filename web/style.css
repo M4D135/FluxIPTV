@@ -2862,7 +2862,25 @@ body[data-quality="quality"][data-glass="on"][data-theme="glass"][data-motion="o
 .personal-order { padding:.35em 0; }
 .personal-order span,.personal-order label { flex:1 1 10em; overflow-wrap:anywhere; }
 .personal-error { color:#ffb5ab; }
-body.profile-contrast .glass,body.profile-contrast .detail-copy,body.profile-contrast .personal-dialog { background:#10131a; color:white; }
+/* An explicit comfort preference takes precedence over every theme and its glint.
+   Keep the studio artwork and the coloured confirmation, selection and focus. */
+body.profile-contrast :is(#dock, .glass, .pill, .sheet:not(#play-dialog), .detail-copy, .personal-dialog,
+  .list-panel, .next-episode, .episode-offer, .episode-panel, .episode-panel-row button,
+  .series-preview, .player-head .play-names, .dock-fan-item, .favorite-feedback,
+  .studio-tabs, .studio-scopes, .studio-actions, .studio-slides, .studio-choices button) {
+  color: white;
+  background-color: var(--contrast-surface, #10131a) !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  animation: none !important;
+}
+body.profile-contrast .studio-choices button[aria-pressed="true"] { --contrast-surface: #156283; }
+body.profile-contrast .episode-panel-mark { opacity: 1; }
+body.profile-contrast dialog::backdrop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
 body.profile-reduce-motion *,body.profile-reduce-motion *::before,body.profile-reduce-motion *::after { animation-duration:.001ms!important; transition-duration:.001ms!important; scroll-behavior:auto!important; }
 body { font-size:calc(1rem * var(--profile-text,1)); }
 .media-item[aria-pressed=true] { outline:3px solid var(--selection); outline-offset:-3px; }
