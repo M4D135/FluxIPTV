@@ -38,7 +38,7 @@ function number(value, min, max, label, integer = false) {
 }
 function bool(value, label) { if (typeof value !== "boolean") fail(label + " : booléen attendu."); return value; }
 function choice(value, options, label) { if (!options.includes(value)) fail(label + " : valeur invalide."); return value; }
-function date(value, label) { text(value, 40, label); if (!Number.isFinite(Date.parse(value)) || !/^\d{4}-\d{2}-\d{2}T/.test(value)) fail(label + " : date invalide."); return value; }
+function date(value, label) { text(value, 40, label); if (!Number.isFinite(Date.parse(value)) || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)) fail(label + " : date invalide."); return value; }
 function optional(value, validator) { return value == null ? undefined : validator(value); }
 function distinct(values, key, label) { if (new Set(values.map(v => v[key])).size !== values.length) fail(label + " : identifiants en double."); return values; }
 
@@ -83,10 +83,11 @@ function validatePortable(raw) {
   const docks = new Map(dockSections.map(v => [v.id, v]));
   for (const d of dockSections) { let parent = d.parentID; const seen = new Set([d.id]); while (parent) { if (seen.has(parent) || !docks.has(parent)) fail("Dossiers du Dock : parent absent ou cycle."); seen.add(parent); parent = docks.get(parent).parentID; } }
   const history = distinct(list(p.history, 10000, "Historique").map(v => {
-    object(v, ["id", "seconds", "duration", "completed", "updated", "seriesID", "season", "episode"], "Progression");
+    object(v, ["id", "seconds", "duration", "completed", "updated", "resumeAt", "seriesID", "season", "episode"], "Progression");
     const duration = number(v.duration, 0, 604800, "Durée"), seconds = number(v.seconds, 0, 604800, "Position");
     if (duration && seconds > duration) fail("Progression supérieure à la durée.");
     return { id: id(v.id), seconds, duration, completed: bool(v.completed, "Vu"), updated: date(v.updated, "Date"),
+      ...(v.resumeAt != null ? { resumeAt: number(v.resumeAt, 0, duration || 604800, "Position conservée") } : {}),
       ...(v.seriesID != null ? { seriesID: id(v.seriesID) } : {}), ...(v.season != null ? { season: number(v.season, 0, 10000, "Saison", true) } : {}),
       ...(v.episode != null ? { episode: number(v.episode, 0, 100000, "Épisode", true) } : {}) };
   }), "id", "Historique");
@@ -97,11 +98,11 @@ function validatePortable(raw) {
 function validateRule(v) {
   object(v, ["id", "name", "kind", "query", "order", "sourceID", "languageCodes", "enabled"], "Dossier automatique");
   const q = object(v.query, ["text", "genre", "person", "minYear", "maxYear", "minMinutes", "maxMinutes", "watched"], "Règle");
-  const query = { text: text(q.text, 256, "Recherche", true), genre: text(q.genre, 100, "Genre", true), person: text(q.person, 100, "Personne", true), watched: choice(q.watched, ["any", "seen", "unseen", "progress"], "État de visionnage") };
+  const query = { text: text(q.text ?? "", 256, "Recherche", true), genre: text(q.genre ?? "", 100, "Genre", true), person: text(q.person ?? "", 100, "Personne", true), watched: choice(q.watched ?? "any", ["any", "seen", "unseen", "progress"], "État de visionnage") };
   for (const key of ["minYear", "maxYear", "minMinutes", "maxMinutes"]) if (q[key] != null) query[key] = number(q[key], key.endsWith("Year") ? 1800 : 1, key.endsWith("Year") ? 2199 : 1440, key, true);
   if (query.minYear > query.maxYear || query.minMinutes > query.maxMinutes) fail("Les bornes d’une règle sont inversées.");
   const languageCodes = v.languageCodes == null ? undefined : ids(v.languageCodes,"Langues",60);
-  if (languageCodes?.some(code => !/^(?:[a-z]{2,3}|und)$/.test(code))) fail("Langue de recherche invalide.");
+  if (languageCodes?.some(code => !/^(?:[a-zA-Z]{2,3}|unclassified)$/.test(code))) fail("Langue de recherche invalide.");
   return { id: id(v.id), name: text(v.name, 60, "Nom"), kind: choice(v.kind, ["live", "movie", "series"], "Type"), query, ...(languageCodes ? {languageCodes} : {}), ...(v.enabled != null ? {enabled:bool(v.enabled,"Dossier activé")} : {}), order: choice(v.order, ["provider", "name", "recent"], "Tri"), ...(v.sourceID != null ? { sourceID: id(v.sourceID) } : {}) };
 }
 export function validatePersonalProfile(raw) {
@@ -154,23 +155,30 @@ async function pinHash(pin, salt, iterations) {
 }
 function sameHash(a, b) { if (a.length !== b.length) return false; let diff = 0; for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i); return diff === 0; }
 
-export function createPersonalLibrary({ storage = globalThis.localStorage, legacyState, onChange = () => {}, now = () => Date.now() } = {}) {
+export function createPersonalLibrary({ storage = globalThis.localStorage, legacyState, onChange, now = () => Date.now() } = {}) {
   if (!storage?.getItem || !storage?.setItem) fail("Le stockage local est indisponible.");
   const read = key => { const raw = storage.getItem(key); if (!raw) return undefined; try { return JSON.parse(raw); } catch { fail("Les données locales sont illisibles. Elles ont été conservées."); } };
   const initial = read(PERSONAL_LIBRARY_KEY);
   let document = initial ? validatePersonalDocument(initial) : { schemaVersion: 1, activeProfileID: "principal", profiles: [createPersonalProfile("Principal", false, "principal")] };
   let local = read(LOCAL_KEY) || { legacy: {}, snapshots: {}, changes: {} };
   let credential = read(PIN_KEY), unlockedUntil = 0, undoEntry, switching = false;
-  let permissionCache, overrideCache;
+  let permissionCache, overrideCache, checkingPIN=false;
   if (!initial) { if (legacyState) local.legacy.principal = clone(legacyState); storage.setItem(LOCAL_KEY, JSON.stringify(local)); storage.setItem(PERSONAL_LIBRARY_KEY, JSON.stringify(document)); }
+  let documentBytes=storage.getItem(PERSONAL_LIBRARY_KEY);
+  function freshCredential() {
+    const next=read(PIN_KEY);
+    if(next?.hash!==credential?.hash) unlockedUntil=0;
+    credential=next; return credential;
+  }
   const active = () => document.profiles.find(p => p.id === document.activeProfileID);
   const isUnlocked = () => !credential || unlockedUntil > now();
-  function requireManagement() { if (active().isChild || !isUnlocked()) fail("Déverrouillez le profil adulte pour modifier cette organisation."); }
-  function emit() { permissionCache = undefined; overrideCache = undefined; onChange(clone(document)); }
+  function requireManagement() { freshCredential(); if (active().isChild || !isUnlocked()) fail("Déverrouillez le profil adulte pour modifier cette organisation."); }
+  function emit() { permissionCache = undefined; overrideCache = undefined; onChange?.(clone(document)); }
   function commit(candidate, undo = false) {
     const clean = validatePersonalDocument(candidate);
-    storage.setItem(PERSONAL_LIBRARY_KEY, JSON.stringify(clean));
-    if (undo) undoEntry = { profileID: document.activeProfileID, profile: clone(active()) };
+    if (storage.getItem(PERSONAL_LIBRARY_KEY)!==documentBytes) fail("Le profil a changé dans une autre fenêtre. Rouvrez l’application.");
+    const bytes=JSON.stringify(clean); storage.setItem(PERSONAL_LIBRARY_KEY,bytes); documentBytes=bytes;
+    undoEntry = undo ? { profileID: document.activeProfileID, profile: clone(active()) } : undefined;
     document = clean; emit(); return clone(active());
   }
   function mutate(change, { undo = false, privileged = true } = {}) {
@@ -195,13 +203,20 @@ export function createPersonalLibrary({ storage = globalThis.localStorage, legac
       storage.setItem(PIN_KEY, JSON.stringify(value)); credential = value; unlockedUntil = now() + 5 * 60000; emit();
     },
     async unlock(pin) {
+      if(checkingPIN) fail("Un essai est en cours.");
+      checkingPIN=true;
+      try {
+      freshCredential();
       if (!credential) return !active().isChild;
       if (credential.blockedUntil > now()) fail("Trop d’essais. Réessayez dans " + Math.ceil((credential.blockedUntil - now()) / 1000) + " secondes.");
       if (credential.iterations !== 210000 || !/^[a-f0-9]{32}$/.test(credential.salt) || !/^[a-f0-9]{64}$/.test(credential.hash)) fail("Verrou parental endommagé.");
       let hash = ""; if (typeof pin === "string" && /^\d{6,12}$/.test(pin)) hash = await pinHash(pin, credential.salt, credential.iterations);
+      const checked=credential.hash; freshCredential();
+      if(!credential || credential.hash!==checked || credential.blockedUntil>now()) fail("Le verrou parental a changé. Réessayez plus tard.");
       const okay = sameHash(hash, credential.hash), failures = okay ? 0 : (credential.failures || 0) + 1;
       const next = { ...credential, failures, blockedUntil: failures >= 5 ? now() + Math.min(900000, 30000 * 2 ** Math.min(failures - 5, 5)) : 0 };
       storage.setItem(PIN_KEY, JSON.stringify(next)); credential = next; if (okay) unlockedUntil = now() + 5 * 60000; return okay;
+      } finally {checkingPIN=false;}
     },
     addProfile(name, isChild = false) { requireManagement(); if (isChild && !credential) fail("Créez d’abord un code parental."); const p = createPersonalProfile(name, isChild); mutate((_, d) => d.profiles.push(p)); return p.id; },
     renameProfile(profileID, name) { return mutate((_, d) => { const p = d.profiles.find(p => p.id === profileID); if (!p) fail("Profil introuvable."); p.name = name.trim(); }); },
@@ -209,20 +224,23 @@ export function createPersonalLibrary({ storage = globalThis.localStorage, legac
     async switchProfile(profileID, { pin, capture, apply } = {}) {
       if (switching) fail("Un changement de profil est en cours.");
       const target = document.profiles.find(p => p.id === profileID); if (!target) fail("Profil introuvable."); if (profileID === document.activeProfileID) return;
-      if (active().isChild && !(await api.unlock(pin))) fail("Code parental incorrect.");
-      if (target.isChild && !credential) fail("Le verrou parental doit être configuré avant d’ouvrir ce profil.");
-      switching = true; const previous = clone(document), oldLocal = clone(local), previousProfile = clone(active());
-      let rootChanged = false, restoreSnapshot = clone(oldLocal.legacy[previousProfile.id] || {});
+      switching=true;
+      try {
+        if (active().isChild && !(await api.unlock(pin))) fail("Code parental incorrect.");
+        if (target.isChild && !credential) fail("Le verrou parental doit être configuré avant d’ouvrir ce profil.");
+      } catch(error) {switching=false;throw error;}
+       const previous = clone(document), oldLocal = clone(local), previousProfile = clone(active());
+      let rootChanged = false, writtenLocal, restoreSnapshot = clone(oldLocal.legacy[previousProfile.id] || {});
       try {
         const captured = capture ? await capture() : undefined;
         if (captured !== undefined) restoreSnapshot = clone(captured);
         const nextLocal = clone(local); if (captured !== undefined) nextLocal.legacy[previousProfile.id] = clone(captured);
         const next = clone(document); next.activeProfileID = profileID;
         if (apply) { rootChanged = true; await apply(clone(nextLocal.legacy[profileID] || {}), clone(target)); }
-        persistLocal(nextLocal); commit(next); undoEntry = undefined; unlockedUntil = 0;
+        persistLocal(nextLocal); writtenLocal=JSON.stringify(nextLocal); commit(next); undoEntry = undefined; unlockedUntil = 0;
       } catch (error) {
         document = previous; local = oldLocal; permissionCache = undefined;
-        try { storage.setItem(LOCAL_KEY, JSON.stringify(oldLocal)); storage.setItem(PERSONAL_LIBRARY_KEY, JSON.stringify(previous)); } catch {}
+        try { if(writtenLocal && storage.getItem(LOCAL_KEY)===writtenLocal) storage.setItem(LOCAL_KEY,JSON.stringify(oldLocal)); } catch {}
         if (rootChanged && apply) { try { await apply(restoreSnapshot, previousProfile); } catch { fail("Le changement a échoué. Fermez puis rouvrez l’application avant de continuer."); } }
         throw error;
       } finally { switching = false; }

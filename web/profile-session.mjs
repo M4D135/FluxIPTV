@@ -12,10 +12,10 @@ function captureExisting() {
   return snapshot;
 }
 export const personalLibrary = createPersonalLibrary({legacyState:captureExisting()});
-const initialID = personalLibrary.activeProfileID;
+
 addEventListener("storage", event => {
   if (event.key !== PERSONAL_LIBRARY_KEY && event.key !== null) return;
-  let next;
-  try { next = JSON.parse(event.newValue); } catch {}
-  if (!next || next.activeProfileID !== initialID || personalLibrary.activeProfile.isChild) location.reload();
+  // Reload all profile-dependent caches before another window can keep using a stale
+  // allow-list or write over a management change.
+  location.reload();
 });

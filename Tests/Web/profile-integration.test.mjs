@@ -49,3 +49,11 @@ test("le bilan n’annonce rien au premier catalogue ni sur un relevé vide et c
   const a=catalogueDelta(null,["a","b"]); assert.deepEqual(a.added,[]);assert.equal(catalogueDelta(a,[]),a);
   const b=catalogueDelta(a,["b","c"]);assert.deepEqual(b.added,["c"]);assert.deepEqual(b.removed,["a"]);assert.equal(catalogueDelta(b,["b","c"]),b);
 });
+test("un numéro de flux réattribué ne récupère pas l’identité de l’ancien film",async()=>{
+  const lib=createPersonalLibrary({storage:storage()});
+  const first=await projectCatalogue(rows,scope,lib,[],pause,signal);
+  const a={...rows[1],title:"Autre œuvre (2023) HD"};
+  const next=await projectCatalogue([a,rows[0]],scope,lib,first.ledger,pause,signal);
+  assert.notEqual(next.stableID(a.id),a.id);assert.equal(next.resolve(a.id)?.title,rows[0].title);
+  assert.equal(next.resolve(next.stableID(a.id))?.title,a.title);
+});

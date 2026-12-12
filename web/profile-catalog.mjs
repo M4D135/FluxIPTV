@@ -1,5 +1,6 @@
 import { buildCatalogVersionsAsync, chooseVersion } from "./catalog-versions.mjs";
 import { naturalKey, compareNaturalKeys } from "./catalog-discovery.mjs";
+import { digest } from "./sources.mjs";
 import { normalized } from "./desktop.mjs";
 
 export function itemReference(scope, id) { return scope + ":" + id; }
@@ -11,26 +12,34 @@ export async function projectCatalogue(raw, scope, library, ledger, pause, signa
   for (let at = 0; at < raw.length; at++) {
     if (at && at % 512 === 0) { await pause(); if (signal.aborted) throw new DOMException("Aborted", "AbortError"); }
     const item = raw[at];
-    if (library.allows(ref(item.id), { sourceID: scope, group: item.group })) permitted.push(item);
+    if (saved.has(item.id) || library.allows(ref(item.id), { sourceID: scope, group: item.group })) permitted.push(item);
   }
   const versions = await buildCatalogVersionsAsync(permitted, { sourceID: scope }, pause, signal);
   const retained = new Map(saved), byWork = new Map(), rows = [], byKind = {live: [], movie: [], series: []};
-  const sortedKinds = new Map();
+  const sortedKinds=new Map(), personalIDs=new Map(), byPersonalID=new Map();
   const byID = new Map(), searchKeys = new WeakMap(), sortKeys = new WeakMap(), workIDs = new Map();
   for (const [id, work] of saved) if (!byWork.has(work)) byWork.set(work, id);
   for (let at = 0; at < permitted.length; at++) {
     if (at && at % 512 === 0) { await pause(); if (signal.aborted) throw new DOMException("Aborted", "AbortError"); }
     const rawItem = permitted[at], id = rawItem.id, work = versions.key(id);
+    const previous=saved.get(id);
+    const changed=previous && previous!==work;
+    const exact=changed ? "revision-"+await digest(work || JSON.stringify([scope,id,rawItem.kind,rawItem.title,rawItem.year])) : id;
+    if (changed) personalIDs.set(id,exact);
+    if (!library.allows(ref(exact), {sourceID:scope,group:rawItem.group})) continue;
     // Persist only identities which have actually had variants, including retired variants.
     if (work && (versions.groups.has(versions.representativeID(id)) || byWork.has(work))) {
-      if (!byWork.has(work)) byWork.set(work, versions.representativeID(id));
-      retained.set(byWork.get(work), work); retained.set(id, work);
+      if (!byWork.has(work)) {
+        const rep=versions.representativeID(id);
+        byWork.set(work, changed || (saved.has(rep) && saved.get(rep)!==work) ? exact : rep);
+      }
+      retained.set(byWork.get(work), work); retained.set(exact, work);
       workIDs.set(id, byWork.get(work));
     }
-    const stable = workIDs.get(id) || id;
+    const stable = workIDs.get(id) || exact;
     if (hidden.has(ref(stable))) continue;
     const item = library.corrected(rawItem, ref(stable));
-    byID.set(id, item); rows.push(item); byKind[item.kind]?.push(item);
+    byID.set(id, item); byPersonalID.set(exact,item); rows.push(item); byKind[item.kind]?.push(item);
   }
   const currentWorks = new Map();
   for (const [id, stable] of workIDs) if (byID.has(id)) currentWorks.set(stable, byID.get(versions.representativeID(id)) || byID.get(id));
@@ -46,8 +55,9 @@ export async function projectCatalogue(raw, scope, library, ledger, pause, signa
   }
   return {
     scope, versions, rows, byKind, byID, ledger: [...retained], workIDs, currentWorks, collapse,
-    resolve(id) { return byID.get(id) || currentWorks.get(id) || currentWorks.get(byWork.get(retained.get(id))); },
-    stableID(id) { return workIDs.get(id) || id; },
+    resolve(id) { return byPersonalID.get(id) || currentWorks.get(id) || currentWorks.get(byWork.get(retained.get(id))); },
+    stableID(id) { return workIDs.get(id) || personalIDs.get(id) || id; },
+    exactID(id) { return personalIDs.get(id) || id; },
     choose(item, prefs) { const choice = chooseVersion(item, versions, prefs); return byID.get(choice?.id) || item; },
     searchKey(item) { if (!searchKeys.has(item)) searchKeys.set(item, normalized(item.title + " " + (item.group || ""))); return searchKeys.get(item); },
     async sortedKind(kind, order, pause, current) {

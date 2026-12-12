@@ -7,7 +7,7 @@ const languages = new Set("fr en es it de pt nl pl tr ar uk ru ja ko zh vf vff v
 const yearOf = value => /^(18|19|20|21)\d{2}(?:$|-)/.test(String(value ?? "")) ? Number(String(value).slice(0, 4)) : null;
 
 function identity(item, sourceID) {
-  if (!item || !["movie", "series", "live"].includes(item.kind) || item.season != null || item.episode != null || /^episode-/.test(item.id)) return null;
+  if (!item || !["movie", "live"].includes(item.kind) || item.isSeriesCollection || item.season != null || item.episode != null || /^episode-/.test(item.id)) return null;
   const tmdb = String(item.tmdb ?? item.tmdbID ?? "").trim();
   const validTMDB = /^[1-9]\d{0,8}$/.test(tmdb);
   let year = yearOf(item.year), title = String(item.title ?? item.name ?? "").trim();
@@ -159,7 +159,12 @@ export function reconcileVariantHistory(history, index) {
     groups.get(key).push(entry);
   }
   for (const [id, entries] of groups) {
-    const latest = entries.reduce((a, b) => Number(b?.updated ?? b?.at ?? 0) > Number(a?.updated ?? a?.at ?? 0) ? b : a);
+    const updated = entry => {
+      const field=entry?.updated ?? entry?.at ?? 0;
+      const stamp=typeof field==="string" && field.includes("T") ? Date.parse(field) : Number(field);
+      return Number.isFinite(stamp) ? stamp : 0;
+    };
+    const latest = entries.reduce((a,b)=>updated(b)>updated(a) ? b : a);
     if (!latest || typeof latest !== "object") { result[id] = latest; continue; }
     const completed = entries.some(entry => entry?.completed === true || entry?.watched === true || entry?.previouslyCompleted === true || (Number(entry?.duration) > 0 && Number(entry?.seconds ?? entry?.position) / Number(entry.duration) >= .95));
     result[id] = { ...latest, ...(Object.hasOwn(latest, "id") ? { id } : {}), ...(completed ? { previouslyCompleted: true } : {}) };
