@@ -338,7 +338,11 @@ public struct XtreamClient: Sendable {
         request.timeoutInterval = 30
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        #if canImport(FoundationNetworking)
+        let (data, response) = try await cancellableData(for: request)
+        #else
         let (data, response) = try await session.data(for: request)
+        #endif
         guard let http = response as? HTTPURLResponse else { throw IPTVError.invalidResponse }
         if action == nil && (http.statusCode == 401 || http.statusCode == 403) { throw IPTVError.authenticationFailed }
         guard (200...299).contains(http.statusCode) else { throw IPTVError.serverError(http.statusCode) }
@@ -347,6 +351,36 @@ public struct XtreamClient: Sendable {
         }
         return json
     }
+
+    #if canImport(FoundationNetworking)
+    /// Swift 6.2's FoundationNetworking synchronously cancels a data task while Swift
+    /// holds its cancellation lock. A simultaneous reply can wait on that same lock
+    /// (swift-corelibs-foundation #5412). Cancel the original task off the handler.
+    private func cancellableData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try Task.checkCancellation()
+        let replies = AsyncThrowingStream<(Data, URLResponse), Error> { reply in
+            let task = session.dataTask(with: request) { data, response, error in
+                if let error {
+                    reply.finish(throwing: error)
+                } else if let data, let response {
+                    reply.yield((data, response))
+                    reply.finish()
+                } else {
+                    reply.finish(throwing: URLError(.badServerResponse))
+                }
+            }
+            reply.onTermination = { reason in
+                if case .cancelled = reason {
+                    DispatchQueue.global().async { task.cancel() }
+                }
+            }
+            task.resume()
+        }
+        var iterator = replies.makeAsyncIterator()
+        guard let response = try await iterator.next() else { throw CancellationError() }
+        return response
+    }
+    #endif
 
     static func decodeItems(
         _ object: Any, categories: Any, sourceID: UUID, kind: IPTVMediaKind, archiveTimeZone: String? = nil
