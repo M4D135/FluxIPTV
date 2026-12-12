@@ -1991,6 +1991,8 @@ final class TVRemoteNavigationTests: XCTestCase {
               let index = Int(destination.identifier.dropFirst(prefix.count)) else {
             return XCTFail("The remapped direction left the catalogue.")
         }
+        XCTAssertEqual(destination.frame.midY, secondFrame.midY, accuracy: 3,
+                       "Holding Right must keep the original visual row.")
         XCTAssertGreaterThanOrEqual(index, 1 + 2 * rows)
         XCTAssertEqual((index - 1) % rows, 0)
         assertFocus(element(prefix + String(index), in: app), logical: "fixture-movie-\(index)", in: app)

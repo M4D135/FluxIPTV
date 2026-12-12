@@ -1225,7 +1225,9 @@ enum MainStackWatermark {
             for index in items.count..<58_093 {
                 let group = categories[index % categories.count]
                 let language = String(group.prefix(2))
-                let sequel = index / titles.count % 4
+                // Geometry tests walk distinct works by provider position. Cycling four suffixes
+                // would repeat the title and year and correctly collapse cards into versions.
+                let sequel = index / titles.count
                 let name = "\(language) - \(titles[index % titles.count])\(sequel == 0 ? "" : " \(sequel + 1)") (\(1990 + index % 37))"
                 var url: URL? = nil
                 if index < 84 {
@@ -1252,7 +1254,8 @@ enum MainStackWatermark {
                               "FR - DOCUMENTAIRES", "FR - SÉRIES 4K", "EN - DRAMA SERIES", "EN - COMEDY SERIES", "EN - KIDS"]
             for index in 0..<15_796 {
                 let group = categories[index % categories.count]
-                let title = titles[index % titles.count]
+                let seriesNumber = index / titles.count + 1
+                let title = titles[index % titles.count] + (seriesNumber == 1 ? "" : " \(seriesNumber)")
                 var url: URL? = nil
                 if index < 84 {
                     let file = artworkRoot.appendingPathComponent("show-many-\(index).png")
