@@ -34,5 +34,5 @@ jobs:
           xvfb-run -a node smoke.mjs '/opt/flux-iptv/Dock IPTV'
       - if: runner.os == 'Windows'
         run: |
-          unzip -q out/downloads/FLUX-Windows-x64.zip -d out/installation
+          python -m zipfile -e out/downloads/FLUX-Windows-x64.zip out/installation
           node smoke.mjs 'out/installation/Dock IPTV/Dock IPTV.exe'
