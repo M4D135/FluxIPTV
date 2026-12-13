@@ -1,5 +1,17 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 13 décembre · après la 0.9.66 — code parental unifié, PR #1 fusionnée, main à jour (non publié)
+
+David, 13/12 : « 1 ok je ferai, 2 osef mais et 4, 3 go tout terminer fusionner améliorer ».
+- **Code parental : 4 à 12 chiffres partout** (`8c14cf8`). Le web exigeait 6, les clients Apple 4. La règle, le message,
+  l'anglais et l'étiquette du champ suivent ; un test web neuf le prouve. Portes web 231/231.
+- **PR [#1](https://github.com/M4D135/FluxIPTV/pull/1) fusionnée** : sa base était `work/claude-0964`, que la publication
+  de la 0.9.66 a poussée avec tout son contenu.
+- **`main` rattrape la branche publiée.** Elle avait 475 commits de retard et un seul à elle (`0576810`, qui garde les
+  compilations Apple hors des artefacts d'un dépôt public), fusionné ici sans conflit. `main` avance ensuite sans
+  réécriture.
+- Non publié : le code parental à 4 chiffres côté web partira avec la prochaine version.
+
 ## 12 décembre, 22 h 15 · 0.9.66 (109) publiée et installée sur les deux Apple TV — bibliothèque personnelle, profils et contrôle parental, versions des titres, dossiers intelligents, replay du guide, lecteur
 
 David, 12/12 au soir : « reprend le projet dock iptv », puis un go à chaque étape : relire la PR de Codex, passer le banc
