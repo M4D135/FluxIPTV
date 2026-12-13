@@ -52,6 +52,12 @@ struct ProgrammeGuideRequest: Identifiable {
     var fetchTask: Task<Void, Never>?
     /// The last claim of the focus: an older one stops claiming again.
     var focusClaim = 0
+    /// The remote has moved since the guide was entered: programmes that
+    /// arrive from then on no longer choose the selection nor the time.
+    var remoteMoved = false
+    /// The remote travels the column of the programmes: a channel without any
+    /// is crossed, and the next one is taken at the same time of the day.
+    var followsProgrammes = false
 }
 
 /// Fine-grained selection state for macOS keyboard navigation inside a
@@ -871,14 +877,14 @@ struct ProgrammeGuideView: View {
                     enterInitialFocus(now: Date(), reader: reader)
                 }
                 .onChange(of: library.guideStatus) { _, status in
-                    if status == .ready, !startsOnChannel, highlighted?.programme == nil,
+                    if status == .ready, !startsOnChannel, !viewport.remoteMoved, highlighted?.programme == nil,
                        let channel = highlighted?.channel ?? initial,
                        channels.item(id: channel.id) != nil {
                         preferCurrent(on: channel, now: Date(), claimFocus: isActive)
                     }
                 }
                 .onChange(of: library.guideRevision) { _, _ in
-                    if !startsOnChannel, highlighted?.programme == nil,
+                    if !startsOnChannel, !viewport.remoteMoved, highlighted?.programme == nil,
                        let channel = highlighted?.channel ?? initial,
                        channels.item(id: channel.id) != nil,
                        library.currentProgramme(for: channel) != nil {
@@ -941,6 +947,8 @@ struct ProgrammeGuideView: View {
     }
 
     private func enterInitialFocus(now: Date, reader: ScrollViewProxy? = nil) {
+        viewport.remoteMoved = false
+        viewport.followsProgrammes = false
         guard let channel = (highlighted?.channel).flatMap({ channels.item(id: $0.id) })
                 ?? initial.flatMap({ channels.item(id: $0.id) })
                 ?? channels.items.first else { return }
@@ -1482,6 +1490,7 @@ struct ProgrammeGuideView: View {
 
     private func moveInToolbar(from target: Target, key: KeyEquivalent) {
         viewport.focusClaim &+= 1 // a move of the remote ends any claim of the focus
+        viewport.remoteMoved = true
         let targets = toolbarTargets
         if key == .downArrow {
             if let listing = highlighted {
@@ -1507,6 +1516,7 @@ struct ProgrammeGuideView: View {
 
     private func moveInDetail(from target: Target, key: KeyEquivalent) {
         viewport.focusClaim &+= 1 // a move of the remote ends any claim of the focus
+        viewport.remoteMoved = true
         let actions: [Target] = replayAvailable ? [.detailWatch, .detailReplay, .detailBack] : [.detailWatch, .detailBack]
         guard let i = actions.firstIndex(of: target) else { return }
         if key == .leftArrow { focus = actions[max(0, i - 1)] }
@@ -1515,9 +1525,11 @@ struct ProgrammeGuideView: View {
 
     private func moveInGrid(from listing: Listing, key: KeyEquivalent) {
         viewport.focusClaim &+= 1 // a move of the remote ends any claim of the focus
+        viewport.remoteMoved = true
         var destination: Listing
         if key == .leftArrow || key == .rightArrow {
             if listing.programme == nil {
+                viewport.followsProgrammes = false
                 if key == .leftArrow {
                     if mode == .embedded, let exit = onExitToColumn {
                         controller?.leave()
@@ -1545,6 +1557,7 @@ struct ProgrammeGuideView: View {
                     shiftWindow(by: -Self.span, preferLast: true)
                     return
                 }
+                viewport.followsProgrammes = false
                 destination = Listing(channel: listing.channel, programme: nil)
             } else {
                 shiftWindow(by: Self.span, preferLast: false)
@@ -1561,7 +1574,8 @@ struct ProgrammeGuideView: View {
             }
             let channel = channels.items[nextIndex]
             ensureRowWindowCovers(nextIndex)
-            destination = Listing(channel: channel, programme: listing.programme == nil ? nil : programme(on: channel, at: cursorTime))
+            if listing.programme != nil { viewport.followsProgrammes = true }
+            destination = Listing(channel: channel, programme: viewport.followsProgrammes ? programme(on: channel, at: cursorTime) : nil)
         }
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
         fixtureKeyTrace?("move \(focusLabel(.listing(listing))) → \(focusLabel(.listing(destination)))")

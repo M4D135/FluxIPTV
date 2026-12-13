@@ -1,5 +1,22 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 13 décembre, soir · après la 0.9.68 (111), non publié — guide, touche Accueil, retour d'une fiche
+
+Enregistré en local seulement : ni poussé, ni publié. La 0.9.68 (111) est installée sur « Séjour », sans ces corrections ;
+« Chambre » reste en 0.9.67 (110), son écran étant allumé.
+
+- Guide, Apple TV : des programmes qui arrivent ne reprennent plus la main une fois que la télécommande a bougé, et
+  Haut/Bas gardent la colonne des programmes en passant par une chaîne qui n'en a pas. Les arrivées sont groupées par 100 ms.
+- Touche Accueil : elle mène à l'accueil depuis une fiche et depuis le guide (Mac et Apple TV).
+- Retour d'une fiche : un dessin de l'écran en moins.
+- Réglages des touches : « Échanger » n'est plus proposé pour Menu quand l'autre action n'est pas Retour.
+- Parcours de test : le bandeau « Centre de contrôle » de tvOS, affiché après l'allumage du simulateur, prenait l'appui
+  sur Menu. Son texte défile et sa lecture le manquait ; le test regarde maintenant sa zone.
+
+**Vérifié.** 502 tests du cœur (2 ignorés) ; Mac, iOS et tvOS compilent ; simulateur Apple TV : 11 parcours demandés,
+9 réussis, 1 ignoré, 1 raté à cause du bandeau, réussi ensuite avec le test corrigé.
+**Non vérifié.** Sur une vraie Apple TV, et le guide avec un fournisseur lent.
+
 ## 13 décembre, 18 h 50 · 0.9.67 (110) publiée et installée sur les deux Apple TV — l'Apple TV s'ouvre de nouveau, jaquette en grand, dock sans liste, code parental à 4 chiffres sur le web
 
 David, 13/12 : « go » pour la publier, puis, pour l'installation, « ferme tout sur les apple tv séjour et chambre, on

@@ -42,6 +42,8 @@ final class IPTVLibrary: ObservableObject {
     private enum GuideMode: Equatable { case none, onDemand, xmltv(URL) }
     private var guideModeForSelected: GuideMode = .none
     private var _channelGuide: OnDemandChannelGuide?
+    private var guideRevisionPause: Task<Void, Never>?
+    private var guideRevisionWaiting = false
     private var wantedGuideChannels: [IPTVItem] = []
     private var guideLanguageWatcher: AnyCancellable?
     /// The list of each source, kept on the device between two updates.
@@ -697,8 +699,9 @@ final class IPTVLibrary: ObservableObject {
         guard browsingDefaults != nil else { return }
         do {
             try profileStore.saveWorkReferences(.init(keys: rememberedKeys, anchors: historyAnchors), for: personalDocument.activeProfileID)
-            browsingDefaults?.removeObject(forKey: "dockiptv.work.aliases")
-            browsingDefaults?.removeObject(forKey: "dockiptv.work.anchors")
+            for key in ["dockiptv.work.aliases", "dockiptv.work.anchors"] where browsingDefaults?.object(forKey: key) != nil {
+                browsingDefaults?.removeObject(forKey: key)
+            }
         } catch { alertMessage = personalText("Impossible d’enregistrer les références des versions.", "Version references could not be saved.") }
     }
     private func restoreWorkReferences() {
@@ -1083,9 +1086,10 @@ final class IPTVLibrary: ObservableObject {
         // The screen of the search leaves the section as it found it.
         guard !restoringBrowsing, !searchScreen, let context = browsingContext,
               context.sourceID == selectedSourceID, loadedCatalogSourceID == context.sourceID else { return }
+        let before = browsingPreferences
         browsingPreferences.remember(currentBrowsingState(kind: context.kind),
                                      sourceID: context.sourceID, kind: context.kind)
-        browsingDirty = true
+        if browsingPreferences != before { browsingDirty = true }
     }
 
     private func rememberBrowsingChange() {
@@ -2543,9 +2547,10 @@ extension IPTVLibrary {
         }
         guide.onChange = { [weak self] scheduleChanged, isLoading in
             guard let self else { return }
-            if scheduleChanged { self.guideRevision &+= 1 }
+            if scheduleChanged { self.publishChannelProgrammes() }
             if let id = self.selectedSourceID, self.isOnDemandSource(id) {
-                self.guideStatus = isLoading ? .loading : .ready
+                let status: EPGGuideStatus = isLoading ? .loading : .ready
+                if self.guideStatus != status { self.guideStatus = status }
             }
         }
         guide.setEnabled(true)
@@ -2576,9 +2581,25 @@ extension IPTVLibrary {
         )
     }
 
+    /// Channels answer one by one, often close together: the first shows at
+    /// once, those of the next tenth of a second show together.
+    private func publishChannelProgrammes() {
+        guard guideRevisionPause == nil else { guideRevisionWaiting = true; return }
+        guideRevision &+= 1
+        guideRevisionPause = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.guideRevisionPause = nil
+            guard self.guideRevisionWaiting else { return }
+            self.guideRevisionWaiting = false
+            self.publishChannelProgrammes()
+        }
+    }
+
     private func updateOnDemandGuideStatus() {
         guard let id = selectedSourceID, isOnDemandSource(id) else { return }
-        guideStatus = (_channelGuide?.hasInFlight == true) ? .loading : .ready
+        let status: EPGGuideStatus = (_channelGuide?.hasInFlight == true) ? .loading : .ready
+        if guideStatus != status { guideStatus = status }
     }
 
     private func syncGuideLanguageIfNeeded() {
@@ -2750,6 +2771,9 @@ extension IPTVLibrary {
             wantedGuideChannels.removeAll()
             guideModeForSelected = .none
         }
+        guideRevisionPause?.cancel()
+        guideRevisionPause = nil
+        guideRevisionWaiting = false
         guideStatus = .unavailable
         guideRevision &+= 1
         #if FLUX_CATALOG_UI_TESTING

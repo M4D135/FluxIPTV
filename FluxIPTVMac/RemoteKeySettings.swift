@@ -105,7 +105,10 @@ private struct RemoteKeyCaptureView: View {
                     Text(LocalizedStringKey(other.title)).foregroundStyle(.cyan)
                     HStack(spacing: Desk.pt(18)) {
                         Button("Réaffecter") { keys.confirm(swapping: false) }
-                        if let action = keys.capture.action, keys.key(for: action) != nil {
+                        // Menu and Escape stay with Back: such an exchange would
+                        // leave the other action without any key.
+                        if let action = keys.capture.action, let key = keys.key(for: action),
+                           !key.isCancellation || other == .back {
                             Button("Échanger les touches") { keys.confirm(swapping: true) }
                         }
                     }

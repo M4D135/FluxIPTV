@@ -3253,23 +3253,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("exists == false", on: home, in: app)
         assertFocus(element("player-catcher", in: app), in: app)
         retainScreenshot("accueil-20-lecteur", in: app)
-        // A newly booted tvOS can reserve Menu while its temporary system hint is
-        // visible. Let that hint expire before testing the player's single Menu press.
-        func showsControlCenterHint() throws -> Bool {
-            let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["fr-FR", "en-US"]
-            try VNImageRequestHandler(cgImage: image).perform([request])
-            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: " ").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-            return ["centre de controle", "control center", "control centre"].contains(where: text.contains)
-        }
-        let hintDeadline = Date().addingTimeInterval(15 * Self.patience)
-        while try showsControlCenterHint() {
-            guard Date() < hintDeadline else { return XCTFail("The tvOS Control Center hint stayed on screen.") }
-            Thread.sleep(forTimeInterval: 0.4)
-        }
+        try waitForTheControlCenterHint()
         remote.press(.menu)
         assertCondition("exists == true", on: home, in: app)
         assertFocus(tile, logical: "home-tile-live-fixture-guide-2", in: app)
@@ -3277,8 +3261,31 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE a channel of the home screen played, and Menu came back to its tile")
     }
 
+    /// A newly booted tvOS can reserve Menu while its temporary system hint is
+    /// visible. Let that hint expire before testing the player's single Menu press.
     @MainActor
-    func testGuideGridKeepsTheTimeSlotAcrossChannels() {
+    private func waitForTheControlCenterHint() throws {
+        func showsControlCenterHint() throws -> Bool {
+            let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["fr-FR", "en-US"]
+            // The hint scrolls its words through a small pill of the top right
+            // corner, where the player writes nothing: any word there is the
+            // hint's, even when its name is cut (13/12).
+            request.regionOfInterest = CGRect(x: 0.78, y: 0.93, width: 0.22, height: 0.07)
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            return (request.results ?? []).contains { $0.topCandidates(1).first?.string.isEmpty == false }
+        }
+        let hintDeadline = Date().addingTimeInterval(15 * Self.patience)
+        while try showsControlCenterHint() {
+            guard Date() < hintDeadline else { return XCTFail("The tvOS Control Center hint stayed on screen.") }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+    }
+
+    @MainActor
+    func testGuideGridKeepsTheTimeSlotAcrossChannels() throws {
         let app = launch("live-guide")
         defer { app.terminate() }
         let remote = XCUIRemote.shared
@@ -3293,6 +3300,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         let next = listing("Traversée nocturne")
         let empty = element("guide-channel-fixture-guide-0", in: app)
         let horizon = element("guide-channel-fixture-guide-1", in: app)
+        assertFocus(element("player-catcher", in: app), in: app)
+        try waitForTheControlCenterHint()
         remote.press(.menu)
         assertFocus(element("live-channel-fixture-guide-1", in: app), logical: "fixture-guide-1", in: app)
         move(.left, to: groups, maximumPresses: 4, in: app)

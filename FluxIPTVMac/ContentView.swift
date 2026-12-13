@@ -2269,8 +2269,11 @@ struct FluxScreen: View, Equatable {
         case .back: dispatch(.back)
         case .playPause: dispatch(.playPause)
         case .home:
+            #if os(macOS) || os(tvOS)
+            // A fiche took it for Back, and the guide kept it.
+            if page == .catalogue { holdBack() } else { dispatch(.home) }
+            #else
             dispatch(.home)
-            #if os(iOS)
             page = .home
             focusID = currentDockID; systemFocus = focusID
             #endif
@@ -2858,6 +2861,9 @@ struct FluxScreen: View, Equatable {
             columnEntryRequest = nil
             deskReturnTarget = visibleSlice.item(id: destination) == nil ? nil : destination
             focusID=destination;caseReleasing=true
+            // With the rest of the return: alone, it drew the screen once more.
+            let part = deskZone(of: destination)
+            if litPart != part { litPart = part }
             #endif
             withAnimation(caseClosing) {caseExpanded=false}
             if !reduceMotion {try? await Task.sleep(nanoseconds: caseClosingNanoseconds)}
