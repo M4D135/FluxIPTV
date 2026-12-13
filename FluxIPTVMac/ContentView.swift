@@ -334,7 +334,16 @@ struct FluxScreen: View, Equatable {
     }
     @State private var liveSidebarVisible = false
     @State private var browserHeight: CGFloat = 900
-    @AppStorage(CatalogScrollAxis.storageKey) private var catalogScrollAxis: CatalogScrollAxis = .vertical
+    /// The axis chosen with the button of the catalogue; nil, the standard
+    /// one of the dock (`CatalogScrollAxis.standard`).
+    @AppStorage(CatalogScrollAxis.storageKey) private var catalogAxisChoice: CatalogScrollAxis?
+    private var catalogScrollAxis: CatalogScrollAxis {
+        #if os(iOS)
+        catalogAxisChoice ?? .standard(dockShown: false, touch: true)
+        #else
+        catalogAxisChoice ?? .standard(dockShown: dockShown)
+        #endif
+    }
     @AppStorage(CatalogOrder.storageKey) private var catalogOrder: CatalogOrder = .provider
     @State private var catalogHorizontalRows = 2
     /// The toggle keeps focus until Down returns to this exact title.
@@ -889,7 +898,7 @@ struct FluxScreen: View, Equatable {
     }
     private func toggleCatalogAxis() {
         catalogAxisReturnID = visibleSlice.item(id: previewID ?? library.browseItemID)?.id ?? visible.first?.id
-        catalogScrollAxis = catalogScrollAxis == .vertical ? .horizontal : .vertical
+        catalogAxisChoice = catalogScrollAxis == .vertical ? .horizontal : .vertical
         focusID = "catalog-axis"
         systemFocus = "catalog-axis"
         recenterCatalogSelection()

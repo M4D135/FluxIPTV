@@ -1030,11 +1030,21 @@ struct ProgrammeGuideView: View {
         }
         #endif
         #if os(tvOS)
+        // Claim again for a few frames while the cell is being built, but
+        // never against the remote (David, 13/12: « quand on fait haut d'un
+        // cran ça retourne en bas d'un cran »): a newer claim or a move of
+        // the remote ends this one, and so does a focus that went anywhere
+        // but where the focus engine put it when it refused the claim.
+        viewport.focusClaim &+= 1
+        let claim = viewport.focusClaim
         Task { @MainActor in
+            var refusedAt: Target?? = nil
             for _ in 0..<4 {
                 await Task.yield()
-                guard isActive else { return }
+                guard isActive, viewport.focusClaim == claim else { return }
                 if focus == target { return }
+                if let refusedAt, focus != nil, focus != refusedAt { return }
+                refusedAt = .some(focus)
                 focus = target
                 try? await Task.sleep(nanoseconds: 60_000_000)
             }
@@ -1471,6 +1481,7 @@ struct ProgrammeGuideView: View {
     }
 
     private func moveInToolbar(from target: Target, key: KeyEquivalent) {
+        viewport.focusClaim &+= 1 // a move of the remote ends any claim of the focus
         let targets = toolbarTargets
         if key == .downArrow {
             if let listing = highlighted {
@@ -1495,6 +1506,7 @@ struct ProgrammeGuideView: View {
     }
 
     private func moveInDetail(from target: Target, key: KeyEquivalent) {
+        viewport.focusClaim &+= 1 // a move of the remote ends any claim of the focus
         let actions: [Target] = replayAvailable ? [.detailWatch, .detailReplay, .detailBack] : [.detailWatch, .detailBack]
         guard let i = actions.firstIndex(of: target) else { return }
         if key == .leftArrow { focus = actions[max(0, i - 1)] }
@@ -1502,6 +1514,7 @@ struct ProgrammeGuideView: View {
     }
 
     private func moveInGrid(from listing: Listing, key: KeyEquivalent) {
+        viewport.focusClaim &+= 1 // a move of the remote ends any claim of the focus
         var destination: Listing
         if key == .leftArrow || key == .rightArrow {
             if listing.programme == nil {

@@ -92,6 +92,25 @@ public enum StreamPolicy {
         return step == 0 ? settings : max(settings, ladder[step])
     }
 
+    /// The cache a channel opens with on a television. The standard one is
+    /// doubled there: a picture that holds is worth a later start (David,
+    /// 13/12: « pallier aux defaut du flux et du debit »). Any other value
+    /// is a choice of Réglages › Lecture, and stays.
+    public static func televisionLiveCache(settings: Int) -> Int {
+        settings == PlaybackSettings().cacheMS ? liveSteps[1] : settings
+    }
+
+    /// The refresh rate that shows a channel of `fps` pictures a second
+    /// evenly: 50 Hz for 25 and 50, 59.94 Hz for 30 and 60. Nil when the
+    /// rate says neither, as while a channel starts or falters.
+    public static func liveRefreshRate(fps: Double) -> Double? {
+        switch fps {
+        case 24.5...25.5, 49...51: 50
+        case 29...30.5, 58.5...60.5: 59.94
+        default: nil
+        }
+    }
+
     /// The cuts worth keeping of a stream: the recent ones, a few at most.
     public static func kept(_ cuts: [Date], now: Date) -> [Date] {
         Array(cuts.filter { now.timeIntervalSince($0) < cutMemory }.suffix(8))

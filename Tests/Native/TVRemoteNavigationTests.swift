@@ -4427,6 +4427,49 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE channel tiles kept their sidebar controls and crossed their retired page boundary down and up in the same column")
     }
 
+    /// The catalogue goes the way of its dock (David, 13/12: « en mode dock
+    /// affiché partout, on defile de gauche a droite par defaut, en mode dock
+    /// only page accueil donc full screen, on defile haut en bas, comme ça en
+    /// mode dock permanent le fait d'aller tout en bas mene sur le dock »):
+    /// with the dock on the screens, its strips go from left to right and
+    /// Down past the last one reaches the dock; with the dock on the home
+    /// screen alone, it goes from top to bottom.
+    @MainActor
+    func testTheCatalogueGoesTheWayOfItsDock() {
+        var app = launch("movies-many", environment: ["FLUX_UI_CATALOG_AXIS": "standard"])
+        func card(_ index: Int) -> XCUIElement { element("catalog-card-fixture-movie-\(index)", in: app) }
+        assertFocus(card(1), logical: "fixture-movie-1", in: app)
+        let rows = perColumn("catalog-card-fixture-movie-", in: app)
+        XCTAssertGreaterThanOrEqual(rows, 2, "With the dock on the screens, the catalogue does not go from left to right.")
+        XCUIRemote.shared.press(.right)
+        assertFocus(card(1 + rows), logical: "fixture-movie-\(1 + rows)", in: app)
+        XCUIRemote.shared.press(.left)
+        assertFocus(card(1), logical: "fixture-movie-1", in: app)
+        // Down to the last strip, then once more: the dock.
+        if rows > 2 {
+            for index in 2..<rows {
+                XCUIRemote.shared.press(.down)
+                assertFocus(card(index), logical: "fixture-movie-\(index)", in: app)
+            }
+        }
+        XCUIRemote.shared.press(.down)
+        assertFocus(element("navigation-tab-movie", in: app), logical: "tab-movie", in: app)
+        retainScreenshot("axe-du-dock-horizontal", in: app)
+        app.terminate()
+
+        app = launch("movies-many", environment: ["FLUX_UI_CATALOG_AXIS": "standard", "FLUX_UI_DOCK_HIDDEN": "1"])
+        defer { app.terminate() }
+        assertFocus(card(1), logical: "fixture-movie-1", in: app)
+        let columns = sleevesPerRow(in: app)
+        XCTAssertGreaterThanOrEqual(columns, 3, "With the dock on the home screen alone, the catalogue does not go from top to bottom.")
+        XCUIRemote.shared.press(.right)
+        assertFocus(card(2), logical: "fixture-movie-2", in: app)
+        XCUIRemote.shared.press(.down)
+        assertFocus(card(2 + columns), logical: "fixture-movie-\(2 + columns)", in: app)
+        retainScreenshot("axe-du-dock-vertical", in: app)
+        print("PASS: TV_REMOTE with the dock on the screens the catalogue went from left to right and Down past its last strip reached the dock; with the dock on the home screen alone it went from top to bottom")
+    }
+
     /// In horizontal mode, every section reads down columns and scrolls left/right.
     @MainActor
     func testHorizontalCataloguesCrossFormerPagesInBothDirections() {

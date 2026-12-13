@@ -6,6 +6,17 @@ struct RemoteKeySettings: View {
     @ObservedObject private var keys = FluxRemoteKeys.shared
     @State private var resetting = false
 
+    /// The key that does the action. On a television, Play/Pause goes from
+    /// one zone to the next outside the player as long as no key has that
+    /// action: the line said « Non affectée » (David, 13/12).
+    private func rowValue(_ action: RemoteKeyAction) -> String {
+        var stroke = keys.key(for: action)
+        #if os(tvOS)
+        if stroke == nil, action == .zones { stroke = keys.key(for: .playPause) }
+        #endif
+        return InterfaceLanguage.text(stroke?.title ?? "Non affectée")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Desk.pt(12)) {
             Text("Configuration des touches").font(Desk.font(.headline, .semibold))
@@ -24,7 +35,7 @@ struct RemoteKeySettings: View {
                     HStack(spacing: Desk.pt(16)) {
                         Text(LocalizedStringKey(action.title)).font(Desk.font(.body))
                         Spacer(minLength: Desk.pt(12))
-                        Text(keys.key(for: action).map { InterfaceLanguage.text($0.title) } ?? InterfaceLanguage.text("Non affectée"))
+                        Text(rowValue(action))
                             .font(Desk.font(.callout, .semibold)).foregroundStyle(.cyan)
                         Image(systemName: "keyboard").foregroundStyle(.secondary)
                     }
@@ -35,7 +46,7 @@ struct RemoteKeySettings: View {
                 .buttonStyle(DeskFocusStyle(radius: Desk.pt(12)))
                 .accessibilityIdentifier("remote-binding-" + action.rawValue)
                 .accessibilityLabel(InterfaceLanguage.text(action.title))
-                .accessibilityValue(keys.key(for: action).map { InterfaceLanguage.text($0.title) } ?? InterfaceLanguage.text("Non affectée"))
+                .accessibilityValue(rowValue(action))
                 .deskTarget("remote-binding-" + action.rawValue) { keys.learn(action) }
             }
             // Two keys, drawn as keys: under a style that only rings the one

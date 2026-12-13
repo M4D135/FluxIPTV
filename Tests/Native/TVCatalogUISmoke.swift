@@ -1741,9 +1741,15 @@ enum MainStackWatermark {
         // Each UI flow starts from its requested axis. This dedicated fixture
         // bundle is separate from production, and the value stays writable so
         // the real axis control can persist a change during the flow.
-        let axis = ProcessInfo.processInfo.environment["FLUX_UI_CATALOG_AXIS"]
-            .flatMap(CatalogScrollAxis.init(rawValue:)) ?? .vertical
-        UserDefaults.standard.set(axis.rawValue, forKey: CatalogScrollAxis.storageKey)
+        // FLUX_UI_CATALOG_AXIS=standard: no axis chosen, the one of the dock,
+        // as the app starts.
+        if ProcessInfo.processInfo.environment["FLUX_UI_CATALOG_AXIS"] == "standard" {
+            UserDefaults.standard.removeObject(forKey: CatalogScrollAxis.storageKey)
+        } else {
+            let axis = ProcessInfo.processInfo.environment["FLUX_UI_CATALOG_AXIS"]
+                .flatMap(CatalogScrollAxis.init(rawValue:)) ?? .vertical
+            UserDefaults.standard.set(axis.rawValue, forKey: CatalogScrollAxis.storageKey)
+        }
         // The player-settings flow changes this switch. Each launch starts
         // from the normal enabled default and can still toggle it.
         UserDefaults.standard.removeObject(forKey: "fluxiptv.resumeEnabled")

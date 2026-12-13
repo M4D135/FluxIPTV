@@ -16,6 +16,12 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     private var written: Int64 = 0
     private var oldestOffset: Int64 = 0
     private let retention: Double
+    /// Seconds of the channel held before its first reader is served. VLC
+    /// keeps almost nothing ahead of a stream it is handed (its network
+    /// cache is for the addresses it opens itself): every hole of the
+    /// network froze the picture (David, 13/12: « ça fige accroche »).
+    private let cushion: Double
+    private var firstArrival: TimeInterval?
     private var points: ArraySlice<AccessPoint> = []
     private var tail = Data()
     private var pmtPID = -1, videoPID = -1, pcrPID = -1
@@ -52,10 +58,11 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                        namesVideo: videoPID >= 0, pictureless: runs && videoPackets == 0)
     }
 
-    init(capacity: Int = Int.max, retention: Double = 900) {
+    init(capacity: Int = Int.max, retention: Double = 900, cushion: Double = 0) {
         self.capacity = max(188 * 8, capacity)
         storage = Storage(capacity: self.capacity)
         self.retention = retention
+        self.cushion = max(0, cushion)
         super.init()
     }
 
@@ -107,11 +114,21 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         return first.seconds...seconds
     }
 
+    /// How long the first reader still waits, under the lock: the time of the
+    /// stream itself when the server sends its start in one go, else the time
+    /// since it began to arrive. Nil once the cushion is there.
+    private var cushionLeft: TimeInterval? {
+        guard cushion > 0, !ended, seconds < cushion else { return nil }
+        guard let firstArrival else { return cushion }
+        let left = firstArrival + cushion - ProcessInfo.processInfo.systemUptime
+        return left > 0 ? left : nil
+    }
+
     func reader(at requested: Double? = nil) -> Reader {
         condition.lock(); defer { condition.unlock() }
         let point = requested.flatMap { target in points.last { $0.seconds <= target } ?? points.first }
         return Reader(owner: self, offset: point?.offset ?? oldestOffset,
-                      startTime: point?.seconds ?? 0, prefix: point?.tables ?? Data())
+                      startTime: point?.seconds ?? 0, prefix: point?.tables ?? Data(), waitsForCushion: requested == nil)
     }
 
     /// The network delegate is serial. A small suffix bridges packets split
@@ -139,6 +156,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
             storage.append(part, at: written)
             written += Int64(part.count)
             lastArrival = ProcessInfo.processInfo.systemUptime
+            if firstArrival == nil { firstArrival = lastArrival }
             let floor = max(storage.oldestReadable, written - Int64(capacity))
             // Offsets and times increase together. Expiration can remove only
             // a prefix. A packet arriving mid-window needs one comparison.
@@ -334,8 +352,10 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         private var offset: Int64
         private var prefix: Data
         private var state: Stream.Status = .notOpen
+        private var waitsForCushion: Bool
 
-        fileprivate init(owner: LiveTransportBuffer, offset: Int64, startTime: Double, prefix: Data) {
+        fileprivate init(owner: LiveTransportBuffer, offset: Int64, startTime: Double, prefix: Data, waitsForCushion: Bool) {
+            self.waitsForCushion = waitsForCushion
             self.owner = owner; self.offset = offset; self.startTime = startTime; self.prefix = prefix
             super.init(data: Data())
         }
@@ -357,6 +377,10 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         override func read(_ buffer: UnsafeMutablePointer<UInt8>, maxLength len: Int) -> Int {
             owner.condition.lock(); defer { owner.condition.unlock() }
             guard state == .open, len > 0 else { return 0 }
+            while waitsForCushion, state == .open, let left = owner.cushionLeft {
+                _ = owner.condition.wait(until: Date(timeIntervalSinceNow: min(left, 0.25)))
+            }
+            waitsForCushion = false
             if !prefix.isEmpty {
                 let n = min(len, prefix.count)
                 prefix.copyBytes(to: buffer, count: n)

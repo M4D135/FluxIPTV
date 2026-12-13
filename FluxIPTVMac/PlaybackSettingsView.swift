@@ -148,6 +148,9 @@ struct PlaybackSettingsView: View {
     @AppStorage("fluxiptv.remoteAppearance") private var remoteAppearance: RemoteAppearance = .black
     @AppStorage(FluxDockPosition.storageKey) private var dockPosition: FluxDockPosition = .defaultValue
     @AppStorage(FluxDockVisibility.storageKey) private var dockShown = FluxDockVisibility.defaultValue
+    /// Showing or hiding the dock gives the catalogue the axis that goes
+    /// with it (`CatalogScrollAxis.standard`), whatever its button chose.
+    @AppStorage(CatalogScrollAxis.storageKey) private var catalogAxisChoice: CatalogScrollAxis?
     @AppStorage(FluxDockTheme.storageKey) private var dockTheme: FluxDockTheme = .defaultValue
     @AppStorage(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
     @AppStorage(FluxBackdropChoices.storageKey) private var storedBackdrops = ""
@@ -692,8 +695,8 @@ struct PlaybackSettingsView: View {
                     DeskToggle(title: "Proposer de reprendre les films et les épisodes", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))
                     DeskToggle(title: "Enchaîner les épisodes", isOn: Binding(get: { playback.nextEpisodeEnabled }, set: { playback.setNextEpisodeEnabled($0) }))
                     #if os(tvOS)
-                    DeskToggle(title: "Adapter l’écran au film", isOn: $draft.displayMatching)
-                    Text("Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple.")
+                    DeskToggle(title: "Adapter l’écran à la vidéo", isOn: $draft.displayMatching)
+                    Text("Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple, et la cadence des chaînes.")
                         .font(Desk.font(.caption)).foregroundStyle(.secondary)
                     #endif
                     DeskChoice(title: InterfaceLanguage.text("Tampon du direct"),
@@ -1127,7 +1130,8 @@ struct PlaybackSettingsView: View {
     private var dockSettings: some View {
         VStack(alignment: .leading, spacing: Desk.pt(16)) {
             section("Emplacement", "Au-dessus ou en dessous de la colonne de navigation, le dock affiche ses raccourcis et laisse toute la hauteur au catalogue. Vous pouvez aussi le placer sur un bord de l’écran. Sur l’accueil, il reste en bas.") {
-                DeskToggle(title: "Afficher le dock sur les écrans", isOn: $dockShown)
+                DeskToggle(title: "Afficher le dock sur les écrans",
+                           isOn: Binding(get: { dockShown }, set: { dockShown = $0; catalogAxisChoice = nil }))
                 Text(dockShown
                      ? "Masqué, il laisse toute la fenêtre aux écrans : Retour et Accueil passent en haut de leur colonne, et l’accueil garde son dock pour aller partout."
                      : "Les écrans prennent toute la fenêtre ; Retour et Accueil sont en haut de leur colonne. L’accueil garde son dock pour aller partout.")
@@ -1166,7 +1170,7 @@ struct PlaybackSettingsView: View {
                 }
                 // The theme has its own key on Apparence since the 0.9.16.
                 settingsKey("Dock par défaut") {
-                    dockPosition = .defaultValue; dockShown = FluxDockVisibility.defaultValue
+                    dockPosition = .defaultValue; dockShown = FluxDockVisibility.defaultValue; catalogAxisChoice = nil
                     dockOrder = ""; dockZoom = .defaultValue; dockLook = .defaultValue
                 }
             }

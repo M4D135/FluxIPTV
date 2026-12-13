@@ -11,8 +11,14 @@ final class ContinuousCatalogNavigationTests: XCTestCase {
     }
 
     func testAxisRoundTripAndIndependentPreference() throws {
-        XCTAssertEqual(CatalogScrollAxis.storageKey, "fluxiptv.catalog.scrollAxis.v1")
+        XCTAssertEqual(CatalogScrollAxis.storageKey, "fluxiptv.catalog.scrollAxis.v2")
         XCTAssertEqual(CatalogScrollAxis.allCases, [.vertical, .horizontal])
+        // The axis of the dock (David, 13/12): on the screens, from left to
+        // right; on the home screen alone, from top to bottom; a touch
+        // screen keeps going from top to bottom.
+        XCTAssertEqual(CatalogScrollAxis.standard(dockShown: true), .horizontal)
+        XCTAssertEqual(CatalogScrollAxis.standard(dockShown: false), .vertical)
+        XCTAssertEqual(CatalogScrollAxis.standard(dockShown: true, touch: true), .vertical)
         XCTAssertEqual(CatalogScrollAxis.vertical.title, "Vertical")
         XCTAssertEqual(CatalogScrollAxis.horizontal.title, "Horizontal")
         for axis in CatalogScrollAxis.allCases {

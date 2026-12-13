@@ -41,6 +41,12 @@ final class StreamPolicyTests: XCTestCase {
 
     func testAnAppleTVFollowsWhatItsOwnerAskedOfTvOSUntilTheSettingIsTurnedOff() throws {
         XCTAssertTrue(PlaybackSettings().displayMatching)
+        for fps in [25.0, 24.9, 50] { XCTAssertEqual(StreamPolicy.liveRefreshRate(fps: fps), 50) }
+        for fps in [29.97, 59.94, 60] { XCTAssertEqual(StreamPolicy.liveRefreshRate(fps: fps), 59.94) }
+        for fps in [0.0, 12, 24, 40] { XCTAssertNil(StreamPolicy.liveRefreshRate(fps: fps)) }
+        XCTAssertEqual(StreamPolicy.televisionLiveCache(settings: 1500), 3000)
+        XCTAssertEqual(StreamPolicy.televisionLiveCache(settings: 700), 700)
+        XCTAssertEqual(StreamPolicy.televisionLiveCache(settings: 5000), 5000)
         // Settings saved before the choice existed read as they did, with the choice on.
         let written = try JSONEncoder().encode(PlaybackSettings())
         XCTAssertFalse(String(decoding: written, as: UTF8.self).contains("DisplayMatching"))

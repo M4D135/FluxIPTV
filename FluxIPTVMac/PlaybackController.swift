@@ -680,6 +680,10 @@ final class PlaybackController: ObservableObject {
     private var displayMatch: Task<Void, Never>?
     private var displayRelease: Task<Void, Never>?
     private var displayMatched = false
+    /// The rate asked of the screen for the channels, kept from one to the next.
+    private var displayLiveRate: Double?
+    /// The last rate read on the channel, and how many times in a row.
+    private var liveRateSeen: (rate: Double, count: Int)?
     #endif
     // MARK: The opening of a channel
 
@@ -752,6 +756,11 @@ final class PlaybackController: ObservableObject {
         }
         #endif
         stop(preservingTimer: retainTimer)
+        #if os(tvOS)
+        liveRateSeen = nil
+        // From one channel to the next the screen keeps its rate.
+        if item.kind == .live, displayLiveRate != nil { displayRelease?.cancel() }
+        #endif
         sessionStarted = ProcessInfo.processInfo.systemUptime
         firstPictureMS = nil
         lastReport = PlaybackReport()
@@ -862,7 +871,7 @@ final class PlaybackController: ObservableObject {
         playbackError = nil
         // The cache of Réglages › Lecture, raised while this stream falters.
         if let id = playingItem?.id {
-            activeSettings.cacheMS = StreamPolicy.cacheMS(settings: settings.cacheMS, cuts: streamCuts[id] ?? [], now: Date(), live: playsLive)
+            activeSettings.cacheMS = StreamPolicy.cacheMS(settings: openingCacheMS, cuts: streamCuts[id] ?? [], now: Date(), live: playsLive)
         }
         if playsLive {
             // A form that gave one engine nothing at all gives the other one nothing either.
@@ -985,9 +994,8 @@ final class PlaybackController: ObservableObject {
     /// Vidéo et audio › Adapter au contenu) is told what a film is: its
     /// dynamic range and its frame rate, as its own file or list says them.
     /// tvOS matches on its own only the picture of its own player; the
-    /// picture of this one is drawn in a layer of the application. Never for
-    /// a channel: a remote that runs down the channels would have the screen
-    /// change mode at each of them. Nothing is asked when tvOS has it off, or
+    /// picture of this one is drawn in a layer of the application. A channel
+    /// goes by `matchLiveDisplay`. Nothing is asked when tvOS has it off, or
     /// when Réglages › Lecture turns it off.
     private func matchDisplay(to asset: AVAsset, token: UUID) {
         guard playingItem?.kind != .live, settings.displayMatching,
@@ -1000,7 +1008,38 @@ final class PlaybackController: ObservableObject {
             guard let criteria else { self.releaseDisplay(); return }
             manager.preferredDisplayCriteria = criteria
             self.displayMatched = true
+            self.displayLiveRate = nil
         }
+    }
+
+    /// A channel of 25 or 50 pictures a second cannot move evenly on a screen
+    /// at 60 Hz (David, 13/12: « le flux est saccadé sur toutes les chaines »):
+    /// the screen takes its rate once three readings agree. The next channel
+    /// keeps it, so that running down channels of one rate changes nothing.
+    private func matchLiveDisplay() {
+        guard playsLive, settings.displayMatching, let manager = Self.displayManager,
+              manager.isDisplayCriteriaMatchingEnabled, let fps = liveFrameRate,
+              let rate = StreamPolicy.liveRefreshRate(fps: fps) else { return }
+        liveRateSeen = liveRateSeen?.rate == rate ? (rate, (liveRateSeen?.count ?? 0) + 1) : (rate, 1)
+        guard (liveRateSeen?.count ?? 0) >= 3, displayLiveRate != rate else { return }
+        var format: CMFormatDescription?
+        CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: kCMVideoCodecType_H264,
+                                       width: 1920, height: 1080, extensions: nil, formatDescriptionOut: &format)
+        guard let format else { return }
+        displayMatch?.cancel()
+        displayRelease?.cancel()
+        manager.preferredDisplayCriteria = AVDisplayCriteria(refreshRate: Float(rate), formatDescription: format)
+        displayMatched = true
+        displayLiveRate = rate
+    }
+
+    private var liveFrameRate: Double? {
+        if engine == .vlc {
+            guard let track = vlcPlayer?.videoTracks.first?.video, track.frameRateDenominator > 0 else { return nil }
+            return Double(track.frameRate) / Double(track.frameRateDenominator)
+        }
+        return player.currentItem?.tracks.first { $0.assetTrack?.mediaType == .video || $0.currentVideoFrameRate > 0 }
+            .map { Double($0.currentVideoFrameRate) }
     }
 
     /// The screen goes back to its own setting a moment after the film
@@ -1014,6 +1053,7 @@ final class PlaybackController: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             Self.displayManager?.preferredDisplayCriteria = nil
             self.displayMatched = false
+            self.displayLiveRate = nil
         }
     }
 
@@ -1117,7 +1157,7 @@ final class PlaybackController: ObservableObject {
         pendingVLCURL = nil
         let media: VLCMedia?
         if playingItem?.kind == .live, url.pathExtension.lowercased() == "ts", directTransportURL != url {
-            let buffer = LiveTransportBuffer(retention: liveRetention)
+            let buffer = LiveTransportBuffer(retention: liveRetention, cushion: activeSettings.nativeBufferSeconds)
             let reader = buffer.reader()
             transportBuffer = buffer
             transportReader = reader
@@ -1339,6 +1379,9 @@ final class PlaybackController: ObservableObject {
                 if self.firstPictureMS == nil, playing, self.pictureShown {
                     self.firstPictureMS = Int((ProcessInfo.processInfo.systemUptime - self.sessionStarted) * 1000)
                 }
+                #if os(tvOS)
+                if live, playing, !self.opening { self.matchLiveDisplay() }
+                #endif
                 if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
                 if started && self.userPaused { lastPlaying = Date() }
                 if started && !playing && !self.userPaused && self.endedItemID == nil && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
@@ -1436,6 +1479,13 @@ final class PlaybackController: ObservableObject {
         if soundOnly != silentPicture { soundOnly = silentPicture }
         if opening { opening = false }
         if openingNote != nil { openingNote = nil }
+    }
+
+    private var openingCacheMS: Int {
+        #if os(tvOS)
+        if playsLive { return StreamPolicy.televisionLiveCache(settings: settings.cacheMS) }
+        #endif
+        return settings.cacheMS
     }
 
     private var hasVideoTrack: Bool {
@@ -1660,7 +1710,7 @@ final class PlaybackController: ObservableObject {
             liveWindow.useCapturedRange(buffer.available)
             if let deadline = transportCatchUpUntil, playing, let decoder = vlcPlayer,
                (decoder.media?.statistics.displayedPictures ?? 0) > 0 {
-                let catchUp = !userPaused && liveWindow.end - clock > 1.5 && ProcessInfo.processInfo.systemUptime < deadline
+                let catchUp = !userPaused && liveWindow.end - clock > max(1.5, activeSettings.nativeBufferSeconds) && ProcessInfo.processInfo.systemUptime < deadline
                 let rate: Float = catchUp ? 1.5 : 1
                 if decoder.rate != rate { decoder.rate = rate }
                 if !catchUp { transportCatchUpUntil = nil }
