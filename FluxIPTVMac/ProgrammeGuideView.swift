@@ -50,6 +50,8 @@ struct ProgrammeGuideRequest: Identifiable {
 @MainActor private final class GuideViewportState {
     var visibleIndices: Set<Int> = []
     var fetchTask: Task<Void, Never>?
+    /// The last claim of the focus: an older one stops claiming again.
+    var focusClaim = 0
 }
 
 /// Fine-grained selection state for macOS keyboard navigation inside a
@@ -1008,6 +1010,25 @@ struct ProgrammeGuideView: View {
         keyboardFocusPath.removeAll()
         #endif
         focus = target
+        #if os(macOS)
+        // The cell claimed can be built a frame later by the lazy grid:
+        // SwiftUI drops the claim and the header's Back button takes the
+        // focus (Mac CI, 13/12: "focus none → close" on opening the guide).
+        // Claim again for a few frames, while the focus is nowhere or on
+        // Back, no key has asked for another place and no newer claim came.
+        viewport.focusClaim &+= 1
+        let claim = viewport.focusClaim
+        Task { @MainActor in
+            for _ in 0..<8 {
+                await Task.yield()
+                guard isActive, viewport.focusClaim == claim, keyboardFocusPath.isEmpty else { return }
+                if focus == target { return }
+                guard focus == nil || focus == .close else { return }
+                focus = target
+                try? await Task.sleep(nanoseconds: 60_000_000)
+            }
+        }
+        #endif
         #if os(tvOS)
         Task { @MainActor in
             for _ in 0..<4 {

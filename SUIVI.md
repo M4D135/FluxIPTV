@@ -11,6 +11,20 @@ David, 13/12 : « 1 ok je ferai, 2 osef mais et 4, 3 go tout terminer fusionner 
   compilations Apple hors des artefacts d'un dépôt public), fusionné ici sans conflit. `main` avance ensuite sans
   réécriture.
 - Non publié : le code parental à 4 chiffres côté web partira avec la prochaine version.
+- **CI Apple de `main` (`b61eb8d`) : trois tests d'interface rouges**, sans code natif changé depuis le dernier vert
+  (`c452575`). Une relance en a fait échouer un autre (le message qui prend la télécommande, jamais rouge en 40 passages) :
+  les machines macOS de GitHub sont lentes, les ratés changent de place. Les trois premiers sont corrigés à la cause :
+  - Mac, guide TV : à l'ouverture, la demande de sélection sur le programme en cours peut précéder la case que la grille
+    paresseuse bâtit une image plus tard ; SwiftUI la perd et donne la sélection au bouton Retour (« focus none → close »).
+    Le Mac la redemande pendant quelques images, comme l'Apple TV, tant que la sélection est nulle part ou sur Retour,
+    qu'aucune touche n'a demandé ailleurs et qu'aucune demande plus récente n'est venue. Non reproduit ici (six passages
+    du guide, ancien et nouveau code, processeur chargé) ; le nouveau code passe ses quatre passages.
+  - Apple TV, bulle du mode (Lecture/Pause maintenu, et depuis les réglages) : la bulle reste deux secondes ; le test
+    attendait d'abord son compteur, avec une attente XCTest qui en prend une, puis cherchait une bulle déjà partie. Il
+    regarde la bulle d'abord.
+  - Apple TV, film en lecture : l'attente XCTest a expiré au bout de 25 s quand la sonde disait déjà
+    « seconds=29|advancing=1 ». Le test lit la sonde lui-même, jusqu'à 40 s.
+  - Les trois parcours passent au simulateur Apple TV.
 
 ## 12 décembre, 22 h 15 · 0.9.66 (109) publiée et installée sur les deux Apple TV — bibliothèque personnelle, profils et contrôle parental, versions des titres, dossiers intelligents, replay du guide, lecteur
 

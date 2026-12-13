@@ -671,9 +671,12 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(channel, logical: "fixture-live-0", in: app)
         assertCondition(NSPredicate(format: "value BEGINSWITH 'classic'"), on: state, in: app)
         XCUIRemote.shared.press(.playPause, forDuration: 1.2)
-        assertCondition(NSPredicate(format: "value BEGINSWITH 'active toasts:1'"), on: state, in: app)
+        // The bubble shows for two seconds from the moment the hold is
+        // recognised; a wait of XCTest begins with one of them. Look at the
+        // bubble first, then at the count of the bubbles.
         XCTAssertTrue(appears(element("flux-pointer-mode", in: app), timeout: 3), "A bubble says the mode.")
         retainScreenshot("pointer-01-mouse", in: app)
+        assertCondition(NSPredicate(format: "value BEGINSWITH 'active toasts:1'"), on: state, in: app)
         // Held down, Play/Pause changed the mode only: the channel keeps the remote.
         assertFocus(channel, logical: "fixture-live-0", in: app)
         XCUIRemote.shared.press(.playPause, forDuration: 1.2)
@@ -773,9 +776,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertEqual(trace.last, "end2=remote-mode-classic", "The pointer does not rest on « Classique »: \(trace)")
         retainScreenshot("pointer-remote-02-classic-key", in: app)
         XCUIRemote.shared.press(.select)
-        assertCondition(NSPredicate(format: "value BEGINSWITH 'classic toasts:1'"), on: state, in: app)
+        // The bubble first: it leaves after two seconds (see above).
         XCTAssertTrue(appears(element("flux-pointer-mode", in: app), timeout: 3), "A bubble says the mode.")
         retainScreenshot("pointer-remote-03-classic", in: app)
+        assertCondition(NSPredicate(format: "value BEGINSWITH 'classic toasts:1'"), on: state, in: app)
         print("PASS: TV_REMOTE the pointer pushed the settings down to its shapes and chose « Halo », then pressed « Classique », and the remote was classic again, told by a bubble")
     }
 
@@ -2678,10 +2682,17 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertFalse(element("media-detail-detail-next", in: app).exists)
         try checkGeometry("film-fiche")
         remote.press(.select)
-        let advancing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@",
-            "channel=fixture-movie-23|", "|advancing=1"), object: media)
-        XCTAssertEqual(XCTWaiter.wait(for: [advancing], timeout: 25), .completed, String(describing: seen(media)?.value))
-        print("TV_DOCK native movie: \(String(describing: seen(media)?.value))")
+        // Over a film that plays, a wait of XCTest could end without having
+        // seen a probe that said "advancing" all along (CI, 13/12: 25 s
+        // waited, then seconds=29|advancing=1). Read the probe itself.
+        var playing = seen(media)?.value as? String ?? ""
+        let playDeadline = Date().addingTimeInterval(40)
+        while !(playing.contains("channel=fixture-movie-23|") && playing.contains("|advancing=1")), Date() < playDeadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            playing = seen(media)?.value as? String ?? ""
+        }
+        XCTAssertTrue(playing.contains("channel=fixture-movie-23|") && playing.contains("|advancing=1"), playing)
+        print("TV_DOCK native movie: \(playing)")
         let playerFrames = try dockFrames(app)
         for id in ["desk-zone-hint", "desk-zone-map", "desk-zone-key"] {
             XCTAssertNil(playerFrames[id], "Zone help must be absent over video: " + id)
