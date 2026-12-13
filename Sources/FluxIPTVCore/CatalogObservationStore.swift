@@ -8,8 +8,22 @@ public actor CatalogObservationStore {
         var changes: PersonalCatalogueChanges?
     }
     private let directory: URL
-    public init(directory: URL = PersonalLibraryStore.application.directory.appendingPathComponent("Catalogues")) {
-        self.directory = directory
+    public init(directory: URL? = nil) {
+        self.directory = directory ?? Self.applicationDirectory
+    }
+    /// A Mac and an iPhone keep what they saw of each list with the personal
+    /// library. A television refuses Application Support, and what it saw of
+    /// a list is too large for its preferences: it stands with the lists, in
+    /// Caches, where a purge only forgets what is new since the last reading
+    /// (0.9.66 on an Apple TV, David, 13/12).
+    public static var applicationDirectory: URL {
+        #if os(tvOS)
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FluxCatalogues", isDirectory: true)
+            .appendingPathComponent("observations", isDirectory: true)
+        #else
+        PersonalLibraryStore.application.directory.appendingPathComponent("Catalogues")
+        #endif
     }
     private func file(_ source: UUID) -> URL { directory.appendingPathComponent(source.uuidString + ".json") }
     private func load(_ source: UUID) throws -> Snapshot? {

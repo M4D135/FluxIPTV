@@ -435,7 +435,9 @@ final class IPTVLibrary: ObservableObject {
             PersonalProfileStorage.activate(personalDocument.activeProfileID)
             readProfileDefaults()
         } catch {
-            personalStoreError = "La bibliothèque personnelle ne peut pas être ouverte."
+            // The cause stands under the sentence: on a television nothing
+            // else would tell it (0.9.66 on an Apple TV, David, 13/12).
+            personalStoreError = "La bibliothèque personnelle ne peut pas être ouverte.\n" + error.localizedDescription
             PersonalProfileStorage.activate("locked")
             browsingDefaults = nil
             return

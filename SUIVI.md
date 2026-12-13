@@ -37,6 +37,40 @@ David, 13/12 : « 1 ok je ferai, 2 osef mais et 4, 3 go tout terminer fusionner 
     (`apple-relance.yml`) ; un second échec reste rouge.
   - Cinq parcours passent en local à la patience 3. L'audit des autres ratés du jour (message, bande-annonce,
     dock, bannière, capture qui expire) est préparé pour Antigravity, sur une branche à part.
+- **Apple TV : la 0.9.66 ne s'ouvre plus.** David, 13/12 : « sur apple tv il demarre meme plus, la bibliotheque
+  personnell ne peut pas etre ouverte ». Elle n'affiche que cette phrase.
+  - Cause : la bibliothèque personnelle s'écrivait dans Application Support, que tvOS refuse sur l'appareil. Elle tient
+    la liste des profils, la copie d'avant migration, les références d'œuvres et le verrou parental. Le simulateur
+    accepte ce dossier, et les bancs comme les tests d'interface rangent la bibliothèque dans un dossier temporaire :
+    aucun ne passait par ce chemin.
+  - D'après le code, la 0.9.66 s'arrête à sa première écriture, avant la migration. Les sources, favoris et historique
+    de la 0.9.65 restent intacts dans les préférences des Apple TV.
+  - Sur tvOS, la bibliothèque va dans un domaine des préférences à elle (`….tv.personal-library`), le seul rangement
+    durable que tvOS donne à une app. Ses règles ne changent pas : un document cassé est refusé sans être remplacé, la
+    copie d'avant migration n'est prise qu'une fois, les références restent par profil, le verrou garde son délai. Les
+    données lourdes de chaque profil étaient déjà dans les préférences ; ce domaine ne garde que ce qui y tenait déjà
+    en 0.9.65. Mac et iPhone ne changent pas.
+  - tvOS arrête net une app qui écrit plus de 1 Mio dans un même domaine de préférences. Au simulateur, deux valeurs de
+    600 Kio dans un domaine arrêtent le programme ; 900 Kio dans chacun de deux domaines passent. La bibliothèque
+    compresse donc ce qu'elle y range : 1 215 Kio de références deviennent 105 Kio, et 1 000 entrées d'historique,
+    8 Kio. Elle refuse aussi, avant tvOS, toute écriture qui porterait son domaine au-delà de 768 Kio : l'erreur dit la
+    place prise, et ce qui était rangé reste.
+  - Ce qu'une source a vu de son catalogue (la liste de tous ses titres) va dans Caches sur tvOS, avec les catalogues.
+    Une purge n'y fait oublier que les nouveautés depuis la dernière lecture.
+  - La clé TMDB allait elle aussi dans Application Support : sur Apple TV elle n'était jamais gardée. Elle va au
+    Trousseau, comme les codes des sources.
+  - L'écran d'erreur donne maintenant la cause technique sous la phrase.
+  - Vérifié :
+    - deux tests du cœur neufs : la bibliothèque dans les préférences (mêmes règles, aucun fichier écrit), puis la
+      compression et le refus d'une écriture trop grosse ; 502 tests du cœur ;
+    - au simulateur Apple TV, Application Support verrouillé comme sur l'appareil, la 0.9.66 affiche l'erreur ; la
+      version corrigée ouvre l'accueil et n'écrit rien dans ce dossier.
+    - `scripts/test-tvos-first-start.sh`, neuf, rejoue ce premier démarrage. Il démarre l'app de production dans un
+      simulateur temporaire, Application Support verrouillé. L'app doit rester ouverte, garder sa bibliothèque dans ses
+      préférences et ne rien écrire dans ce dossier. Il échoue sur la 0.9.66 et passe sur le correctif.
+  - Reste l'essai sur une vraie Apple TV, que David fera après l'installation de la prochaine version.
+  - Leçon : un banc qui détourne un rangement ne prouve rien pour ce rangement. Le premier démarrage passe désormais ce
+    contrôle avant chaque publication (porte `demarrage` des portes locales).
 
 ## 12 décembre, 22 h 15 · 0.9.66 (109) publiée et installée sur les deux Apple TV — bibliothèque personnelle, profils et contrôle parental, versions des titres, dossiers intelligents, replay du guide, lecteur
 

@@ -120,6 +120,84 @@ final class CatalogProjectionTests: XCTestCase {
         XCTAssertNil(try store.workReferences(for: id))
     }
 
+    /// A television keeps the library in its preferences, the only lasting
+    /// storage tvOS gives an application (0.9.66 could not open on an Apple
+    /// TV, David, 13/12): the same rules, and not one file written.
+    func testPreferencesKeepTheLibraryLikeFilesWithoutWritingAnyFile() throws {
+        let suite = "dockiptv.tests." + UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let store = PersonalLibraryStore(preferences: preferences)
+        let legacySuite = UUID().uuidString
+        let legacy = try XCTUnwrap(UserDefaults(suiteName: legacySuite))
+        defer { legacy.removePersistentDomain(forName: legacySuite) }
+        legacy.set(["old"], forKey: "favorites")
+        try store.captureLegacy(legacy, keys: ["favorites"])
+        legacy.set(["new"], forKey: "favorites"); try store.captureLegacy(legacy, keys: ["favorites"])
+        let captured = try store.contents(of: store.directory.appendingPathComponent("principal-before-migration.plist"))
+        XCTAssertEqual((try PropertyListSerialization.propertyList(from: captured, format: nil) as? [String: [String]])?["favorites"], ["old"])
+
+        let initial = try store.load()
+        XCTAssertEqual(try PersonalLibraryStore(preferences: preferences).load(), initial)
+        var invalid = initial; invalid.profiles = []
+        XCTAssertThrowsError(try store.save(invalid))
+        XCTAssertEqual(try store.load(), initial)
+        preferences.set(Data("invalid".utf8), forKey: "dockiptv.library/profiles.json")
+        XCTAssertThrowsError(try store.load())
+        XCTAssertEqual(preferences.data(forKey: "dockiptv.library/profiles.json"), Data("invalid".utf8))
+        preferences.set("not data", forKey: "dockiptv.library/profiles.json")
+        XCTAssertThrowsError(try store.load())
+
+        let id = String(repeating: "A", count: 256)
+        try store.saveWorkReferences(.init(keys: ["old": "work"], anchors: ["work": "old"]), for: id)
+        let restored = try XCTUnwrap(PersonalLibraryStore(preferences: preferences).workReferences(for: id))
+        XCTAssertEqual(restored.keys["old"], "work")
+        XCTAssertEqual(restored.anchors["work"], "old")
+        XCTAssertNil(try store.workReferences(for: id.lowercased()))
+        XCTAssertThrowsError(try store.saveWorkReferences(.init(), for: "../bad"))
+        try store.removeWorkReferences(for: id)
+        XCTAssertNil(try store.workReferences(for: id))
+
+        #if canImport(CommonCrypto)
+        XCTAssertFalse(store.hasParentLock)
+        let now = Date()
+        try store.createParentLock(pin: "1742")
+        XCTAssertTrue(PersonalLibraryStore(preferences: preferences).hasParentLock)
+        for _ in 0..<3 { XCTAssertThrowsError(try store.verify(pin: "0000", now: now)) }
+        let reopened = PersonalLibraryStore(preferences: preferences)
+        XCTAssertThrowsError(try reopened.verify(pin: "1742", now: now.addingTimeInterval(2)))
+        XCTAssertNoThrow(try reopened.verify(pin: "1742", now: now.addingTimeInterval(31)))
+        #endif
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.directory.path))
+    }
+
+    /// tvOS stops an application whose domain of preferences passes 1 MiB
+    /// (13/12): the library compresses what it keeps there, and refuses what
+    /// would still not fit, keeping what it had.
+    func testPreferencesRefuseWhatWouldStopATelevisionAndKeepWhatTheyHad() throws {
+        let suite = "dockiptv.tests." + UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let store = PersonalLibraryStore(preferences: preferences)
+        let kept = try store.load()
+        #if canImport(Darwin)
+        // 20 000 versions of one source: more than 1 MB of JSON, a fraction once compressed.
+        let source = UUID().uuidString
+        var keys: [String: String] = [:]
+        for n in 0..<20_000 { keys["\(source):movie:\(n)"] = "work:\(n % 5000)" }
+        XCTAssertGreaterThan(try JSONEncoder().encode(PersonalLibraryStore.WorkReferences(keys: keys, anchors: [:])).count, 1_000_000)
+        try store.saveWorkReferences(.init(keys: keys, anchors: [:]), for: "principal")
+        XCTAssertEqual(try store.workReferences(for: "principal")?.keys, keys)
+        #endif
+        var random: [String: String] = [:]
+        for _ in 0..<40_000 { random[UUID().uuidString] = UUID().uuidString }
+        XCTAssertThrowsError(try store.saveWorkReferences(.init(keys: random, anchors: [:]), for: "child")) { error in
+            XCTAssertTrue((error as? PersonalLibraryError)?.errorDescription?.contains("Apple TV") == true, "\(error)")
+        }
+        XCTAssertNil(try store.workReferences(for: "child"))
+        XCTAssertEqual(try store.load(), kept)
+    }
+
     #if canImport(CommonCrypto)
     func testParentLockPersistsCooldownBetweenInstances() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
