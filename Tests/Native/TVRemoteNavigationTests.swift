@@ -579,6 +579,32 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(direction)
     }
 
+    /// No list yet: a section chosen in the dock keeps the remote. The
+    /// change of section named the section left before the change, and with
+    /// no catalogue to take the remote it went back to that icon, where a
+    /// second OK opened the section left again (simulator, 13/12).
+    @MainActor
+    func testWithoutAListTheSectionChosenInTheDockKeepsTheRemote() {
+        let app = launch("welcome")
+        defer { app.terminate() }
+        assertFocus(element("welcome-load-source", in: app), in: app, leavesByItself: true)
+        XCUIRemote.shared.press(.down)
+        assertOneHasFocus(Self.dockKeys.map { element($0, in: app) }, in: app)
+        for (id, logical) in [("navigation-tab-movie", "tab-movie"), ("navigation-tab-series", "tab-series"),
+                              ("navigation-tab-live", "tab-live")] {
+            let tab = element(id, in: app)
+            walkDock(to: tab, in: app)
+            XCUIRemote.shared.press(.select)
+            assertCondition(NSPredicate(format: "value == %@", "Sélectionné"), on: tab, in: app)
+            assertFocus(tab, logical: logical, in: app)
+            // Still there a moment later: nothing hands it back afterwards.
+            Thread.sleep(forTimeInterval: 1)
+            assertFocus(tab, logical: logical, in: app)
+        }
+        retainScreenshot("welcome-dock-01-kept", in: app)
+        print("PASS: TV_REMOTE without a list, the section chosen in the dock kept the remote")
+    }
+
     @MainActor
     func testMenuRetracesTheScreensLikeTheBackOfABrowser() {
         let app = launch("home")

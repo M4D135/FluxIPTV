@@ -8840,6 +8840,17 @@ extension FluxScreen {
             if fromHome { restoreBrowsingContext() }
             #endif
         } else { changeKind(kind, fromTheTop: fromTheTop) }
+        #if os(tvOS)
+        // home() names the section shown before the change of kind. Where no
+        // catalogue takes the remote (no list yet, a list that failed), it
+        // went back to that icon, and a second OK opened the section left
+        // again (simulator, 13/12): it stays on the icon chosen.
+        if !pendingBrowseRestore {
+            let chosen = FluxDockItem(kind: kind).focusID
+            focusID = chosen
+            systemFocus = chosen
+        }
+        #endif
         // A list opened from the favourites belongs to that destination; the
         // section itself opens on its whole catalogue.
         if leavingFavorites { library.selectedPresetID = nil; library.favoriteDockSectionID = nil }
