@@ -1,5 +1,53 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 13 décembre, 18 h 50 · 0.9.67 (110) publiée et installée sur les deux Apple TV — l'Apple TV s'ouvre de nouveau, jaquette en grand, dock sans liste, code parental à 4 chiffres sur le web
+
+David, 13/12 : « go » pour la publier, puis, pour l'installation, « ferme tout sur les apple tv séjour et chambre, on
+s'en fout nique tout ». Publiée depuis `820a39f` ; `work/claude-0964` et `main` y sont poussées, `main` en avance rapide
+depuis `560ee6e`.
+
+**Ce que la version apporte** (le détail est dans l'entrée suivante)
+- Apple TV : la 0.9.66 ne s'ouvrait plus (« la bibliothèque personnelle ne peut pas être ouverte »). La bibliothèque va
+  dans les préférences, compressée et bornée ; la clé TMDB va au Trousseau.
+- Fiches d'un film et d'une série, Apple TV et Mac : la jaquette prend toute la hauteur libre, du niveau de Retour
+  jusqu'à ce qui est dessous, et se tient en son milieu.
+- Apple TV, sans liste : le dock garde la télécommande sur la section choisie.
+- Web : le code parental accepte 4 à 12 chiffres, comme les clients Apple.
+- CI Apple : patience sur les machines lentes de GitHub, diagnostics non bloquants, une relance.
+
+**Vérifié.**
+- Portes : web 231/231, jvm, android, swift (502 tests du cœur, 2 ignorés) ; mac, tvos, ios et `demarrage` refaites sur
+  le code final (`d32d9be`). Le premier démarrage, Application Support verrouillé, ouvre l'accueil et n'écrit rien dans
+  ce dossier.
+- Simulateur Apple TV : les 16 parcours du dock et des fiches passent, dont les trois neufs. Captures des fiches de film
+  et de série regardées sur Apple TV et sur Mac.
+- Six paquets construits depuis `820a39f`, déposés et vérifiés par `verifier.sh` :
+  - six sur six conformes (taille et empreinte), `SHA256SUMS` identique, APK téléchargé en entier identique ;
+  - 61 fichiers du site identiques au dépôt, `version.json` à 0.9.67 (110) ;
+  - le Mac est signé du même certificat que les versions publiées, l'APK du certificat de `release-cert.sha256` ;
+  - l'annonce Sparkle donne la 0.9.67.
+- Apple TV, le 13/12 vers 18 h 45 : la 110 est installée sur « Chambre » et « Séjour », sans être lancée ; aucun
+  processus de l'appli après l'installation, écrans restés éteints.
+  - Au séjour, la 0.9.66 tournait en arrière-plan : fermée à distance (`fermer.py`), sur les mots de David cités plus
+    haut, pour cette fois.
+  - Profil de signature gratuit des deux constructions : échéance le 17/12/2026 à 13 h 27.
+
+**Pas vérifié.**
+- Le premier démarrage sur une vraie Apple TV : l'appli n'y a pas été ouverte. C'est l'essai qui compte pour la panne de
+  la 0.9.66.
+- Au simulateur Apple TV, la saisie du code parental et de la clé TMDB : le clavier du simulateur piloté refuse la
+  saisie. Les règles sont couvertes par les tests du cœur et la relecture.
+- La CI Apple de `main` sur `820a39f` : elle démarre avec ce push. Avant lui, les ratés de `560ee6e` changeaient de place
+  d'un passage à l'autre ; seule la bande-annonce de la fiche film y échouait deux fois, et elle passe au simulateur.
+- La fiche web garde sa jaquette de taille fixe.
+
+**Ce qui attend David.**
+1. Ouvrir la 0.9.67 sur une Apple TV : elle doit arriver à l'accueil avec ses sources ; dire si un message s'affiche.
+2. Pour les fiches enrichies : saisir la clé TMDB une fois sur chaque Apple TV. Elle n'y était jamais gardée ; elle
+   l'est maintenant.
+3. Avant le 17/12 à 13 h 27 : une nouvelle installation, le profil gratuit durant sept jours.
+4. Dire s'il veut aussi la jaquette en grand sur la fiche web (LG, Android, navigateur).
+
 ## 13 décembre · après la 0.9.66 — code parental unifié, PR #1 fusionnée, main à jour (non publié)
 
 David, 13/12 : « 1 ok je ferai, 2 osef mais et 4, 3 go tout terminer fusionner améliorer ».
