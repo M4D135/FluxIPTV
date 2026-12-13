@@ -77,21 +77,25 @@ David, 13/12 : « 1 ok je ferai, 2 osef mais et 4, 3 go tout terminer fusionner 
   la télécommande. Quand aucun ne la prend (pas de liste, liste en échec, compte refusé), elle reste sur l'icône choisie.
   Parcours neuf `testWithoutAListTheSectionChosenInTheDockKeepsTheRemote` : il échoue sur l'ancien code et passe sur le
   nouveau.
-- **Fiche d'un film : la jaquette au milieu de l'écran.** David, 13/12 : « la jaquette en mode detail pourquoi si
-  basse ? centre la bien ».
-  - Sans distribution sous elle, ce qui arrive souvent chez un vrai fournisseur, la jaquette s'étirait jusqu'à la ligne
-    des touches : 872 points de haut, à 135 points du haut de l'écran et à 73 du bas.
-  - Elle garde la taille qu'elle a au-dessus d'une distribution (648 points) et se place au milieu de la hauteur de la
-    fiche, 178 points de chaque côté. Apple TV et Mac.
-  - Avec une distribution, la fiche d'un film et celle d'une série sont identiques au pixel près.
-  - La fiche web garde une jaquette de taille fixe : sans distribution, elle ne descend que d'environ 2 % de l'écran.
-    Elle ne change pas.
-  - Parcours neuf `testTheCaseOfAFilmWithoutCastStandsInTheMiddleOfTheScreen` : il échoue sur l'ancien code et passe
-    sur le nouveau.
+- **Fiches : la jaquette en grand, au milieu de sa place.** David, 13/12 : « la jaquette en mode detail pourquoi si
+  basse ? centre la bien », puis, après une première correction qui la réduisait : « sans la réduire, il fallait juste
+  la centrer, et dans chaque vue, film serie etc, il faut bien centrer la jaquette et la monter au maximum ».
+  - Avant : la jaquette commençait sous la rangée de Retour, vide à droite, et se posait en bas de sa place, 39 à 42
+    points sous son milieu ; elle n'en prenait que 87 à 93 % de la hauteur.
+  - Maintenant, sur la fiche d'un film (avec ou sans distribution) et sur celle d'une série, sa place va du haut de la
+    fiche, à hauteur de Retour, jusqu'à ce qui est dessous : la ligne des touches, la distribution ou les saisons. Elle
+    en prend toute la hauteur et se tient en son milieu. Apple TV et Mac.
+  - Hauteurs mesurées à l'écran 1080p, perspective comprise : film sans distribution 873 → 951 points ; avec
+    distribution 648 → 727 ; série 528 → 614. Le milieu de la jaquette tombe au point près sur celui de sa place.
+  - La première correction (jaquette réduite à 648 points) est remplacée.
+  - La fiche web garde une jaquette de taille fixe ; elle ne change pas dans cette version.
+  - Parcours neufs `testTheCaseOfAFilmFillsItsRoomAndStandsInItsMiddle` (les deux fiches de film) et
+    `testTheCaseOfASeriesFillsItsRoomAndStandsInItsMiddle` : ils échouent sur l'ancien code et passent sur le nouveau.
 - Vérifié au simulateur Apple TV :
   - avant ces deux finitions : 95 parcours de la télécommande passent, 11 sont sautés (mesures, vraie Apple TV) ; aucun
     échec, et 37 captures sur 37 ;
-  - après : les 14 parcours du dock et des fiches passent, dont les deux neufs.
+  - après : les 16 parcours du dock et des fiches passent, dont les trois neufs ; captures des fiches de film et de
+    série refaites et regardées.
 
 ## 12 décembre, 22 h 15 · 0.9.66 (109) publiée et installée sur les deux Apple TV — bibliothèque personnelle, profils et contrôle parental, versions des titres, dossiers intelligents, replay du guide, lecteur
 

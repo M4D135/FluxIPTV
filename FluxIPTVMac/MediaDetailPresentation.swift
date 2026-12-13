@@ -686,6 +686,7 @@ struct MediaDetailPresentation: View {
             .foregroundStyle(.white.opacity(0.62))
             #endif
             .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityIdentifier("media-detail-keys")
     }
 
     private func control(_ id: String, title: String, icon: String, primary: Bool = false, iconOnly: Bool = false, disabled: Bool = false, action: @escaping () -> Void) -> some View {
@@ -1185,25 +1186,27 @@ struct MediaDetailPresentation: View {
         .accessibilityIdentifier("media-detail-cast-\(index)")
     }
 
-    /// The case of the film page stands in the middle of the height of the
-    /// sheet. Without a distribution under it, it grew down to the line of
-    /// the keys, nearer the foot of the screen than its head (David, 13/12:
-    /// « la jaquette en mode detail pourquoi si basse ? centre la bien »):
-    /// it keeps the size it has above a distribution.
-    private func deskFilmMedia(_ sheet: CGSize) -> some View {
-        GeometryReader { slot in
-            let place = slot.frame(in: .named(Self.filmSheetSpace))
-            let spare = titleCredits.cast.isEmpty ? Self.castStripHeight(sheet) + Desk.tv(12) : 0
-            let height = max(1, slot.size.height - spare)
-            let middle = sheet.height / 2 - place.minY
-            let centre = min(max(middle, height / 2), slot.size.height - height / 2)
-            filmMediaContent
+    /// The case of a page of the desk, as large as the right of the page
+    /// allows and in the middle of that room. The room rises from under the
+    /// row of Back into it, since its keys stay on the left, from `top`, the
+    /// top of the page, down to what lies under it: the distribution, the
+    /// line of the keys or the seasons (David, 13/12: « la jaquette en mode
+    /// detail pourquoi si basse ? centre la bien », then « sans la réduire,
+    /// il fallait juste la centrer, et dans chaque vue, film serie etc, il
+    /// faut bien centrer la jaquette et la monter au maximum, genre c une
+    /// boite du film quoi, c important de bien la voir »).
+    private func deskCase<Content: View>(top: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
+        let shown = content()
+        return GeometryReader { slot in
+            let place = slot.frame(in: .named(Self.deskSheetSpace))
+            let height = max(slot.size.height, place.maxY - top)
+            shown
                 .frame(width: slot.size.width, height: height)
-                .position(x: slot.size.width / 2, y: centre)
+                .position(x: slot.size.width / 2, y: slot.size.height - height / 2)
         }
     }
 
-    private static let filmSheetSpace = "media-detail-film-sheet"
+    private static let deskSheetSpace = "media-detail-desk-sheet"
     private static func castStripHeight(_ sheet: CGSize) -> CGFloat {
         min(Desk.tv(240), max(Desk.tv(154), sheet.height * 0.21))
     }
@@ -1738,6 +1741,7 @@ extension MediaDetailPresentation {
         let gap = Desk.tv(8)
         let columnWidth = max(1, sheet.width - 2 * padding - gap)
         let mediaWidth = min(columnWidth * 0.63, max(columnWidth * 0.50, columnWidth - Desk.tv(570)))
+        let margin = Desk.tv(14)
         return VStack(alignment: .leading, spacing: Desk.tv(12)) {
             HStack(spacing: Desk.tv(20)) {
                 control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
@@ -1747,7 +1751,7 @@ extension MediaDetailPresentation {
             .deskFocusSection()
             HStack(alignment: .top, spacing: gap) {
                 filmInformation
-                deskFilmMedia(sheet).frame(width: mediaWidth)
+                deskCase(top: margin) { filmMediaContent }.frame(width: mediaWidth)
             }
             .frame(maxHeight: .infinity)
             if !titleCredits.cast.isEmpty {
@@ -1757,9 +1761,9 @@ extension MediaDetailPresentation {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, padding)
-        .padding(.vertical, Desk.tv(14))
+        .padding(.vertical, margin)
         .frame(width: sheet.width, height: sheet.height)
-        .coordinateSpace(name: Self.filmSheetSpace)
+        .coordinateSpace(name: Self.deskSheetSpace)
         .background(fullScreenBackdrop)
         .opacity(expanded ? 1 : Self.television ? 0.02 : 0)
         .accessibilityElement(children: .contain)
@@ -1936,6 +1940,7 @@ extension MediaDetailPresentation {
         let padding = Desk.tv(6)
         let rail = Self.episodeCardWidth * 9 / 16 + Desk.tv(70) + 2 * Self.lineInset
         let tabs = Desk.tv(46) + 2 * Self.lineInset
+        let margin = Desk.tv(20)
         return VStack(alignment: .leading, spacing: Desk.tv(18)) {
             HStack(spacing: Desk.tv(20)) {
                 control("back", title: "Retour au catalogue", icon: "chevron.left", action: dismiss)
@@ -1947,7 +1952,7 @@ extension MediaDetailPresentation {
                 seriesInformation
                     .frame(maxWidth: Desk.tv(900), maxHeight: .infinity, alignment: .topLeading)
                 // The trailer of the series plays where its case stands, as a film's does.
-                Group {
+                deskCase(top: margin) {
                     if trailer.isPresented {
                         Color.black.aspectRatio(16 / 9.0, contentMode: .fit)
                             .overlay { trailerPicture }
@@ -1973,8 +1978,9 @@ extension MediaDetailPresentation {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, padding)
-        .padding(.vertical, Desk.tv(20))
+        .padding(.vertical, margin)
         .frame(width: sheet.width, height: sheet.height, alignment: .topLeading)
+        .coordinateSpace(name: Self.deskSheetSpace)
         .background(readingScrim.ignoresSafeArea())
         #if FLUX_CATALOG_UI_TESTING && os(macOS)
         .background(CatalogDetailControlFrameProbe(identifier: "media-detail-fullscreen").allowsHitTesting(false))

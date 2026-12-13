@@ -605,13 +605,15 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE without a list, the section chosen in the dock kept the remote")
     }
 
-    /// The case of a film without a distribution stands in the middle of the
-    /// height of the screen, at the size it has above a distribution. It
-    /// grew down to the line of the keys, nearer the foot of the screen
-    /// than its head (David, 13/12: « la jaquette en mode detail pourquoi si
-    /// basse ? centre la bien »).
+    /// The case of a fiche takes all the height that the right of the page
+    /// leaves it, and stands in the middle of that room: from the top of the
+    /// page, through the row of Back whose keys stay on the left, down to
+    /// what lies under it, the line of the keys or the distribution of a
+    /// film (David, 13/12: « la jaquette en mode detail pourquoi si basse ?
+    /// centre la bien », then « sans la réduire, il fallait juste la centrer
+    /// […] bien centrer la jaquette et la monter au maximum »).
     @MainActor
-    func testTheCaseOfAFilmWithoutCastStandsInTheMiddleOfTheScreen() {
+    func testTheCaseOfAFilmFillsItsRoomAndStandsInItsMiddle() {
         let app = launch("movies-many")
         defer { app.terminate() }
         assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
@@ -624,17 +626,51 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         assertFocus(element("media-detail-play", in: app), in: app)
         XCTAssertFalse(element("media-detail-cast", in: app).exists, "This film has a distribution.")
-        let box = element("media-detail-box", in: app)
-        XCTAssertTrue(appears(box), "The fiche shows no case.")
-        let sheet = nativeFrame("media-detail-fullscreen", in: app)
-        let frame = box.frame
-        print("TV_REMOTE case of the fiche: \(frame) in \(sheet)")
-        XCTAssertEqual(frame.midY, sheet.midY, accuracy: 6,
-                       "The case is not in the middle of the height of the screen: \(frame) in \(sheet).")
-        XCTAssertLessThan(frame.height, sheet.height * 0.72,
-                          "The case fills the height of the screen: \(frame) in \(sheet).")
-        retainScreenshot("fiche-sans-distribution", in: app)
-        print("PASS: TV_REMOTE the case of a film without a distribution stands in the middle of the screen")
+        assertCaseFillsItsRoom("film-sans-distribution", above: element("media-detail-keys", in: app), spacing: 12, in: app)
+        XCUIRemote.shared.press(.menu)
+        assertFocus(element("catalog-card-fixture-movie-3", in: app), logical: "fixture-movie-3", in: app)
+        for index in [2, 1, 0] {
+            XCUIRemote.shared.press(.left)
+            assertFocus(element("catalog-card-fixture-movie-\(index)", in: app), logical: "fixture-movie-\(index)", in: app)
+        }
+        XCUIRemote.shared.press(.select)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        let cast = element("media-detail-cast", in: app)
+        XCTAssertTrue(appears(cast), "This film shows no distribution.")
+        assertCaseFillsItsRoom("film-avec-distribution", above: cast, spacing: 12, in: app)
+        print("PASS: TV_REMOTE the case of a film fills the room of its fiche and stands in its middle")
+    }
+
+    /// The same room on the fiche of a series, down to its seasons.
+    @MainActor
+    func testTheCaseOfASeriesFillsItsRoomAndStandsInItsMiddle() {
+        let app = launch("seasons")
+        defer { app.terminate() }
+        assertFocus(element("media-detail-play", in: app), in: app)
+        // Under the 18 points of the page, the line of the seasons keeps 12
+        // above its tabs.
+        assertCaseFillsItsRoom("serie", above: element("media-detail-season-1", in: app), spacing: 18 + 12, in: app)
+        print("PASS: TV_REMOTE the case of a series fills the room of its fiche and stands in its middle")
+    }
+
+    /// The case lies between the top of the page, where the key Back starts,
+    /// and what lies under it, less the spacing of the page: in the middle
+    /// of that room, and as high as it.
+    @MainActor
+    private func assertCaseFillsItsRoom(_ name: String, above under: XCUIElement, spacing: CGFloat,
+                                        in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let box = element("media-detail-box", in: app), back = element("media-detail-back", in: app)
+        XCTAssertTrue(appears(box), "\(name): the fiche shows no case.", file: file, line: line)
+        XCTAssertTrue(appears(back) && appears(under), "\(name): the page is missing its edges.", file: file, line: line)
+        let frame = box.frame, top = back.frame.minY, bottom = under.frame.minY - spacing
+        print("TV_REMOTE case of the fiche, \(name): \(frame), room \(top)...\(bottom)")
+        XCTAssertEqual(frame.midY, (top + bottom) / 2, accuracy: 6,
+                       "\(name): the case is not in the middle of its room: \(frame), room \(top)...\(bottom).",
+                       file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.height, (bottom - top) * 0.97,
+                                    "\(name): the case does not take the height of its room: \(frame), room \(top)...\(bottom).",
+                                    file: file, line: line)
+        retainScreenshot("fiche-\(name)", in: app)
     }
 
     @MainActor
