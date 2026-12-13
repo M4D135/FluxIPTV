@@ -71,6 +71,27 @@ David, 13/12 : « 1 ok je ferai, 2 osef mais et 4, 3 go tout terminer fusionner 
   - Reste l'essai sur une vraie Apple TV, que David fera après l'installation de la prochaine version.
   - Leçon : un banc qui détourne un rangement ne prouve rien pour ce rangement. Le premier démarrage passe désormais ce
     contrôle avant chaque publication (porte `demarrage` des portes locales).
+- **Apple TV, sans liste : le dock garde la télécommande sur la section choisie.** Vu au simulateur le 13/12 : sans
+  liste, Films ou Séries choisis dans le dock rendaient le surlignage à l'icône d'avant, et un second OK rouvrait la
+  section quittée. Le changement de section nommait la section quittée (`home()`) ; seul un catalogue reprenait ensuite
+  la télécommande. Quand aucun ne la prend (pas de liste, liste en échec, compte refusé), elle reste sur l'icône choisie.
+  Parcours neuf `testWithoutAListTheSectionChosenInTheDockKeepsTheRemote` : il échoue sur l'ancien code et passe sur le
+  nouveau.
+- **Fiche d'un film : la jaquette au milieu de l'écran.** David, 13/12 : « la jaquette en mode detail pourquoi si
+  basse ? centre la bien ».
+  - Sans distribution sous elle, ce qui arrive souvent chez un vrai fournisseur, la jaquette s'étirait jusqu'à la ligne
+    des touches : 872 points de haut, à 135 points du haut de l'écran et à 73 du bas.
+  - Elle garde la taille qu'elle a au-dessus d'une distribution (648 points) et se place au milieu de la hauteur de la
+    fiche, 178 points de chaque côté. Apple TV et Mac.
+  - Avec une distribution, la fiche d'un film et celle d'une série sont identiques au pixel près.
+  - La fiche web garde une jaquette de taille fixe : sans distribution, elle ne descend que d'environ 2 % de l'écran.
+    Elle ne change pas.
+  - Parcours neuf `testTheCaseOfAFilmWithoutCastStandsInTheMiddleOfTheScreen` : il échoue sur l'ancien code et passe
+    sur le nouveau.
+- Vérifié au simulateur Apple TV :
+  - avant ces deux finitions : 95 parcours de la télécommande passent, 11 sont sautés (mesures, vraie Apple TV) ; aucun
+    échec, et 37 captures sur 37 ;
+  - après : les 14 parcours du dock et des fiches passent, dont les deux neufs.
 
 ## 12 décembre, 22 h 15 · 0.9.66 (109) publiée et installée sur les deux Apple TV — bibliothèque personnelle, profils et contrôle parental, versions des titres, dossiers intelligents, replay du guide, lecteur
 

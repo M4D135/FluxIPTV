@@ -1185,25 +1185,52 @@ struct MediaDetailPresentation: View {
         .accessibilityIdentifier("media-detail-cast-\(index)")
     }
 
+    /// The case of the film page stands in the middle of the height of the
+    /// sheet. Without a distribution under it, it grew down to the line of
+    /// the keys, nearer the foot of the screen than its head (David, 13/12:
+    /// « la jaquette en mode detail pourquoi si basse ? centre la bien »):
+    /// it keeps the size it has above a distribution.
+    private func deskFilmMedia(_ sheet: CGSize) -> some View {
+        GeometryReader { slot in
+            let place = slot.frame(in: .named(Self.filmSheetSpace))
+            let spare = titleCredits.cast.isEmpty ? Self.castStripHeight(sheet) + Desk.tv(12) : 0
+            let height = max(1, slot.size.height - spare)
+            let middle = sheet.height / 2 - place.minY
+            let centre = min(max(middle, height / 2), slot.size.height - height / 2)
+            filmMediaContent
+                .frame(width: slot.size.width, height: height)
+                .position(x: slot.size.width / 2, y: centre)
+        }
+    }
+
+    private static let filmSheetSpace = "media-detail-film-sheet"
+    private static func castStripHeight(_ sheet: CGSize) -> CGFloat {
+        min(Desk.tv(240), max(Desk.tv(154), sheet.height * 0.21))
+    }
+
+    private var filmMediaContent: some View {
+        ZStack {
+            if trailer.isPresented {
+                Color.black.aspectRatio(16 / 9.0, contentMode: .fit)
+                    .overlay { trailerPicture }
+                    .clipShape(RoundedRectangle(cornerRadius: Desk.tv(14)))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("media-detail-trailer-inline")
+                    .accessibilityValue(trailer.phase.rawValue)
+                    #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+                    .background(TVCatalogControlFrameProbe(identifier: "media-detail-trailer-inline", reportsGeometry: true).allowsHitTesting(false))
+                    #endif
+            } else {
+                MediaDetailCaseArtwork(item: item, year: details.year ?? item.details.year, showsFormat: false)
+            }
+        }
+    }
+
     private var filmMedia: some View {
         VStack(spacing: Desk.tv(12)) {
             GeometryReader { slot in
-                ZStack {
-                    if trailer.isPresented {
-                        Color.black.aspectRatio(16 / 9.0, contentMode: .fit)
-                            .overlay { trailerPicture }
-                            .clipShape(RoundedRectangle(cornerRadius: Desk.tv(14)))
-                            .accessibilityElement(children: .contain)
-                            .accessibilityIdentifier("media-detail-trailer-inline")
-                            .accessibilityValue(trailer.phase.rawValue)
-                            #if os(tvOS) && FLUX_CATALOG_UI_TESTING
-                            .background(TVCatalogControlFrameProbe(identifier: "media-detail-trailer-inline", reportsGeometry: true).allowsHitTesting(false))
-                            #endif
-                    } else {
-                        MediaDetailCaseArtwork(item: item, year: details.year ?? item.details.year, showsFormat: false)
-                    }
-                }
-                .frame(width: slot.size.width, height: slot.size.height)
+                filmMediaContent
+                    .frame(width: slot.size.width, height: slot.size.height)
             }
         }
     }
@@ -1720,11 +1747,11 @@ extension MediaDetailPresentation {
             .deskFocusSection()
             HStack(alignment: .top, spacing: gap) {
                 filmInformation
-                filmMedia.frame(width: mediaWidth)
+                deskFilmMedia(sheet).frame(width: mediaWidth)
             }
             .frame(maxHeight: .infinity)
             if !titleCredits.cast.isEmpty {
-                filmCastStrip.frame(height: min(Desk.tv(240), max(Desk.tv(154), sheet.height * 0.21)))
+                filmCastStrip.frame(height: Self.castStripHeight(sheet))
             }
             controlsHint
         }
@@ -1732,6 +1759,7 @@ extension MediaDetailPresentation {
         .padding(.horizontal, padding)
         .padding(.vertical, Desk.tv(14))
         .frame(width: sheet.width, height: sheet.height)
+        .coordinateSpace(name: Self.filmSheetSpace)
         .background(fullScreenBackdrop)
         .opacity(expanded ? 1 : Self.television ? 0.02 : 0)
         .accessibilityElement(children: .contain)

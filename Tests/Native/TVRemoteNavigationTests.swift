@@ -605,6 +605,38 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE without a list, the section chosen in the dock kept the remote")
     }
 
+    /// The case of a film without a distribution stands in the middle of the
+    /// height of the screen, at the size it has above a distribution. It
+    /// grew down to the line of the keys, nearer the foot of the screen
+    /// than its head (David, 13/12: « la jaquette en mode detail pourquoi si
+    /// basse ? centre la bien »).
+    @MainActor
+    func testTheCaseOfAFilmWithoutCastStandsInTheMiddleOfTheScreen() {
+        let app = launch("movies-many")
+        defer { app.terminate() }
+        assertFocus(element("catalog-card-fixture-movie-1", in: app), logical: "fixture-movie-1", in: app)
+        // The first three films carry a distribution; those after them, as
+        // most of the films of a real list, none.
+        for index in 2...3 {
+            XCUIRemote.shared.press(.right)
+            assertFocus(element("catalog-card-fixture-movie-\(index)", in: app), logical: "fixture-movie-\(index)", in: app)
+        }
+        XCUIRemote.shared.press(.select)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        XCTAssertFalse(element("media-detail-cast", in: app).exists, "This film has a distribution.")
+        let box = element("media-detail-box", in: app)
+        XCTAssertTrue(appears(box), "The fiche shows no case.")
+        let sheet = nativeFrame("media-detail-fullscreen", in: app)
+        let frame = box.frame
+        print("TV_REMOTE case of the fiche: \(frame) in \(sheet)")
+        XCTAssertEqual(frame.midY, sheet.midY, accuracy: 6,
+                       "The case is not in the middle of the height of the screen: \(frame) in \(sheet).")
+        XCTAssertLessThan(frame.height, sheet.height * 0.72,
+                          "The case fills the height of the screen: \(frame) in \(sheet).")
+        retainScreenshot("fiche-sans-distribution", in: app)
+        print("PASS: TV_REMOTE the case of a film without a distribution stands in the middle of the screen")
+    }
+
     @MainActor
     func testMenuRetracesTheScreensLikeTheBackOfABrowser() {
         let app = launch("home")
