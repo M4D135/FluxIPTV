@@ -40,6 +40,8 @@ jobs:
           python3 scripts/generate-xcodeproj.py 2>&1 | tee build/logs/project-generation.log
           git diff --exit-code -- FluxIPTV.xcodeproj FluxIPTV-AppleTV.xcodeproj
       - name: Save core diagnostics
+        # A diagnostic that GitHub cannot store (ETIMEDOUT, 13/12) does not fail the checks.
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -62,6 +64,8 @@ jobs:
           xcodebuild -version 2>&1 | tee build/logs/playback-toolchain.log
           bash scripts/test-playback-resume.sh --engine native 2>&1 | tee build/logs/playback-resume-native.log
       - name: Save playback diagnostics
+        # A diagnostic that GitHub cannot store (ETIMEDOUT, 13/12) does not fail the checks.
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -194,6 +198,8 @@ jobs:
           compression-level: 0
           retention-days: 14
       - name: Save Apple TV text diagnostics including failures
+        # A diagnostic that GitHub cannot store (ETIMEDOUT, 13/12) does not fail the checks.
+        continue-on-error: true
         if: ${{ always() && matrix.platform == 'tvOS' }}
         uses: actions/upload-artifact@v4
         with:
@@ -207,6 +213,8 @@ jobs:
           include-hidden-files: true
           retention-days: 14
       - name: Save Apple diagnostics
+        # A diagnostic that GitHub cannot store (ETIMEDOUT, 13/12) does not fail the checks.
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:

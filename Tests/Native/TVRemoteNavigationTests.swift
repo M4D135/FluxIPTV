@@ -74,7 +74,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // Menu goes back at once: this screen was the first, the home screen
         // is behind it, and the next Menu belongs to tvOS.
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(element("desk-home-screen", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(element("desk-home-screen", in: app).waitForExistence(timeout: 10 * Self.patience))
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
         retainScreenshot("country-06-home", in: app)
         XCUIRemote.shared.press(.menu)
@@ -378,7 +378,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(element("desk-back", in: app), logical: "desk-back", in: app)
         move(.down, to: countries, maximumPresses: 2, in: app)
         assertFocus(countries, logical: "countries", in: app)
-        XCTAssertTrue(reconnect.waitForExistence(timeout: 10))
+        XCTAssertTrue(reconnect.waitForExistence(timeout: 10 * Self.patience))
 
         // The button stands on the right of the column, under the search field.
         XCUIRemote.shared.press(.right)
@@ -653,7 +653,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         assertFocus(back, logical: "desk-back", in: app)
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(home.waitForExistence(timeout: 10 * Self.patience))
         assertFocus(live, logical: "tab-live", in: app)
         retainScreenshot("back-03-home", in: app)
         print("PASS: TV_REMOTE each destination opened in its content; from a list, Menu gave the remote to Back in the bar, then retraced television, films, television and the home screen")
@@ -674,7 +674,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // The bubble shows for two seconds from the moment the hold is
         // recognised; a wait of XCTest begins with one of them. Look at the
         // bubble first, then at the count of the bubbles.
-        XCTAssertTrue(appears(element("flux-pointer-mode", in: app), timeout: 3), "A bubble says the mode.")
+        XCTAssertTrue(appears(element("flux-pointer-mode", in: app), timeout: 3 * Self.patience), "A bubble says the mode.")
         retainScreenshot("pointer-01-mouse", in: app)
         assertCondition(NSPredicate(format: "value BEGINSWITH 'active toasts:1'"), on: state, in: app)
         // Held down, Play/Pause changed the mode only: the channel keeps the remote.
@@ -777,7 +777,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("pointer-remote-02-classic-key", in: app)
         XCUIRemote.shared.press(.select)
         // The bubble first: it leaves after two seconds (see above).
-        XCTAssertTrue(appears(element("flux-pointer-mode", in: app), timeout: 3), "A bubble says the mode.")
+        XCTAssertTrue(appears(element("flux-pointer-mode", in: app), timeout: 3 * Self.patience), "A bubble says the mode.")
         retainScreenshot("pointer-remote-03-classic", in: app)
         assertCondition(NSPredicate(format: "value BEGINSWITH 'classic toasts:1'"), on: state, in: app)
         print("PASS: TV_REMOTE the pointer pushed the settings down to its shapes and chose « Halo », then pressed « Classique », and the remote was classic again, told by a bubble")
@@ -824,7 +824,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("pointer-fiche-01-lists-key", in: app)
         XCUIRemote.shared.press(.select)
         let list = element("favorite-list-0", in: app)
-        XCTAssertTrue(appears(list, timeout: 10), "The click did not open the lists of the film.")
+        XCTAssertTrue(appears(list, timeout: 10 * Self.patience), "The click did not open the lists of the film.")
         trace = pointerTrace(until: "end2=", on: state)
         XCTAssertTrue(trace.contains("create"), "The pointer did not give the focus to the row of a new list: \(trace)")
         XCTAssertEqual(trace.last, "end2=list-0", "The pointer does not rest on the first list: \(trace)")
@@ -931,7 +931,7 @@ final class TVRemoteNavigationTests: XCTestCase {
                        "The column does not show the page the pointer rested on.")
         retainScreenshot("pointer-settings-01-studio-key", in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(appears(element("appearance-studio", in: app), timeout: 10), "The click did not open the studio.")
+        XCTAssertTrue(appears(element("appearance-studio", in: app), timeout: 10 * Self.patience), "The click did not open the studio.")
         trace = pointerTrace(until: "end2=", on: state)
         XCTAssertTrue(trace.contains("studio-scope-live"), "The pointer did not move the cursor of the studio: \(trace)")
         let theme = (trace.last ?? "").replacingOccurrences(of: "end2=", with: "")
@@ -1401,7 +1401,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.right, to: settings, maximumPresses: 5, in: app)
         XCUIRemote.shared.press(.select)
         // The pointer takes the settings at once: the column follows it.
-        XCTAssertTrue(appears(video, timeout: 10), "The arrows did not open the settings.")
+        XCTAssertTrue(appears(video, timeout: 10 * Self.patience), "The arrows did not open the settings.")
         let trace = pointerTrace(until: "end=", on: state)
         XCTAssertEqual(trace, ["settings-page-network", "settings-page-video", "end=toggle-Proposer de reprendre les films et les épisodes"],
                        "The pointer did not walk the column and rest on the switch: \(trace)")
@@ -1445,7 +1445,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.right)
         assertFocus(unplayable, logical: "fixture-live-59", in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(appears(acknowledge, timeout: 10), "The channel did not raise its message.")
+        XCTAssertTrue(appears(acknowledge, timeout: 10 * Self.patience), "The channel did not raise its message.")
         let trace = pointerTrace(until: "end=", on: state)
         XCTAssertEqual(trace, ["desk-notice-ok", "miss:fixture-live-58", "end=desk-notice-ok"],
                        "The pointer reached what stands under the message, or not its OK: \(trace)")
@@ -1515,7 +1515,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         let resume = element("decision-resume-continue", in: app)
         let restart = element("decision-resume-restart", in: app)
         let cancel = element("decision-resume-cancel", in: app)
-        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        XCTAssertTrue(resume.waitForExistence(timeout: 10 * Self.patience))
         XCTAssertEqual(resume.label, "Reprendre à 1:04")
         XCTAssertTrue(restart.exists && cancel.exists)
         retainScreenshot("reprise-choix", in: app)
@@ -1568,7 +1568,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.right, to: personal, maximumPresses: 6, in: app)
         XCUIRemote.shared.press(.select)
         let version = element("personal-version-fixture-variant-4k", in: app)
-        XCTAssertTrue(version.waitForExistence(timeout: 8), "La variante doit être disponible depuis la fiche.")
+        XCTAssertTrue(version.waitForExistence(timeout: 8 * Self.patience), "La variante doit être disponible depuis la fiche.")
         let row = app.cells.containing(.button, identifier: "personal-version-fixture-variant-4k").firstMatch
         move(.down, to: row, maximumPresses: 7, in: app)
         XCUIRemote.shared.press(.select)
@@ -2154,7 +2154,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // tab. Entering changes nothing.
         XCUIRemote.shared.press(.down)
         assertFocus(season12, in: app)
-        XCTAssertTrue(episode15.waitForExistence(timeout: 10), "The rail shows the episode that was restored.")
+        XCTAssertTrue(episode15.waitForExistence(timeout: 10 * Self.patience), "The rail shows the episode that was restored.")
         // Down again: the episodes, on the selected one rather than on the
         // nearest card; Left moves along the rail.
         XCUIRemote.shared.press(.down)
@@ -2172,7 +2172,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.left)
         assertFocus(season11, in: app)
         let firstOfEleven = element("media-detail-episode-fixture-series-s11-e1", in: app)
-        XCTAssertTrue(firstOfEleven.waitForExistence(timeout: 10))
+        XCTAssertTrue(firstOfEleven.waitForExistence(timeout: 10 * Self.patience))
         retainScreenshot("series-03-season-11", in: app)
 
         // Down: its first episode; Up twice: the seasons, then the main
@@ -2250,7 +2250,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // Walking the pages shows each one; Right enters the page.
         XCUIRemote.shared.press(.down)
         assertFocus(network, in: app)
-        XCTAssertTrue(app.staticTexts["Profils réseau"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Profils réseau"].waitForExistence(timeout: 10 * Self.patience))
         XCUIRemote.shared.press(.right)
         assertCondition("hasFocus == false", on: network, in: app)
         XCTAssertTrue(network.exists)
@@ -2300,7 +2300,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         let initial = element(prefix + "1", in: app)
         #if !targetEnvironment(simulator)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasFocus == true"), object: initial)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, "The catalogue did not settle after wake.")
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30 * Self.patience), .completed, "The catalogue did not settle after wake.")
         #endif
         assertFocus(initial, logical: "fixture-movie-1", in: app)
         var nodes = [try app.snapshot()]
@@ -2842,7 +2842,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         let first = launch("loading", environment: ["FLUX_UI_FIRST_LOAD": "1"])
         assertFocus(element("list-loading-cancel", in: first), in: first)
         remote.press(.menu)
-        XCTAssertTrue(first.wait(for: .runningBackground, timeout: 8), "Menu did not leave the application on a first load.")
+        XCTAssertTrue(first.wait(for: .runningBackground, timeout: 8 * Self.patience), "Menu did not leave the application on a first load.")
         first.terminate()
     }
 
@@ -3333,7 +3333,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition("exists == false", on: home, in: app)
         assertCondition("hasFocus == true", on: field, in: app)
         remote.press(.menu)
-        XCTAssertTrue(home.waitForExistence(timeout: 10), "Leaving Recherche opened from Home must return to Home, not a section.")
+        XCTAssertTrue(home.waitForExistence(timeout: 10 * Self.patience), "Leaving Recherche opened from Home must return to Home, not a section.")
         assertFocus(searchDock, logical: "search", in: app)
 
         // 2. Home → Séries → Recherche → Menu → Séries → corner Précédent → Home.
@@ -3354,7 +3354,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.menu)
         assertFocus(back, logical: "desk-back", in: app)
         remote.press(.select)
-        XCTAssertTrue(home.waitForExistence(timeout: 10), "Corner Précédent on Séries must return to Home without looping.")
+        XCTAssertTrue(home.waitForExistence(timeout: 10 * Self.patience), "Corner Précédent on Séries must return to Home without looping.")
 
         // 3. Home → Films → Recherche → Menu → Films.
         move(.left, to: moviesDock, maximumPresses: 6, in: app)
@@ -3395,7 +3395,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         var previousFrame: CGRect?
         for lang in expectedLanguages {
             let pill = element("settings-interface-language-\(lang.code)", in: app)
-            XCTAssertTrue(appears(pill, timeout: 6), "Missing language pill \(lang.code).")
+            XCTAssertTrue(appears(pill, timeout: 6 * Self.patience), "Missing language pill \(lang.code).")
             XCTAssertTrue(pill.label.contains(lang.text), "Language pill \(lang.code) label '\(pill.label)' must contain full name '\(lang.text)'.")
             XCTAssertFalse(pill.label.contains("…") || pill.label.contains("..."), "Language pill \(lang.code) must not be truncated: \(pill.label)")
             XCTAssertGreaterThan(pill.frame.width, 65, "Language pill \(lang.code) is unexpectedly narrow: \(pill.frame)")
@@ -3847,7 +3847,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // The engine tells the end of the episode a moment after it plays:
         // the countdown stands over the picture and offers to read the next
         // one now or to cancel.
-        XCTAssertTrue(countdown.waitForExistence(timeout: 8), "The countdown of the next episode must stand over the picture.")
+        XCTAssertTrue(countdown.waitForExistence(timeout: 8 * Self.patience), "The countdown of the next episode must stand over the picture.")
         XCTAssertTrue(now.exists, "The countdown offers to read the next episode now.")
         XCTAssertTrue(cancel.exists, "The countdown offers to cancel.")
         retainScreenshot("next-01-the-countdown-stands", in: app)
@@ -3857,10 +3857,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         // the card's « Lire maintenant » (David, 9/12). The episode that
         // follows opens at once: its picture brings the commands back well
         // before the zero of the countdown could have.
-        XCTAssertTrue(commands.waitForNonExistence(timeout: 10), "The commands must hide under the countdown.")
+        XCTAssertTrue(commands.waitForNonExistence(timeout: 10 * Self.patience), "The commands must hide under the countdown.")
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(commands.waitForExistence(timeout: 2.0), "OK on the bare picture reads the next episode now, before the zero.")
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 4), "The card leaves with the episode that follows.")
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 4 * Self.patience), "The card leaves with the episode that follows.")
 
         // The episode that followed stands in the banner, over its picture.
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
@@ -3897,7 +3897,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(3.0))
         move(.right, to: e16, maximumPresses: 6, in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(offer.waitForExistence(timeout: 6), "An episode started mid-season must offer the earlier ones of its season.")
+        XCTAssertTrue(offer.waitForExistence(timeout: 6 * Self.patience), "An episode started mid-season must offer the earlier ones of its season.")
         assertCondition(NSPredicate(format: "label == %@", "Épisodes précédents non vus : 15"), on: unseen, in: app)
         retainScreenshot("earlier-01-the-offer-stands", in: app)
 
@@ -3906,7 +3906,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // for the season.
         XCTAssertTrue(commands.waitForNonExistence(timeout: TimeInterval(Self.pastTheCommands)), "The commands must hide under the offer.")
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(offer.waitForNonExistence(timeout: 4), "OK on the bare picture marks the earlier episodes watched.")
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 4 * Self.patience), "OK on the bare picture marks the earlier episodes watched.")
 
         // The banner shows them watched over their pictures.
         XCUIRemote.shared.press(.select)
@@ -3953,7 +3953,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         let inline = element("media-detail-trailer-inline", in: app)
 
         // The countdown of the fiche runs by itself; nobody pressed anything.
-        XCTAssertTrue(inline.waitForExistence(timeout: 15), "The series trailer never started.")
+        XCTAssertTrue(inline.waitForExistence(timeout: 15 * Self.patience), "The series trailer never started.")
         assertCondition(NSPredicate(format: "value == %@", "playing"), on: inline, in: app)
         retainScreenshot("series-trailer-01-il-joue-seul", in: app)
 
@@ -4105,8 +4105,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertEqual(logical.value as? String, "live-preset-default-movie", "The column did not reach its favourites row.")
         retainScreenshot("colonne-favoris-deux-sous-filtre-anglais", in: app)
         remote.press(.select)
-        XCTAssertTrue(appears(kept, timeout: 10), "The favourites list did not keep its first film whole.")
-        XCTAssertTrue(appears(keptToo, timeout: 10), "The favourites list did not keep its second film whole.")
+        XCTAssertTrue(appears(kept, timeout: 10 * Self.patience), "The favourites list did not keep its first film whole.")
+        XCTAssertTrue(appears(keptToo, timeout: 10 * Self.patience), "The favourites list did not keep its second film whole.")
         XCTAssertFalse(appears(englishTitle, timeout: 4), "The favourites list kept a title that is not its own.")
         XCTAssertTrue(countries.label.contains("Anglais"), "The language filter left the favourites list: '\(countries.label)'.")
         retainScreenshot("favoris-entiers-sous-filtre-anglais", in: app)
@@ -4603,7 +4603,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("no-dock-02-back-at-the-top", in: app)
         // Menu again: the home screen, on the films.
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(home.waitForExistence(timeout: 10 * Self.patience))
         assertFocus(films, logical: "tab-movie", in: app)
         print("PASS: TV_REMOTE without the dock the films took the whole screen, Lecture/Pause went round the column and the search, Menu gave the remote to Back at the top of the column and then the home screen, which kept its bar")
     }
@@ -4663,7 +4663,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(deep, in: app)
         XCUIRemote.shared.press(.select)
         let play = element("media-detail-play", in: app)
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertTrue(play.waitForExistence(timeout: 10 * Self.patience))
         assertCondition("hasFocus == true", on: play, in: app)
         assertCondition("exists == false", on: deep, in: app)
         print("PASS: TV_REMOTE a folder of the dock opened the folder it holds, Menu and its first row led back, and a film opened from two folders deep")
@@ -4690,11 +4690,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         // In the favourites, on the detail of the folder: what it keeps of
         // its own and of the folder inside it, the row selected in the column.
         let own = element("catalog-card-fixture-movie-0", in: app)
-        XCTAssertTrue(own.waitForExistence(timeout: 10))
+        XCTAssertTrue(own.waitForExistence(timeout: 10 * Self.patience))
         let deep = element("catalog-card-fixture-movie-2", in: app)
-        XCTAssertTrue(deep.waitForExistence(timeout: 5), "What the folder inside keeps shows with its own.")
+        XCTAssertTrue(deep.waitForExistence(timeout: 5 * Self.patience), "What the folder inside keeps shows with its own.")
         let shelf = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND value == %@", "favorite-shelf-", "Sélectionné")).firstMatch
-        XCTAssertTrue(shelf.waitForExistence(timeout: 5), "The folder shown is selected in the column of the favourites.")
+        XCTAssertTrue(shelf.waitForExistence(timeout: 5 * Self.patience), "The folder shown is selected in the column of the favourites.")
         retainScreenshot("folder-fan-top-row-to-favourites", in: app)
         // Never in the settings.
         XCTAssertFalse(element("settings-dock-section-name", in: app).exists)
@@ -4705,11 +4705,11 @@ final class TVRemoteNavigationTests: XCTestCase {
         // grid of a section (David, 26/11); the second shows the home again,
         // pointing at the destination the fan led to, as the Back of a browser.
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(folder.waitForExistence(timeout: 8))
-        XCTAssertTrue(shelf.waitForExistence(timeout: 2),
+        XCTAssertTrue(folder.waitForExistence(timeout: 8 * Self.patience))
+        XCTAssertTrue(shelf.waitForExistence(timeout: 2 * Self.patience),
                       "The first Back hands the remote to the Back of the bar; the favourites still stand.")
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(folder.waitForExistence(timeout: 8))
+        XCTAssertTrue(folder.waitForExistence(timeout: 8 * Self.patience))
         assertFocus(element("navigation-tab-favorites", in: app), in: app)
         XCTAssertFalse(shelf.exists)
         print("PASS: TV_REMOTE the top row of a folder fan opened the folder among the favourites, on the detail of what it keeps, and Back returned to the bar")
@@ -4742,7 +4742,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         assertFocus(inner, in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(element("dock-fan-up", in: app).waitForExistence(timeout: 8))
+        XCTAssertTrue(element("dock-fan-up", in: app).waitForExistence(timeout: 8 * Self.patience))
         XCTAssertFalse(film.exists)
     }
 
@@ -4963,7 +4963,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("back-01-key-of-the-bar", in: app)
         // A press would show the films. Held, it shows the home screen.
         XCUIRemote.shared.press(.select, forDuration: 1.2)
-        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(home.waitForExistence(timeout: 10 * Self.patience))
         assertFocus(live, logical: "tab-live", in: app)
         XCTAssertFalse(film.exists)
         retainScreenshot("back-02-held-home", in: app)
@@ -5076,7 +5076,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(season, in: app)
         XCTAssertTrue(episode.exists)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertTrue(play.waitForExistence(timeout: 10 * Self.patience))
         assertCondition("hasFocus == true", on: play, in: app)
         XCUIRemote.shared.press(.down)
         assertFocus(element("media-detail-season-3", in: app), in: app)
@@ -5097,7 +5097,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.up)
         assertFocus(episode, in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertTrue(play.waitForExistence(timeout: 10 * Self.patience))
         assertCondition("hasFocus == true", on: play, in: app)
         assertCondition(NSPredicate(format: "label CONTAINS %@", "E15"), on: play, in: app)
         XCUIRemote.shared.press(.down)
@@ -5185,7 +5185,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertTrue(appears(element("flux-dock-bubble", in: app)), "The dock names the shortcut above it.")
         XCUIRemote.shared.press(.select)
         let play = element("media-detail-play", in: app)
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertTrue(play.waitForExistence(timeout: 10 * Self.patience))
         assertCondition("hasFocus == true", on: play, in: app)
         retainScreenshot("dock-04-film-from-shortcut", in: app)
         XCUIRemote.shared.press(.menu)
@@ -5206,7 +5206,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(live, logical: "tab-live", in: app)
         walkDock(to: film, in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertTrue(play.waitForExistence(timeout: 10 * Self.patience))
         assertCondition("hasFocus == true", on: play, in: app)
         XCTAssertFalse(channelRow.exists, "The fiche of a film stands over the films, not over the channels.")
         retainScreenshot("dock-04b-film-from-another-section", in: app)
@@ -5225,7 +5225,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertTrue(appears(element("player-banner", in: app)))
         retainScreenshot("dock-04c-channel-from-shortcut", in: app)
         let picture = element("player-catcher", in: app)
-        XCTAssertTrue(picture.waitForExistence(timeout: 10))
+        XCTAssertTrue(picture.waitForExistence(timeout: 10 * Self.patience))
         assertCondition("hasFocus == true", on: picture, in: app)
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: picture, in: app)
@@ -5240,7 +5240,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select, forDuration: 1.2)
         let list = element("favorite-list-0", in: app)
         let kept = element("favorite-dock-0", in: app)
-        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        XCTAssertTrue(list.waitForExistence(timeout: 10 * Self.patience))
         assertCondition("hasFocus == true", on: list, in: app)
         XCTAssertEqual(kept.value as? String, "Sélectionnée")
         retainScreenshot("dock-05-lists-of-a-shortcut", in: app)
@@ -5924,7 +5924,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertCondition(NSPredicate(format: "label == %@", "Pays : Espagne · ES"),
                         on: element("navigation-countries", in: app), in: app)
         for index in 0..<2 {
-            XCTAssertTrue(element("live-channel-fixture-country-es-\(index)", in: app).waitForExistence(timeout: 10))
+            XCTAssertTrue(element("live-channel-fixture-country-es-\(index)", in: app).waitForExistence(timeout: 10 * Self.patience))
         }
         for index in 0..<3 {
             assertCondition("exists == false", on: element("live-channel-fixture-country-fr-\(index)", in: app), in: app)

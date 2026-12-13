@@ -2277,7 +2277,12 @@ private final class FluxPointerToast: UIVisualEffectView {
         UIAccessibility.post(notification: .announcement, argument: text)
         dismiss?.cancel()
         dismiss = Task { @MainActor [weak self] in
+            #if FLUX_CATALOG_UI_TESTING
+            // A remote flow on a slow machine reads it as much later.
+            try? await Task.sleep(nanoseconds: UInt64(1_800_000_000 * FluxFixturePatience.factor))
+            #else
             try? await Task.sleep(nanoseconds: 1_800_000_000)
+            #endif
             guard !Task.isCancelled, let self else { return }
             UIView.animate(withDuration: 0.35) { self.alpha = 0 }
         }

@@ -118,6 +118,8 @@ jobs:
         timeout-minutes: 145
         run: bash scripts/test-tvos-catalog-ui.sh 2>&1 | tee build/logs/tvos-navigation-check.log
       - name: Save text navigation diagnostics including failures
+        # A diagnostic that GitHub cannot store (ETIMEDOUT, 13/12) does not fail the checks.
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -131,6 +133,8 @@ jobs:
           include-hidden-files: true
           retention-days: 14
       - name: Save compact navigation diagnostics
+        # A diagnostic that GitHub cannot store (ETIMEDOUT, 13/12) does not fail the checks.
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -145,6 +149,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Save native navigation diagnostics including failures
+        # A diagnostic that GitHub cannot store (ETIMEDOUT, 13/12) does not fail the checks.
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,27 @@
+name: Relance unique de la CI Apple
+
+# The Apple checks run on GitHub's Intel macOS machines, where the tvOS
+# simulator is slow: interface flows time out at places that change from
+# one run to the next, and a runner can lose its server (13/12/2026).
+# A failed first attempt has its failed jobs run once more on new
+# machines; a second failure stays red.
+on:
+  workflow_run:
+    workflows: ["Swift / Apple platforms"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  relance:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Run the failed jobs once more
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh run rerun "$RUN_ID" --failed

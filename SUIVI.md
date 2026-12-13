@@ -25,6 +25,18 @@ David, 13/12 : « 1 ok je ferai, 2 osef mais et 4, 3 go tout terminer fusionner 
   - Apple TV, film en lecture : l'attente XCTest a expiré au bout de 25 s quand la sonde disait déjà
     « seconds=29|advancing=1 ». Le test lit la sonde lui-même, jusqu'à 40 s.
   - Les trois parcours passent au simulateur Apple TV.
+- **CI Apple tenue sur des machines lentes.** Depuis le 29/11, elle tourne sur les machines Intel de GitHub (aucune
+  machine Apple Silicon n'était attribuée), où le simulateur Apple TV est très lent ; un passage du 13/12 y a mis
+  11 minutes pour un seul parcours.
+  - 44 délais fixes des parcours tvOS suivent la patience (3 sur la CI), comme le font déjà l'app et les autres
+    attentes. Restent fixes : la condition d'un `if`, l'absence surveillée pendant quatre secondes, et le « avant le
+    zéro » du compte à rebours.
+  - La bulle de mode reste d'autant plus longtemps dans la version de test seulement.
+  - Un diagnostic que GitHub ne peut pas stocker (ETIMEDOUT) ne fait plus échouer une tâche.
+  - Une première tentative en échec relance une fois ses tâches en échec, sur d'autres machines
+    (`apple-relance.yml`) ; un second échec reste rouge.
+  - Cinq parcours passent en local à la patience 3. L'audit des autres ratés du jour (message, bande-annonce,
+    dock, bannière, capture qui expire) est préparé pour Antigravity, sur une branche à part.
 
 ## 12 décembre, 22 h 15 · 0.9.66 (109) publiée et installée sur les deux Apple TV — bibliothèque personnelle, profils et contrôle parental, versions des titres, dossiers intelligents, replay du guide, lecteur
 
