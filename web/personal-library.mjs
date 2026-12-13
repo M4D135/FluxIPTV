@@ -149,7 +149,7 @@ function secureAPI() { if (!globalThis.crypto?.subtle || !globalThis.crypto?.get
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
 function unhex(value) { if (typeof value !== "string" || !/^(?:[a-f0-9]{2})+$/.test(value)) fail("Verrou parental endommagé."); return Uint8Array.from(value.match(/../g), b => parseInt(b, 16)); }
 async function pinHash(pin, salt, iterations) {
-  if (typeof pin !== "string" || !/^\d{6,12}$/.test(pin)) fail("Le code parental doit contenir 6 à 12 chiffres.");
+  if (typeof pin !== "string" || !/^\d{4,12}$/.test(pin)) fail("Le code parental doit contenir 4 à 12 chiffres.");
   const crypto = secureAPI(), key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
   return hex(new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: unhex(salt), iterations, hash: "SHA-256" }, key, 256)));
 }
@@ -210,7 +210,7 @@ export function createPersonalLibrary({ storage = globalThis.localStorage, legac
       if (!credential) return !active().isChild;
       if (credential.blockedUntil > now()) fail("Trop d’essais. Réessayez dans " + Math.ceil((credential.blockedUntil - now()) / 1000) + " secondes.");
       if (credential.iterations !== 210000 || !/^[a-f0-9]{32}$/.test(credential.salt) || !/^[a-f0-9]{64}$/.test(credential.hash)) fail("Verrou parental endommagé.");
-      let hash = ""; if (typeof pin === "string" && /^\d{6,12}$/.test(pin)) hash = await pinHash(pin, credential.salt, credential.iterations);
+      let hash = ""; if (typeof pin === "string" && /^\d{4,12}$/.test(pin)) hash = await pinHash(pin, credential.salt, credential.iterations);
       const checked=credential.hash; freshCredential();
       if(!credential || credential.hash!==checked || credential.blockedUntil>now()) fail("Le verrou parental a changé. Réessayez plus tard.");
       const okay = sameHash(hash, credential.hash), failures = okay ? 0 : (credential.failures || 0) + 1;

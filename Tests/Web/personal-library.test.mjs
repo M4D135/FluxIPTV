@@ -53,6 +53,16 @@ test("child profiles require a PIN, deny by default, and cannot escape through a
   await library.switchProfile("principal", { pin: "123456" }); assert.equal(library.activeProfileID, "principal");
 });
 
+test("parent PIN takes 4 to 12 digits, the same rule as the Apple clients", async () => {
+  const library = createPersonalLibrary({ storage: memory() });
+  await assert.rejects(library.setParentalPIN("123"), /4 à 12 chiffres/);
+  await assert.rejects(library.setParentalPIN("1234567890123"), /4 à 12 chiffres/);
+  await assert.rejects(library.setParentalPIN("12a4"), /4 à 12 chiffres/);
+  await library.setParentalPIN("2580");
+  assert.equal(await library.unlock("0852"), false);
+  assert.equal(await library.unlock("2580"), true);
+});
+
 test("parent PIN retry delay persists across reloads", async () => {
   const storage = memory(); let time = 100000;
   const library = createPersonalLibrary({ storage, now: () => time }); await library.setParentalPIN("123456");

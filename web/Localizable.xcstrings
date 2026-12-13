@@ -24833,18 +24833,18 @@
     }
    }
   },
-  "Nouveau code parental (6 à 12 chiffres)": {
+  "Nouveau code parental (4 à 12 chiffres)": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Nouveau code parental (6 à 12 chiffres)"
+      "value": "Nouveau code parental (4 à 12 chiffres)"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "New parent PIN (6 to 12 digits)"
+      "value": "New parent PIN (4 to 12 digits)"
      }
     }
    }
@@ -26833,18 +26833,18 @@
     }
    }
   },
-  "Le code parental doit contenir 6 à 12 chiffres.": {
+  "Le code parental doit contenir 4 à 12 chiffres.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Le code parental doit contenir 6 à 12 chiffres."
+      "value": "Le code parental doit contenir 4 à 12 chiffres."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "The parent PIN must contain 6 to 12 digits."
+      "value": "The parent PIN must contain 4 to 12 digits."
      }
     }
    }

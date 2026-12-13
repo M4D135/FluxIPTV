@@ -88,7 +88,7 @@ try {
   await page.locator("body.room-home").waitFor(); await route("films");
   await page.getByRole("option",{name:"Épreuve locale",exact:true}).first().waitFor();
   await profiles();
-  await modal().getByLabel("Nouveau code parental (6 à 12 chiffres)").fill("318204");
+  await modal().getByLabel("Nouveau code parental (4 à 12 chiffres)").fill("318204");
   await btn("Enregistrer le code parental").click();
   await page.waitForFunction(()=>!!localStorage.getItem("dockiptv.personal-library.v1.parent-lock") && !document.querySelector("dialog.personal-dialog[aria-busy]"));
   await modal().getByLabel("Nom du profil",{exact:true}).waitFor();

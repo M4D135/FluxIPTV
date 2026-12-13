@@ -155,7 +155,7 @@ export function openProfilePanel(ctx) {
     const confirm = dialog(t("Supprimer le profil sélectionné") + " · " + target.selectedOptions[0].text);
     confirm.action(t("Confirmer la suppression"), async () => { lib.deleteProfile(target.value); confirm.close(); await reopen(); });
   });
-  const newPIN = panel.field(t("Nouveau code parental (6 à 12 chiffres)"),"","password");
+  const newPIN = panel.field(t("Nouveau code parental (4 à 12 chiffres)"),"","password");
   panel.action(t("Enregistrer le code parental"), async () => { await lib.setParentalPIN(newPIN.value,pin.value); await reopen(); });
   panel.body.append(el("h3",t("Accueil")));
   const order = [...p.preferences.homeSections,...Object.keys(sections).filter(k=>!p.preferences.homeSections.includes(k))];
