@@ -73,9 +73,7 @@ final class SelectionShadeTests: XCTestCase {
         XCTAssertLessThan(SelectionShade.defaultValue.strength, SelectionShade.strong.strength)
         XCTAssertEqual(SelectionShade.allCases.map(\.title), ["Aucun", "Léger", "Moyen", "Fort"])
 
-        let suite = "SelectionShadeTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults(suiteName: isolatedPreferences())!
         XCTAssertEqual(SelectionShade.stored(defaults), .none)
         defaults.set("medium", forKey: SelectionShade.storageKey)
         XCTAssertEqual(SelectionShade.stored(defaults), .medium)

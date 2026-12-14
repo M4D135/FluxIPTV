@@ -4,10 +4,7 @@ import Foundation
 
 final class MediaEnvironmentTests: XCTestCase {
     private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
-        let name = "FluxIPTV.Tests.MediaEnvironment.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
-        try body(defaults)
+        try body(UserDefaults(suiteName: isolatedPreferences())!)
     }
 
     func testEveryCategoryKeepsItsOwnPlaceAndThemeKey() throws {

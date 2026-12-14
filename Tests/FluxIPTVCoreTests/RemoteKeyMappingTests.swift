@@ -2,12 +2,7 @@ import XCTest
 @testable import FluxIPTVCore
 
 final class RemoteKeyMappingTests: XCTestCase {
-    private func defaults() -> UserDefaults {
-        let suite = "flux.key-mapping.tests.\(UUID().uuidString)"
-        let result = UserDefaults(suiteName: suite)!
-        addTeardownBlock { result.removePersistentDomain(forName: suite) }
-        return result
-    }
+    private func defaults() -> UserDefaults { UserDefaults(suiteName: isolatedPreferences())! }
     func testStableProfilesHaveUniqueBindingsAndBasicRemoteRequiresNoPlayKey() {
         XCTAssertEqual(RemoteKeyProfile.allCases.map(\.rawValue), ["apple-touch", "apple-clickpad", "android-basic", "multimedia", "keyboard"])
         for profile in RemoteKeyProfile.allCases {

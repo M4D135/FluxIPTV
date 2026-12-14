@@ -222,9 +222,7 @@ final class CatalogProjectionTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = PersonalLibraryStore(directory: root)
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: isolatedPreferences()))
         defaults.set(["old"], forKey: "favorites")
         try store.captureLegacy(defaults, keys: ["favorites"])
         defaults.set(["new"], forKey: "favorites"); try store.captureLegacy(defaults, keys: ["favorites"])
@@ -260,13 +258,9 @@ final class CatalogProjectionTests: XCTestCase {
     /// storage tvOS gives an application (0.9.66 could not open on an Apple
     /// TV, David, 13/12): the same rules, and not one file written.
     func testPreferencesKeepTheLibraryLikeFilesWithoutWritingAnyFile() throws {
-        let suite = "dockiptv.tests." + UUID().uuidString
-        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { preferences.removePersistentDomain(forName: suite) }
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: isolatedPreferences()))
         let store = PersonalLibraryStore(preferences: preferences)
-        let legacySuite = UUID().uuidString
-        let legacy = try XCTUnwrap(UserDefaults(suiteName: legacySuite))
-        defer { legacy.removePersistentDomain(forName: legacySuite) }
+        let legacy = try XCTUnwrap(UserDefaults(suiteName: isolatedPreferences()))
         legacy.set(["old"], forKey: "favorites")
         try store.captureLegacy(legacy, keys: ["favorites"])
         legacy.set(["new"], forKey: "favorites"); try store.captureLegacy(legacy, keys: ["favorites"])
@@ -311,9 +305,7 @@ final class CatalogProjectionTests: XCTestCase {
     /// (13/12): the library compresses what it keeps there, and refuses what
     /// would still not fit, keeping what it had.
     func testPreferencesRefuseWhatWouldStopATelevisionAndKeepWhatTheyHad() throws {
-        let suite = "dockiptv.tests." + UUID().uuidString
-        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { preferences.removePersistentDomain(forName: suite) }
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: isolatedPreferences()))
         let store = PersonalLibraryStore(preferences: preferences)
         let kept = try store.load()
         #if canImport(Darwin)

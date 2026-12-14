@@ -288,9 +288,7 @@ final class DockModelTests: XCTestCase {
         for key in [LiveTVPreviewDelay.automaticKey, LiveTVPreviewDelay.storageKey, FluxDockVisibility.storageKey] {
             XCTAssertFalse(FluxRetiredPreferences.keys.contains(key), key)
         }
-        let suite = "flux.retired.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults(suiteName: isolatedPreferences())!
         for key in FluxRetiredPreferences.keys { defaults.set(false, forKey: key) }
         defaults.set(false, forKey: LiveTVPreviewDelay.automaticKey)
         defaults.set(3, forKey: LiveTVPreviewDelay.storageKey)
@@ -318,9 +316,8 @@ final class DockModelTests: XCTestCase {
     /// other unknown value falls back to the default. A known position and
     /// no saved position are left as they are.
     func testTheSavedDockPositionIsReadOnce() {
-        let suite = "flux.dock.\(UUID().uuidString)"
+        let suite = isolatedPreferences()
         let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
         let expected: [String: FluxDockPosition] = ["corner": .bottom, "aboveColumn": .top, "sideways": .bottom,
                                                     "bottom": .bottom, "top": .top, "leading": .leading, "trailing": .trailing]
         for (saved, position) in expected {

@@ -1234,7 +1234,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             let probe = observation(host)
             throw CatalogUIFailure.assertion("Guide after \(step) expected \(title), detail=\(detail); selection=\(probe?.controlIdentifier ?? "none"), \(probe?.spokenText ?? ""), keyWindow=\(window.isKeyWindow), firstResponder=\(responder). Trace: \(keyTrace.suffix(24).joined(separator: " | ")).")
         }
-        let suspendedKeys = FluxRemoteKeys(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let suspendedKeys = FluxRemoteKeys(defaults: UserDefaults(suiteName: "DockIPTV.Smoke.remote-keys")!)
         suspendedKeys.suspended = true
         func restoringDirection(_ action: RemoteKeyAction) -> Bool {
             guard let direction = RemoteAction(rawValue: action.rawValue) else { return false }

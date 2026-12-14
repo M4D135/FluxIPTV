@@ -2,12 +2,7 @@ import XCTest
 @testable import FluxIPTVCore
 
 final class RemoteChoicesTests: XCTestCase {
-    private func defaults(_ name: String) -> UserDefaults {
-        let suite = "flux.choices.\(name).\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        return defaults
-    }
+    private func defaults() -> UserDefaults { UserDefaults(suiteName: isolatedPreferences())! }
 
     func testEachMachineGetsThePresetThatKeepsItFluid() {
         func tv(_ machine: String) -> FluxDeviceClass { .classify(machine: machine, memory: 0, platform: .tvOS) }
@@ -39,16 +34,16 @@ final class RemoteChoicesTests: XCTestCase {
 
     func testBackLeadsToTheBarFirstAndTheOldSettingIsKept() {
         XCTAssertEqual(DeskBackBehavior.defaultValue, .bar)
-        let shown = defaults("back-plan")
+        let shown = defaults()
         shown.set(true, forKey: DeskZone.backKey)
         DeskBackBehavior.migrate(shown)
         XCTAssertEqual(shown.string(forKey: DeskBackBehavior.storageKey), DeskBackBehavior.plan.rawValue)
         XCTAssertNil(shown.object(forKey: DeskZone.backKey))
-        let hidden = defaults("back-none")
+        let hidden = defaults()
         hidden.set(false, forKey: DeskZone.backKey)
         DeskBackBehavior.migrate(hidden)
         XCTAssertNil(hidden.object(forKey: DeskBackBehavior.storageKey), "Without the plan, the new default applies.")
-        let chosen = defaults("back-chosen")
+        let chosen = defaults()
         chosen.set(DeskBackBehavior.leave.rawValue, forKey: DeskBackBehavior.storageKey)
         chosen.set(true, forKey: DeskZone.backKey)
         DeskBackBehavior.migrate(chosen)
@@ -62,12 +57,12 @@ final class RemoteChoicesTests: XCTestCase {
         let scales = FluxDockZoom.allCases.map { $0.maximumScale(base: 1.42) }
         XCTAssertEqual(scales, scales.sorted(), "Each size grows more than the one before.")
         XCTAssertGreaterThan(FluxDockZoom.normal.maximumScale(base: 1.42), 1.6)
-        let off = defaults("zoom-off")
+        let off = defaults()
         off.set(false, forKey: FluxDockItem.magnifyKey)
         FluxDockZoom.migrate(off)
         XCTAssertEqual(off.string(forKey: FluxDockZoom.storageKey), FluxDockZoom.none.rawValue)
         XCTAssertNil(off.object(forKey: FluxDockItem.magnifyKey))
-        let on = defaults("zoom-on")
+        let on = defaults()
         on.set(true, forKey: FluxDockItem.magnifyKey)
         FluxDockZoom.migrate(on)
         XCTAssertNil(on.object(forKey: FluxDockZoom.storageKey))

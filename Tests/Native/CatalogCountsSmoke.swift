@@ -3,8 +3,10 @@ import Foundation
 /// Runs against an isolated catalogue and preferences suite, without network or accounts.
 enum CatalogCountsSmoke {
     @MainActor static func run() async throws {
-        let suite = "flux.catalog-counts.test." + UUID().uuidString
+        // Always the same names: macOS keeps a file for each one, emptied or not.
+        let suite = "DockIPTV.Smoke.catalog-counts"
         let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let source = IPTVSource(id: UUID(), name: "Bibliothèque", kind: .m3uFile)
         func title(_ id: String, _ group: String, _ kind: IPTVMediaKind = .live) -> IPTVItem {
@@ -55,15 +57,15 @@ enum CatalogCountsSmoke {
         print("PASS: TV totals, multi-country lists, unvisited movie favorites, source migration, partial response and relaunch")
     }
     @MainActor private static func checkPersonalLibrary(_ source: IPTVSource) async throws {
-        let suite = "dock-personal-fixture-" + UUID().uuidString
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let suite = "DockIPTV.Smoke.personal."
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("dock-personal-fixture-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory); PersonalProfileStorage.activate("principal") }
         let store = PersonalLibraryStore(directory: directory)
-        let childID = UUID().uuidString
+        let childID = "6B1D2C5E-0000-4000-8000-00000000C41D"
         func domain(_ id: String) -> UserDefaults { UserDefaults(suiteName: suite + id)! }
-        defer {
-            for id in ["principal",childID] { domain(id).removePersistentDomain(forName: suite + id) }
-        }
+        func emptyDomains() { for id in ["principal",childID] { domain(id).removePersistentDomain(forName: suite + id) } }
+        emptyDomains()
+        defer { emptyDomains() }
         let prefix = source.id.uuidString + ":movie:"
         let raw: (String, String, String) -> IPTVItem = { id, title, tmdb in
             IPTVItem(id: prefix + id, sourceID: source.id, name: title, group: "Films", logoURL: nil, kind: .movie,

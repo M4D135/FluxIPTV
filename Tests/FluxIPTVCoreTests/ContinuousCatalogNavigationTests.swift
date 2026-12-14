@@ -25,9 +25,8 @@ final class ContinuousCatalogNavigationTests: XCTestCase {
             XCTAssertEqual(try JSONDecoder().decode(CatalogScrollAxis.self, from: JSONEncoder().encode(axis)), axis)
             XCTAssertEqual(CatalogScrollAxis(rawValue: axis.id), axis)
         }
-        let suite = "flux.continuous-grid.\(UUID().uuidString)"
+        let suite = isolatedPreferences()
         let preferences = UserDefaults(suiteName: suite)!
-        defer { preferences.removePersistentDomain(forName: suite) }
         preferences.set("title-63", forKey: "fixture.browseItemID")
         preferences.set(CatalogScrollAxis.horizontal.rawValue, forKey: CatalogScrollAxis.storageKey)
         let restored = UserDefaults(suiteName: suite)!
