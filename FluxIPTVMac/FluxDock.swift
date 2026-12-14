@@ -330,10 +330,10 @@ struct FluxDock: View {
     /// The screen in front, whose theme the bar takes.
     var space: FluxSpace = .live
 
-    @AppStorage(FluxDockPosition.storageKey) private var position: FluxDockPosition = .defaultValue
-    @AppStorage(FluxDockTheme.storageKey) private var allScreensTheme: FluxDockTheme = .defaultValue
-    @AppStorage(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
-    @AppStorage(FluxThemeScope.storageKey) private var themeScope: FluxThemeScope = .defaultValue
+    @FluxSetting(FluxDockPosition.storageKey) private var position: FluxDockPosition = .defaultValue
+    @FluxSetting(FluxDockTheme.storageKey) private var allScreensTheme: FluxDockTheme = .defaultValue
+    @FluxSetting(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
+    @FluxSetting(FluxThemeScope.storageKey) private var themeScope: FluxThemeScope = .defaultValue
     /// The theme chosen for the screen in front.
     private var chosenTheme: FluxDockTheme { FluxDockThemeChoices.theme(for: space, all: allScreensTheme, stored: spaceThemes) }
     /// The theme the bar is drawn in: the glass when the theme is kept for the windows.
@@ -351,13 +351,13 @@ struct FluxDock: View {
         })
     }
     #endif
-    @AppStorage(FluxDockItem.orderKey) private var storedOrder = ""
+    @FluxSetting(FluxDockItem.orderKey) private var storedOrder = ""
     /// "zoom plus les icônes du dock … donne le choix dans options plusieurs
     /// tailles à la sélection, look etc" (David, 26/11).
-    @AppStorage(FluxDockZoom.storageKey) private var zoom: FluxDockZoom = .defaultValue
-    @AppStorage(FluxDockSelectionLook.storageKey) private var look: FluxDockSelectionLook = .defaultValue
+    @FluxSetting(FluxDockZoom.storageKey) private var zoom: FluxDockZoom = .defaultValue
+    @FluxSetting(FluxDockSelectionLook.storageKey) private var look: FluxDockSelectionLook = .defaultValue
     private var magnifies: Bool { zoom != .none }
-    @AppStorage(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
+    @FluxSetting(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The icons slide and grow over several pictures, each of which lays
     /// the bar out again: a television that is asked for no movement shows

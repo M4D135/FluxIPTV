@@ -228,8 +228,8 @@ enum FluxKept {
 struct ReserveSettings: View {
     @ObservedObject var library: IPTVLibrary
     @ObservedObject var preparation: LibraryPreparation
-    @AppStorage(ArtworkReserve.roomKey) private var room = ArtworkReserve.roomDefault
-    @AppStorage(ReserveDepth.storageKey) private var depth: ReserveDepth = .defaultValue
+    @FluxSetting(ArtworkReserve.roomKey) private var room = ArtworkReserve.roomDefault
+    @FluxSetting(ReserveDepth.storageKey) private var depth: ReserveDepth = .defaultValue
     @State private var emptying = false
 
     private static func title(ofRoom megabytes: Int) -> String {

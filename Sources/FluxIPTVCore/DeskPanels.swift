@@ -184,12 +184,22 @@ public enum CatalogRowRest {
     /// stand in the frame, the nearest: the row reached keeps another one
     /// beyond it in sight. Where one or two do, the first that shows the row
     /// reached: a move between two rows in sight scrolls nothing.
-    public static func offset(proposed: Double, from current: Double, pitch: Double, frame: Double, length: Double) -> Double {
+    ///
+    /// `ahead`: a list that goes from left to right rests one column further
+    /// in the direction it goes, as `revealed` does for the keys. What comes
+    /// next is seen, and it is there when the next press asks for it before
+    /// the list has come to rest: the system leaves a twentieth of the frame
+    /// beyond what it focuses, less than half of a column, and the remote
+    /// walked on the very edge of what was built.
+    public static func offset(proposed: Double, from current: Double, pitch: Double, frame: Double, length: Double,
+                              ahead: Bool = false) -> Double {
         guard pitch > 0, proposed.isFinite, current.isFinite, frame.isFinite, length.isFinite else { return proposed }
         let place = proposed / pitch
         let rows: Double
         if frame / pitch < 2.5, proposed > current + 0.5 { rows = (place + 1e-6).rounded(.down) }
         else if frame / pitch < 2.5, proposed < current - 0.5 { rows = (place - 1e-6).rounded(.up) }
+        else if ahead, proposed > current + 0.5 { rows = (place - 1e-6).rounded(.up) }
+        else if ahead, proposed < current - 0.5 { rows = (place + 1e-6).rounded(.down) }
         else { rows = place.rounded() }
         return min(max(0, rows * pitch), max(0, length - frame))
     }

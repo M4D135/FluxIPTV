@@ -57,6 +57,23 @@ extension IPTVLibrary {
             }
     }
 
+    /// An episode of this series has been watched on this device.
+    func hasEpisodeWatched(of series: IPTVItem) -> Bool {
+        visibleDockShelf.recents.contains { $0.itemID == series.id && $0.target == .episode }
+    }
+
+    func follows(_ series: IPTVItem) -> Bool { personalProfile.followedSeries.contains { $0.id == series.id } }
+    /// The new episodes of a followed series are told; what it holds now is
+    /// read once, to know which ones are new.
+    func follow(_ series: IPTVItem, _ wanted: Bool) throws {
+        guard wanted != follows(series) else { return }
+        try editProfile {
+            if wanted { $0.followedSeries.append(PersonalSeriesFollow(id: series.id, sourceID: series.sourceID.uuidString, name: series.name)) }
+            else { $0.followedSeries.removeAll { $0.id == series.id } }
+        }
+        if wanted { Task { _ = try? await seasons(for: series) } }
+    }
+
     /// What an entry of the viewing history is about: a film of the
     /// catalogue, or an episode of a series opened since the beginning.
     private func watchedShortcut(_ id: String, kind: IPTVMediaKind) -> DockShortcut? {

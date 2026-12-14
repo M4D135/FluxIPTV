@@ -129,7 +129,7 @@ struct SelectionFollower: View {
     var warm: @MainActor (IPTVItem) -> Void = { _ in }
     /// Read here rather than by the screen: a change of it redraws nothing
     /// but this, and composes the picture again (Réglages › Apparence).
-    @AppStorage(SelectionShade.storageKey) private var shade: SelectionShade = SelectionShade.defaultValue
+    @FluxSetting(SelectionShade.storageKey) private var shade: SelectionShade = SelectionShade.defaultValue
 
     private struct Key: Equatable {
         let id: String?
@@ -189,12 +189,13 @@ enum SelectionBackdropComposer {
         if let hit = cache.object(forKey: key) { return hit }
         // A picture already decoded serves as it is: the sleeve of the
         // catalogue holds the poster, and nothing is fetched twice.
-        let decoded = ArtworkLoader.anyCached(url)
+        // One made small for a card would be spread over the screen.
+        let largest = style == .wide ? width * 17 / 20 : 64
+        let decoded = ArtworkLoader.anyCached(url, width: style == .wide ? largest * 4 / 5 : 0)
         let data = decoded == nil ? await ArtworkLoader.bytes(url) : nil
         guard !Task.isCancelled, decoded != nil || data != nil else { return nil }
         let worker = Task.detached(priority: .utility) { () -> FluxBitmap? in
             guard !Task.isCancelled else { return nil }
-            let largest = style == .wide ? width * 17 / 20 : 64
             guard let source = decoded?.image ?? data.flatMap({ decode($0, maxPixels: largest) }),
                   !Task.isCancelled, let image = draw(source, style: style, width: width, shade: shade) else { return nil }
             return FluxBitmap(image)

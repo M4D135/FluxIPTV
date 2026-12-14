@@ -1518,8 +1518,7 @@ private enum JournalFixture {
         let bitmap = FluxBitmap(image)
         let cost = image.bytesPerRow * image.height
         ArtworkLoader.cache.setObject(bitmap, forKey: url.absoluteString as NSString, cost: cost)
-        ArtworkLoader.wallpaperCache.setObject(bitmap, forKey: url.absoluteString as NSString, cost: cost)
-        ArtworkLoader.caseCache.setObject(bitmap, forKey: url.absoluteString as NSString, cost: cost)
+        ArtworkLoader.largeCache.setObject(bitmap, forKey: url.absoluteString as NSString, cost: cost)
     }
 
     private static func artwork(width: Int = 480, height: Int = 720, index: Int, title: String, subtitle: String, photo: CGImage? = nil) throws -> CGImage {
@@ -1807,6 +1806,11 @@ private enum JournalFixture {
         UserDefaults.standard.removeObject(forKey: DockShelf.recentCountKey)
         UserDefaults.standard.set(ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "home-kept" ? "15;newFilms=dock" : nil,
                                   forKey: AutoShelves.storageKey)
+        // And those that choose how the titles of the catalogue stand, unless
+        // the launch asks for a look: FLUX_UI_LOOK, FLUX_UI_SPACING.
+        for (key, name) in [(CatalogLook.storageKey, "FLUX_UI_LOOK"), (CatalogSpacing.storageKey, "FLUX_UI_SPACING"), (CatalogOrder.storageKey, "")] {
+            UserDefaults.standard.set(ProcessInfo.processInfo.environment[name], forKey: key)
+        }
         UserDefaults.standard.removeObject(forKey: RemoteKeyPreferences.storageKey)
         // Exercise saved custom bindings through real XCUIRemote events.
         // This is the isolated fixture bundle, before the production router

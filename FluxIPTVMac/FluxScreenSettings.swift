@@ -11,8 +11,8 @@ import SwiftUI
 /// The settings of the device: the language, and the colour of the frame of
 /// what is selected.
 struct FluxDeviceSettings: ViewModifier {
-    @AppStorage(InterfaceLanguage.preferenceKey) private var language = "system"
-    @AppStorage(SelectionColor.storageKey) private var selectionColor: SelectionColor = .defaultValue
+    @FluxSetting(InterfaceLanguage.preferenceKey) private var language = "system"
+    @FluxSetting(SelectionColor.storageKey) private var selectionColor: SelectionColor = .defaultValue
 
     func body(content: Content) -> some View {
         let code = InterfaceLanguage.resolve(language)

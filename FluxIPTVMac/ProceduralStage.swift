@@ -235,8 +235,8 @@ struct FluxSpaceStage: View {
     var ahead = true
     /// The studio fades quicker from one picture tried to the next.
     var fade = 1.4
-    @AppStorage(FluxBackdropChoices.storageKey) private var stored = ""
-    @AppStorage("fluxiptv.appearance.stage") private var style: ProceduralCinema.Style = .orbit
+    @FluxSetting(FluxBackdropChoices.storageKey) private var stored = ""
+    @FluxSetting("fluxiptv.appearance.stage") private var style: ProceduralCinema.Style = .orbit
     @Environment(\.accessibilityReduceTransparency) private var reduced
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.fluxRichMotion) private var richMotion

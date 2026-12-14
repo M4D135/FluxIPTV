@@ -10,10 +10,15 @@ struct FavoriteAssignmentSheet: View {
     var dockChoices: [DockShortcut] = []
     /// The choice shown first: the one whose icon was asked about.
     var dockPreferred: String? = nil
+    /// What else can be done with the title, from where it was held.
+    var actions: [TitleAction] = []
+    var act: (TitleAction.Kind) -> Void = { _ in }
     @EnvironmentObject private var library: IPTVLibrary
     @State private var creating = false
     @State private var newName = ""
     @State private var validationError: String?
+    /// What takes the title away waits for a second press.
+    @State private var confirming = false
     @FocusState private var nameFocused: Bool
     #if !os(iOS)
     /// Control under the remote or the keys: each one draws its own highlight.
@@ -43,6 +48,15 @@ struct FavoriteAssignmentSheet: View {
         #endif
     }
 
+    private func press(_ action: TitleAction) {
+        if action.kind == .hide, !confirming { confirming = true; return }
+        confirming = false
+        act(action.kind)
+    }
+    private func label(of action: TitleAction) -> String {
+        action.kind == .hide && confirming ? "Confirmer" : action.title
+    }
+
     private func toggle(_ preset: FavoritePreset) {
         library.toggleFavorite(item, in: preset.id)
         validationError = nil
@@ -65,6 +79,7 @@ struct FavoriteAssignmentSheet: View {
         creating = false
         newName = ""
         validationError = nil
+        confirming = false
         #if !os(iOS)
         dockChoice = dockChoices.firstIndex { $0.id == dockPreferred } ?? 0
         creatingSection = false
@@ -151,7 +166,8 @@ struct FavoriteAssignmentSheet: View {
     /// The controls, row by row, for the arrows of a keyboard. A remote
     /// finds them by where they stand.
     private var grid: [[String]] {
-        var rows = lists.indices.map { ["list-\($0)"] }
+        var rows = actions.isEmpty ? [] : [actions.map { "action-\($0.id)" }]
+        rows += lists.indices.map { ["list-\($0)"] }
         rows.append(["create"])
         if creating { rows.append(["create-list-confirm"]) }
         if !dockChoices.isEmpty {
@@ -176,6 +192,7 @@ struct FavoriteAssignmentSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if !actions.isEmpty { actionRow }
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Desk.pt(7)) {
@@ -232,6 +249,35 @@ struct FavoriteAssignmentSheet: View {
             Task { @MainActor in await Task.yield(); focus = lists.isEmpty ? "create" : "list-0" }
         }
         return panel.fluxWindow(radius: Desk.pt(26))
+    }
+
+    /// What can be done with the title, above its lists: Up from the first of
+    /// them reaches it. A long press followed by OK still keeps the title.
+    private var actionRow: some View {
+        HStack(alignment: .top, spacing: Desk.pt(8)) {
+            ForEach(actions) { action in
+                let id = "action-\(action.id)"
+                Button { press(action) } label: {
+                    TitleActionLabel(title: label(of: action), symbol: action.symbol, asks: action.kind == .hide && confirming, focused: lit(id))
+                }
+                .buttonStyle(FluxBareButtonStyle())
+                .modifier(PanelFocus(focus: $focus, id: id))
+                #if os(macOS)
+                .onHover { inside in hovered = inside ? id : (hovered == id ? nil : hovered) }
+                #endif
+                .id(id)
+                .accessibilityIdentifier("favorite-\(id)")
+                #if os(tvOS) && FLUX_CATALOG_UI_TESTING
+                .background(TVCatalogControlFrameProbe(identifier: "favorite-\(id)").allowsHitTesting(false))
+                #endif
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(tvOS)
+        .focusSection()
+        #endif
+        // Nothing is asked twice of a key that the remote has left.
+        .onChange(of: focus) { _, id in if id != "action-hide" { confirming = false } }
     }
 
     /// The sections of the dock that keep this title, as the lists above
@@ -425,7 +471,8 @@ struct FavoriteAssignmentSheet: View {
     /// What OK does on a control of the panel.
     private func activate(_ id: String) {
         func index(_ prefix: String) -> Int? { id.hasPrefix(prefix) ? Int(id.dropFirst(prefix.count)) : nil }
-        if let i = index("list-"), lists.indices.contains(i) { toggle(lists[i]) }
+        if id.hasPrefix("action-"), let action = actions.first(where: { "action-\($0.id)" == id }) { press(action) }
+        else if let i = index("list-"), lists.indices.contains(i) { toggle(lists[i]) }
         else if let i = index("dock-choice-"), dockChoices.indices.contains(i) { dockChoice = i; validationError = nil }
         else if let i = index("dock-"), sections.indices.contains(i), let choice {
             toggleSection(sections[i], for: choice)
@@ -448,6 +495,19 @@ struct FavoriteAssignmentSheet: View {
             Text(item.name).font(.headline).lineLimit(3)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    if !actions.isEmpty {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
+                            ForEach(actions) { action in
+                                Button { press(action) } label: {
+                                    TitleActionLabel(title: label(of: action), symbol: action.symbol, asks: action.kind == .hide && confirming, focused: false)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("favorite-action-\(action.id)")
+                            }
+                        }
+                        .padding(.bottom, 8)
+                    }
                     ForEach(lists) { preset in
                         Button { toggle(preset) } label: {
                             HStack(spacing: 12) {

@@ -38,6 +38,8 @@ struct CatalogSleeveArtwork: View {
     var titled = false
     /// A dense catalogue uses the whole cell, including vintage posters.
     var fillsCell = false
+    /// What its picture is decoded for.
+    var size = ArtworkLoader.Size.sleeve
     /// Of the roundest of the two formats.
     static let radius: CGFloat = 6
 
@@ -67,14 +69,14 @@ struct CatalogSleeveArtwork: View {
                         // public logo of the repository, computed from its name
                         // and its country; the printed sleeve stays while it
                         // comes, and when it never does.
-                        ArtworkView(url: logo, fit: true) { SleevePrint(item: item, titled: titled) }
+                        ArtworkView(url: logo, fit: true, size: size) { SleevePrint(item: item, titled: titled) }
                     } else if item.logoURL == nil {
                         // No picture was given for this title: its sleeve is
                         // printed from its name, as a video club labels a
                         // tape that came without its jacket.
                         SleevePrint(item: item, titled: titled)
                     } else {
-                        ArtworkView(url: item.logoURL, fit: true) {
+                        ArtworkView(url: item.logoURL, fit: true, size: size) {
                             // While the picture comes, and when it never does.
                             VStack(spacing: Desk.tv(10)) {
                                 Image(systemName: item.kind == .series ? "square.stack.3d.up" : "film")

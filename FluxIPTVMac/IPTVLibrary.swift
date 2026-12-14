@@ -2245,7 +2245,7 @@ final class IPTVLibrary: ObservableObject {
 
     /// The date of a kept list, as its user reads it.
     static func listDay(_ date: Date) -> String {
-        let code = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+        let code = InterfaceLanguage.current
         return date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: code)))
     }
 
@@ -2490,6 +2490,18 @@ final class IPTVLibrary: ObservableObject {
 
     /// What has already been asked of a title's source, without asking it.
     func knownInfo(for item: IPTVItem) -> IPTVTitleInfo? { detailCache[item.id].map { correctedInfo($0, for: item) } }
+    /// What is known of a title without asking its provider: in memory, else
+    /// on the disk.
+    func keptInfo(for item: IPTVItem) async -> IPTVTitleInfo? {
+        if let known = knownInfo(for: item) { return known }
+        guard item.kind == .movie || item.isSeriesCollection, mayOpen(item), let secret = try? unlockedSecret(for: item.sourceID) else { return nil }
+        let token = loadID, session = personalSession
+        guard let kept = await titleReserve.read(.info, as: IPTVTitleInfo.self, of: reserveKey(item), secret: Self.reserveSeal(secret)),
+              !Task.isCancelled, token == loadID, session == personalSession else { return nil }
+        // An old one shows, and is asked for again by the fiche that opens.
+        if Date().timeIntervalSince(kept.kept) < TitleReserve.freshness { keepDetail(kept.value, for: item) }
+        return correctedInfo(kept.value, for: item)
+    }
 
     /// « Plus de tampon pour la fluidité » (chantier 3, David 7/12) : once the
     /// selection rests, the details its neighbours in the list on screen would
@@ -2887,7 +2899,7 @@ extension IPTVLibrary {
     }
 
     private static func currentGuideLanguage() -> String {
-        InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+        InterfaceLanguage.current
     }
 
     private func makeChannelGuide() -> OnDemandChannelGuide {
@@ -2907,7 +2919,7 @@ extension IPTVLibrary {
         let language = Self.currentGuideLanguage()
         guide.setLanguage(language)
         if guideLanguage == nil { guideLanguage = language }
-        guideLanguageWatcher = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+        guideLanguageWatcher = NotificationCenter.default.publisher(for: InterfaceLanguage.changed)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncGuideLanguageIfNeeded() }
         return guide

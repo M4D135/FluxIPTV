@@ -311,7 +311,7 @@ struct HomeShelfView: View {
     let favorites: Set<String>
     let accent: Color
     let reduceMotion: Bool
-    @AppStorage(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
+    @FluxSetting(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
     /// A television that is asked for no movement shows the selected tile at
     /// once, as the dock does (P5, mission 0.9.64).
     private var still: Bool { reduceMotion || !motion }

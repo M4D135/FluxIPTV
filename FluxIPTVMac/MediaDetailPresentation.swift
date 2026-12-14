@@ -22,7 +22,7 @@ struct MediaDetailHero {
 struct MediaDetailPresentation: View {
     /// The full effects: without them a slow Apple TV is spared the blurred
     /// cover and the wide shadow of the sheet, drawn again while it opens.
-    @AppStorage(FluxAppearance.glassKey) private var richEffects = FluxAppearance.richDefault
+    @FluxSetting(FluxAppearance.glassKey) private var richEffects = FluxAppearance.richDefault
     private var softens: Bool {
         #if os(tvOS)
         richEffects && FluxAppearance.systemGlass
@@ -1024,7 +1024,7 @@ struct MediaDetailPresentation: View {
     private var hasTrailer: Bool { !trailerRoutes.isEmpty || trailer.isPresented }
 
     private var trailerLanguage: String {
-        let language = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+        let language = InterfaceLanguage.current
         return TrailerLanguages.preferred(interface: language, device: []).first ?? "en"
     }
 
@@ -1718,7 +1718,7 @@ extension MediaDetailPresentation {
     /// The day the title came out, in the words of the interface, when its
     /// provider writes a full date; its year otherwise.
     private var releaseText: String? {
-        let code = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+        let code = InterfaceLanguage.current
         return TitleFacts.printedDay(info?.released, language: code) ?? yearText(details.year)
     }
     /// What the provider says of the picture and the sound of the stream

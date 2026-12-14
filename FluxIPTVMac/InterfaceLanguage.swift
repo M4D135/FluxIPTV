@@ -1,7 +1,17 @@
 import Foundation
+import Observation
 
 enum InterfaceLanguage {
     static let preferenceKey = "fluxiptv.interface.language"
+    /// Told once the language of the screens has changed.
+    static let changed = Notification.Name("fluxiptv.interface.language.changed")
+
+    /// The language of the screens. A view that writes a text in it starts
+    /// again when it changes, and for no other setting: the texts asked one by
+    /// one read the preferences each time, and a screen followed its language
+    /// only because any write of any preference built it again.
+    static var current: String { InterfaceLanguageNow.shared.code }
+
     /// David, 10/12 : « les langues c ptet trop, on va rester sur français
     /// anglais, le reste garde de coté dans le github mais vire tout ». The
     /// other 31 languages are archived in archives/langues-33 (tag
@@ -50,8 +60,7 @@ enum InterfaceLanguage {
     }
 
     static func format(_ key: String, _ values: CVarArg...) -> String {
-        let code = resolve(UserDefaults.standard.string(forKey: preferenceKey) ?? "system")
-        return String(format: text(key), locale: Locale(identifier: code), arguments: values)
+        String(format: text(key), locale: Locale(identifier: current), arguments: values)
     }
 
     /// The text of the interface `key` (its French, the key of the catalogue)
@@ -59,7 +68,7 @@ enum InterfaceLanguage {
     /// catalogue has no such key. For a String that SwiftUI would show as it
     /// is: `Text(LocalizedStringKey(...))` follows the language on its own.
     static func text(_ key: String) -> String {
-        let code = resolve(UserDefaults.standard.string(forKey: preferenceKey) ?? "system")
+        let code = current
         guard code != "fr", let bundle = bundle(code) else { return key }
         return bundle.localizedString(forKey: key, value: key, table: nil)
     }
@@ -76,5 +85,41 @@ enum InterfaceLanguage {
         guard let path = Bundle.main.path(forResource: code, ofType: "lproj"), let bundle = Bundle(path: path) else { return nil }
         bundles[code] = bundle
         return bundle
+    }
+}
+
+/// The language in force, read again when the preferences change. Texts are
+/// asked from the screens and from the tasks behind them: the value is kept
+/// under a lock, and told on the main thread.
+private final class InterfaceLanguageNow: Observable, @unchecked Sendable {
+    static let shared = InterfaceLanguageNow()
+    private let registrar = ObservationRegistrar()
+    private let lock = NSLock()
+    private var kept: String
+    private var watch: NSObjectProtocol?
+
+    var code: String {
+        registrar.access(self, keyPath: \.code)
+        return value
+    }
+    private var value: String { lock.withLock { kept } }
+
+    private static var chosen: String {
+        InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+    }
+
+    private init() {
+        kept = Self.chosen
+        watch = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: nil) { [weak self] _ in
+            guard let self, Self.chosen != self.value else { return }
+            if Thread.isMainThread { self.tell() } else { DispatchQueue.main.async { self.tell() } }
+        }
+    }
+
+    private func tell() {
+        let next = Self.chosen
+        guard next != value else { return }
+        registrar.withMutation(of: self, keyPath: \.code) { lock.withLock { kept = next } }
+        NotificationCenter.default.post(name: InterfaceLanguage.changed, object: nil)
     }
 }

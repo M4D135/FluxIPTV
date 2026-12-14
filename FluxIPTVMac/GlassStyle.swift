@@ -163,6 +163,40 @@ struct FluxFocused<Content: View>: View {
     func report(_ id: String, focused: Bool) {
         if focused { real = id } else if real == id { real = nil }
     }
+
+    #if os(tvOS)
+    /// A lazy list that jumps takes away the title the remote was on. The
+    /// system goes on holding it and declines every request from there: it is
+    /// made to look for a control that is still on the screen, in that list
+    /// first.
+    static func recover() {
+        guard shared.real == nil,
+              let window = UIApplication.shared.connectedScenes.lazy.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
+              let system = UIFocusSystem.focusSystem(for: window), let item = system.focusedItem else { return }
+        let list = list(of: item)
+        guard lost(item, from: list, in: window) else { return }
+        for place in [list, window].compactMap({ $0 }) {
+            system.requestFocusUpdate(to: place)
+            system.updateFocusIfNeeded()
+            guard system.focusedItem.map({ $0 === item }) ?? true else { return }
+        }
+    }
+    /// The list that holds this control.
+    private static func list(of item: any UIFocusItem) -> UIScrollView? {
+        var environment = item.parentFocusEnvironment
+        while let current = environment {
+            if let found = current as? UIScrollView { return found }
+            environment = current.parentFocusEnvironment
+        }
+        return nil
+    }
+    /// It stands nowhere in what its list shows, or the screen without one.
+    private static func lost(_ item: any UIFocusItem, from list: UIScrollView?, in window: UIWindow) -> Bool {
+        guard let space = item.parentFocusEnvironment?.focusItemContainer?.coordinateSpace else { return true }
+        let shown: UIView = list ?? window
+        return !space.convert(item.frame, to: shown).intersects(shown.bounds)
+    }
+    #endif
 }
 
 /// tvOS owns the focus projection and specular motion through its public
@@ -665,6 +699,8 @@ extension View {
 
 enum Desk {
     static let catalogSelectionScale: CGFloat = 1.12
+    /// A large sleeve gains as many points as one of the shelf does.
+    static let largeSelectionScale: CGFloat = 1.05
     /// The tile of a channel under the remote grows less than a sleeve does:
     /// a tile carries its name beneath its picture, and its neighbours keep
     /// at the sides of theirs what it gains (`LiveTVChannelTile.captionInset`).

@@ -36,15 +36,17 @@ struct FluxContinuousCatalogGrid<Cell: View>: View {
     let cellWidth: CGFloat
     let columnSpacing: CGFloat
     let rowSpacing: CGFloat
+    /// What the pictures of its cells are decoded for.
+    let artwork: ArtworkLoader.Size
     let cell: (IPTVItem) -> Cell
     @Environment(\.fluxArtwork) private var artworkEnabled
 
     init(items: CatalogItems, axis: CatalogScrollAxis, columns: Int, horizontalRows: Int,
-         cellWidth: CGFloat, columnSpacing: CGFloat, rowSpacing: CGFloat,
+         cellWidth: CGFloat, columnSpacing: CGFloat, rowSpacing: CGFloat, artwork: ArtworkLoader.Size = .sleeve,
          @ViewBuilder cell: @escaping (IPTVItem) -> Cell) {
         self.items = items; self.axis = axis; self.columns = columns
         self.horizontalRows = horizontalRows; self.cellWidth = cellWidth
-        self.columnSpacing = columnSpacing; self.rowSpacing = rowSpacing; self.cell = cell
+        self.columnSpacing = columnSpacing; self.rowSpacing = rowSpacing; self.artwork = artwork; self.cell = cell
     }
 
     private var span: Int { max(1, axis == .vertical ? columns : horizontalRows) }
@@ -83,7 +85,7 @@ struct FluxContinuousCatalogGrid<Cell: View>: View {
     /// The pictures of the strips next to one that has come on the screen.
     private func prepare(around strip: Int) {
         guard artworkEnabled else { return }
-        ArtworkAhead.prepare([1, 2, -1, -2].flatMap { pictures(in: strip + $0) })
+        ArtworkAhead.prepare([1, 2, -1, -2].flatMap { pictures(in: strip + $0) }, size: artwork)
     }
 
     private func pictures(in strip: Int) -> [URL] {
@@ -120,7 +122,7 @@ private struct FluxStripRest: ScrollTargetBehavior {
 
     private func rest(_ proposed: CGFloat, from current: CGFloat, frame: CGFloat, length: CGFloat) -> CGFloat {
         CGFloat(CatalogRowRest.offset(proposed: Double(proposed), from: Double(current), pitch: Double(pitch),
-                                      frame: Double(frame), length: Double(length)))
+                                      frame: Double(frame), length: Double(length), ahead: axis == .horizontal))
     }
 }
 #endif
@@ -162,7 +164,7 @@ private struct FluxStripRest: ScrollTargetBehavior {
         let inset = vertical ? view.adjustedContentInset.top : view.adjustedContentInset.left
         let offset = (vertical ? view.contentOffset.y : view.contentOffset.x) + inset
         let start = CGFloat(strip) * pitch
-        return offset <= start + 0.5 && offset + frame >= start + pitch - 0.5
+        return offset <= start + 0.5 && offset + frame >= start + pitch + 2 * bleed - 0.5
     }
 
     /// Where of the frame `strip` stands when the list opens on it.
@@ -245,10 +247,10 @@ extension View {
         #endif
     }
 
-    /// A list whose frame goes out of sight by `bleed` at its top and at its
-    /// foot. A lazy list builds the strips its frame reaches: the one right
+    /// A list whose frame goes out of sight by `bleed` at both ends of its
+    /// axis. A lazy list builds the strips its frame reaches: the one right
     /// outside of what is seen is there, and the remote goes to it.
-    func fluxBleeds(_ bleed: CGFloat) -> some View {
-        padding(.vertical, -bleed).clipped()
+    func fluxBleeds(_ bleed: CGFloat, axis: CatalogScrollAxis) -> some View {
+        padding(axis == .vertical ? .vertical : .horizontal, -bleed).clipped()
     }
 }

@@ -8,7 +8,7 @@ import AVKit
 /// holds the sources; elsewhere it remains a sheet.
 struct PlaybackSettingsView: View {
     /// What the Sources page shows in place of the saved sources.
-    @AppStorage(InterfaceLanguage.preferenceKey) private var interfaceLanguage = "system"
+    @FluxSetting(InterfaceLanguage.preferenceKey) private var interfaceLanguage = "system"
     #if os(tvOS)
     @Environment(\.scenePhase) private var scenePhase
     #endif
@@ -135,40 +135,47 @@ struct PlaybackSettingsView: View {
     @State private var personalSheet = false
     @State private var confirmingClear = false
     @State private var showingPrivacyPolicy = false
-    @AppStorage(FluxAppearance.glassKey) private var glass = FluxAppearance.richDefault
-    @AppStorage(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
-    @AppStorage(FluxAppearance.artworkKey) private var artwork = true
-    @AppStorage(TrailerFinder.enabledKey) private var onlineTrailers = true
-    @AppStorage(CatalogStore.refreshKey) private var listRefresh = "1"
-    @AppStorage(FluxAppearance.densityKey) private var density = "cinema"
-    @AppStorage(LiveTVPreviewDelay.storageKey) private var livePreviewDelay: LiveTVPreviewDelay = LiveTVPreviewDelay.platformDefault
-    @AppStorage(LiveTVPreviewDelay.automaticKey) private var automaticLivePreview = true
-    @AppStorage(MediaThemePreferences.cinemaKey) private var cinemaTheme: VideoClubTheme = .neo90
-    @AppStorage(MediaThemePreferences.seriesKey) private var seriesTheme: VideoClubTheme = .neo90
-    @AppStorage(MediaThemePreferences.tvKey) private var tvTheme: VideoClubTheme = .neo90
-    @AppStorage("fluxiptv.appearance.stage") private var stage: ProceduralCinema.Style = .orbit
-    @AppStorage("fluxiptv.remoteAppearance") private var remoteAppearance: RemoteAppearance = .black
-    @AppStorage(FluxDockPosition.storageKey) private var dockPosition: FluxDockPosition = .defaultValue
-    @AppStorage(FluxDockVisibility.storageKey) private var dockShown = FluxDockVisibility.defaultValue
+    @FluxSetting(FluxAppearance.glassKey) private var glass = FluxAppearance.richDefault
+    @FluxSetting(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
+    @FluxSetting(FluxAppearance.artworkKey) private var artwork = true
+    @FluxSetting(TrailerFinder.enabledKey) private var onlineTrailers = true
+    @FluxSetting(CatalogStore.refreshKey) private var listRefresh = "1"
+    @FluxSetting(LiveTVPreviewDelay.storageKey) private var livePreviewDelay: LiveTVPreviewDelay = LiveTVPreviewDelay.platformDefault
+    @FluxSetting(LiveTVPreviewDelay.automaticKey) private var automaticLivePreview = true
+    @FluxSetting(MediaThemePreferences.cinemaKey) private var cinemaTheme: VideoClubTheme = .neo90
+    @FluxSetting(MediaThemePreferences.seriesKey) private var seriesTheme: VideoClubTheme = .neo90
+    @FluxSetting(MediaThemePreferences.tvKey) private var tvTheme: VideoClubTheme = .neo90
+    @FluxSetting("fluxiptv.appearance.stage") private var stage: ProceduralCinema.Style = .orbit
+    @FluxSetting("fluxiptv.remoteAppearance") private var remoteAppearance: RemoteAppearance = .black
+    @FluxSetting(FluxDockPosition.storageKey) private var dockPosition: FluxDockPosition = .defaultValue
+    @FluxSetting(FluxDockVisibility.storageKey) private var dockShown = FluxDockVisibility.defaultValue
     /// Showing or hiding the dock gives the catalogue the axis that goes
     /// with it (`CatalogScrollAxis.standard`), whatever its button chose.
-    @AppStorage(CatalogScrollAxis.storageKey) private var catalogAxisChoice: CatalogScrollAxis?
-    @AppStorage(FluxDockTheme.storageKey) private var dockTheme: FluxDockTheme = .defaultValue
-    @AppStorage(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
-    @AppStorage(FluxBackdropChoices.storageKey) private var storedBackdrops = ""
-    @AppStorage(FluxThemeScope.storageKey) private var themeScope: FluxThemeScope = .defaultValue
-    @AppStorage(SelectionShade.storageKey) private var selectionShade: SelectionShade = SelectionShade.defaultValue
-    @AppStorage(SelectionColor.storageKey) private var selectionColor: SelectionColor = .defaultValue
+    @FluxSetting(CatalogScrollAxis.storageKey) private var catalogAxisChoice: CatalogScrollAxis?
+    /// The axis in use, chosen or not.
+    private var shownScrollAxis: Binding<CatalogScrollAxis> {
+        #if os(iOS)
+        Binding(get: { catalogAxisChoice ?? .standard(dockShown: false, touch: true) }, set: { catalogAxisChoice = $0 })
+        #else
+        Binding(get: { catalogAxisChoice ?? .standard(dockShown: dockShown) }, set: { catalogAxisChoice = $0 })
+        #endif
+    }
+    @FluxSetting(FluxDockTheme.storageKey) private var dockTheme: FluxDockTheme = .defaultValue
+    @FluxSetting(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
+    @FluxSetting(FluxBackdropChoices.storageKey) private var storedBackdrops = ""
+    @FluxSetting(FluxThemeScope.storageKey) private var themeScope: FluxThemeScope = .defaultValue
+    @FluxSetting(SelectionShade.storageKey) private var selectionShade: SelectionShade = SelectionShade.defaultValue
+    @FluxSetting(SelectionColor.storageKey) private var selectionColor: SelectionColor = .defaultValue
     #if os(tvOS)
     @State private var studio: StudioShelf?
     /// The test card of the margins of the screen is shown.
     @State private var calibratingScreen = false
     #endif
-    @AppStorage(FluxDockItem.orderKey) private var dockOrder = ""
-    @AppStorage(FluxDockZoom.storageKey) private var dockZoom: FluxDockZoom = .defaultValue
-    @AppStorage(FluxDockSelectionLook.storageKey) private var dockLook: FluxDockSelectionLook = .defaultValue
-    @AppStorage(DockShelf.resumeKey) private var dockShowsResume = true
-    @AppStorage(DockShelf.recentCountKey) private var dockRecentCount = DockShelf.recentCountDefault
+    @FluxSetting(FluxDockItem.orderKey) private var dockOrder = ""
+    @FluxSetting(FluxDockZoom.storageKey) private var dockZoom: FluxDockZoom = .defaultValue
+    @FluxSetting(FluxDockSelectionLook.storageKey) private var dockLook: FluxDockSelectionLook = .defaultValue
+    @FluxSetting(DockShelf.resumeKey) private var dockShowsResume = true
+    @FluxSetting(DockShelf.recentCountKey) private var dockRecentCount = DockShelf.recentCountDefault
     /// The section of the dock whose name is being changed, or that asks
     /// before it leaves with its shortcuts.
     @State private var renamingSection: String?
@@ -184,20 +191,19 @@ struct PlaybackSettingsView: View {
     @State private var tmdbKeyStored = false
     @State private var newFolderName = ""
     @State private var newFolderInvalid = false
-    @AppStorage(DeskBackBehavior.storageKey) private var backBehavior: DeskBackBehavior = .defaultValue
-    @AppStorage(CatalogScrollAxis.storageKey) private var catalogueScrollAxis: CatalogScrollAxis = .vertical
-    @AppStorage(CatalogOrder.storageKey) private var catalogueOrder: CatalogOrder = .provider
-    @AppStorage(FluxQualityPreset.automaticKey) private var automaticQuality = true
-    @AppStorage(FluxPanelGlint.storageKey) private var panelGlint: FluxPanelGlint = .defaultValue
+    @FluxSetting(DeskBackBehavior.storageKey) private var backBehavior: DeskBackBehavior = .defaultValue
+    @FluxSetting(CatalogOrder.storageKey) private var catalogueOrder: CatalogOrder = .provider
+    @FluxSetting(FluxQualityPreset.automaticKey) private var automaticQuality = true
+    @FluxSetting(FluxPanelGlint.storageKey) private var panelGlint: FluxPanelGlint = .defaultValue
     #if os(tvOS)
-    @AppStorage(FluxRemoteMode.storageKey) private var remoteMode: FluxRemoteMode = .defaultValue
-    @AppStorage(FluxRemoteMode.toggleKey) private var remoteToggles = FluxRemoteMode.toggleDefault
-    @AppStorage(ZapSlide.storageKey) private var zapSlide: ZapSlide = .defaultValue
-    @AppStorage(FluxPointerSpeed.storageKey) private var pointerSpeed: FluxPointerSpeed = .defaultValue
-    @AppStorage(FluxPointerSize.storageKey) private var pointerSize: FluxPointerSize = .defaultValue
-    @AppStorage(FluxPointerShape.storageKey) private var pointerShape: FluxPointerShape = .defaultValue
-    @AppStorage(FluxPointerAcceleration.storageKey) private var pointerAcceleration: FluxPointerAcceleration = .defaultValue
-    @AppStorage(FluxPointerColor.storageKey) private var pointerColor: FluxPointerColor = .defaultValue
+    @FluxSetting(FluxRemoteMode.storageKey) private var remoteMode: FluxRemoteMode = .defaultValue
+    @FluxSetting(FluxRemoteMode.toggleKey) private var remoteToggles = FluxRemoteMode.toggleDefault
+    @FluxSetting(ZapSlide.storageKey) private var zapSlide: ZapSlide = .defaultValue
+    @FluxSetting(FluxPointerSpeed.storageKey) private var pointerSpeed: FluxPointerSpeed = .defaultValue
+    @FluxSetting(FluxPointerSize.storageKey) private var pointerSize: FluxPointerSize = .defaultValue
+    @FluxSetting(FluxPointerShape.storageKey) private var pointerShape: FluxPointerShape = .defaultValue
+    @FluxSetting(FluxPointerAcceleration.storageKey) private var pointerAcceleration: FluxPointerAcceleration = .defaultValue
+    @FluxSetting(FluxPointerColor.storageKey) private var pointerColor: FluxPointerColor = .defaultValue
     #endif
     #if os(tvOS)
     /// Page under the remote: walking the list shows each page at once.
@@ -779,7 +785,7 @@ struct PlaybackSettingsView: View {
             .fluxSheet(isPresented: $personalSheet) { PersonalLibraryPanel(library: library, playback: playback) }
                 section("Défilement du catalogue", "Choisissez le sens de la grille continue. Le titre sélectionné reste visible.") {
                     DeskChoice(title: InterfaceLanguage.text("Défilement du catalogue"), options: CatalogScrollAxis.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
-                               selection: $catalogueScrollAxis)
+                               selection: shownScrollAxis)
                 }
                 section("Ordre des titres", "La liste du fournisseur, les titres de A à Z, ou les plus récents d’abord quand le fournisseur les date.") {
                     DeskChoice(title: InterfaceLanguage.text("Ordre des titres"), options: CatalogOrder.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
@@ -968,7 +974,7 @@ struct PlaybackSettingsView: View {
     }
 
     private var chosenLocale: Locale {
-        Locale(identifier: InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system"))
+        Locale(identifier: InterfaceLanguage.current)
     }
     /// 25 stays 25; 29.97 says so.
     private func decimal(_ value: Double, digits: Int = 2) -> String {
@@ -1061,7 +1067,7 @@ struct PlaybackSettingsView: View {
         guard let told = source.subscription else { return nil }
         var terms: [String] = []
         if let end = told.expires {
-            let code = InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
+            let code = InterfaceLanguage.current
             let day = end.formatted(Date.FormatStyle(date: .long, time: .omitted).locale(Locale(identifier: code)))
             terms.append(InterfaceLanguage.format("Abonnement jusqu’au %@", day))
         }
@@ -2020,7 +2026,7 @@ struct PlaybackSettingsView: View {
                 Text("Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube, et le numéro du film à The Movie Database quand sa clé est enregistrée ci-dessous. Le film lui-même n’est jamais lu à leur place.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 tmdbKeyRow
-                DeskChoice(title: "Taille des cartes", options: [("cinema", "Grand écran"), ("compact", "Compacte")], selection: $density)
+                CatalogLookChoices()
             }
             #if !os(tvOS)
             section("Télécommande à l’écran", "La télécommande dessinée sur le catalogue, et son allure.") {
@@ -2031,7 +2037,7 @@ struct PlaybackSettingsView: View {
             #endif
             section("Apparence par défaut", "Réinitialiser l’apparence de tous les écrans.") {
                 Button {
-                    artwork = true; onlineTrailers = true; density = "cinema"
+                    artwork = true; onlineTrailers = true; resetCatalogLook()
                     cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
                     selectionShade = SelectionShade.defaultValue
                     selectionColor = .defaultValue
@@ -2043,7 +2049,7 @@ struct PlaybackSettingsView: View {
                 .deskKey()
                 .accessibilityIdentifier("settings-appearance-reset")
                 .deskTarget("appearance-reset") {
-                    artwork = true; onlineTrailers = true; density = "cinema"
+                    artwork = true; onlineTrailers = true; resetCatalogLook()
                     cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
                     selectionShade = SelectionShade.defaultValue
                     selectionColor = .defaultValue
@@ -2052,6 +2058,10 @@ struct PlaybackSettingsView: View {
                 }
             }
         }
+    }
+
+    private func resetCatalogLook() {
+        for key in [FluxAppearance.densityKey, CatalogLook.storageKey, CatalogSpacing.storageKey] { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     /// Full native language pills in the app's own style — the two interface

@@ -263,10 +263,10 @@ enum ListLoadingSmoke {
             components.queryItems = [URLQueryItem(name: "sample", value: String(sample))]
             let poster = components.url!
             let imageStart = now()
-            let image = await ArtworkLoader.load(poster, caseHD: true)
+            let image = await ArtworkLoader.load(poster, size: .large)
             let firstImageMS = (now() - imageStart) * 1000
             let cachedStart = now()
-            let reused = await ArtworkLoader.load(poster, caseHD: true)
+            let reused = await ArtworkLoader.load(poster, size: .large)
             let cachedImageMS = (now() - cachedStart) * 1000
             try require(image != nil && reused === image, "the usable HD artwork was not retained")
             print(String(format: "DETAIL_METADATA sample=%d coldMS=%.3f warmMS=%.3f diskMS=%.3f imageMS=%.3f cachedImageMS=%.3f",
@@ -338,7 +338,7 @@ enum ListLoadingSmoke {
         let told = await later.info(for: film), again = try await later.seasons(for: series)
         try require(told.details.synopsis == "Synopsis du film 3" && again == episodes && asked("get_vod_info") == 1,
                     "the next launch without its provider: \(told.details.synopsis ?? "no story"), \(again.count)")
-        let picture = await ArtworkLoader.load(cover, wallpaper: true)
+        let picture = await ArtworkLoader.load(cover, size: .large)
         try require(picture != nil && asked("cover") == 1, "the picture of the disk")
         try await until("a preparation without anything missing") { later.preparation.phase == .done }
         try require(later.preparation.wanted == 0, "\(later.preparation.wanted) asked again")

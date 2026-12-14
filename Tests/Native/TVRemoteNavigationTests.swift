@@ -4915,6 +4915,258 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE another profile closed its panel, started the screens again and left the remote on them")
     }
 
+    /// The choice of a setting that bears this name, under this question.
+    private func choice(_ question: String, _ option: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", question + " : " + option)).firstMatch
+    }
+
+    /// A long press on a cover offers, above its lists, what can be done with
+    /// the title and with the look of the catalogue, which changes behind the
+    /// panel (David, 14/12).
+    @MainActor
+    func testAHeldCoverActsOnItsTitleAndChangesTheLookOfTheCatalogue() {
+        let app = launch("movies-many")
+        defer { app.terminate() }
+        let question = "Présentation des films et des séries", id = "fixture-movie-1"
+        let card = element("catalog-card-" + id, in: app), list = element("favorite-list-0", in: app)
+        assertFocus(card, logical: id, in: app)
+        let sleeve = card.frame.size
+        XCUIRemote.shared.press(.select, forDuration: 0.9)
+        assertFocus(list, in: app)
+        let seen = element("favorite-action-watched", in: app), look = element("favorite-action-look", in: app)
+        for key in ["play", "open", "watched", "hide", "look", "more"] {
+            XCTAssertTrue(appears(element("favorite-action-" + key, in: app)), "The panel does not offer « \(key) ».")
+        }
+        retainScreenshot("actions-01-panel", in: app)
+        XCUIRemote.shared.press(.up)
+        XCTAssertFalse(holdsFocus(list), "Up from the first list does not reach the keys above it.")
+        for _ in 0..<6 where !holdsFocus(seen) { XCUIRemote.shared.press(.left) }
+        for _ in 0..<6 where !holdsFocus(seen) { XCUIRemote.shared.press(.right) }
+        assertFocus(seen, in: app)
+        XCTAssertEqual(seen.label, "Marquer comme vu")
+        XCUIRemote.shared.press(.select)
+        assertCondition("label == 'Marquer comme non vu'", on: seen, in: app)
+        assertFocus(seen, in: app)
+        retainScreenshot("actions-02-watched", in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("label == 'Marquer comme vu'", on: seen, in: app)
+
+        // The display: each choice acts behind its panel, which opens on the
+        // one in use, and Menu gives the remote back to the title.
+        func display(from current: String, choosing next: String, _ picture: String) -> CGSize {
+            assertFocus(list, in: app)
+            XCUIRemote.shared.press(.up)
+            for _ in 0..<6 where !holdsFocus(look) { XCUIRemote.shared.press(.right) }
+            for _ in 0..<6 where !holdsFocus(look) { XCUIRemote.shared.press(.left) }
+            XCUIRemote.shared.press(.select)
+            assertCondition("exists == false", on: list, in: app)
+            let used = choice(question, current, in: app), wanted = choice(question, next, in: app)
+            XCTAssertTrue(appears(used))
+            assertCondition("hasFocus == true", on: used, in: app)
+            XCTAssertEqual(used.value as? String, "Sélectionné")
+            // They stand on two lines, read as a line is.
+            for _ in 0..<4 where !wanted.hasFocus {
+                XCUIRemote.shared.press(wanted.frame.minY > used.frame.maxY && !wanted.hasFocus && used.hasFocus ? .down : .right)
+            }
+            for _ in 0..<2 where !wanted.hasFocus { XCUIRemote.shared.press(.left) }
+            assertCondition("hasFocus == true", on: wanted, in: app)
+            XCUIRemote.shared.press(.select)
+            assertCondition("value == 'Sélectionné'", on: wanted, in: app)
+            Thread.sleep(forTimeInterval: 0.8)
+            retainScreenshot("affichage-" + picture, in: app)
+            XCUIRemote.shared.press(.menu)
+            assertCondition("exists == false", on: wanted, in: app)
+            assertFocus(card, logical: id, in: app)
+            retainScreenshot("affichage-" + picture + "-retour", in: app)
+            return card.frame.size
+        }
+        XCUIRemote.shared.press(.down)
+        let large = display(from: "Jaquettes", choosing: "Grandes jaquettes", "01-grandes")
+        XCTAssertGreaterThan(large.width, sleeve.width * 1.2, "The large sleeves are no larger.")
+        XCUIRemote.shared.press(.select, forDuration: 0.9)
+        let wide = display(from: "Grandes jaquettes", choosing: "Cartes larges", "02-cartes")
+        XCTAssertGreaterThan(wide.width, wide.height, "A wide card is taller than wide.")
+        XCUIRemote.shared.press(.select, forDuration: 0.9)
+        let row = display(from: "Cartes larges", choosing: "Liste", "03-liste")
+        XCTAssertGreaterThan(row.width, 3 * row.height, "The list does not stand in rows.")
+        let place = card.frame
+        XCUIRemote.shared.press(.down)
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertFalse(holdsFocus(card), "Down stays on the first row of the list.")
+        XCUIRemote.shared.press(.up)
+        assertFocus(card, logical: id, in: app)
+        XCTAssertEqual(card.frame.minX, place.minX, accuracy: 2)
+        XCUIRemote.shared.press(.select)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        XCUIRemote.shared.press(.menu)
+        assertFocus(card, logical: id, in: app)
+
+        // What takes the title away asks twice, then the remote is beside it.
+        XCUIRemote.shared.press(.select, forDuration: 0.9)
+        assertFocus(list, in: app)
+        XCUIRemote.shared.press(.up)
+        let hide = element("favorite-action-hide", in: app)
+        for _ in 0..<6 where !holdsFocus(hide) { XCUIRemote.shared.press(.right) }
+        for _ in 0..<6 where !holdsFocus(hide) { XCUIRemote.shared.press(.left) }
+        XCUIRemote.shared.press(.select)
+        assertCondition("label == 'Confirmer'", on: hide, in: app)
+        retainScreenshot("actions-03-confirm", in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == false", on: list, in: app)
+        assertCondition("exists == false", on: card, in: app)
+        assertFocus(element("catalog-card-fixture-movie-2", in: app), logical: "fixture-movie-2", in: app)
+        retainScreenshot("actions-04-hidden", in: app)
+        print("PASS: TV_REMOTE a held cover was marked, changed the look of the catalogue behind its panel, and left the catalogue when asked twice")
+    }
+
+    /// With the dock on every screen the catalogue goes from left to right:
+    /// each look is walked that way, down to the dock and back.
+    @MainActor
+    func testEveryLookOfTheCatalogueIsWalkedSideways() {
+        for (look, spacing) in [("large", "airy"), ("wide", "tight"), ("list", "tight"), ("sleeves", "wide")] {
+            let app = launch("movies-many", environment: ["FLUX_UI_LOOK": look, "FLUX_UI_SPACING": spacing, "FLUX_UI_CATALOG_AXIS": "standard"])
+            func title(_ index: Int) -> XCUIElement { element("catalog-card-fixture-movie-\(index)", in: app) }
+            func logical() -> Int? {
+                (element("flux-catalog-logical-focus", in: app).value as? String).flatMap { Int($0.replacingOccurrences(of: "fixture-movie-", with: "")) }
+            }
+            assertFocus(title(1), logical: "fixture-movie-1", in: app)
+            retainScreenshot("cote-\(look)-01", in: app)
+            XCUIRemote.shared.press(.right)
+            Thread.sleep(forTimeInterval: 0.6)
+            guard let next = logical(), next > 1 else { return XCTFail("Right does not reach the next column in the look \(look).") }
+            let rows = next - 1
+            let height = title(1 + rows).frame.midY
+            for step in 2...10 {
+                XCUIRemote.shared.press(.right)
+                let index = 1 + step * rows
+                assertFocus(title(index), logical: "fixture-movie-\(index)", in: app)
+                let cell = title(index).frame
+                XCTAssertTrue(app.frame.contains(cell), "A column of the look \(look) is cut: \(cell)")
+                XCTAssertEqual(cell.midY, height, accuracy: 3, "Right changed the row in the look \(look).")
+            }
+            retainScreenshot("cote-\(look)-02-dix-colonnes", in: app)
+            // Down to the last row of the column, then the dock.
+            let here = 1 + 10 * rows, foot = (here / rows) * rows + rows - 1
+            var index = here
+            while index < foot {
+                XCUIRemote.shared.press(.down)
+                index += 1
+                assertFocus(title(index), logical: "fixture-movie-\(index)", in: app)
+            }
+            // Down from the last row: the icon of the bar under the title.
+            XCUIRemote.shared.press(.down)
+            assertCondition("NOT (value BEGINSWITH 'fixture-movie-')", on: element("flux-catalog-logical-focus", in: app), in: app)
+            XCTAssertTrue(Self.dockKeys.contains { holdsFocus(element($0, in: app)) }, "Down from the last row does not lead to the bar in the look \(look).")
+            XCUIRemote.shared.press(.up)
+            Thread.sleep(forTimeInterval: 0.6)
+            guard let back = logical() else { return XCTFail("Up from the dock does not lead to a title in the look \(look).") }
+            assertFocus(title(back), logical: "fixture-movie-\(back)", in: app)
+            // An arrow held to the dock gives the same title back.
+            XCUIRemote.shared.press(.down, forDuration: 0.8)
+            assertFocus(element("navigation-tab-movie", in: app), logical: "tab-movie", in: app)
+            XCUIRemote.shared.press(.up)
+            assertFocus(title(back), logical: "fixture-movie-\(back)", in: app)
+            XCUIRemote.shared.press(.select)
+            assertFocus(element("media-detail-play", in: app), in: app)
+            XCUIRemote.shared.press(.menu)
+            assertFocus(title(back), logical: "fixture-movie-\(back)", in: app)
+            for _ in 0..<3 { XCUIRemote.shared.press(.left) }
+            assertFocus(title(back - 3 * rows), logical: "fixture-movie-\(back - 3 * rows)", in: app)
+            retainScreenshot("cote-\(look)-03-retour", in: app)
+            app.terminate()
+            print("PASS: TV_REMOTE the look \(look), spacing \(spacing), was walked sideways over ten columns of \(rows), to the dock and back")
+        }
+    }
+
+    /// Presses that follow one another faster than the list scrolls are all
+    /// heard, from left to right as from top to bottom: the next column was
+    /// not built at the end of each page, the screen brought it, and two
+    /// presses in sixteen were lost. The screen is not built again for them.
+    @MainActor
+    func testQuickPressesSidewaysAreAllHeard() {
+        for (scenario, prefix) in [("movies-many", "fixture-movie-"), ("live-many", "fixture-live-")] {
+            let app = launch(scenario, environment: ["FLUX_UI_CATALOG_AXIS": "standard", "FLUX_UI_PROBE": "1"])
+            func logical() -> Int? {
+                (element("flux-catalog-logical-focus", in: app).value as? String).flatMap { Int($0.replacingOccurrences(of: prefix, with: "")) }
+            }
+            func rebuilt() -> Int {
+                let text = element("flux-probe", in: app).value as? String ?? ""
+                return text.split(separator: " ").first { $0.hasPrefix("screen=") }.flatMap { Int($0.dropFirst("screen=".count)) } ?? 0
+            }
+            let origin = prefix == "fixture-movie-" ? 1 : 0
+            let first = element((prefix == "fixture-movie-" ? "catalog-card-" : "live-channel-") + "\(prefix)\(origin)", in: app)
+            assertFocus(first, logical: "\(prefix)\(origin)", in: app)
+            XCUIRemote.shared.press(.right)
+            Thread.sleep(forTimeInterval: 1 * Self.patience)
+            guard let next = logical(), next > origin else { return XCTFail("Right does not reach the next column of \(scenario).") }
+            let rows = next - origin, before = rebuilt()
+            var column = 1
+            for (button, count) in [(XCUIRemote.Button.right, 16), (.left, 3), (.left, 6), (.right, 9), (.left, 16)] {
+                for _ in 0..<count { XCUIRemote.shared.press(button) }
+                column += button == .right ? count : -count
+                Thread.sleep(forTimeInterval: 1.5 * Self.patience)
+                XCTAssertEqual(logical(), origin + column * rows, "Of \(count) quick presses in \(scenario), some were not heard.")
+            }
+            let built = rebuilt() - before
+            XCTAssertLessThanOrEqual(built, 10, "Fifty presses in \(scenario) built the screen \(built) times.")
+            retainScreenshot("vite-\(scenario)", in: app)
+            app.terminate()
+            print("PASS: TV_REMOTE fifty quick presses sideways were all heard in \(scenario), \(rows) a column; the screen was built \(built) times")
+        }
+    }
+
+    /// Each look of the catalogue is walked as the shelf is: to the next
+    /// title, to the next row, to the dock, and back to the same title.
+    @MainActor
+    func testEveryLookOfTheCatalogueIsWalkedWithTheRemote() {
+        for (look, spacing) in [("sleeves", "tight"), ("large", "tight"), ("wide", "tight"), ("list", "airy"), ("sleeves", "wide")] {
+            let app = launch("movies-many", environment: ["FLUX_UI_LOOK": look, "FLUX_UI_SPACING": spacing])
+            let first = element("catalog-card-fixture-movie-1", in: app)
+            assertFocus(first, logical: "fixture-movie-1", in: app)
+            retainScreenshot("look-\(look)-\(spacing)-01", in: app)
+            let frame = first.frame
+            for other in ["catalog-card-fixture-movie-0", "catalog-card-fixture-movie-2"] {
+                let neighbour = element(other, in: app)
+                guard neighbour.exists else { continue }
+                XCTAssertFalse(neighbour.frame.insetBy(dx: 1, dy: 1).intersects(frame), "Two titles overlap in the look \(look).")
+            }
+            // Along the titles and back.
+            XCUIRemote.shared.press(.left)
+            assertFocus(element("catalog-card-fixture-movie-0", in: app), logical: "fixture-movie-0", in: app)
+            XCUIRemote.shared.press(.right)
+            assertFocus(first, logical: "fixture-movie-1", in: app)
+            // Down as many rows as ten presses go: each one moves the remote.
+            var columns = 0
+            for step in 1...10 {
+                XCUIRemote.shared.press(.down)
+                let logical = element("flux-catalog-logical-focus", in: app).value as? String ?? ""
+                guard let number = Int(logical.replacingOccurrences(of: "fixture-movie-", with: "")) else {
+                    return XCTFail("Down left the titles in the look \(look): \(logical)")
+                }
+                if step == 1 { columns = number - 1 }
+                XCTAssertGreaterThan(columns, 0)
+                XCTAssertEqual(number, 1 + step * columns, "Down does not go row by row in the look \(look).")
+                assertFocus(element("catalog-card-" + logical, in: app), logical: logical, in: app)
+                let screen = app.frame, cell = element("catalog-card-" + logical, in: app).frame
+                XCTAssertTrue(screen.contains(cell), "A row of the look \(look) is cut: \(cell)")
+            }
+            retainScreenshot("look-\(look)-\(spacing)-02-ten-rows-down", in: app)
+            let logical = element("flux-catalog-logical-focus", in: app).value as? String ?? ""
+            let here = element("catalog-card-" + logical, in: app)
+            XCUIRemote.shared.press(.down, forDuration: 0.8)
+            assertFocus(element("navigation-tab-movie", in: app), logical: "tab-movie", in: app)
+            XCUIRemote.shared.press(.up)
+            assertFocus(here, logical: logical, in: app)
+            XCUIRemote.shared.press(.select)
+            assertFocus(element("media-detail-play", in: app), in: app)
+            XCUIRemote.shared.press(.menu)
+            assertFocus(here, logical: logical, in: app)
+            retainScreenshot("look-\(look)-\(spacing)-03-back", in: app)
+            app.terminate()
+            print("PASS: TV_REMOTE the look \(look), spacing \(spacing), was walked over ten rows of \(columns) and to the dock and back")
+        }
+    }
+
     @MainActor
     func testSeriesAndChannelCoverHoldsLeaveTheNextShortPressAvailable() {
         for isSeries in [true, false] {

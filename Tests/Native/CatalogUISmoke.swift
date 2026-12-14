@@ -405,7 +405,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let restoredEpisodeID = "fixture-series-s12-e15"
         try require(seasons.first(where: { $0.number == 12 })?.episodes.contains(where: { $0.id == restoredEpisodeID }) == true,
                     "The requested S12/E15 restoration fixture is missing or has an unexpected identifier.")
-        defer { ArtworkLoader.cache.removeAllObjects() }
+        defer { ArtworkLoader.cache.removeAllObjects(); ArtworkLoader.largeCache.removeAllObjects() }
         // The first Right enters the language row. At the reference window
         // size, the 23rd Down reaches the last control of Appearance.
         let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 23)
@@ -421,6 +421,16 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                      defaults: [SelectionShade.storageKey: SelectionShade.none.rawValue]),
             Scenario(kind: .movie, filename: "catalog-dvd-vhs-shade-strong.png",
                      defaults: [SelectionShade.storageKey: SelectionShade.strong.rawValue]),
+            // The other ways the films stand in their catalogue (David, 14/12).
+            Scenario(kind: .movie, filename: "catalog-look-large.png", manyFilms: true, defaults: [CatalogLook.storageKey: CatalogLook.large.rawValue]),
+            Scenario(kind: .movie, filename: "catalog-look-wide.png", manyFilms: true, defaults: [CatalogLook.storageKey: CatalogLook.wide.rawValue]),
+            Scenario(kind: .movie, filename: "catalog-look-wide-compact.png", manyFilms: true,
+                     defaults: [CatalogLook.storageKey: CatalogLook.wide.rawValue, FluxAppearance.densityKey: "compact"]),
+            Scenario(kind: .movie, filename: "catalog-look-list.png", manyFilms: true, defaults: [CatalogLook.storageKey: CatalogLook.list.rawValue]),
+            Scenario(kind: .movie, filename: "catalog-look-list-compact.png", manyFilms: true,
+                     defaults: [CatalogLook.storageKey: CatalogLook.list.rawValue, FluxAppearance.densityKey: "compact"]),
+            Scenario(kind: .movie, filename: "catalog-look-airy.png", manyFilms: true, defaults: [CatalogSpacing.storageKey: CatalogSpacing.airy.rawValue]),
+            Scenario(kind: .movie, filename: "catalog-look-spaced.png", manyFilms: true, defaults: [CatalogSpacing.storageKey: CatalogSpacing.wide.rawValue]),
             Scenario(kind: .movie, filename: "movie-detail.png", detail: true),
             Scenario(kind: .series, filename: "series-seasons.png"),
             Scenario(kind: .series, filename: "series-episode-detail.png", season: 12, detail: true),
@@ -2349,8 +2359,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     }
 
     private static func cache(_ image: CGImage, at url: URL) {
-        ArtworkLoader.cache.setObject(FluxBitmap(image), forKey: url.absoluteString as NSString,
-                                     cost: image.bytesPerRow * image.height)
+        for cache in [ArtworkLoader.cache, ArtworkLoader.largeCache] {
+            cache.setObject(FluxBitmap(image), forKey: url.absoluteString as NSString, cost: image.bytesPerRow * image.height)
+        }
     }
 
     @MainActor private static func capture(_ view: NSView, window: NSWindow, to url: URL) async throws {

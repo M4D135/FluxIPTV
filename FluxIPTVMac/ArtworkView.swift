@@ -149,18 +149,29 @@ enum ArtworkLoader {
         #endif
         return cache
     }()
-    static let wallpaperCache: NSCache<NSString, FluxBitmap> = {
+    /// Those that are drawn large: a screen of them, and what comes next.
+    static let largeCache: NSCache<NSString, FluxBitmap> = {
         let cache = NSCache<NSString, FluxBitmap>()
-        cache.countLimit = 8
-        cache.totalCostLimit = 16 * 1024 * 1024
+        cache.countLimit = 60
+        #if os(iOS)
+        cache.totalCostLimit = 48 * 1024 * 1024
+        #else
+        cache.totalCostLimit = 96 * 1024 * 1024
+        #endif
         return cache
     }()
-    static let caseCache: NSCache<NSString, FluxBitmap> = {
-        let cache = NSCache<NSString, FluxBitmap>()
-        cache.countLimit = 3
-        cache.totalCostLimit = 16 * 1024 * 1024
-        return cache
-    }()
+    /// What a picture is decoded for.
+    enum Size: Sendable {
+        /// A sleeve among others, a logo, a face.
+        case sleeve
+        /// A large sleeve, a wide card.
+        case large
+
+        var pixels: Int { self == .large ? 1024 : 512 }
+        /// The finest that this device shows any use of: a point of the
+        /// screen of a modest television is one pixel.
+        static var finest: Size { FluxGraphics.device.modest ? .sleeve : .large }
+    }
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
@@ -197,13 +208,17 @@ enum ArtworkLoader {
         return URLSession(configuration: configuration)
     }()
 
-    static func cached(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) -> FluxBitmap? { (caseHD ? caseCache : wallpaper ? wallpaperCache : cache).object(forKey: url.absoluteString as NSString) }
+    private static func cache(of size: Size) -> NSCache<NSString, FluxBitmap> { size == .large ? largeCache : cache }
+    static func cached(_ url: URL, size: Size = .sleeve) -> FluxBitmap? { cache(of: size).object(forKey: url.absoluteString as NSString) }
 
-    /// The largest picture already decoded for this address, whatever it
-    /// was decoded for: the sleeve of the catalogue, a wallpaper, a fiche.
-    static func anyCached(_ url: URL) -> FluxBitmap? {
-        let key = url.absoluteString as NSString
-        return caseCache.object(forKey: key) ?? wallpaperCache.object(forKey: key) ?? cache.object(forKey: key)
+    /// The largest picture already decoded for this address, whatever it was
+    /// decoded for: `width` pixels wide at least, or all that there is of it.
+    static func anyCached(_ url: URL, width: Int = 0) -> FluxBitmap? {
+        for size in [Size.large, .sleeve] {
+            guard let found = cached(url, size: size) else { continue }
+            if found.image.width >= width || max(found.image.width, found.image.height) < size.pixels { return found }
+        }
+        return nil
     }
 
     /// The bytes of a picture of the web, within the connections that the
@@ -231,43 +246,40 @@ enum ArtworkLoader {
 
     /// Loads these pictures in memory, in this order, on half of the
     /// connections: those of what shows keep the other half.
-    static func prepare(_ urls: [URL]) async {
+    static func prepare(_ urls: [URL], size: Size = .sleeve) async {
         await withTaskGroup(of: Void.self) { group in
             var remaining = urls.makeIterator()
             func next() -> URL? {
-                while let url = remaining.next() { if cached(url) == nil, !misses.holds(url) { return url } }
+                while let url = remaining.next() { if cached(url, size: size) == nil, !misses.holds(url) { return url } }
                 return nil
             }
             for _ in 0..<(connections / 2) {
                 guard let url = next() else { break }
-                group.addTask { _ = await load(url) }
+                group.addTask { _ = await load(url, size: size) }
             }
             while await group.next() != nil {
                 guard !Task.isCancelled, let url = next() else { continue }
-                group.addTask { _ = await load(url) }
+                group.addTask { _ = await load(url, size: size) }
             }
         }
     }
 
-    static func load(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) async -> FluxBitmap? {
-        if let image = cached(url, wallpaper: wallpaper, caseHD: caseHD) { return image }
+    static func load(_ url: URL, size: Size = .sleeve) async -> FluxBitmap? {
+        if let image = cached(url, size: size) { return image }
         guard reserve.isOpen || !misses.holds(url) else { return nil }
-        let key = (caseHD ? "case:" : wallpaper ? "wall:" : "thumb:") + url.absoluteString
-        return await flights.value(for: key) {
-            if let kept = await loadKept(url, wallpaper: wallpaper, caseHD: caseHD) { return kept }
+        return await flights.value(for: "\(size.pixels):" + url.absoluteString) {
+            if let kept = await loadKept(url, size: size) { return kept }
             guard !misses.holds(url), await gate.acquire() else { return nil }
-            let result = await loadWithinBudget(url, wallpaper: wallpaper, caseHD: caseHD)
+            let result = await loadWithinBudget(url, size: size)
             await gate.release()
             return result
         }
     }
 
-    private static func pixels(wallpaper: Bool, caseHD: Bool) -> Int { caseHD ? 1536 : wallpaper ? 1024 : 512 }
-
     /// The picture that the device kept of `url`, if it did.
-    private static func loadKept(_ url: URL, wallpaper: Bool, caseHD: Bool) async -> FluxBitmap? {
+    private static func loadKept(_ url: URL, size: Size) async -> FluxBitmap? {
         guard reserve.isOpen, await readers.acquire() else { return nil }
-        let pixels = pixels(wallpaper: wallpaper, caseHD: caseHD)
+        let pixels = size.pixels
         let worker = Task.detached(priority: .utility) { () -> FluxBitmap? in
             guard !Task.isCancelled, let data = reserve.read(url, pixels: pixels) else { return nil }
             guard let bitmap = decode(data, pixels: pixels) else {
@@ -280,13 +292,12 @@ enum ArtworkLoader {
         let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
         await readers.release()
         guard !Task.isCancelled, let result else { return nil }
-        remember(result, for: url, wallpaper: wallpaper, caseHD: caseHD)
+        remember(result, for: url, size: size)
         return result
     }
 
-    private static func remember(_ bitmap: FluxBitmap, for url: URL, wallpaper: Bool, caseHD: Bool) {
-        (caseHD ? caseCache : wallpaper ? wallpaperCache : cache)
-            .setObject(bitmap, forKey: url.absoluteString as NSString, cost: bitmap.image.bytesPerRow * bitmap.image.height)
+    private static func remember(_ bitmap: FluxBitmap, for url: URL, size: Size) {
+        cache(of: size).setObject(bitmap, forKey: url.absoluteString as NSString, cost: bitmap.image.bytesPerRow * bitmap.image.height)
     }
 
     private static func thumbnail(_ data: Data, pixels: Int) -> CGImage? {
@@ -340,18 +351,18 @@ enum ArtworkLoader {
         }.value
     }
 
-    private static func loadWithinBudget(_ url:URL,wallpaper:Bool,caseHD:Bool) async -> FluxBitmap? {
-        guard !Task.isCancelled else {return nil}
+    private static func loadWithinBudget(_ url: URL, size: Size) async -> FluxBitmap? {
+        guard !Task.isCancelled else { return nil }
         // Re-check after waiting; another view may have filled the cache.
-        if let image = cached(url,wallpaper:wallpaper,caseHD:caseHD) {return image}
+        if let image = cached(url, size: size) { return image }
         guard let data = await transfer(url), !Task.isCancelled else { return nil }
-        let pixels = pixels(wallpaper: wallpaper, caseHD: caseHD)
+        let pixels = size.pixels
         let worker = Task.detached(priority: .utility) { decode(data, pixels: pixels) }
         let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
         guard !Task.isCancelled else { return nil }
         // An answer that is no picture.
         guard let result else { misses.record(.failed, for: url); return nil }
-        remember(result, for: url, wallpaper: wallpaper, caseHD: caseHD)
+        remember(result, for: url, size: size)
         // It shows first, and is kept after.
         Task.detached(priority: .background) { _ = keep(data, for: url, pixels: pixels, drawn: result.image) }
         return result
@@ -368,14 +379,14 @@ enum ArtworkLoader {
     /// The list is left: a stream that opens has the network to itself.
     static func stop() { work?.cancel(); work = nil }
 
-    static func prepare(_ urls: [URL]) {
+    static func prepare(_ urls: [URL], size: ArtworkLoader.Size = .sleeve) {
         work?.cancel()
         work = Task {
             // The pictures of the rows that show go first, and nothing is
             // asked for while a list is running past.
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled else { return }
-            await ArtworkLoader.prepare(urls)
+            await ArtworkLoader.prepare(urls, size: size)
         }
     }
 }
@@ -383,6 +394,7 @@ enum ArtworkLoader {
 struct ArtworkView<Placeholder: View>: View {
     let url: URL?
     let fit: Bool
+    let size: ArtworkLoader.Size
     let placeholder: Placeholder
     @Environment(\.fluxArtwork) private var artworkEnabled
     @State private var held = Held()
@@ -396,9 +408,10 @@ struct ArtworkView<Placeholder: View>: View {
         var bitmap: FluxBitmap?
     }
 
-    init(url: URL?, fit: Bool, @ViewBuilder placeholder: () -> Placeholder) {
+    init(url: URL?, fit: Bool, size: ArtworkLoader.Size = .sleeve, @ViewBuilder placeholder: () -> Placeholder) {
         self.url = url
         self.fit = fit
+        self.size = size
         self.placeholder = placeholder()
     }
 
@@ -408,7 +421,9 @@ struct ArtworkView<Placeholder: View>: View {
         _ = arrivals
         guard artworkEnabled, let url else { return nil }
         if held.url == url, let bitmap = held.bitmap { return bitmap }
-        guard let cached = ArtworkLoader.cached(url) else { return nil }
+        // Decoded for another size, it shows until the one asked for comes:
+        // a change of look in the catalogue shows no empty sleeve.
+        guard let cached = ArtworkLoader.cached(url, size: size) else { return ArtworkLoader.anyCached(url) }
         held.url = url
         held.bitmap = cached
         return cached
@@ -428,7 +443,7 @@ struct ArtworkView<Placeholder: View>: View {
                 return
             }
             guard held.url != url || held.bitmap == nil else { return }
-            guard let loaded = await ArtworkLoader.load(url), !Task.isCancelled else { return }
+            guard let loaded = await ArtworkLoader.load(url, size: size), !Task.isCancelled else { return }
             held.url = url
             held.bitmap = loaded
             arrivals += 1

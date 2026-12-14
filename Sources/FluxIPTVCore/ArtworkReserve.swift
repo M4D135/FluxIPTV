@@ -87,7 +87,7 @@ public final class ArtworkReserve: @unchecked Sendable {
         guard isOpen, !data.isEmpty else { return false }
         let path = file(url, grain)
         try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let before = (try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0 ?? 0) }
+        let before = (try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
         guard (try? data.write(to: path, options: .atomic)) != nil else { return false }
         lock.lock()
         if let known = total { total = (known.count + (before == nil ? 1 : 0), known.bytes + Int64(data.count) - (before ?? 0)) }

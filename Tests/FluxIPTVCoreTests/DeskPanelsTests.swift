@@ -180,6 +180,27 @@ final class DeskPanelsTests: XCTestCase {
         XCTAssertEqual(rest(3 * pitch, from: 3 * pitch), 3 * pitch)
     }
 
+    func testAListFromLeftToRightShowsTheColumnThatComesNext() {
+        // Nine columns of 163.7 points. A television keeps 74 points beyond
+        // the title it reaches, less than half of a column: the list stood
+        // still, and the title on its edge.
+        let pitch = 163.7, frame = 9 * pitch + 8, length = 400 * pitch
+        func rest(_ proposed: Double, from current: Double) -> Double {
+            CatalogRowRest.offset(proposed: proposed, from: current, pitch: pitch, frame: frame, length: length, ahead: true)
+        }
+        XCTAssertEqual(rest(74, from: 0), pitch, accuracy: 0.001)
+        XCTAssertEqual(rest(pitch + 74, from: pitch), 2 * pitch, accuracy: 0.001)
+        XCTAssertEqual(rest(9 * pitch - 74, from: 9 * pitch), 8 * pitch, accuracy: 0.001)
+        // At rest, opened on a title, and at both ends.
+        XCTAssertEqual(rest(5 * pitch, from: 5 * pitch), 5 * pitch, accuracy: 0.001)
+        XCTAssertEqual(rest(5 * pitch + 5, from: 5 * pitch + 5), 5 * pitch, accuracy: 0.001)
+        XCTAssertEqual(rest(3 * pitch, from: 0), 3 * pitch, accuracy: 0.001)
+        XCTAssertEqual(rest(-74, from: pitch), 0)
+        XCTAssertEqual(rest(99_999, from: 0), length - frame, accuracy: 0.001)
+        // Two columns: the title reached comes in, and no further.
+        XCTAssertEqual(CatalogRowRest.offset(proposed: 735 + 74, from: 0, pitch: 735, frame: 1478, length: 73_500, ahead: true), 735)
+    }
+
     func testTheKeysSeeTheRowThatComesNext() {
         // Four rows in the frame: one more than the row reached is brought in.
         XCTAssertEqual(CatalogRowRest.revealed(row: 3, from: 2, rows: 4, count: 40), 4)

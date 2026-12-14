@@ -87,14 +87,14 @@ struct AppearanceStudio: View {
     private let start: String?
     @FocusState private var catcher: Bool
 
-    @AppStorage(FluxBackdropChoices.storageKey) private var storedBackdrops = ""
-    @AppStorage(FluxDockTheme.storageKey) private var dockAll: FluxDockTheme = .defaultValue
-    @AppStorage(FluxDockThemeChoices.storageKey) private var dockSpaces = ""
-    @AppStorage(FluxThemeScope.storageKey) private var themeScope: FluxThemeScope = .defaultValue
-    @AppStorage(MediaThemePreferences.cinemaKey) private var cinemaTheme: VideoClubTheme = .neo90
-    @AppStorage(MediaThemePreferences.seriesKey) private var seriesTheme: VideoClubTheme = .neo90
-    @AppStorage(MediaThemePreferences.tvKey) private var tvTheme: VideoClubTheme = .neo90
-    @AppStorage("fluxiptv.appearance.stage") private var stage: ProceduralCinema.Style = .orbit
+    @FluxSetting(FluxBackdropChoices.storageKey) private var storedBackdrops = ""
+    @FluxSetting(FluxDockTheme.storageKey) private var dockAll: FluxDockTheme = .defaultValue
+    @FluxSetting(FluxDockThemeChoices.storageKey) private var dockSpaces = ""
+    @FluxSetting(FluxThemeScope.storageKey) private var themeScope: FluxThemeScope = .defaultValue
+    @FluxSetting(MediaThemePreferences.cinemaKey) private var cinemaTheme: VideoClubTheme = .neo90
+    @FluxSetting(MediaThemePreferences.seriesKey) private var seriesTheme: VideoClubTheme = .neo90
+    @FluxSetting(MediaThemePreferences.tvKey) private var tvTheme: VideoClubTheme = .neo90
+    @FluxSetting("fluxiptv.appearance.stage") private var stage: ProceduralCinema.Style = .orbit
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.fluxRichMotion) private var richMotion
 
@@ -1162,7 +1162,7 @@ private struct StudioDock: View {
     let space: FluxSpace
     let palette: VideoClubTheme
     var count = 6
-    @AppStorage(FluxDockSelectionLook.storageKey) private var look: FluxDockSelectionLook = .defaultValue
+    @FluxSetting(FluxDockSelectionLook.storageKey) private var look: FluxDockSelectionLook = .defaultValue
 
     var body: some View {
         let metrics = FluxDockMetrics(.bottom)

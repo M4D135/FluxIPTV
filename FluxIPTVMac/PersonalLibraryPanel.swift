@@ -1,7 +1,7 @@
 import SwiftUI
 
 func personalText(_ french: String, _ english: String) -> String {
-    InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system") == "fr" ? french : english
+    InterfaceLanguage.current == "fr" ? french : english
 }
 
 extension View {
@@ -137,13 +137,9 @@ struct PersonalLibraryPanel: View {
         if !profile.isChild {
             Section(personalText("Organisation", "Organization")) {
                 if item.isSeriesCollection {
-                    let followed = profile.followedSeries.contains { $0.id == item.id }
+                    let followed = library.follows(item)
                     Button(followed ? personalText("Ne plus suivre", "Unfollow series") : personalText("Suivre cette série", "Follow series")) {
-                        update {
-                            if followed { $0.followedSeries.removeAll { $0.id == item.id } }
-                            else { $0.followedSeries.append(PersonalSeriesFollow(id: item.id, sourceID: item.sourceID.uuidString, name: item.name)) }
-                        }
-                        if !followed { Task { _ = try? await library.seasons(for: item) } }
+                        attempt { try library.follow(item, !followed) }
                     }
                 }
                 ForEach(profile.collections) { collection in

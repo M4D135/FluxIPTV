@@ -28096,6 +28096,230 @@
      }
     }
    }
+  },
+  "Affichage": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Affichage"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Display"
+     }
+    }
+   }
+  },
+  "Chaque choix se voit tout de suite dans le catalogue.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Chaque choix se voit tout de suite dans le catalogue."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Each choice shows at once in the catalog."
+     }
+    }
+   }
+  },
+  "Présentation des films et des séries": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Présentation des films et des séries"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Movie and series layout"
+     }
+    }
+   }
+  },
+  "Espace entre les titres": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Espace entre les titres"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Space between titles"
+     }
+    }
+   }
+  },
+  "Jaquettes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Jaquettes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Covers"
+     }
+    }
+   }
+  },
+  "Grandes jaquettes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Grandes jaquettes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Large covers"
+     }
+    }
+   }
+  },
+  "Cartes larges": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cartes larges"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Wide cards"
+     }
+    }
+   }
+  },
+  "Serré": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Serré"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tight"
+     }
+    }
+   }
+  },
+  "Large": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Large"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Wide"
+     }
+    }
+   }
+  },
+  "Lire": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lire"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play"
+     }
+    }
+   }
+  },
+  "Suivre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Suivre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Follow"
+     }
+    }
+   }
+  },
+  "Confirmer": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Confirmer"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Confirm"
+     }
+    }
+   }
+  },
+  "Autres options": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Autres options"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "More options"
+     }
+    }
+   }
+  },
+  "Titre masqué. Réglages › Bibliothèque › Ma bibliothèque le rend.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Titre masqué. Réglages › Bibliothèque › Ma bibliothèque le rend."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Title hidden. Settings › Library › My library brings it back."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

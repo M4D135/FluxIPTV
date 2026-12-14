@@ -38,8 +38,11 @@ import UIKit.UIGestureRecognizerSubclass
     /// sends the same one for a press of an arrow and for the least slide,
     /// and a thumb laid on the remote changed channel.
     func judgesSlide(_ direction: MoveCommandDirection) -> Bool {
-        guard zapSlide != nil, direction == .up || direction == .down else { return false }
-        return controller?.thumbSlides ?? false
+        guard let act = zapSlide, direction == .up || direction == .down, let controller, controller.thumbSlides else { return false }
+        // The press that follows a slide may be told here before the watch of
+        // the arrows has seen it: it changes channel all the same.
+        controller.onceArrowIsDown { act(direction == .up ? .up : .down) }
+        return true
     }
 
     /// The controllers of the pointer on screen, the last one above the
@@ -551,13 +554,13 @@ struct FluxPointerSettings: Equatable {
 
 /// The screens of a television, under the controller of the pointer.
 struct FluxRemoteHost<Content: View>: View {
-    @AppStorage(FluxRemoteMode.storageKey) private var mode = FluxRemoteMode.defaultValue.rawValue
-    @AppStorage(FluxRemoteMode.toggleKey) private var toggles = FluxRemoteMode.toggleDefault
-    @AppStorage(FluxPointerSpeed.storageKey) private var speed = FluxPointerSpeed.defaultValue.rawValue
-    @AppStorage(FluxPointerAcceleration.storageKey) private var acceleration = FluxPointerAcceleration.defaultValue.rawValue
-    @AppStorage(FluxPointerSize.storageKey) private var size = FluxPointerSize.defaultValue.rawValue
-    @AppStorage(FluxPointerShape.storageKey) private var shape = FluxPointerShape.defaultValue.rawValue
-    @AppStorage(FluxPointerColor.storageKey) private var color = FluxPointerColor.defaultValue.rawValue
+    @FluxSetting(FluxRemoteMode.storageKey) private var mode = FluxRemoteMode.defaultValue.rawValue
+    @FluxSetting(FluxRemoteMode.toggleKey) private var toggles = FluxRemoteMode.toggleDefault
+    @FluxSetting(FluxPointerSpeed.storageKey) private var speed = FluxPointerSpeed.defaultValue.rawValue
+    @FluxSetting(FluxPointerAcceleration.storageKey) private var acceleration = FluxPointerAcceleration.defaultValue.rawValue
+    @FluxSetting(FluxPointerSize.storageKey) private var size = FluxPointerSize.defaultValue.rawValue
+    @FluxSetting(FluxPointerShape.storageKey) private var shape = FluxPointerShape.defaultValue.rawValue
+    @FluxSetting(FluxPointerColor.storageKey) private var color = FluxPointerColor.defaultValue.rawValue
     @Environment(\.scenePhase) private var phase
     private let content: () -> Content
 
@@ -684,6 +687,10 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     fileprivate var thumbSlides: Bool {
         guard !thumbPresses else { return false }
         return pan.state == .began || pan.state == .changed || (slidAt >= 0 && ProcessInfo.processInfo.systemUptime < slidAt + 1)
+    }
+    /// Runs `act` if the command that has just come was that of an arrow.
+    fileprivate func onceArrowIsDown(_ act: @escaping () -> Void) {
+        Task { @MainActor [weak self] in if self?.arrowDown == true { act() } }
     }
     /// A control has been found under the pointer: the controls of the
     /// screens can be found. Until then a click is never held back.
