@@ -36,19 +36,31 @@ public final class ArtworkReserve: @unchecked Sendable {
     /// Where the files are counted and the oldest let go, apart from what draws.
     private let order = DispatchQueue(label: "flux.artwork.reserve", qos: .background)
     private var limit: Int64
-    /// What the files take, and how many they are; counted at the first need.
+    /// What the files take, and how many they are; as the last launch left
+    /// it, else counted at the first need.
     private var total: (count: Int, bytes: Int64)?
     private var ordering = false
+    /// When they were last gone through, and whether the tally of the folder
+    /// says what `total` does.
+    private var counted = Date.distantPast, tallied = false, tallyRead = false, tallying = false
+    /// What is written while they are being gone through, by the name of its
+    /// file, and what it weighs.
+    private var meanwhile: [String: Int64]?
+    /// What is being written, by the name of its file, and what a count that
+    /// ended since saw there: its weight, or -1 for nothing.
+    private var flying: [String: Int64?] = [:]
+    private let today: @Sendable () -> Date
 
-    public init(directory: URL, megabytes: Int = roomDefault) {
+    public init(directory: URL, megabytes: Int = roomDefault, today: @escaping @Sendable () -> Date = { Date() }) {
         self.directory = directory
+        self.today = today
         limit = Int64(max(0, megabytes)) * 1_000_000
     }
 
     /// Nothing is read nor written while no room is given.
     public var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return limit > 0 }
     /// Nothing more is worth preparing: what came first would go.
-    public var isFull: Bool { lock.lock(); defer { lock.unlock() }; return total.map { $0.bytes > limit / 10 * 9 } ?? false }
+    public var isFull: Bool { lock.lock(); defer { lock.unlock() }; return known().map { $0.bytes > limit / 10 * 9 } ?? false }
     public func give(megabytes: Int) {
         lock.lock(); limit = Int64(max(0, megabytes)) * 1_000_000; let none = limit == 0; lock.unlock()
         if none { removeAll() } else { putInOrder() }
@@ -87,11 +99,17 @@ public final class ArtworkReserve: @unchecked Sendable {
         guard isOpen, !data.isEmpty else { return false }
         let path = file(url, grain)
         try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let before = (try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
-        guard (try? data.write(to: path, options: .atomic)) != nil else { return false }
+        let name = path.lastPathComponent
+        lock.lock(); flying[name] = .some(nil); lock.unlock()
+        var before = (try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
+        let isWritten = (try? data.write(to: path, options: .atomic)) != nil
         lock.lock()
-        if let known = total { total = (known.count + (before == nil ? 1 : 0), known.bytes + Int64(data.count) - (before ?? 0)) }
+        if let seen = flying.removeValue(forKey: name) ?? nil { before = seen < 0 ? nil : seen }
+        guard isWritten else { lock.unlock(); return false }
+        meanwhile?[name] = Int64(data.count)
+        if let known = known() { total = (known.count + (before == nil ? 1 : 0), known.bytes + Int64(data.count) - (before ?? 0)) }
         let due = total.map { $0.bytes > limit } ?? true
+        moved()
         lock.unlock()
         if due { putInOrder() }
         return true
@@ -99,19 +117,66 @@ public final class ArtworkReserve: @unchecked Sendable {
 
     /// An address whose picture cannot be read leaves nothing behind.
     public func remove(_ url: URL) {
-        for grain in Grain.allCases { try? FileManager.default.removeItem(at: file(url, grain)) }
+        for grain in Grain.allCases {
+            let path = file(url, grain)
+            guard let size = try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize, (try? FileManager.default.removeItem(at: path)) != nil else { continue }
+            lock.lock()
+            meanwhile?[path.lastPathComponent] = nil
+            if let known = known() { total = (max(0, known.count - 1), max(0, known.bytes - Int64(size))) }
+            moved()
+            lock.unlock()
+        }
+    }
+
+    // MARK: The tally
+
+    /// The folder tells how many files it holds and what they weigh: there
+    /// may be thousands, and each launch went through them all to show one
+    /// figure. The tally leaves as soon as a file comes or goes, and is
+    /// written again when nothing more does: one that stands is true. It
+    /// goes with the folder when the system empties it.
+    private var tally: URL { directory.appendingPathComponent("compte") }
+    /// The system may take some of the files and not the others.
+    static let recount: TimeInterval = 7 * 86_400
+
+    /// Under the lock.
+    private func known() -> (count: Int, bytes: Int64)? {
+        if total == nil, !tallyRead {
+            tallyRead = true
+            let told = (try? String(contentsOf: tally, encoding: .utf8))?.split(separator: " ").compactMap { Int64($0) } ?? []
+            if told.count == 3, told[0] >= 0, told[1] >= 0 {
+                let date = Date(timeIntervalSince1970: TimeInterval(told[2])), age = today().timeIntervalSince(date)
+                if age >= -60, age < Self.recount { total = (Int(told[0]), told[1]); counted = date; tallied = true }
+            }
+        }
+        return total
+    }
+    /// Under the lock.
+    private func moved() {
+        if tallied || !tallyRead { try? FileManager.default.removeItem(at: tally) }
+        tallied = false; tallyRead = true
+        guard !tallying else { return }
+        tallying = true
+        order.asyncAfter(deadline: .now() + 10) { [self] in
+            lock.lock(); tallying = false; keepTally(); lock.unlock()
+        }
+    }
+    /// Under the lock.
+    private func keepTally() {
+        guard !tallied, let total, meanwhile == nil else { return }
+        tallied = (try? "\(total.count) \(total.bytes) \(Int64(counted.timeIntervalSince1970))".write(to: tally, atomically: true, encoding: .utf8)) != nil
     }
 
     public func removeAll() {
         order.sync {
             try? FileManager.default.removeItem(at: directory)
-            lock.lock(); total = (0, 0); lock.unlock()
+            lock.lock(); total = (0, 0); counted = today(); tallied = false; tallyRead = true; lock.unlock()
         }
     }
 
     /// How many pictures, and the room they take. Goes through them all the first time.
     public func census() -> (count: Int, bytes: Int64) {
-        lock.lock(); let known = total; lock.unlock()
+        lock.lock(); let known = known(); keepTally(); lock.unlock()
         if let known { return known }
         return order.sync { arrange() }
     }
@@ -129,16 +194,30 @@ public final class ArtworkReserve: @unchecked Sendable {
     func settle() { order.sync {} }
 
     @discardableResult private func arrange() -> (count: Int, bytes: Int64) {
-        lock.lock(); let room = limit; lock.unlock()
+        lock.lock(); let room = limit; meanwhile = [:]; lock.unlock()
         var found = files(), bytes = found.reduce(Int64(0)) { $0 + $1.size }, left = found.count
+        var gone = Set<String>()
         if bytes > room {
             found.sort { $0.seen < $1.seen }
             for file in found {
                 guard bytes > room / 10 * 9 else { break }
-                if (try? FileManager.default.removeItem(at: file.url)) != nil { bytes -= file.size; left -= 1 }
+                if (try? FileManager.default.removeItem(at: file.url)) != nil { bytes -= file.size; left -= 1; gone.insert(file.url.lastPathComponent) }
             }
         }
-        lock.lock(); total = (left, bytes); ordering = false; lock.unlock()
+        lock.lock(); defer { lock.unlock() }
+        // What came since may have been seen or not.
+        if let late = meanwhile, !late.isEmpty || !flying.isEmpty {
+            var seen: [String: Int64] = [:]
+            for file in found {
+                let name = file.url.lastPathComponent
+                if late[name] != nil || flying[name] != nil, !gone.contains(name) { seen[name] = file.size }
+            }
+            for (name, size) in late { if let known = seen[name] { bytes += size - known } else { left += 1; bytes += size } }
+            for name in flying.keys { flying[name] = .some(late[name] ?? seen[name] ?? -1) }
+        }
+        meanwhile = nil
+        total = (left, bytes); counted = today(); ordering = false; tallied = false; tallyRead = true
+        keepTally()
         return (left, bytes)
     }
 
@@ -146,8 +225,16 @@ public final class ArtworkReserve: @unchecked Sendable {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
         guard let all = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: keys) else { return [] }
         return all.compactMap { entry in
-            guard let url = entry as? URL, let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { return nil }
-            return (url, Int64(values.fileSize ?? 0), values.contentModificationDate ?? .distantPast)
+            guard let url = entry as? URL, let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                  url.lastPathComponent != tally.lastPathComponent else { return nil }
+            let date = values.contentModificationDate ?? .distantPast
+            // A file being written has a longer name until it is whole; one
+            // that was cut short keeps it for ever.
+            guard Grain.allCases.contains(where: { url.pathExtension == String($0.rawValue) }) else {
+                if today().timeIntervalSince(date) > 86_400 { try? FileManager.default.removeItem(at: url) }
+                return nil
+            }
+            return (url, Int64(values.fileSize ?? 0), date)
         }
     }
 }

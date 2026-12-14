@@ -118,7 +118,7 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
         completion = nil
         self.task = nil
         if !cancelled, !(accepted && error == nil) {
-            missed = status.map { (400..<500).contains($0) && $0 != 408 && $0 != 429 ? .refused : .failed } ?? .unreachable
+            missed = status.map { $0 == 404 || $0 == 410 ? .gone : (400..<500).contains($0) && $0 != 408 && $0 != 429 ? .refused : .failed } ?? .unreachable
         }
         lock.unlock()
         let result = accepted && !cancelled && error == nil ? body : nil
@@ -182,7 +182,7 @@ enum ArtworkLoader {
     }()
 
     /// What did not come lately, and is not asked for at each passage.
-    static let misses = ArtworkMisses()
+    static let misses = ArtworkMisses(file: FluxKept.folder("FluxCatalogues").appendingPathComponent("images-absentes"))
 
     /// What the device keeps of them, from one launch to the next.
     static let reserve = ArtworkReserve(directory: FluxKept.folder("FluxJaquettes"),
@@ -250,7 +250,7 @@ enum ArtworkLoader {
         if data != nil { misses.answered(url) }
         // A connection that is counted lets nothing be kept ahead: it says
         // nothing of the server, which answers what is on screen.
-        else if let miss = transfer.miss, !quietly || miss == .refused { misses.record(miss, for: url) }
+        else if let miss = transfer.miss, !quietly || miss == .refused || miss == .gone { misses.record(miss, for: url) }
         return data
     }
 
@@ -347,17 +347,21 @@ enum ArtworkLoader {
         return reserve.write(copy as Data, for: url, grain: .copy(for: pixels))
     }
 
+    /// What came of a picture kept ahead: the device has it, its server has
+    /// none, or said nothing of use.
+    enum Ahead: Sendable { case kept, absent, silent }
+
     /// Keeps the picture of `url` on the device without showing it, behind
     /// everything that is on screen. Nothing is drawn of it.
-    /// - Returns: whether the device has it now.
-    static func keepAhead(_ url: URL, pixels: Int = 512) async -> Bool {
-        if reserve.holds(url, pixels: pixels) { return true }
-        guard reserve.isOpen, let data = await transfer(url, quietly: true), !Task.isCancelled else { return false }
+    static func keepAhead(_ url: URL, pixels: Int = 512) async -> Ahead {
+        if reserve.holds(url, pixels: pixels) { return .kept }
+        guard reserve.isOpen, !Task.isCancelled else { return .silent }
+        guard let data = await transfer(url, quietly: true), !Task.isCancelled else { return misses.isGone(url) ? .absent : .silent }
         return await Task.detached(priority: .background) {
             // An answer that is no picture.
             guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache as String: false] as CFDictionary),
-                  CGImageSourceGetType(source) != nil, CGImageSourceGetCount(source) > 0 else { misses.record(.failed, for: url); return false }
-            return keep(data, for: url, pixels: pixels)
+                  CGImageSourceGetType(source) != nil, CGImageSourceGetCount(source) > 0 else { misses.record(.failed, for: url); return .silent }
+            return keep(data, for: url, pixels: pixels) ? .kept : .silent
         }.value
     }
 

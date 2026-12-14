@@ -168,7 +168,8 @@ enum FluxKept {
                 guard !Task.isCancelled else { break }
                 let item = plan.index.items[Int(place)]
                 if plan.ask != nil, item.kind == .movie || item.isSeriesCollection, item.xtreamStreamID != nil, !fresh.contains(item.id) { jobs.fiches.append(place) }
-                if plan.pictures, let url = item.logoURL, !url.isFileURL, asked.insert(url.absoluteString).inserted, !ArtworkLoader.reserve.holds(url) { jobs.pictures.append(url) }
+                if plan.pictures, let url = item.logoURL, !url.isFileURL, asked.insert(url.absoluteString).inserted,
+                   !ArtworkLoader.misses.holds(url), !ArtworkLoader.reserve.holds(url) { jobs.pictures.append(url) }
             }
             return jobs
         }.value
@@ -179,21 +180,26 @@ enum FluxKept {
 
     private func keepPictures(_ urls: [URL]) async throws {
         let width = BackgroundWork.reservePictures(modest: FluxGraphics.device.modest)
-        var next = 0, missed = 0
+        var next = 0, missed = 0, absent = 0
         while next < urls.count {
             try await rest()
             // What was kept first would go: the room is for what comes first.
             guard !ArtworkLoader.reserve.isFull else { count(urls.count - next); return }
             let some = Array(urls[next..<min(urls.count, next + width)])
-            let came = await withTaskGroup(of: Bool.self) { group in
+            let came = await withTaskGroup(of: ArtworkLoader.Ahead.self) { group in
                 for url in some { group.addTask(priority: .background) { await ArtworkLoader.keepAhead(url) } }
-                return await group.reduce(0) { $0 + ($1 ? 1 : 0) }
+                return await group.reduce(into: []) { $0.append($1) }
             }
             try Task.checkCancellation()
-            // Lists name many pictures that no longer exist: only a long run
-            // without one says that the network is gone.
-            missed = came == 0 ? missed + some.count : 0
-            guard missed < 60 else { throw Silence() }
+            // Lists name many pictures that no longer exist, and their server
+            // says so: a long run of silences tells that the network is gone,
+            // a much longer one of absences that this server has nothing.
+            if came.contains(.kept) { missed = 0; absent = 0 } else {
+                let silent = came.lazy.filter { $0 == .silent }.count
+                missed = silent == 0 ? 0 : missed + silent
+                absent += came.count - silent
+            }
+            guard missed < 60, absent < 600 else { throw Silence() }
             next += some.count; count(some.count)
         }
     }

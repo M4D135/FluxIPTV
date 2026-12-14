@@ -2535,7 +2535,7 @@ final class IPTVLibrary: ObservableObject {
     func emptyReserve() async {
         preparation.begin(nil)
         await titleReserve.removeAll()
-        await Task.detached(priority: .userInitiated) { ArtworkLoader.reserve.removeAll() }.value
+        await Task.detached(priority: .userInitiated) { ArtworkLoader.reserve.removeAll(); ArtworkLoader.misses.forget() }.value
         await preparation.measure(titleReserve)
     }
     private func correctedInfo(_ info: IPTVTitleInfo, for item: IPTVItem) -> IPTVTitleInfo {
@@ -2904,7 +2904,9 @@ final class IPTVLibrary: ObservableObject {
         writeBrowsingPreferences()
     }
 
+    /// Asked for by the user: the pictures that its list lacked may have come.
     func reloadSelected() {
+        Task.detached(priority: .utility) { ArtworkLoader.misses.forget() }
         if let id = selectedSourceID { Task { await selectSource(id, refresh: true) } }
     }
 

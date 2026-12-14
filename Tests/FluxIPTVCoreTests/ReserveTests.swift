@@ -138,6 +138,47 @@ final class ReserveTests: XCTestCase {
         XCTAssertNil(next.read(address(1), pixels: 512)); XCTAssertEqual(next.census().count, 0)
     }
 
+    /// The figure of Réglages does not go through thousands of files at each
+    /// launch: a file that the tally does not know of shows it.
+    func testThePicturesAreCountedOnceAWeek() throws {
+        final class Days: @unchecked Sendable { var day = Date() }
+        let days = Days()
+        func launch() -> ArtworkReserve { ArtworkReserve(directory: directory, today: { days.day }) }
+        let first = launch()
+        for n in 0..<5 { first.write(Data([1, 2]), for: address(n), grain: .whole) }
+        first.settle()
+        XCTAssertEqual(first.census().count, 5)
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("zz"), withIntermediateDirectories: true)
+        try Data([9, 9, 9]).write(to: directory.appendingPathComponent("zz/inconnue.0"))
+        XCTAssertEqual(launch().census().count, 5); XCTAssertEqual(launch().census().bytes, 10)
+        // Closed while a picture had just come: what is there is counted.
+        let cut = launch()
+        XCTAssertEqual(cut.census().count, 5)
+        cut.write(Data([4]), for: address(8), grain: .whole)
+        XCTAssertEqual(launch().census().count, 7)
+        let next = launch()
+        next.remove(address(8))
+        XCTAssertEqual(next.census().count, 6); XCTAssertEqual(next.census().bytes, 13)
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("zz/inconnue.0"))
+        XCTAssertEqual(launch().census().count, 6)
+        days.day += ArtworkReserve.recount + 1
+        XCTAssertEqual(launch().census().count, 5)
+        launch().removeAll()
+        XCTAssertEqual(launch().census().count, 0)
+    }
+
+    func testPicturesThatComeWhileTheyAreCountedAreCounted() async {
+        let reserve = ArtworkReserve(directory: directory)
+        for turn in 0..<8 {
+            await withTaskGroup(of: Void.self) { group in
+                for n in 0..<24 { group.addTask { reserve.write(Data(repeating: 1, count: n + 1), for: self.address(turn * 24 + n), grain: .whole) } }
+            }
+            reserve.settle()
+            XCTAssertEqual(reserve.census().count, (turn + 1) * 24)
+            XCTAssertEqual(reserve.census().bytes, Int64((turn + 1) * 300))
+        }
+    }
+
     func testTheOldestPicturesGoWhenTheRoomIsFull() throws {
         let reserve = ArtworkReserve(directory: directory, megabytes: 1)
         let picture = Data(repeating: 1, count: 100_000), start = Date().addingTimeInterval(-86_400 * 40)
