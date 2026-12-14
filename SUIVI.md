@@ -1,5 +1,64 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 14 décembre, soir · 0.9.70 (113), ÉTAT_INSTALLATION — lecteur Apple sans image, derniers vus et dossiers en grand, bibliothèques automatiques
+
+David, 14/12 : « le apple integré pour lelecteur vidéo ne marche pas, il sort que le son », puis quatre demandes à
+16 h 17. Enregistré en local seulement : ni poussé, ni publié.
+
+**Accueil et dock**
+- « quand on survole les derniers regardé serie film ou tv on affiche en grand la liste des derniers vus » : pointer un
+  titre regardé en dernier montre les derniers vus, la sorte pointée d'abord, et non plus la catégorie. « quand on survole
+  un dossier dans le dock on doit voir son contenu en grand aussi » : fait, avec les dossiers qu'il contient. « Autres »
+  montre ce qu'il cache. Le retour d'un film ouvert là ramène sur sa jaquette.
+- Réglages › Dock › « Derniers titres regardés » : aucun, 3, 5, 8 ou 12. Au-delà de 3, les icônes rapetissent avant que
+  rien n'aille dans « Autres ».
+- Bibliothèques automatiques (Réglages › Dock) : dernières chaînes, derniers films, dernières séries, films et séries à
+  reprendre, derniers films et dernières séries ajoutés. Chacune est masquée, dans les listes, ou aussi dans le dock, avec
+  5 à 30 titres. Aucune trace écrite d'une demande plus ancienne n'a été retrouvée : ce choix est le mien.
+- Maintenir OK sur un dossier du dock ouvrait les réglages, puis son éventail par-dessus au relâchement : corrigé.
+
+**Lecteur**
+- « guide tv le bouton je le verrai bien dans la barre a coté liste des chaines » : touche « Guide TV » à côté de
+  « Chaînes ». Le guide ouvert sur l'image ne laisse plus voir le nom de la chaîne derrière son titre.
+- « zapper en glissant c danger […] faut un glissage plus long » : il faut un long glissement franc. Réglages ›
+  Télécommande › Changer de chaîne : jamais, long ou petit glissement. Les appuis sur les flèches changent toujours.
+
+**Lecteur d'Apple : plus de son sans image**
+- Cause, mesurée au banc : ce lecteur ne montre pas l'HEVC d'une chaîne (le HLS d'un serveur Xtream est en MPEG-TS), ni
+  un film MP4 dont l'HEVC est étiqueté « hev1 ». Il en joue pourtant le son, 4 à 8 s pour une chaîne, une quinzaine pour
+  un film, avant que VLC prenne la suite. La 0.9.69 (`cb7655b`) avait rendu ce cas plus fréquent.
+- Avec « Apple AVPlayer » choisi dans Réglages › Vidéo, VLC ne prenait jamais la suite d'une chaîne. Un arrêt brutal de
+  l'app pendant VLC avait le même effet sur tout, jusqu'à ce qu'on efface le marqueur.
+- Maintenant : son et image arrivent ensemble ; sans image, VLC prend la suite au bout d'une seconde environ, et la
+  chaîne s'ouvre directement avec lui les fois suivantes. Le moteur choisi passe en premier, jamais seul. Une chaîne dont
+  le nom dit HEVC, UHD ou 4K s'ouvre avec VLC. Deux chaînes en HEVC n'envoient plus toute leur catégorie à VLC.
+- Réglages › Diagnostic : « Pas d'image ? Essayer avec VLC », et l'inverse.
+
+**Saccades : savoir d'où elles viennent**
+- Réglages › Diagnostic dit en clair si l'image a attendu le serveur, si l'appareil perd des images ou si l'écran n'est
+  pas à la bonne cadence, avec la marche à suivre, et garde les dernières lectures, sans titre ni adresse.
+- Apple TV : l'écran prend aussi la cadence d'un film ou d'un épisode lu par VLC (24, 25, 30), si « Adapter au contenu »
+  est activé dans les réglages de l'Apple TV.
+
+**Page web.** Mêmes étagères au-dessus du dock et même réglage. Les bibliothèques automatiques n'y sont pas.
+
+**Vérifié.**
+VERIFIE
+
+**Non vérifié.**
+- Rien de ce lot n'a tourné sur une vraie Apple TV, ni avec le fournisseur de David. Le codec de la chaîne qui n'avait que
+  le son chez lui n'est pas connu : seul le journal de « Chambre » montre que le lecteur d'Apple y a échoué le 14/12 à 12 h 45.
+- Le long glissement : un simulateur ne sait pas glisser. La mesure est essayée au calcul, pas au doigt.
+- iPhone et iPad : compilés, le lecteur n'a pas été regardé à l'écran.
+
+**Ce qui attend David.**
+1. Essayer le long glissement sur la vraie télécommande, et dire s'il est trop dur ou encore trop facile.
+2. Rouvrir une chaîne ou un film qui n'avait que le son. S'il manque encore l'image : Réglages › Diagnostic, « Pas
+   d'image ? Essayer avec VLC », et dire ce qu'affiche cette page.
+3. Réglages de l'Apple TV : « Adapter au contenu », fréquence d'images.
+4. Nouvelle installation après le 17/12 à 13 h 27 : le profil gratuit expire alors.
+5. Son accord avant tout envoi vers GitHub ou toute publication.
+
 ## 14 décembre · 0.9.69 (112), installée sur les deux Apple TV, non publiée — chaînes sans coupure visible, films qui reprennent aussitôt, relecture générale
 
 David, 13/12 : « le flux bugg en tv, optimise la fluidité à fond, … surtout sur l'apple tv chambre, le flux est saccadé
