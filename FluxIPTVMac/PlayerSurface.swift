@@ -1,35 +1,71 @@
 import SwiftUI
 import AVKit
+
+/// What a view shows a player with. A player has its picture in one layer at a
+/// time: given to another while the first still holds it, its picture may
+/// stand still under its sound. The first one lets go before the next takes
+/// it, and has it back when that one leaves before it does.
+@MainActor final class PlayerPicture {
+    let layer: AVPlayerLayer
+    private weak var player: AVPlayer?
+
+    private struct Place { weak var picture: PlayerPicture? }
+    /// Those that ask for a player: the last one shows it.
+    private final class Places { var all: [Place] = [] }
+    private static let places = NSMapTable<AVPlayer, Places>.weakToStrongObjects()
+
+    /// Where a player is seen at this moment.
+    static func layer(showing player: AVPlayer) -> AVPlayerLayer? {
+        places.object(forKey: player)?.all.last { $0.picture?.layer.player === player }?.picture?.layer
+    }
+
+    init(_ layer: AVPlayerLayer) {
+        self.layer = layer
+        layer.videoGravity = .resizeAspect
+    }
+
+    func show(_ next: AVPlayer?) {
+        guard player !== next else { return }
+        let last = player
+        player = next
+        if let next {
+            let places = Self.places.object(forKey: next) ?? Places()
+            for place in places.all where place.picture?.layer.player === next { place.picture?.layer.player = nil }
+            places.all = places.all.filter { $0.picture != nil } + [Place(picture: self)]
+            Self.places.setObject(places, forKey: next)
+        }
+        layer.player = next
+        guard let last, let places = Self.places.object(forKey: last) else { return }
+        places.all.removeAll { $0.picture == nil || $0.picture === self }
+        if let before = places.all.last?.picture, before.layer.player !== last { before.layer.player = last }
+    }
+}
+
 #if os(macOS)
 import AppKit
 #if FLUX_MAC_VLC
 import VLCKit
 #endif
 private final class AVLayerView: NSView {
-    let videoLayer = AVPlayerLayer()
+    let picture = PlayerPicture(AVPlayerLayer())
     override init(frame: CGRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
-        videoLayer.videoGravity = .resizeAspect
-        layer?.addSublayer(videoLayer)
+        layer?.addSublayer(picture.layer)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
-    override func layout() { super.layout(); CATransaction.begin(); CATransaction.setDisableActions(true); videoLayer.frame = bounds; CATransaction.commit() }
-    func setPlayer(_ player: AVPlayer) { if videoLayer.player !== player { videoLayer.player = player } }
+    override func layout() { super.layout(); CATransaction.begin(); CATransaction.setDisableActions(true); picture.layer.frame = bounds; CATransaction.commit() }
 }
 private struct NativeVideoSurface: NSViewRepresentable {
     let player: AVPlayer
-    var playback: PlaybackController? = nil
     func makeNSView(context: Context) -> AVLayerView {
         let view = AVLayerView(frame: .zero)
         updateNSView(view, context: context)
         return view
     }
-    func updateNSView(_ view: AVLayerView, context: Context) {
-        view.setPlayer(player)
-        playback?.pictureLayer = view.videoLayer
-    }
+    func updateNSView(_ view: AVLayerView, context: Context) { view.picture.show(player) }
+    static func dismantleNSView(_ view: AVLayerView, coordinator: ()) { view.picture.show(nil) }
 }
 #if FLUX_MAC_VLC
 private final class MacVideoView: NSView, VLCOutputHost {
@@ -72,20 +108,18 @@ private struct VLCVideoSurface: NSViewRepresentable {
 import UIKit
 private final class AVLayerView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
-    func setPlayer(_ player: AVPlayer) { let v = layer as! AVPlayerLayer; v.videoGravity = .resizeAspect; if v.player !== player { v.player = player }; backgroundColor = .black }
+    private(set) lazy var picture = PlayerPicture(layer as! AVPlayerLayer)
 }
 private struct NativeVideoSurface: UIViewRepresentable {
     let player: AVPlayer
-    var playback: PlaybackController? = nil
     func makeUIView(context: Context) -> AVLayerView {
         let view = AVLayerView()
+        view.backgroundColor = .black
         updateUIView(view, context: context)
         return view
     }
-    func updateUIView(_ view: AVLayerView, context: Context) {
-        view.setPlayer(player)
-        playback?.pictureLayer = view.layer as? AVPlayerLayer
-    }
+    func updateUIView(_ view: AVLayerView, context: Context) { view.picture.show(player) }
+    static func dismantleUIView(_ view: AVLayerView, coordinator: ()) { view.picture.show(nil) }
 }
 private final class VLCWindowView: UIView, VLCOutputHost {
     weak var controller: PlaybackController?
@@ -155,11 +189,11 @@ struct PlayerSurface: View {
         ZStack {
             Color.black
             #if os(macOS) && !FLUX_MAC_VLC
-            NativeVideoSurface(player: playback.player, playback: playback)
+            NativeVideoSurface(player: playback.player)
             #else
             Group {
                 if playback.engine == .native {
-                    NativeVideoSurface(player: playback.player, playback: playback)
+                    NativeVideoSurface(player: playback.player)
                 }
                 else { VLCVideoSurface(playback: playback) }
             }

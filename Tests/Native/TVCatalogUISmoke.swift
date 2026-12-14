@@ -293,6 +293,30 @@ enum MainStackWatermark {
     }
 }
 
+/// An evening on a television, as Réglages › Diagnostic tells it: a channel whose server cuts on a
+/// screen left at 60 Hz, another one without a fault, then a film.
+private enum JournalFixture {
+    static var data: Data {
+        func report(_ hour: Double, _ seconds: Int, _ size: (Int, Int), rate: Double, screen: Int) -> PlaybackReport {
+            var report = PlaybackReport()
+            report.engine = .vlc; report.state = .playing; report.live = true
+            report.openedAt = Date(timeIntervalSinceNow: -hour * 3600); report.openSeconds = seconds
+            report.firstPictureMS = 2300; report.width = size.0; report.height = size.1
+            report.frameRate = rate; report.screenRate = screen; report.observedBitrate = 5_640_000; report.bufferMS = 2950
+            report.displayedFrames = Int(Double(seconds) * rate); report.droppedFrames = 12
+            report.joins = 0; report.freezes = 0; report.frozenMS = 0
+            return report
+        }
+        var film = report(5, 6480, (1920, 1080), rate: 23.976, screen: 60)
+        film.engine = .apple; film.live = false; film.joins = nil; film.displayedFrames = nil
+        var cut = report(0.3, 754, (1920, 1080), rate: 25, screen: 60)
+        cut.joins = 3; cut.freezes = 2; cut.frozenMS = 14_200; cut.reconnects = 1
+        var journal = PlaybackJournal()
+        for report in [film, report(2, 3120, (1280, 720), rate: 50, screen: 50), cut] { journal.add(report) }
+        return (try? JSONEncoder().encode(journal)) ?? Data()
+    }
+}
+
 /// The script substitutes this entry point in a temporary repository copy. It
 /// hosts the real application views in a booted tvOS Simulator, including the
 /// system focus engine. It never loads saved accounts or remote media.
@@ -1809,6 +1833,9 @@ enum MainStackWatermark {
         }
         if let look = ProcessInfo.processInfo.environment["FLUX_UI_DOCK_LOOK"].flatMap(FluxDockSelectionLook.init(rawValue:)) {
             themed[FluxDockSelectionLook.storageKey] = look.rawValue
+        }
+        if ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "settings-diagnostic" {
+            themed[PlaybackJournal.storageKey] = JournalFixture.data
         }
         if ProcessInfo.processInfo.environment["FLUX_UI_PERFORMANCE"] != nil {
             themed[FluxQualityPreset.automaticKey] = false

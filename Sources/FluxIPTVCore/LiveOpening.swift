@@ -46,6 +46,10 @@ public struct LiveStreamMemory: Codable, Equatable, Sendable {
         case passing
         /// Not one byte, no picture in it, or a format it does not read.
         case lasting
+        /// Its video is in a format that player never reads there. It says
+        /// nothing of the other channels of the category: two of them in HEVC
+        /// left all the others to VLC.
+        case unreadable
 
         /// `silent`: nothing came in all the time it was given. `status`: the
         /// last answer of its server. `transient`: the network itself failed,
@@ -56,7 +60,7 @@ public struct LiveStreamMemory: Codable, Equatable, Sendable {
             else { self = transient ? .passing : .lasting }
         }
 
-        var weight: Int { self == .lasting ? 2 : 1 }
+        var weight: Int { self == .passing ? 1 : 2 }
     }
 
     private struct Entry: Codable, Equatable, Sendable {
@@ -85,11 +89,33 @@ public struct LiveStreamMemory: Codable, Equatable, Sendable {
     /// beyond what an Apple TV HD can do (David, 13/12: « le flux est saccadé
     /// sur toutes les chaines »). One bad moment therefore no longer leaves a
     /// whole category to VLC for good.
-    public func choice(for channel: IPTVItem, offersHLS: Bool = false, now: Date = Date()) -> LiveStreamChoice? {
-        let own = channels[Self.key(channel)], shared = groups[Self.groupKey(channel)]
+    /// `chosen`: the engine of Réglages › Vidéo. The player of Apple chosen
+    /// there begins everywhere but on a channel it has already failed to show.
+    public func choice(for channel: IPTVItem, offersHLS: Bool = false, chosen: PlaybackEngine? = nil,
+                       now: Date = Date()) -> LiveStreamChoice? {
+        guard chosen != .vlc else { return nil }
+        let own = channels[Self.key(channel)], shared = chosen == nil ? groups[Self.groupKey(channel)] : nil
         guard offersHLS else { return (own ?? shared)?.choice }
         if Self.holds(own, doubts: Self.channelDoubts, now: now) { return own?.choice }
+        if chosen == nil, Self.namesHEVC(channel) { return LiveStreamChoice(form: .ts, engine: .vlc) }
         return Self.holds(shared, doubts: Self.groupDoubts, now: now) ? shared?.choice : nil
+    }
+
+    /// Whether a channel says that it comes in HEVC: « TF1 HEVC », « CANAL+
+    /// UHD », « FR: H.265 ». The HLS an Xtream server makes is a transport
+    /// stream, where the player of Apple reads no HEVC: it would play the
+    /// sound alone.
+    public static func namesHEVC(_ channel: IPTVItem) -> Bool {
+        words(channel.name).contains { hevc.contains($0) || ["4K", "8K", "UHD"].contains($0) }
+            || words(channel.group).contains { hevc.contains($0) }
+    }
+    private static let hevc: Set<String> = ["HEVC", "H265", "X265"]
+    private static func words(_ text: String) -> [String] {
+        var text = text.uppercased()
+        for (cut, whole) in [("H.265", "H265"), ("H 265", "H265"), ("H-265", "H265"), ("X.265", "X265")] {
+            text = text.replacingOccurrences(of: cut, with: whole)
+        }
+        return text.split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
     private static func holds(_ entry: Entry?, doubts: Int, now: Date) -> Bool {
@@ -107,7 +133,7 @@ public struct LiveStreamMemory: Codable, Equatable, Sendable {
         let own = Self.learnt(choice, after: setback, over: channels[key], limit: Self.channelDoubts, now: now)
         // A channel left to VLC says nothing of those the player of Apple shows.
         let readsHLS = groups[group]?.choice == LiveStreamChoice(form: .hls, engine: .native)
-        let shared = choice.engine == .vlc && setback == nil && readsHLS ? nil
+        let shared = choice.engine == .vlc && (setback == nil && readsHLS || setback == .unreadable) ? nil
             : Self.learnt(choice, after: setback, over: groups[group], limit: Self.groupDoubts, now: now)
         guard own != nil || shared != nil else { return false }
         counter += 1
@@ -128,7 +154,11 @@ public struct LiveStreamMemory: Codable, Equatable, Sendable {
         let doubts = min(limit, (known?.doubts ?? 0) + setback.weight)
         // Until then it keeps opening with what has worked.
         let held = doubts < limit && known?.choice.engine == .native ? known?.choice : nil
-        return Entry(choice: held ?? choice, order: 0, doubts: doubts, doubted: Int(now.timeIntervalSince1970))
+        let entry = Entry(choice: held ?? choice, order: 0, doubts: doubts, doubted: Int(now.timeIntervalSince1970))
+        // Told again at each opening, it is written once a day.
+        if let known, known.choice == entry.choice, known.doubts == doubts, let doubted = known.doubted,
+           abs(Int(now.timeIntervalSince1970) - doubted) < 24 * 3600 { return nil }
+        return entry
     }
 
     private static func trim(_ entries: inout [String: Entry]) {
@@ -165,10 +195,22 @@ public enum LivePatience {
     /// Playing, but with no picture yet. A stream that gives this engine its
     /// sound only is left for the next attempt sooner than one whose video is
     /// there and whose first whole picture is awaited.
-    public static func picture(hasVideo: Bool, anotherAttempt: Bool) -> TimeInterval {
+    /// The player of Apple has that picture before its clock starts, on every
+    /// stream it can show: one second of sound alone already says that it
+    /// cannot (David, 14/12: « il sort que le son »).
+    /// - Parameter announced: a video has been found in it, of a known size or
+    ///   in a format this engine reads.
+    public static func picture(announced: Bool, by engine: PlaybackEngine, anotherAttempt: Bool) -> TimeInterval {
         guard anotherAttempt else { return 12 }
-        return hasVideo ? 8 : 4
+        switch engine {
+        case .native: return announced ? 5 : 1.2
+        case .vlc: return announced ? 8 : 4
+        }
     }
+
+    /// The sound of the player of Apple waits for its picture, and no longer
+    /// than this: a stream may have nothing else.
+    public static let heldSound: TimeInterval = 3
 
     /// The preview of a tile, waiting for the player of Apple. VLC takes its
     /// place soon when nothing comes; a stream that has begun to arrive is
@@ -180,6 +222,27 @@ public enum LivePatience {
 
     /// The wait is told on screen from this long on.
     public static let told: TimeInterval = 6
+}
+
+/// How long a player has played its sound alone, by its own clock: a stream
+/// that stops and waits for its server is not one without a picture.
+public struct SoundAlone: Sendable {
+    /// What one reading can add. An application too busy to look for two
+    /// seconds has not been told yet of a picture that has come meanwhile.
+    public static let step: TimeInterval = 0.5
+    private var last: Double?
+    public private(set) var seconds: TimeInterval = 0
+
+    public init() {}
+
+    /// The clock of the player, read while it shows nothing.
+    public mutating func read(_ clock: Double) -> TimeInterval {
+        guard clock.isFinite else { return seconds }
+        // Sought elsewhere, it has not played what lies in between.
+        if let last, clock > last, clock - last < 2 { seconds += min(Self.step, clock - last) }
+        last = clock
+        return seconds
+    }
 }
 
 /// Whether VLC shows the pictures of a channel in time. An interlaced channel
@@ -262,7 +325,12 @@ extension PlaybackPlan {
     /// its tile has just read without a picture.
     /// A channel given by its raw address alone, last seen through the HLS
     /// its server also makes of it (`hlsTwin`), opens there at once.
-    public static func liveAttempts(urls: [URL], preferred: PlaybackEngine? = nil,
+    /// `preferred` is an order: that engine alone. `chosen` is the engine of
+    /// Réglages › Vidéo: it begins, and the other one takes over when it fails
+    /// or plays the sound alone. Tried alone, « Apple AVPlayer » left its
+    /// viewer with the sound (David, 14/12). It never reads a raw transport
+    /// stream: VLC goes before it there.
+    public static func liveAttempts(urls: [URL], preferred: PlaybackEngine? = nil, chosen: PlaybackEngine? = nil,
                                     remembered: LiveStreamChoice? = nil, blind: Set<URL> = []) -> [PlaybackAttempt] {
         let candidates = candidateURLs(urls)
         guard let first = candidates.first else { return [] }
@@ -272,6 +340,10 @@ extension PlaybackPlan {
         let ordered = [first] + changesForm + others.filter { !changesForm.contains($0) }
         let perURL = ordered.map { attempts(urls: [$0], preferred: preferred) }
         var plan = perURL.compactMap { $0.first } + perURL.flatMap { $0.dropFirst() }
+        if preferred == nil, let chosen {
+            let leading = plan.filter { $0.engine == chosen && (chosen == .vlc || LiveStreamChoice.form(of: $0.url) != .ts) }
+            plan = leading + plan.filter { !leading.contains($0) }
+        }
         // What the preview could not show comes after what may show it.
         let shown = plan.filter { !($0.engine == .native && blind.contains($0.url)) }
         plan = shown + plan.filter { !shown.contains($0) }

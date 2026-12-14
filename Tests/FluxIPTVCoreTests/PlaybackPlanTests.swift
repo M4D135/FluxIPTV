@@ -23,7 +23,7 @@ final class PlaybackPlanTests: XCTestCase {
         XCTAssertEqual(PlaybackPlan.attempts(urls: [url("episode.mkv")], preferred: .vlc, chosen: .native).map(\.engine), [.vlc])
         // Nothing chosen: the container decides, as before.
         XCTAssertEqual(PlaybackPlan.attempts(urls: [url("episode.mkv")]).map(\.engine), [.vlc, .native])
-        // A channel keeps the engine it is given: its opening has its own plan.
+        // A channel ordered with one engine keeps it; its opening has its own plan (`LiveOpeningTests`).
         XCTAssertEqual(Set(PlaybackPlan.liveAttempts(urls: [url("7.m3u8"), url("7.ts")], preferred: .native).map(\.engine)), [.native])
     }
     func testDeduplicationAndNoUnsupportedURLs() {

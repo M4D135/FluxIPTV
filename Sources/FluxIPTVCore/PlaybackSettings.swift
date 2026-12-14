@@ -102,15 +102,63 @@ public enum StreamPolicy {
         settings == PlaybackSettings().cacheMS ? liveSteps[1] : settings
     }
 
-    /// The refresh rate that shows a channel of `fps` pictures a second
-    /// evenly: 50 Hz for 25 and 50, 59.94 Hz for 30 and 60. Nil when the
-    /// rate says neither, as while a channel starts or falters.
-    public static func liveRefreshRate(fps: Double) -> Double? {
+    /// The usual rate that this one is, nil when it is none of them. AVPlayer
+    /// measures a channel up to two pictures above its rate.
+    public static func usualRate(_ fps: Double) -> Double? {
         switch fps {
-        case 24.5...25.5, 49...51: 50
-        case 29...30.5, 58.5...60.5: 59.94
+        case 23.5..<23.99: 23.976
+        case 23.99..<24.5: 24
+        case 24.5...27: 25
+        case 29...32: 29.97
+        case 49...52: 50
+        case 58.5...62.5: 59.94
         default: nil
         }
+    }
+
+    /// The refresh rate that shows `fps` pictures a second evenly: 50 Hz for
+    /// 25 and 50, 59.94 Hz for 30 and 60, and its own for a film of 24. Nil
+    /// when the rate is none of these, as while a channel starts or falters.
+    /// A channel of 25 that falters is measured at 24: that rate is taken
+    /// from a stream that declares it only.
+    public static func refreshRate(fps: Double, declared: Bool) -> Double? {
+        switch usualRate(fps) {
+        case 25, 50: 50
+        case 29.97, 59.94: 59.94
+        case let rate: declared ? rate : nil
+        }
+    }
+
+    /// False when a screen refreshing `screen` times a second keeps some
+    /// pictures longer than others. Nil when the rate is no usual one.
+    public static func isEven(fps: Double, screen: Int) -> Bool? {
+        guard let rate = usualRate(fps) else { return nil }
+        let times = Double(screen) / rate
+        return times > 0.9 && abs(times - times.rounded()) < 0.01
+    }
+
+    /// Whether a picture in this format can only be in standard range: H.264,
+    /// MPEG-2, MPEG-4, and HEVC of eight bits. VLC does not say the range.
+    /// - Parameter codec: the four letters of it, the first in the low byte.
+    public static func isStandardRange(codec: UInt32, profile: Int) -> Bool {
+        switch letters(codec) {
+        case "h264", "mpgv", "mp4v": true
+        case "hevc": profile == 1
+        default: false
+        }
+    }
+
+    /// The format of a video, from the four letters VLC gives it.
+    public static func codec(_ letters: UInt32) -> TransportTables.Codec {
+        switch Self.letters(letters) {
+        case "h264", "avc1": .h264
+        case "hevc", "hvc1", "hev1": .hevc
+        case "mpgv", "mp2v", "mp1v": .mpeg2
+        default: .other
+        }
+    }
+    private static func letters(_ codec: UInt32) -> String {
+        withUnsafeBytes(of: codec.littleEndian) { String(decoding: $0, as: UTF8.self) }.lowercased()
     }
 
     /// The cuts worth keeping of a stream: the recent ones, a few at most.

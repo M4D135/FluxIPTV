@@ -70,6 +70,7 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         let urls: [URL]
         let delay: LiveTVPreviewDelay
         let enabled: Bool
+        let apple: Bool
     }
     private var request: Request?
     private var generation = UUID()
@@ -99,17 +100,22 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     private var vlcWatchTask: Task<Void, Never>?
     #endif
 
-    func schedule(id: String, urls: [URL], delay: LiveTVPreviewDelay, enabled: Bool = true) {
+    /// `apple`: false for a channel whose picture the player of Apple has not
+    /// shown before. VLCKit then opens it at once.
+    func schedule(id: String, urls: [URL], delay: LiveTVPreviewDelay, enabled: Bool = true, apple: Bool = true) {
         guard !Task.isCancelled else { return }
         #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
         // VLCKit reads a bare transport stream that AVPlayer cannot: its
         // address is kept and handed to VLCKit when the tile asks for it.
-        let next = Request(id: id, urls: Array(urls.prefix(3)), delay: delay, enabled: enabled)
+        // A transport stream first, where VLCKit is to read it: the HLS of the
+        // same channel comes by whole segments, later.
+        let ordered = apple ? urls : urls.filter { $0.pathExtension.lowercased() == "ts" } + urls.filter { $0.pathExtension.lowercased() != "ts" }
+        let next = Request(id: id, urls: Array(ordered.prefix(3)), delay: delay, enabled: enabled, apple: apple)
         #else
         // AVPlayer reads a transport stream inside HLS only: its bare address
         // would cost the provider a connection for nothing.
         let readable = urls.filter { $0.pathExtension.lowercased() != "ts" }
-        let next = Request(id: id, urls: Array((readable.isEmpty ? urls : readable).prefix(3)), delay: delay, enabled: enabled)
+        let next = Request(id: id, urls: Array((readable.isEmpty ? urls : readable).prefix(3)), delay: delay, enabled: enabled, apple: true)
         #endif
         guard request != next else { return }
         stop()
@@ -194,7 +200,7 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
         // A bare transport stream, or an address the native reader has already
         // read without a picture, goes to VLCKit from the start.
-        if url.pathExtension.lowercased() == "ts" || blind.contains(url) {
+        if url.pathExtension.lowercased() == "ts" || blind.contains(url) || !request.apple {
             startVLC(index: index, url: url, generation: token)
             return
         }
@@ -318,9 +324,17 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
             return
         }
         guard pictureTask == nil else { return }
+        // The same rule as the full player: its clock does not start before
+        // the first picture of a stream it can show.
         pictureTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
-            guard let self, !Task.isCancelled, self.generation == token, self.attempt == attemptToken else { return }
+            var alone = SoundAlone()
+            let patience = LivePatience.picture(announced: false, by: .native, anotherAttempt: true)
+            while true {
+                do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+                guard let self, !Task.isCancelled, self.generation == token, self.attempt == attemptToken, let player = self.player else { return }
+                if player.timeControlStatus == .playing, alone.read(player.currentTime().seconds) >= patience { break }
+            }
+            guard let self else { return }
             self.pictureTask = nil
             self.nativeFailed(after: index, generation: token, attempt: attemptToken)
         }

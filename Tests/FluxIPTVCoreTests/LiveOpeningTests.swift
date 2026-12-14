@@ -25,9 +25,86 @@ final class LiveOpeningTests: XCTestCase {
                        ["7.m3u8 native", "7.ts vlc", "custom native", "7.m3u8 vlc", "7.ts native", "custom vlc"])
     }
 
-    func testAnEngineChosenByHandIsTheOnlyOne() {
+    func testAnEngineOrderedIsTheOnlyOne() {
         XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [url("7.m3u8"), url("7.ts")], preferred: .vlc)),
                        ["7.m3u8 vlc", "7.ts vlc"])
+    }
+
+    /// « le apple integré … il sort que le son » (David, 14/12): with « Apple
+    /// AVPlayer » chosen in Réglages › Vidéo, a channel in HEVC was never
+    /// handed to VLC, and kept its sound alone.
+    func testAnEngineChosenForChannelsLeavesTheOtherOneItsTurn() {
+        for addresses in [[url("7.m3u8"), url("7.ts")], [url("7.ts"), url("7.m3u8")]] {
+            let apple = names(PlaybackPlan.liveAttempts(urls: addresses, chosen: .native))
+            XCTAssertEqual(Array(apple.prefix(2)), ["7.m3u8 native", "7.ts vlc"])
+            XCTAssertEqual(Set(apple), ["7.m3u8 native", "7.ts vlc", "7.m3u8 vlc", "7.ts native"])
+            let vlc = names(PlaybackPlan.liveAttempts(urls: addresses, chosen: .vlc))
+            XCTAssertEqual(Array(vlc.prefix(2)), ["7.ts vlc", "7.m3u8 vlc"])
+            XCTAssertEqual(vlc.count, 4)
+        }
+        // The player of Apple never reads a raw transport stream.
+        XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [url("7.ts")], chosen: .native)), ["7.ts vlc", "7.ts native"])
+        // What this very channel has taught goes before the choice.
+        var memory = LiveStreamMemory()
+        memory.remember(transport, for: channel("a"), after: .unreadable)
+        memory.remember(transport, for: channel("b"), after: .lasting)
+        memory.remember(transport, for: channel("c"), after: .lasting)
+        func first(_ id: String, _ chosen: PlaybackEngine) -> String? {
+            names(PlaybackPlan.liveAttempts(urls: [url("7.m3u8"), url("7.ts")], chosen: chosen,
+                                            remembered: memory.choice(for: channel(id), offersHLS: true, chosen: chosen))).first
+        }
+        XCTAssertEqual(first("a", .native), "7.ts vlc")
+        XCTAssertEqual(first("d", .native), "7.m3u8 native", "the category says nothing against a choice")
+        memory.remember(hls, for: channel("e"))
+        XCTAssertEqual(first("e", .vlc), "7.ts vlc")
+    }
+
+    /// HEVC is a matter of one channel: two of them in a category left all the
+    /// others to VLC, whose pictures an Apple TV HD cannot follow.
+    func testAFormatThePlayerOfAppleDoesNotReadSaysNothingOfTheCategory() {
+        var memory = LiveStreamMemory()
+        for id in ["a", "b", "c"] { memory.remember(transport, for: channel(id), after: .unreadable) }
+        for id in ["a", "b", "c"] { XCTAssertEqual(memory.choice(for: channel(id), offersHLS: true), transport) }
+        XCTAssertNil(memory.choice(for: channel("d"), offersHLS: true))
+        memory.remember(hls, for: channel("d"))
+        memory.remember(transport, for: channel("f"), after: .unreadable)
+        XCTAssertEqual(memory.choice(for: channel("g"), offersHLS: true), hls)
+    }
+
+    func testAChannelThatSaysItIsInHEVCOpensWithVLC() {
+        func named(_ name: String, group: String = "FR| GENERAL") -> IPTVItem {
+            IPTVItem(id: name, sourceID: source, name: name, group: group, logoURL: nil, kind: .live,
+                     directURL: nil, xtreamStreamID: "1", fileExtension: nil)
+        }
+        for name in ["FR| TF1 HEVC", "TF1 FHD/HEVC", "CANAL+ UHD", "FR: BEIN 1 4K", "France 2 H.265", "france 2 h265", "ARTE (x265)"] {
+            XCTAssertTrue(LiveStreamMemory.namesHEVC(named(name)), name)
+        }
+        for name in ["FR| TF1 HD", "TF1 FHD", "TF1", "FRANCE 24", "Canal 265", "RTL 4", "24KITCHEN", "M6 H264"] {
+            XCTAssertFalse(LiveStreamMemory.namesHEVC(named(name)), name)
+        }
+        XCTAssertTrue(LiveStreamMemory.namesHEVC(named("TF1", group: "FR| HEVC")))
+        XCTAssertFalse(LiveStreamMemory.namesHEVC(named("TF1", group: "FR| HD & 4K")), "a mixed category says nothing of each channel")
+        var memory = LiveStreamMemory()
+        XCTAssertEqual(memory.choice(for: named("TF1 HEVC"), offersHLS: true), transport)
+        XCTAssertNil(memory.choice(for: named("TF1 HEVC"), offersHLS: true, chosen: .native), "a choice of Réglages is tried")
+        XCTAssertNil(memory.choice(for: named("TF1"), offersHLS: true))
+        // Shown by the player of Apple all the same, it goes on with it.
+        memory.remember(hls, for: named("TF1 4K"))
+        XCTAssertEqual(memory.choice(for: named("TF1 4K"), offersHLS: true), hls)
+    }
+
+    /// Measured on 14/12: on every stream it can show, the player of Apple has
+    /// the first picture before its clock starts.
+    func testASoundAloneIsCountedByTheClockOfThePlayer() {
+        var alone = SoundAlone()
+        XCTAssertEqual(alone.read(0), 0)
+        XCTAssertEqual(alone.read(0.4), 0.4, accuracy: 0.001)
+        XCTAssertEqual(alone.read(0.4), 0.4, accuracy: 0.001, "it waits for its server")
+        XCTAssertEqual(alone.read(1800), 0.4, accuracy: 0.001, "sought elsewhere")
+        XCTAssertEqual(alone.read(1800.4), 0.8, accuracy: 0.001)
+        XCTAssertEqual(alone.read(.nan), 0.8, accuracy: 0.001)
+        XCTAssertEqual(alone.read(1800.8), 1.2, accuracy: 0.001)
+        XCTAssertEqual(alone.read(1802.6), 1.7, accuracy: 0.001, "too busy to look, it has not seen a missing picture either")
     }
 
     func testWhatWasSeenBeforeComesFirst() {
@@ -208,8 +285,11 @@ final class LiveOpeningTests: XCTestCase {
         XCTAssertEqual(LivePatience.start(timeout: 20, anotherAttempt: true), 10)
         XCTAssertEqual(LivePatience.start(timeout: 20, anotherAttempt: false), 20)
         XCTAssertEqual(LivePatience.start(timeout: 5, anotherAttempt: true), 5)
-        XCTAssertEqual(LivePatience.picture(hasVideo: false, anotherAttempt: true), 4)
-        XCTAssertEqual(LivePatience.picture(hasVideo: true, anotherAttempt: true), 8)
-        XCTAssertEqual(LivePatience.picture(hasVideo: true, anotherAttempt: false), 12)
+        XCTAssertEqual(LivePatience.picture(announced: false, by: .vlc, anotherAttempt: true), 4)
+        XCTAssertEqual(LivePatience.picture(announced: true, by: .vlc, anotherAttempt: true), 8)
+        // The player of Apple is left sooner: its picture comes before its clock starts.
+        XCTAssertEqual(LivePatience.picture(announced: false, by: .native, anotherAttempt: true), 1.2)
+        XCTAssertEqual(LivePatience.picture(announced: true, by: .native, anotherAttempt: true), 5)
+        for engine in [PlaybackEngine.native, .vlc] { XCTAssertEqual(LivePatience.picture(announced: true, by: engine, anotherAttempt: false), 12) }
     }
 }

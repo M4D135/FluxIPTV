@@ -31,10 +31,17 @@ final class ProceduralCinemaTests: XCTestCase {
         XCTAssertTrue(ProceduralCinema.tube(points:[V(.nan,0,0),V(1,0,0)],radius:1,color:V(1,1,1)).isEmpty)
         XCTAssertTrue(ProceduralCinema.project(ProceduralCinema.scene(style:.orbit,kind:.movie),width:0,height:540).isEmpty)
     }
-    func testCrashRecoveryForcesNative() {
+    /// The player of Apple goes first after a VLC that did not end well, and
+    /// VLC still takes what it cannot show: alone, it left a channel in HEVC
+    /// with its sound, and a film in MKV with nothing.
+    func testCrashRecoveryPutsThePlayerOfAppleFirst() {
         var recovery=PlaybackRecovery(uncleanVLCSession:true)
-        XCTAssertEqual(recovery.preferredEngine(.vlc),.native)
+        XCTAssertEqual(recovery.firstEngine(.vlc),.native)
+        XCTAssertEqual(recovery.firstEngine(nil),.native)
+        let film=URL(string:"https://example.invalid/film.mkv")!
+        XCTAssertEqual(PlaybackPlan.attempts(urls:[film],chosen:recovery.firstEngine(nil)).map(\.engine),[.native,.vlc])
         recovery.resumeNormalMode()
-        XCTAssertEqual(recovery.preferredEngine(.vlc),.vlc)
+        XCTAssertEqual(recovery.firstEngine(.vlc),.vlc)
+        XCTAssertNil(recovery.firstEngine(nil))
     }
 }

@@ -2529,22 +2529,6 @@
     }
    }
   },
-  "Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple, et la cadence des chaînes.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple, et la cadence des chaînes."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "When “Match Content” is on in the Apple TV settings, the screen takes the dynamic range (HDR, Dolby Vision) and the frame rate of the film or episode the Apple player is showing, and the frame rate of channels."
-     }
-    }
-   }
-  },
   "Apple AVPlayer": {
    "localizations": {
     "fr": {
@@ -9729,22 +9713,6 @@
     }
    }
   },
-  "Lecture Apple activée après une interruption de VLC.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Lecture Apple activée après une interruption de VLC."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Apple playback resumed after VLC interruption."
-     }
-    }
-   }
-  },
   "Lecture HLS ·": {
    "localizations": {
     "fr": {
@@ -11201,22 +11169,6 @@
     }
    }
   },
-  "Mode de récupération : lecture Apple uniquement après une session VLC non terminée.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Mode de récupération : lecture Apple uniquement après une session VLC non terminée."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Recovery mode: Apple playback only after an unfinished VLC session."
-     }
-    }
-   }
-  },
   "Mode normal": {
    "localizations": {
     "fr": {
@@ -11389,22 +11341,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Playback engine"
-     }
-    }
-   }
-  },
-  "Le moteur choisi ouvre chaque film et chaque épisode en premier ; l’autre prend le relais s’il échoue.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Le moteur choisi ouvre chaque film et chaque épisode en premier ; l’autre prend le relais s’il échoue."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "The chosen engine opens every film and every episode first; the other one takes over if it fails."
      }
     }
    }
@@ -14685,22 +14621,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Server inaccessible. Check address and port."
-     }
-    }
-   }
-  },
-  "Session VLC précédente non terminée : AVPlayer uniquement": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Session VLC précédente non terminée : AVPlayer uniquement"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Previous VLC session not ended: AVPlayer only"
      }
     }
    }
@@ -26689,6 +26609,38 @@
     }
    }
   },
+  "%@ fois, %@ s": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ fois, %@ s"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@×, %@ s"
+     }
+    }
+   }
+  },
+  "%@ images par seconde": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ images par seconde"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ frames per second"
+     }
+    }
+   }
+  },
   "%@ nouveaux épisodes": {
    "localizations": {
     "fr": {
@@ -26717,6 +26669,22 @@
      "stringUnit": {
       "state": "translated",
       "value": "%@ watched out of %@"
+     }
+    }
+   }
+  },
+  "Activez « Adapter l’écran à la vidéo » dans Réglages › Vidéo.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Activez « Adapter l’écran à la vidéo » dans Réglages › Vidéo."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Turn on “Match the screen to the video” in Settings › Video."
      }
     }
    }
@@ -26833,6 +26801,150 @@
     }
    }
   },
+  "Cadence": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cadence"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Frame rate"
+     }
+    }
+   }
+  },
+  "Coupures recollées": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Coupures recollées"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dropouts bridged"
+     }
+    }
+   }
+  },
+  "Dans les réglages de l’Apple TV › Vidéo et audio › Adapter au contenu, vérifiez « Adapter à la fréquence d’images ». Si c’est déjà activé, l’écran n’a pas suivi.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dans les réglages de l’Apple TV › Vidéo et audio › Adapter au contenu, vérifiez « Adapter à la fréquence d’images ». Si c’est déjà activé, l’écran n’a pas suivi."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "In the Apple TV settings › Video and Audio › Match Content, check “Match Frame Rate”. If it is already on, the screen did not follow."
+     }
+    }
+   }
+  },
+  "Dans les réglages de l’Apple TV, ouvrez Vidéo et audio, puis Adapter au contenu, et activez « Adapter à la fréquence d’images ».": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dans les réglages de l’Apple TV, ouvrez Vidéo et audio, puis Adapter au contenu, et activez « Adapter à la fréquence d’images »."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "In the Apple TV settings, open Video and Audio, then Match Content, and turn on “Match Frame Rate”."
+     }
+    }
+   }
+  },
+  "écran à %@ Hz": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "écran à %@ Hz"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "screen at %@ Hz"
+     }
+    }
+   }
+  },
+  "Essayer avec le lecteur Apple": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Essayer avec le lecteur Apple"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Try with the Apple player"
+     }
+    }
+   }
+  },
+  "Image figée": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Image figée"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Frozen picture"
+     }
+    }
+   }
+  },
+  "jamais": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "jamais"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "never"
+     }
+    }
+   }
+  },
+  "La lecture en cours, ou la dernière.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La lecture en cours, ou la dernière."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "What is playing now, or what played last."
+     }
+    }
+   }
+  },
   "Retour/Menu annule la détection.": {
    "localizations": {
     "fr": {
@@ -26893,6 +27005,278 @@
      "stringUnit": {
       "state": "translated",
       "value": "Waiting for the stream…"
+     }
+    }
+   }
+  },
+  "Le lecteur Apple n’en tirait que le son : VLC l’a remplacé.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le lecteur Apple n’en tirait que le son : VLC l’a remplacé."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The Apple player got only its sound: VLC took its place."
+     }
+    }
+   }
+  },
+  "Le moteur choisi ouvre chaque chaîne, film ou épisode en premier. S’il échoue ou n’en tire que le son, l’autre prend le relais.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le moteur choisi ouvre chaque chaîne, film ou épisode en premier. S’il échoue ou n’en tire que le son, l’autre prend le relais."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The chosen engine opens every channel, film or episode first. If it fails or gets only the sound, the other one takes over."
+     }
+    }
+   }
+  },
+  "Le serveur a coupé la connexion, sans arrêt à l’image.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le serveur a coupé la connexion, sans arrêt à l’image."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The server dropped the connection, and the picture did not stop."
+     }
+    }
+   }
+  },
+  "Lecteur Apple": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecteur Apple"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Apple player"
+     }
+    }
+   }
+  },
+  "Lecture régulière.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecture régulière."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Playback is steady."
+     }
+    }
+   }
+  },
+  "Lectures précédentes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lectures précédentes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Earlier playback"
+     }
+    }
+   }
+  },
+  "Les dernières sur cet appareil, sans titre ni adresse.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Les dernières sur cet appareil, sans titre ni adresse."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The latest on this device, without title or address."
+     }
+    }
+   }
+  },
+  "Lisez une chaîne ou un film : ses mesures s’affichent ici.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lisez une chaîne ou un film : ses mesures s’affichent ici."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play a channel or a film: its measurements appear here."
+     }
+    }
+   }
+  },
+  "L’appareil perd des images : cette version est trop lourde pour lui. Essayez-en une plus légère.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "L’appareil perd des images : cette version est trop lourde pour lui. Essayez-en une plus légère."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This device is dropping frames: this version is too heavy for it. Try a lighter one."
+     }
+    }
+   }
+  },
+  "L’écran se rafraîchit %@ fois par seconde pour une vidéo à %@ images : les mouvements saccadent.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "L’écran se rafraîchit %@ fois par seconde pour une vidéo à %@ images : les mouvements saccadent."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The screen refreshes %@ times a second for a video at %@ frames: motion is uneven."
+     }
+    }
+   }
+  },
+  "L’image a attendu la suite du flux : le serveur ou la connexion coupe, ou ne suit pas.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "L’image a attendu la suite du flux : le serveur ou la connexion coupe, ou ne suit pas."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The picture had to wait for the stream: the server or the connection cuts out, or is too slow."
+     }
+    }
+   }
+  },
+  "Pas d’image ? Essayer avec VLC": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pas d’image ? Essayer avec VLC"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No picture? Try with VLC"
+     }
+    }
+   }
+  },
+  "Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la cadence de la chaîne, du film ou de l’épisode, et la plage dynamique (HDR, Dolby Vision) de ceux que lit le lecteur Apple.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la cadence de la chaîne, du film ou de l’épisode, et la plage dynamique (HDR, Dolby Vision) de ceux que lit le lecteur Apple."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "When “Match Content” is on in the Apple TV settings, the screen takes the frame rate of the channel, movie or episode, and the dynamic range (HDR, Dolby Vision) of those that the Apple player plays."
+     }
+    }
+   }
+  },
+  "Session VLC précédente non terminée : le lecteur Apple passe en premier": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Session VLC précédente non terminée : le lecteur Apple passe en premier"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The last VLC session did not end properly: the Apple player goes first"
+     }
+    }
+   }
+  },
+  "son seul": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "son seul"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "sound only"
+     }
+    }
+   }
+  },
+  "VLC s’est interrompu la dernière fois : le lecteur Apple passe en premier.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "VLC s’est interrompu la dernière fois : le lecteur Apple passe en premier."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "VLC was interrupted last time: the Apple player goes first."
+     }
+    }
+   }
+  },
+  "« Adapter au contenu » est désactivé sur cette Apple TV : une chaîne à 25 ou 50 images par seconde saccade sur un écran à 60 Hz.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "« Adapter au contenu » est désactivé sur cette Apple TV : une chaîne à 25 ou 50 images par seconde saccade sur un écran à 60 Hz."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "“Match Content” is off on this Apple TV: a channel at 25 or 50 frames per second is uneven on a 60 Hz screen."
      }
     }
    }

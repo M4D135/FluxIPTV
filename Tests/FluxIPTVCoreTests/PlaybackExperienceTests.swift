@@ -52,6 +52,17 @@ final class PlaybackExperienceTests: XCTestCase {
         XCTAssertFalse(tells([91, 380], at: 14.6))
         XCTAssertFalse(tells([91, 380], at: 3_614))
         XCTAssertFalse(tells([92, 381], at: 3_614.4))
+        // What is told of the whole stream: one stop, of 1.9 s.
+        XCTAssertEqual(watch.count, 1)
+        XCTAssertEqual(watch.total, 1.9, accuracy: 0.01)
+        for step in 1...6 { _ = watch.read([92, 381], expected: true, at: 3_614.4 + Double(step) * 0.5) }
+        XCTAssertEqual(watch.count, 2)
+        XCTAssertEqual(watch.total, 4.9, accuracy: 0.01)
+        // The stops too short to be told on screen are counted all the same.
+        var stops = Standstill(least: 0.8)
+        for (picture, time) in [(1, 0), (2, 0.4), (2, 0.8), (3, 1.2), (3, 1.6), (3, 2.0), (4, 2.4)] { _ = stops.read([picture], expected: true, at: time) }
+        XCTAssertEqual(stops.count, 1)
+        XCTAssertEqual(stops.total, 0.8, accuracy: 0.01)
     }
     func testRecoveryOnlyRetriesKnownTemporaryTransportFailures() {
         let lost = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
@@ -122,5 +133,76 @@ final class PlaybackExperienceTests: XCTestCase {
         XCTAssertNil(value["width"])
         XCTAssertNil(value["url"])
         XCTAssertNil(value["title"])
+    }
+    /// « il sort que le son » (David, 14/12): said once VLC has taken over,
+    /// for information, and never of a stream that has nothing but its sound.
+    func testReportTellsThatThePlayerOfAppleHadOnlyTheSound() {
+        var report = PlaybackReport()
+        report.engine = .vlc; report.appleSoundOnly = true
+        XCTAssertEqual(report.findings, [.soundOnly])
+        XCTAssertTrue(report.findings.allSatisfy(\.settled))
+        report.joins = 2
+        XCTAssertEqual(report.findings, [.cutUnseen, .soundOnly])
+        report.freezes = 1
+        XCTAssertFalse(report.findings.allSatisfy(\.settled))
+        report = PlaybackReport()
+        report.engine = .apple; report.appleSoundOnly = true
+        XCTAssertEqual(report.findings, [])
+    }
+    func testReportTellsAServerThatCutsFromADeviceOrAScreenThatDoesNotFollow() {
+        var report = PlaybackReport()
+        report.openSeconds = 600; report.firstPictureMS = 900; report.displayedFrames = 14_900
+        report.droppedFrames = 40; report.freezes = 0; report.joins = 0
+        XCTAssertTrue(report.tells)
+        XCTAssertEqual(report.findings, [])
+        report.joins = 3
+        XCTAssertEqual(report.findings, [.cutUnseen])
+        report.freezes = 1
+        XCTAssertEqual(report.findings, [.waited])
+        report.freezes = 0; report.joins = 0; report.droppedFrames = 400
+        XCTAssertEqual(report.findings, [.behind])
+        // The player of Apple does not count the pictures it shows.
+        report.displayedFrames = nil; report.frameRate = 50; report.screenRate = 50
+        XCTAssertEqual(report.findings, [])
+        report.droppedFrames = 900
+        XCTAssertEqual(report.findings, [.behind])
+        report.droppedFrames = nil; report.screenRate = 60
+        XCTAssertEqual(report.findings, [.uneven])
+        report.frameRate = 25
+        XCTAssertEqual(report.findings, [.uneven])
+        report.openSeconds = 6
+        XCTAssertEqual(report.findings, [])
+        XCTAssertFalse(report.tells)
+        report.openSeconds = 600
+        report.frameRate = 29.97
+        XCTAssertEqual(report.findings, [])
+        // A film of 24 on a screen left at 60 Hz, then on one that followed.
+        report.frameRate = 23.976
+        XCTAssertEqual(report.findings, [.uneven])
+        report.screenRate = 24
+        XCTAssertEqual(report.findings, [])
+        report.frameRate = nil
+        XCTAssertEqual(report.findings, [])
+    }
+    func testJournalKeepsTheLastStreamsWatchedWithoutSayingWhichTheyWere() throws {
+        func stream(_ minute: Int, seconds: Int = 600, picture: Int? = 800) -> PlaybackReport {
+            var report = PlaybackReport()
+            report.openedAt = Date(timeIntervalSince1970: Double(minute) * 60); report.openSeconds = seconds; report.firstPictureMS = picture
+            return report
+        }
+        var journal = PlaybackJournal()
+        XCTAssertFalse(journal.add(stream(1, seconds: 4)))
+        XCTAssertFalse(journal.add(stream(1, picture: nil)))
+        XCTAssertFalse(journal.add(PlaybackReport()))
+        XCTAssertEqual(journal.reports, [])
+        for minute in 1...12 { XCTAssertTrue(journal.add(stream(minute))) }
+        XCTAssertEqual(journal.reports.count, PlaybackJournal.limit)
+        XCTAssertEqual(journal.reports.first, stream(12))
+        // The same stream, later on: told again, kept once.
+        XCTAssertTrue(journal.add(stream(12, seconds: 900)))
+        XCTAssertEqual(journal.reports.count, PlaybackJournal.limit)
+        XCTAssertEqual(journal.reports.first?.openSeconds, 900)
+        XCTAssertEqual(journal.reports.dropFirst().first, stream(11))
+        XCTAssertEqual(try JSONDecoder().decode(PlaybackJournal.self, from: JSONEncoder().encode(journal)), journal)
     }
 }

@@ -60,6 +60,30 @@ private final class CatalogCaptureWindow: NSWindow {
     }
 }
 
+/// An evening on a television, as Réglages › Diagnostic tells it: a channel whose server cuts on a
+/// screen left at 60 Hz, another one without a fault, then a film.
+private enum JournalFixture {
+    static var data: Data {
+        func report(_ hour: Double, _ seconds: Int, _ size: (Int, Int), rate: Double, screen: Int) -> PlaybackReport {
+            var report = PlaybackReport()
+            report.engine = .vlc; report.state = .playing; report.live = true
+            report.openedAt = Date(timeIntervalSinceNow: -hour * 3600); report.openSeconds = seconds
+            report.firstPictureMS = 2300; report.width = size.0; report.height = size.1
+            report.frameRate = rate; report.screenRate = screen; report.observedBitrate = 5_640_000; report.bufferMS = 2950
+            report.displayedFrames = Int(Double(seconds) * rate); report.droppedFrames = 12
+            report.joins = 0; report.freezes = 0; report.frozenMS = 0
+            return report
+        }
+        var film = report(5, 6480, (1920, 1080), rate: 23.976, screen: 60)
+        film.engine = .apple; film.live = false; film.joins = nil; film.displayedFrames = nil
+        var cut = report(0.3, 754, (1920, 1080), rate: 25, screen: 60)
+        cut.joins = 3; cut.freezes = 2; cut.frozenMS = 14_200; cut.reconnects = 1
+        var journal = PlaybackJournal()
+        for report in [film, report(2, 3120, (1280, 720), rate: 50, screen: 50), cut] { journal.add(report) }
+        return (try? JSONEncoder().encode(journal)) ?? Data()
+    }
+}
+
 private enum CatalogCaptureOptions {
     static let environment = ProcessInfo.processInfo.environment
     /// FLUX_CATALOG_UI_BACKGROUND=1: no activation, off-screen windows, and no
@@ -161,6 +185,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                                 "The CI process still sees Reduce Transparency; native glass cannot be assessed.")
                 }
                 try await ArtworkLoadingSmoke.verify()
+                try verifyOnePictureAtATime()
                 try await run(output: output)
                 if CatalogCaptureOptions.only?.contains("loading-form.png") ?? CatalogCaptureOptions.gallery {
                     try await captureLoadingForm(output: output)
@@ -382,8 +407,8 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     "The requested S12/E15 restoration fixture is missing or has an unexpected identifier.")
         defer { ArtworkLoader.cache.removeAllObjects() }
         // The first Right enters the language row. At the reference window
-        // size, the 25th Down reaches the last control of Appearance.
-        let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 25)
+        // size, the 23rd Down reaches the last control of Appearance.
+        let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 23)
         var scenarios = [
             Scenario(kind: .live, filename: "home.png", home: true),
             Scenario(kind: .live, filename: "catalog-tv.png"),
@@ -405,6 +430,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .live, filename: "settings-dock.png", settings: .dock),
             Scenario(kind: .live, filename: "settings-graphics.png", settings: .graphics),
             Scenario(kind: .live, filename: "settings-keyboard.png", settings: .remote),
+            Scenario(kind: .live, filename: "settings-diagnostic.png", settings: .diagnostic, defaults: [PlaybackJournal.storageKey: JournalFixture.data]),
             Scenario(kind: .live, filename: "player-live.png", player: "live"),
             Scenario(kind: .movie, filename: "player-film.png", player: "film"),
             Scenario(kind: .series, filename: "player-episode-paused.png", player: "episode-paused"),
@@ -2236,6 +2262,34 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: reportURL, options: .atomic)
         try require(passed, "The native catalogue must show at least \(minimumRows) complete rows and no partially visible unselected card. See \(reportURL.lastPathComponent); PNG retained.")
         print("PASS: \(reportURL.lastPathComponent): \(wholeRows.count) complete native rows, no partial next-row cards.")
+    }
+
+    /// « il sort que le son » (David, 14/12): two layers never hold one player, and the picture
+    /// comes back to the tile when the screen that took it leaves first.
+    @MainActor private static func verifyOnePictureAtATime() throws {
+        let player = AVPlayer(), other = AVPlayer()
+        let tile = PlayerPicture(AVPlayerLayer()), screen = PlayerPicture(AVPlayerLayer())
+        func shown() -> String { (tile.layer.player === player ? "tile" : "") + (screen.layer.player === player ? "screen" : "") }
+        func seenIn(_ picture: PlayerPicture) -> Bool { PlayerPicture.layer(showing: player) === picture.layer }
+        tile.show(player)
+        try require(shown() == "tile" && seenIn(tile), "A tile must show the player it is given.")
+        screen.show(player)
+        try require(shown() == "screen" && seenIn(screen), "The full-size player must take the picture from the tile.")
+        tile.show(player)
+        try require(shown() == "screen", "A tile drawn again on its way out must not take the picture back.")
+        screen.show(nil)
+        try require(shown() == "tile" && seenIn(tile), "The tile still there must have its picture back.")
+        screen.show(player); tile.show(nil)
+        try require(shown() == "screen" && seenIn(screen), "A tile that leaves must not take the picture with it.")
+        screen.show(other)
+        try require(shown() == "" && screen.layer.player === other && PlayerPicture.layer(showing: player) == nil,
+                    "A screen given another player must let the first one go.")
+        var passing: PlayerPicture? = PlayerPicture(AVPlayerLayer())
+        tile.show(player); passing?.show(player); passing = nil
+        screen.show(player)
+        try require(shown() == "screen" && seenIn(screen), "A view gone without a word must not keep the picture.")
+        tile.show(nil); screen.show(nil)
+        try require(shown() == "" && PlayerPicture.layer(showing: player) == nil, "Nothing must be left of a picture nobody shows.")
     }
 
     @MainActor private static func verifyDetailBox(in host: NSView, requireFullScreen: Bool, expectsTrailerKey: Bool, reportURL: URL) throws {

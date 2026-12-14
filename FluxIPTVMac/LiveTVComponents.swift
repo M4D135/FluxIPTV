@@ -566,42 +566,36 @@ struct LiveTVPreviewScreen: View {
 
 #if os(macOS)
 @MainActor private final class LiveTVLayerView: NSView {
-    private let videoLayer = AVPlayerLayer()
+    let picture = PlayerPicture(AVPlayerLayer())
     override init(frame: CGRect) {
         super.init(frame: frame)
         wantsLayer = true
-        videoLayer.videoGravity = .resizeAspect
-        layer?.addSublayer(videoLayer)
+        layer?.addSublayer(picture.layer)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
     override func layout() {
         super.layout()
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        videoLayer.frame = bounds
+        picture.layer.frame = bounds
         CATransaction.commit()
     }
-    func setPlayer(_ player: AVPlayer?) { if videoLayer.player !== player { videoLayer.player = player } }
 }
 private struct LiveTVNativePreview: NSViewRepresentable {
     let player: AVPlayer
-    func makeNSView(context: Context) -> LiveTVLayerView { let view = LiveTVLayerView(frame: .zero); view.setPlayer(player); return view }
-    func updateNSView(_ view: LiveTVLayerView, context: Context) { view.setPlayer(player) }
-    static func dismantleNSView(_ view: LiveTVLayerView, coordinator: ()) { view.setPlayer(nil) }
+    func makeNSView(context: Context) -> LiveTVLayerView { let view = LiveTVLayerView(frame: .zero); view.picture.show(player); return view }
+    func updateNSView(_ view: LiveTVLayerView, context: Context) { view.picture.show(player) }
+    static func dismantleNSView(_ view: LiveTVLayerView, coordinator: ()) { view.picture.show(nil) }
 }
 #else
 @MainActor private final class LiveTVLayerView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
-    func setPlayer(_ player: AVPlayer?) {
-        let videoLayer = layer as! AVPlayerLayer
-        videoLayer.videoGravity = .resizeAspect
-        if videoLayer.player !== player { videoLayer.player = player }
-    }
+    private(set) lazy var picture = PlayerPicture(layer as! AVPlayerLayer)
 }
 private struct LiveTVNativePreview: UIViewRepresentable {
     let player: AVPlayer
-    func makeUIView(context: Context) -> LiveTVLayerView { let view = LiveTVLayerView(frame: .zero); view.setPlayer(player); return view }
-    func updateUIView(_ view: LiveTVLayerView, context: Context) { view.setPlayer(player) }
-    static func dismantleUIView(_ view: LiveTVLayerView, coordinator: ()) { view.setPlayer(nil) }
+    func makeUIView(context: Context) -> LiveTVLayerView { let view = LiveTVLayerView(frame: .zero); view.picture.show(player); return view }
+    func updateUIView(_ view: LiveTVLayerView, context: Context) { view.picture.show(player) }
+    static func dismantleUIView(_ view: LiveTVLayerView, coordinator: ()) { view.picture.show(nil) }
 }
 #endif
 

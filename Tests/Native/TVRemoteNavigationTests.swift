@@ -896,10 +896,20 @@ final class TVRemoteNavigationTests: XCTestCase {
         move(.down, to: engine, maximumPresses: 3, in: app)
         assertCondition(NSPredicate(format: "label BEGINSWITH %@", "Moteur choisi"), on: engine, in: app)
         retainScreenshot("diagnostic-02-engine", in: app)
+        // What the last stream did, and what its viewer can do about it; then
+        // the streams before it, without saying which they were.
+        let advice = element("settings-diagnostic-uneven", in: app)
+        move(.down, to: advice, maximumPresses: 8, in: app)
+        assertCondition(NSPredicate(format: "label CONTAINS %@", "Adapter à la fréquence d’images"), on: advice, in: app)
+        retainScreenshot("diagnostic-02-measures", in: app)
         let export = element("settings-diagnostic-export", in: app)
         move(.down, to: export, maximumPresses: 22, in: app)
+        let before = element("settings-diagnostic-earlier-0", in: app)
+        move(.down, to: before, maximumPresses: 3, in: app)
+        assertCondition(NSPredicate(format: "label CONTAINS %@", "Lecture régulière"), on: before, in: app)
+        retainScreenshot("diagnostic-03-earlier", in: app)
         let last = element("settings-diagnostic-licences-end", in: app)
-        move(.down, to: last, maximumPresses: 8, in: app)
+        move(.down, to: last, maximumPresses: 10, in: app)
         retainScreenshot("diagnostic-03-last-line", in: app)
         print("PASS: TV_REMOTE the diagnostic page took the remote on every line, told the chosen engine without a stream, and walked down to its last licence line with the page scrolling to it")
     }

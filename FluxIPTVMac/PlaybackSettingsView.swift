@@ -9,6 +9,9 @@ import AVKit
 struct PlaybackSettingsView: View {
     /// What the Sources page shows in place of the saved sources.
     @AppStorage(InterfaceLanguage.preferenceKey) private var interfaceLanguage = "system"
+    #if os(tvOS)
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
     enum SourceEditor: Hashable, Identifiable {
         case new, existing(IPTVSource)
         var id: String {
@@ -686,7 +689,7 @@ struct PlaybackSettingsView: View {
                     #else
                     DeskChoice(title: "Moteur de lecture", options: PlaybackSettings.Engine.allCases.map { ($0, $0.title) },
                                selection: $draft.engine)
-                    Text("Le moteur choisi ouvre chaque film et chaque épisode en premier ; l’autre prend le relais s’il échoue.")
+                    Text("Le moteur choisi ouvre chaque chaîne, film ou épisode en premier. S’il échoue ou n’en tire que le son, l’autre prend le relais.")
                         .font(Desk.font(.caption)).foregroundStyle(.secondary)
                     DeskToggle(title: "Décodage matériel VLC (si disponible)", isOn: $draft.hardware)
                     #endif
@@ -695,8 +698,13 @@ struct PlaybackSettingsView: View {
                     DeskToggle(title: "Enchaîner les épisodes", isOn: Binding(get: { playback.nextEpisodeEnabled }, set: { playback.setNextEpisodeEnabled($0) }))
                     #if os(tvOS)
                     DeskToggle(title: "Adapter l’écran à la vidéo", isOn: $draft.displayMatching)
-                    Text("Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la plage dynamique (HDR, Dolby Vision) et la cadence du film ou de l’épisode que lit le lecteur Apple, et la cadence des chaînes.")
+                    Text("Quand « Adapter au contenu » est activé dans les réglages de l’Apple TV, l’écran prend la cadence de la chaîne, du film ou de l’épisode, et la plage dynamique (HDR, Dolby Vision) de ceux que lit le lecteur Apple.")
                         .font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    // Read again on the way back from those settings.
+                    if scenePhase == .active, !PlaybackController.matchesContent {
+                        Text("« Adapter au contenu » est désactivé sur cette Apple TV : une chaîne à 25 ou 50 images par seconde saccade sur un écran à 60 Hz.")
+                            .font(Desk.font(.caption)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
                     #endif
                     DeskChoice(title: InterfaceLanguage.text("Tampon du direct"),
                                options: [(15, InterfaceLanguage.text("15 min")), (0, InterfaceLanguage.text("Illimité"))],
@@ -800,7 +808,7 @@ struct PlaybackSettingsView: View {
                     reachable(Text(LocalizedStringKey(playback.attemptLabel.isEmpty ? "Aucun flux en cours" : playback.attemptLabel)).foregroundStyle(.secondary))
                     if let error = playback.playbackError { reachable(Text(LocalizedStringKey(error)).foregroundStyle(.orange)) }
                     if playback.recoveryMode {
-                        reachable(Label("Session VLC précédente non terminée : AVPlayer uniquement", systemImage: "shield.lefthalf.filled").foregroundStyle(.orange))
+                        reachable(Label("Session VLC précédente non terminée : le lecteur Apple passe en premier", systemImage: "shield.lefthalf.filled").foregroundStyle(.orange))
                         settingsKey("Effacer le marqueur de récupération") { playback.resumeNormalMode() }
                     } else {
                         reachable(Label("Mode normal", systemImage: "checkmark.circle"))
@@ -808,7 +816,13 @@ struct PlaybackSettingsView: View {
                     ForEach(playback.availableFallbacks) { option in
                         settingsKey(InterfaceLanguage.format("Essayer %@", option.name)) { playback.playFallback(option.id); close() }
                     }
-                    if playback.playingItem != nil { settingsKey("Réessayer le flux") { playback.retry(); close() } }
+                    if playback.playingItem != nil {
+                        settingsKey("Réessayer le flux") { playback.retry(); close() }
+                        if let other = playback.otherEngine {
+                            settingsKey(other == .vlc ? "Pas d’image ? Essayer avec VLC" : "Essayer avec le lecteur Apple") { playback.tryOtherEngine(); close() }
+                                .accessibilityIdentifier("settings-diagnostic-other-engine")
+                        }
+                    }
                     #if os(macOS)
                     Text("Si l’app se ferme brutalement, conservez le rapport de crash macOS (.ips) pour identifier la cause exacte.").font(Desk.font(.caption)).foregroundStyle(.secondary)
                     #endif
@@ -866,30 +880,36 @@ struct PlaybackSettingsView: View {
         }
     }
 
-    private var reportSection: some View {
-        let report = playback.diagnosticReport()
-        let unavailable = InterfaceLanguage.text("Indisponible")
-        func value(_ number: Int?, unit: String = "") -> String {
-            number.map { String($0) + unit } ?? unavailable
-        }
-        let rows = [
-            ("Première image", value(report.firstPictureMS, unit: " ms")),
-            ("Résolution", report.width.flatMap { w in report.height.map { "\(w) × \($0)" } } ?? unavailable),
-            ("Débit observé", value(report.observedBitrate, unit: " bit/s")),
-            ("Tampon disponible", value(report.bufferMS, unit: " ms")),
-            ("Interruptions", value(report.stalls)),
-            ("Images affichées", value(report.displayedFrames)),
-            ("Images perdues", value(report.droppedFrames)),
-            ("Décodage matériel observé", unavailable)
-        ]
-        return section("Mesures de lecture", "Les mesures dépendent du moteur et du média.") {
-            ForEach(rows, id: \.0) { row in
-                reachable(Text(verbatim: InterfaceLanguage.text(row.0) + " · " + row.1))
+    /// What the stream in course does, or the last one, then the ones before it:
+    /// enough to tell a server that cuts from a device or a screen that does not follow.
+    @ViewBuilder private var reportSection: some View {
+        section("Mesures de lecture", "La lecture en cours, ou la dernière.") {
+            // They go on while the page is read.
+            TimelineView(.periodic(from: .now, by: 2)) { _ in
+                let report = playback.diagnosticReport()
+                VStack(alignment: .leading, spacing: Desk.pt(Self.walked ? 13 : 16)) {
+                    if report.openedAt == nil {
+                        reachable(Text("Lisez une chaîne ou un film : ses mesures s’affichent ici.").foregroundStyle(.secondary))
+                    } else {
+                        ForEach(report.findings, id: \.self) { finding in
+                            reachable(Label { Text(verbatim: advice(finding, report)).fixedSize(horizontal: false, vertical: true) }
+                                      icon: { Image(systemName: finding.settled ? "checkmark.circle" : "exclamationmark.triangle") }
+                                .foregroundStyle(finding.settled ? .white : .orange))
+                                .accessibilityIdentifier("settings-diagnostic-" + finding.rawValue)
+                        }
+                        if report.findings.isEmpty, report.tells, report.state != .failed {
+                            reachable(Label("Lecture régulière.", systemImage: "checkmark.circle"))
+                        }
+                        ForEach(measures(report), id: \.0) { row in
+                            reachable(Text(verbatim: InterfaceLanguage.text(row.0) + " · " + row.1))
+                        }
+                    }
+                }
             }
             #if os(tvOS)
             settingsKey("Exporter le diagnostic") {
                 if sharedReportCode != nil { sharedReportCode = nil }
-                else if let filter = CIFilter(name: "CIQRCodeGenerator") { sharedReportCode = reportCode(report, filter: filter) }
+                else if let filter = CIFilter(name: "CIQRCodeGenerator") { sharedReportCode = reportCode(playback.diagnosticReport(), filter: filter) }
             }
             .accessibilityIdentifier("settings-diagnostic-export")
             if let code = sharedReportCode {
@@ -898,10 +918,101 @@ struct PlaybackSettingsView: View {
                     .accessibilityLabel("Code QR du diagnostic")
             }
             #else
-            ShareLink(item: report.json()) { Label("Exporter le diagnostic", systemImage: "square.and.arrow.up") }
+            ShareLink(item: playback.diagnosticReport().json()) { Label("Exporter le diagnostic", systemImage: "square.and.arrow.up") }
                 .deskKey()
             #endif
         }
+        let shown = playback.diagnosticReport().openedAt
+        let before = playback.journal.reports.filter { $0.openedAt != shown }
+        if !before.isEmpty {
+            section("Lectures précédentes", "Les dernières sur cet appareil, sans titre ni adresse.") {
+                ForEach(Array(before.enumerated()), id: \.element.openedAt) { index, report in
+                    reachable(VStack(alignment: .leading, spacing: Desk.pt(3)) {
+                        Text(verbatim: heading(report))
+                        Text(verbatim: summary(report)).font(Desk.font(.callout))
+                            .foregroundStyle(report.findings.allSatisfy(\.settled) ? Color.white.opacity(0.7) : .orange)
+                    }.accessibilityElement(children: .combine))
+                    .accessibilityIdentifier("settings-diagnostic-earlier-\(index)")
+                }
+            }
+        }
+    }
+
+    private func advice(_ finding: PlaybackReport.Finding, _ report: PlaybackReport) -> String {
+        switch finding {
+        case .waited: return InterfaceLanguage.text("L’image a attendu la suite du flux : le serveur ou la connexion coupe, ou ne suit pas.")
+        case .cutUnseen: return InterfaceLanguage.text("Le serveur a coupé la connexion, sans arrêt à l’image.")
+        case .soundOnly: return InterfaceLanguage.text("Le lecteur Apple n’en tirait que le son : VLC l’a remplacé.")
+        case .behind: return InterfaceLanguage.text("L’appareil perd des images : cette version est trop lourde pour lui. Essayez-en une plus légère.")
+        case .uneven:
+            var remedy = "Dans les réglages de l’Apple TV, ouvrez Vidéo et audio, puis Adapter au contenu, et activez « Adapter à la fréquence d’images »."
+            #if os(tvOS)
+            if scenePhase == .active, PlaybackController.matchesContent {
+                remedy = "Dans les réglages de l’Apple TV › Vidéo et audio › Adapter au contenu, vérifiez « Adapter à la fréquence d’images ». Si c’est déjà activé, l’écran n’a pas suivi."
+            }
+            #endif
+            if !playback.settings.displayMatching { remedy = "Activez « Adapter l’écran à la vidéo » dans Réglages › Vidéo." }
+            return InterfaceLanguage.format("L’écran se rafraîchit %@ fois par seconde pour une vidéo à %@ images : les mouvements saccadent.",
+                                            String(report.screenRate ?? 0), decimal(report.frameRate ?? 0)) + " " + InterfaceLanguage.text(remedy)
+        }
+    }
+
+    private var chosenLocale: Locale {
+        Locale(identifier: InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system"))
+    }
+    /// 25 stays 25; 29.97 says so.
+    private func decimal(_ value: Double, digits: Int = 2) -> String {
+        value.formatted(.number.precision(.fractionLength(0...digits)).locale(chosenLocale))
+    }
+    private func frozen(_ report: PlaybackReport) -> String {
+        guard let times = report.freezes, times > 0 else { return InterfaceLanguage.text("jamais") }
+        return InterfaceLanguage.format("%@ fois, %@ s", String(times), decimal(Double(report.frozenMS ?? 0) / 1000, digits: 0))
+    }
+
+    /// Only what has been measured.
+    private func measures(_ report: PlaybackReport) -> [(String, String)] {
+        var rows: [(String, String)] = []
+        if let time = report.firstPictureMS { rows.append(("Première image", decimal(Double(time) / 1000, digits: 1) + " s")) }
+        if let width = report.width, let height = report.height { rows.append(("Résolution", "\(width) × \(height)")) }
+        if let rate = report.frameRate {
+            let screen = report.screenRate.map { " · " + InterfaceLanguage.format("écran à %@ Hz", String($0)) } ?? ""
+            rows.append(("Cadence", InterfaceLanguage.format("%@ images par seconde", decimal(rate)) + screen))
+        }
+        if let rate = report.observedBitrate { rows.append(("Débit observé", decimal(Double(rate) / 1_000_000, digits: 1) + " Mbit/s")) }
+        if let time = report.bufferMS { rows.append(("Tampon disponible", decimal(Double(time) / 1000, digits: 1) + " s")) }
+        if let joins = report.joins { rows.append(("Coupures recollées", String(joins))) }
+        if report.freezes != nil { rows.append(("Image figée", frozen(report))) }
+        if let count = report.displayedFrames { rows.append(("Images affichées", count.formatted(.number.locale(chosenLocale)))) }
+        if let count = report.droppedFrames { rows.append(("Images perdues", count.formatted(.number.locale(chosenLocale)))) }
+        return rows
+    }
+
+    /// When, what kind, with which engine, and for how long.
+    private func heading(_ report: PlaybackReport) -> String {
+        var parts: [String] = []
+        if let opened = report.openedAt {
+            let today = Calendar.current.isDateInToday(opened)
+            parts.append(opened.formatted(Date.FormatStyle(date: today ? .omitted : .abbreviated, time: .shortened).locale(chosenLocale)))
+        }
+        parts.append(InterfaceLanguage.text(report.live ? "Direct" : "À la demande"))
+        parts.append(report.engine == .vlc ? "VLC" : "Apple AVPlayer")
+        if let width = report.width, let height = report.height { parts.append("\(width) × \(height)") }
+        if let rate = report.frameRate { parts.append(InterfaceLanguage.format("%@ images par seconde", decimal(rate))) }
+        let time = report.openSeconds ?? 0
+        let units: Set<Duration.UnitsFormatStyle.Unit> = time < 60 ? [.seconds] : [.hours, .minutes]
+        parts.append(Duration.seconds(time).formatted(.units(allowed: units, width: .abbreviated).locale(chosenLocale)))
+        return parts.joined(separator: " · ")
+    }
+    private func summary(_ report: PlaybackReport) -> String {
+        var parts: [String] = []
+        func add(_ name: String, _ value: String) { parts.append(InterfaceLanguage.text(name) + " : " + value) }
+        if let joins = report.joins, joins > 0 { add("Coupures recollées", String(joins)) }
+        if (report.freezes ?? 0) > 0 { add("Image figée", frozen(report)) }
+        if report.reconnects > 0 { add("Reconnexions", String(report.reconnects)) }
+        if report.findings.contains(.soundOnly) { add("Lecteur Apple", InterfaceLanguage.text("son seul")) }
+        if report.findings.contains(.behind), let lost = report.droppedFrames { add("Images perdues", lost.formatted(.number.locale(chosenLocale))) }
+        if report.findings.contains(.uneven), let screen = report.screenRate { add("Cadence", InterfaceLanguage.format("écran à %@ Hz", String(screen))) }
+        return parts.isEmpty ? InterfaceLanguage.text("Lecture régulière.") : parts.joined(separator: " · ")
     }
 
     #if os(tvOS)

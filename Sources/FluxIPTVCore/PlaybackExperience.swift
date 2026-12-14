@@ -80,11 +80,15 @@ public struct DecoderClock: Sendable {
 public struct Standstill: Sendable {
     /// From this long on.
     public static let told: TimeInterval = 1.5
+    private let least: TimeInterval
     private var signs: [Int] = []
     private var readAt: TimeInterval = 0
     private var still: TimeInterval = 0
+    /// Times it stood for `least` since the start, and for how long in all.
+    public private(set) var count = 0
+    public private(set) var total: TimeInterval = 0
 
-    public init() {}
+    public init(least: TimeInterval = Standstill.told) { self.least = least }
 
     /// `now`: what the engine has shown and played so far, as it counts it.
     /// How long none of it has moved, while it should have.
@@ -92,7 +96,11 @@ public struct Standstill: Sendable {
         defer { readAt = time }
         guard expected, now == signs else { signs = now; still = 0; return 0 }
         // An application asleep does not count the time it slept.
-        still += min(0.75, max(0, time - readAt))
+        let step = min(0.75, max(0, time - readAt)), brief = still < least
+        still += step
+        if still >= least {
+            if brief { count += 1; total += still } else { total += step }
+        }
         return still
     }
 }

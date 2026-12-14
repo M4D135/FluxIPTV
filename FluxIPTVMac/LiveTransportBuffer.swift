@@ -296,6 +296,15 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         return max(seconds - (shown ?? 0), Double(written - readOffset) * seconds / Double(written))
     }
 
+    /// The video its tables name, once they have been read.
+    var codec: TransportTables.Codec? {
+        condition.lock(); defer { condition.unlock() }
+        return programmeSince != nil && tables.videoPID >= 0 ? tables.codec : nil
+    }
+
+    /// The same, for Réglages › Diagnostic.
+    var ahead: Double { condition.lock(); defer { condition.unlock() }; return reserve }
+
     /// Up to where the readers are served. The last picture is held until it
     /// is whole: cut in its middle, it can still be taken again from its start
     /// on another connection.

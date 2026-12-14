@@ -2606,7 +2606,8 @@ struct FluxScreen: View, Equatable {
                         guard livePreviewAllowed, let item = livePreviewTarget, item.kind == .live else { livePreview.stop(); return }
                         do {
                             let urls = automaticLivePreview ? try library.playbackURLs(for: item) : []
-                            livePreview.schedule(id: item.id, urls: urls, delay: livePreviewDelay, enabled: automaticLivePreview)
+                            livePreview.schedule(id: item.id, urls: urls, delay: livePreviewDelay, enabled: automaticLivePreview,
+                                                 apple: playback.beginsWithApple(item, urls: urls))
                         } catch { livePreview.markUnavailable(id: item.id) }
                     }
                     #if os(macOS) || os(tvOS)
@@ -4070,7 +4071,7 @@ struct FluxScreen: View, Equatable {
             if playback.recoveryMode {
                 HStack(spacing: 10) {
                     Image(systemName: "shield.lefthalf.filled").foregroundStyle(.orange)
-                    Text("Lecture Apple activée après une interruption de VLC.").font(.caption)
+                    Text("VLC s’est interrompu la dernière fois : le lecteur Apple passe en premier.").font(.caption)
                     Spacer(minLength: 4)
                     Button("Diagnostic") { presentSettings(diagnostic: true) }.buttonStyle(.bordered)
                 }.padding(12).fluxWindow(radius: 16)
@@ -4218,7 +4219,7 @@ struct FluxScreen: View, Equatable {
             if playback.recoveryMode {
                 HStack(spacing: 12) {
                     Image(systemName: "shield.lefthalf.filled").foregroundStyle(.orange)
-                    Text("Mode de récupération : lecture Apple uniquement après une session VLC non terminée.").font(.callout)
+                    Text("VLC s’est interrompu la dernière fois : le lecteur Apple passe en premier.").font(.callout)
                     Spacer()
                     Button("Diagnostic") { presentSettings(diagnostic: true) }.buttonStyle(.bordered)
                 }.padding(12).fluxWindow(radius: 14).padding(.horizontal, 28)

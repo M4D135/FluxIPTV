@@ -45,9 +45,28 @@ final class StreamPolicyTests: XCTestCase {
 
     func testAnAppleTVFollowsWhatItsOwnerAskedOfTvOSUntilTheSettingIsTurnedOff() throws {
         XCTAssertTrue(PlaybackSettings().displayMatching)
-        for fps in [25.0, 24.9, 50] { XCTAssertEqual(StreamPolicy.liveRefreshRate(fps: fps), 50) }
-        for fps in [29.97, 59.94, 60] { XCTAssertEqual(StreamPolicy.liveRefreshRate(fps: fps), 59.94) }
-        for fps in [0.0, 12, 24, 40] { XCTAssertNil(StreamPolicy.liveRefreshRate(fps: fps)) }
+        // Read on AVPlayer, 14/12: 25 to 26.6 for 25, 30 to 31.8 for 29.97, 49.5 to 51.6 for 50, 59.2 to 61.9 for 59.94.
+        for fps in [25.0, 24.9, 26.55, 50, 49.5, 51.63] { XCTAssertEqual(StreamPolicy.refreshRate(fps: fps, declared: false), 50, "\(fps)") }
+        for fps in [29.97, 31.78, 59.94, 60, 59.2, 61.86] { XCTAssertEqual(StreamPolicy.refreshRate(fps: fps, declared: false), 59.94, "\(fps)") }
+        for fps in [0.0, 12, 24, 40] { XCTAssertNil(StreamPolicy.refreshRate(fps: fps, declared: false)) }
+        // A film says its own; a channel of 25 measured at 24 only falters.
+        XCTAssertEqual(StreamPolicy.refreshRate(fps: 24000.0 / 1001, declared: true), 23.976)
+        XCTAssertEqual(StreamPolicy.refreshRate(fps: 24, declared: true), 24)
+        XCTAssertEqual(StreamPolicy.refreshRate(fps: 25, declared: true), 50)
+        for fps in [0.0, 12, 40] { XCTAssertNil(StreamPolicy.refreshRate(fps: fps, declared: true)) }
+        for (fps, screen) in [(23.976, 24), (24, 120), (25, 25), (25, 50), (29.97, 60), (50, 50), (59.94, 60), (59.94, 120)] {
+            XCTAssertEqual(StreamPolicy.isEven(fps: fps, screen: screen), true, "\(fps) on \(screen) Hz")
+        }
+        for (fps, screen) in [(23.976, 60), (23.976, 50), (25, 60), (25, 24), (50, 60), (50, 25), (59.94, 50)] {
+            XCTAssertEqual(StreamPolicy.isEven(fps: fps, screen: screen), false, "\(fps) on \(screen) Hz")
+        }
+        XCTAssertNil(StreamPolicy.isEven(fps: 12, screen: 60))
+        // VLC writes the four letters of a codec from the low byte up.
+        func code(_ letters: String) -> UInt32 { letters.utf8.enumerated().reduce(0) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) } }
+        XCTAssertTrue(StreamPolicy.isStandardRange(codec: code("h264"), profile: 100))
+        XCTAssertTrue(StreamPolicy.isStandardRange(codec: code("hevc"), profile: 1))
+        for profile in [2, -1] { XCTAssertFalse(StreamPolicy.isStandardRange(codec: code("hevc"), profile: profile)) }
+        XCTAssertFalse(StreamPolicy.isStandardRange(codec: code("av01"), profile: 0))
         XCTAssertEqual(StreamPolicy.televisionLiveCache(settings: 1500), 3000)
         XCTAssertEqual(StreamPolicy.televisionLiveCache(settings: 700), 700)
         XCTAssertEqual(StreamPolicy.televisionLiveCache(settings: 5000), 5000)
@@ -78,5 +97,14 @@ final class StreamPolicyTests: XCTestCase {
             XCTAssertEqual(PlaybackPlan.attempts(urls: [address]).map(\.engine), [.vlc, .native], format)
             XCTAssertEqual(PlaybackPlan.attempts(urls: [address], preferred: .native).map(\.engine), [.native], format)
         }
+    }
+
+    func testTheFormatOfAVideoFromTheLettersOfVLC() {
+        func letters(_ text: String) -> UInt32 { Array(text.utf8).enumerated().reduce(0) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) } }
+        XCTAssertEqual(StreamPolicy.codec(letters("h264")), .h264)
+        XCTAssertEqual(StreamPolicy.codec(letters("hevc")), .hevc)
+        XCTAssertEqual(StreamPolicy.codec(letters("mpgv")), .mpeg2)
+        XCTAssertEqual(StreamPolicy.codec(letters("av01")), .other)
+        XCTAssertEqual(StreamPolicy.codec(0), .other)
     }
 }
