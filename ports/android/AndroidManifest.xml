@@ -11,7 +11,7 @@
     <application android:banner="@drawable/flux_tv_banner" android:label="Dock IPTV" android:icon="@mipmap/flux_launcher" android:allowBackup="false"
         android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".FluxActivity" android:exported="true"
-            android:configChanges="orientation|screenLayout|screenSize|keyboardHidden">
+            android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

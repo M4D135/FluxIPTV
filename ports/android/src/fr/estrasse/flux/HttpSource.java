@@ -4,6 +4,7 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,8 +25,8 @@ class HttpSource implements Closeable {
     /** At most 32 sleeves and logos at once, and 32 of anything else: a screen full of sleeves that a
         provider is slow to give turned its list away, which was then said not to have answered. */
     private final Set<HttpURLConnection> connections = new HashSet<>(), pictures = new HashSet<>();
-    private Boolean providerLocal;
-    private final Map<String, Boolean> localHosts = new HashMap<>();
+    private volatile Boolean providerLocal;
+    private final Map<String, Boolean> localHosts = new ConcurrentHashMap<>();
     private boolean closed;
 
     HttpSource(URI origin, String token) {
@@ -349,13 +350,13 @@ class HttpSource implements Closeable {
 
     /** A provider living on a private or local network may point its images at other local hosts. */
     private boolean providerIsLocal() {
-        synchronized (this) {
-            if (providerLocal == null) providerLocal = isLocalHost(origin.getHost());
-            return providerLocal;
-        }
+        if (providerLocal == null) providerLocal = isLocalHost(origin.getHost());
+        return providerLocal;
     }
 
-    private synchronized boolean isLocalHost(String host) {
+    /** Nothing is held while a name is looked up: without a network that takes many seconds, and
+        close(), which is called by the thread that draws, waited for it. */
+    private boolean isLocalHost(String host) {
         if (host == null) return false;
         String name = host.toLowerCase(Locale.ROOT);
         if (name.startsWith("[") && name.endsWith("]")) name = name.substring(1, name.length() - 1);

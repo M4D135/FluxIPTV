@@ -92,3 +92,5 @@ if __name__ == "__main__":
         sys.exit(f"Notices libVLC Android : {error}")
     print("contribs=" + " ".join(packages))
     print("notices_missing=" + " ".join(missing))
+    # A library whose notices are not all there is not one to publish: its audit fails with it.
+    sys.exit(1 if missing else 0)

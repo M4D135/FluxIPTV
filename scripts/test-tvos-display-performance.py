@@ -3,6 +3,7 @@
 or on a tvOS simulator (--simulator) when no device is at hand; the figures of a simulator
 only compare with those of the same simulator (P6, mission 0.9.64)."""
 import argparse
+import atexit
 import hashlib
 import importlib.util
 import json
@@ -228,7 +229,9 @@ def run(args, temp):
         # the test carries it to the app, and the fixture loads the great list.
         # The list travels as an absolute address of a staged copy, outside the
         # guarded folders of the home: the app under test reads it from there.
+        # It holds the addresses of an account: it does not stay there after the run.
         staged = Path(tempfile.gettempdir()) / ("flux-p6-liste-" + args.output.resolve().name)
+        atexit.register(shutil.rmtree, staged, ignore_errors=True)
         shutil.copytree(args.liste.resolve(), staged, dirs_exist_ok=True)
         environment["TEST_RUNNER_FLUX_PERF_LISTE"] = str(staged)
     command = ["xcodebuild", "-project", str(tree / "FluxIPTV-AppleTV.xcodeproj"), "-scheme", "FluxIPTVTVRemoteNavigation",

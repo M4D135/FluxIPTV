@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.content.res.Configuration;
 import android.view.KeyEvent;
 import android.view.View;
@@ -19,12 +20,14 @@ public final class FluxActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/index.html";
     private static final int PICK_LIST = 42;
+    /** When Android last took the page back, in the time since the device started. */
+    private static long pageLost = -60000;
     private WebView web;
     private FrameLayout frame;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback exitFullscreen;
     private ValueCallback<Uri[]> files;
-    private boolean television;
+    private boolean television, shown;
     private HttpSourceAccess httpSources;
     private MediaAccess media;
     private UpdateAccess updates;
@@ -105,6 +108,21 @@ public final class FluxActivity extends Activity {
                     return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, 200, "OK", headers, input);
                 } catch (IOException ignored) { return missing(); }
             }
+            // A television short of memory takes back the process that draws the page, and ends the
+            // application with it unless it answers here: the page starts again, at once or when the
+            // application comes back to the screen. Twice within a minute, Android does as it wants.
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                long now = SystemClock.elapsedRealtime();
+                if (web == null || now - pageLost < 60000) return false;
+                pageLost = now;
+                nativePlayer.close();
+                fullscreen = null;
+                frame.removeAllViews();
+                web.destroy();
+                web = null;
+                if (shown) recreate();
+                return true;
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
@@ -176,9 +194,10 @@ public final class FluxActivity extends Activity {
     }
     @Override public void onBackPressed() {
         if (fullscreen != null) { leaveFullscreen(); return; }
+        if (web == null) { finish(); return; }
         web.evaluateJavascript("(()=>{if(!document.dispatchEvent(new Event('flux-remote-back',{cancelable:true})))return true;const d=[...document.querySelectorAll('dialog[open]')].pop();if(d){d.close();return true}return false})()", closed -> {
             if ("true".equals(closed)) return;
-            if (web.canGoBack()) web.goBack();
+            if (web != null && web.canGoBack()) web.goBack();
             else finish();
         });
     }
@@ -228,9 +247,17 @@ public final class FluxActivity extends Activity {
             default: return null;
         }
     }
-    @Override protected void onPause() { super.onPause(); nativePlayer.leave(); web.onPause(); }
+    @Override protected void onPause() {
+        super.onPause();
+        shown = false;
+        nativePlayer.leave();
+        if (web != null) web.onPause();
+    }
     @Override protected void onResume() {
         super.onResume();
+        shown = true;
+        // Its page was taken back while another application was on the screen.
+        if (web == null) { frame.post(this::recreate); return; }
         web.onResume();
         // A television leaves its applications open: coming back to Dock IPTV checks the kept
         // list of its source, as the page does for a return to the front (David, 7/12).
@@ -238,12 +265,12 @@ public final class FluxActivity extends Activity {
             web.evaluateJavascript("document.dispatchEvent(new Event('visibilitychange'))", null);
     }
     @Override protected void onDestroy() {
-        nativePlayer.close();
+        nativePlayer.destroy();
         media.close();
         httpSources.close();
         if (files != null) files.onReceiveValue(null);
         frame.removeAllViews();
-        web.destroy();
+        if (web != null) web.destroy();
         super.onDestroy();
     }
 }

@@ -132,7 +132,8 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
                 options.add("--android-display-chroma");
                 options.add("RV32");
                 if (digital) options.add("--spdif");
-                if (Log.isLoggable(TAG, Log.DEBUG)) options.add("-vv");
+                // It writes the address of a stream that fails, with the account in it.
+                options.add(Log.isLoggable(TAG, Log.DEBUG) ? "-vv" : "--verbose=-1");
                 made = new LibVLC(context, options);
                 // The provider is told the same identity as for its list, the one Android gives an application.
                 String agent = System.getProperty("http.agent");
@@ -150,11 +151,13 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     }
 
     private void fonts(final LibVLC made) {
-        if (guard.getInt("fonts", 0) >= 2) return;
+        // The library stays until its fonts are read, even when the application is left meanwhile.
+        if (guard.getInt("fonts", 0) >= 2 || !made.retain()) return;
         risk("fonts");
         Thread reading = new Thread(() -> {
             try { made.buildFontCache(); }
             catch (RuntimeException unread) { Log.w(TAG, "fonts", unread); }
+            finally { made.release(); }
             main.post(() -> safe("fonts"));
         }, "flux-vlc-fonts");
         reading.setPriority(Thread.MIN_PRIORITY);
@@ -390,6 +393,24 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         duration = length; position = resumeAt = at;
         suspended = true;
         state = "paused";
+    }
+
+    /**
+     * The activity ends while Android keeps its process: the library and its thread go with it,
+     * after the last stream. Each return to the application left another one behind.
+     */
+    void destroy() {
+        close();
+        final Handler last = worker;
+        if (last == null) return;
+        broken = true;
+        // What warm() makes is known once this thread has had its turn.
+        last.post(() -> main.post(() -> {
+            final LibVLC made = library;
+            library = null;
+            if (made != null) last.post(made::release);
+            last.getLooper().quitSafely();
+        }));
     }
 
     void close() {

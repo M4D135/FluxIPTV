@@ -227,6 +227,9 @@ final class NativePlayer {
         player.selectTrack(track);
     }
 
+    /** The activity ends. */
+    void destroy() { close(); vlc.destroy(); }
+
     void close() {
         serial++;
         vlc.close();

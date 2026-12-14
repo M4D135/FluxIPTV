@@ -112,7 +112,7 @@ build_java() {
     # The Java side of the library: VideoLAN's own Gradle build, as in its CI.
     if ! command -v gradle >/dev/null; then
         echo "gradle absent : classes Java non construites" | tee -a "$receipt"
-        return
+        return 1
     fi
     # The repositories Gradle reads sometimes turn a build machine away for a minute.
     local attempt
@@ -197,15 +197,15 @@ build_native() {
 }
 
 build() {
-    local status=0
+    # The receipt is shown however it ends. Each step is called on its own: behind « || », bash no
+    # longer stops at the first command that fails, and the receipt could say « passed » all the same.
+    trap 'cat "$receipt" || true' EXIT
     prepare
     if [[ $prepare_only == yes ]]; then
         build_java
     else
-        build_native || status=1
+        build_native
     fi
-    cat "$receipt"
-    return $status
 }
 
 build 2>&1 | tee "$work/build.log"
