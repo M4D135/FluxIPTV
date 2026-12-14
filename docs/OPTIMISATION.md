@@ -281,9 +281,9 @@ Les lignes sont celles de la 0.9.8, que le Spark a lue. Ses descriptions sont pe
 - Les choix des fonds sont décodés une fois par texte gardé (FluxBackdropChoices.reading, 0.9.10). Un décodage coûtait 14 µs sur le Mac, jusqu'à sept fois par appui sur l'accueil. — `ContentView` 6065 ; `ProceduralStage` 239
 - Vrai, mesuré : la description complète redécoupait le synopsis à chaque lecture de ses pages, cinq fois par évaluation et une de plus par appui, soit six fois par page tournée. Un découpage coûte 33 µs pour 300 caractères, 138 µs pour 1 500 et 286 µs pour 3 000 sur le Mac (compilation optimisée). Depuis la 0.9.10, les pages sont découpées une fois par synopsis (SynopsisPages.reading) ; relues, elles coûtent 0,6 à 5 µs. — `MediaDetailPresentation` 465, 474
 - Vrai : deux genres du même nom donnaient à deux pastilles la même identité. Depuis la 0.9.10, chaque genre ne paraît qu'une fois. — `MediaDetailPresentation` 1001, 1378
-- La position, le temps et la durée vivent à part depuis la 0.9.10 (PlaybackProgress) : pendant la lecture, la fiche ne suit plus que l'historique, écrit toutes les 20 s. La bibliothèque ne publie que quand le catalogue change, ce qu'aucun appui dans la fiche ne fait. — `MediaDetailPresentation` 48
-- L'historique est un dictionnaire, lu en temps constant ; depuis la 0.9.10, la position vit à part (PlaybackProgress) et l'historique ne change que toutes les 20 s pendant la lecture. — `MediaDetailPresentation` 398
-- Appliqué : la position, le temps et la durée vivent à part (PlaybackProgress). Le contrôleur ne publie plus qu'aux changements d'état, ses pistes seulement quand elles changent, et l'historique toutes les 20 s pendant la lecture. — `PlaybackSettingsView` 75
+- La position, le temps et la durée vivent à part depuis la 0.9.10 (PlaybackProgress) : pendant la lecture, la fiche ne suit plus que l'historique, redit à une pause et à la fin ; depuis la 0.9.71, la position s'écrit chaque minute sans rien redessiner. La bibliothèque ne publie que quand le catalogue change, ce qu'aucun appui dans la fiche ne fait. — `MediaDetailPresentation` 48
+- L'historique est un dictionnaire, lu en temps constant ; depuis la 0.9.10, la position vit à part (PlaybackProgress) et l'historique ne change plus pendant la lecture depuis la 0.9.71, seulement à une pause et à la fin. — `MediaDetailPresentation` 398
+- Appliqué : la position, le temps et la durée vivent à part (PlaybackProgress). Le contrôleur ne publie plus qu'aux changements d'état, ses pistes seulement quand elles changent, et l'historique, depuis la 0.9.71, seulement à une pause et à la fin. — `PlaybackSettingsView` 75
 
 ### Déjà fait (1)
 
@@ -341,7 +341,7 @@ Les lignes sont celles de la 0.9.8, que le Spark a lue. Ses descriptions sont pe
 - Voulu : le focus suit le pointeur dans la même image. Il n'est demandé que quand la commande sous le pointeur change. — `TVPointer` 817
 - Code des parcours du banc (FLUX_CATALOG_UI_TESTING) : il n'est pas compilé dans l'application. — `TVPointer` 1056, 1100, 1164, 1176, 1186
 - Voulu : une page neuve repart en haut avec son focus, une fois par changement de page. — `PlaybackSettingsView` 281, 363
-- La vue suit tout le contrôleur (ObservableObject) : une sous-vue qui l'observerait serait invalidée de même, et lire un champ de plus n'y change rien. Le contrôleur ne publie qu'aux changements d'état depuis la 0.9.10, et l'historique toutes les 20 s pendant la lecture. — `PlaybackSettingsView` 548, 564
+- La vue suit tout le contrôleur (ObservableObject) : une sous-vue qui l'observerait serait invalidée de même, et lire un champ de plus n'y change rien. Le contrôleur ne publie qu'aux changements d'état depuis la 0.9.10, et l'historique, depuis la 0.9.71, seulement à une pause et à la fin. — `PlaybackSettingsView` 548, 564
 - La fermeture lit draft au moment de l'appui, pas à sa création : aucune copie à l'évaluation. — `PlaybackSettingsView` 506
 - La feuille lit la bibliothèque (@EnvironmentObject) pour déverrouiller et enregistrer la source : elle en a besoin. La bibliothèque ne publie qu'au chargement ou au changement d'une source, pas pendant la saisie. — `PlaybackSettingsView` 647
 - onAppear ne revient qu'à l'apparition du champ, une fois par renommage ou par dossier créé : une invalidation ne réinsère pas la vue. Mac seulement. — `PlaybackSettingsView` 864, 931
@@ -362,7 +362,7 @@ Les lignes sont celles de la 0.9.8, que le Spark a lue. Ses descriptions sont pe
 - Une tâche par appui, quelques microsecondes ; l'état n'est écrit qu'au repos (350 ms). — `IPTVLibrary` 294
 - Un geste sur le dock, quand les favoris montrent une section ; lu par updateResults, pas par un body. — `IPTVLibrary` 852, 861
 - Une fois par action, hors des chemins chauds. — `ContentView` 3457, 3570, 3897, 3899, 5277, 5373 ; `IPTVLibrary` 151, 371, 397, 404, 633, 767, 849, 872 ; `SourcePersistence` 123
-- Une écriture toutes les 20 s pendant la lecture, ou à l'ouverture d'un flux. — `ContentView` 1203, 2364 ; `PlaybackController` 47, 213
+- Une écriture par minute pendant la lecture depuis la 0.9.71 (toutes les 20 s avant), ou à l'ouverture d'un flux. — `ContentView` 1203, 2364 ; `PlaybackController` 47, 213
 - Une fois par échec ou fin de flux. — `LiveTVPreviewController` 120, 127
 - Une dizaine de cases, pendant un survol ou un glisser du dock sur Mac. — `FluxDock` 333, 338, 540, 546, 656, 836
 - Une fermeture par évaluation de l'écran, devenue rare avec les déplacements discrets. — `ContentView` 550, 1704, 1706
@@ -374,7 +374,7 @@ Les lignes sont celles de la 0.9.8, que le Spark a lue. Ses descriptions sont pe
 - Les deux éditeurs sont des propriétés stockées : rien ne se réabonne. — `GlassStyle` 137, 172
 - L'aperçu publie ses phases, quelques fois par chaîne ; un seul aperçu à l'écran. — `LiveTVComponents` 229, 252 ; `LiveTVPreviewController` 100, 107, 176
 - Une fois par ligne construite. — `LiveTVComponents` 85, 378
-- Toutes les 20 s pendant la lecture, quelques Ko. — `PlaybackController` 56
+- Une fois par minute pendant la lecture depuis la 0.9.71 (toutes les 20 s avant), quelques Ko, hors du fil principal. — `PlaybackController` 56
 - 2,5 réveils par seconde, de quelques microsecondes ; la position n'est publiée qu'à PlaybackProgress. — `PlaybackController` 485, 497
 - Au lancement, ou dans les réglages et les menus du Mac. — `PlaybackController` 31, 48, 76, 601, 607
 - Quelques chaînes par évaluation du bandeau, devenue rare depuis que la position vit à part. — `PlayerChrome` 57, 76, 169, 174, 255, 298

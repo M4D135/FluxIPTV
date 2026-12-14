@@ -148,6 +148,22 @@ enum FluxFixturePatience {
     func changed() { objectWillChange.send() }
 }
 
+/// What the list over the picture knows of the remote. Nothing observes it: the rows show the
+/// focus of the system themselves.
+@MainActor private final class ZapRemote {
+    /// The channel or the episode OK will show, on a television.
+    var focusID: String?
+    /// The row that is asked to take the remote, and the one that really has it.
+    var request: String?
+    var native: String?
+    /// The season tab of the banner that really has the remote.
+    var tab: Int?
+    /// The focus the banner of the episodes last saw.
+    var bannerLast: String?
+
+    init(focusID: String? = nil) { self.focusID = focusID }
+}
+
 /// A view that shows the selection, rebuilt when it changes.
 private struct FluxBrowseReader<Content: View>: View {
     @ObservedObject var selection: FluxBrowseSelection
@@ -700,7 +716,20 @@ struct FluxScreen: View, Equatable {
     }
     // Channel list over the picture, to change channel without leaving it.
     @State private var zapListVisible = false
+    /// What the list knows of the remote, out of the state of the screen: a press in the list
+    /// laid out the whole screen again, and the picture that plays under it.
+    @State private var zapRemote = ZapRemote()
+    #if os(tvOS)
+    /// The channel or the episode OK will show. The rows show the focus of the system themselves.
+    private var zapFocusID: String? {
+        get { zapRemote.focusID }
+        nonmutating set { zapRemote.focusID = newValue }
+    }
+    /// The list shows other channels: what no state of the screen says.
+    @State private var zapTurn = 0
+    #else
     @State private var zapFocusID: String?
+    #endif
     /// The season the list of the episodes shows (David, 9/12).
     @State private var zapSeason: Int?
     /// Started in the middle of a season: the episodes before it, offered to be marked as watched.
@@ -711,16 +740,28 @@ struct FluxScreen: View, Equatable {
     @State private var zapKeyboard = false
     @State private var zapListTask: Task<Void, Never>?
     /// Channel of the list whose row is asked to take the remote.
-    @State private var zapFocusRequest: String?
+    private var zapFocusRequest: String? {
+        get { zapRemote.request }
+        nonmutating set { zapRemote.request = newValue }
+    }
     /// Channel of the row that really has it, told by the row itself.
-    @State private var zapNativeFocus: String?
+    private var zapNativeFocus: String? {
+        get { zapRemote.native }
+        nonmutating set { zapRemote.native = newValue }
+    }
     /// The key Chaînes opened the list: its commands return when it closes.
     @State private var zapOpenedFromKey = false
     /// The season tab of the banner that really has the remote, told by the tab itself (R3).
-    @State private var zapTabFocus: Int?
+    private var zapTabFocus: Int? {
+        get { zapRemote.tab }
+        nonmutating set { zapRemote.tab = newValue }
+    }
     /// The focus the banner of the episodes last saw, for the rules of its
     /// entries: the relay of the screen hears every move, in order.
-    @State private var zapBannerLastFocus: String?
+    private var zapBannerLastFocus: String? {
+        get { zapRemote.bannerLast }
+        nonmutating set { zapRemote.bannerLast = newValue }
+    }
     @State private var keyboardPointer: CGPoint?
     @State private var newListKind: IPTVMediaKind?
     @State private var newListName = ""
@@ -777,7 +818,11 @@ struct FluxScreen: View, Equatable {
             _page = State(initialValue: .player)
             _zapListVisible = State(initialValue: true)
             _zapKeyboard = State(initialValue: true)
+            #if os(tvOS)
+            _zapRemote = State(initialValue: ZapRemote(focusID: fixtureSelection?.id))
+            #else
             _zapFocusID = State(initialValue: fixtureSelection?.id)
+            #endif
         }
         if fixtureHome { _page = State(initialValue: .home) }
         if let fixtureZone {
@@ -929,6 +974,16 @@ struct FluxScreen: View, Equatable {
     private func scrollCatalog(to id: String, reader: ScrollViewProxy?, opening: Bool = false, from previous: String? = nil) {
         guard let reader else { return }
         guard page == .catalogue, let index = visibleSlice.index(of: id) else {
+            // Looked for in the grid, a control beside the titles has every strip of
+            // them built in turn, thousands of them, to end nowhere: at each press
+            // down the column, and under a channel opened from it. What stands beside
+            // the grid brings its own controls into view.
+            guard !gridStands else {
+                #if os(tvOS)
+                if isDeskSidebarID(id) { centreColumn(on: id) }
+                #endif
+                return
+            }
             reader.scrollTo(id, anchor: .center)
             return
         }
@@ -951,6 +1006,14 @@ struct FluxScreen: View, Equatable {
             #endif
             reader.scrollTo(FluxCatalogStripID(number: revealed, axis: catalogScrollAxis), anchor: nil)
         }
+    }
+    /// The grid of the titles is on the screen, or waits under what was opened from it.
+    private var gridStands: Bool {
+        #if os(macOS) || os(tvOS)
+        screens.holdsCatalogue
+        #else
+        page == .catalogue
+        #endif
     }
     private func recenterCatalogSelection() {
         let selected = focusID == "catalog-axis" ? (previewID ?? catalogAxisReturnID) : (heldItem?.id ?? previewID ?? library.browseItemID)
@@ -1495,6 +1558,12 @@ struct FluxScreen: View, Equatable {
         // one's episodes at once (R3). Its rules read the move the relay
         // heard, in order, and never a stale one.
         if page == .player, zapListVisible, zapEpisodes, bannerFocusMoved(to: id) { return }
+        if page == .player, zapListVisible, heldItem == nil, let id, id.hasPrefix("zap-"), id != "zap-list" {
+            moveQuietly(toRow: id, of: nil)
+            // A list that the system brings along by the least shows what follows.
+            (id.hasPrefix("zap-season-") ? scrolls.seasons : scrolls.channels)?.scrollTo(id, anchor: .center)
+            return
+        }
         if let destination = deskReturnTarget, heldItem == nil, !pendingBrowseRestore {
             // Removing the fiche remounts its dock as well as its catalogue.
             // Keep the intended poster while UIKit settles on a dock icon.
@@ -1640,6 +1709,9 @@ struct FluxScreen: View, Equatable {
                       HomeTileFocus(from)?.place == tile.place {
                 FluxProbe.hit("move-quiet")
                 moveQuietlyAtHome(to: tile)
+            } else if let part = partOfMove(to: id) {
+                FluxProbe.hit("move-quiet")
+                moveQuietly(toRow: id, of: part)
             } else { focusID = id }
             #else
             focusID = id
@@ -1705,6 +1777,17 @@ struct FluxScreen: View, Equatable {
         _ = scrolls.strips.reveal(strip, shown: shown, animated: false)
     }
     #endif
+
+    /// Stands a row of the column in the middle of its list, at once: behind the
+    /// animation of the system, the list was laid out again at each of its pictures.
+    /// A lazy list knows a category or a country by what its row stands for; asked for
+    /// the name given to the row, it builds every one before it, or finds none.
+    private func centreColumn(on id: String) {
+        // A folded column has no list, and these keys stand above it.
+        guard !columnFolded, !["countries", "countries-back", "countries-find"].contains(id) else { return }
+        let prefix = ["live-category-", "country-"].first { id.hasPrefix($0) && id != "country-all" }
+        scrolls.column?.scrollTo(prefix.map { String(id.dropFirst($0.count)) } ?? id, anchor: .center)
+    }
     #if os(tvOS)
     /// Whether a move of the remote to this title can leave the screen as
     /// it is: it comes from another title of the page shown, on that page,
@@ -1741,6 +1824,31 @@ struct FluxScreen: View, Equatable {
         FluxPointerState.shared.benchFocus = id
         #endif
     }
+    /// The part of the screen that a move stays in, when nothing else follows it there: the
+    /// column, from one row to another, or the bar beside a section, from one icon to another.
+    /// On the home screen, the shelves follow the bar.
+    private func partOfMove(to id: String) -> DeskZone? {
+        guard !showsHome, dockFan == nil, !pendingBrowseRestore, columnEntryRequest == nil,
+              let from = focusID, from == browse.handledFocusID else { return nil }
+        if isDeskSidebarID(from) && isDeskSidebarID(id) { return .column }
+        return [from, id].allSatisfy { FluxDockItem(focusID: $0) != nil || DockEntry.isShelfID($0) } ? .dock : nil
+    }
+    /// A move of the remote among controls that show the focus themselves, of the column,
+    /// of the bar or of the list over the picture: nothing else of the screen follows it.
+    /// What the handlers of a move do is done here, as for a move within the catalogue.
+    private func moveQuietly(toRow id: String, of part: DeskZone?) {
+        browse.focusID = id
+        browse.handledFocusID = id
+        browse.movedQuietly()
+        browse.changed()
+        if systemFocus != id { systemFocus = id }
+        if litPart != part { litPart = part }
+        if part == .column { centreColumn(on: id) }
+        FluxPointerTargets.shared.focusedID = id
+        #if FLUX_CATALOG_UI_TESTING
+        FluxPointerState.shared.benchFocus = id
+        #endif
+    }
     /// Gives the remote to the row of the column that stands for what is
     /// shown. That row may be far down a list that builds its rows as they
     /// come on screen: the column is brought to it, and it is asked again
@@ -1755,13 +1863,7 @@ struct FluxScreen: View, Equatable {
             for _ in 0..<10 {
                 await Task.yield()
                 guard columnEntryRequest == id, page == .catalogue else { return }
-                // A lazy list knows a row it has not built yet by its
-                // category, not by the name given to the row. A folded
-                // column has no list to bring it in.
-                if !columnFolded {
-                    if id.hasPrefix("live-category-") { scrolls.column?.scrollTo(String(id.dropFirst("live-category-".count)), anchor: .center) }
-                    scrolls.column?.scrollTo(id, anchor: .center)
-                }
+                centreColumn(on: id)
                 // A request the system declined still reads as granted.
                 liveGroupSearchFocus = false
                 systemFocus = nil
@@ -4222,7 +4324,7 @@ struct FluxScreen: View, Equatable {
                 let rows = max(1, Int(max(0, geometry.size.height - 2 * inset + 12) / (rowHeight + 12)))
                 ScrollView(catalogScrollAxes) {
                     FluxContinuousCatalogGrid(items: visible, axis: catalogScrollAxis, columns: columns,
-                                              horizontalRows: rows, cellWidth: width, columnSpacing: gap, rowSpacing: 12) { item in
+                                              horizontalRows: rows, cellWidth: width, columnSpacing: gap, rowSpacing: 12, artwork: .logo) { item in
                         liveChannel(item).frame(height: rowHeight)
                     }
                     .padding(.horizontal, inset).padding(.top, max(0, inset - 6)).padding(.bottom, inset + 6)
@@ -5096,6 +5198,7 @@ struct FluxScreen: View, Equatable {
         zapFocusID = visibleSlice.item(id: playback.playingItem?.id)?.id ?? visible.first?.id
         #if os(tvOS)
         // The rows of the other category replace these under the remote.
+        zapTurn &+= 1
         requestZapFocus(zapFocusID)
         #endif
         armZapListTimer()
@@ -5136,6 +5239,11 @@ struct FluxScreen: View, Equatable {
             let target = visibleSlice.adjacent(to: current, offset: action == .down ? 1 : -1)
                 ?? visibleSlice.item(id: current) ?? visible.first
             zapFocusID = target?.id
+            #if os(tvOS)
+            // The row under the remote is the one that shows itself.
+            zapTurn &+= 1
+            requestZapFocus(zapFocusID)
+            #endif
         case .left: cycleZapCategory(-1)
         case .right: cycleZapCategory(1)
         case .select, .playPause:
@@ -5407,6 +5515,7 @@ struct FluxScreen: View, Equatable {
     }
     private var bannerSeasonTabs: some View {
         ScrollViewReader { reader in
+            let _ = (scrolls.seasons = reader)
             ScrollView(.horizontal) {
                 LazyHStack(spacing: Desk.tv(10)) {
                     ForEach(seasons) { season in bannerSeasonTab(season) }
@@ -5433,11 +5542,11 @@ struct FluxScreen: View, Equatable {
     private func bannerSeasonTab(_ season: IPTVSeason) -> some View {
         let id = "zap-season-\(season.number)"
         let shown = (zapSeason ?? playingSeasonNumber ?? seasons.first?.number) == season.number
-        let focused = zapTabFocus == season.number
         // How much of the season was watched: a tick when all of it was.
         let seen = season.episodes.filter { playback.history.entries[$0.id]?.completed == true }.count
         let whole = !season.episodes.isEmpty && seen == season.episodes.count
         return Button { selectZapSeason(season.number) } label: {
+            FluxFocused(logical: false) { focused in
             HStack(spacing: Desk.tv(10)) {
                 bannerSeasonCover(season)
                 Text(verbatim: seasonTitle(season.number)).font(.system(size: Desk.tv(24), weight: shown || focused ? .semibold : .medium)).lineLimit(1)
@@ -5458,6 +5567,7 @@ struct FluxScreen: View, Equatable {
             .foregroundStyle(FluxSelection.ink(focused, otherwise: Color.white.opacity(shown ? 1 : 0.86)))
             .background(FluxSelection.fill(focused, otherwise: shown ? EpisodeFacts.tint.opacity(0.30) : Color.white.opacity(0.08)), in: Capsule())
             .overlay(Capsule().strokeBorder(shown && !focused ? EpisodeFacts.tint.opacity(0.75) : .clear, lineWidth: Desk.tv(2)).allowsHitTesting(false))
+            }
             .background(DeskFocusReport { zapTabReport(season.number, $0) })
             .contentShape(Capsule())
         }
@@ -5509,17 +5619,16 @@ struct FluxScreen: View, Equatable {
         let playing = episode.id == playback.playingItem?.id
         let entry = playback.history.entries[episode.id]
         let number = EpisodeFacts.number(episode, in: zapSeasonEpisodes)
-        let focused = zapNativeFocus == episode.id
+        // The card reads the focus of the system itself.
         return EpisodeRailCard(episode: episode, series: series ?? episode, number: number,
-                               history: entry, selected: playing, focused: focused, tint: EpisodeFacts.tint) {
+                               history: entry, selected: playing, focused: false, tint: EpisodeFacts.tint) {
             zapEpisode(episode)
         }
-        .background(DeskFocusReport { zapRowFocused(episode.id, $0) })
+        .modifier(RaisedUnderRemote { zapRowFocused(episode.id, $0) })
         .focused(nativeFocus, equals: id)
         .focusEffectDisabled()
         .fluxPointerTarget(id, nativeFocus, quiet: true)
         .id(id)
-        .zIndex(focused ? 1 : 0)
         .onAppear { if zapFocusRequest == episode.id { Task { @MainActor in await claimZapFocus(episode.id) } } }
         .accessibilityIdentifier("zap-episode-\(episode.id)")
         .accessibilityLabel(Text(verbatim: "E\(number), \(episode.name)"))
@@ -5530,6 +5639,9 @@ struct FluxScreen: View, Equatable {
 
     private var channelDrawer: some View {
         let playingID = zapPlayingID
+        #if os(tvOS)
+        let _ = zapTurn
+        #endif
         let anchor = zapFocusID ?? playingID
         // The remote turns the pages by sixty; a pointer and a finger scroll,
         // and stopped at the sixtieth channel.
@@ -5643,30 +5755,55 @@ struct FluxScreen: View, Equatable {
         zapFocusRequest = nil
         guard atEnd, let target = visibleSlice.adjacent(to: item.id, offset: delta) else { return }
         zapFocusID = target.id
+        zapTurn &+= 1
         requestZapFocus(target.id)
         armZapListTimer()
     }
     #endif
 
+    /// What a row of the channels over the picture is drawn from.
+    private struct ZapRowKey: Equatable {
+        let item: IPTVItem
+        let number: Int
+        let favorite: Bool
+        let playing: Bool
+        /// At an end of the rows that are built: the next press turns the page.
+        let first: Bool
+        let last: Bool
+        /// Under the pointer or the keyboard. On a television the row reads the focus itself.
+        let lit: Bool
+        let theme: VideoClubTheme
+    }
     private func zapRow(_ item: IPTVItem, playing: Bool, first: Bool, last: Bool) -> some View {
-        let highlighted = zapFocusID == item.id
+        #if os(tvOS)
+        let lit = false
+        #else
+        let lit = zapFocusID == item.id
+        #endif
+        let key = ZapRowKey(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1, favorite: library.isFavorite(item),
+                            playing: playing, first: first, last: last, lit: lit, theme: theme)
+        return FluxStable(key) { zapRowBody(key) }.equatable()
+            .id("zap-\(item.id)")
+            .zIndex(lit ? 1 : 0)
+    }
+    private func zapRowBody(_ key: ZapRowKey) -> some View {
+        let item = key.item, playing = key.playing
         return Button { zap(to: item) } label: {
-            LiveTVChannelRow(item: item, number: (visibleSlice.index(of: item.id) ?? 0) + 1,
-                             favorite: library.isFavorite(item), highlighted: highlighted, accent: themeAccent)
-                .overlay(alignment: .trailing) {
-                    if playing {
-                        Image(systemName: "play.fill").font(Desk.font(.caption2)).foregroundStyle(themeAccent)
-                            .padding(Desk.pt(6)).background(.black.opacity(0.55), in: Circle()).padding(.trailing, Desk.pt(34))
+            FluxFocused(logical: key.lit) { lit in
+                LiveTVChannelRow(item: item, number: key.number, favorite: key.favorite, highlighted: lit, accent: themeAccent)
+                    .overlay(alignment: .trailing) {
+                        if playing {
+                            Image(systemName: "play.fill").font(Desk.font(.caption2)).foregroundStyle(themeAccent)
+                                .padding(Desk.pt(6)).background(.black.opacity(0.55), in: Circle()).padding(.trailing, Desk.pt(34))
+                        }
                     }
-                }
-                #if os(tvOS)
-                .background(DeskFocusReport { zapRowFocused(item.id, $0) })
-                #endif
+                    .animation(stillMotion ? nil : .spring(response: 0.24, dampingFraction: 0.82), value: lit)
+            }
+            #if os(tvOS)
+            .background(DeskFocusReport { zapRowFocused(item.id, $0) })
+            #endif
         }
         .buttonStyle(FluxBareButtonStyle())
-        .id("zap-\(item.id)")
-        .zIndex(highlighted ? 1 : 0)
-        .animation(stillMotion ? nil : .spring(response: 0.24, dampingFraction: 0.82), value: highlighted)
         #if os(tvOS)
         // The remote walks the list; Left and Right, which lead nowhere in
         // it, change the category.
@@ -5677,8 +5814,8 @@ struct FluxScreen: View, Equatable {
             switch direction {
             case .left: cycleZapCategory(-1)
             case .right: cycleZapCategory(1)
-            case .up: zapWalk(-1, from: item, atEnd: first)
-            case .down: zapWalk(1, from: item, atEnd: last)
+            case .up: zapWalk(-1, from: item, atEnd: key.first)
+            case .down: zapWalk(1, from: item, atEnd: key.last)
             @unknown default: break
             }
         }
@@ -6213,6 +6350,8 @@ struct FluxScreen: View, Equatable {
             if remoteHoldToken == token, remoteHold == id {
                 remoteHold = nil
                 if heldItem == nil, deskReturnTarget == id { deskReturnTarget = nil }
+                // Opened while its frame was shorter, the list may stand past its end.
+                if inCatalogue { settleCatalogueStrips() }
             }
         }
     }
@@ -6550,6 +6689,9 @@ struct FluxScreen: View, Equatable {
     }
     #if os(tvOS)
     private func scrollToRestoredItem(_ id: String) {
+        // The catalogue waited in its place: a title that stands whole there stays where it was left.
+        if page == .catalogue, mountedBrowseFocusTargets.contains(id), let index = visibleSlice.index(of: id),
+           scrolls.strips.shows(index / catalogStripSpan) { return }
         scrollCatalog(to: id, reader: scrolls.pane, opening: true)
     }
 
@@ -6755,7 +6897,14 @@ struct FluxScreen: View, Equatable {
         let token = UUID(); seriesRequest = token; series = item; page = .series; seasons = []; seasonNumber=nil; episodesFailed = false; episodesLoading = true; focusID = "series-back"
         seriesTask=Task { @MainActor in
             do {
-                let result = try await library.seasons(for: item)
+                // What was kept shows at once; the provider says later what came since.
+                let renew: @MainActor ([IPTVSeason]) -> Void = { given in
+                    guard seriesRequest == token, series?.id == item.id, !seasons.isEmpty else { return }
+                    seasons = given
+                    if !given.contains(where: { $0.number == seasonNumber }) { seasonNumber = given.first?.number }
+                }
+                // To play at once, the episode to go on with is the provider's to say.
+                let result = try await library.seasons(for: item, renewed: play ? nil : renew)
                 guard !Task.isCancelled,seriesRequest == token, page == .series else { return }
                 let asked = result.first { $0.number == wanted && wanted != nil }
                     ?? episodeID.flatMap { id in result.first { $0.episodes.contains { $0.id == id } } }
@@ -10757,7 +10906,7 @@ extension FluxScreen {
                 }.padding(.vertical, Desk.pt(3)).fluxPointerList()
             }
             .onChange(of: focusChange) { _, change in
-                if let id = change.id, remoteNavigationActive, isDeskSidebarID(id) { reader.scrollTo(id, anchor: .center) }
+                if let id = change.id, remoteNavigationActive, isDeskSidebarID(id) { centreColumn(on: id) }
             }
         }
     }
@@ -10803,6 +10952,7 @@ extension FluxScreen {
             .font(LiveTVScopeLabel.font(17, .caption, .medium))
             .foregroundStyle(.secondary).padding(.horizontal, Desk.tv(9))
         ScrollViewReader { reader in
+            let _ = (scrolls.column = reader)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Desk.tv(3)) {
                     countryRow(code: nil, name: InterfaceLanguage.text(live ? "Tous les pays" : "Toutes les langues"),
@@ -10813,9 +10963,9 @@ extension FluxScreen {
                     }
                 }.padding(.vertical, Desk.pt(3)).fluxPointerList()
             }
-            .onAppear { reader.scrollTo(library.countryCode.map { "country-\($0)" } ?? "country-all", anchor: .center) }
+            .onAppear { reader.scrollTo(library.countryCode ?? "country-all", anchor: .center) }
             .onChange(of: focusChange) { _, change in
-                if let id = change.id, remoteNavigationActive, isDeskSidebarID(id) { reader.scrollTo(id, anchor: .center) }
+                if let id = change.id, remoteNavigationActive, isDeskSidebarID(id) { centreColumn(on: id) }
             }
         }
     }
@@ -10893,6 +11043,7 @@ extension FluxScreen {
     @ViewBuilder private var favoritesSidebar: some View {
         sidebarHeading(InterfaceLanguage.text("FAVORIS"))
         ScrollViewReader { reader in
+            let _ = (scrolls.column = reader)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     ForEach(IPTVMediaKind.allCases, id: \.self) { kind in
@@ -10922,7 +11073,7 @@ extension FluxScreen {
                 }.padding(.vertical, Desk.pt(3)).fluxPointerList()
             }
             .onChange(of: focusChange) { _, change in
-                if let id = change.id, remoteNavigationActive, isDeskSidebarID(id) { reader.scrollTo(id, anchor: .center) }
+                if let id = change.id, remoteNavigationActive, isDeskSidebarID(id) { centreColumn(on: id) }
             }
         }
     }
@@ -10932,6 +11083,7 @@ extension FluxScreen {
     @ViewBuilder private var searchSidebar: some View {
         sidebarHeading("RECHERCHE")
         ScrollViewReader { reader in
+            let _ = (scrolls.column = reader)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Desk.tv(4)) {
                     sidebarSectionTitle("CHERCHER DANS", first: true)
@@ -10958,7 +11110,7 @@ extension FluxScreen {
                 }.padding(.vertical, Desk.pt(3)).fluxPointerList()
             }
             .onChange(of: focusChange) { _, change in
-                if let id = change.id, remoteNavigationActive, isDeskSidebarID(id) { reader.scrollTo(id, anchor: .center) }
+                if let id = change.id, remoteNavigationActive, isDeskSidebarID(id) { centreColumn(on: id) }
             }
         }
     }
@@ -11645,7 +11797,7 @@ extension FluxScreen {
         #endif
         return FluxContinuousCatalogGrid(items: visible, axis: catalogScrollAxis, columns: layout.columns,
                                          horizontalRows: max(1, layout.rows), cellWidth: CGFloat(layout.tileWidth),
-                                         columnSpacing: CGFloat(layout.columnGap), rowSpacing: CGFloat(layout.rowGap)) { item in
+                                         columnSpacing: CGFloat(layout.columnGap), rowSpacing: CGFloat(layout.rowGap), artwork: .logo) { item in
             liveDeskChannel(item, width: CGFloat(layout.tileWidth), selected: selectedID == item.id)
         }
     }

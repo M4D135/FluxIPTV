@@ -385,6 +385,8 @@ struct FluxFocusShine: View {
     var column: ScrollViewProxy?
     /// The list of channels over the picture.
     var channels: ScrollViewProxy?
+    /// The seasons above the episodes, over the picture.
+    var seasons: ScrollViewProxy?
     #if os(tvOS)
     /// The strips of the catalogue, and where they stand.
     let strips = FluxStripList()
@@ -410,6 +412,17 @@ struct DeskFocusReport: View {
             .onAppear { if isFocused { report(true) } }
             .onChange(of: isFocused) { _, focused in report(focused) }
             .onDisappear { report(false) }
+    }
+}
+
+/// A card that says when it has the remote, and stands above its neighbours then: only the
+/// two cards that a press concerns are drawn again.
+struct RaisedUnderRemote: ViewModifier {
+    let report: (Bool) -> Void
+    @State private var raised = false
+
+    func body(content: Content) -> some View {
+        content.background(DeskFocusReport { focused in raised = focused; report(focused) }).zIndex(raised ? 1 : 0)
     }
 }
 

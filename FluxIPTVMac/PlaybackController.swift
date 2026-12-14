@@ -1895,7 +1895,9 @@ final class PlaybackController: ObservableObject {
     /// The application leaves the front: the system may then pause what plays.
     func appLeft() {
         leftPlaying = leftPlaying || (isPlaying && !userPaused)
-        if playingItem != nil { keep(diagnosticReport()) }
+        // The system may end the application while it is away, and its place
+        // in the film is written once a minute only.
+        if playingItem != nil { saveProgress(); keep(diagnosticReport()) }
     }
     /// Back to it: what was playing goes on.
     func appCameBack() {

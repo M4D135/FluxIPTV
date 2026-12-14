@@ -6304,6 +6304,22 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
     }
 
+    /// Three films of a long list, each played from its fiche, then left for
+    /// the fiche and for the catalogue.
+    @MainActor
+    func testMeasurePlayingFilmsFromTheirFicheAndComingBack() throws {
+        try measureCost("films played from their fiche", "movies-many", environment: ["FLUX_UI_PLAYS": "1"]) {
+            for _ in 0..<3 {
+                XCUIRemote.shared.press(.right); Thread.sleep(forTimeInterval: 0.5)
+                XCUIRemote.shared.press(.select); Thread.sleep(forTimeInterval: 1.5)
+                XCUIRemote.shared.press(.select); Thread.sleep(forTimeInterval: 2)
+                XCUIRemote.shared.press(.menu); Thread.sleep(forTimeInterval: 1.5)
+                XCUIRemote.shared.press(.menu); Thread.sleep(forTimeInterval: 1.5)
+            }
+            for _ in 0..<3 { XCUIRemote.shared.press(.left) }
+        }
+    }
+
     /// A film playing, its commands shown, for ten seconds.
     @MainActor
     func testMeasureAFilmPlaying() throws {

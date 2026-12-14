@@ -157,15 +157,22 @@ private struct FluxStripRest: ScrollTargetBehavior {
     /// A rest that cuts the card is the defect the settle corrects; a rest
     /// that stands the card whole is left alone, whatever its offset — on
     /// the channel list (0.9.58, measured), correcting a whole rest broke
-    /// the quiet moves of the walk and cost more than it saved.
+    /// the quiet moves of the walk and cost more than it saved. Past the end
+    /// of the list none does: opened while its frame was shorter, it kept its
+    /// place when the frame grew back, over an empty half.
     func standsWhole(_ strip: Int) -> Bool {
         guard let view = known else { return true }
         let vertical = axis == .vertical
         let inset = vertical ? view.adjustedContentInset.top : view.adjustedContentInset.left
         let offset = (vertical ? view.contentOffset.y : view.contentOffset.x) + inset
+        let length = vertical ? view.contentSize.height : view.contentSize.width
+        guard offset <= max(0, length - frame) + 0.5 else { return false }
         let start = CGFloat(strip) * pitch
         return offset <= start + 0.5 && offset + frame >= start + pitch + 2 * bleed - 0.5
     }
+
+    /// Whether the list is on the screen, and `strip` whole in it.
+    func shows(_ strip: Int) -> Bool { known != nil && standsWhole(strip) }
 
     /// Where of the frame `strip` stands when the list opens on it.
     func anchor(strip: Int, shown: Int) -> CGFloat {
@@ -184,8 +191,10 @@ private struct FluxStripRest: ScrollTargetBehavior {
         let inset = vertical ? view.adjustedContentInset.top : view.adjustedContentInset.left
         let offset = (vertical ? view.contentOffset.y : view.contentOffset.x) + inset
         let length = vertical ? view.contentSize.height : view.contentSize.width
-        let first = CatalogRowRest.first(showing: strip, from: Int((offset / pitch).rounded()), rows: shown)
-        let wanted = min(max(0, CGFloat(first) * pitch), max(0, length - frame))
+        let end = max(0, length - frame)
+        let from = min(Int((offset / pitch).rounded()), Int((end / pitch + 0.001).rounded(.down)))
+        let first = CatalogRowRest.first(showing: strip, from: from, rows: shown)
+        let wanted = min(max(0, CGFloat(first) * pitch), end)
         guard abs(wanted - offset) > 0.5 else { return true }
         var target = view.contentOffset
         if vertical { target.y = wanted - inset } else { target.x = wanted - inset }
