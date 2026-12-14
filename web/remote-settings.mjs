@@ -96,9 +96,11 @@ export function remoteSettings(remote) {
       const row = el("div", null, "remote-action-row");
       const key = button("", () => capture(id, key), null, "remote-binding");
       key.dataset.remoteAction = id;
-      key.setAttribute("aria-label", t("Affecter : %@", t(label)));
-      key.append(el("span", t(label)), el("kbd", remote.state.profiles[remote.state.profile][id]
-        .map(token => describeRemoteKey(token, t)).join(" · ") || t("Non affectée")));
+      const bound = remote.state.profiles[remote.state.profile][id]
+        .map(token => describeRemoteKey(token, t)).join(" · ") || t("Non affectée");
+      // The name read aloud takes the place of what the key shows: it says both.
+      key.setAttribute("aria-label", t("Affecter : %@", t(label)) + " · " + bound);
+      key.append(el("span", t(label)), el("kbd", bound));
       row.append(key);
       if (id !== "back") {
         const clear = button(t("Effacer"), () => {

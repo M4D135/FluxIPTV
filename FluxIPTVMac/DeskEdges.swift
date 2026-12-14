@@ -11,7 +11,9 @@ import SwiftUI
 /// from the bar away from the screen to its top.
 ///
 /// A run of presses stops at the edge: the strips take the remote only
-/// after a pause, as a Mac tells a fresh press (`FluxPressCadence`).
+/// after a pause, as a Mac tells a fresh press (`FluxPressCadence`). So does
+/// an arrow held down: the pause counts from its release. Down held on the
+/// last row reached the bar, then the field of the search, then another title.
 @MainActor @Observable final class DeskEdges {
     enum Side: String, CaseIterable {
         case left, right, top, bottom
@@ -65,6 +67,13 @@ import SwiftUI
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64((FluxPressCadence.pause + 0.05) * 1_000_000_000))
             guard let self, self.revision == mine else { return }
+            if FluxRemoteKeys.shared.holdsDirection {
+                while FluxRemoteKeys.shared.holdsDirection, self.revision == mine {
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                }
+                if self.revision == mine { self.rest() }
+                return
+            }
             // Under the pointer an edge is only an edge.
             guard !FluxPointerState.shared.active else { return }
             self.armed = true

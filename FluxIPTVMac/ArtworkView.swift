@@ -64,6 +64,11 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
     // Only the session's serial delegate queue touches the response and its body.
     private var accepted = false
     private var body = Data()
+    private var status: Int?
+    private var missed: ArtworkMisses.Miss?
+    /// Why no picture came, once `data` has answered; nil when it was
+    /// cancelled, or when it did come.
+    var miss: ArtworkMisses.Miss? { lock.lock(); defer { lock.unlock() }; return missed }
 
     func data(from url: URL, using session: URLSession) async -> Data? {
         await withTaskCancellationHandler {
@@ -88,7 +93,8 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        accepted = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } == true
+        status = (response as? HTTPURLResponse)?.statusCode
+        accepted = status.map { (200..<300).contains($0) } == true
             && response.expectedContentLength <= Int64(Self.maximumBytes)
         completionHandler(accepted ? .allow : .cancel)
     }
@@ -110,6 +116,9 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
         let continuation = completion
         completion = nil
         self.task = nil
+        if !cancelled, !(accepted && error == nil) {
+            missed = status.map { (400..<500).contains($0) && $0 != 408 && $0 != 429 ? .refused : .failed } ?? .unreachable
+        }
         lock.unlock()
         let result = accepted && !cancelled && error == nil ? body : nil
         body = Data()
@@ -157,6 +166,9 @@ enum ArtworkLoader {
         return URLSession(configuration: configuration)
     }()
 
+    /// What did not come lately, and is not asked for at each passage.
+    static let misses = ArtworkMisses()
+
     static func cached(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) -> FluxBitmap? { (caseHD ? caseCache : wallpaper ? wallpaperCache : cache).object(forKey: url.absoluteString as NSString) }
 
     /// The largest picture already decoded for this address, whatever it
@@ -169,10 +181,20 @@ enum ArtworkLoader {
     /// The bytes of a picture of the web, within the connections that the
     /// artwork shares; nothing for an answer that is not a picture's.
     static func bytes(_ url: URL) async -> Data? {
-        guard await gate.acquire() else { return nil }
-        let result = await ArtworkTransfer().data(from: url, using: session)
+        guard !misses.holds(url), await gate.acquire() else { return nil }
+        let result = await transfer(url)
         await gate.release()
         return result
+    }
+
+    /// The bytes of `url`, and what is learnt of an address that has none.
+    private static func transfer(_ url: URL) async -> Data? {
+        // Those that waited behind a server without an answer wait no more.
+        guard !misses.holds(url) else { return nil }
+        let transfer = ArtworkTransfer()
+        let data = await transfer.data(from: url, using: session)
+        if data != nil { misses.answered(url) } else if let miss = transfer.miss { misses.record(miss, for: url) }
+        return data
     }
 
     /// Loads these pictures in memory, in this order, on half of the
@@ -181,7 +203,7 @@ enum ArtworkLoader {
         await withTaskGroup(of: Void.self) { group in
             var remaining = urls.makeIterator()
             func next() -> URL? {
-                while let url = remaining.next() { if cached(url) == nil { return url } }
+                while let url = remaining.next() { if cached(url) == nil, !misses.holds(url) { return url } }
                 return nil
             }
             for _ in 0..<(connections / 2) {
@@ -197,6 +219,7 @@ enum ArtworkLoader {
 
     static func load(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) async -> FluxBitmap? {
         if let image = cached(url, wallpaper: wallpaper, caseHD: caseHD) { return image }
+        guard !misses.holds(url) else { return nil }
         let key = (caseHD ? "case:" : wallpaper ? "wall:" : "thumb:") + url.absoluteString
         return await flights.value(for: key) {
             guard await gate.acquire() else { return nil }
@@ -210,7 +233,7 @@ enum ArtworkLoader {
         guard !Task.isCancelled else {return nil}
         // Re-check after waiting; another view may have filled the cache.
         if let image = cached(url,wallpaper:wallpaper,caseHD:caseHD) {return image}
-        guard let data = await ArtworkTransfer().data(from: url, using: session), !Task.isCancelled else { return nil }
+        guard let data = await transfer(url), !Task.isCancelled else { return nil }
         let worker = Task.detached(priority: .utility) { () -> FluxBitmap? in
             guard !Task.isCancelled else { return nil }
             let sourceOptions = [kCGImageSourceShouldCache as String: false] as CFDictionary
@@ -230,7 +253,9 @@ enum ArtworkLoader {
             #endif
         }
         let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
-        guard !Task.isCancelled, let result else { return nil }
+        guard !Task.isCancelled else { return nil }
+        // An answer that is no picture.
+        guard let result else { misses.record(.failed, for: url); return nil }
         (caseHD ? caseCache : wallpaper ? wallpaperCache : cache).setObject(result, forKey: url.absoluteString as NSString, cost: result.image.bytesPerRow * result.image.height)
         return result
     }
@@ -242,6 +267,9 @@ enum ArtworkLoader {
 /// earlier one had asked for is let go.
 @MainActor enum ArtworkAhead {
     private static var work: Task<Void, Never>?
+
+    /// The list is left: a stream that opens has the network to itself.
+    static func stop() { work?.cancel(); work = nil }
 
     static func prepare(_ urls: [URL]) {
         work?.cancel()

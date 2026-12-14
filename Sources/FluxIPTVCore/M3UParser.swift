@@ -60,8 +60,10 @@ private struct M3UReader {
     private let idPrefix: String
     private(set) var items: [IPTVItem] = []
     private var seen = Set<String>()
-    private var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?, number: Int?, replay: Int?, catchup: IPTVCatchup?)?
+    private var pending: (name: String, group: String?, logo: URL?, type: String?, guideID: String?, number: Int?, replay: Int?, catchup: IPTVCatchup?)?
     private var extensionGroup: String?
+    /// What the first line of the list says for all its channels.
+    private var header: M3UAttributes?
     private var kinds = M3UKinds()
     /// One copy of each category name, which all its titles share.
     private var groups = Set<String>()
@@ -117,7 +119,9 @@ private struct M3UReader {
         if UTF8Line.hasPrefix(text, start, "#EXTINF:") {
             information(text, start + 8, end)
         } else if UTF8Line.hasPrefix(text, start, "#EXTGRP:") {
-            extensionGroup = UTF8Line.string(text, start + 8, end)
+            extensionGroup = Self.named(UTF8Line.trimmedString(text, start + 8, end))
+        } else if items.isEmpty, pending == nil, UTF8Line.hasPrefix(text, start, "#EXTM3U ") {
+            header = M3UAttributes(text, start + 8, end)
         }
         // Any other line that starts with "#" is a comment.
     }
@@ -132,19 +136,28 @@ private struct M3UReader {
             return
         }
         if line.uppercased().hasPrefix("#EXTGRP:") {
-            extensionGroup = String(line.dropFirst("#EXTGRP:".count))
+            extensionGroup = Self.named(String(line.dropFirst("#EXTGRP:".count)).trimmingCharacters(in: .whitespacesAndNewlines))
             return
         }
         if line.hasPrefix("#") { return }
         address(line)
     }
 
+    /// A category without a name is none.
+    private static func named(_ group: String?) -> String? {
+        guard let group, group.contains(where: { !$0.isWhitespace }) else { return nil }
+        return group
+    }
+
     /// What an `#EXTINF` line says of the entry that follows it.
     private mutating func information(_ text: UnsafeBufferPointer<UInt8>, _ lower: Int, _ upper: Int) {
-        let attributes = M3UAttributes(text, lower, upper)
+        var attributes = M3UAttributes(text, lower, upper)
+        if let header { attributes.completeReplay(from: header) }
         pending = (
             name: attributes.name.flatMap { $0.isEmpty ? nil : $0 } ?? M3UAttributes.title(text, lower, upper),
-            group: attributes.group ?? extensionGroup ?? "Sans catégorie",
+            // The category may also stand on a line of its own, above this
+            // one or, more often, under it: `address` settles it.
+            group: Self.named(attributes.group) ?? extensionGroup,
             logo: IPTVURL.remoteImage(attributes.logo),
             type: attributes.type ?? attributes.tvgType, guideID: attributes.guideID,
             number: attributes.channelNumber, replay: attributes.replayDays, catchup: attributes.catchup
@@ -339,9 +352,25 @@ private struct M3UAttributes {
         return days
     }
 
+    /// What the header of a list says of the replay of its channels, where
+    /// this one says nothing of it.
+    mutating func completeReplay(from header: M3UAttributes) {
+        if caught == nil, caughtSource == nil, shifted == nil {
+            caught = header.caught
+            caughtSource = header.caughtSource
+            shifted = header.shifted
+        } else if caughtSource == nil, caught != nil, caught?.lowercased() == header.caught?.lowercased() {
+            caughtSource = header.caughtSource
+        }
+        if caughtDays == nil, shifted == nil || shifted == header.shifted { caughtDays = header.caughtDays }
+        if correction == nil { correction = header.correction }
+    }
+
     var catchup: IPTVCatchup? {
         guard let days = replayDays else { return nil }
-        let mode = (caught ?? "default").lowercased()
+        // The days alone, `timeshift="3"`, are the old way to write « shift ».
+        let mode = caught.flatMap { $0.isEmpty ? nil : $0.lowercased() }
+            ?? (caughtSource == nil && shifted?.isEmpty == false ? "shift" : "default")
         let seconds = (Double(correction ?? "0") ?? 0) * 3600
         guard seconds.isFinite, abs(seconds) <= 86_400 else { return nil }
         if mode == "xc" { return IPTVCatchup(kind: .xtream, days: days, mode: "xc", correctionSeconds: Int(seconds)) }

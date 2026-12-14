@@ -286,6 +286,9 @@ public enum ArchiveTrailers {
             guard let rest = names.lazy.compactMap({ wanted -> ArraySlice<String>? in
                 guard words.count >= wanted.count, Array(words.prefix(wanted.count)) == wanted else { return nil }
                 let rest = words.dropFirst(wanted.count)
+                // « Dune 2 Official Trailer » is of another film; « Dune
+                // Trailer 2 » is of this one.
+                if let first = rest.first, first.utf8.count <= 2, Int(first) != nil { return nil }
                 let says = rest.allSatisfy { word in
                     tail.contains(word) || TrailerTitleMatch.isMark(word) || (word.utf8.count <= 2 && Int(word) != nil)
                         || (year != nil && TrailerTitleMatch.isYear(word))

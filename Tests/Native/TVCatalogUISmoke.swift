@@ -362,6 +362,10 @@ enum MainStackWatermark {
                     }
                 }
             }
+            // A second profile to choose: a name cannot be typed on a piloted television.
+            if ProcessInfo.processInfo.environment["FLUX_UI_SECOND_PROFILE"] == "1" {
+                try library.modifyProfiles { $0.profiles.append(PersonalProfile(id: "second", name: "Second profil")) }
+            }
             // « Actualiser » asks nothing of anybody: its load stays where it starts.
             library.fixtureHoldsLoading = ProcessInfo.processInfo.environment["FLUX_UI_HOLD_LOADING"] == "1"
             library.fixtureLoadMessage = ProcessInfo.processInfo.environment["FLUX_UI_LOAD_MESSAGE"]
@@ -521,8 +525,9 @@ enum MainStackWatermark {
                         }
                     }
                 }
-                .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(TVCatalogCapture.language)))
-                .environment(\.layoutDirection, InterfaceLanguage.rightToLeft.contains(InterfaceLanguage.resolve(TVCatalogCapture.language)) ? .rightToLeft : .leftToRight)
+                // As the application: its screens follow the profile; the
+                // language and the colour come from the host.
+                .modifier(FluxProfileSettings(systemTypeSize: .large, systemReduceMotion: false))
                 .environmentObject(library)
                 .environmentObject(playback)
                 .preferredColorScheme(.dark)

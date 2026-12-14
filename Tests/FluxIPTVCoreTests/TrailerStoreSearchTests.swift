@@ -93,6 +93,15 @@ final class TrailerStoreSearchTests: XCTestCase {
         XCTAssertEqual(TrailerStoreSearch.queries(for: TrailerFilm(name: "FR - Dune (2021) 4K MULTI")), ["Dune"])
     }
 
+    func testTheNameWithoutItsSubtitleNeedsTheYear() {
+        let queries = ["Dune : Deuxième Partie", "Dune: Part Two", "Dune"]
+        let first = TrailerStoreSearch.Item(title: "Dune", year: 2021, previewURL: URL(string: "https://a.example/d.m4v")!)
+        XCTAssertNil(TrailerStoreSearch.excerpt(in: [first], titles: TrailerStoreSearch.accepted(queries, year: nil), year: nil))
+        XCTAssertNil(TrailerStoreSearch.excerpt(in: [first], titles: TrailerStoreSearch.accepted(queries, year: 2024), year: 2024))
+        XCTAssertEqual(TrailerStoreSearch.excerpt(in: [first], titles: TrailerStoreSearch.accepted(["Dune"], year: nil), year: nil), first)
+        XCTAssertEqual(TrailerStoreSearch.accepted(["Le Film", "The Film"], year: nil), ["Le Film", "The Film"])
+    }
+
     func testNoRouteIsEverOfferedOutsideTheApplication() throws {
         let video = try XCTUnwrap(YouTubeTrailer(videoID: "M7lc1UVf-VE"))
         let stream = try XCTUnwrap(URL(string: "https://archive.org/download/a/a.mp4"))

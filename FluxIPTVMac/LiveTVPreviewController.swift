@@ -403,7 +403,7 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
                 if player.state == .error { self.advance(after: index, generation: token); return }
                 // The retired decoder is gone before it can be seen stopped;
                 // a stopped decoder here ended by itself.
-                if shown, player.state == .stopped { self.advance(after: index, generation: token); return }
+                if shown, Self.hasStopped(player.state) { self.advance(after: index, generation: token); return }
                 player.audio?.isMuted = self.isMuted
                 if !shown {
                     if player.hasVideoOut, media.statistics.displayedPictures > 0 {
@@ -417,6 +417,13 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
             }
         }
     }
+
+    #if os(macOS)
+    /// VLCKit 3 says « ended » of a stream that its provider closed.
+    private static func hasStopped(_ state: VLCMediaPlayerState) -> Bool { state == .stopped || state == .ended }
+    #else
+    private static func hasStopped(_ state: VLCMediaPlayerState) -> Bool { state == .stopped }
+    #endif
 
     /// stop() is asynchronous in VLCKit and a queued play must never outlive
     /// the selection that replaced it: the decoder is stopped at once and

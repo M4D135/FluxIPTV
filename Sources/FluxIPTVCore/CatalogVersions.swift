@@ -8,6 +8,9 @@ public struct CatalogVersions: Sendable {
     private let members: [String: [Int32]]
     private let workKeys: [String: String]
     private let representativeByKey: [String: String]
+    /// The work of each title that has several versions, as the place of the
+    /// version that stands for it; -1 for a title alone. Empty without any.
+    private let workOfPlace: [Int32]
     /// Includes removed IDs only when a current work has the same unambiguous identity.
     public let aliases: [String: String]
     public var hasGroups: Bool { !members.isEmpty }
@@ -34,11 +37,16 @@ public struct CatalogVersions: Sendable {
         } else { partitions = Self.partitions(items) }
         var members: [String: [Int32]] = [:], aliases: [String: String] = [:]
         var keys: [String: String] = [:], representatives: [String: String] = [:]
+        var works: [Int32] = []
         for (key, positions) in partitions {
             guard let first = positions.min(by: { items[Int($0)].id < items[Int($1)].id }) else { continue }
             let representative = items[Int(first)].id
             representatives[key] = representative
-            if positions.count > 1 { members[representative] = positions }
+            if positions.count > 1 {
+                members[representative] = positions
+                if works.isEmpty { works = [Int32](repeating: -1, count: items.count) }
+                for position in positions { works[Int(position)] = first }
+            }
             for position in positions {
                 let id = items[Int(position)].id
                 keys[id] = key
@@ -54,6 +62,7 @@ public struct CatalogVersions: Sendable {
             }
         }
         self.members = members; self.aliases = aliases
+        workOfPlace = works
         workKeys = keys; representativeByKey = representatives
     }
 
@@ -94,6 +103,30 @@ public struct CatalogVersions: Sendable {
         }
         return partitions
     }
+    /// The work of the title at `place` when it has several versions here.
+    func work(at place: Int32) -> Int32? {
+        guard !workOfPlace.isEmpty, workOfPlace[Int(place)] >= 0 else { return nil }
+        return workOfPlace[Int(place)]
+    }
+    /// Whether the title at `place` stands for its work in the whole kind.
+    func stands(_ place: Int32) -> Bool { work(at: place).map { $0 == place } ?? true }
+    /// The titles whose work another version already stands for in their own
+    /// category, which `category` tells by its number.
+    func hidden(category: (Int32) -> Int32?) -> Set<Int32> {
+        var hidden: Set<Int32> = []
+        for positions in members.values {
+            guard let first = positions.first, let work = work(at: first) else { continue }
+            var shown: Set<Int32> = []
+            if let group = category(work) { shown.insert(group) }
+            // Of another kind than the one asked for: none of these titles is.
+            else { continue }
+            for place in positions where place != work {
+                guard let group = category(place) else { continue }
+                if !shown.insert(group).inserted { hidden.insert(place) }
+            }
+        }
+        return hidden
+    }
     public func representativeID(for id: String) -> String { aliases[id] ?? id }
     public func rawItem(id: String) -> IPTVItem? { places[id].map { items[Int($0)] } }
     public func representative(for id: String) -> IPTVItem? { rawItem(id: representativeID(for: id)) }
@@ -127,6 +160,8 @@ public struct CatalogVersions: Sendable {
                 ?? MediaLanguage.detectCode(in: $0.group)
             return language.map(languages.contains) ?? false
         }) { return same }
+        // Opened from a category that lists this very version.
+        if let same = options.first(where: { $0.id == item.id }) { return same }
         return representative(for: item.id) ?? options[0]
     }
 

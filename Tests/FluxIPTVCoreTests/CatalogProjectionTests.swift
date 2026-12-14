@@ -26,6 +26,64 @@ final class CatalogProjectionTests: XCTestCase {
         XCTAssertEqual(CatalogIndex([uhd, hd]).versions.choice(for: hd, preferences: restored).id, uhd.id)
     }
 
+    func titled(_ id: String, _ name: String, in group: String, tmdb: String, added: Int? = nil) -> IPTVItem {
+        IPTVItem(id: id, sourceID: source, name: name, group: group, logoURL: nil,
+                 kind: .movie, directURL: nil, xtreamStreamID: id, fileExtension: "mp4",
+                 details: IPTVDetails(year: "2024", duration: "1h28", genre: "Comédie", tmdbID: tmdb))
+    }
+
+    /// The category of the films in 4K lost every film that is also listed in
+    /// HD elsewhere, and left the menu when it held nothing else.
+    func testEachCategoryListsItsOwnVersionOfAWork() throws {
+        let titles = [titled("a", "Film HD", in: "Nouveautés", tmdb: "41"), titled("b", "Film 4K", in: "4K", tmdb: "41"),
+                      titled("c", "Film VF HD", in: "Nouveautés", tmdb: "41"), titled("d", "Autre", in: "Nouveautés", tmdb: "42"),
+                      titled("z", "Zoo 4K", in: "Action", tmdb: "43"), titled("y", "Zoo HD", in: "Action", tmdb: "43")]
+        let index = CatalogIndex(titles)
+        let base = index.unfiltered(.movie)
+        XCTAssertEqual(base.all.items.map(\.id), ["a", "d", "y"])
+        XCTAssertEqual(Set(base.groups), ["Nouveautés", "4K", "Action"])
+        XCTAssertEqual(base.slice(group: "Nouveautés").items.map(\.id), ["a", "d"])
+        XCTAssertEqual(base.slice(group: "4K").items.map(\.id), ["b"])
+        XCTAssertEqual(base.slice(group: "Action").items.map(\.id), ["y"])
+        XCTAssertEqual(index.facetCount(.movie, group: "4K", codes: []), 1)
+
+        // Ordered, each category still answers the place of each of its titles.
+        let sorted = try index.unfiltered(.movie, order: .name)
+        XCTAssertEqual(sorted.all.items.map(\.id), ["d", "a", "y"])
+        for group in sorted.groups {
+            let slice = sorted.slice(group: group)
+            for (position, item) in slice.items.enumerated() { XCTAssertEqual(slice.index(of: item.id), position) }
+        }
+        XCTAssertNil(sorted.slice(group: "4K").index(of: "a"))
+        XCTAssertNil(sorted.slice(group: "Nouveautés").index(of: "b"))
+
+        // A search and a filter as well, in both orders.
+        for order in [CatalogOrder.provider, .name] {
+            let found = try index.matching(kind: .movie, search: "film", countryCodes: [], order: order)
+            XCTAssertEqual(found.all.items.map(\.id), ["a"])
+            XCTAssertEqual(found.slice(group: "4K").items.map(\.id), ["b"])
+            XCTAssertEqual(found.slice(group: "Nouveautés").items.map(\.id), ["a"])
+        }
+        XCTAssertEqual(try index.count(kind: .movie, search: "film"), 1)
+        // The version that the category lists is the one that opens.
+        XCTAssertEqual(index.versions.choice(for: titles[1], preferences: CatalogVersionPreferences()).id, "b")
+        // What was begun in HD is found in the category of the 4K ones.
+        XCTAssertEqual(base.slice(group: "4K").retaining(ids: index.versions.expanding(["a"])).items.map(\.id), ["b"])
+    }
+
+    func testLanguagesCountWorksAndNotTheirVersions() throws {
+        var titles: [IPTVItem] = []
+        for n in 1...5 {
+            titles.append(titled("hd\(n)", "FR - Film \(n) HD", in: "FR | HD", tmdb: "\(n)"))
+            titles.append(titled("uhd\(n)", "FR - Film \(n) 4K", in: "FR | 4K", tmdb: "\(n)"))
+        }
+        let index = CatalogIndex(titles)
+        XCTAssertEqual(index.languages(for: .movie).first { $0.code == "fr" }?.titleCount, 5)
+        XCTAssertEqual(index.facetCount(.movie, codes: ["fr"]), 5)
+        XCTAssertEqual(index.facetCount(.movie, group: "FR | 4K", codes: ["fr"]), 5)
+        XCTAssertEqual(try index.matching(kind: .movie, search: "", countryCodes: ["fr"]).all.items.count, 5)
+    }
+
     func testProgressFilterUsesTheSavedAnchorWhenTheOriginalVersionIsAbsent() throws {
         let hd = movie("a", "Film HD"), uhd = movie("b", "Film 4K"), unrelated = movie("c", "Film 2", tmdb: "42")
         let working = CatalogIndex([hd, uhd, unrelated]), refreshed = CatalogIndex([hd, unrelated])

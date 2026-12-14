@@ -247,10 +247,14 @@ public struct FluxBackdropPlan: Equatable, Codable, Sendable {
         transition = (try? values.decodeIfPresent(FluxSlideTransition.self, forKey: .transition)) ?? .fade
     }
 
+    /// The pictures chosen, whatever the mode, those the app no longer holds
+    /// left out: they come back with « Images choisies ».
+    public var kept: [FluxBackdropPicture] { pictures.compactMap(FluxBackdropPicture.init(id:)) }
+
     /// The pictures shown, those the app no longer holds left out. Chosen
     /// pictures that are all gone leave the screen to its own pictures.
     public var shown: [FluxBackdropPicture] {
-        mode == .pictures ? pictures.compactMap(FluxBackdropPicture.init(id:)) : []
+        mode == .pictures ? kept : []
     }
     public func contains(_ picture: FluxBackdropPicture) -> Bool { pictures.contains(picture.id) }
     /// Adds a picture at the end, or takes it out.

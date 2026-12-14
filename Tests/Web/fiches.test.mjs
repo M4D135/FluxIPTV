@@ -196,6 +196,26 @@ test("une série cherche sa bande-annonce comme une série : Wikidata la reconna
   assert.equal(choose(answer, ["Q1079"], ["Breaking Bad"], 2012, false, true), null, "année trop loin");
 });
 
+test("M3U : la catégorie sur sa propre ligne, au-dessus ou au-dessous de la chaîne", async () => {
+  const { parseM3U } = await import("../../web/catalogue.mjs");
+  const rows = parseM3U(["#EXTM3U", "#EXTINF:-1,Une", "#EXTGRP:Généralistes", "https://x.invalid/1.m3u8",
+    '#EXTINF:-1 group-title="Sport",Deux', "#EXTGRP:Autre", "https://x.invalid/2.m3u8",
+    "#EXTGRP: Musique", '#EXTINF:-1 group-title="",Trois', "https://x.invalid/3.m3u8"].join("\n"));
+  assert.deepEqual(rows.map(row => row.group), ["Généralistes", "Sport", "Musique"]);
+});
+
+test("M3U : le rattrapage de l’en-tête vaut pour les chaînes qui n’en disent rien", async () => {
+  const { parseM3U } = await import("../../web/catalogue.mjs");
+  const rows = parseM3U(['#EXTM3U catchup="append" catchup-days="5" catchup-source="?start={utc}" catchup-correction="-1"',
+    "#EXTINF:-1,Une", "https://x.invalid/live/1.m3u8",
+    '#EXTINF:-1 catchup="shift" catchup-days="2" catchup-correction="2",Deux', "https://x.invalid/live/2.m3u8",
+    '#EXTINF:-1 timeshift="3",Trois', "https://x.invalid/live/3.m3u8"].join("\n"));
+  assert.deepEqual(rows.map(row => row.catchup), [5, 2, 3]);
+  assert.deepEqual(rows.map(row => row.archive?.mode), ["append", "shift", "shift"]);
+  assert.deepEqual(rows.map(row => row.archive?.template), ["?start={utc}", "?utc={utc}&lutc={lutc}", "?utc={utc}&lutc={lutc}"]);
+  assert.deepEqual(rows.map(row => row.archive?.correctionSeconds), [-3600, 7200, -3600]);
+});
+
 test("M3U : numéro de chaîne et jours de rattrapage quand la liste les donne", async () => {
   const { parseM3U } = await import("../../web/catalogue.mjs");
   const rows = parseM3U('#EXTM3U\n#EXTINF:-1 tvg-chno="5" catchup="default" catchup-days="7" group-title="FR",France 5\n' +

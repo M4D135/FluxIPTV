@@ -3273,7 +3273,8 @@ final class TVRemoteNavigationTests: XCTestCase {
             // The hint scrolls its words through a small pill of the top right
             // corner, where the player writes nothing: any word there is the
             // hint's, even when its name is cut (13/12).
-            request.regionOfInterest = CGRect(x: 0.78, y: 0.93, width: 0.22, height: 0.07)
+            // Its line lies 82 points under the top of the 1080 (14/12).
+            request.regionOfInterest = CGRect(x: 0.78, y: 0.88, width: 0.22, height: 0.12)
             try VNImageRequestHandler(cgImage: image).perform([request])
             return (request.results ?? []).contains { $0.topCandidates(1).first?.string.isEmpty == false }
         }
@@ -4546,6 +4547,208 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         assertFocus(element("media-detail-play", in: app), in: app)
         print("PASS: TV_REMOTE a held direction reached the dock, its opposite returned to the original cover, held OK opened Favorites once and Menu restored the cover")
+    }
+
+    /// An arrow held down never crosses an edge of the screen (`DeskEdges`).
+    /// Down held on the only row of a list stops on the bar, on the icon of
+    /// its screen, and Up gives its cover back: it went on to the field of the
+    /// search, then to another title. Right held along the bar stops at its
+    /// end, and only the press after its release goes round.
+    @MainActor
+    func testAHeldArrowStopsAtTheEdgeOfTheScreen() {
+        let app = launch("movies")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let cover = element("catalog-card-fixture-movie-1", in: app), films = element("navigation-tab-movie", in: app)
+        for seconds in [0.8, 2.2] {
+            assertFocus(cover, logical: "fixture-movie-1", in: app)
+            remote.press(.down, forDuration: seconds)
+            assertFocus(films, logical: "tab-movie", in: app)
+            remote.press(.up)
+            assertFocus(cover, logical: "fixture-movie-1", in: app)
+        }
+        remote.press(.down, forDuration: 0.8)
+        assertFocus(films, logical: "tab-movie", in: app)
+        remote.press(.right, forDuration: 3)
+        assertFocus(element("navigation-settings", in: app), in: app)
+        retainScreenshot("fleche-tenue-au-bout-du-dock", in: app)
+        Thread.sleep(forTimeInterval: 0.8)
+        remote.press(.right)
+        assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+        print("PASS: TV_REMOTE a held arrow stopped on the bar and at its end, and the press after its release went round")
+    }
+
+    /// A held Down leaves its cover for the bar, and Up gives it back. Once a
+    /// section is chosen on the bar, that cover is forgotten: the next visit
+    /// of the bar leads to what stands above it, and the settings keep the
+    /// remote (two defects read in the code by an agent, 13/12).
+    @MainActor
+    func testTheBarForgetsTheHeldCoverOnceASectionIsChosen() {
+        let app = launch("movies-many")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        func card(_ index: Int) -> XCUIElement { element("catalog-card-fixture-movie-\(index)", in: app) }
+        let films = element("navigation-tab-movie", in: app)
+        assertFocus(card(1), logical: "fixture-movie-1", in: app)
+        let last = sleevesPerRow(in: app) - 1
+        XCTAssertGreaterThan(last, 3, "The row is too short to tell its end from what stands above the bar.")
+        move(.right, to: card(last), maximumPresses: last, in: app)
+        remote.press(.down, forDuration: 0.8)
+        assertFocus(films, logical: "tab-movie", in: app)
+        remote.press(.select)
+        assertFocus(card(0), logical: "fixture-movie-0", in: app)
+        for _ in 0..<4 where !holdsFocus(films) {
+            Thread.sleep(forTimeInterval: 0.7)
+            remote.press(.up)
+        }
+        assertFocus(films, logical: "tab-movie", in: app)
+        remote.press(.up)
+        let titles = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'catalog-card-' AND hasFocus == true"))
+        XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 3 * Self.patience), "Up from the bar did not reach a title.")
+        XCTAssertFalse(holdsFocus(card(last)), "The bar still gives back the cover held before Films was chosen.")
+
+        remote.press(.down, forDuration: 0.8)
+        assertFocus(films, logical: "tab-movie", in: app)
+        move(.right, to: element("navigation-settings", in: app), maximumPresses: 6, in: app)
+        remote.press(.select)
+        assertFocus(element("settings-page-sources", in: app), in: app)
+        let dock = ["navigation-tab-live", "navigation-tab-movie", "navigation-tab-series",
+                    "navigation-search", "navigation-tab-favorites", "navigation-settings"].map { element($0, in: app) }
+        for _ in 0..<14 where !dock.contains(where: holdsFocus) { remote.press(.down) }
+        XCTAssertTrue(dock.contains(where: holdsFocus), "Down did not reach the bar from the settings.")
+        remote.press(.up)
+        // The page of the settings holds texts too, which take the remote.
+        let onPage = NSPredicate { _, _ in !dock.contains(where: self.holdsFocus) }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: onPage, object: nil)], timeout: 4 * Self.patience), .completed,
+                       "Up from the bar did not come back into the settings.")
+        XCTAssertTrue(element("settings-page-sources", in: app).exists, "Up from the bar left the settings.")
+        retainScreenshot("dock-sans-jaquette-oubliee", in: app)
+        print("PASS: TV_REMOTE the bar forgot the held cover once Films, then the settings, were chosen on it")
+    }
+
+    /// The screens of a television are given once to their controller: the
+    /// colour of the selection chosen in the settings waited for the next
+    /// launch (an agent, 13/12). It is on the frame of the next control, then
+    /// on the home screen.
+    @MainActor
+    func testTheColourOfTheSelectionIsSeenAtOnce() throws {
+        let app = launch("settings-appearance")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        assertFocus(element("settings-page-appearance", in: app), in: app)
+        remote.press(.right)
+        let swatches = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'settings-selection-color-'"))
+        func onSwatch() -> Bool { swatches.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists }
+        for _ in 0..<8 where !onSwatch() { remote.press(.down) }
+        XCTAssertTrue(onSwatch(), "Down did not reach the colours of the selection.")
+        let green = element("settings-selection-color-green", in: app)
+        move(.right, to: green, maximumPresses: 7, in: app)
+        remote.press(.select)
+        assertCondition("selected == true", on: green, in: app)
+        for _ in 0..<3 where onSwatch() { remote.press(.down) }
+        XCTAssertFalse(onSwatch(), "Down did not leave the colours.")
+        try assertSelectionFrame(red: 64, green: 224, blue: 107, name: "couleur-selection-01-reglages", in: app)
+        // The icons of the bar shine in their own colour: the tiles of the
+        // home screen wear the frame.
+        remote.press(.menu)
+        assertCondition("exists == false", on: green, in: app)
+        let tile = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'home-tile-' AND hasFocus == true")).firstMatch
+        for _ in 0..<3 where !tile.waitForExistence(timeout: Self.patience) { remote.press(.up) }
+        XCTAssertTrue(tile.waitForExistence(timeout: 3 * Self.patience), "Up from the bar did not reach a tile of the home screen.")
+        try assertSelectionFrame(red: 64, green: 224, blue: 107, name: "couleur-selection-02-accueil", in: app)
+        print("PASS: TV_REMOTE the colour of the selection was on the next control and on the tiles of the home screen without a launch")
+    }
+
+    /// The frame of the control that holds the focus is drawn in this colour,
+    /// and nothing of it in the red of the default.
+    @MainActor
+    private func assertSelectionFrame(red: Int, green: Int, blue: Int, name: String, in app: XCUIApplication,
+                                      file: StaticString = #filePath, line: UInt = #line) throws {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        let control = try XCTUnwrap(seen(focused), "Nothing holds the focus.", file: file, line: line)
+        retainScreenshot(name, in: app)
+        let shot = try XCTUnwrap(app.screenshot().image.cgImage)
+        let around = control.frame.insetBy(dx: -24, dy: -24).intersection(app.frame).integral
+        let width = Int(around.width), height = Int(around.height)
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        let part = try XCTUnwrap(shot.cropping(to: around))
+        try rgba.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                                  bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(part, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        func count(_ r: Int, _ g: Int, _ b: Int) -> Int {
+            stride(from: 0, to: rgba.count, by: 4).count { at in
+                abs(Int(rgba[at]) - r) < 42 && abs(Int(rgba[at + 1]) - g) < 42 && abs(Int(rgba[at + 2]) - b) < 42
+            }
+        }
+        let chosen = count(red, green, blue), former = count(255, 51, 56)
+        print("TV_REMOTE selection frame of \(control.identifier): chosen=\(chosen) default=\(former) in \(around)")
+        XCTAssertGreaterThan(chosen, 300, "The frame of \(control.identifier) is not in the chosen colour.", file: file, line: line)
+        XCTAssertLessThan(former, max(60, chosen / 8), "The frame of \(control.identifier) keeps the default red.", file: file, line: line)
+    }
+
+    /// While a key is being detected the arrows and OK are what is listened
+    /// to: the window offers no key that they could not reach, and says that
+    /// Menu leaves it (an agent, 13/12).
+    @MainActor
+    func testTheDetectionOfAKeySaysHowToLeaveIt() {
+        let app = launch("settings-remote")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        assertFocus(element("settings-page-remote", in: app), in: app)
+        remote.press(.right)
+        let bindings = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'remote-binding-' AND hasFocus == true")).firstMatch
+        for _ in 0..<40 where !bindings.exists { remote.press(.down) }
+        XCTAssertTrue(bindings.exists, "Down did not reach the actions of the remote.")
+        guard let name = seen(bindings)?.identifier else { return XCTFail("The action under the remote is gone.") }
+        let row = element(name, in: app)
+        remote.press(.select)
+        let hint = element("remote-capture-hint", in: app)
+        XCTAssertTrue(appears(hint), "The window does not say how to leave it.")
+        XCTAssertFalse(element("remote-capture-cancel", in: app).exists, "A key that no arrow can reach is shown.")
+        retainScreenshot("detection-01-attente", in: app)
+        remote.press(.menu)
+        assertCondition("exists == false", on: hint, in: app)
+        assertFocus(row, in: app)
+        remote.press(.down)
+        assertCondition("hasFocus == false", on: row, in: app)
+        retainScreenshot("detection-02-retour", in: app)
+        print("PASS: TV_REMOTE the detection of a key said that Menu leaves it, and gave the remote back to its action")
+    }
+
+    /// Another profile starts the screens again, as on a Mac: what the
+    /// profile before had open is gone, and the remote is never lost.
+    @MainActor
+    func testChoosingAnotherProfileStartsTheScreensAgain() {
+        let app = launch("settings", environment: ["FLUX_UI_SECOND_PROFILE": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let sources = element("settings-page-sources", in: app), library = element("settings-page-library", in: app)
+        assertFocus(sources, in: app)
+        for _ in 0..<12 where !holdsFocus(library) { remote.press(.down) }
+        assertFocus(library, in: app)
+        remote.press(.right)
+        let opening = app.buttons["Ma bibliothèque"].firstMatch
+        XCTAssertTrue(appears(opening), "The page of the library has no key for « Ma bibliothèque ».")
+        for _ in 0..<4 where !holdsFocus(opening) { remote.press(.up) }
+        assertFocus(opening, in: app)
+        remote.press(.select)
+        // In a list of the system the row has the remote, not the button in it.
+        let second = app.cells.matching(NSPredicate(format: "label == %@", "Second profil")).firstMatch
+        XCTAssertTrue(appears(second), "The second profile is not offered.")
+        for _ in 0..<12 where !holdsFocus(second) { remote.press(.down) }
+        XCTAssertTrue(holdsFocus(second), "Down did not reach the second profile.")
+        retainScreenshot("profil-01-choix", in: app)
+        remote.press(.select)
+        assertCondition("exists == false", on: second, in: app)
+        assertFocus(sources, in: app)
+        retainScreenshot("profil-02-ecrans-neufs", in: app)
+        remote.press(.down)
+        assertFocus(element("settings-page-appearance", in: app), in: app)
+        print("PASS: TV_REMOTE another profile closed its panel, started the screens again and left the remote on them")
     }
 
     @MainActor

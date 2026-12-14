@@ -4,13 +4,22 @@
 /// identifier it received, so the caller can hand the direction to the dock.
 public enum DeskNavigation {
     public static func move(from current: String?, action: RemoteAction, items: CatalogSlice, columns: Int,
-                            sidebarIDs: [String], preferredSidebarID: String?, preferredItemID: String?,
-                            toolbar: [[String]], trailingIDs: [String] = [], headerIDs: [String] = [],
+                            sidebarIDs namedSidebar: @autoclosure () -> [String], preferredSidebarID: String?, preferredItemID: String?,
+                            toolbar: @autoclosure () -> [[String]], trailingIDs: [String] = [], headerIDs: [String] = [],
                             preferredToolbarID: String? = nil, horizontalRows: Int? = nil) -> String? {
-        let rows = toolbar.filter { !$0.isEmpty }
         let all = items.items
         let width = max(1, columns)
         let height = max(1, horizontalRows ?? 1)
+        // From one title to the next, neither the column nor the toolbar is
+        // named: the column holds every category of a subscription, and each
+        // press of a remote in a list named and filtered them all.
+        let place = items.index(of: current)
+        if let place, let next = RemoteNavigation.gridNeighbour(index: place, count: all.count, columns: width,
+                                                                horizontalRows: horizontalRows, action: action), next != place {
+            return all[next].id
+        }
+        let rows = toolbar().filter { !$0.isEmpty }
+        let sidebarIDs = namedSidebar()
         let gridEntry = items.item(id: preferredItemID)?.id ?? all.first?.id
         let sidebarEntry = preferredSidebarID.flatMap { sidebarIDs.contains($0) ? $0 : nil } ?? sidebarIDs.first
 
@@ -35,7 +44,7 @@ public enum DeskNavigation {
             }
         }
 
-        if let index = items.index(of: current) {
+        if let index = place {
             let row = horizontalRows == nil ? index / width : index % height
             let column = horizontalRows == nil ? index % width : index / height
             let neighbour = RemoteNavigation.gridNeighbour(index: index, count: all.count, columns: width,

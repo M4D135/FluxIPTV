@@ -20,8 +20,8 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
     /// The inverse of the places of an ordered part (lot C2): the place of
     /// the part of each place of the catalogue, -1 where the part does not
     /// hold it. An ordered part of the whole kind answers a place through
-    /// it in constant time; the few places of a category or of a resumed
-    /// list are walked instead.
+    /// it in constant time, and its categories through one inverse that they
+    /// share: each place is in one of them only.
     private let sliceOf: [Int32]?
     public let count: Int
 
@@ -59,8 +59,10 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
             return position >= 0 && position < count ? position : nil
         }
         if let sliceOf {
+            // The categories of an ordered list share one inverse: the place
+            // is read back, since it may belong to another one of them.
             let position = Int(sliceOf[Int(place)]) - lower
-            return position >= 0 && position < count ? position : nil
+            return position >= 0 && position < count && picks[lower + position] == place ? position : nil
         }
         if !ordered {
             var low = lower, high = lower + count
@@ -91,6 +93,12 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
         return sharing(places)
     }
 
+    /// The items at `positions`, to be sorted into categories: nothing looks
+    /// for a title in them, and an ordered part is given no inverse.
+    fileprivate func picking(_ positions: [Int], ordered: Bool) -> CatalogItems {
+        ordered ? CatalogItems(storage: storage, picks: positions.map { place($0) }, count: positions.count, ordered: true) : picking(positions)
+    }
+
     /// The items at `positions`, in the order they are given, which is the
     /// order of the part, not of the catalogue (lot C2): the inverse of the
     /// places answers a place in constant time, where the places do not
@@ -102,15 +110,19 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
         return CatalogItems(storage: storage, picks: places, count: places.count, ordered: true, sliceOf: inverse)
     }
 
-    /// Other titles of the same catalogue, by their places, which ascend.
-    fileprivate func sharing(_ places: [Int32]) -> CatalogItems {
+    /// How many places the catalogue has.
+    fileprivate var placeCount: Int { storage.count }
+
+    /// Other titles of the same catalogue, by their places, which ascend
+    /// unless this part is ordered: `inverse` then answers them.
+    fileprivate func sharing(_ places: [Int32], inverse: [Int32]? = nil) -> CatalogItems {
         // Provider catalogues often keep a media kind or a whole category together.
         // The places are strictly increasing, so the endpoints prove a contiguous run.
         // An ordered part never proves one: its places are kept in its own order.
         if !ordered, let first = places.first, let last = places.last, Int(last) - Int(first) == places.count - 1 {
             return CatalogItems(storage: storage, picks: nil, lower: Int(first), count: places.count)
         }
-        return CatalogItems(storage: storage, picks: places, count: places.count, ordered: ordered)
+        return CatalogItems(storage: storage, picks: places, count: places.count, ordered: ordered, sliceOf: inverse)
     }
 
     /// The same titles of the same catalogue, told without reading one of
@@ -259,24 +271,39 @@ public struct CatalogResults: Sendable {
         self.init(kind: kind, all: all, groups: CatalogGroups(all.items), positions: nil)
     }
 
-    /// The titles of `all` sorted into their categories. `positions` are
-    /// the positions of the titles of `all` in the kind that `groups`
-    /// numbers; nil when `all` is the kind itself.
-    fileprivate init(kind: IPTVMediaKind, all: CatalogSlice, groups: CatalogGroups, positions: [Int]?) {
+    /// The titles of `listed`, those of `all` unless it is given, sorted into
+    /// their categories. `positions` are their positions in the kind that
+    /// `groups` numbers; nil when they are the kind itself.
+    ///
+    /// A work that the provider lists in several versions stands once in
+    /// `all`, and once in each category that holds one of them (`listed`).
+    /// Sorted from `all`, a category lost the titles whose other version is
+    /// listed elsewhere, and one that held nothing else left the menu.
+    fileprivate init(kind: IPTVMediaKind, all: CatalogSlice, groups: CatalogGroups, positions: [Int]?, listed: CatalogItems? = nil) {
         self.kind = kind
         self.all = all
-        let items = all.items
+        let items = listed ?? all.items
         var buckets = [[Int32]](repeating: [], count: groups.names.count)
         for local in 0..<items.count {
             let position = positions?[local] ?? local
             buckets[Int(groups.ofTitle[position])].append(items.place(local))
+        }
+        // In an order the user chose, the places of a category do not ascend:
+        // without an inverse, each search of a title walked the category.
+        var inverse: [Int32]?
+        if items.ordered {
+            var table = [Int32](repeating: -1, count: items.placeCount)
+            for places in buckets {
+                for (position, place) in places.enumerated() { table[Int(place)] = Int32(position) }
+            }
+            inverse = table
         }
         var sections: [String: CatalogSlice] = [:]
         sections.reserveCapacity(groups.names.count)
         var present: [Int] = []
         for (number, places) in buckets.enumerated() where !places.isEmpty {
             present.append(number)
-            sections[groups.names[number]] = CatalogSlice(items: items.sharing(places), places: all.places)
+            sections[groups.names[number]] = CatalogSlice(items: items.sharing(places, inverse: inverse), places: all.places)
         }
         self.groups = present.sorted { groups.rank[$0] < groups.rank[$1] }.map { groups.names[$0] }
         self.sections = sections
@@ -540,6 +567,10 @@ public struct CatalogIndex: Sendable {
     public let items: [IPTVItem]
     public let versions: CatalogVersions
     private var displayed: [IPTVMediaKind: CatalogResults] = [:]
+    /// The positions in their kind of the titles that the categories list,
+    /// where versions are brought together, and whether each one also stands
+    /// for its work in the whole kind.
+    private var listed: [IPTVMediaKind: (positions: [Int], stands: [Bool])] = [:]
     public let liveCountries: [LiveCountry]
     private let all: CatalogSlice
     private let kinds: [IPTVMediaKind: CatalogResults]
@@ -669,6 +700,8 @@ public struct CatalogIndex: Sendable {
         var languageOfPlace = [UInt16](repeating: 0, count: unique.count)
         var totals: [IPTVMediaKind: [String: Int]] = [:]
         var byGroup: [IPTVMediaKind: [String: [String: Int]]] = [:]
+        struct CountedWork: Hashable { let work: Int32; let language: UInt16; let group: String? }
+        var counted: Set<CountedWork> = []
         for kind in mediaKinds {
             let titles = slices[kind] ?? []
             for (position, code) in (detected[kind] ?? []).enumerated() {
@@ -681,9 +714,21 @@ public struct CatalogIndex: Sendable {
                     numbers[language] = number
                     languageCodes.append(language)
                 }
-                languageOfPlace[Int(titles.place(position))] = number
-                totals[kind, default: [:]][language, default: 0] += 1
-                byGroup[kind, default: [:]][titles.group(at: position), default: [:]][language, default: 0] += 1
+                let place = titles.place(position)
+                languageOfPlace[Int(place)] = number
+                // Works, as the lists show them, not their versions.
+                guard let work = versions.work(at: place) else {
+                    totals[kind, default: [:]][language, default: 0] += 1
+                    byGroup[kind, default: [:]][titles.group(at: position), default: [:]][language, default: 0] += 1
+                    continue
+                }
+                if counted.insert(CountedWork(work: work, language: number, group: nil)).inserted {
+                    totals[kind, default: [:]][language, default: 0] += 1
+                }
+                let group = titles.group(at: position)
+                if counted.insert(CountedWork(work: work, language: number, group: group)).inserted {
+                    byGroup[kind, default: [:]][group, default: [:]][language, default: 0] += 1
+                }
             }
         }
         self.languageOfPlace = languageOfPlace
@@ -700,16 +745,41 @@ public struct CatalogIndex: Sendable {
         if versions.hasGroups {
             for (kind, base) in kinds {
                 guard let numbered = groups[kind] else { continue }
-                let positions = base.all.items.indices.filter { position in
-                    let id = base.all.items[position].id
-                    return versions.representativeID(for: id) == id
+                let items = base.all.items
+                // One version of each work in the whole kind, and one in each
+                // category: there the one that stands for it everywhere when
+                // the category holds it, else the first that it holds.
+                let hidden = versions.hidden { place in
+                    items.position(ofPlace: place).map { numbered.ofTitle[$0] }
                 }
-                if positions.count < base.all.items.count {
-                    displayed[kind] = CatalogResults(kind: kind, all: CatalogSlice(items: base.all.items.picking(positions), places: places),
-                                                     groups: numbered, positions: positions)
+                var positions: [Int] = [], stands: [Bool] = []
+                var works = 0
+                positions.reserveCapacity(items.count); stands.reserveCapacity(items.count)
+                for position in 0..<items.count {
+                    let place = items.place(position)
+                    if hidden.contains(place) { continue }
+                    let first = versions.stands(place)
+                    positions.append(position); stands.append(first)
+                    if first { works += 1 }
+                }
+                if works < items.count {
+                    listed[kind] = (positions, stands)
+                    displayed[kind] = results(kind, base: items, positions: positions, stands: stands, ordered: false, groups: numbered, places: places)
                 }
             }
         }
+    }
+
+    /// The works among `positions` (`stands`) make the whole list, and all of
+    /// them its categories (`CatalogResults`).
+    private func results(_ kind: IPTVMediaKind, base: CatalogItems, positions: [Int], stands: [Bool], ordered: Bool,
+                         groups: CatalogGroups, places: [String: Int32]) -> CatalogResults {
+        let works = positions.indices.lazy.filter { stands[$0] }.map { positions[$0] }
+        let all = Array(works)
+        let whole = CatalogSlice(items: ordered ? base.pickingInOrder(all) : base.picking(all), places: places)
+        guard all.count < positions.count else { return CatalogResults(kind: kind, all: whole, groups: groups, positions: all) }
+        return CatalogResults(kind: kind, all: whole, groups: groups, positions: positions,
+                              listed: base.picking(positions, ordered: ordered))
     }
     /// Languages found in the films or in the series; empty for channels.
     public func languages(for kind: IPTVMediaKind) -> [MediaLanguage] { mediaLanguages[kind] ?? [] }
@@ -772,10 +842,15 @@ public struct CatalogIndex: Sendable {
         // The sorted list keeps the places of its titles, not copies of them
         // (lot C2): a copy of 120 000 titles weighed 47 MB beside the index,
         // what the order costs now is the sort and a table of places.
-        let candidates = displayed[kind]?.all.items.compactMap { base.all.index(of: $0.id) } ?? Array(base.all.items.indices)
-        let positions = try orderedPositions(candidates, of: kind, by: order)
-        return CatalogResults(kind: kind, all: CatalogSlice(items: base.all.items.pickingInOrder(positions), places: all.places),
-                              groups: numbered, positions: positions)
+        guard let listed = listed[kind] else {
+            let positions = try orderedPositions(Array(base.all.items.indices), of: kind, by: order)
+            return CatalogResults(kind: kind, all: CatalogSlice(items: base.all.items.pickingInOrder(positions), places: all.places),
+                                  groups: numbered, positions: positions)
+        }
+        let positions = try orderedPositions(listed.positions, of: kind, by: order)
+        let items = base.all.items
+        return results(kind, base: items, positions: positions, stands: positions.map { versions.stands(items.place($0)) },
+                       ordered: true, groups: numbered, places: all.places)
     }
     fileprivate func orderedPositions(_ positions: [Int], of kind: IPTVMediaKind, by order: CatalogOrder) throws -> [Int] {
         guard order != .provider, let base = kinds[kind] else { return positions }
@@ -850,9 +925,12 @@ public struct CatalogIndex: Sendable {
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
         if needle.isEmpty && membership == nil && countryCodes.isEmpty && query == nil { return try unfiltered(kind, order: order) }
         guard let numbered = groups[kind] else { return CatalogResults(kind: kind) }
-        var found: [Int] = []
+        var found: [Int] = [], stands: [Bool] = []
         let expanded = membership.map(versions.expanding)
-        var seen = Set<String>()
+        // One version of each work in what is found, and one in each category.
+        struct Seen: Hashable { let work: Int32; let group: Int32 }
+        var seen = Set<Seen>()
+        var repeated = false
         try scan(kind: kind, needle: needle, membership: expanded, codes: countryCodes) { position in
             let item = base.all.items[position]
             if let query {
@@ -863,14 +941,28 @@ public struct CatalogIndex: Sendable {
                 }
                 if !query.matches(item, history: progress, checkText: false) { return }
             }
-            if versions.hasGroups, !seen.insert(versions.representativeID(for: item.id)).inserted { return }
+            var first = true
+            if let work = versions.work(at: base.all.items.place(position)) {
+                first = seen.insert(Seen(work: work, group: -1)).inserted
+                guard seen.insert(Seen(work: work, group: numbered.ofTitle[position])).inserted else { return }
+                if !first { repeated = true }
+            }
             found.append(position)
+            stands.append(first)
         }
         // The order chosen sorts what the search and the filters keep, as
         // the page sorts its rows (web/app.mjs); the list of the provider
         // keeps the places it was built with, without a new table. The
         // sorted list keeps places, not copies of its titles (lot C2).
         let kept = order == .provider ? found : try orderedPositions(found, of: kind, by: order)
+        if repeated {
+            if order != .provider {
+                let works = Set(zip(found, stands).lazy.filter { $0.1 }.map { $0.0 })
+                stands = kept.map { works.contains($0) }
+            }
+            return results(kind, base: base.all.items, positions: kept, stands: stands, ordered: order != .provider,
+                           groups: numbered, places: all.places)
+        }
         return CatalogResults(kind: kind,
                               all: CatalogSlice(items: order == .provider ? base.all.items.picking(found)
                                                                           : base.all.items.pickingInOrder(kept),
@@ -882,9 +974,16 @@ public struct CatalogIndex: Sendable {
     public func count(kind: IPTVMediaKind, search: String) throws -> Int {
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
         if needle.isEmpty { return unfiltered(kind).all.items.count }
-        if displayed[kind] != nil { return try matching(kind: kind, search: search).all.items.count }
         var count = 0
-        try scan(kind: kind, needle: needle, membership: nil, codes: []) { _ in count += 1 }
+        guard displayed[kind] != nil, let items = kinds[kind]?.all.items else {
+            try scan(kind: kind, needle: needle, membership: nil, codes: []) { _ in count += 1 }
+            return count
+        }
+        var seen = Set<Int32>()
+        try scan(kind: kind, needle: needle, membership: nil, codes: []) { position in
+            if let work = versions.work(at: items.place(position)), !seen.insert(work).inserted { return }
+            count += 1
+        }
         return count
     }
 

@@ -31,6 +31,7 @@ struct PlayerActionLabel: View {
     var compact = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
 
     static var width: CGFloat { Desk.pt(78) }
 
@@ -59,7 +60,7 @@ struct PlayerActionLabel: View {
         .frame(width: compact ? side + 4 : Self.width)
         .opacity(isEnabled ? 1 : 0.34)
         .contentShape(Rectangle())
-        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: highlighted)
+        .animation(reduceMotion || !richMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: highlighted)
     }
 }
 
@@ -820,6 +821,8 @@ struct PlayerTracksPanel: View {
     let audio: [PlaybackTrack]
     let subtitles: [PlaybackTrack]
     let subtitlesCanBeOff: Bool
+    /// On a phone held upright, the subtitles stand under the sound.
+    var stacked = false
     /// Row under the remote or the keyboard.
     let focusedID: String?
     let systemFocus: FocusState<String?>.Binding
@@ -844,7 +847,9 @@ struct PlayerTracksPanel: View {
                 Spacer(minLength: Desk.pt(8))
                 closeButton
             }
-            HStack(alignment: .top, spacing: Desk.pt(14)) {
+            let columns = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Desk.pt(14)))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: Desk.pt(14)))
+            columns {
                 column("AUDIO", count: audio.count, note: audio.isEmpty ? "Ce flux n’annonce pas ses pistes audio." : nil) {
                     ForEach(audio) { track in
                         row(PlayerTracks.audioID(track.id), title: track.title, selected: track.selected) { selectAudio(track.id) }
@@ -862,7 +867,7 @@ struct PlayerTracksPanel: View {
             }
         }
         .padding(Desk.pt(18))
-        .frame(width: Desk.pt(700))
+        .frame(maxWidth: Desk.pt(700))
         .fluxThemedMedia(radius: Desk.pt(28))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Audio et sous-titres")
@@ -960,6 +965,7 @@ struct DeskKeyStyle: ButtonStyle {
         @Environment(\.isFocused) private var isFocused
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.fluxRichMotion) private var richMotion
         /// The keyboard of the settings of a Mac is on this key.
         @Environment(\.deskTargeted) private var targeted
         @State private var hovered = false
@@ -976,7 +982,7 @@ struct DeskKeyStyle: ButtonStyle {
                 .scaleEffect(configuration.isPressed ? 0.97 : lit && !reduceMotion ? 1.04 : 1)
                 .opacity(isEnabled ? 1 : 0.4)
                 .contentShape(shape)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: lit)
+                .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.14), value: lit)
                 #if os(tvOS)
                 // It leans with the thumb, as every control under the remote (0.9.18).
                 .fluxFocusLift(lit, in: shape, grow: 1, angle: 3)

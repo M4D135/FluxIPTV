@@ -2,11 +2,15 @@ import XCTest
 @testable import FluxIPTVCore
 
 /// The reading of the lists up to the 0.9.9, line by line as text, kept as it
-/// was to check that the reading on bytes gives the same entries.
+/// was to check that the reading on bytes gives the same entries. Its
+/// changes (0.9.69): a category on a line of its own is read above the entry or
+/// under it, and one without a name is none; the days of `timeshift` alone are
+/// a replay of the kind « shift ».
 private struct ReferenceM3UParser {
     func parse(_ input: String, sourceID: UUID) -> [IPTVItem] {
         var items: [IPTVItem] = []
-        var pending: (name: String, group: String, logo: URL?, type: String?, guideID: String?, number: Int?, replay: Int?)?
+        var pending: (name: String, group: String?, logo: URL?, type: String?, guideID: String?, number: Int?, replay: Int?, catchup: IPTVCatchup?)?
+        func named(_ group: String?) -> String? { group.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 } }
         var extensionGroup: String?
         var seen = Set<String>()
 
@@ -21,21 +25,24 @@ private struct ReferenceM3UParser {
                 let attrs = attributes(metadata)
                 let label = title(afterAttributes: metadata)
                 let name = attrs["tvg-name"].flatMap { $0.isEmpty ? nil : $0 } ?? label
+                let replay = [attrs["catchup"], attrs["catchup-source"], attrs["timeshift"]].contains(where: { $0?.isEmpty == false })
+                    ? (attrs["catchup-days"] ?? attrs["timeshift"]).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }.flatMap { $0 > 0 ? $0 : nil } : nil
+                let shifted = (attrs["catchup"] ?? "").isEmpty && attrs["catchup-source"] == nil
                 pending = (
                     name: name,
-                    group: attrs["group-title"] ?? extensionGroup ?? "Sans catégorie",
+                    group: named(attrs["group-title"]) ?? extensionGroup,
                     logo: IPTVURL.remoteImage(attrs["tvg-logo"]),
                     type: attrs["type"] ?? attrs["tvg-type"], guideID: attrs["tvg-id"],
                     // As the page reads them (`parseM3U` of `web/catalogue.mjs`).
                     number: (attrs["tvg-chno"] ?? attrs["channel-number"]).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) },
-                    replay: [attrs["catchup"], attrs["catchup-source"], attrs["timeshift"]].contains(where: { $0?.isEmpty == false })
-                        ? (attrs["catchup-days"] ?? attrs["timeshift"]).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }.flatMap { $0 > 0 ? $0 : nil } : nil
+                    replay: replay,
+                    catchup: shifted ? replay.map { IPTVCatchup(kind: .template, days: $0, mode: "shift", template: "?utc={utc}&lutc={lutc}") } : nil
                 )
                 extensionGroup = nil
                 continue
             }
             if line.uppercased().hasPrefix("#EXTGRP:") {
-                extensionGroup = String(line.dropFirst("#EXTGRP:".count))
+                extensionGroup = named(String(line.dropFirst("#EXTGRP:".count)).trimmingCharacters(in: .whitespacesAndNewlines))
                 continue
             }
             if line.hasPrefix("#") { continue }
@@ -56,7 +63,7 @@ private struct ReferenceM3UParser {
                 directURL: stream,
                 xtreamStreamID: nil,
                 fileExtension: nil, epgChannelID: pending?.guideID,
-                channelNumber: pending?.number, catchupDays: pending?.replay
+                channelNumber: pending?.number, catchupDays: pending?.replay, catchup: pending?.catchup
             ))
         }
         return items

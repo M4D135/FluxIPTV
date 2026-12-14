@@ -597,6 +597,8 @@ private struct FluxPhaseRoot<Content: View>: View {
     var body: some View {
         content.environment(\.scenePhase, relay.phase).environment(\.fluxPointerLayer, layer)
             .environment(\.fluxPointerTracks, relay.tracks)
+            // Nothing of the environment outside comes through the controller.
+            .modifier(FluxDeviceSettings())
     }
 }
 
@@ -609,6 +611,8 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         let relay = FluxPhaseRelay(phase)
         let layer = UUID()
         // The screens are given once: their state lives in the controller.
+        // What a setting changes in them, they read themselves
+        // (`FluxDeviceSettings`, `FluxProfileSettings`).
         let controller = FluxPointerController(root: AnyView(FluxPhaseRoot(relay: relay, layer: layer, content: content())),
                                                relay: relay, layer: layer)
         controller.apply(settings)
@@ -662,6 +666,10 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// screens can be found. Until then a click is never held back.
     private var found = false
     private var overNothing = false
+    /// The arrows chose the control that has the focus: the next click is for
+    /// it, wherever the pointer was left. The thumb, as soon as it moves the
+    /// pointer again, gives the click back to what the pointer rests on.
+    private var arrowChose = false
     /// A page the pointer pushed draws itself again before the pointer
     /// looks at what came under it.
     private var settle: Task<Void, Never>?
@@ -956,6 +964,13 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             updateIdleClick()
             return
         }
+        if !context.focusHeading.isEmpty, arrowsMove {
+            arrowChose = true
+            overNothing = false
+            asking = nil
+            updateIdleClick()
+            return
+        }
         guard let frame = frame(of: next) else { return }
         // The control the pointer rests on: it stays under the thumb, and
         // once it has the focus a click on it no longer waits, whichever
@@ -1068,6 +1083,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         let now = CACurrentMediaTime()
         guard force || now - lastHover >= 1.0 / 30 else { return }
         lastHover = now
+        arrowChose = false
         // The controls say where they stand (`fluxPointerTarget`), and their
         // screen gives them the focus.
         if let target = pointedTarget() {
@@ -1127,7 +1143,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// screen may have moved the focus itself.
     func focusMoved() {
         guard pointerActive else { return }
-        overNothing = pointedTarget().map { !holds($0) } ?? true
+        overNothing = arrowChose ? false : pointedTarget().map { !holds($0) } ?? true
         if !overNothing { asking = nil }
         updateIdleClick()
     }
@@ -1135,6 +1151,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// A selection change updates click handling at the current pointer coordinates.
     func selectionMoved() {
         guard pointerActive else { return }
+        if arrowsMove { arrowChose = true }
         focusMoved()
     }
 
@@ -1194,6 +1211,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
 
     /// The thumb moved by `dx`, `dy`, at `velocity`.
     private func thumbMoved(dx: Double, dy: Double, velocity: Double) {
+        arrowChose = false
         let wanted = settings.motion.move(from: position, dx: dx, dy: dy, velocity: velocity)
         if rail != nil, ride(dx: Double(wanted.x - position.x), dy: Double(wanted.y - position.y)) {
             show()

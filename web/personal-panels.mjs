@@ -18,7 +18,7 @@ function dialog(title) {
     const b = button(label, async () => {
       if (busy || b.disabled) return;
       busy = true; box.setAttribute("aria-busy","true"); b.disabled = true; error.textContent = "";
-      try { await run(); } catch (e) { error.textContent = e?.message || t("Impossible de garder les modifications."); }
+      try { await run(); } catch (e) { error.textContent = t(e?.message || "Impossible de garder les modifications."); }
       finally { busy = false; box.removeAttribute("aria-busy"); b.disabled = false; if (box.open && document.activeElement === document.body) b.focus(); }
     });
     container.append(b); return b;

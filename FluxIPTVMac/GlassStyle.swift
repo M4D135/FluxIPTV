@@ -43,6 +43,7 @@ struct DeskFocusStyle: ButtonStyle {
         let stationary: Bool
         @Environment(\.isFocused) private var isFocused
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.fluxRichMotion) private var richMotion
         #if os(macOS)
         @State private var hovered = false
         /// The keyboard of the settings is on this control.
@@ -67,7 +68,7 @@ struct DeskFocusStyle: ButtonStyle {
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(.selectionFrame.opacity(targeted ? 1 : hovered ? 0.7 : 0), lineWidth: targeted ? FluxSelection.line : 2).allowsHitTesting(false))
                 .scaleEffect(targeted && !reduceMotion ? 1.02 : 1)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: targeted)
+                .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.14), value: targeted)
                 .onHover { hovered = $0 }
                 #endif
             #endif

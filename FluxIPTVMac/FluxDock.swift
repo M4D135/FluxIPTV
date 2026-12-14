@@ -346,13 +346,7 @@ struct FluxDock: View {
     /// The icons slide and grow over several pictures, each of which lays
     /// the bar out again: a television that is asked for no movement shows
     /// the selected one at once.
-    private var still: Bool {
-        #if os(tvOS)
-        reduceMotion || !motion
-        #else
-        reduceMotion
-        #endif
-    }
+    private var still: Bool { reduceMotion || !motion }
 
     @State private var pointer = 0.0
     @State private var hovering = false
@@ -605,7 +599,7 @@ struct FluxDock: View {
         #if !os(tvOS)
         // On a television the selected icon is the magnified one already.
         .scaleEffect(focused && !reduceMotion ? (metrics.hero ? 1.06 : 1.12) : 1, anchor: anchor)
-        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.85), value: focused)
+        .animation(still ? nil : .spring(response: 0.25, dampingFraction: 0.85), value: focused)
         #endif
         .accessibilityLabel(LocalizedStringKey(tile.full))
         .accessibilityValue(tile.destination.map(selection.contains) == true ? "Sélectionné" : open ? "Ouvert" : "")

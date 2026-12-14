@@ -28,6 +28,41 @@ final class M3UParserTests: XCTestCase {
         XCTAssertEqual(items[0].group, "Documentaires")
     }
 
+    func testACategoryOnALineOfItsOwnIsReadAboveOrUnderTheEntry() {
+        let text = """
+        #EXTM3U
+        #EXTINF:-1,Une
+        #EXTGRP:Généralistes
+        https://media.example.org/1.m3u8
+        #EXTINF:-1 group-title="Sport",Deux
+        #EXTGRP:Autre
+        https://media.example.org/2.m3u8
+        #EXTGRP: Musique
+        #EXTINF:-1 group-title="",Trois
+        https://media.example.org/3.m3u8
+        #EXTINF:-1 group-title=" ",Quatre
+        https://media.example.org/4.m3u8
+        """
+        XCTAssertEqual(M3UParser().parse(text, sourceID: id).map(\.group), ["Généralistes", "Sport", "Musique", "Sans catégorie"])
+    }
+
+    func testTheReplayOfTheHeaderIsForTheChannelsThatSayNothingOfIt() {
+        let text = """
+        #EXTM3U catchup="append" catchup-days="5" catchup-source="?start={utc}" catchup-correction="-1"
+        #EXTINF:-1,Une
+        https://media.example.org/live/1.m3u8
+        #EXTINF:-1 catchup="shift" catchup-days="2" catchup-correction="2",Deux
+        https://media.example.org/live/2.m3u8
+        #EXTINF:-1 timeshift="3",Trois
+        https://media.example.org/live/3.m3u8
+        """
+        let items = M3UParser().parse(text, sourceID: id)
+        XCTAssertEqual(items.map(\.catchupDays), [5, 2, 3])
+        XCTAssertEqual(items.map { $0.catchup?.mode }, ["append", "shift", "shift"])
+        XCTAssertEqual(items.map { $0.catchup?.template }, ["?start={utc}", "?utc={utc}&lutc={lutc}", "?utc={utc}&lutc={lutc}"])
+        XCTAssertEqual(items.map { $0.catchup?.correctionSeconds }, [-3600, 7200, -3600])
+    }
+
     func testRejectsNonHTTPAndInvalidSources() {
         let input = "#EXTINF:-1,Test\nfile:///tmp/secret\nrtsp://localhost/stream\nhttps://example.org/ok.m3u8"
         let items = M3UParser().parse(input, sourceID: id)

@@ -6,9 +6,6 @@ import AppKit
 
 @main
 struct FluxIPTVApp: App {
-    @AppStorage(InterfaceLanguage.preferenceKey) private var language = "system"
-    /// The colour of the frame of what is selected, read everywhere.
-    @AppStorage(SelectionColor.storageKey) private var selectionColor: SelectionColor = .defaultValue
     @Environment(\.dynamicTypeSize) private var systemTypeSize
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @StateObject private var library = IPTVLibrary()
@@ -32,28 +29,15 @@ struct FluxIPTVApp: App {
         FluxGraphics.applyAutomatic()
     }
 
-    private var effectiveTextScale: CGFloat {
-        let user = CGFloat(library.personalProfile.preferences.textScale)
-        let system = DeskTextScale.systemFactor(systemTypeSize)
-        return user == 1 ? system : max(user, system)
-    }
-
-    @ViewBuilder private var profileScreen: some View {
-        if let message = library.personalStoreError {
-            Text(message).padding()
-        } else {
-            ContentView()
-                .id(library.personalSession)
-                .dynamicTypeSize((library.personalProfile.preferences.textScale > 1.3 ? DynamicTypeSize.accessibility1 : .xSmall)...DynamicTypeSize.accessibility5)
-                .contrast(library.personalProfile.preferences.highContrast ? 1.25 : 1)
-                .onChange(of: effectiveTextScale, initial: true) { _, value in
-                    if DeskTextScale.shared.value != value { DeskTextScale.shared.value = value }
-                }
-                .transaction { if systemReduceMotion || library.personalProfile.preferences.reduceMotion {
-                    $0.animation = nil
-                    $0.disablesAnimations = true
-                } }
-        }
+    private var screens: some View {
+        ContentView()
+            .modifier(FluxProfileSettings(systemTypeSize: systemTypeSize, systemReduceMotion: systemReduceMotion))
+            #if !os(macOS) && !FLUX_APP_STORE
+            .modifier(FluxPlatformUpdate())
+            #endif
+            .environmentObject(library)
+            .environmentObject(playback)
+            .preferredColorScheme(.dark)
     }
 
     var body: some Scene {
@@ -61,29 +45,9 @@ struct FluxIPTVApp: App {
             #if os(tvOS)
             // The screens of a television stand under the controller of the
             // pointer, for the remote in the mode « Souris ».
-            FluxRemoteHost {
-                profileScreen
-                    #if !FLUX_APP_STORE
-                    .modifier(FluxPlatformUpdate())
-                    #endif
-                    .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))
-                    .environment(\.layoutDirection, InterfaceLanguage.rightToLeft.contains(InterfaceLanguage.resolve(language)) ? .rightToLeft : .leftToRight)
-                    .environment(\.fluxSelectionColor, selectionColor)
-                    .environmentObject(library)
-                    .environmentObject(playback)
-                    .preferredColorScheme(.dark)
-            }
+            FluxRemoteHost { screens }
             #else
-            profileScreen
-                #if os(iOS) && !FLUX_APP_STORE
-                .modifier(FluxPlatformUpdate())
-                #endif
-                .environment(\.locale, Locale(identifier: InterfaceLanguage.resolve(language)))
-                .environment(\.layoutDirection, InterfaceLanguage.rightToLeft.contains(InterfaceLanguage.resolve(language)) ? .rightToLeft : .leftToRight)
-                .environment(\.fluxSelectionColor, selectionColor)
-                .environmentObject(library)
-                .environmentObject(playback)
-                .preferredColorScheme(.dark)
+            screens.modifier(FluxDeviceSettings())
                 #if os(macOS)
                 #if canImport(Sparkle) && !FLUX_APP_STORE
                 .onAppear { FluxMacUpdate.shared.start() }

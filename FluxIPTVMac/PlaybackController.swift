@@ -52,6 +52,7 @@ struct PlaybackTrack: Identifiable, Hashable {
     var language: String? = nil
     var forced: Bool? = nil
     var auxiliary: Bool? = nil
+    var rememberedTitle: String { TrackLanguage.remembered(title: title, language: language) }
 }
 
 /// Where the media is, told several times a second. Apart from the
@@ -378,7 +379,7 @@ final class PlaybackController: ObservableObject {
         let policy = settings.languagePolicy
         if !audioMemoryApplied, !audioTracks.isEmpty {
             audioMemoryApplied = true
-            let titles = audioTracks.map(\.title)
+            let titles = audioTracks.map(\.rememberedTitle)
             let remembered = trackMemory.audioChoice(collection: trackCollection)?.bestIndex(among: titles)
             let ranked = audioTracks.indices.filter { audioTracks[$0].auxiliary != true }
             let labels = ranked.map { (audioTracks[$0].language ?? "") + " " + audioTracks[$0].title }
@@ -390,13 +391,13 @@ final class PlaybackController: ObservableObject {
         // The subtitles follow the sound that plays: after it is settled.
         if audioMemoryApplied, !subtitleMemoryApplied, !subtitleTracks.isEmpty {
             subtitleMemoryApplied = true
-            let sound = audioTracks.first(where: \.selected)?.title
+            let sound = audioTracks.first(where: \.selected)?.rememberedTitle
             let choice = trackMemory.subtitleChoice(underAudio: sound)
             if choice == .off {
                 if subtitlesCanBeOff, subtitleTracks.contains(where: \.selected) { selectSubtitleTrack(nil, remembered: true) }
                 return
             }
-            if case .track(let remembered) = choice, let index = remembered.bestIndex(among: subtitleTracks.map(\.title)) {
+            if case .track(let remembered) = choice, let index = remembered.bestIndex(among: subtitleTracks.map(\.rememberedTitle)) {
                 if !subtitleTracks[index].selected { selectSubtitleTrack(subtitleTracks[index].id, remembered: true) }
                 return
             }
@@ -418,7 +419,7 @@ final class PlaybackController: ObservableObject {
         #if FLUX_CATALOG_UI_TESTING
         if fixtureTracks { fixtureSelect(audio: id); return }
         #endif
-        if !remembered, playingItem?.kind != .live, let title = audioTracks.first(where: { $0.id == id })?.title {
+        if !remembered, playingItem?.kind != .live, let title = audioTracks.first(where: { $0.id == id })?.rememberedTitle {
             trackMemory.rememberAudio(title: title, collection: trackCollection)
             keepTrackMemory()
         }
@@ -442,9 +443,9 @@ final class PlaybackController: ObservableObject {
         if fixtureTracks { fixtureSelect(subtitle: id); return }
         #endif
         if !remembered, playingItem?.kind != .live {
-            let title = id.flatMap { wanted in subtitleTracks.first(where: { $0.id == wanted })?.title }
+            let title = id.flatMap { wanted in subtitleTracks.first(where: { $0.id == wanted })?.rememberedTitle }
             if id == nil || title != nil {
-                trackMemory.rememberSubtitles(title: title, underAudio: audioTracks.first(where: \.selected)?.title)
+                trackMemory.rememberSubtitles(title: title, underAudio: audioTracks.first(where: \.selected)?.rememberedTitle)
                 keepTrackMemory()
             }
         }
@@ -500,10 +501,20 @@ final class PlaybackController: ObservableObject {
             }
             #endif
         }
+        // VLC tells its tracks one after the other: the one that was chosen
+        // before may be the last to come. What the viewer changes by hand is
+        // in the memory too, and is given back, not undone.
+        if Self.hasNewTrack(audio, after: audioTracks) { audioMemoryApplied = false; subtitleMemoryApplied = false }
+        else if Self.hasNewTrack(subtitles, after: subtitleTracks) { subtitleMemoryApplied = false }
         if audioTracks != audio { audioTracks = audio }
         if subtitleTracks != subtitles { subtitleTracks = subtitles }
         if subtitlesCanBeOff != canBeOff { subtitlesCanBeOff = canBeOff }
         applyTrackMemory()
+    }
+
+    private static func hasNewTrack(_ tracks: [PlaybackTrack], after former: [PlaybackTrack]) -> Bool {
+        let known = Set(former.map(\.id))
+        return tracks.contains { !known.contains($0.id) }
     }
 
     #if FLUX_MAC_VLC
@@ -520,7 +531,7 @@ final class PlaybackController: ObservableObject {
             let candidates = [track.trackName, track.trackDescription ?? "", track.language ?? ""]
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             let title = candidates.first(where: { !$0.isEmpty }) ?? "Piste \(index + 1)"
-            return PlaybackTrack(id: track.trackId, title: title, selected: track.isSelected)
+            return PlaybackTrack(id: track.trackId, title: title, selected: track.isSelected, language: track.language)
         }
     }
     #endif
@@ -631,6 +642,9 @@ final class PlaybackController: ObservableObject {
             let audio = try? await media.asset.loadMediaSelectionGroup(for: .audible)
             guard !Task.isCancelled, self?.nativeSelectionIsCurrent(media, token: token) == true else { return }
             self?.nativeAudioGroup = audio
+            // A film with a single sound offers no choice of sound: its
+            // subtitles do not wait for one.
+            if audio?.options.isEmpty ?? true { self?.audioMemoryApplied = true }
             self?.refreshTracks()
             let subtitles = try? await media.asset.loadMediaSelectionGroup(for: .legible)
             guard !Task.isCancelled, self?.nativeSelectionIsCurrent(media, token: token) == true else { return }
@@ -1750,7 +1764,10 @@ final class PlaybackController: ObservableObject {
     func togglePause() {
         guard !opening, playbackError == nil else { return }
         if engine == .native {
-            if !userPaused { userPaused = true; player.pause() } else { userPaused = false; player.play() }
+            // The system pauses a film by itself — a call, headphones taken
+            // out, the app left for another: the first press starts it again.
+            let stands = userPaused || (player.timeControlStatus == .paused && endedItemID == nil)
+            if !stands { userPaused = true; player.pause() } else { userPaused = false; player.play() }
         }
         #if !os(macOS) || FLUX_MAC_VLC
         if engine == .vlc, vlcActive, let vlcPlayer {

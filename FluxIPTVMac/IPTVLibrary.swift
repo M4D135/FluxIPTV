@@ -77,6 +77,8 @@ final class IPTVLibrary: ObservableObject {
     var fixtureAfterRead: (() async -> Void)?
     /// A load asked for by a flow of the bench stays where it starts.
     var fixtureHoldsLoading = false
+    /// The secrets of its sources stay in memory (`init(providerFixture:)`).
+    private var fixtureSecrets = false
     /// Or fails after a moment, with this to say.
     var fixtureLoadMessage: String?
     #endif
@@ -660,6 +662,11 @@ final class IPTVLibrary: ObservableObject {
         let preferred = catalogIndex.versions.choice(for: item, preferences: versionChoices, languages: countryCodes)
         return mayOpen(preferred) ? preferred : item
     }
+    /// The titles of `slice` left unfinished: a category may list another
+    /// version of a work than the one the history names.
+    func begun(_ ids: Set<String>, in slice: CatalogSlice) -> CatalogSlice {
+        slice.retaining(ids: catalogIndex.versions.expanding(ids))
+    }
     func selectedVersionID(for item: IPTVItem) -> String? { catalogIndex.versions.key(for: item.id).flatMap { versionChoices.choices[$0] } }
     func chooseVersion(_ id: String?, for item: IPTVItem) {
         guard id == nil || variants(for: item).contains(where: { $0.id == id }),
@@ -810,6 +817,7 @@ final class IPTVLibrary: ObservableObject {
         sources = [source]
         selectedSourceID = source.id
         catalogIndex = CatalogIndex(items)
+        providerIndex = catalogIndex
         loadedKinds = Set(IPTVMediaKind.allCases)
         sources[0].recordCounts(catalogIndex.totals())
         loadedCatalogSourceID = source.id
@@ -867,6 +875,7 @@ final class IPTVLibrary: ObservableObject {
         guideStore = ProgrammeGuideStore(directory: directory.appendingPathComponent("guides"))
         titleInfoStore = TitleInfoStore(directory: directory.appendingPathComponent("fiches"))
         self.sources = sources.map(\.0)
+        fixtureSecrets = true
         for (source, secret) in sources { sessionCredentials.store(secret, for: source.id) }
     }
 
@@ -1478,18 +1487,24 @@ final class IPTVLibrary: ObservableObject {
         guard !personalProfile.isChild, personalStoreError == nil else { throw PersonalLibraryError.invalid("Accès protégé.") }
         let login = try XtreamLogin(server: server, username: username, password: password)
         let manual = try manualGuide(guideAddress, keeping: existing, interactive: allowKeychainPrompt)
-        let record = IPTVSource(id: existing?.id ?? UUID(),
+        var record = IPTVSource(id: existing?.id ?? UUID(),
                                 name: displayName(name, fallback: login.server.host ?? "Xtream"), kind: .xtream, credentialStorage: storage, hasManualGuide: manual != nil)
         let secret = IPTVSecret(endpoint: login.server.absoluteString, username: login.username,
                                 password: login.password, liveExtension: liveExtension == "ts" ? "ts" : "m3u8", guideAddress: manual)
         // Validate first. Failed or cancelled attempts leave the original source and Keychain intact.
         let token = UUID()
         defer { if loadID != token { endSynchronization(token) } }
-        let loaded = try await readNewSource(record, secret: secret, token: token, inForm: inForm)
+        // A source renamed, or given another password, is the same account: a
+        // section that its provider does not give this time keeps its titles.
+        let former = existing.flatMap { sessionCredentials.cached(for: $0.id) }
+        let sameAccount = former.map { $0.endpoint == secret.endpoint && $0.username == secret.username } ?? false
+        if sameAccount { record.catalogTotals = sources.first { $0.id == record.id }?.catalogTotals }
+        let loaded = try await readNewSource(record, secret: secret, token: token, inForm: inForm,
+                                             previous: sameAccount ? shownTitles(of: record.id) : [])
         if let existing, !sources.contains(where: { $0.id == existing.id && $0.kind == .xtream }) {
             throw IPTVError.missingCredentials
         }
-        try IPTVSecretStore.save(secret, source: record, interactive: allowKeychainPrompt)
+        try saveSecret(secret, of: record, interactive: allowKeychainPrompt)
         sessionCredentials.store(secret, for: record.id)
         if let index = sources.firstIndex(where: { $0.id == record.id }) {
             sources[index] = record
@@ -1501,7 +1516,16 @@ final class IPTVLibrary: ObservableObject {
             try? IPTVSecretStore.local().remove(for: record.id)
         }
         #endif
-        activate(record, loaded: loaded, secret: secret, token: token)
+        activate(record, loaded: loaded, secret: secret, token: token, sameAccount: sameAccount,
+                 keptOpens: former.map { seal($0) == seal(secret) } ?? false)
+    }
+
+    private func saveSecret(_ secret: IPTVSecret, of source: IPTVSource, interactive: Bool) throws {
+        #if FLUX_CATALOG_UI_TESTING
+        // The checks never write to the Keychain of the machine they run on.
+        if fixtureSecrets { return }
+        #endif
+        try IPTVSecretStore.save(secret, source: source, interactive: interactive)
     }
 
     func addM3UURL(name: String, address: String, replacing existing: IPTVSource? = nil, allowKeychainPrompt: Bool = false, storage: CredentialStorageMode = .keychain, guideAddress: String? = nil, inForm: Bool = true) async throws {
@@ -1513,7 +1537,7 @@ final class IPTVLibrary: ObservableObject {
         let token = UUID()
         defer { if loadID != token { endSynchronization(token) } }
         let loaded = try await readNewSource(record, secret: secret, token: token, inForm: inForm)
-        try IPTVSecretStore.save(secret, source: record, interactive: allowKeychainPrompt)
+        try saveSecret(secret, of: record, interactive: allowKeychainPrompt)
         sessionCredentials.store(secret, for: record.id)
         if let i = sources.firstIndex(where: { $0.id == record.id }) { sources[i] = record } else { sources.append(record) }
         persistSources()
@@ -1551,13 +1575,14 @@ final class IPTVLibrary: ObservableObject {
     }
 
     /// Reads a source that is being added, behind the loading panel.
-    private func readNewSource(_ source: IPTVSource, secret: IPTVSecret?, token: UUID, inForm: Bool) async throws -> IndexedLoad {
+    private func readNewSource(_ source: IPTVSource, secret: IPTVSecret?, token: UUID, inForm: Bool,
+                               previous: [IPTVItem] = []) async throws -> IndexedLoad {
         beginSynchronization(of: source.id, id: token, inForm: inForm, guideOnDemand: usesOnDemandGuide(for: source))
         let work = Task {
             #if FLUX_CATALOG_UI_TESTING
             if fixtureHoldsLoading { try await holdFixtureLoad() }
             #endif
-            let loaded = try await Self.indexedLoad(source: source, secret: secret, progress: listProgress(token))
+            let loaded = try await Self.indexedLoad(source: source, secret: secret, previous: previous, progress: listProgress(token))
             #if FLUX_CATALOG_UI_TESTING
             await fixtureAfterRead?()
             #endif
@@ -1580,7 +1605,10 @@ final class IPTVLibrary: ObservableObject {
         throw CancellationError()
     }
 
-    private func activate(_ source: IPTVSource, loaded: IndexedLoad, secret: IPTVSecret?, token: UUID) {
+    /// `sameAccount`: the source was changed, not its account, and the titles of a missing section are those it
+    /// had. `keptOpens`: what is kept of it on the device is still opened by what opens it now.
+    private func activate(_ source: IPTVSource, loaded: IndexedLoad, secret: IPTVSecret?, token: UUID,
+                          sameAccount: Bool = false, keptOpens: Bool = false) {
         credentialIssue = nil
         loadTask?.cancel()
         // A list is on its way in: what was warming for the list before is let go.
@@ -1594,15 +1622,16 @@ final class IPTVLibrary: ObservableObject {
         configureGuide(loaded.guideURL, for: source.id)
         selectedItemID = nil
         forgetSeasons()
-        loadedKinds = []
+        if !sameAccount || loadedCatalogSourceID != source.id { loadedKinds = [] }
         loadMessage = loaded.warning
         installCatalog(loaded.index, unavailable: loaded.unavailable)
         recordSubscription(loaded.subscription, for: source.id)
         flushBrowsingPreferences()
         listFetched = secret == nil ? nil : Date()
-        // What was kept of a source that was changed is sealed with what opened it before.
+        // What was kept of a source that was changed is sealed with what opened it before. The whole
+        // list of the same source is worth more than the part that came.
         if loaded.unavailable.isEmpty { keep(loaded, of: source.id, secret: secret) }
-        else { Task { [catalogStore] in await catalogStore.remove(source.id) } }
+        else if !keptOpens { Task { [catalogStore] in await catalogStore.remove(source.id) } }
         // The list is installed: the guide of the channels most opened is
         // warmed in the background (chantier 3, David 7/12).
         warmGuides()
@@ -1630,6 +1659,13 @@ final class IPTVLibrary: ObservableObject {
     }
 
     // MARK: The list of a source
+
+    /// The titles of this source as its provider gave them, what a profile
+    /// hides included: those of a section that does not come this time.
+    private func shownTitles(of id: UUID) -> [IPTVItem] {
+        guard loadedCatalogSourceID == id else { return [] }
+        return (projectionPending ? catalogIndex : providerIndex ?? catalogIndex).items
+    }
 
     /// Keeps on the device a list that its provider gave whole.
     private func keep(_ loaded: IndexedLoad, of id: UUID, secret: IPTVSecret?) {
@@ -1760,7 +1796,7 @@ final class IPTVLibrary: ObservableObject {
         }
         #endif
         do {
-            let previous = loadedCatalogSourceID == id ? catalogIndex.items : []
+            let previous = shownTitles(of: id)
             // "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12):
             // the list kept on the device opens at once, and its provider is asked again when it
             // is older than its user chose. A provider that does not answer leaves it in place.
@@ -1961,7 +1997,7 @@ final class IPTVLibrary: ObservableObject {
                 }
                 guard !Task.isCancelled, self.loadID == token, self.selectedSourceID == id else { return }
             }
-            let previous = self.loadedCatalogSourceID == id ? self.catalogIndex.items : []
+            let previous = self.shownTitles(of: id)
             guard let loaded = try? await Self.indexedLoad(source: source, secret: secret, previous: previous,
                                                            priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) else { return }
             guard self.loadID == token, self.selectedSourceID == id, !self.isLoading, self.synchronization == nil,
@@ -2577,7 +2613,7 @@ extension IPTVLibrary {
         let username = secret.username, password = secret.password
         return try await XtreamClient().fetchChannelProgrammes(
             server: server, username: username, password: password,
-            streamID: streamID, channelID: channelID
+            streamID: streamID, channelID: channelID, timeZoneID: item.catchup?.timeZoneID
         )
     }
 

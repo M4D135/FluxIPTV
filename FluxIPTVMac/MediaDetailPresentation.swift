@@ -68,6 +68,7 @@ struct MediaDetailPresentation: View {
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
     @StateObject private var trailer = TrailerPreviewController()
     @State private var personalSheet = false
     @State private var automaticTrailerCancelled = false
@@ -300,7 +301,7 @@ struct MediaDetailPresentation: View {
         #endif
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: expandedDescription)
+        .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.18), value: expandedDescription)
     }
 
     /// The behaviour of the sheet: what it loads, what it answers to the
@@ -389,6 +390,11 @@ struct MediaDetailPresentation: View {
         #endif
         .onChange(of: trailer.isPresented) { _, shown in
             if shown { automaticTrailerCancelled = true }
+        }
+        // The whole description takes the place of the picture: the trailer
+        // went on behind it, heard and not seen.
+        .onChange(of: expandedDescription) { _, shown in
+            if shown, trailer.isPresented { returnFromTrailer() }
         }
         .onChange(of: trailer.phase) { _, phase in
             if phase == .finished { returnFromTrailer() }
@@ -651,7 +657,7 @@ struct MediaDetailPresentation: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .fluxWindow(radius: 16)
             .overlay { if highlighted { FluxSelectionFrame(radius: 16) } }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
+            .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
         }
         .buttonStyle(MediaDetailEpisodeStyle(highlighted: highlighted))
         #if os(macOS)
@@ -1050,6 +1056,9 @@ struct MediaDetailPresentation: View {
                                           playsYouTube: TrailerPreviewController.playsYouTube) { plan in
             if trailerPlan != plan { trailerPlan = plan }
         }
+        // The search is over, even when the network answered nothing: the key
+        // no longer says that it looks.
+        if !Task.isCancelled, trailerPlan == nil { trailerPlan = TrailerPlan(provider: provider) }
     }
 
     private func cancelAutomaticTrailer() {
@@ -1573,6 +1582,7 @@ private struct MediaDetailControlStyle: ButtonStyle {
     /// The key of the favourites: its title changes with the lists.
     var roomy = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.tv(16), style: .continuous)
@@ -1617,8 +1627,8 @@ private struct MediaDetailControlStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.82 : 1)
             .contentShape(RoundedRectangle(cornerRadius: Desk.tv(16)))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
+            .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -1627,12 +1637,13 @@ private struct MediaDetailEpisodeStyle: ButtonStyle {
     /// Scale of the episode under the pointer or the focus.
     var lift: CGFloat = 1.016
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.985 : highlighted && !reduceMotion ? lift : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.16), value: highlighted)
+            .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
             .fluxFocusLift(highlighted, in: RoundedRectangle(cornerRadius: Desk.tv(16)), grow: 1, angle: 1.5)
     }
 }

@@ -28,11 +28,19 @@ public enum TrackLanguage {
         "korean": "ko", "coreen": "ko", "kor": "ko", "ko": "ko", "한국어": "ko"
     ]
 
+    /// The whole names come first: "Sous-titres en français" is French, not
+    /// the English of its "en".
     public static func code(in title: String) -> String? {
-        for word in TrailerTitleMatch.words(title) {
-            if let code = names[word] { return code }
-        }
-        return nil
+        let words = TrailerTitleMatch.words(title)
+        return (words.filter { $0.count > 2 } + words.filter { $0.count <= 2 }).lazy.compactMap { names[$0] }.first
+    }
+
+    /// What a track is remembered by: its name, and the language its engine
+    /// tells when the name says none ("Piste 2" is Japanese in one episode
+    /// and English in the next).
+    public static func remembered(title: String, language: String?) -> String {
+        guard let language, !language.isEmpty, code(in: title) == nil else { return title }
+        return title + " " + language
     }
 
     static func isLanguageWord(_ word: String) -> Bool { names[word] != nil }

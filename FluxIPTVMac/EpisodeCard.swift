@@ -74,6 +74,7 @@ struct EpisodeRailCard: View {
     let tint: Color
     let activate: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
 
     var body: some View {
         Button(action: activate) {
@@ -137,7 +138,7 @@ struct EpisodeRailCard: View {
                     // than the room between two cards: it covers neither its
                     // neighbours nor its own name.
                     .scaleEffect(focused && !reduceMotion ? 1.02 : 1, anchor: .bottom)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focused)
+                    .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.16), value: focused)
                 HStack(alignment: .firstTextBaseline, spacing: Desk.tv(8)) {
                     // Its number before its name; "Épisode 12" alone when it
                     // has no other name, and not "12 Épisode 12".

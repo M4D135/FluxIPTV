@@ -3681,22 +3681,6 @@
     }
    }
   },
-  "Cartes aérées et commandes discrètes.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Cartes aérées et commandes discrètes."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Airy cards and discreet controls."
-     }
-    }
-   }
-  },
   "Catalogue Xtream indisponible.": {
    "localizations": {
     "fr": {
@@ -7437,22 +7421,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Large hall"
-     }
-    }
-   }
-  },
-  "Grandes jaquettes rapprochées.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Grandes jaquettes rapprochées."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Close-up large covers."
      }
     }
    }
@@ -11837,22 +11805,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Neo Video Club 90"
-     }
-    }
-   }
-  },
-  "Néo rétro": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Néo rétro"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Neo retro"
      }
     }
    }
@@ -18045,22 +17997,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Episodes"
-     }
-    }
-   }
-  },
-  "Épurée": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Épurée"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Clean"
      }
     }
    }
@@ -26893,6 +26829,54 @@
      "stringUnit": {
       "state": "translated",
       "value": "No replay is available for these programmes."
+     }
+    }
+   }
+  },
+  "Retour/Menu annule la détection.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Retour/Menu annule la détection."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Back/Menu cancels detection."
+     }
+    }
+   }
+  },
+  "Reconnecter": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reconnecter"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Reconnect"
+     }
+    }
+   }
+  },
+  "Le navigateur du site interdit le http : pour une source HTTP, passez par une application de l’appareil (Android TV, Apple TV, Mac, Windows, Linux), ou ouvrez Dock IPTV via WireGuard, ou importez le fichier M3U.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le navigateur du site interdit le http : pour une source HTTP, passez par une application de l’appareil (Android TV, Apple TV, Mac, Windows, Linux), ou ouvrez Dock IPTV via WireGuard, ou importez le fichier M3U."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The browser blocks http on this site: for an HTTP source, use an app on the device (Android TV, Apple TV, Mac, Windows, Linux), open Dock IPTV over WireGuard, or import the M3U file."
      }
     }
    }

@@ -60,6 +60,17 @@ public enum TrailerStoreSearch {
         return result
     }
 
+    /// The names an answer may carry: those asked for, without the one that
+    /// lost its subtitle when the year of the film is not known. « Dune :
+    /// Deuxième Partie » asked as « Dune » would receive the trailer of the
+    /// first film, and only the year tells them apart.
+    public static func accepted(_ queries: [String], year: Int?) -> [String] {
+        guard year == nil, let first = queries.first else { return queries }
+        return queries.filter { query in
+            query == first || !(first.hasPrefix(query) && first.dropFirst(query.count).contains { $0 == ":" || $0 == "-" })
+        }
+    }
+
     /// One answer of the store: the title, the year of its release, and the
     /// preview, a video file every device plays.
     public struct Item: Equatable, Sendable {

@@ -270,13 +270,7 @@ struct HomeShelfView: View {
     @AppStorage(FluxAppearance.motionKey) private var motion = FluxAppearance.motionDefault
     /// A television that is asked for no movement shows the selected tile at
     /// once, as the dock does (P5, mission 0.9.64).
-    private var still: Bool {
-        #if os(tvOS)
-        reduceMotion || !motion
-        #else
-        reduceMotion
-        #endif
-    }
+    private var still: Bool { reduceMotion || !motion }
     /// The channel under the remote shows its picture, as in the list.
     let preview: LiveTVPreviewController
     let focus: FocusState<String?>.Binding

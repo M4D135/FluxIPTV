@@ -13,6 +13,17 @@ final class TrackMemoryTests: XCTestCase {
         // "it" is a word of English before it is a code of Italian.
         XCTAssertNil(TrackLanguage.code(in: "Making of it"))
         XCTAssertEqual(TrackLanguage.code(in: "Italiano"), "it")
+        // A whole name before a code of two letters, which may be a word of the sentence.
+        XCTAssertEqual(TrackLanguage.code(in: "Sous-titres en français"), "fr")
+        XCTAssertEqual(TrackLanguage.code(in: "Audio en español"), "es")
+    }
+
+    func testATrackWithoutANameIsRememberedByItsLanguage() {
+        XCTAssertEqual(TrackLanguage.remembered(title: "Français", language: "fra"), "Français")
+        XCTAssertEqual(TrackLanguage.remembered(title: "Piste 2", language: nil), "Piste 2")
+        let japanese = TrackChoice(title: TrackLanguage.remembered(title: "Piste 2", language: "jpn"))
+        let next = [("Piste 1", "jpn"), ("Piste 2", "eng")].map { TrackLanguage.remembered(title: $0.0, language: $0.1) }
+        XCTAssertEqual(japanese.bestIndex(among: next), 0)
     }
 
     func testTheNextTitleGetsTheTrackOfTheSameLanguageAndKind() {

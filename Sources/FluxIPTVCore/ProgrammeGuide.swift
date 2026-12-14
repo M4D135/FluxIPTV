@@ -212,6 +212,18 @@ public enum XMLTVGuide {
     #endif
 
     /// XMLTV assumes UTC for a missing zone. Validate the civil date before applying the offset.
+    /// The names of zones a guide writes in place of an offset. Those that
+    /// two countries share with different hours (IST, AST) are left out: a
+    /// programme at the wrong hour is worse than none.
+    private static let zoneHours: [String: Int] = [
+        "UTC": 0, "GMT": 0, "Z": 0, "BST": 1, "WET": 0, "WEST": 1, "CET": 1, "CEST": 2, "EET": 2, "EEST": 3,
+        "MSK": 3, "TRT": 3, "EAT": 3, "WAT": 1, "CAT": 2, "SAST": 2,
+        "EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8, "PDT": -7,
+        "AKST": -9, "AKDT": -8, "HST": -10, "BRT": -3, "ART": -3,
+        "WIB": 7, "ICT": 7, "SGT": 8, "HKT": 8, "AWST": 8, "JST": 9, "KST": 9,
+        "AEST": 10, "AEDT": 11, "NZST": 12, "NZDT": 13
+    ]
+
     static func date(_ string: String) -> Date? {
         let parts = string.split(whereSeparator: \.isWhitespace)
         guard !parts.isEmpty, parts.count <= 2 else { return nil }
@@ -239,10 +251,7 @@ public enum XMLTVGuide {
                       hours < 24, minutes < 60 else { return nil }
                 offset = (hours * 3600 + minutes * 60) * (sign == "-" ? -1 : 1)
             } else {
-                guard let hours = ["UTC": 0, "GMT": 0, "Z": 0, "BST": 1, "WET": 0, "WEST": 1,
-                                   "CET": 1, "CEST": 2, "EET": 2, "EEST": 3,
-                                   "EST": -5, "EDT": -4, "CST": -6, "CDT": -5,
-                                   "MST": -7, "MDT": -6, "PST": -8, "PDT": -7][zone] else { return nil }
+                guard let hours = zoneHours[zone] else { return nil }
                 offset = hours * 3600
             }
         }

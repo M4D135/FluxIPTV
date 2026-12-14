@@ -119,8 +119,16 @@ private struct RemoteKeyCaptureView: View {
                 }
             }
             if !keys.notice.isEmpty { Text(LocalizedStringKey(keys.notice)).font(Desk.font(.callout)).foregroundStyle(.secondary) }
-            Button("Annuler", role: .cancel) { keys.cancelCapture() }
-                .accessibilityIdentifier("remote-capture-cancel")
+            #if os(tvOS)
+            // The arrows and OK are what is being listened to: no key of this
+            // window can be reached before one of them is detected.
+            if keys.capture.waiting {
+                Text("Retour/Menu annule la détection.").font(Desk.font(.callout)).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("remote-capture-hint")
+            } else { cancelKey }
+            #else
+            cancelKey
+            #endif
         }
         .multilineTextAlignment(.center)
         .padding(Desk.pt(36))
@@ -143,5 +151,10 @@ private struct RemoteKeyCaptureView: View {
             return keys.receive(press) ? .handled : .ignored
         }
         #endif
+    }
+
+    private var cancelKey: some View {
+        Button("Annuler", role: .cancel) { keys.cancelCapture() }
+            .accessibilityIdentifier("remote-capture-cancel")
     }
 }

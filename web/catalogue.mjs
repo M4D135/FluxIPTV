@@ -101,6 +101,17 @@ function mediaKind(attrs, url) {
     ? "movie"
     : "live";
 }
+/** What the header of a list says of the replay of its channels, where the entry says nothing of
+ *  it (the same rule as `completeReplay` of M3UParser.swift). */
+function completeReplay(attrs, header) {
+  if (attrs.catchup == null && attrs["catchup-source"] == null && attrs.timeshift == null)
+    for (const name of ["catchup", "catchup-source", "timeshift"]) { if (header[name] != null) attrs[name] = header[name]; }
+  else if (attrs["catchup-source"] == null && attrs.catchup != null && attrs.catchup.toLowerCase() === header.catchup?.toLowerCase()
+    && header["catchup-source"] != null) attrs["catchup-source"] = header["catchup-source"];
+  if (attrs["catchup-days"] == null && (attrs.timeshift == null || attrs.timeshift === header.timeshift) && header["catchup-days"] != null)
+    attrs["catchup-days"] = header["catchup-days"];
+  if (attrs["catchup-correction"] == null && header["catchup-correction"] != null) attrs["catchup-correction"] = header["catchup-correction"];
+}
 export function parseM3U(text, base) {
   if (typeof text !== "string") throw new Error(uiText("Format M3U invalide."));
   if (/^\s*#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE):/im.test(text))
@@ -110,13 +121,21 @@ export function parseM3U(text, base) {
   const rows = [],
     seen = new Set();
   let current = null,
-    group = "";
+    group = "",
+    header = {};
   for (let line of text.replace(/^\uFEFF/, "").split(/\r\n|[\n\r]/)) {
     line = line.trim();
     if (!line) continue;
     if (/^#EXTINF:/i.test(line)) {
       current = entryInfo(line);
+      // The category may stand on a line of its own, above the entry or under it.
+      current.group = group;
       group = "";
+      continue;
+    }
+    // What the first line says of the replay of all the channels.
+    if (!rows.length && !current && /^#EXTM3U\s/i.test(line)) {
+      header = entryInfo(line + ",").attrs;
       continue;
     }
     if (/^#EXTGRP:/i.test(line)) {
@@ -133,7 +152,7 @@ export function parseM3U(text, base) {
     const url = address(line, base),
       attrs = current?.attrs || {},
       title = current?.title,
-      category = attrs["group-title"] || group;
+      category = attrs["group-title"]?.trim() || group || current?.group;
     current = null;
     group = "";
     if (!url || seen.has(url.href)) continue;
@@ -151,12 +170,15 @@ export function parseM3U(text, base) {
     // (« ne laisse rien passer », David, 10/12).
     const number = Number(attrs["tvg-chno"] ?? attrs["channel-number"]);
     if (row.kind === "live" && Number.isInteger(number) && number > 0 && number < 100000) row.number = number;
+    completeReplay(attrs, header);
     const days = Number(attrs["catchup-days"] ?? attrs["timeshift"]);
     if (row.kind === "live" && (attrs.catchup || attrs["catchup-source"] || attrs.timeshift) && days > 0) row.catchup = Math.min(days, 90);
     if (row.catchup) {
-      const mode=(attrs.catchup || "default").toLowerCase(), hours=Number(attrs["catchup-correction"] ?? 0);
-      if (Number.isFinite(hours) && Math.abs(hours)<=24 && (mode==="xc" || (["default","append","shift"].includes(mode) && attrs["catchup-source"]))) {
-        row.archive={mode,days:Math.floor(row.catchup),zone:attrs["catchup-timezone"] || attrs["tvg-timezone"],correctionSeconds:Math.round(hours*3600),...(attrs["catchup-source"] ? {template:attrs["catchup-source"]} : {})};
+      // The days alone, timeshift="3", are the old way to write « shift ».
+      const mode=(attrs.catchup || (!attrs["catchup-source"] && attrs.timeshift ? "shift" : "default")).toLowerCase(), hours=Number(attrs["catchup-correction"] ?? 0);
+      const template=attrs["catchup-source"] || (mode==="shift" ? "?utc={utc}&lutc={lutc}" : "");
+      if (Number.isFinite(hours) && Math.abs(hours)<=24 && (mode==="xc" || (["default","append","shift"].includes(mode) && template))) {
+        row.archive={mode,days:Math.floor(row.catchup),zone:attrs["catchup-timezone"] || attrs["tvg-timezone"],correctionSeconds:Math.round(hours*3600),...(template ? {template} : {})};
       }
     }
     // The guide identifier of a channel (« TF1.fr »), when the list gives it: the logo of a

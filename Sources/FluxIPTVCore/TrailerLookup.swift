@@ -196,7 +196,8 @@ public struct TrailerLookup: Sendable {
     private func storeExcerpt(_ term: String, _ country: String, queries: [String], year: Int?) async -> Answer<TrailerStoreSearch.Item?> {
         guard let url = TrailerStoreSearch.searchURL(term: term, country: country) else { return Answer(value: nil, whole: false) }
         guard let data = await body(url) else { return Answer(value: nil, whole: false) }
-        return Answer(value: TrailerStoreSearch.excerpt(in: TrailerStoreSearch.items(in: data), titles: queries, year: year), whole: true)
+        return Answer(value: TrailerStoreSearch.excerpt(in: TrailerStoreSearch.items(in: data),
+                                                        titles: TrailerStoreSearch.accepted(queries, year: year), year: year), whole: true)
     }
 
     // MARK: Internet Archive

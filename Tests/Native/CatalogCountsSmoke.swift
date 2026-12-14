@@ -403,6 +403,34 @@ enum ListLoadingSmoke {
         try require(idle() && shown.credentialIssue != nil && channels() == 2, "a refused refresh keeps its list")
         provider.refuses = false
 
+        // A source renamed while its provider does not give the films: they stay, on the screen
+        // and in the whole list kept on the device, which the same identifiers still open.
+        let whole = store.keptDate(first)
+        try require(whole != nil && shown.catalogCount(.movie) == 1, "the source to rename has a whole list")
+        provider.breaks("get_vod_streams", true)
+        try await shown.addXtream(name: "A bis", server: a.1.endpoint, username: a.1.username, password: a.1.password,
+                                  liveExtension: a.1.liveExtension, replacing: a.0, guideAddress: a.1.guideAddress)
+        try await until("the end of the renaming", idle)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        try require(shown.sources.first { $0.id == first }?.name == "A bis" && channels() == 2 && shown.catalogCount(.movie) == 1,
+                    "a renamed source keeps the films its provider did not give, \(String(describing: shown.catalogCount(.movie)))")
+        try require(store.keptDate(first) == whole && shown.alertMessage?.contains("incomplet") == true,
+                    "the whole list stays on the device, and its user is told")
+        shown.alertMessage = nil
+        // Another account under the same source has nothing to keep of it.
+        try await shown.addXtream(name: "A ter", server: a.1.endpoint, username: "autre", password: a.1.password,
+                                  liveExtension: a.1.liveExtension, replacing: a.0, guideAddress: a.1.guideAddress)
+        try await until("the end of the other account", idle)
+        try await until("the list of the former account to go") { store.keptDate(first) == nil }
+        try require(channels() == 2 && shown.catalogCount(.movie) == nil, "the films of another account are not those of this one")
+        shown.alertMessage = nil
+        provider.breaks("get_vod_streams", false)
+        try await shown.addXtream(name: a.0.name, server: a.1.endpoint, username: a.1.username, password: a.1.password,
+                                  liveExtension: a.1.liveExtension, replacing: a.0, guideAddress: a.1.guideAddress)
+        try await until("the first account again", idle)
+        try await until("its list kept again") { store.keptDate(first) != nil }
+        try require(channels() == 2 && shown.catalogCount(.movie) == 1 && shown.alertMessage == nil, "the first account is whole again")
+
         // A list kept on the device opens without its provider, its panel or its guide.
         let reads = guide.reads, lists = provider.asked("get_live_streams")
         let opened = library([a, b], in: directory)
@@ -592,11 +620,14 @@ private final class GuideFixture: @unchecked Sendable {
 private final class LoadingProvider: URLProtocol {
     final class State: @unchecked Sendable {
         private let lock = NSLock()
-        private var held = Set<String>(), counts: [String: Int] = [:], refusing = false
+        private var held = Set<String>(), broken = Set<String>(), counts: [String: Int] = [:], refusing = false
         private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
         func hold(_ action: String) { locked { _ = held.insert(action) } }
         func release(_ action: String) { locked { _ = held.remove(action) } }
         func isHeld(_ action: String) -> Bool { locked { held.contains(action) } }
+        /// Answered with a page of error in place of its list.
+        func breaks(_ action: String, _ on: Bool) { locked { if on { broken.insert(action) } else { broken.remove(action) } } }
+        func isBroken(_ action: String) -> Bool { locked { broken.contains(action) } }
         func note(_ action: String) { locked { counts[action, default: 0] += 1 } }
         func asked(_ action: String) -> Int { locked { counts[action] ?? 0 } }
         var refuses: Bool { get { locked { refusing } } set { locked { refusing = newValue } } }
@@ -617,7 +648,8 @@ private final class LoadingProvider: URLProtocol {
                 if ended { return }
             }
             let answer: String
-            switch action {
+            switch Self.state.isBroken(action) ? "broken" : action {
+            case "broken": answer = "<html>502</html>"
             case "": answer = Self.state.refuses ? #"{"user_info":{"auth":0}}"# : #"{"user_info":{"auth":1}}"#
             case "get_live_streams": answer = #"[{"name":"Une","stream_id":1},{"name":"Deux","stream_id":2}]"#
             case "get_vod_info": answer = #"{"info":{"plot":"Synopsis du film 3"}}"#

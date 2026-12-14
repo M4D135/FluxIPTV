@@ -199,6 +199,9 @@ import UIKit.UIGestureRecognizerSubclass
         return receipt.stroke == stroke && ProcessInfo.processInfo.systemUptime - receipt.at < 0.15
     }
     func observes(_ stroke: RemoteKeyStroke) -> Bool { down[stroke] != nil }
+    /// An arrow is down, whatever it does: the edges of a screen wait for its
+    /// release (`DeskEdges`).
+    var holdsDirection: Bool { down.values.contains { $0.action.isDirection } }
     func consumes(_ stroke: RemoteKeyStroke) -> Bool { captureDown.contains(stroke) || down[stroke]?.consumed == true }
     func releaseAll() { for press in down.values { press.timer?.cancel(); press.repeating?.cancel() }; down.removeAll(); captureDown.removeAll() }
     func ownsNativePress(_ code: String) -> Bool {

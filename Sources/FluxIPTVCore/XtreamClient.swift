@@ -169,8 +169,11 @@ public struct XtreamClient: Sendable {
     /// (`get_short_epg`) when the first call is refused, invalid, or empty.
     public func fetchChannelProgrammes(
         server: URL, username: String, password: String,
-        streamID: String, channelID: String, shortLimit: Int = XtreamGuide.defaultShortLimit
+        streamID: String, channelID: String, shortLimit: Int = XtreamGuide.defaultShortLimit,
+        timeZoneID: String? = nil
     ) async throws -> [EPGProgramme] {
+        // A date without its seconds since 1970 is at the hour of the provider.
+        let zone = timeZoneID.flatMap(TimeZone.init(identifier:)) ?? XtreamGuide.utcTimeZone
         let trimmedStream = streamID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedStream.isEmpty else { return [] }
         var tableSucceededEmpty = false
@@ -182,7 +185,7 @@ public struct XtreamClient: Sendable {
                 parameters: [URLQueryItem(name: "stream_id", value: trimmedStream)]
             )
             guard XtreamGuide.isValidResponse(table) else { throw IPTVError.invalidResponse }
-            let programmes = XtreamGuide.parse(table, channelID: channelID)
+            let programmes = XtreamGuide.parse(table, channelID: channelID, fallbackTimeZone: zone)
             if !programmes.isEmpty { return programmes }
             tableSucceededEmpty = true
         } catch is CancellationError {
@@ -201,7 +204,7 @@ public struct XtreamClient: Sendable {
                 ]
             )
             guard XtreamGuide.isValidResponse(short) else { throw IPTVError.invalidResponse }
-            return XtreamGuide.parse(short, channelID: channelID)
+            return XtreamGuide.parse(short, channelID: channelID, fallbackTimeZone: zone)
         } catch is CancellationError {
             throw CancellationError()
         } catch {

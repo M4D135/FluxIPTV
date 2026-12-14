@@ -232,6 +232,7 @@ struct FluxSpaceStage: View {
     @AppStorage("fluxiptv.appearance.stage") private var style: ProceduralCinema.Style = .orbit
     @Environment(\.accessibilityReduceTransparency) private var reduced
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
 
     var body: some View {
         let shown = Self.resolve(space: space, pointed: pointed, choices: FluxBackdropChoices.reading(stored), trying: trying)
@@ -243,7 +244,7 @@ struct FluxSpaceStage: View {
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: shown.space)
+        .animation(reduceMotion || !richMotion ? nil : .easeInOut(duration: 0.45), value: shown.space)
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 

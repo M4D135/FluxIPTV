@@ -1242,7 +1242,23 @@ struct ProgrammeGuideView: View {
 
     // MARK: - Preview & Detail
 
+    /// Always as high as its three lines: with a summary or without one, the
+    /// timetable above keeps its height and is not laid out again at each move.
     private func previewBar(now: Date) -> some View {
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: Desk.tv(3)) {
+                Text(verbatim: " ").font(Desk.font(.caption, .medium))
+                Text(verbatim: " ").font(Desk.font(.headline, .bold))
+                Text(verbatim: " ").font(Desk.font(.caption))
+            }
+            .lineLimit(1)
+            .hidden()
+            previewLines(now: now)
+        }
+        .frame(maxWidth: .infinity, minHeight: Desk.tv(64), alignment: .topLeading)
+    }
+
+    private func previewLines(now: Date) -> some View {
         VStack(alignment: .leading, spacing: Desk.tv(3)) {
             if let listing = highlighted {
                 if let programme = listing.programme {
@@ -1284,7 +1300,6 @@ struct ProgrammeGuideView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, minHeight: Desk.tv(64), alignment: .topLeading)
     }
 
     private func detailView(_ listing: Listing) -> some View {
@@ -1538,10 +1553,14 @@ struct ProgrammeGuideView: View {
                     }
                     return
                 }
-                if key == .rightArrow, let next = programme(on: listing.channel, at: cursorTime) {
-                    let pick = Listing(channel: listing.channel, programme: next)
-                    highlighted = pick
-                    moveKeyboardFocus(to: .listing(pick))
+                if key == .rightArrow {
+                    if let next = programme(on: listing.channel, at: cursorTime) {
+                        let pick = Listing(channel: listing.channel, programme: next)
+                        highlighted = pick
+                        moveKeyboardFocus(to: .listing(pick))
+                    } else if let later = laterProgramme(on: listing.channel) {
+                        goTo(later, on: listing.channel)
+                    }
                 }
                 return
             }
@@ -1560,7 +1579,12 @@ struct ProgrammeGuideView: View {
                 viewport.followsProgrammes = false
                 destination = Listing(channel: listing.channel, programme: nil)
             } else {
-                shiftWindow(by: Self.span, preferLast: false)
+                // Over the hours without any programme, straight to the next one.
+                if let later = laterProgramme(on: listing.channel), later.start >= windowEnd.addingTimeInterval(Self.span) {
+                    goTo(later, on: listing.channel)
+                } else {
+                    shiftWindow(by: Self.span, preferLast: false)
+                }
                 return
             }
         } else {
@@ -1615,7 +1639,20 @@ struct ProgrammeGuideView: View {
 
     private func programme(on channel: IPTVItem, at time: Date) -> EPGProgramme? {
         let shows = visibleProgrammes(channel)
-        return shows.first { $0.start <= time && time < $0.end } ?? shows.first { $0.start > time } ?? shows.last
+        // Two that overlap: the one that began last, as the timetable draws them.
+        return shows.last { $0.start <= time && time < $0.end } ?? shows.first { $0.start > time } ?? shows.last
+    }
+
+    /// The first programme of a channel after the hours on screen.
+    private func laterProgramme(on channel: IPTVItem) -> EPGProgramme? {
+        library.programmes(for: channel, from: windowEnd, limit: 1).first
+    }
+
+    private func goTo(_ programme: EPGProgramme, on channel: IPTVItem) {
+        cursorTime = programme.start
+        highlighted = Listing(channel: channel, programme: programme)
+        windowEdgePreferLast = false
+        windowStart = Self.halfHour(containing: programme.start, calendar: calendar)
     }
 
     private func preferCurrent(on channel: IPTVItem, now: Date, claimFocus shouldClaim: Bool) {

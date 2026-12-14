@@ -95,3 +95,29 @@ struct FluxSelectionFrame: View {
             .accessibilityHidden(true)
     }
 }
+
+#if os(tvOS)
+/// A line of text takes the remote so that its page scrolls to it, and wears
+/// the frame of any other selection: the remote went out of sight on the
+/// texts of « Diagnostic » and of the privacy policy.
+private struct FluxReachableLine: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        // The frame lies over the focusable line, not inside it: the text stays
+        // the element that VoiceOver reads when the remote comes to it.
+        content
+            .focusable()
+            .focused($focused)
+            .overlay {
+                FluxSelectionFrame(radius: Desk.pt(4))
+                    .padding(.horizontal, -Desk.pt(8)).padding(.vertical, -Desk.pt(4))
+                    .opacity(focused ? 1 : 0)
+            }
+    }
+}
+
+extension View {
+    func fluxReachableLine() -> some View { modifier(FluxReachableLine()) }
+}
+#endif

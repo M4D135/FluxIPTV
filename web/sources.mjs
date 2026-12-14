@@ -322,9 +322,9 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
         } catch (error) {
           if (signal?.aborted) throw error;
           const hint = url.protocol === "http:" && location.protocol === "https:"
-            ? " Le navigateur du site interdit le http : pour une source HTTP, passez par une application de l'appareil (Android TV, Apple TV, Mac, Windows, Linux), ou ouvrez Dock IPTV via WireGuard, ou importez le fichier M3U."
-            : " Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV, ou importez le fichier M3U.";
-          throw new Error(uiText("Playlist inaccessible.") + hint);
+            ? "Le navigateur du site interdit le http : pour une source HTTP, passez par une application de l’appareil (Android TV, Apple TV, Mac, Windows, Linux), ou ouvrez Dock IPTV via WireGuard, ou importez le fichier M3U."
+            : "Vérifiez l’adresse et l’autorisation d’accès depuis Dock IPTV, ou importez le fichier M3U.";
+          throw new Error(uiText("Playlist inaccessible.") + " " + uiText(hint));
         }
         if (!response.ok)
           throw new Error(uiText("Le fournisseur a refusé la playlist ou ne la trouve pas.") + " (HTTP " + response.status + ")");

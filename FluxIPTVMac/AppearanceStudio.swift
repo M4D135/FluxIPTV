@@ -96,6 +96,7 @@ struct AppearanceStudio: View {
     @AppStorage(MediaThemePreferences.tvKey) private var tvTheme: VideoClubTheme = .neo90
     @AppStorage("fluxiptv.appearance.stage") private var stage: ProceduralCinema.Style = .orbit
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
 
     /// `start`: the key of the item the cursor starts on, for a capture.
     init(shelf: StudioShelf, scope: FluxSpace? = nil, kind: IPTVMediaKind, start: String? = nil,
@@ -280,6 +281,9 @@ struct AppearanceStudio: View {
             case .dock:
                 dockSpaces = FluxDockThemeChoices.setting(nil, for: scope, in: dockSpaces)
             }
+            // This key leaves with what it undid: the cursor goes to the
+            // screen that is being dressed, not to the last of the line.
+            columns[.scope] = entry(.scope)
         case .same:
             switch shelf {
             case .backdrops:
@@ -287,12 +291,15 @@ struct AppearanceStudio: View {
             case .dock:
                 dockSpaces = ""
             }
+            columns[.scope] = entry(.scope)
         case .mode(let mode):
             // Images choisies waits for a picture.
-            guard mode != .pictures || !plan.shown.isEmpty else { return }
+            guard mode != .pictures || !plan.kept.isEmpty else { return }
             update { $0.mode = mode }
         case .picture(let picture):
             update { plan in
+                // Chosen from another mode, a picture begins a list of its own.
+                if plan.mode != .pictures { plan.pictures = [] }
                 plan.toggle(picture)
                 plan.mode = plan.pictures.isEmpty ? .automatic : .pictures
             }
@@ -312,7 +319,8 @@ struct AppearanceStudio: View {
         var kept = choices
         var edited = kept.plan(for: scope)
         // A picture that the app no longer holds leaves the list.
-        edited.pictures = edited.shown.map(\.id)
+        // The others stay, even while another mode shows none of them.
+        edited.pictures = edited.kept.map(\.id)
         change(&edited)
         kept.set(edited, for: scope)
         storedBackdrops = kept.stored
@@ -344,7 +352,7 @@ struct AppearanceStudio: View {
             return FluxBackdropPlan(mode: .plain)
         case .mode(let mode):
             var tried = plan
-            if mode == .automatic || !tried.shown.isEmpty { tried.mode = mode }
+            if mode == .automatic || !tried.kept.isEmpty { tried.mode = mode }
             return tried
         default:
             return plan
@@ -370,7 +378,7 @@ struct AppearanceStudio: View {
             }
         }
         .foregroundStyle(.white)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: fullScreen)
+        .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.25), value: fullScreen)
         #if os(macOS)
         .focusable()
         .focused($catcher)
@@ -472,7 +480,7 @@ struct AppearanceStudio: View {
         let tried = shownPlan
         return ZStack {
             FluxBackdrop(theme: spaceTheme(previewKind))
-            FluxSpaceStage(space: previewSpace, kind: previewKind, trying: tried,
+            FluxSpaceStage(space: previewSpace, pointed: FluxSpace(kind: previewKind), kind: previewKind, trying: tried,
                            fade: tried.mode == .pictures && tried.shown.count == 1 ? 0.45 : 1.4)
         }
         .ignoresSafeArea()
@@ -788,7 +796,12 @@ struct AppearanceStudio: View {
             .accessibilityLabel(LocalizedStringKey(heading(item)))
             .accessibilityIdentifier("studio-" + item.key)
             .accessibilityValue(isChosen(item) ? "Choisi" : "")
-            .accessibilityAddTraits(item == cursor ? .isSelected : [])
+            .accessibilityAddTraits(item == cursor ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction {
+                guard !fullScreen else { return }
+                row = line; columns[line] = items(line).firstIndex(of: item) ?? index
+                activate(item)
+            }
     }
 
     @ViewBuilder private func card(_ item: StudioItem) -> some View {
@@ -849,7 +862,7 @@ struct AppearanceStudio: View {
 
     private func modeCard(_ mode: FluxBackdropPlan.Mode, focused: Bool) -> some View {
         let width = pictureWidth, height = width * 9 / 16
-        let count = plan.shown.count
+        let count = plan.kept.count
         let chosen = plan.mode == mode && !(mode == .pictures && count == 0)
         let symbol = switch mode {
         case .automatic: "sparkles.tv"
@@ -868,7 +881,7 @@ struct AppearanceStudio: View {
                     case .automatic: BackdropThumbnail(picture: automaticSample)
                     case .plain: FluxBackdrop(theme: spaceTheme(previewKind))
                     case .pictures:
-                        if let first = plan.shown.first { BackdropThumbnail(picture: first) }
+                        if let first = plan.kept.first { BackdropThumbnail(picture: first) }
                         else { Color.white.opacity(0.07) }
                     }
                     LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
@@ -930,7 +943,7 @@ struct AppearanceStudio: View {
         .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: selected ? Color.cyan.opacity(0.9) : Color.white.opacity(0.14)),
                                     lineWidth: focused ? FluxSelection.line : selected ? 2 : 1))
         .scaleEffect(focused && !reduceMotion ? 1.06 : 1)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: focused)
+        .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.14), value: focused)
         .padding(.vertical, Desk.pt(4))
     }
 
@@ -1021,7 +1034,7 @@ struct AppearanceStudio: View {
             }
         case .mode(.plain): return "La couleur de l’écran, sans image. Le plus léger à afficher."
         case .mode(.pictures):
-            let count = plan.shown.count
+            let count = plan.kept.count
             return count == 0 ? "Choisissez une ou plusieurs images plus bas : elles passent l’une après l’autre."
                 : InterfaceLanguage.format(count == 1 ? "%lld image choisie, l’une après l’autre." : "%lld images choisies, l’une après l’autre.", count)
         case .picture(.art(let name)):
@@ -1058,7 +1071,7 @@ struct AppearanceStudio: View {
         case .theme(let theme):
             return keptTheme == theme ? InterfaceLanguage.format("Gardé pour %@", scopeName) : InterfaceLanguage.format("OK le garde pour %@", scopeName)
         case .mode(let mode):
-            if mode == .pictures, plan.shown.isEmpty { return "Choisissez d’abord des images" }
+            if mode == .pictures, plan.kept.isEmpty { return "Choisissez d’abord des images" }
             return plan.mode == mode ? InterfaceLanguage.format("Choisi pour %@", scopeName) : InterfaceLanguage.format("OK le choisit pour %@", scopeName)
         case .ordered: return moving == nil ? "OK puis ← → pour la déplacer" : "← → la déplacent, OK la pose"
         case .interval, .order, .transition:
@@ -1087,6 +1100,7 @@ private struct StudioGloss<Content: View>: View {
     let radius: CGFloat
     let content: Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
 
     init(focused: Bool, radius: CGFloat, @ViewBuilder content: () -> Content) {
         self.focused = focused; self.radius = radius; self.content = content()
@@ -1104,7 +1118,7 @@ private struct StudioGloss<Content: View>: View {
             .overlay(shape.strokeBorder(FluxSelection.frame(focused, otherwise: Color.white.opacity(0.16)), lineWidth: focused ? FluxSelection.line : 1).allowsHitTesting(false))
             .shadow(color: focused ? .black.opacity(0.5) : .clear, radius: focused ? 16 : 0, y: focused ? 8 : 0)
             .scaleEffect(focused && !reduceMotion ? 1.07 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focused)
+            .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.15), value: focused)
     }
 }
 
@@ -1148,6 +1162,7 @@ private struct StudioDock: View {
     let space: FluxSpace
     let palette: VideoClubTheme
     var count = 6
+    @AppStorage(FluxDockSelectionLook.storageKey) private var look: FluxDockSelectionLook = .defaultValue
 
     var body: some View {
         let metrics = FluxDockMetrics(.bottom)
@@ -1164,7 +1179,7 @@ private struct StudioDock: View {
         HStack(spacing: metrics.spacing) {
             ForEach(items) { item in
                 FluxDockCell(tile: DockTile(entry: .destination(item), name: item.title, full: item.title, face: .destination(item)),
-                             selected: item == selected, focused: item == selected, theme: theme, position: .bottom, metrics: metrics)
+                             selected: item == selected, focused: item == selected, theme: theme, position: .bottom, metrics: metrics, look: look)
                     .frame(width: metrics.cell.width, height: metrics.cell.height)
             }
         }

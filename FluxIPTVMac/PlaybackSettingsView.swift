@@ -140,7 +140,6 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxAppearance.densityKey) private var density = "cinema"
     @AppStorage(LiveTVPreviewDelay.storageKey) private var livePreviewDelay: LiveTVPreviewDelay = LiveTVPreviewDelay.platformDefault
     @AppStorage(LiveTVPreviewDelay.automaticKey) private var automaticLivePreview = true
-    @AppStorage(ClubInterfaceProfile.storageKey) private var clubProfile: ClubInterfaceProfile = .neoVideoClub
     @AppStorage(MediaThemePreferences.cinemaKey) private var cinemaTheme: VideoClubTheme = .neo90
     @AppStorage(MediaThemePreferences.seriesKey) private var seriesTheme: VideoClubTheme = .neo90
     @AppStorage(MediaThemePreferences.tvKey) private var tvTheme: VideoClubTheme = .neo90
@@ -639,7 +638,7 @@ struct PlaybackSettingsView: View {
     /// it is.
     private func reachable<T: View>(_ view: T) -> some View {
         #if os(tvOS)
-        view.focusable()
+        view.fluxReachableLine()
         #else
         view
         #endif
@@ -752,6 +751,7 @@ struct PlaybackSettingsView: View {
                     HStack {
                         Text("Volume")
                         Slider(value: Binding(get: { playback.localVolume }, set: { playback.setVolume($0) }), in: 0...1)
+                            .accessibilityLabel("Volume")
                         Button(playback.muted ? "Rétablir le son" : "Sourdine") { playback.toggleMute() }
                             .deskKey()
                             .deskTarget("key-mute") { playback.toggleMute() }
@@ -809,7 +809,9 @@ struct PlaybackSettingsView: View {
                         settingsKey(InterfaceLanguage.format("Essayer %@", option.name)) { playback.playFallback(option.id); close() }
                     }
                     if playback.playingItem != nil { settingsKey("Réessayer le flux") { playback.retry(); close() } }
-                    reachable(Text("Si l’app se ferme brutalement, conservez le rapport de crash macOS (.ips) pour identifier la cause exacte.").font(Desk.font(.caption)).foregroundStyle(.secondary))
+                    #if os(macOS)
+                    Text("Si l’app se ferme brutalement, conservez le rapport de crash macOS (.ips) pour identifier la cause exacte.").font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    #endif
                 }
                 reportSection
                 section("Licences", "Les composants libres que contient l’application, et l’adresse de leur code.") {
@@ -1855,27 +1857,6 @@ struct PlaybackSettingsView: View {
             titlePictureSection
             #endif
             section("Fiches et jaquettes", "La fiche des films et séries présente la description, la boîte du titre, la lecture et les favoris.") {
-                ForEach(ClubInterfaceProfile.allCases) { concept in
-                    Button { clubProfile = concept } label: {
-                        HStack(alignment: .center, spacing: Desk.pt(14)) {
-                            Image(systemName: concept.symbol).font(Desk.font(.title2)).frame(width: Desk.pt(40))
-                            VStack(alignment: .leading, spacing: Desk.pt(4)) {
-                                Text(concept == .neoVideoClub ? "Néo rétro" : "Épurée").font(Desk.font(.headline))
-                                Text(concept == .neoVideoClub ? "Grandes jaquettes rapprochées." : "Cartes aérées et commandes discrètes.").font(Desk.font(.caption)).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: Desk.pt(8))
-                            if clubProfile == concept { Image(systemName: "checkmark.circle.fill").foregroundStyle(.cyan) }
-                        }.padding(Desk.pt(10)).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.white.opacity(clubProfile == concept ? 0.16 : 0.04), in: RoundedRectangle(cornerRadius: Desk.pt(12)))
-                    }
-                    // The same card on a Mac as on a television.
-                    #if os(iOS)
-                    .buttonStyle(.bordered)
-                    #else
-                    .buttonStyle(DeskFocusStyle(radius: Desk.pt(12)))
-                    #endif
-                    .deskTarget("profile-\(concept.rawValue)") { clubProfile = concept }
-                }
                 DeskToggle(title: "Afficher les jaquettes", isOn: $artwork)
                 DeskToggle(title: "Chercher les bandes-annonces en ligne", isOn: $onlineTrailers)
                 Text("Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube, et le numéro du film à The Movie Database quand sa clé est enregistrée ci-dessous. Le film lui-même n’est jamais lu à leur place.")
@@ -1892,7 +1873,7 @@ struct PlaybackSettingsView: View {
             #endif
             section("Apparence par défaut", "Réinitialiser l’apparence de tous les écrans.") {
                 Button {
-                    artwork = true; onlineTrailers = true; density = "cinema"; clubProfile = .neoVideoClub
+                    artwork = true; onlineTrailers = true; density = "cinema"
                     cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
                     selectionShade = SelectionShade.defaultValue
                     selectionColor = .defaultValue
@@ -1904,7 +1885,7 @@ struct PlaybackSettingsView: View {
                 .deskKey()
                 .accessibilityIdentifier("settings-appearance-reset")
                 .deskTarget("appearance-reset") {
-                    artwork = true; onlineTrailers = true; density = "cinema"; clubProfile = .neoVideoClub
+                    artwork = true; onlineTrailers = true; density = "cinema"
                     cinemaTheme = .neo90; seriesTheme = .neo90; tvTheme = .neo90
                     selectionShade = SelectionShade.defaultValue
                     selectionColor = .defaultValue
@@ -2135,7 +2116,7 @@ struct PlaybackSettingsView: View {
         #if os(tvOS)
         // A licence line takes the remote, as every line of the page does
         // (David, 10/12 : « ses lignes de texte ne prennent pas la sélection »).
-        .focusable()
+        .fluxReachableLine()
         #endif
     }
 
@@ -2263,12 +2244,12 @@ private struct FluxPrivacyPolicy: View {
                             Text((try? AttributedString(markdown: paragraph)) ?? AttributedString(paragraph))
                                 .fixedSize(horizontal: false, vertical: true)
                                 #if os(tvOS)
-                                .focusable()
+                                .fluxReachableLine()
                                 #endif
                         }
                     }
                     #if os(tvOS)
-                    Text(verbatim: Self.publicURL.absoluteString).font(.footnote).focusable()
+                    Text(verbatim: Self.publicURL.absoluteString).font(.footnote).fluxReachableLine()
                     #else
                     Link("Version en ligne", destination: Self.publicURL)
                     #endif

@@ -82,6 +82,7 @@ struct PersonalSearchPanel: View {
                             if !library.personalProfile.isChild {
                                 Button(selected.contains(item.id) ? "☑" : "☐") { if !selected.insert(item.id).inserted { selected.remove(item.id) } }
                                     .accessibilityLabel(personalText("Sélectionner ", "Select ") + item.name)
+                                    .accessibilityAddTraits(selected.contains(item.id) ? .isSelected : [])
                             }
                             NavigationLink(item.name) { PersonalLibraryPanel(library: library, playback: playback, item: item) }
                         }.buttonStyle(.borderless)
