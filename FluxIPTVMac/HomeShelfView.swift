@@ -546,7 +546,7 @@ private struct HomeChannelTile: View {
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Color(red: 0.13, green: 0.15, blue: 0.20), Color(red: 0.04, green: 0.05, blue: 0.07)],
                                startPoint: .top, endPoint: .bottom)
-                ArtworkView(url: item.logoURL, fit: true) {
+                ArtworkView(url: item.logoURL, fit: true, size: .logo) {
                     Image(systemName: "tv").font(.system(size: 34 * unit * text, weight: .light)).foregroundStyle(.white.opacity(0.45))
                 }
                 .frame(width: picture.width * 0.54, height: picture.height * 0.56)

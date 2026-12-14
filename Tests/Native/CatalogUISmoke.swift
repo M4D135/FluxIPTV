@@ -405,7 +405,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         let restoredEpisodeID = "fixture-series-s12-e15"
         try require(seasons.first(where: { $0.number == 12 })?.episodes.contains(where: { $0.id == restoredEpisodeID }) == true,
                     "The requested S12/E15 restoration fixture is missing or has an unexpected identifier.")
-        defer { ArtworkLoader.cache.removeAllObjects(); ArtworkLoader.largeCache.removeAllObjects() }
+        defer { ArtworkLoader.cache.removeAllObjects(); ArtworkLoader.largeCache.removeAllObjects(); ArtworkLoader.logoCache.removeAllObjects() }
         // The first Right enters the language row. At the reference window
         // size, the 23rd Down reaches the last control of Appearance.
         let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 23)
@@ -2359,7 +2359,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
     }
 
     private static func cache(_ image: CGImage, at url: URL) {
-        for cache in [ArtworkLoader.cache, ArtworkLoader.largeCache] {
+        for cache in [ArtworkLoader.cache, ArtworkLoader.largeCache, ArtworkLoader.logoCache] {
             cache.setObject(FluxBitmap(image), forKey: url.absoluteString as NSString, cost: image.bytesPerRow * image.height)
         }
     }

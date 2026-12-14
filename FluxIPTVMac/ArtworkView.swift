@@ -160,14 +160,36 @@ enum ArtworkLoader {
         #endif
         return cache
     }()
+    /// The logos of the channels, apart: a larger frame would show blurred one
+    /// that was decoded for a tile.
+    static let logoCache: NSCache<NSString, FluxBitmap> = {
+        let cache = NSCache<NSString, FluxBitmap>()
+        cache.countLimit = 800
+        #if os(iOS)
+        cache.totalCostLimit = 32 * 1024 * 1024
+        #else
+        cache.totalCostLimit = 64 * 1024 * 1024
+        #endif
+        return cache
+    }()
     /// What a picture is decoded for.
     enum Size: Sendable {
-        /// A sleeve among others, a logo, a face.
+        /// The logo of a channel, on its tile or its row: two hundred points at
+        /// the most. A whole row of them comes with each press down a list, and
+        /// a television draws each one for the first time as it arrives.
+        case logo
+        /// A sleeve among others, a face.
         case sleeve
         /// A large sleeve, a wide card.
         case large
 
-        var pixels: Int { self == .large ? 1024 : 512 }
+        var pixels: Int {
+            switch self {
+            case .logo: FluxGraphics.device.modest ? 256 : 400
+            case .sleeve: 512
+            case .large: 1024
+            }
+        }
         /// The finest that this device shows any use of: a point of the
         /// screen of a modest television is one pixel.
         static var finest: Size { FluxGraphics.device.modest ? .sleeve : .large }
@@ -208,13 +230,19 @@ enum ArtworkLoader {
         return URLSession(configuration: configuration)
     }()
 
-    private static func cache(of size: Size) -> NSCache<NSString, FluxBitmap> { size == .large ? largeCache : cache }
+    private static func cache(of size: Size) -> NSCache<NSString, FluxBitmap> {
+        switch size {
+        case .logo: logoCache
+        case .sleeve: cache
+        case .large: largeCache
+        }
+    }
     static func cached(_ url: URL, size: Size = .sleeve) -> FluxBitmap? { cache(of: size).object(forKey: url.absoluteString as NSString) }
 
     /// The largest picture already decoded for this address, whatever it was
     /// decoded for: `width` pixels wide at least, or all that there is of it.
     static func anyCached(_ url: URL, width: Int = 0) -> FluxBitmap? {
-        for size in [Size.large, .sleeve] {
+        for size in [Size.large, .sleeve, .logo] {
             guard let found = cached(url, size: size) else { continue }
             if found.image.width >= width || max(found.image.width, found.image.height) < size.pixels { return found }
         }
@@ -377,8 +405,9 @@ enum ArtworkLoader {
         // An answer that is no picture.
         guard let result else { misses.record(.failed, for: url); return nil }
         remember(result, for: url, size: size)
-        // It shows first, and is kept after.
-        Task.detached(priority: .background) { _ = keep(data, for: url, pixels: pixels, drawn: result.image) }
+        // It shows first, and is kept after: a logo at the size of a sleeve, which
+        // serves every frame it may be drawn in.
+        Task.detached(priority: .background) { _ = keep(data, for: url, pixels: max(Size.sleeve.pixels, pixels), drawn: size == .logo ? nil : result.image) }
         return result
     }
 }

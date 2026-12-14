@@ -1527,6 +1527,7 @@ private enum JournalFixture {
         let cost = image.bytesPerRow * image.height
         ArtworkLoader.cache.setObject(bitmap, forKey: url.absoluteString as NSString, cost: cost)
         ArtworkLoader.largeCache.setObject(bitmap, forKey: url.absoluteString as NSString, cost: cost)
+        ArtworkLoader.logoCache.setObject(bitmap, forKey: url.absoluteString as NSString, cost: cost)
     }
 
     private static func artwork(width: Int = 480, height: Int = 720, index: Int, title: String, subtitle: String, photo: CGImage? = nil) throws -> CGImage {

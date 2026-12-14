@@ -104,7 +104,7 @@ struct GuideChannelLogo: View {
     }
 
     var body: some View {
-        ArtworkView(url: url, fit: true) {
+        ArtworkView(url: url, fit: true, size: .logo) {
             if initials.isEmpty {
                 Image(systemName: "tv")
             } else {

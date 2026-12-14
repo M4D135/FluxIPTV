@@ -171,6 +171,13 @@ public struct XtreamClient: Sendable {
         return Self.decodeSeasons(response, series: series)
     }
 
+    /// A provider tells the episodes of a series with its details: both from one answer. The
+    /// episodes are empty when the answer gives none.
+    public func fetchSeries(server: URL, username: String, password: String, series: IPTVItem) async throws -> (info: IPTVTitleInfo, seasons: [IPTVSeason]) {
+        let object = try await titleAnswer(server: server, username: username, password: password, item: series)
+        return (Self.titleInfo(object, item: series), object["episodes"] == nil ? [] : Self.decodeSeasons(object, series: series))
+    }
+
     public func fetchDetails(server: URL, username: String, password: String, item: IPTVItem) async throws -> IPTVDetails {
         try await fetchTitleInfo(server: server, username: username, password: password, item: item).details
     }
@@ -178,13 +185,18 @@ public struct XtreamClient: Sendable {
     /// The details of a film or a series and its wide picture, asked of the
     /// source for that title alone.
     public func fetchTitleInfo(server: URL, username: String, password: String, item: IPTVItem) async throws -> IPTVTitleInfo {
-        guard let id = item.xtreamStreamID, item.kind == .movie || item.isSeriesCollection else { return IPTVTitleInfo(item: item) }
+        guard item.xtreamStreamID != nil, item.kind == .movie || item.isSeriesCollection else { return IPTVTitleInfo(item: item) }
+        return Self.titleInfo(try await titleAnswer(server: server, username: username, password: password, item: item), item: item)
+    }
+
+    private func titleAnswer(server: URL, username: String, password: String, item: IPTVItem) async throws -> [String: Any] {
+        guard let id = item.xtreamStreamID, item.kind == .movie || item.isSeriesCollection else { throw IPTVError.invalidResponse }
         let response = try await request(server: server, username: username, password: password, action: item.isSeriesCollection ? "get_series_info" : "get_vod_info", parameters: [URLQueryItem(name: item.isSeriesCollection ? "series_id" : "vod_id", value: id)])
         // An error is no fiche: kept as one, the title stayed without its
         // details until the list was read again.
         guard let object = response as? [String:Any], !object.isEmpty, object["error"] == nil,
               object["user_info"] == nil || object["info"] != nil else { throw IPTVError.invalidResponse }
-        return Self.titleInfo(object, item: item)
+        return object
     }
 
     /// Programme schedule for a single live channel: asks for the full channel

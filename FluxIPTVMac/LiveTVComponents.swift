@@ -95,7 +95,7 @@ struct LiveTVChannelLabel: View {
         televisionTile
         #else
         HStack(spacing: 14) {
-            ArtworkView(url: item.logoURL ?? ChannelLogoCache.address(for: item), fit: true) {
+            ArtworkView(url: item.logoURL ?? ChannelLogoCache.address(for: item), fit: true, size: .logo) {
                 Image(systemName: "tv").font(.title2).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -250,7 +250,7 @@ struct LiveTVChannelRow: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16 * k, style: .continuous)
         HStack(spacing: 12 * k) {
-            ArtworkView(url: item.logoURL, fit: true) {
+            ArtworkView(url: item.logoURL, fit: true, size: .logo) {
                 Image(systemName: "tv").font(.system(size: 20 * k)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -338,7 +338,7 @@ struct LiveTVChannelTile: View {
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Color(red: 0.10, green: 0.12, blue: 0.16), Color(red: 0.04, green: 0.05, blue: 0.07)],
                                startPoint: .top, endPoint: .bottom)
-                ArtworkView(url: item.logoURL, fit: true) {
+                ArtworkView(url: item.logoURL, fit: true, size: .logo) {
                     Image(systemName: "tv").font(.system(size: Desk.tv(30), weight: .light)).foregroundStyle(.white.opacity(0.45))
                 }
                 .frame(width: width * 0.48, height: width * 9 / 16 * 0.5)

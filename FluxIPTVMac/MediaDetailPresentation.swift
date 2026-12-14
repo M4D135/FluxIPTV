@@ -324,8 +324,14 @@ struct MediaDetailPresentation: View {
         }
         .onChange(of: initialSeasons) { _, value in
             guard !value.isEmpty else { return }
+            // The episodes of the provider replace those the device kept: the one chosen stays
+            // chosen, by its number if its provider names it otherwise.
+            let chosen = selectedEpisode
             seasons = value
-            if !episodes.contains(where: { $0.id == selectedEpisodeID }) { selectedEpisodeID = episodes.first?.id }
+            if !episodes.contains(where: { $0.id == selectedEpisodeID }) {
+                selectedEpisodeID = (episodes.first { $0.episodeNumber != nil && $0.episodeNumber == chosen?.episodeNumber && $0.seasonNumber == chosen?.seasonNumber }
+                                     ?? episodes.first)?.id
+            }
         }
         .onChange(of: titleCredits.cast.isEmpty) { _, empty in
             guard empty else { return }
@@ -2414,8 +2420,10 @@ private struct FilmCastPhoto: View {
 }
 
 /// Send only the credited name. A single exact match is required for a public portrait.
-private actor FilmCastDirectory {
+actor FilmCastDirectory {
     static let shared = FilmCastDirectory()
+    /// What was answered, from one launch to the next.
+    static let memory = PortraitMemory(file: FluxKept.folder("FluxCatalogues").appendingPathComponent("portraits"))
     private struct Hit: Decodable {
         struct Person: Decodable {
             struct Image: Decodable { let medium: URL? }
@@ -2424,8 +2432,12 @@ private actor FilmCastDirectory {
         }
         let person: Person
     }
-    private var cache: [String: [URL]] = [:]
     private let session = URLSession(configuration: .ephemeral)
+    /// The names being asked for, once each, and two at a time.
+    private var asking: [String: Task<URL?, Never>] = [:]
+    private let gate = ArtworkGate(limit: 2)
+    /// It refused, or did not answer: no name is asked for until then.
+    private var resting = Date.distantPast
 
     func photo(named name: String) async -> URL? {
         func normalized(_ text: String) -> String {
@@ -2434,19 +2446,34 @@ private actor FilmCastDirectory {
         }
         let key = normalized(name)
         guard !key.isEmpty, name.count <= 100, name.rangeOfCharacter(from: CharacterSet(charactersIn: "/@?=:#")) == nil else { return nil }
-        if let cached = cache[key] { return cached.first }
+        func safe(_ image: URL?) -> URL? { image?.scheme == "https" && image?.host == "static.tvmaze.com" ? image : nil }
+        if let known = Self.memory.address(of: key) { return safe(known) }
+        if let running = asking[key] { return await running.value }
+        guard resting < Date() else { return nil }
         var address = URLComponents(string: "https://api.tvmaze.com/search/people")!
         address.queryItems = [URLQueryItem(name: "q", value: name)]
-        guard let url = address.url,
-              let (data, response) = try? await session.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled,
-              let hits = try? JSONDecoder().decode([Hit].self, from: data) else { return nil }
-        let exact = hits.filter { normalized($0.person.name) == key }
-        let image = exact.count == 1 ? exact[0].person.image?.medium : nil
-        let safe = image?.scheme == "https" && image?.host == "static.tvmaze.com" ? image : nil
-        if cache.count >= 2048 { cache.removeAll(keepingCapacity: true) }
-        cache[key] = safe.map { [$0] } ?? []
-        return safe
+        guard let url = address.url else { return nil }
+        let task = Task { () -> URL? in
+            guard await gate.acquire() else { return nil }
+            defer { Task { await gate.release() } }
+            guard resting < Date() else { return nil }
+            let answer = try? await session.data(from: url)
+            // Its fiche was closed: the question stops, and says nothing of the directory.
+            guard !Task.isCancelled else { return nil }
+            guard let (data, response) = answer, (response as? HTTPURLResponse)?.statusCode == 200,
+                  let hits = try? JSONDecoder().decode([Hit].self, from: data) else {
+                resting = Date().addingTimeInterval(60)
+                return nil
+            }
+            let exact = hits.filter { normalized($0.person.name) == key }
+            let image = safe(exact.count == 1 ? exact[0].person.image?.medium : nil)
+            Self.memory.keep(image, of: key)
+            return image
+        }
+        asking[key] = task
+        let image = await withTaskCancellationHandler(operation: { await task.value }, onCancel: { task.cancel() })
+        asking[key] = nil
+        return image
     }
 }
 

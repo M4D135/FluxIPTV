@@ -1194,7 +1194,7 @@ struct FluxDockArt: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Group {
             if kind == .live || item == nil {
-                ArtworkView(url: item?.logoURL, fit: true) {
+                ArtworkView(url: item?.logoURL, fit: true, size: .logo) {
                     Image(systemName: FluxDockItem(kind: kind).symbol).font(.system(size: side * 0.44, weight: .medium))
                         .symbolRenderingMode(.hierarchical).foregroundStyle(.white.opacity(item == nil ? 0.5 : 0.94))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

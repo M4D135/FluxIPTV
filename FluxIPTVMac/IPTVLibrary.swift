@@ -293,6 +293,8 @@ final class IPTVLibrary: ObservableObject {
     private var browsingSaveTask: Task<Void, Never>?
     private var browsingDirty = false
     private var seriesCache: [String: [IPTVSeason]] = [:]
+    /// The episodes that came with the details of the series selected last: OK follows closely.
+    private var seasonsAhead: (id: String, seasons: [IPTVSeason], asked: Date)?
     /// The series whose seasons are kept, oldest first. Each holds all its
     /// episodes: an evening through series kept every one of them.
     private var seriesOrder: [String] = []
@@ -2490,7 +2492,9 @@ final class IPTVLibrary: ObservableObject {
     /// behind it share them.
     static let maximumDetails = 300
 
-    func info(for item: IPTVItem) async -> IPTVTitleInfo {
+    /// - Parameter episodes: whether those of a series, which come in the same answer, are kept
+    ///   for OK. Not for its neighbours, which are only looked at ahead.
+    func info(for item: IPTVItem, episodes: Bool = true) async -> IPTVTitleInfo {
         guard mayOpen(item) else { return IPTVTitleInfo(details: IPTVDetails()) }
         let token = loadID, session = personalSession
 
@@ -2519,10 +2523,22 @@ final class IPTVLibrary: ObservableObject {
             }
             return correctedInfo(kept.value, for: item)
         }
-        guard let result = try? await XtreamClient().fetchTitleInfo(server: server, username: secret.username, password: secret.password, item: item),
-              !Task.isCancelled, token == loadID, session == personalSession, mayOpen(item) else { return known }
+        let client = XtreamClient(), asked = Date()
+        let result: IPTVTitleInfo, seasons: [IPTVSeason]
+        do {
+            if item.isSeriesCollection, episodes {
+                (result, seasons) = try await client.fetchSeries(server: server, username: secret.username, password: secret.password, series: item)
+            } else {
+                (result, seasons) = (try await client.fetchTitleInfo(server: server, username: secret.username, password: secret.password, item: item), [])
+            }
+        } catch { return known }
+        guard !Task.isCancelled, token == loadID, session == personalSession, mayOpen(item) else { return known }
         keepDetail(result, for: item)
-        Task.detached(priority: .utility) { await reserve.write(result, .info, of: key, secret: seal) }
+        if !seasons.isEmpty { seasonsAhead = (item.id, seasons, asked) }
+        Task.detached(priority: .utility) {
+            await reserve.write(result, .info, of: key, secret: seal)
+            if !seasons.isEmpty { await reserve.write(seasons, .seasons, of: key, secret: seal, at: asked) }
+        }
         return correctedInfo(result, for: item)
     }
 
@@ -2564,7 +2580,7 @@ final class IPTVLibrary: ObservableObject {
     func emptyReserve() async {
         preparation.begin(nil)
         await titleReserve.removeAll()
-        await Task.detached(priority: .userInitiated) { ArtworkLoader.reserve.removeAll(); ArtworkLoader.misses.forget() }.value
+        await Task.detached(priority: .userInitiated) { ArtworkLoader.reserve.removeAll(); ArtworkLoader.misses.forget(); FilmCastDirectory.memory.forget() }.value
         await preparation.measure(titleReserve)
     }
     private func correctedInfo(_ info: IPTVTitleInfo, for item: IPTVItem) -> IPTVTitleInfo {
@@ -2625,7 +2641,7 @@ final class IPTVLibrary: ObservableObject {
             guard !Task.isCancelled else { return }
             for candidate in wanted {
                 guard !Task.isCancelled, self.browseItemID == item.id else { return }
-                _ = await self.info(for: candidate)
+                _ = await self.info(for: candidate, episodes: false)
             }
         }
     }
@@ -2660,7 +2676,10 @@ final class IPTVLibrary: ObservableObject {
     }
 
     /// - Parameter observing: whether a series that is followed is told of its episodes.
-    func seasons(for series: IPTVItem, force: Bool = false, observing: Bool = true) async throws -> [IPTVSeason] {
+    /// - Parameter renewed: the episodes that the device kept are shown at once, whatever their
+    ///   age, and their provider is asked behind: told when it gives others.
+    func seasons(for series: IPTVItem, force: Bool = false, observing: Bool = true,
+                 renewed: (@MainActor ([IPTVSeason]) -> Void)? = nil) async throws -> [IPTVSeason] {
         guard mayOpen(series), series.isSeriesCollection else { throw IPTVError.invalidResponse }
         if !force, let cached = seriesCache[series.id] {
             if let followed = personalProfile.followedSeries.first(where: { $0.id == series.id }), !followed.initialized { keepSeasons(cached, for: series.id) }
@@ -2669,15 +2688,33 @@ final class IPTVLibrary: ObservableObject {
         let secret = try unlockedSecret(for: series.sourceID)
         let server = try IPTVURL.validated(secret.endpoint)
         let token = loadID
+        // They came with its details while it was selected.
+        if !force, let ahead = seasonsAhead, ahead.id == series.id, Date().timeIntervalSince(ahead.asked) < TitleReserve.seasonsFreshness {
+            seasonsAhead = nil
+            keepSeasons(ahead.seasons, for: series.id, observing: observing)
+            return presentedSeasons(ahead.seasons, of: series)
+        }
         let key = reserveKey(series), seal = Self.reserveSeal(secret), reserve = titleReserve
         // Opened again the same evening, a series shows its episodes at once;
         // the next day its provider is asked for those that came.
         let kept = force ? nil : await reserve.read(.seasons, as: [IPTVSeason].self, of: key, secret: seal)
         try Task.checkCancellation()
         guard token == loadID else { throw CancellationError() }
-        var seasons: [IPTVSeason]
+        var seasons: [IPTVSeason], observed = observing
         if let kept, Date().timeIntervalSince(kept.kept) < TitleReserve.seasonsFreshness { seasons = kept.value }
-        else {
+        else if let kept, let renewed, !seenToItsEnd(kept.value) {
+            seasons = kept.value
+            // Only what the provider says now tells which episodes are new.
+            observed = false
+            Task { [weak self] in
+                guard let given = try? await XtreamClient().fetchSeasons(server: server, username: secret.username, password: secret.password, series: series),
+                      !given.isEmpty else { return }
+                Task.detached(priority: .utility) { await reserve.write(given, .seasons, of: key, secret: seal) }
+                guard let self, token == self.loadID, self.mayOpen(series) else { return }
+                self.keepSeasons(given, for: series.id, observing: observing)
+                if given != kept.value { renewed(self.presentedSeasons(given, of: series)) }
+            }
+        } else {
             do {
                 seasons = try await XtreamClient().fetchSeasons(server: server, username: secret.username,
                                                                 password: secret.password, series: series)
@@ -2692,8 +2729,14 @@ final class IPTVLibrary: ObservableObject {
         }
         try Task.checkCancellation()
         guard token == loadID else { throw CancellationError() }
-        keepSeasons(seasons, for: series.id, observing: observing)
+        keepSeasons(seasons, for: series.id, observing: observed)
         return presentedSeasons(seasons, of: series)
+    }
+    /// Whoever saw the last episode comes back for the next one: its provider knows it, the
+    /// device does not.
+    private func seenToItsEnd(_ seasons: [IPTVSeason]) -> Bool {
+        guard let last = seasons.last(where: { $0.number != 0 && !$0.episodes.isEmpty })?.episodes.last ?? seasons.last?.episodes.last else { return true }
+        return sessionHistory.entries[last.id]?.completed == true
     }
 
     /// The seasons of the last 24 series opened stay at hand.
@@ -2721,6 +2764,7 @@ final class IPTVLibrary: ObservableObject {
     }
 
     private func forgetSeasons() {
+        seasonsAhead = nil
         episodeParents.removeAll()
         seriesCache.removeAll()
         seriesOrder.removeAll()
