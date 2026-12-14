@@ -183,7 +183,7 @@ enum CatalogCountsSmoke {
         let filtered = await reopened.searchPersonal(kind: .movie, query: rule.query, languages: [], order: .name)
         precondition(filtered.items.map(\.id) == [hd.id])
         let collection = reopened.personalProfile.collections[0]
-        precondition(reopened.ruleOrder["collection:movie:" + collection.id] == [stranger.id, hd.id])
+        precondition(reopened.listOrder("collection:movie:" + collection.id) == [stranger.id, hd.id])
         var watched = reopened.sessionHistory
         watched.markWatched(id: reopened.historyID(for: hd))
         reopened.updatePersonalHistory(watched)
