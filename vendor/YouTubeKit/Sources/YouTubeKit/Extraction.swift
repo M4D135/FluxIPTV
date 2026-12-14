@@ -155,6 +155,17 @@ class Extraction {
         return nil
     }
     
+    /// The same timestamp, as the page of the video says it: the script is
+    /// five times heavier, and most videos play without it.
+    class func extractSignatureTimestamp(fromHTML html: String) -> Int? {
+        if let PLAYER_STS_OVERRIDE {
+            return PLAYER_STS_OVERRIDE
+        }
+        guard let name = html.range(of: "\"STS\":") else { return nil }
+        let digits = html[name.upperBound...].prefix(6).prefix { $0.isASCII && $0.isNumber }
+        return digits.count == 5 ? Int(digits) : nil
+    }
+
     struct YtCfg: Decodable {
         let VISITOR_DATA: String?
         let INNERTUBE_CONTEXT: Context?

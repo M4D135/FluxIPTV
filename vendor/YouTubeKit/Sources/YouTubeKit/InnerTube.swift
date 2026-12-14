@@ -29,8 +29,9 @@ final class InnerTube {
     private let userAgent: String
     private let signatureTimestamp: Int?
     private let ytcfg: Extraction.YtCfg
+    private let http: PublicYouTubeHTTP
 
-    init(client type: ClientType, signatureTimestamp: Int?, ytcfg: Extraction.YtCfg) {
+    init(client type: ClientType, signatureTimestamp: Int?, ytcfg: Extraction.YtCfg, http: PublicYouTubeHTTP) {
         switch type {
         case .visionOS:
             client = Client(clientName: "VISIONOS", clientVersion: "1.02", deviceMake: "Apple",
@@ -49,6 +50,7 @@ final class InnerTube {
         }
         self.signatureTimestamp = signatureTimestamp
         self.ytcfg = ytcfg
+        self.http = http
     }
 
     func player(videoID: String) async throws -> VideoInfo {
@@ -66,7 +68,7 @@ final class InnerTube {
         request.setValue(client.clientVersion, forHTTPHeaderField: "X-Youtube-Client-Version")
         request.setValue(String(clientID), forHTTPHeaderField: "X-Youtube-Client-Name")
         if let visitor = ytcfg.visitorData { request.setValue(visitor, forHTTPHeaderField: "X-Goog-Visitor-Id") }
-        let data = try await PublicYouTubeHTTP.data(for: request)
+        let data = try await http.data(for: request)
         let result = try JSONDecoder().decode(VideoInfo.self, from: data)
         // Never fall through from denied playback into a different client.
         try PublicYouTubePolicy.requirePublic(result, videoID: videoID)

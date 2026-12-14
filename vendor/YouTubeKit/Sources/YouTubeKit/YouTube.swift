@@ -55,7 +55,9 @@ public final class YouTube {
         var request = URLRequest(url: watchURL)
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         request.setValue("en-US,en", forHTTPHeaderField: "Accept-Language")
-        let data = try await PublicYouTubeHTTP.data(for: request)
+        let http = PublicYouTubeHTTP()
+        defer { http.close() }
+        let data = try await http.data(for: request)
         guard let html = String(data: data, encoding: .utf8) else { throw PublicYouTubeError.invalidResponse }
         let watchInfo = try Extraction.getVideoInfo(fromHTML: html)
         try PublicYouTubePolicy.requirePublic(watchInfo, videoID: videoID,
@@ -66,15 +68,27 @@ public final class YouTube {
         let config = try Extraction.extractYtCfg(from: html)
         guard let scriptURL = URL(string: try Extraction.jsURL(html: html)),
               PublicYouTubePolicy.isRequestURL(scriptURL) else { throw PublicYouTubeError.invalidURL }
-        let scriptData = try await PublicYouTubeHTTP.data(for: URLRequest(url: scriptURL))
-        guard let script = String(data: scriptData, encoding: .utf8) else { throw PublicYouTubeError.invalidResponse }
-        let timestamp = Extraction.extractSignatureTimestamp(fromJS: script)
+        func playerScript() async throws -> String {
+            let data = try await http.data(for: URLRequest(url: scriptURL))
+            guard let script = String(data: data, encoding: .utf8) else { throw PublicYouTubeError.invalidResponse }
+            return script
+        }
+        // The page says the timestamp of its script. The script, over two
+        // megabytes to fetch and to read, only serves the addresses that it
+        // unlocks: an HLS source plays without it.
+        var script: String?
+        var timestamp = Extraction.extractSignatureTimestamp(fromHTML: html)
+        if timestamp == nil {
+            let fetched = try await playerScript()
+            script = fetched
+            timestamp = Extraction.extractSignatureTimestamp(fromJS: fetched)
+        }
         var infos = [watchInfo]
         // These are normal upstream public clients, not embedded/creator
         // clients. A denied response terminates the attempt immediately.
         for client in [InnerTube.ClientType.visionOS, .tvSamsung, .web] {
             try Task.checkCancellation()
-            let info = try await InnerTube(client: client, signatureTimestamp: timestamp, ytcfg: config).player(videoID: videoID)
+            let info = try await InnerTube(client: client, signatureTimestamp: timestamp, ytcfg: config, http: http).player(videoID: videoID)
             if let direct = directURL(info, maximumResolution: maximumResolution) { return direct }
             infos.append(info)
         }
@@ -91,7 +105,9 @@ public final class YouTube {
             }
             guard !formats.isEmpty else { continue }
             try Task.checkCancellation()
-            try Extraction.applySignature(streamManifest: &formats, videoInfo: info, js: script)
+            let unlocking = if let script { script } else { try await playerScript() }
+            script = unlocking
+            try Extraction.applySignature(streamManifest: &formats, videoInfo: info, js: unlocking)
             try Task.checkCancellation()
             if let native = PublicYouTubePolicy.supportedProgressive(formats, maximumResolution: maximumResolution).first {
                 return NativeStream(native)
