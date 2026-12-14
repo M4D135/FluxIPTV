@@ -1,6 +1,6 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
-## 14 décembre, soir · 0.9.70 (113), ÉTAT_INSTALLATION — lecteur Apple sans image, derniers vus et dossiers en grand, bibliothèques automatiques
+## 14 décembre, soir · 0.9.70 (113), installée sur « Chambre », non publiée — lecteur Apple sans image, derniers vus et dossiers en grand, bibliothèques automatiques
 
 David, 14/12 : « le apple integré pour lelecteur vidéo ne marche pas, il sort que le son », puis quatre demandes à
 16 h 17. Enregistré en local seulement : ni poussé, ni publié.
@@ -43,7 +43,17 @@ David, 14/12 : « le apple integré pour lelecteur vidéo ne marche pas, il sort
 **Page web.** Mêmes étagères au-dessus du dock et même réglage. Les bibliothèques automatiques n'y sont pas.
 
 **Vérifié.**
-VERIFIE
+- 94 parcours de télécommande au simulateur Apple TV, tous passés, dont 20 écrits ou repris pour ces demandes.
+- 576 essais du cœur (2 ignorés, sans réseau), 246 essais de la page web, et la page ouverte dans un vrai Chrome, sans
+  erreur.
+- Écrans du Mac : 108 images et les contrôles au clavier, fenêtre en arrière-plan. Mac, iPhone et Apple TV compilés.
+- Porte du premier démarrage sur Apple TV neuve, et chargement d'une liste : passés.
+- Relu par le Spark en quatre fois. Chaque remarque a été cherchée dans le code : aucune n'est un vrai défaut de cette
+  version, deux petites protections partent dans la suivante.
+- Les bancs de coupure du direct de la 0.9.69 n'ont pas été rejoués ; ce qui recolle les connexions n'a pas changé.
+
+**Installation.** « Chambre » le 14/12 à 17 h 49, écran éteint, sans être lancée. « Séjour » garde la 0.9.69 (112) :
+Dock IPTV y est encore ouvert, et il faut le fermer avant d'installer.
 
 **Non vérifié.**
 - Rien de ce lot n'a tourné sur une vraie Apple TV, ni avec le fournisseur de David. Le codec de la chaîne qui n'avait que
