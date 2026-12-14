@@ -117,6 +117,9 @@ public final class OnDemandChannelGuide {
     private var accessStamp: [ChannelKey: UInt64] = [:]
     /// Runs while nothing is asked of a server that had too many questions.
     private var resting: Task<Void, Never>?
+    /// The rests taken since the server last answered.
+    private var rests = 0
+    private static let restsBeforeGivingUp = 4
 
     public init(
         policy: Policy = Policy(),
@@ -275,7 +278,7 @@ public final class OnDemandChannelGuide {
         pending.removeAll()
         wishedKeys.removeAll()
         warmKeys.removeAll()
-        resting?.cancel(); resting = nil
+        resting?.cancel(); resting = nil; rests = 0
         cache.removeAll()
         accessStamp.removeAll()
         if hadData || wasLoading {
@@ -343,6 +346,7 @@ public final class OnDemandChannelGuide {
                     self.pump()
                     return
                 }
+                self.rests = 0
                 let changed = self.recordSuccess(programmes, for: key, at: self.now())
                 self.pump()
                 self.onChange?(changed, self.hasInFlight)
@@ -364,12 +368,20 @@ public final class OnDemandChannelGuide {
     }
 
     /// The channels of the screen wait, and are asked for again after the
-    /// rest: asked one after the other, they were all refused.
+    /// rest: asked one after the other, they were all refused. Each rest is
+    /// twice as long as the one before; after the last, they are told without
+    /// a guide for now, rather than loading without end.
     private func rest(before wish: PendingWish) {
         pending.removeAll { $0.warm }
         if !wish.warm, wishedKeys.contains(wish.key), !pending.contains(where: { $0.key == wish.key }) { pending.insert(wish, at: 0) }
         guard resting == nil else { return }
-        let pause = policy.busyRest
+        guard rests < Self.restsBeforeGivingUp else {
+            for waiting in pending { recordFailure(for: waiting.key, at: now()) }
+            pending.removeAll()
+            return
+        }
+        let pause = policy.busyRest * pow(2, Double(rests))
+        rests += 1
         resting = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
             guard let self, !Task.isCancelled else { return }

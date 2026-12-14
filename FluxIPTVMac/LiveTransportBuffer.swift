@@ -9,6 +9,12 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         let offset: Int64
         let tables: Data
     }
+    /// Where the last picture begins, and what had been received until then.
+    private struct Picture {
+        let offset: Int64, time: Int64
+        let seconds: Double, clock: Int64?
+        let counters: [UInt8]
+    }
 
     private let condition = NSCondition()
     private let capacity: Int
@@ -23,10 +29,21 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     private let cushion: Double
     private var firstArrival: TimeInterval?
     private var points: ArraySlice<AccessPoint> = []
+    /// The packet being received: the readers are only given whole ones, and
+    /// another connection can take over from the last of them.
     private var tail = Data()
-    private var pmtPID = -1, videoPID = -1, pcrPID = -1
-    private var tables = Data(), pat = Data()
+    private var tables = TransportTables()
     private var lastPCR: Int64?
+    private var lastPicture: Picture?
+    /// The counter of the last packet of each PID, and what is added to those
+    /// of this connection: they go on from one to the next. A jump in them
+    /// makes a decoder wait for its next whole picture.
+    private var counters = [UInt8](repeating: LiveTransportBuffer.unknown, count: 0x2000)
+    private var shifts = [UInt8](repeating: 0, count: 0x2000)
+    private var renumbers = false
+    private static let unknown: UInt8 = 0xff
+    /// The last packets as they came.
+    private var signature = Data()
     private var seconds = 0.0
     private var ended = false
     private var refused: Int?
@@ -34,6 +51,35 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     private var lastArrival: TimeInterval = 0
     private var videoPackets = 0
     private var network: URLSession?
+
+    /// How long a channel that stops coming is asked for again before its
+    /// readers are told that it ended. Zero: never.
+    private let patience: TimeInterval
+    private var address: URL?
+    private var connection: URLSessionDataTask?
+    /// The current connection has given something.
+    private var heard = false
+    /// The seam with the connection before, until it is made, and whether this
+    /// connection already gives its own packets.
+    private var splice: LiveSplice?
+    private var parted = false
+    private var watch: DispatchSourceTimer?
+    /// Counted by the watch, which sleeps when the application does: the time
+    /// since the channel last grew, and since the connection last spoke.
+    private var dry: TimeInterval = 0, silent: TimeInterval = 0
+    /// Requests since the channel last went on, and bodies that ended on what
+    /// was already there.
+    private var tries = 0, repeats = 0
+    private var secondsAtCut = 0.0, writtenAtCut: Int64 = 0
+    /// Connections left for their silence, and the time since the last one: a
+    /// server that sends its channel by whole segments is always silent.
+    private var silences = 0, calm: TimeInterval = 0
+    /// Up to where the last reader has been given the channel.
+    private var readOffset: Int64 = 0
+    /// What its decoder has shown by now, at the pace of the channel: it takes
+    /// all there is at once, and keeps the reserve to itself.
+    private var shown: Double?
+    private var joins = 0
 
     /// What the connection has given so far: what the opening of a channel
     /// waits on, and what it tells its viewer when nothing comes.
@@ -49,20 +95,24 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         /// A transport stream that has run for a while without any video in
         /// it. Its own clock does not tell: it often travels with the video.
         var pictureless = false
+        /// Times the channel was taken up again without its decoder noticing.
+        var joins = 0
     }
     var arrival: Arrival {
         condition.lock(); defer { condition.unlock() }
         let now = ProcessInfo.processInfo.systemUptime
         let runs = programmeSince.map { now - $0 >= 4 && now - lastArrival < 3 } ?? false
         return Arrival(bytes: written, refused: refused, ended: ended, programme: programmeSince != nil,
-                       namesVideo: videoPID >= 0, pictureless: runs && videoPackets == 0)
+                       namesVideo: tables.videoPID >= 0, pictureless: runs && videoPackets == 0,
+                       joins: joins)
     }
 
-    init(capacity: Int = Int.max, retention: Double = 900, cushion: Double = 0) {
+    init(capacity: Int = Int.max, retention: Double = 900, cushion: Double = 0, patience: TimeInterval = 0) {
         self.capacity = max(188 * 8, capacity)
         storage = Storage(capacity: self.capacity)
         self.retention = retention
         self.cushion = max(0, cushion)
+        self.patience = max(0, patience)
         super.init()
     }
 
@@ -71,41 +121,187 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        condition.lock()
         network = session
-        session.dataTask(with: url).resume()
+        address = url
+        if patience > 0 {
+            let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+            timer.schedule(deadline: .now() + Self.beat, repeating: Self.beat, leeway: .milliseconds(50))
+            timer.setEventHandler { [weak self] in self?.watchConnection() }
+            watch = timer
+            timer.resume()
+        }
+        condition.unlock()
+        connect()
+    }
+
+    /// Asks for the channel, for the first time or again.
+    private func connect() {
+        condition.lock()
+        guard !ended, connection == nil, let network, let address else { condition.unlock(); return }
+        let task = network.dataTask(with: address)
+        connection = task
+        heard = false
+        silent = 0
+        condition.unlock()
+        task.resume()
     }
 
     func stop() {
         condition.lock()
-        ended = true
+        finish()
         storage.close()
         tail = Data()
         points.removeAll()
-        condition.broadcast()
-        condition.unlock()
-        network?.invalidateAndCancel()
+        let closing = network
         network = nil
+        condition.unlock()
+        closing?.invalidateAndCancel()
+    }
+
+    /// Nothing more will come, under the lock.
+    private func finish() {
+        ended = true
+        connection = nil
+        splice = nil
+        watch?.cancel()
+        watch = nil
+        condition.broadcast()
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 200
         let accepted = (200...299).contains(status)
-        if !accepted {
-            condition.lock(); refused = status; condition.unlock()
-        }
-        completionHandler(accepted ? .allow : .cancel)
+        condition.lock()
+        let current = dataTask === connection
+        if current, !accepted, written == 0 { refused = status }
+        condition.unlock()
+        completionHandler(current && accepted ? .allow : .cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        append(data)
+        condition.lock()
+        guard dataTask === connection, !ended else { condition.unlock(); return }
+        heard = true
+        silent = 0
+        let replaces = lastPicture.map { readOffset <= $0.offset } ?? false
+        guard let step = splice?.receive(data, at: ProcessInfo.processInfo.systemUptime, replaces: replaces) else {
+            condition.unlock()
+            append(data)
+            return
+        }
+        switch step {
+        case .joined, .again, .whole: splice = nil; joins += 1
+        // Its readers are told the end: a new decoder opens the channel.
+        case .rearranged: finish()
+        case .waits, .passes, .foreign: break
+        }
+        switch step {
+        case .again, .passes, .whole:
+            // Received in part, the last picture would stay damaged on screen.
+            if replaces { dropLastPicture() }
+            if !parted { shifts = [UInt8](repeating: Self.unknown, count: shifts.count) }
+            parted = true
+            renumbers = true
+        case .waits, .joined, .foreign, .rearranged: break
+        }
+        condition.unlock()
+        switch step {
+        case .joined(let bytes), .again(let bytes), .passes(let bytes), .whole(let bytes): append(bytes)
+        case .foreign, .rearranged: dataTask.cancel()
+        case .waits: break
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         condition.lock()
-        ended = true
-        condition.broadcast()
+        guard task === connection else { condition.unlock(); return }
+        connection = nil
+        let delay = takeUpAgain(atItsEnd: error == nil && heard)
+        if delay == nil { finish() }
         condition.unlock()
+        guard let delay else { return }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) { [weak self] in self?.connect() }
+    }
+
+    // MARK: A channel that stops coming
+
+    private static let beat: TimeInterval = 0.5
+    /// A connection that has not answered yet is given this long.
+    private static let answer: TimeInterval = 8
+    /// One that falls silent is left when the decoder is about to have shown
+    /// everything, and no sooner: after a hole of the network, all that was
+    /// on its way comes at once, where another connection would have lost it.
+    /// 4.5 seconds made both worse at the bench, holes of five seconds and
+    /// connections that had died.
+    private static let silence: TimeInterval = 3, idle: TimeInterval = 12
+    private static let lastMoment = 0.75
+
+    /// Prepares the next connection, under the lock: when it is asked for, or
+    /// nil when the channel is over. Only a channel that was received is.
+    private func takeUpAgain(atItsEnd: Bool) -> TimeInterval? {
+        guard !ended, patience > 0, dry < patience, programmeSince != nil else { return nil }
+        let wentOn = lastPCR == nil ? written - writtenAtCut > 1 << 20 : seconds - secondsAtCut > 2
+        if wentOn { tries = 0; repeats = 0 } else if atItsEnd { repeats += 1 }
+        secondsAtCut = seconds
+        writtenAtCut = written
+        tail = Data()
+        // Cut again before a whole picture came: one is still needed.
+        let missing = splice != nil && parted
+        parted = false
+        // A short loop, sent from its start to each connection, is all known.
+        splice = repeats > 1 ? LiveSplice(tables: tables)
+            : LiveSplice(end: missing ? Data() : signature, clock: lastPCR, picture: missing ? nil : lastPicture?.time, tables: tables)
+        defer { tries += 1 }
+        return [0, 0.4, 0.8, 1.5, 2.5][min(tries, 4)]
+    }
+
+    /// What was received since the last picture began goes. No reader has
+    /// reached it.
+    private func dropLastPicture() {
+        guard let picture = lastPicture else { return }
+        written = picture.offset
+        seconds = picture.seconds
+        lastPCR = picture.clock
+        counters = picture.counters
+        while let last = points.last, last.offset >= picture.offset { points.removeLast() }
+        lastPicture = nil
+    }
+
+    private func watchConnection() {
+        condition.lock()
+        guard !ended, programmeSince != nil else { condition.unlock(); return }
+        dry += Self.beat
+        silent += Self.beat
+        calm += Self.beat
+        if calm >= 60 { silences = 0 }
+        if let shown { self.shown = min(seconds, shown + Self.beat) }
+        var left: URLSessionDataTask?
+        if dry >= patience {
+            left = connection
+            finish()
+        } else if let connection {
+            let limit = !heard ? Self.answer : reserve < Self.lastMoment ? Self.silence * Double(1 << min(silences, 2)) : Self.idle
+            if silent >= limit { silences += 1; calm = 0; left = connection }
+        }
+        condition.unlock()
+        left?.cancel()
+    }
+
+    /// The seconds that the decoder still has to show, or that its reader has
+    /// yet to give it when it plays behind the live picture.
+    private var reserve: Double {
+        guard seconds > 1, written > 0 else { return 0 }
+        return max(seconds - (shown ?? 0), Double(written - readOffset) * seconds / Double(written))
+    }
+
+    /// Up to where the readers are served. The last picture is held until it
+    /// is whole: cut in its middle, it can still be taken again from its start
+    /// on another connection.
+    private var readable: Int64 {
+        guard !ended, patience > 0, lastPCR != nil, let picture = lastPicture, seconds - picture.seconds < 0.25 else { return written }
+        return picture.offset
     }
 
     var available: ClosedRange<Double>? {
@@ -136,25 +332,30 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
     func append(_ data: Data) {
         var start = data.startIndex
         while start < data.endIndex {
-            let end = min(start + min(capacity, 64 * 1024), data.endIndex)
-            let part = data[start..<end]
+            let end = min(start + min(capacity - 188, 64 * 1024), data.endIndex)
             condition.lock()
             guard !ended else { condition.unlock(); return }
-            let base = written - Int64(tail.count)
-            tail.append(part)
+            dry = 0
+            let base = written
+            tail.append(data[start..<end])
+            start = end
             var consumed = 0
-            tail.withUnsafeBytes { raw in
+            let raw = Data(tail.suffix(LiveSplice.signature + 188)), before = tail.count - raw.count
+            tail.withUnsafeMutableBytes { raw in
                 let p = raw.bindMemory(to: UInt8.self)
                 while consumed + 188 <= p.count {
                     if p[consumed] == 0x47 && (consumed + 188 >= p.count || p[consumed + 188] == 0x47) {
-                        index(p, at: consumed, offset: base + Int64(consumed))
+                        number(p, at: consumed)
+                        index(UnsafeBufferPointer(p), at: consumed, offset: base + Int64(consumed))
                         consumed += 188
                     } else { consumed += 1 }
                 }
             }
+            guard consumed > 0 else { condition.unlock(); continue }
+            signature = Data((signature + raw.prefix(max(0, consumed - before))).suffix(LiveSplice.signature))
+            storage.append(tail.prefix(consumed), at: written)
             tail = Data(tail.dropFirst(consumed))
-            storage.append(part, at: written)
-            written += Int64(part.count)
+            written += Int64(consumed)
             lastArrival = ProcessInfo.processInfo.systemUptime
             if firstArrival == nil { firstArrival = lastArrival }
             let floor = max(storage.oldestReadable, written - Int64(capacity))
@@ -168,13 +369,28 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
             if points.startIndex >= 256 {
                 points = Array(points)[...]
             }
-            oldestOffset = floor
+            oldestOffset = max(oldestOffset, floor)
             if seconds > retention, let first = points.first { oldestOffset = max(oldestOffset, first.offset) }
             storage.discard(before: oldestOffset)
             condition.broadcast()
             condition.unlock()
-            start = end
         }
+    }
+
+    private func number(_ p: UnsafeMutableBufferPointer<UInt8>, at i: Int) {
+        let pid = Int(p[i+1] & 0x1f) << 8 | Int(p[i+2])
+        guard pid != 0x1fff else { return }
+        let own = p[i+3] & 0x0f, last = counters[pid]
+        var counter = own
+        if p[i+3] & 0x10 == 0 {
+            // A packet without a content is not counted.
+            if renumbers, last != Self.unknown { counter = last }
+        } else {
+            if shifts[pid] == Self.unknown { shifts[pid] = last == Self.unknown ? 0 : (last &+ 1 &- own) & 0x0f }
+            counter = (own &+ shifts[pid]) & 0x0f
+            counters[pid] = counter
+        }
+        if counter != own { p[i+3] = p[i+3] & 0xf0 | counter }
     }
 
     /// Only offer positions for which this stream supplied the programme tables
@@ -185,56 +401,36 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         let adaptation = control >= 2 ? Int(p[i+4]) : -1
         guard adaptation <= 183, p[i+1] & 0x80 == 0 else { return }
         let flags: UInt8 = adaptation >= 1 ? p[i+5] : 0
-        if pid == videoPID, control & 1 != 0 { videoPackets &+= 1 }
-        if pid == pcrPID, adaptation >= 7, flags & 0x10 != 0 {
+        if pid == tables.videoPID, control & 1 != 0 { videoPackets &+= 1 }
+        if pid == tables.clockPID, adaptation >= 7, flags & 0x10 != 0 {
             let stamp = Int64(p[i+6]) << 25 | Int64(p[i+7]) << 17 | Int64(p[i+8]) << 9 | Int64(p[i+9]) << 1 | Int64(p[i+10] >> 7)
             if let previous = lastPCR {
-                let delta = (stamp - previous + (1 << 33)) % (1 << 33)
+                let lap: Int64 = 1 << 33, delta = (stamp - previous + lap) % lap
                 if delta < 900_000 { seconds += Double(delta) / 90_000 }
-                else { points.removeAll() }
+                // A few seconds sent again are nothing new, and no other channel.
+                else if delta < lap - 900_000 { points.removeAll() }
             }
             lastPCR = stamp
         }
-        guard control & 1 != 0, p[i+1] & 0x40 != 0 else { return }
-        if pid == videoPID, flags & 0x40 != 0, lastPCR != nil, !tables.isEmpty {
-            if points.last.map({ seconds - $0.seconds >= 0.25 }) ?? true {
-                points.append(AccessPoint(seconds: seconds, offset: offset, tables: tables))
-            }
-        }
-        guard pid == 0 || pid == pmtPID else { return }
+        guard control & 1 != 0 else { return }
+        let starts = p[i+1] & 0x40 != 0
         let payload = i + 4 + (adaptation >= 0 ? 1 + adaptation : 0)
-        guard payload < i+188 else { return }
-        let section = payload + 1 + Int(p[payload])
-        guard section + 12 <= i+188 else { return }
-        let end = section + 3 + (Int(p[section+1] & 0x0f) << 8 | Int(p[section+2]))
-        guard end <= i+188, end >= section+12 else { return }
-        let tableEnd = end - 4 // CRC
-        if pid == 0, p[section] == 0 {
-            var entry = section + 8
-            while entry + 4 <= tableEnd {
-                if p[entry] != 0 || p[entry+1] != 0 {
-                    let next = Int(p[entry+2] & 0x1f) << 8 | Int(p[entry+3])
-                    if pmtPID != next { pmtPID = next; videoPID = -1; pcrPID = -1; tables = Data(); points.removeAll() }
-                    pat = Data(buffer: UnsafeBufferPointer(rebasing: p[i..<i+188]))
-                    break
-                }
-                entry += 4
-            }
-        } else if pid == pmtPID, p[section] == 2 {
-            if programmeSince == nil { programmeSince = ProcessInfo.processInfo.systemUptime }
-            pcrPID = Int(p[section+8] & 0x1f) << 8 | Int(p[section+9])
-            var entry = section + 12 + (Int(p[section+10] & 0x0f) << 8 | Int(p[section+11]))
-            while entry + 5 <= tableEnd {
-                switch p[entry] {
-                case 0x01, 0x02, 0x10, 0x1b, 0x24, 0x42:
-                    videoPID = Int(p[entry+1] & 0x1f) << 8 | Int(p[entry+2])
-                    tables = pat + Data(buffer: UnsafeBufferPointer(rebasing: p[i..<i+188]))
-                    return
-                default: break
-                }
-                entry += 5 + (Int(p[entry+3] & 0x0f) << 8 | Int(p[entry+4]))
+        if starts, pid == tables.videoPID, let time = TransportTables.pictureTime(p, payload: payload, limit: i + 188) {
+            var before = counters
+            before[pid] = (before[pid] &- 1) & 0x0f
+            lastPicture = Picture(offset: offset, time: time, seconds: seconds, clock: lastPCR, counters: before)
+        }
+        if starts, pid == tables.videoPID, flags & 0x40 != 0, lastPCR != nil, !tables.packets.isEmpty {
+            if points.last.map({ seconds - $0.seconds >= 0.25 }) ?? true {
+                points.append(AccessPoint(seconds: seconds, offset: offset, tables: tables.packets))
             }
         }
+        guard pid == 0 || pid == tables.tablesPID else { return }
+        let programme = tables.tablesPID
+        if tables.read(p, at: i, pid: pid, payload: payload, starts: starts), programmeSince == nil {
+            programmeSince = ProcessInfo.processInfo.systemUptime
+        }
+        if tables.tablesPID != programme { points.removeAll() }
     }
 
     /// One anonymous file grows a chunk at a time. Reuse an expired extent
@@ -316,7 +512,8 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                     chunks.removeAll(); freeSlots.removeAll()
                 }
             }
-            end = offset + Int64(data.count)
+            // A picture taken again writes a little further back.
+            end = max(end, offset + Int64(data.count))
         }
 
         func discard(before offset: Int64) {
@@ -387,8 +584,11 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                 prefix = Data(prefix.dropFirst(n))
                 return n
             }
-            while offset >= owner.written, !owner.ended, state == .open { owner.condition.wait() }
+            owner.readOffset = offset
+            defer { owner.readOffset = offset }
+            while offset >= owner.readable, !owner.ended, state == .open { owner.condition.wait() }
             guard state == .open, !owner.storage.closed else { return 0 }
+            if owner.shown == nil { owner.shown = 0 }
             if offset < owner.oldestOffset {
                 // Paused beyond retention. Restart at the oldest surviving keyframe.
                 guard let first = owner.points.first else { state = .atEnd; return 0 }
@@ -399,7 +599,7 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                 prefix = Data(prefix.dropFirst(n))
                 return n
             }
-            let n = min(len, Int(owner.written - offset))
+            let n = min(len, Int(owner.readable - offset))
             guard n > 0 else { state = .atEnd; return 0 }
             let count = owner.storage.read(at: offset, into: buffer, count: n)
             guard count > 0 else { state = .error; return -1 }

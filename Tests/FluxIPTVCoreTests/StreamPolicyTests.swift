@@ -28,7 +28,11 @@ final class StreamPolicyTests: XCTestCase {
         XCTAssertEqual(StreamPolicy.cacheMS(settings: 1500, cuts: [], now: now, live: false), 1500)
         XCTAssertEqual(StreamPolicy.cacheMS(settings: 700, cuts: [ago(1)], now: now, live: true), 700)
         XCTAssertEqual(StreamPolicy.cacheMS(settings: 700, cuts: [ago(1), ago(2)], now: now, live: true), 3000)
-        XCTAssertEqual(StreamPolicy.cacheMS(settings: 5000, cuts: [ago(1), ago(2)], now: now, live: true), 5000, "jamais abaissé")
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: 6000, cuts: [ago(1), ago(2)], now: now, live: true), 6000, "jamais abaissé")
+        let television = StreamPolicy.televisionLiveCache(settings: 1500)
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: television, cuts: [ago(1)], now: now, live: true), television)
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: television, cuts: [ago(1), ago(2)], now: now, live: true), 5000, "un cran au-dessus de celui de la télévision")
+        XCTAssertEqual(StreamPolicy.cacheMS(settings: television, cuts: (0..<8).map { ago(Double($0)) }, now: now, live: true), 8000)
         XCTAssertEqual(StreamPolicy.cacheMS(settings: 1500, cuts: (0..<6).map { ago(Double($0)) }, now: now, live: false), 12000)
         XCTAssertEqual(StreamPolicy.cacheMS(settings: 1500, cuts: [ago(601), ago(602)], now: now, live: true), 1500)
         // The largest step stays within what the settings accept and reaches both engines.

@@ -139,8 +139,10 @@ struct PlayerSurface: View {
 
     /// A black picture never stays without a word: "ecran noir infini"
     /// (David, 3/12). Under its banner, a channel that is late or sends
-    /// nothing says so; one that only sends its sound says it all along.
+    /// nothing says so; one that only sends its sound says it all along. And
+    /// a picture that stands still says what it waits for.
     private var word: (text: String, symbol: String?)? {
+        if playback.starves { return ("La suite se fait attendre…", nil) }
         guard playback.playingItem?.kind == .live else { return nil }
         if playback.soundOnly { return ("Cette chaîne n’envoie que du son pour le moment.", "speaker.wave.2.fill") }
         guard quiet else { return nil }

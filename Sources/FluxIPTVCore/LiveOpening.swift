@@ -277,7 +277,7 @@ extension PlaybackPlan {
         plan = shown + plan.filter { !shown.contains($0) }
         guard let remembered else { return plan }
         if remembered == LiveStreamChoice(form: .hls, engine: .native), preferred != .vlc,
-           !candidates.contains(where: { LiveStreamChoice.form(of: $0) == .hls }), let twin = hlsTwin(of: first) {
+           !candidates.contains(where: { LiveStreamChoice.form(of: $0) == .hls }), let twin = hlsTwin(of: first), !blind.contains(twin) {
             return [PlaybackAttempt(url: twin, engine: .native)] + plan.filter { $0.engine == .vlc } + plan.filter { $0.engine == .native }
         }
         let known = plan.filter { LiveStreamChoice(url: $0.url, engine: $0.engine) == remembered && !($0.engine == .native && blind.contains($0.url)) }

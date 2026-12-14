@@ -150,6 +150,8 @@ final class LiveOpeningTests: XCTestCase {
         XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [raw])), ["123 native", "123 vlc"])
         XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [raw], remembered: hls)), ["123.m3u8 native", "123 vlc", "123 native"])
         XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [raw], preferred: .vlc, remembered: hls)), ["123 vlc"])
+        XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [raw], remembered: hls, blind: [url("live/user/word/123.m3u8")])),
+                       ["123 native", "123 vlc"], "its tile has just read it without a picture")
         XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [url("radio.mp3")], remembered: hls)), ["radio.mp3 native", "radio.mp3 vlc"])
     }
 

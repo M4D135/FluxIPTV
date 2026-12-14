@@ -89,7 +89,9 @@ public enum StreamPolicy {
     public static func cacheMS(settings: Int, cuts: [Date], now: Date, live: Bool) -> Int {
         let ladder = live ? liveSteps : filmSteps
         let step = step(cuts: cuts, now: now, steps: ladder.count)
-        return step == 0 ? settings : max(settings, ladder[step])
+        // A television already opens a channel on the second one.
+        let first = ladder.firstIndex(of: settings) ?? 0
+        return step == 0 ? settings : max(settings, ladder[min(ladder.count - 1, first + step)])
     }
 
     /// The cache a channel opens with on a television. The standard one is

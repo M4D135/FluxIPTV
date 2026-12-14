@@ -379,4 +379,20 @@ final class OnDemandChannelGuideTests: XCTestCase {
         XCTAssertTrue(guide.failed(channels[2]))
         XCTAssertFalse(guide.failed(channels[1]))
     }
+
+    func testAServerThatKeepsRefusingIsLeftAlone() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var asked = 0
+        let guide = OnDemandChannelGuide(policy: .init(busyRest: 0.01), now: { base }) { _ in
+            asked += 1
+            throw IPTVError.serverError(429)
+        }
+        let channels = (1...8).map { channel($0) }
+        guide.want(channels)
+        try await waitUntil("told without a guide") { channels.allSatisfy { guide.failed($0) && !guide.isLoading($0) } }
+        XCTAssertLessThanOrEqual(asked, 15, "three at a time, at once and after each of the four rests")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertFalse(guide.hasInFlight)
+        XCTAssertLessThanOrEqual(asked, 15)
+    }
 }

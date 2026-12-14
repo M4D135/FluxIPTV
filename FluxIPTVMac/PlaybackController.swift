@@ -28,8 +28,12 @@ private final class RetiredVLCSession: @unchecked Sendable {
 
     @MainActor func releaseWhenStopped() {
         Task { @MainActor in
-            repeat { try? await Task.sleep(nanoseconds: 100_000_000) }
-            while decoder?.state != .stopped || decoder?.hasVideoOut == true
+            var looks = 0
+            repeat {
+                // VLC 4 can hold a secure connection for a minute before it stops.
+                looks += 1
+                try? await Task.sleep(nanoseconds: looks < 50 ? 100_000_000 : 1_000_000_000)
+            } while decoder?.state != .stopped || decoder?.hasVideoOut == true
             // VLC 3 reports stopped before its input worker finishes. The last
             // release waits for that worker; it must not block the UI thread.
             DispatchQueue.global(qos: .utility).async { [self] in
@@ -128,6 +132,9 @@ final class PlaybackController: ObservableObject {
     private var transportReader: LiveTransportBuffer.Reader?
     private static var vlcReaderKey: UInt8 = 0
     private var transportClockBase: Double?
+    /// Where a film has just been sent: sent to its last moment, VLC stops
+    /// before it has told its new time.
+    private var vlcSought: (seconds: Double, until: TimeInterval)?
     private var transportSeekTask: Task<Void, Never>?
     private var pauseAfterTransportSeek = false
     private var openingTransportReader = false
@@ -224,6 +231,10 @@ final class PlaybackController: ObservableObject {
         return value.normalized
     }()
     @Published private(set) var reconnectCount = 0
+    /// Those since the stream last held for a minute: what Réglages › Lecture
+    /// allows is for one bad moment, not for a whole evening.
+    private var recentReconnects = 0
+    private static let steadyTime: TimeInterval = 60
     private var activeSettings = PlaybackSettings()
     @Published private var userPaused = false
     private var sessionStarted = ProcessInfo.processInfo.systemUptime
@@ -234,6 +245,17 @@ final class PlaybackController: ObservableObject {
     private var recoveringVOD = false
     private var endObservation: AnyCancellable?
     private var failureObservation: AnyCancellable?
+    private var stallObservation: AnyCancellable?
+    /// When AVPlayer last ran out of media.
+    private var nativeStall: TimeInterval?
+    /// VLC is paused here for a call: it would play on without its sound.
+    private var heldVLC = false
+    #if !os(macOS)
+    private var soundObservations: [AnyCancellable] = []
+    /// It played when the system stopped it, or when the application left the
+    /// front: it goes on by itself afterwards.
+    private var leftPlaying = false
+    #endif
     @Published private(set) var sleepTimer = PlaybackSleepTimer()
     @Published private(set) var sleepStopID: UUID?
     private var sleepTask: Task<Void, Never>?
@@ -728,12 +750,17 @@ final class PlaybackController: ObservableObject {
     private var tried = 0
     private var refusal: Int?
     private var refusals = 0
+    /// The server has just refused this film to the player of Apple: VLC, which can
+    /// hang on such an answer, is not waited for as long.
+    private var refusedFilm = false
     private var lastChance = false
     private var openingStarted = Date()
     /// Told under "Ouverture du flux…" when a channel takes its time.
     @Published private(set) var openingNote: String?
     /// A channel whose sound plays while it sends no picture.
     @Published private(set) var soundOnly = false
+    /// Its picture stands still: what comes next is late.
+    @Published private(set) var starves = false
     private var audioOnlyFallback: PlaybackAttempt?
     private var usingAudioOnlyFallback = false
     /// What came of the player of Apple on the HLS of this channel, before the
@@ -831,13 +858,17 @@ final class PlaybackController: ObservableObject {
 
     private func startPlan(preview: AVPlayer? = nil) {
         activeSettings = settings
-        reconnectCount = 0
+        reconnectCount = 0; recentReconnects = 0
         recoveringVOD = false
+        #if !os(macOS)
+        followSound()
+        leftPlaying = false
+        #endif
         audioOnlyFallback = nil
         usingAudioOnlyFallback = false
         softwareTried = false
         silentURLs = []; streamHeard = false; pictureMissed = false
-        refusal = nil; refusals = 0; lastChance = false; tried = 0
+        refusal = nil; refusals = 0; refusedFilm = false; lastChance = false; tried = 0
         appleSetback = blindURLs.contains { LiveStreamChoice.form(of: $0) == .hls } ? .lasting : nil
         handedToApple = false
         openingStarted = Date()
@@ -1020,8 +1051,9 @@ final class PlaybackController: ObservableObject {
         tried += 1
         attemptLabel = "\(attempt.engine.title) · essai \(tried)"
         // A provider that has just refused is given the time to release the
-        // connection it still counts.
-        let pause = 450_000_000 + UInt64(min(refusals, 3)) * 900_000_000
+        // connection it still counts, and a channel cut again and again too.
+        let cuts = playsLive ? max(0, min(recentReconnects, 4) - 1) : 0
+        let pause = 450_000_000 + UInt64(min(refusals, 3)) * 900_000_000 + UInt64(cuts) * 1_000_000_000
         // A channel left within the pause no longer waits for nothing.
         transition?.cancel()
         transition = Task { @MainActor [weak self] in
@@ -1184,6 +1216,7 @@ final class PlaybackController: ObservableObject {
                         description += " Le serveur a répondu HTTP " + String(status) + "."
                         self.noteRefusal(status)
                     }
+                    if OnDemandRecovery.isRefusal(error) { self.refusedFilm = true }
                     let variant = PlaybackPlan.variantTitle(url: url, index: self.urls.firstIndex(of: url) ?? 0)
                     self.fail(token: token, reason: "\(variant) : \(description)", transient: OnDemandRecovery.isTransient(error, httpStatus: self.player.currentItem?.errorLog()?.events.last?.errorStatusCode))
                 }
@@ -1206,6 +1239,12 @@ final class PlaybackController: ObservableObject {
                 let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                 self.fail(token: token, reason: PlaybackDiagnostics.native(Self.nativeFailureKind(error), error: error),
                           transient: OnDemandRecovery.isTransient(error, httpStatus: media?.errorLog()?.events.last?.errorStatusCode))
+            }
+        stallObservation = NotificationCenter.default.publisher(for: AVPlayerItem.playbackStalledNotification, object: media)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak media] _ in
+                guard let self, self.generation == token, self.player.currentItem === media else { return }
+                self.nativeStall = ProcessInfo.processInfo.systemUptime
             }
         if player.currentItem !== media { player.replaceCurrentItem(with: media) }
         loadNativeSelection(for: media, token: token)
@@ -1242,7 +1281,8 @@ final class PlaybackController: ObservableObject {
         pendingVLCURL = nil
         let media: VLCMedia?
         if playingItem?.kind == .live, url.pathExtension.lowercased() == "ts", directTransportURL != url {
-            let buffer = LiveTransportBuffer(retention: liveRetention, cushion: activeSettings.nativeBufferSeconds)
+            let buffer = LiveTransportBuffer(retention: liveRetention, cushion: activeSettings.nativeBufferSeconds,
+                                             patience: activeSettings.canReconnect(isLive: true, attempt: 0) ? Double(activeSettings.stallTimeout) : 0)
             let reader = buffer.reader()
             transportBuffer = buffer
             transportReader = reader
@@ -1262,6 +1302,11 @@ final class PlaybackController: ObservableObject {
         if softwareVideoRetry || software { decoderSettings.hardware = false }
         if !decoderSettings.hardware { media.addOption(":codec=avcodec,all") }
         for option in decoderSettings.vlcOptions { media.addOption(option) }
+        #if os(macOS)
+        // Of its own accord, VLCKit for Mac pauses on the last picture: a film read to its end would
+        // never be told finished, and the next episode would never follow.
+        media.addOption(":no-play-and-pause")
+        #endif
         // Keep the marker until the VLC attempt is cleanly stopped. It contains no credentials.
         UserDefaults.standard.set(true, forKey: Self.recoveryKey)
         retireVLC()
@@ -1363,7 +1408,9 @@ final class PlaybackController: ObservableObject {
             var lastPlaying = startedAt
             var round = 0, playedRounds = 0
             var audioWithoutPictureSince: Date?
-            var vlcEnded = false, nearEnd = false
+            var steadySince: Date?
+            var vlcEnded = false, nearEnd = false, vlcSince: Date?, clock = DecoderClock()
+            var picture = Standstill(), stream = Standstill()
             while !Task.isCancelled {
                 guard let self, self.generation == token else { return }
                 #if os(macOS) && !FLUX_MAC_VLC
@@ -1379,23 +1426,51 @@ final class PlaybackController: ObservableObject {
                     self.updateTime(current: current, total: total, playing: playing)
                 } else if let vlcPlayer = self.vlcPlayer {
                     let state = vlcPlayer.state
+                    #if os(macOS)
                     playing = vlcPlayer.isPlaying
+                    #else
+                    // VLC 4 says that it plays as soon as it begins to open: a slow
+                    // server was then left after twelve seconds without a picture.
+                    playing = vlcPlayer.isPlaying && state != .opening
+                    #endif
+                    if !self.vlcActive { vlcSince = nil } else if vlcSince == nil { vlcSince = Date() }
+                    // It stands at rest until it has begun.
+                    let stopped = self.vlcActive && !self.openingTransportReader && Self.hasStopped(state)
+                        && (started || vlcSince.map { Date().timeIntervalSince($0) > 2 } ?? false)
                     // VLC may forget its time once it stops: the end is the stop that came near it.
-                    if self.vlcActive && started && Self.hasStopped(state) && nearEnd { vlcEnded = true }
+                    if stopped && started && nearEnd { vlcEnded = true }
+                    // Reconnecting, a film is given all its tries.
                     if self.vlcActive && state == .error && !self.openingTransportReader {
-                        self.fail(token: token, reason: "VLC : ouverture ou décodage impossible.", transient: started); return
+                        self.fail(token: token, reason: "VLC : ouverture ou décodage impossible.", transient: started || self.recoveringVOD); return
                     }
-                    // Refused, it stops without an error: nothing else will come of it.
-                    if self.vlcActive && self.playsLive && !heard && !started && !self.openingTransportReader
-                        && Date().timeIntervalSince(startedAt) > 2 && Self.hasStopped(state) {
-                        self.fail(token: token, reason: "VLC : le flux s’est fermé à l’ouverture."); return
+                    if stopped, !vlcEnded, self.endedItemID == nil, !self.userPaused {
+                        // Refused, it stops without an error. Cut, it leaves its last
+                        // picture on screen: waiting would bring nothing more.
+                        if self.opening || !started {
+                            self.fail(token: token, reason: self.playsLive ? "VLC : le flux s’est fermé à l’ouverture."
+                                      : self.recoveringVOD ? "Lecture interrompue" : "VLC : ouverture ou décodage impossible.", transient: self.recoveringVOD)
+                        } else {
+                            self.fail(token: token, reason: self.playsLive ? "Flux direct interrompu." : "Lecture interrompue", transient: true)
+                        }
+                        return
                     }
                     // What VLC has read to the end, it has closed: the bar keeps
-                    // its last position, to go back from.
-                    if self.vlcActive, self.endedItemID == nil {
-                        let current = (vlcPlayer.time.value?.doubleValue ?? .nan) / 1000
+                    // its last position, to go back from. VLC 4 has then forgotten
+                    // its time, and says that nothing can be sought any more.
+                    if self.vlcActive, self.endedItemID == nil, self.playsLive || !started || !Self.hasStopped(state) {
+                        var current = (vlcPlayer.time.value?.doubleValue ?? .nan) / 1000
                         let total = (vlcPlayer.media?.length.value?.doubleValue ?? 0) / 1000
+                        if !self.playsLive {
+                            let shown = Int(vlcPlayer.media?.statistics.displayedPictures ?? 0)
+                            current = clock.read(current, pictures: shown, rate: Double(vlcPlayer.rate), playing: playing, at: ProcessInfo.processInfo.systemUptime)
+                            if total > 0, current > total { current = total }
+                        }
                         self.updateTime(current: current, total: total, canSeek: vlcPlayer.isSeekable, playing: playing)
+                        // Without a length, nothing tells a cut from the end.
+                        let sought = self.vlcSought.flatMap { ProcessInfo.processInfo.systemUptime < $0.until ? $0.seconds : nil }
+                        if !self.playsLive, self.currentSeconds > 0 {
+                            nearEnd = self.durationSeconds <= 5 || OnDemandRecovery.ends(at: sought ?? self.currentSeconds, of: self.durationSeconds)
+                        }
                     }
                 } else {
                     playing = false
@@ -1415,7 +1490,6 @@ final class PlaybackController: ObservableObject {
                         self.player.automaticallyWaitsToMinimizeStalling = false
                     }
                 }
-                if self.durationSeconds > 5 && self.currentSeconds > 0 { nearEnd = self.currentSeconds >= self.durationSeconds - 1 }
                 // A film or an episode read to its end: told once, the position saved as complete.
                 if !live, started, !playing, !self.userPaused, let item = self.playingItem, self.endedItemID != item.id,
                    vlcEnded {
@@ -1446,6 +1520,32 @@ final class PlaybackController: ObservableObject {
                 } else { audioWithoutPictureSince = nil }
                 if live && playing { self.tellSoundOnly() }
                 if self.isPlaying != playing { self.isPlaying = playing }
+                // A call, headphones taken out: what the system has paused stays so until
+                // its viewer plays it again. Taken for a stall, it began again by itself
+                // after twenty seconds, for the whole room to hear.
+                let uptime = ProcessInfo.processInfo.systemUptime
+                var rests = started && !self.opening && !self.userPaused && self.systemPaused
+                if let emptied = self.nativeStall {
+                    // Told not to wait, AVPlayer stops too when it runs out of media:
+                    // it goes on as soon as it can.
+                    if playing, uptime - emptied > 2 { self.nativeStall = nil }
+                    else if rests {
+                        rests = false
+                        if self.endedItemID == nil, self.player.currentItem?.isPlaybackLikelyToKeepUp == true { self.player.play() }
+                    }
+                }
+                let signs = self.signs
+                let runs = started && !self.opening && !self.userPaused && !rests && self.endedItemID == nil && !vlcEnded && !signs.isEmpty
+                let still = picture.read(Array(signs.prefix(2)), expected: runs, at: uptime) >= Standstill.told
+                if self.starves != still {
+                    self.starves = still
+                    // The next opening of this channel takes more ahead.
+                    if still, live, let id = self.playingItem?.id { self.noteCut(id) }
+                }
+                // VLC waits without end for a server that neither sends nor closes.
+                if stream.read(signs, expected: runs, at: uptime) > Double(self.activeSettings.stallTimeout) {
+                    self.fail(token: token, reason: live ? "Flux direct interrompu." : "Lecture interrompue", transient: true); return
+                }
                 // AVPlayer notifies us about track and media selection changes.
                 // VLC still needs polling as it discovers streams and subtitles.
                 if self.engine == .vlc && (!started || playedRounds < 20 || round % 5 == 0) {
@@ -1487,11 +1587,16 @@ final class PlaybackController: ObservableObject {
                     return
                 }
                 if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
-                if started && (self.userPaused || self.endedItemID != nil) { lastPlaying = Date() }
+                if !playing || self.opening { steadySince = nil }
+                else if let since = steadySince {
+                    if self.recentReconnects > 0, Date().timeIntervalSince(since) >= Self.steadyTime { self.recentReconnects = 0 }
+                } else { steadySince = Date() }
+                if started && (self.userPaused || rests || self.endedItemID != nil) { lastPlaying = Date() }
                 if started && !playing && !self.userPaused && self.endedItemID == nil && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
                     self.fail(token: token, reason: live ? "Flux direct interrompu." : "Lecture interrompue", transient: true); return
                 }
-                if !started && Date().timeIntervalSince(startedAt) > (live ? self.startPatience : Double(self.activeSettings.timeout)) {
+                let patience = live ? self.startPatience : Double(self.refusedFilm && self.engine == .vlc ? min(8, self.activeSettings.timeout) : self.activeSettings.timeout)
+                if !started && Date().timeIntervalSince(startedAt) > patience {
                     self.fail(token: token, reason: "\(self.engine.title) : délai d’ouverture dépassé.", transient: true); return
                 }
                 try? await Task.sleep(nanoseconds: 400_000_000)
@@ -1502,8 +1607,77 @@ final class PlaybackController: ObservableObject {
     #if FLUX_MAC_VLC
     private static func hasStopped(_ state: VLCMediaPlayerState) -> Bool { state == .stopped || state == .ended }
     #elseif !os(macOS)
-    private static func hasStopped(_ state: VLCMediaPlayerState) -> Bool { state == .stopped }
+    private static func hasStopped(_ state: VLCMediaPlayerState) -> Bool { state == .stopped || state == .stopping }
     #endif
+
+    private var systemPaused: Bool {
+        if engine == .native { return player.timeControlStatus == .paused }
+        #if !os(macOS) || FLUX_MAC_VLC
+        return vlcActive && vlcPlayer?.state == .paused
+        #else
+        return false
+        #endif
+    }
+
+    #if !os(macOS)
+    /// The application leaves the front: the system may then pause what plays.
+    func appLeft() { leftPlaying = leftPlaying || (isPlaying && !userPaused) }
+    /// Back to it: what was playing goes on.
+    func appCameBack() {
+        guard leftPlaying else { return }
+        leftPlaying = false
+        guard playingItem != nil, playbackError == nil, endedItemID == nil, !userPaused, !opening, systemPaused else { return }
+        heldVLC = false
+        if engine == .native { player.play() } else { vlcPlayer?.play() }
+    }
+
+    /// A call, Siri, headphones taken out. AVPlayer is paused by the system,
+    /// which says afterwards whether to go on; VLC only loses its sound.
+    private func followSound() {
+        guard soundObservations.isEmpty else { return }
+        let center = NotificationCenter.default
+        center.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                guard let self, let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+                if type == AVAudioSession.InterruptionType.began.rawValue {
+                    self.appLeft()
+                    if self.engine == .vlc, self.isPlaying, !self.userPaused, !self.opening, !self.openingTransportReader {
+                        self.heldVLC = true
+                        self.vlcPlayer?.pause()
+                    }
+                } else if AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0).contains(.shouldResume) {
+                    self.appCameBack()
+                }
+            }
+            .store(in: &soundObservations)
+        #if os(iOS)
+        // The switch that silences a phone silences a film too, unless it says what it is.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                guard let self, note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+                      self.engine == .vlc, self.isPlaying, !self.userPaused, !self.opening else { return }
+                self.togglePause()
+            }
+            .store(in: &soundObservations)
+        #endif
+    }
+    #endif
+
+    /// What the engine has shown, played and received so far. Empty when
+    /// nothing can be told of it.
+    private var signs: [Int] {
+        if engine == .native {
+            let time = player.currentTime().seconds
+            return time.isFinite ? [Int(time * 100)] : []
+        }
+        #if !os(macOS) || FLUX_MAC_VLC
+        guard vlcActive, !openingTransportReader, let counts = vlcPlayer?.media?.statistics else { return [] }
+        return [Int(counts.displayedPictures), Int(counts.playedAudioBuffers), Int(counts.demuxReadBytes)]
+        #else
+        return []
+        #endif
+    }
 
     // MARK: What a channel sends
 
@@ -1541,7 +1715,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func noteRefusal(_ status: Int) {
-        guard playsLive else { return }
+        guard playsLive else { refusedFilm = true; return }
         refusal = status
         refusals += 1
     }
@@ -1553,7 +1727,12 @@ final class PlaybackController: ObservableObject {
     }
 
     private var startPatience: TimeInterval {
-        LivePatience.start(timeout: activeSettings.timeout, anotherAttempt: attempts.indices.contains(index + 1))
+        let patience = LivePatience.start(timeout: activeSettings.timeout, anotherAttempt: attempts.indices.contains(index + 1))
+        #if !os(macOS) || FLUX_MAC_VLC
+        // The local reader first fills its cushion: VLC has nothing to play until then.
+        if transportBuffer != nil { return patience + activeSettings.nativeBufferSeconds }
+        #endif
+        return patience
     }
 
     /// The transport stream itself has no video in it, and its decoder found none.
@@ -1855,13 +2034,16 @@ final class PlaybackController: ObservableObject {
     /// What the key Lecture does now: it pauses what plays, and what waits for
     /// the network to play on. Named « Lecture » then, it took two presses.
     var pauses: Bool {
-        if userPaused || endedItemID != nil { return false }
+        if userPaused || heldVLC || endedItemID != nil { return false }
         guard !opening, playbackError == nil, playingItem != nil else { return isPlaying }
         return isPlaying || hasPlayed && (engine == .vlc || player.timeControlStatus != .paused)
     }
 
     func togglePause() {
         guard !opening, playbackError == nil else { return }
+        #if !os(macOS)
+        leftPlaying = false
+        #endif
         // Read to its end, it begins again.
         if endedItemID != nil { seek(0); return }
         if engine == .native {
@@ -1877,9 +2059,9 @@ final class PlaybackController: ObservableObject {
                 pauseAfterTransportSeek = userPaused
                 return
             }
-            if !userPaused { userPaused = true; vlcPlayer.pause() }
+            if !userPaused, !heldVLC { userPaused = true; vlcPlayer.pause() }
             else {
-                userPaused = false
+                userPaused = false; heldVLC = false
                 if let floor = transportBuffer?.available?.lowerBound, currentSeconds < floor {
                     seekTransport(to: floor)
                 } else { vlcPlayer.play() }
@@ -1999,7 +2181,10 @@ final class PlaybackController: ObservableObject {
                 let target = f * durationSeconds
                 pendingResume = target >= 1 ? target : nil
                 startAttempt()
-            } else { vlcPlayer?.position = .init(f) }
+            } else {
+                vlcSought = (f * durationSeconds, ProcessInfo.processInfo.systemUptime + 4)
+                vlcPlayer?.position = .init(f)
+            }
         }
         #endif
     }
@@ -2077,6 +2262,9 @@ final class PlaybackController: ObservableObject {
         else if isPlaying { report.state = .playing }
         else { report.state = .idle }
         report.reconnects = reconnectCount
+        #if !os(macOS) || FLUX_MAC_VLC
+        report.reconnects += transportBuffer?.arrival.joins ?? 0
+        #endif
         report.firstPictureMS = firstPictureMS
         if hasPlayed { report.positionSeconds = Self.measured(currentSeconds) }
         report.hardwareRequested = engine == .vlc ? activeSettings.hardware : nil
@@ -2117,13 +2305,18 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    private func noteReconnect() {
+        reconnectCount += 1
+        recentReconnects += 1
+    }
+
     private func fail(token: UUID, reason: String, silent: Bool = false, transient: Bool = false) {
         guard generation == token, endedItemID == nil else { return }
         lastDiagnostic = reason
         if !playsLive, (!opening || recoveringVOD) {
             lastReport = diagnosticReport()
             if transient, let time = lastReliableTime,
-               let delay = OnDemandRecovery.delay(attempt: reconnectCount, position: time.position, duration: time.duration,
+               let delay = OnDemandRecovery.delay(attempt: recentReconnects, position: time.position, duration: time.duration,
                                                   paused: userPaused, enabled: activeSettings.reconnectOnDemand, limit: activeSettings.retries) {
                 if let item = playingItem {
                     history.record(id: progressID(for: item), seconds: time.position, duration: time.duration)
@@ -2131,7 +2324,7 @@ final class PlaybackController: ObservableObject {
                     noteCut(item.id)
                 }
                 pendingResume = time.position
-                reconnectCount += 1
+                noteReconnect()
                 recoveringVOD = true
                 cancelEngine()
                 opening = true
@@ -2153,11 +2346,12 @@ final class PlaybackController: ObservableObject {
         // A stream that was playing and stopped: it opens again with more cache.
         if !opening, !silent, hasPlayed, let id = playingItem?.id { noteCut(id) }
         #if !os(macOS) || FLUX_MAC_VLC
-        if !silent, transportBuffer != nil, attempts.indices.contains(index),
-           opening || (!userPaused && activeSettings.canReconnect(isLive: true, attempt: reconnectCount)) {
-            if !opening { reconnectCount += 1; openingStarted = Date() }
+        if !silent, let buffer = transportBuffer, attempts.indices.contains(index),
+           opening || (!userPaused && activeSettings.canReconnect(isLive: true, attempt: recentReconnects)) {
             // A source labelled TS can use another container or require VLC's HTTP access module.
-            directTransportURL = attempts[index].url
+            // One that played keeps the local reader, and the reserve that goes with it.
+            if opening || !buffer.arrival.programme { directTransportURL = attempts[index].url }
+            if !opening { noteReconnect(); openingStarted = Date() }
             startAttempt()
             return
         }
@@ -2168,8 +2362,8 @@ final class PlaybackController: ObservableObject {
             softwareVideoRetry = false
             index += 1
             startAttempt()
-        } else if !userPaused && activeSettings.canReconnect(isLive: playingItem?.kind == .live, attempt: reconnectCount) {
-            reconnectCount += 1
+        } else if !userPaused && activeSettings.canReconnect(isLive: playingItem?.kind == .live, attempt: recentReconnects) {
+            noteReconnect()
             openingStarted = Date()
             startAttempt()
         } else {
@@ -2204,7 +2398,7 @@ final class PlaybackController: ObservableObject {
         monitor?.cancel(); monitor = nil
         transition?.cancel(); transition = nil
         observation = nil
-        endObservation = nil; failureObservation = nil
+        endObservation = nil; failureObservation = nil; stallObservation = nil; nativeStall = nil
         playerObservation = nil
         cancelNativeSelection()
         nativeResumeOutput = nil
@@ -2213,6 +2407,8 @@ final class PlaybackController: ObservableObject {
         pictureDeadline = nil
         pictureSeen = false
         if soundOnly { soundOnly = false }
+        if starves { starves = false }
+        heldVLC = false
         liveWindow.newAttempt()
         liveSeekRevision &+= 1
         requestedLiveTime = nil
@@ -2227,6 +2423,7 @@ final class PlaybackController: ObservableObject {
         transportBuffer?.stop()
         transportReader = nil; transportBuffer = nil
         transportClockBase = nil; pauseAfterTransportSeek = false; openingTransportReader = false
+        vlcSought = nil
         if transportCatchUpUntil != nil { vlcPlayer?.rate = 1 }
         transportCatchUpUntil = nil
         retireVLC()
@@ -2284,7 +2481,7 @@ final class PlaybackController: ObservableObject {
         #endif
         liveWindow = LivePlaybackWindow()
         playingItem = nil; playbackError = nil; attemptLabel = ""
-        urls = []; attempts = []; index = 0; userPaused = false; preferredEngine = nil; reconnectCount = 0
+        urls = []; attempts = []; index = 0; userPaused = false; preferredEngine = nil; reconnectCount = 0; recentReconnects = 0
         blindURLs = []; silentURLs = []
         if openingNote != nil { openingNote = nil }
         trackCollection = nil; audioMemoryApplied = false; subtitleMemoryApplied = false

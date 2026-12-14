@@ -13,16 +13,28 @@ public enum OnDemandRecovery {
         if let status = httpStatus, (400...599).contains(status) {
             return [408, 429, 500, 502, 503, 504].contains(status)
         }
+        guard let code = networkCode(error) else { return false }
+        return [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet,
+                NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed].contains(code)
+    }
+
+    /// The server has answered, and does not give this film: it is not there,
+    /// or not for this account.
+    public static func isRefusal(_ error: Error?) -> Bool {
+        guard let code = networkCode(error) else { return false }
+        return [NSURLErrorFileDoesNotExist, NSURLErrorNoPermissionsToReadFile,
+                NSURLErrorUserAuthenticationRequired, NSURLErrorBadServerResponse].contains(code)
+    }
+
+    /// What the network said, under the errors of the player.
+    private static func networkCode(_ error: Error?) -> Int? {
         var current = error as NSError?
         var visited = Set<ObjectIdentifier>()
         while let cause = current, visited.count < 6, visited.insert(ObjectIdentifier(cause)).inserted {
-            if cause.domain == NSURLErrorDomain {
-                return [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet,
-                        NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed].contains(cause.code)
-            }
+            if cause.domain == NSURLErrorDomain { return cause.code }
             current = cause.userInfo[NSUnderlyingErrorKey] as? NSError
         }
-        return false
+        return nil
     }
 
     public static func delay(attempt: Int, position: Double, duration: Double, paused: Bool,
@@ -30,6 +42,58 @@ public enum OnDemandRecovery {
         guard enabled, !paused, attempt >= 0, attempt < min(5, max(0, limit)),
               position.isFinite, position > 0, duration.isFinite, duration > position + 3 else { return nil }
         return [1.5, 3, 6, 12, 20][attempt]
+    }
+
+    /// A decoder that stops here has read the film to its end: it was not cut.
+    /// Many files say that they last a little longer than their last picture.
+    public static func ends(at position: Double, of duration: Double) -> Bool {
+        guard position.isFinite, duration.isFinite, position > 0, duration > 5 else { return false }
+        return position >= duration - min(30, max(2.5, duration * 0.005))
+    }
+}
+
+/// The time of a film that VLC plays. VLC 4 often leaves its own where an
+/// advance made during a pause has put it: the pictures go on, the bar stands
+/// still, and the place kept for the next evening is wrong. The pictures then
+/// tell that time goes by.
+public struct DecoderClock: Sendable {
+    /// VLC 4 tells its time once a second.
+    static let patience: TimeInterval = 1.5
+    private var told = Double.nan
+    private var pictures = 0
+    private var readAt: TimeInterval = 0
+    private var unsaid: TimeInterval = 0
+
+    public init() {}
+
+    /// `seconds`: the time VLC tells at `now`; `pictures`: those it has shown.
+    public mutating func read(_ seconds: Double, pictures shown: Int, rate: Double = 1, playing: Bool, at now: TimeInterval) -> Double {
+        defer { pictures = shown; readAt = now }
+        guard seconds == told else { told = seconds; unsaid = 0; return seconds }
+        if playing, shown > pictures { unsaid += min(1, max(0, now - readAt)) * max(0, rate) }
+        return unsaid > Self.patience ? seconds + unsaid : seconds
+    }
+}
+
+/// A picture that stands still with its sound stopped: the stream no longer
+/// comes in time. Its viewer is told, rather than left before a fixed picture.
+public struct Standstill: Sendable {
+    /// From this long on.
+    public static let told: TimeInterval = 1.5
+    private var signs: [Int] = []
+    private var readAt: TimeInterval = 0
+    private var still: TimeInterval = 0
+
+    public init() {}
+
+    /// `now`: what the engine has shown and played so far, as it counts it.
+    /// How long none of it has moved, while it should have.
+    public mutating func read(_ now: [Int], expected: Bool, at time: TimeInterval) -> TimeInterval {
+        defer { readAt = time }
+        guard expected, now == signs else { signs = now; still = 0; return 0 }
+        // An application asleep does not count the time it slept.
+        still += min(0.75, max(0, time - readAt))
+        return still
     }
 }
 

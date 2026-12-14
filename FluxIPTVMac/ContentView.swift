@@ -2632,6 +2632,9 @@ struct FluxScreen: View, Equatable {
             if phase == .active {
                 library.listRefreshCheck(playing: playback.playingItem != nil)
             }
+            #if !os(macOS)
+            if phase == .active { playback.appCameBack() } else { playback.appLeft() }
+            #endif
             #if os(tvOS)
             // Left for the home screen of the television, the application
             // comes back on its own: "pourquoi quand je le démarre sur
@@ -5699,6 +5702,7 @@ struct FluxScreen: View, Equatable {
         #endif
         .fluxFocus(nativeFocus, id: id).id(id)
         .accessibilityLabel(label.title).fluxHelp(label.title)
+        .accessibilityAddTraits(playerButtonTraits(id))
         .accessibilityIdentifier("player-\(id)")
         .buttonRepeatBehavior(id == "rewind" || id == "forward" ? .enabled : .disabled)
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
@@ -5823,6 +5827,7 @@ struct FluxScreen: View, Equatable {
         #endif
         .fluxFocus(nativeFocus, id: id).id(id)
         .accessibilityLabel(label.title).fluxHelp(label.title)
+        .accessibilityAddTraits(playerButtonTraits(id))
         .accessibilityIdentifier("player-\(id)")
         .buttonRepeatBehavior(id == "rewind" || id == "forward" ? .enabled : .disabled)
         #if os(tvOS) && FLUX_CATALOG_UI_TESTING
@@ -5887,6 +5892,11 @@ struct FluxScreen: View, Equatable {
         case "zap-list": return zapListVisible
         default: return false
         }
+    }
+    /// The yellow of the star is for the eyes only. The sound says its state in
+    /// its own name.
+    private func playerButtonTraits(_ id: String) -> AccessibilityTraits {
+        id != "mute" && playerButtonActive(id) ? .isSelected : []
     }
     /// A key of the player selected with the keyboard; on a television the
     /// key shows the focus of the system by itself.
