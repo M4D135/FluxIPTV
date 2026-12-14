@@ -36,7 +36,7 @@ xcrun swiftc -parse-as-library -swift-version 5 \
     -D FLUX_LIVE_PREVIEW_VLC_TESTING -D FLUX_MAC_VLC \
     -sdk "$sdk" -target "$(uname -m)-apple-macosx14.0" \
     -F "$frameworks" -framework VLCKit -Xlinker -rpath -Xlinker "$frameworks" \
-    "$repo/Sources/FluxIPTVCore/LiveTVPreviewDelay.swift" \
+    "$repo"/Sources/FluxIPTVCore/*.swift \
     "$repo/FluxIPTVMac/LiveTVPreviewController.swift" \
     "$repo/Tests/Native/LiveTVPreviewVLCSmoke.swift" \
     -o "$app/MacOS/LiveTVPreviewVLCSmoke"
@@ -50,13 +50,17 @@ cp "$work/sample.ts" "$work/served/channel.dat"
     require "fileutils"
     server=WEBrick::HTTPServer.new(BindAddress:"127.0.0.1", Port:0, DocumentRoot:ARGV[0],
         AccessLog:[], Logger:WEBrick::Log.new(File::NULL))
-    server.mount_proc "/guarded" do |req, res|
-        if req["User-Agent"].to_s.include?("VLC")
-            res["Content-Type"]="video/mpeg"
-            res.body=File.binread(File.join(ARGV[0],"channel.dat"))
-        else
-            res.status=403
-            res.body=""
+    # « guarded » refuses the native reader, as a server does while it still
+    # counts the channel before; « missing » does not have what it asks for.
+    {"/guarded"=>403, "/missing"=>404}.each do |path, refusal|
+        server.mount_proc path do |req, res|
+            if req["User-Agent"].to_s.include?("VLC")
+                res["Content-Type"]="video/mpeg"
+                res.body=File.binread(File.join(ARGV[0],"channel.dat"))
+            else
+                res.status=refusal
+                res.body=""
+            end
         end
     end
     File.write(ARGV[1], server.listeners.first.addr[1].to_s)

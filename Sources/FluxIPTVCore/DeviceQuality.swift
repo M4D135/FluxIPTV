@@ -44,6 +44,36 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
 
     public enum Platform: Sendable { case tvOS, macOS, iOS }
 
+    /// The model identifier, `AppleTV5,3` or `Mac14,2`; a simulator names
+    /// the one it stands for.
+    public static let machine: String = {
+        var system = utsname()
+        uname(&system)
+        let raw = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"], !simulated.isEmpty {
+            return simulated
+        }
+        return raw
+    }()
+
+    /// The machine the application runs on.
+    public static let current: FluxDeviceClass = {
+        #if os(tvOS)
+        let platform = Platform.tvOS
+        #elseif os(macOS)
+        let platform = Platform.macOS
+        #else
+        let platform = Platform.iOS
+        #endif
+        #if arch(arm64)
+        let silicon = true
+        #else
+        let silicon = false
+        #endif
+        return classify(machine: machine, memory: ProcessInfo.processInfo.physicalMemory,
+                        platform: platform, appleSilicon: silicon)
+    }()
+
     /// The number before the comma of a model identifier.
     private static func major(_ machine: String) -> Int? {
         let digits = machine.drop { !$0.isNumber }.prefix { $0.isNumber }

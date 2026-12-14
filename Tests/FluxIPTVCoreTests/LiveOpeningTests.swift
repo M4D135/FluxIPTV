@@ -59,6 +59,127 @@ final class LiveOpeningTests: XCTestCase {
         XCTAssertEqual(memory.choice(for: channel("c")), playlist)
     }
 
+    private let hls = LiveStreamChoice(form: .hls, engine: .native), transport = LiveStreamChoice(form: .ts, engine: .vlc)
+
+    /// « le flux est saccadé sur toutes les chaines » (David, 13/12): one
+    /// opening that VLC saved left the category to VLC, whose pictures an
+    /// Apple TV HD cannot follow.
+    func testACategoryIsLeftToVLCByTwoChannelsOnly() {
+        var memory = LiveStreamMemory()
+        XCTAssertTrue(memory.remember(transport, for: channel("a"), after: .lasting))
+        XCTAssertEqual(memory.choice(for: channel("a"), offersHLS: true), transport, "this channel showed nothing in HLS")
+        XCTAssertNil(memory.choice(for: channel("b"), offersHLS: true), "the next one is still asked")
+        memory.remember(transport, for: channel("b"), after: .lasting)
+        XCTAssertEqual(memory.choice(for: channel("c"), offersHLS: true), transport)
+        // VLC opens it at once, with another form: the doubts stay.
+        memory.remember(.init(form: .hls, engine: .vlc), for: channel("c"))
+        XCTAssertEqual(memory.choice(for: channel("d"), offersHLS: true)?.engine, .vlc)
+        // One channel that plays in HLS gives the category back.
+        memory.remember(hls, for: channel("d"))
+        XCTAssertEqual(memory.choice(for: channel("e"), offersHLS: true), hls)
+        XCTAssertEqual(memory.choice(for: channel("a"), offersHLS: true), transport, "its own memory first")
+    }
+
+    func testABadMomentCountsForHalf() {
+        var memory = LiveStreamMemory()
+        memory.remember(hls, for: channel("z"))
+        memory.remember(transport, for: channel("a"), after: .passing)
+        XCTAssertNotEqual(memory.choice(for: channel("a"), offersHLS: true), transport)
+        memory.remember(transport, for: channel("a"), after: .passing)
+        XCTAssertEqual(memory.choice(for: channel("a"), offersHLS: true), transport)
+        XCTAssertEqual(memory.choice(for: channel("b"), offersHLS: true), hls, "two refusals do not condemn a category")
+        memory.remember(transport, for: channel("b"), after: .passing)
+        memory.remember(transport, for: channel("c"), after: .passing)
+        XCTAssertEqual(memory.choice(for: channel("d"), offersHLS: true), transport)
+        // A picture in between wipes them.
+        memory.remember(hls, for: channel("a"))
+        memory.remember(transport, for: channel("a"), after: .passing)
+        XCTAssertEqual(memory.choice(for: channel("a"), offersHLS: true), hls)
+    }
+
+    func testTheQuestionIsPutAgainAfterAWeek() {
+        var memory = LiveStreamMemory()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        memory.remember(transport, for: channel("a"), after: .lasting, now: now)
+        memory.remember(transport, for: channel("b"), after: .lasting, now: now)
+        let sixDays = now.addingTimeInterval(6 * 24 * 3600), eightDays = now.addingTimeInterval(8 * 24 * 3600)
+        XCTAssertEqual(memory.choice(for: channel("a"), offersHLS: true, now: sixDays), transport)
+        XCTAssertEqual(memory.choice(for: channel("c"), offersHLS: true, now: sixDays), transport)
+        XCTAssertNil(memory.choice(for: channel("a"), offersHLS: true, now: eightDays))
+        XCTAssertNil(memory.choice(for: channel("c"), offersHLS: true, now: eightDays))
+        // The same answer holds for another week.
+        XCTAssertTrue(memory.remember(transport, for: channel("a"), after: .passing, now: eightDays))
+        XCTAssertEqual(memory.choice(for: channel("c"), offersHLS: true, now: eightDays.addingTimeInterval(3600)), transport)
+    }
+
+    /// What the versions before the 0.9.69 wrote: their VLC was never in doubt.
+    func testAnOlderMemoryAsksTheQuestionAgain() throws {
+        var memory = LiveStreamMemory()
+        memory.remember(transport, for: channel("a"))
+        let written = String(decoding: try JSONEncoder().encode(memory), as: UTF8.self)
+        XCTAssertFalse(written.contains("doubt"))
+        let old = try JSONDecoder().decode(LiveStreamMemory.self, from: Data(written.utf8))
+        XCTAssertNil(old.choice(for: channel("a"), offersHLS: true))
+        XCTAssertNil(old.choice(for: channel("b"), offersHLS: true))
+        // A channel without any HLS opens as it did.
+        XCTAssertEqual(old.choice(for: channel("a")), transport)
+        XCTAssertEqual(old.choice(for: channel("b")), transport)
+    }
+
+    func testWhatASetbackSaysOfAChannel() {
+        typealias Setback = LiveStreamMemory.Setback
+        XCTAssertEqual(Setback(silent: true, status: nil, transient: true), .lasting)
+        XCTAssertEqual(Setback(silent: false, status: 404, transient: false), .lasting, "the server does not make this form")
+        for status in [401, 403, 429, 458, 502] { XCTAssertEqual(Setback(silent: false, status: status, transient: false), .passing, "\(status)") }
+        XCTAssertEqual(Setback(silent: false, status: nil, transient: true), .passing)
+        XCTAssertEqual(Setback(silent: false, status: nil, transient: false), .lasting, "a format it does not read")
+    }
+
+    func testTheHLSOfARawAddress() {
+        XCTAssertEqual(PlaybackPlan.hlsTwin(of: url("user/word/123"))?.path, "/live/user/word/123.m3u8")
+        XCTAssertEqual(PlaybackPlan.hlsTwin(of: url("live/user/word/123.ts"))?.path, "/live/user/word/123.m3u8")
+        XCTAssertEqual(PlaybackPlan.hlsTwin(of: URL(string: "http://example.invalid:8080/us%2Fer/w%40rd/9.ts")!)?.absoluteString,
+                       "http://example.invalid:8080/live/us%2Fer/w%40rd/9.m3u8")
+        for other in ["user/word/news", "123", "a/b/c/123", "movie/user/word/123.mkv", "user/word/123.ts?token=1", "user/word/.ts"] {
+            XCTAssertNil(PlaybackPlan.hlsTwin(of: url(other)), other)
+        }
+    }
+
+    func testARawChannelSeenThroughItsHLSOpensThere() {
+        let raw = url("user/word/123")
+        XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [raw])), ["123 native", "123 vlc"])
+        XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [raw], remembered: hls)), ["123.m3u8 native", "123 vlc", "123 native"])
+        XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [raw], preferred: .vlc, remembered: hls)), ["123 vlc"])
+        XCTAssertEqual(names(PlaybackPlan.liveAttempts(urls: [url("radio.mp3")], remembered: hls)), ["radio.mp3 native", "radio.mp3 vlc"])
+    }
+
+    func testAChannelWhosePicturesAreLost() {
+        func watch(lost: (Int) -> Int, seconds: Int = 40) -> Int? {
+            var watch = PictureWatch(), gone = 0
+            for second in 0..<seconds {
+                gone += lost(second)
+                if watch.falters(shown: 1 + second * 25, lost: gone, at: 1000 + Double(second)) { return second }
+            }
+            return nil
+        }
+        XCTAssertNil(watch(lost: { _ in 0 }))
+        XCTAssertNil(watch(lost: { $0 < 5 ? 20 : 0 }), "a decoder that starts")
+        XCTAssertNil(watch(lost: { _ in 1 }), "one in twenty-five is not seen")
+        XCTAssertNil(watch(lost: { $0 == 15 ? 18 : 0 }), "one hole of the network")
+        XCTAssertEqual(watch(lost: { _ in 6 }), 16, "ten seconds after the first six")
+        var restarted = PictureWatch()
+        for second in 0..<16 { XCTAssertFalse(restarted.falters(shown: 1 + second * 25, lost: second * 6, at: Double(second))) }
+        XCTAssertFalse(restarted.falters(shown: 3, lost: 0, at: 16), "another decoder counts from zero")
+        XCTAssertFalse(restarted.falters(shown: 0, lost: 90, at: 40), "nothing shown yet")
+    }
+
+    func testTheTileLeavesTimeToAStreamThatArrives() {
+        XCTAssertEqual(LivePatience.tile(hears: false, anotherEngine: true, modest: false), 3)
+        XCTAssertEqual(LivePatience.tile(hears: true, anotherEngine: true, modest: false), 8)
+        XCTAssertEqual(LivePatience.tile(hears: false, anotherEngine: true, modest: true), 8)
+        XCTAssertEqual(LivePatience.tile(hears: false, anotherEngine: false, modest: false), 8)
+    }
+
     func testTheMemoryHoldsNoAddressAndStaysSmall() throws {
         var memory = LiveStreamMemory()
         let secret = "https://example.invalid/private-user/private-word/1.ts"

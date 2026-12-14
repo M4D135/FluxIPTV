@@ -728,6 +728,13 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var soundOnly = false
     private var audioOnlyFallback: PlaybackAttempt?
     private var usingAudioOnlyFallback = false
+    /// What came of the player of Apple on the HLS of this channel, before the
+    /// attempt in course.
+    private var appleSetback: LiveStreamMemory.Setback?
+    /// The pictures VLC loses on this channel, and whether the player of Apple
+    /// has already been asked to take it over.
+    private var pictureWatch = PictureWatch()
+    private var handedToApple = false
     private var softwareTried = false
     private var softwareVideoRetry = false
     private var vlcActive = false
@@ -819,6 +826,8 @@ final class PlaybackController: ObservableObject {
         softwareTried = false
         silentURLs = []; streamHeard = false; pictureMissed = false
         refusal = nil; refusals = 0; lastChance = false; tried = 0
+        appleSetback = blindURLs.contains { LiveStreamChoice.form(of: $0) == .hls } ? .lasting : nil
+        handedToApple = false
         openingStarted = Date()
         userPaused = false
         let recovery = PlaybackRecovery(uncleanVLCSession: recoveryMode)
@@ -834,7 +843,8 @@ final class PlaybackController: ObservableObject {
         #endif
         if let item = playingItem, item.kind == .live {
             // A channel keeps the engine it is given: its opening has its own plan.
-            attempts = PlaybackPlan.liveAttempts(urls: urls, preferred: ordered ?? chosen, remembered: liveMemory.choice(for: item), blind: blindURLs)
+            let offersHLS = urls.contains { LiveStreamChoice.form(of: $0) == .hls }
+            attempts = PlaybackPlan.liveAttempts(urls: urls, preferred: ordered ?? chosen, remembered: liveMemory.choice(for: item, offersHLS: offersHLS), blind: blindURLs)
         } else {
             // The chosen engine opens a film or an episode first; the other one takes over when it fails.
             attempts = PlaybackPlan.attempts(urls: urls, preferred: ordered, chosen: chosen)
@@ -851,10 +861,12 @@ final class PlaybackController: ObservableObject {
         #endif
         lastDiagnostic = ""
         // The picture of the tile goes on full screen: no second connection,
-        // and nothing to wait for. Its pixels are the proof that it plays.
+        // and nothing to wait for. Its pixels are the proof that it plays. One
+        // that still opens goes on too, where the plan begins with it.
         if playingItem?.kind == .live, let preview, preview.status != .failed,
            let media = preview.currentItem, let asset = media.asset as? AVURLAsset,
-           let playing = attempts.firstIndex(where: { $0.url == asset.url && $0.engine == .native }) {
+           let playing = attempts.firstIndex(where: { $0.url == asset.url && $0.engine == .native }),
+           playing == 0 || preview.timeControlStatus == .playing {
             let currentAttempt = attempts.remove(at: playing)
             attempts.insert(currentAttempt, at: 0)
             engine = .native
@@ -874,6 +886,51 @@ final class PlaybackController: ObservableObject {
 
     private var playsLive: Bool { playingItem?.kind == .live }
 
+    /// The player of Apple takes over a channel whose pictures VLC loses: it
+    /// decodes in the chip and holds more of the stream. Once for a channel,
+    /// and never where it has recently failed; what it shows is remembered.
+    private func handToApple(_ url: URL) {
+        guard attempts.indices.contains(index) else { return }
+        handedToApple = true
+        let current = attempts[index], next = PlaybackAttempt(url: url, engine: .native)
+        attempts = [next, current] + attempts.filter { $0 != current && $0 != next }
+        index = 0
+        openingStarted = Date()
+        startAttempt()
+    }
+
+    /// Where it would read the channel VLC shows badly.
+    private var appleAddress: URL? {
+        #if !os(macOS) || FLUX_MAC_VLC
+        guard !handedToApple, !opening, !openingTransportReader, transportCatchUpUntil == nil,
+              let item = playingItem, item.kind == .live, attempts.indices.contains(index), appleSetback == nil,
+              preferredEngine == nil, activeSettings.engine == .automatic, !recoveryMode,
+              progress.secondsBehindLive < 30, liveMemory.choice(for: item, offersHLS: true)?.engine != .vlc else { return nil }
+        let offered = attempts.first { $0.engine == .native && LiveStreamChoice.form(of: $0.url) == .hls }?.url
+        return offered ?? PlaybackPlan.hlsTwin(of: attempts[index].url)
+        #else
+        return nil
+        #endif
+    }
+
+    private var losesPictures: Bool {
+        #if !os(macOS) || FLUX_MAC_VLC
+        // A picture nobody can see is not shown: it is not lost either.
+        #if os(macOS)
+        let visible = surface?.window?.occlusionState.contains(.visible) == true
+        #else
+        let visible = UIApplication.shared.applicationState == .active
+        #endif
+        guard engine == .vlc, visible, !userPaused, pictureShown, let counts = vlcPlayer?.media?.statistics else {
+            pictureWatch = PictureWatch()
+            return false
+        }
+        return pictureWatch.falters(shown: Int(counts.displayedPictures), lost: Int(counts.lostPictures), at: ProcessInfo.processInfo.systemUptime)
+        #else
+        return false
+        #endif
+    }
+
     private var liveFailure: LiveFailure {
         if pictureMissed { return .pictureless }
         if let refusal { return .refused(refusal) }
@@ -882,6 +939,7 @@ final class PlaybackController: ObservableObject {
 
     private func startAttempt() {
         cancelEngine()
+        pictureWatch = PictureWatch()
         playbackError = nil
         // The cache of Réglages › Lecture, raised while this stream falters.
         if let id = playingItem?.id {
@@ -1091,7 +1149,8 @@ final class PlaybackController: ObservableObject {
         #endif
         // HLS must acquire its first segment before low-latency playback can take over.
         // Starting HLS with waiting disabled can leave AVPlayer at rate zero indefinitely.
-        player.automaticallyWaitsToMinimizeStalling = activeSettings.nativeWait || url.pathExtension.lowercased() == "m3u8"
+        // A channel keeps it: emptied, a player that does not wait stops for good.
+        player.automaticallyWaitsToMinimizeStalling = playsLive || activeSettings.nativeWait || url.pathExtension.lowercased() == "m3u8"
         playerObservation = nativePlayer.publisher(for: \.status, options: [.initial, .new])
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak nativePlayer] status in
@@ -1203,6 +1262,10 @@ final class PlaybackController: ObservableObject {
         self.vlcPlayer = vlcPlayer
         vlcPlayer.drawable = (view as? VLCOutputHost)?.renewVideoOutput() ?? view
         vlcPlayer.media = media
+        // An interlaced channel carries 50 pictures a second. Left to itself,
+        // VLC shows 25 of them; this gives them all for the same work, and for
+        // a third less on a modest machine.
+        vlcPlayer.setDeinterlace(.auto, withFilter: FluxDeviceClass.current.modest ? "bob" : "linear")
         vlcActive = true
         vlcPlayer.play()
         applyVolume()
@@ -1324,11 +1387,20 @@ final class PlaybackController: ObservableObject {
                     playing = false
                 }
                 #endif
-                if self.engine == .native, !self.activeSettings.nativeWait, self.player.automaticallyWaitsToMinimizeStalling,
-                   playing, self.player.currentTime().seconds > 0.1 {
-                    self.player.automaticallyWaitsToMinimizeStalling = false
-                }
                 let live = self.playsLive
+                if self.engine == .native, playing {
+                    // The cache of Réglages › Lecture is what it opens with.
+                    // Held to it afterwards, AVPlayer kept one to three seconds
+                    // of a channel, and froze at the first hole of the network;
+                    // left to itself it keeps twelve to twenty-four.
+                    if let media = self.player.currentItem, media.preferredForwardBufferDuration != 0 {
+                        media.preferredForwardBufferDuration = 0
+                    }
+                    if !live, !self.activeSettings.nativeWait, self.player.automaticallyWaitsToMinimizeStalling,
+                       self.player.currentTime().seconds > 0.1 {
+                        self.player.automaticallyWaitsToMinimizeStalling = false
+                    }
+                }
                 if self.durationSeconds > 30 && self.currentSeconds > 0 { nearEnd = self.currentSeconds >= self.durationSeconds - 1 }
                 // A film or an episode read to its end: told once, the position saved as complete.
                 if !live, started, !playing, !self.userPaused, let item = self.playingItem, self.endedItemID != item.id,
@@ -1396,6 +1468,10 @@ final class PlaybackController: ObservableObject {
                 #if os(tvOS)
                 if live, playing, !self.opening { self.matchLiveDisplay() }
                 #endif
+                if live, playing, self.losesPictures, let address = self.appleAddress {
+                    self.handToApple(address)
+                    return
+                }
                 if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
                 if started && self.userPaused { lastPlaying = Date() }
                 if started && !playing && !self.userPaused && self.endedItemID == nil && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
@@ -1555,7 +1631,7 @@ final class PlaybackController: ObservableObject {
     /// The form and the engine that have just shown this channel.
     private func rememberChannel(_ item: IPTVItem) {
         guard attempts.indices.contains(index), preferredEngine == nil, activeSettings.engine == .automatic, !recoveryMode,
-              liveMemory.remember(LiveStreamChoice(url: attempts[index].url, engine: engine), for: item),
+              liveMemory.remember(LiveStreamChoice(url: attempts[index].url, engine: engine), for: item, after: appleSetback),
               let data = try? JSONEncoder().encode(liveMemory) else { return }
         UserDefaults.standard.set(data, forKey: LiveStreamMemory.storageKey)
     }
@@ -1657,6 +1733,7 @@ final class PlaybackController: ObservableObject {
     /// form will show one, and its sound goes on under a message.
     private func recoverChannelPicture() -> Bool {
         pictureMissed = true
+        noteSetback(silent: false, transient: pictureSeen)
         let video = hasVideoTrack
         if audioOnlyFallback == nil, attempts.indices.contains(index), !video { audioOnlyFallback = attempts[index] }
         lastDiagnostic = "La piste audio joue mais le lecteur ne reçoit aucune image vidéo."
@@ -2049,6 +2126,7 @@ final class PlaybackController: ObservableObject {
             return
         }
         #endif
+        if opening, playsLive { noteSetback(silent: silent, transient: transient) }
         // Do not silently restart a movie after it was already playing.
         if opening {
             softwareVideoRetry = false
@@ -2064,6 +2142,14 @@ final class PlaybackController: ObservableObject {
             playbackError = reason
             attemptLabel = "Lecture interrompue"
         }
+    }
+
+    /// The HLS of this channel has not been shown by the player of Apple: what
+    /// VLC shows after it is remembered with that.
+    private func noteSetback(silent: Bool, transient: Bool) {
+        guard engine == .native, appleSetback != .lasting, attempts.indices.contains(index),
+              LiveStreamChoice.form(of: attempts[index].url) == .hls else { return }
+        appleSetback = .init(silent: silent, status: player.currentItem?.errorLog()?.events.last?.errorStatusCode, transient: transient)
     }
 
     private func cancelEngine() {

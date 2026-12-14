@@ -151,14 +151,15 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     }
 
     /// Transfer ownership of the open connection from the tile to the full-size player.
+    /// One that still opens goes too: pressed at once, a channel was opened twice.
     func takePlayingPlayer(for id: String) -> AVPlayer? {
         #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
         // A VLCKit preview cannot transfer its decoder: the full player opens
         // its own session over the addresses, and this preview is stopped.
         if engine == .vlc { return nil }
         #endif
-        guard previewedItemID == id, phase == .playing, let active = player,
-              active.currentItem?.status == .readyToPlay else { return nil }
+        guard previewedItemID == id, let active = player, let item = active.currentItem,
+              phase == .playing ? item.status == .readyToPlay : phase == .loading && item.status != .failed else { return nil }
         playerCleanup = nil
         stop()
         return active
@@ -225,7 +226,11 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
             Task { @MainActor [weak self, weak item] in
                 guard let self, let item, self.generation == token, self.attempt == attemptToken,
                       self.player?.currentItem === item, item.status == .failed else { return }
-                self.nativeFailed(after: index, generation: token, attempt: attemptToken)
+                // A server that refuses for now, as while it still counts the
+                // tile before, or a cut of the network: nothing of the channel.
+                let setback = LiveStreamMemory.Setback(silent: false, status: item.errorLog()?.events.last?.errorStatusCode,
+                                                       transient: OnDemandRecovery.isTransient(item.error))
+                self.nativeFailed(after: index, generation: token, attempt: attemptToken, late: setback == .passing)
             }
         }
         transportObservation = candidate.observe(\.timeControlStatus, options: [.new]) { [weak self, weak candidate] _, _ in
@@ -252,7 +257,7 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
             Task { @MainActor [weak self, weak item] in
                 guard let self, let item, self.generation == token, self.attempt == attemptToken,
                       self.player?.currentItem === item else { return }
-                self.nativeFailed(after: index, generation: token, attempt: attemptToken)
+                self.nativeFailed(after: index, generation: token, attempt: attemptToken, late: item.presentationSize.width > 0)
             }
         }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self, weak item] _ in
@@ -278,22 +283,29 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     private func armTimeout(index: Int, generation token: UUID, attempt attemptToken: UUID) {
         guard timeoutTask == nil else { return }
         #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
-        // VLCKit is given three seconds, not eight: the fallback is quick and
-        // the tile is never left dark for the whole wait in the void.
-        let wait: UInt64 = 3_000_000_000
+        let anotherEngine = true
         #else
-        let wait: UInt64 = 8_000_000_000
+        let anotherEngine = false
         #endif
         timeoutTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(nanoseconds: wait) } catch { return }
-            guard let self, !Task.isCancelled, self.generation == token, self.attempt == attemptToken,
-                  self.phase == .loading else { return }
-            #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
-            self.nativeFailed(after: index, generation: token, attempt: attemptToken)
-            #else
-            self.advance(after: index, generation: token)
-            #endif
+            let started = Date()
+            while true {
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+                guard let self, !Task.isCancelled, self.generation == token, self.attempt == attemptToken,
+                      self.phase == .loading else { return }
+                let patience = LivePatience.tile(hears: self.hearsStream, anotherEngine: anotherEngine, modest: FluxDeviceClass.current.modest)
+                guard Date().timeIntervalSince(started) >= patience else { continue }
+                self.nativeFailed(after: index, generation: token, attempt: attemptToken, late: anotherEngine)
+                return
+            }
         }
+    }
+
+    /// The playlist or the first segment of the channel has arrived.
+    private var hearsStream: Bool {
+        guard let item = player?.currentItem else { return false }
+        return item.status == .readyToPlay || !item.loadedTimeRanges.isEmpty
+            || (item.accessLog()?.events.last?.numberOfBytesTransferred ?? 0) > 0
     }
 
     /// A tile says "EN DIRECT" over a picture only: some channels give
@@ -317,13 +329,17 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     /// The native reader failed, or showed no picture on this address: with
     /// VLCKit linked, the same address goes to VLCKit, the AVPlayer fully
     /// closed first; elsewhere the next address is tried.
-    private func nativeFailed(after index: Int, generation token: UUID, attempt attemptToken: UUID) {
-        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
+    /// `late`: it has only taken its time, or met a bad moment, and the player
+    /// is not told that it cannot read the channel. It was, after three
+    /// seconds: the channel, then its whole category, opened with VLC from
+    /// there on (David, 13/12: « le flux est saccadé sur toutes les chaines »).
+    private func nativeFailed(after index: Int, generation token: UUID, attempt attemptToken: UUID, late: Bool = false) {
         guard generation == token, let request, request.urls.indices.contains(index) else { return }
         let url = request.urls[index]
         // The address was read without a picture by the native reader: the
         // main player will avoid the native reader for it too.
-        blind.insert(url)
+        if !late { blind.insert(url) }
+        #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
         // A callback that outlived the handover belongs to a decoder that is
         // already gone: only the native reader's own failures hand over. The
         // VLCKit attempt reports its own failure to the next address.
@@ -445,7 +461,6 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
 
     private func advance(after index: Int, generation token: UUID) {
         guard generation == token, let request else { return }
-        if request.urls.indices.contains(index) { blind.insert(request.urls[index]) }
         if request.urls.indices.contains(index + 1) { start(index: index + 1, generation: token) }
         else { releasePlayer(); phase = .failed }
     }

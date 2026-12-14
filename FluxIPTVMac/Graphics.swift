@@ -14,34 +14,8 @@ enum FluxGraphics {
     /// earlier version left in Fluide.
     static let lightFluidKey = "fluxiptv.quality.lightFluid.v1"
 
-    /// The model identifier, `AppleTV5,3` or `Mac14,2`; a simulator names
-    /// the one it stands for.
-    static let machine: String = {
-        var system = utsname()
-        uname(&system)
-        let raw = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"], !simulated.isEmpty {
-            return simulated
-        }
-        return raw
-    }()
-
-    static let device: FluxDeviceClass = {
-        #if os(tvOS)
-        let platform = FluxDeviceClass.Platform.tvOS
-        #elseif os(macOS)
-        let platform = FluxDeviceClass.Platform.macOS
-        #else
-        let platform = FluxDeviceClass.Platform.iOS
-        #endif
-        #if arch(arm64)
-        let silicon = true
-        #else
-        let silicon = false
-        #endif
-        return FluxDeviceClass.classify(machine: machine, memory: ProcessInfo.processInfo.physicalMemory,
-                                        platform: platform, appleSilicon: silicon)
-    }()
+    static var machine: String { FluxDeviceClass.machine }
+    static var device: FluxDeviceClass { .current }
 
     /// At launch, with « Automatique », the preset of this machine, once. The
     /// 0.9.3 had no such choice: what it turned off was chosen, and stays.

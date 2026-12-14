@@ -104,16 +104,24 @@ private enum PreviewVLCFailure: Error, CustomStringConvertible {
         print("VLC selection cut · the retired decoder stopped and the new channel plays.")
 
         // The address the native reader is refused falls over to VLCKit after
-        // the short native wait, and is marked blind for the native reader of
-        // the full player. The fake provider serves the same transport stream
-        // to VLCKit only, as the channels that once stayed on their logo.
+        // the short native wait. A refusal says nothing of the channel: the
+        // full player still asks its native reader. An address its server does
+        // not have is marked blind for it. The fake provider serves the same
+        // transport stream to VLCKit only, as the channels that once stayed on
+        // their logo.
+        let missing=guarded.deletingLastPathComponent().appendingPathComponent("missing")
+        preview.schedule(id:"missing",urls:[missing],delay:.one)
+        try await eventually("The preview did not reach VLCKit after the native reader found nothing.") {
+            preview.engine == .vlc && preview.phase == .playing
+        }
+        try require(preview.blindURLs(for:"missing").contains(missing),"The address the native reader could not show was not marked blind.")
         preview.schedule(id:"fallback",urls:[guarded],delay:.one)
         try await eventually("The fallback preview did not reach VLCKit after the native reader was refused.") {
             preview.engine == .vlc && preview.phase == .playing
         }
-        try require(preview.blindURLs(for:"fallback").contains(guarded),"The address the native reader could not show was not marked blind.")
+        try require(preview.blindURLs(for:"fallback").isEmpty,"An address refused for a moment was marked blind.")
         try require(preview.player == nil,"The fallback preview kept a native decoder beside VLCKit.")
-        print("VLC refused-native handover · the stream fell over to VLCKit and was marked blind.")
+        print("VLC refused-native handover · the stream fell over to VLCKit, and only a missing one was marked blind.")
 
         // The native reader still serves what it can read, and its decoder
         // transfers to the full player.
