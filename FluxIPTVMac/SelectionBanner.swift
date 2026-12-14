@@ -58,8 +58,12 @@ import UIKit
     /// of the list it comes from.
     func info(for item: IPTVItem) -> IPTVTitleInfo {
         if infoItemID == item.id, let info { return info }
-        return IPTVTitleInfo(item: item)
+        // Asked before, its summary comes with its name. The slowest machines
+        // lay out a story only where the selection stops.
+        return (FluxGraphics.device.modest ? nil : known(item)) ?? IPTVTitleInfo(item: item)
     }
+    /// What was already asked of the source of a title, without asking it.
+    var known: @MainActor (IPTVItem) -> IPTVTitleInfo? = { _ in nil }
 
     /// Follows the selected title, or none. `pictures`: whether the screen
     /// shows the artwork of its titles at all; `shade`: how dark its picture
@@ -119,6 +123,7 @@ struct SelectionFollower: View {
     let stage: SelectionStage
     let pictures: Bool
     let resolve: @MainActor (IPTVItem) async -> IPTVTitleInfo
+    var known: @MainActor (IPTVItem) -> IPTVTitleInfo? = { _ in nil }
     /// Once the selection rests, the background asking for its neighbours
     /// (chantier 3, David 7/12). It draws nothing either.
     var warm: @MainActor (IPTVItem) -> Void = { _ in }
@@ -136,6 +141,7 @@ struct SelectionFollower: View {
         Color.clear.frame(width: 0, height: 0)
             .allowsHitTesting(false).accessibilityHidden(true)
             .onChange(of: Key(id: item?.id, pictures: pictures, shade: shade), initial: true) { _, _ in
+                stage.known = known
                 stage.follow(item, pictures: pictures, shade: shade, resolve: resolve, warm: warm)
             }
     }

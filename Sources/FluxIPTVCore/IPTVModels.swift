@@ -272,9 +272,16 @@ public enum IPTVError: LocalizedError, Sendable {
     case serverError(Int)
     case missingCredentials
     case emptyCatalog
+    case subscriptionExpired
+    case subscriptionDisabled
+
+    /// The server was asked too often, and answers again after a rest.
+    public var asksToWait: Bool { if case .serverError(429) = self { return true } else { return false } }
 
     public var errorDescription: String? {
         switch self {
+        case .subscriptionExpired: return "Le fournisseur indique que l’abonnement a expiré."
+        case .subscriptionDisabled: return "Le fournisseur indique que l’abonnement est désactivé."
         case .invalidURL: return "Adresse incorrecte. Vérifiez l’URL complète du fournisseur."
         case .unsupportedProtocol: return "Seules les adresses HTTP et HTTPS sont acceptées."
         case .invalidPlaylist: return "La playlist ne contient aucun flux HTTP(S) utilisable."

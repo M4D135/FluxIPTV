@@ -74,6 +74,27 @@ public struct PersonalLibraryStore {
         public init(keys: [String: String] = [:], anchors: [String: String] = [:]) {
             self.keys = keys; self.anchors = anchors
         }
+        /// What was kept of a work goes on with the title that still stands at
+        /// its place, when the last list of `source` gives it another key.
+        /// `renamed`: the new key of each of those works.
+        public mutating func follow(_ versions: CatalogVersions, source: UUID, certain: Bool = false) -> (changed: Bool, renamed: [String: String]) {
+            let scope = source.uuidString + "|"
+            let lost = keys.filter { $0.value.hasPrefix(scope) && versions.representativeID(forKey: $0.value) == nil }
+            var renamed: [String: String] = [:], changed = false
+            for (id, former) in lost.sorted(by: { $0.key < $1.key }) where versions.continues(former, at: id, certain: certain) {
+                changed = true
+                guard let key = versions.key(for: id) else { keys.removeValue(forKey: id); continue }
+                keys[id] = key
+                // Versions that part: the one that holds the position leads.
+                if renamed[former] == nil || anchors[former] == id { renamed[former] = key }
+            }
+            for (id, former) in lost where keys[id] == former { if let key = renamed[former] { keys[id] = key } }
+            for (former, key) in renamed {
+                guard let anchor = anchors.removeValue(forKey: former) else { continue }
+                if anchors[key] == nil { anchors[key] = anchor }
+            }
+            return (changed, renamed)
+        }
     }
     private func referenceFile(_ profileID: String) throws -> URL {
         try PersonalLibraryValidation.id(profileID)

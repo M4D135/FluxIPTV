@@ -47,6 +47,34 @@ final class PersonalBackupTransferTests: XCTestCase {
         XCTAssertEqual(history.resumeSeconds(for: targetID), 65)
     }
 
+    /// A season kept in the dock left as a mark that nothing could read again.
+    func testASeasonOfTheDockComesBackWithItsSeries() throws {
+        func series(_ source: UUID) -> IPTVItem {
+            IPTVItem(id: source.uuidString + ":series:12", sourceID: source, name: "Série", group: "Séries", logoURL: nil, kind: .series,
+                     directURL: nil, xtreamStreamID: "12", fileExtension: nil)
+        }
+        var dock = DockShelf()
+        _ = dock.assign(DockShortcut(series: series(source), season: 3), to: [DockShelf.defaultSectionID])
+        _ = dock.assign(DockShortcut(item: series(source)), to: [DockShelf.defaultSectionID])
+        var profile = PersonalProfile(id: "principal", name: "Principal")
+        profile.portableState.dockSections = dock.sections.map { PersonalDockSection(id: $0.id, name: $0.name, itemIDs: $0.shortcuts.map(\.id)) }
+        var asked = Set<String>()
+        let known = target.uuidString + ":series:12"
+        let preview = try PersonalBackupTransfer.preview(try PersonalBackupTransfer.exporting([profile]),
+                                                         pairing: [source.uuidString.lowercased(): target]) { asked.insert($0); return $0 == known }
+        XCTAssertEqual(asked, [known])
+        XCTAssertEqual(preview.missing, 0)
+        _ = try PersonalLibraryDocument(profiles: preview.profiles, activeProfileID: "principal").validated()
+        func shortcuts(_ profile: PersonalProfile) -> [DockShortcut] {
+            DockShelf(portable: profile.portableState.dockSections, lookup: { $0 == known ? series(self.target) : nil }).sections[0].shortcuts
+        }
+        XCTAssertEqual(shortcuts(preview.profiles[0]), [DockShortcut(series: series(target), season: 3), DockShortcut(item: series(target))])
+        // Not found yet, it waits under its own reference, and comes back later.
+        let absent = try PersonalBackupTransfer.preview(try PersonalBackupTransfer.exporting([profile]), pairing: [source.uuidString.lowercased(): target]) { _ in false }
+        let later = try PersonalBackupTransfer.preview(try PersonalBackupTransfer.exporting(absent.profiles), pairing: [target.uuidString.lowercased(): target]) { $0 == known }
+        XCTAssertEqual(shortcuts(later.profiles[0]).map(\.season), [3, nil])
+    }
+
     func testImportedHistoryBeyondLegacyLimitSurvivesFirstPlaybackUpdate() {
         let rows = (0..<1050).map { PersonalProgress(id: String($0), seconds: 70, duration: 200, completed: false) }
         var restored = ViewingHistory(portable: rows)

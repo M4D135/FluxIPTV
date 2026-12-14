@@ -12,6 +12,8 @@ struct FluxIPTVApp: App {
     @StateObject private var playback = PlaybackController()
 
     init() {
+        // VLC writes the address of a stream that fails, with the account in it.
+        setenv("VLC_VERBOSE", "-1", 0)
         MediaThemePreferences.migrateLegacy(in: .standard)
         // The keys the 0.9.17 retired: the dock and the preview of a channel
         // start from their defaults after the update.

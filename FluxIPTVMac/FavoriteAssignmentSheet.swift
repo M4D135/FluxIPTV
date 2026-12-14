@@ -181,7 +181,7 @@ struct FavoriteAssignmentSheet: View {
                     VStack(alignment: .leading, spacing: Desk.pt(7)) {
                         if !dockChoices.isEmpty { heading("LISTES") }
                         ForEach(Array(lists.enumerated()), id: \.element.id) { index, preset in
-                            let chosen = preset.itemIDs.contains(item.id)
+                            let chosen = library.isFavorite(item, in: preset.id)
                             row("list-\(index)", symbol: chosen ? "checkmark.circle.fill" : "circle",
                                 tint: chosen ? .cyan : .secondary, title: preset.name,
                                 mark: preset.isDefault ? (chosen ? "star.fill" : "star") : nil) { toggle(preset) }
@@ -451,13 +451,13 @@ struct FavoriteAssignmentSheet: View {
                     ForEach(lists) { preset in
                         Button { toggle(preset) } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: preset.itemIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(preset.itemIDs.contains(item.id) ? Color.cyan : Color.secondary)
+                                Image(systemName: library.isFavorite(item, in: preset.id) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(library.isFavorite(item, in: preset.id) ? Color.cyan : Color.secondary)
                                 Text(LocalizedStringKey(preset.name)).frame(maxWidth: .infinity, alignment: .leading)
                                 if preset.isDefault { Image(systemName: "star.fill").foregroundStyle(.yellow) }
                             }.padding(12)
                         }.buttonStyle(.bordered)
-                            .accessibilityValue(preset.itemIDs.contains(item.id) ? "Sélectionnée" : "Non sélectionnée")
+                            .accessibilityValue(library.isFavorite(item, in: preset.id) ? "Sélectionnée" : "Non sélectionnée")
                     }
                     Button {
                         creating.toggle(); validationError = nil

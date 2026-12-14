@@ -61,6 +61,18 @@ public struct DockShortcut: Identifiable, Codable, Hashable, Sendable {
         title = place.isEmpty ? "\(series.name) · \(item.name)" : "\(series.name) · \(place)"
     }
 
+    /// The series and the number that the identifier of a season names: here,
+    /// or in a backup, which takes no « # » in an identifier.
+    static func season(of id: String) -> (series: String, number: Int)? {
+        if id.hasPrefix("season:") {
+            let parts = id.split(separator: ":", maxSplits: 2)
+            guard parts.count == 3, let number = Int(parts[1]), number >= 0 else { return nil }
+            return (String(parts[2]), number)
+        }
+        guard let mark = id.range(of: "#s", options: .backwards), let number = Int(id[mark.upperBound...]), number >= 0 else { return nil }
+        return (String(id[..<mark.lowerBound]), number)
+    }
+
     /// What tells a season or an episode from its series, on its icon.
     public var badge: String? {
         switch target {
@@ -417,7 +429,10 @@ public struct DockShelf: Codable, Equatable, Sendable {
         self.init()
         let imported = folders.map { folder in
             DockSection(id: folder.id, name: folder.name,
-                        shortcuts: folder.itemIDs.compactMap(lookup).map(DockShortcut.init(item:)),
+                        shortcuts: folder.itemIDs.compactMap { id in
+                            guard let (series, number) = DockShortcut.season(of: id) else { return lookup(id).map(DockShortcut.init(item:)) }
+                            return lookup(series).map { DockShortcut(series: $0, season: number) }
+                        },
                         isDefault: folder.id == Self.defaultSectionID, folded: folder.symbol == "folder",
                         parentID: folder.parentID, symbol: folder.symbol)
         }

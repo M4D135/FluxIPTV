@@ -245,6 +245,8 @@ final class TrailerSearchTests: XCTestCase {
         XCTAssertEqual(TrailerTitleMatch.readableName(ofCatalogueName: "FR - Avatar : La Voie de l’eau (2022) 4K"), "Avatar : La Voie de l’eau")
         XCTAssertEqual(TrailerTitleMatch.readableName(ofCatalogueName: "Le Fabuleux Destin d’Amélie Poulain [2001] MULTI"), "Le Fabuleux Destin d’Amélie Poulain")
         XCTAssertEqual(TrailerTitleMatch.readableName(ofCatalogueName: "1917"), "1917")
+        // An address carries the account of its user: it is the name of nothing.
+        XCTAssertEqual(TrailerTitleMatch.readableName(ofCatalogueName: "http://p.invalid:8080/movie/user/pass/42.mp4"), "")
         XCTAssertEqual(TrailerTitleMatch.bracketedYear(ofCatalogueName: "Blade Runner 2049 (2017)"), 2017)
         XCTAssertNil(TrailerTitleMatch.bracketedYear(ofCatalogueName: "1917"))
         XCTAssertEqual(TrailerTitleMatch.comparable("Astérix & Obélix : Mission Cléopâtre"), TrailerTitleMatch.comparable("Astérix et Obélix : Mission Cléopâtre"))

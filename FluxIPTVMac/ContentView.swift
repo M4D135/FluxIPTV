@@ -525,6 +525,8 @@ struct FluxScreen: View, Equatable {
     @State private var cinemaControls = true
     @State private var playerControlsTask: Task<Void, Never>?
     @State private var hoveredPlayerControls: Set<String> = []
+    /// A finger is on a key of the player (iPhone, iPad).
+    @State private var playerPressing = false
     /// Key of the bar under the pointer.
     @State private var hoveredPlayerButton: String?
     /// Languages of the media on screen, shown in place of the bar.
@@ -533,7 +535,9 @@ struct FluxScreen: View, Equatable {
     @State private var scrubbing = false
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var wasFullscreen = false
-    @State private var cinemaWindowNumber: Int?
+    #if os(macOS)
+    @State private var hostWindow = FluxHostWindow()
+    #endif
     @StateObject private var remoteInput = RemoteInputBridge()
     // Desk layout: dock, navigation column and panels drawn inside the window.
     @AppStorage(FluxDockPosition.storageKey) private var dockPosition: FluxDockPosition = .defaultValue
@@ -845,12 +849,17 @@ struct FluxScreen: View, Equatable {
         #endif
         return previewItem
     }
+    /// The films and the series have no such preview: their selection, which
+    /// moves with every press, does not start its task again.
     private var livePreviewKey: String {
-        "\(livePreviewAllowed)|\(livePreviewTarget?.id ?? "")|\(automaticLivePreview)|\(livePreviewDelay.rawValue)|\(library.selectedSourceID?.uuidString ?? "")"
+        let allowed = livePreviewAllowed
+        let channel = allowed ? livePreviewTarget.flatMap { $0.kind == .live ? $0.id : nil } : nil
+        return "\(allowed)|\(channel ?? "")|\(automaticLivePreview)|\(livePreviewDelay.rawValue)|\(library.selectedSourceID?.uuidString ?? "")"
     }
     #if os(macOS) || os(tvOS)
     private var liveCatalogueGuideKey: String {
-        "\(page == .catalogue && library.contentKind == .live && !showingLiveGuide && !modalOpen && scenePhase == .active)|\(previewItem?.id ?? "")|\(library.selectedSourceID?.uuidString ?? "")"
+        let shown = page == .catalogue && library.contentKind == .live && !showingLiveGuide && !modalOpen && scenePhase == .active
+        return "\(shown)|\(shown ? previewItem?.id ?? "" : "")|\(library.selectedSourceID?.uuidString ?? "")"
     }
     #endif
     private func revealCatalogItem(_ id: String) {
@@ -2029,8 +2038,29 @@ struct FluxScreen: View, Equatable {
         #if os(macOS)
         // The desk needs room for its three columns beside the dock.
         .frame(minWidth: page == .player ? 320 : usesDesk ? 1040 : 860, minHeight: page == .player ? 180 : usesDesk ? 620 : 540)
+        .background(FluxHostWindowReader(host: hostWindow))
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { notice in
+            if hostWindow.holds(notice) { hostWindow.changing(entering: true) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { notice in
+            guard hostWindow.holds(notice) else { return }
+            hostWindow.changed(entered: true)
+            // The green button of the window does what the key of the player
+            // does; the window that it took to full screen stays there.
+            if page == .player, !cinema, hostWindow.isFullScreen { wasFullscreen = true; cinema = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { notice in
-            if (notice.object as? NSWindow)?.windowNumber == cinemaWindowNumber { cinema = false; cinemaWindowNumber = nil }
+            guard hostWindow.holds(notice) else { return }
+            hostWindow.changing(entering: false)
+            cinema = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notice in
+            if hostWindow.holds(notice) { hostWindow.changed(entered: false) }
+        }
+        // The application outlives its window: a film went on, heard and not
+        // seen, with nothing left to stop it.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notice in
+            if hostWindow.holds(notice), page == .player { playback.stop() }
         }
         #endif
         #if os(iOS)
@@ -2157,6 +2187,9 @@ struct FluxScreen: View, Equatable {
                 if let way { return jumpZone(way) ? .handled : .ignored }
             }
             #endif
+            // Only a move repeats while its key is held: Space paused and
+            // played on, again and again.
+            if press.phase == .repeat, press.key == .return || press.key == .space || press.key == "f" { return .handled }
             if press.key == "f" && press.modifiers.contains([.command, .shift]) { dispatch(.fullscreen) }
             else if press.key == "f" && press.modifiers.contains(.command) {
                 #if os(macOS) || os(tvOS)
@@ -2614,7 +2647,7 @@ struct FluxScreen: View, Equatable {
         // The application left open checks the kept list of its source every hour (David, 7/12).
         .task {
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 3_600_000_000_000)
+                do { try await Task.sleep(nanoseconds: 3_600_000_000_000) } catch { return }
                 library.listRefreshCheck(playing: playback.playingItem != nil)
             }
         }
@@ -3185,7 +3218,6 @@ struct FluxScreen: View, Equatable {
                                },
                                close: { programmeGuide = nil })
                 .environmentObject(library)
-                .padding(Desk.screenMargins)
         }
         .transition(.opacity)
     }
@@ -3216,12 +3248,6 @@ struct FluxScreen: View, Equatable {
                 library.wantProgrammes(for: [item])
             }
             restoreProgrammeGuideFocus()
-        } else if page == .catalogue {
-            focusID = "live-guide"
-            systemFocus = "live-guide"
-            #if os(tvOS)
-            holdRemote(on: "live-guide") { page == .catalogue && !deskCovered && focusID == "live-guide" }
-            #endif
         }
     }
     #endif
@@ -4686,7 +4712,8 @@ struct FluxScreen: View, Equatable {
         .onChange(of: playback.playbackError) { _, _ in revealPlayerControls() }
         .onChange(of: playback.endedItemID) { _, ended in
             // An episode read to its end: the next one of the series follows (« Enchaîner les épisodes »).
-            guard ended != nil, playback.nextEpisodeEnabled, nextEpisodeTarget != nil else { return }
+            // Taken back before that, it goes on alone.
+            guard ended != nil, playback.nextEpisodeEnabled, nextEpisodeTarget != nil else { cancelNextEpisode(); return }
             startNextEpisodeCountdown()
         }
         .onChange(of: playback.playingItem?.id) { _, item in
@@ -4712,6 +4739,7 @@ struct FluxScreen: View, Equatable {
             zapListTask?.cancel(); zapListTask = nil; zapListVisible = false
             playerSettings = nil; playerTracks = false; hoveredPlayerButton = nil
             zapSurfing = false; zapBanner = false; programmePanel = false
+            leavePlayer()
         }
         .deskBoxed()
     }
@@ -5127,7 +5155,7 @@ struct FluxScreen: View, Equatable {
     private var zapBannerSelectedID: String? {
         let episodes = zapSeasonEpisodes
         return episodes.first { $0.id == playback.playingItem?.id }?.id
-            ?? episodes.first { $0.id == playback.history.episodeToResume(among: episodes.map(\.id)) }?.id
+            ?? playback.history.episodeToResume(among: episodes.map(\.id))
             ?? episodes.first?.id
     }
     /// The banner shows the season of the tab under the remote: its episodes
@@ -5331,7 +5359,13 @@ struct FluxScreen: View, Equatable {
     private var channelDrawer: some View {
         let playingID = zapPlayingID
         let anchor = zapFocusID ?? playingID
+        // The remote turns the pages by sixty; a pointer and a finger scroll,
+        // and stopped at the sixtieth channel.
+        #if os(tvOS)
         let size = 60
+        #else
+        let size = max(1, visibleSlice.items.count)
+        #endif
         let pageIndex = anchor.flatMap { visibleSlice.page(for: $0, size: size) } ?? 0
         let window = visibleSlice.window(page: pageIndex, size: size)
         return VStack(alignment: .leading, spacing: Desk.pt(10)) {
@@ -5377,7 +5411,7 @@ struct FluxScreen: View, Equatable {
                     .onChange(of: zapFocusID) { _, id in
                         // A pointer never moves the list under itself.
                         guard zapKeyboard, let id else { return }
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { reader.scrollTo("zap-\(id)", anchor: .center) }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { reader.scrollTo(id, anchor: .center); reader.scrollTo("zap-\(id)", anchor: .center) }
                     }
                     #endif
                 }
@@ -5658,7 +5692,11 @@ struct FluxScreen: View, Equatable {
                 .animation(stillMotion ? nil : .easeOut(duration: 0.14), value: lit)
             }
         }
+        #if os(iOS)
+        .buttonStyle(PlayerPressStyle { playerPressing = $0 })
+        #else
         .buttonStyle(FluxBareButtonStyle())
+        #endif
         .fluxFocus(nativeFocus, id: id).id(id)
         .accessibilityLabel(label.title).fluxHelp(label.title)
         .accessibilityIdentifier("player-\(id)")
@@ -5765,7 +5803,7 @@ struct FluxScreen: View, Equatable {
 
     private func playerButton(_ id: String) -> some View {
         let label = playerButtonLabel(id)
-        let hold: (() -> Void)? = id == "favorite-toggle" ? { if let item = playback.playingItem { quickFavorite(item) } } : nil
+        let hold: (() -> Void)? = id == "favorite-toggle" ? { if let item = playerFavorite { quickFavorite(item) } } : nil
         return FluxHoldButton(hold: hold, action: {
             pointerSelect(id)
             activateFocus()
@@ -5778,7 +5816,11 @@ struct FluxScreen: View, Equatable {
                                   compact: compactBar)
             }
         }
+        #if os(iOS)
+        .buttonStyle(PlayerPressStyle { playerPressing = $0 })
+        #else
         .buttonStyle(FluxBareButtonStyle())
+        #endif
         .fluxFocus(nativeFocus, id: id).id(id)
         .accessibilityLabel(label.title).fluxHelp(label.title)
         .accessibilityIdentifier("player-\(id)")
@@ -5820,20 +5862,27 @@ struct FluxScreen: View, Equatable {
         case "rewind": return (InterfaceLanguage.format("Reculer de %lld secondes", skip), "gobackward", "−" + InterfaceLanguage.format("%lld s", skip))
         case "forward": return (InterfaceLanguage.format("Avancer de %lld secondes", skip), "goforward", "+" + InterfaceLanguage.format("%lld s", skip))
         case "live-edge": label = ("Revenir au direct", "dot.radiowaves.left.and.right", "Direct")
-        case "playpause": label = playback.isPlaying ? ("Pause", "pause.fill", "Pause") : ("Lecture", "play.fill", "Lecture")
+        case "playpause": label = playback.pauses ? ("Pause", "pause.fill", "Pause") : ("Lecture", "play.fill", "Lecture")
         case "mute": label = playback.muted ? ("Rétablir le son", "speaker.slash.fill", "Son") : ("Couper le son", "speaker.wave.2.fill", "Son")
         case "zap-list": label = zapEpisodes ? ("Liste des épisodes", "list.bullet", "Épisodes") : ("Liste des chaînes", "list.bullet", "Chaînes")
         case "favorite-toggle":
-            let favorite = playback.playingItem.map { library.isFavorite($0) } ?? false
+            let favorite = playerFavorite.map { library.isFavorite($0) } ?? false
             label = ("Favoris et listes", favorite ? "star.fill" : "star", "Favori")
         case PlayerTracks.buttonID: label = ("Audio et sous-titres", "captions.bubble", "Langues")
         default: label = ("Réglages du lecteur", "gearshape", "Réglages")
         }
         return (InterfaceLanguage.text(label.title), label.icon, InterfaceLanguage.text(label.short))
     }
+    /// What the star of the player keeps: the series of an episode, which the
+    /// lists show. The episode itself, once kept, was found nowhere.
+    private var playerFavorite: IPTVItem? {
+        guard let item = playback.playingItem, item.kind == .series, !item.isSeriesCollection,
+              let series, item.id.hasPrefix(series.id) else { return playback.playingItem }
+        return series
+    }
     private func playerButtonActive(_ id: String) -> Bool {
         switch id {
-        case "favorite-toggle": return playback.playingItem.map { library.isFavorite($0) } ?? false
+        case "favorite-toggle": return playerFavorite.map { library.isFavorite($0) } ?? false
         case "mute": return playback.muted
         case "zap-list": return zapListVisible
         default: return false
@@ -5912,7 +5961,8 @@ struct FluxScreen: View, Equatable {
         guard playback.isPlaying, !playback.opening, playback.playbackError == nil, !playerCovered, !playerControlsHeld,
               hoveredPlayerControls.isEmpty, !scrubbing, !modalOpen, !voiceOverEnabled else { return }
         playerControlsTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: patient(playerControlsDelay))
+            // Never from under the finger: the key it presses would do nothing.
+            repeat { try? await Task.sleep(nanoseconds: patient(playerControlsDelay)) } while playerPressing && !Task.isCancelled
             guard !Task.isCancelled, page == .player, playback.isPlaying,
                   !playback.opening, playback.playbackError == nil, !playerCovered,
                   hoveredPlayerControls.isEmpty, !scrubbing, !modalOpen, !voiceOverEnabled else { return }
@@ -6398,12 +6448,9 @@ struct FluxScreen: View, Equatable {
                 let asked = result.first { $0.number == wanted && wanted != nil }
                     ?? episodeID.flatMap { id in result.first { $0.episodes.contains { $0.id == id } } }
                 let candidates = (asked.map { [$0] } ?? result).flatMap(\.episodes)
-                let history = playback.history
-                let resume = candidates.compactMap { episode -> ViewingHistory.Entry? in
-                    guard let entry = history.entries[episode.id], entry.resumable else { return nil }
-                    return entry
-                }.max { $0.updated < $1.updated }
-                let nextID = episodeID ?? resume?.id ?? candidates.first { history.entries[$0.id]?.completed != true }?.id
+                // As on its fiche: an episode left halfway long ago no longer
+                // comes before the one that follows the last one seen.
+                let nextID = episodeID ?? playback.history.episodeToResume(among: candidates.map(\.id))
                 let shown = asked ?? result.first { season in season.episodes.contains { $0.id == nextID } } ?? result.first
                 seasons = result; seasonNumber = shown?.number; episodesLoading = false
                 if let shown {
@@ -6430,7 +6477,7 @@ struct FluxScreen: View, Equatable {
         let item = library.preferredVersion(for: requested)
         library.rememberIdentity(of: item)
         guard !item.isSeriesCollection else { loadSeries(item); return }
-        if item.kind != .live, playback.resumeEnabled, let seconds = playback.history.resumeSeconds(for: library.historyID(for: item)) {
+        if item.kind != .live, playback.resumeEnabled, let seconds = playback.resumeSeconds(for: item) {
             resumeChoice = ResumeChoice(item: item, seconds: seconds)
         } else {
             beginPlayback(item, fromBeginning: false)
@@ -6751,6 +6798,18 @@ struct FluxScreen: View, Equatable {
         cancelNextEpisode()
         adjacent(1)
     }
+    /// The player is left: an episode counted down behind another page opened
+    /// over it, the offer about a season waited for the next title, and the
+    /// guide of the channels, no longer drawn, kept every key to itself.
+    private func leavePlayer() {
+        cancelNextEpisode()
+        dismissEarlierOffer()
+        followingEpisode = false
+        #if os(macOS) || os(tvOS)
+        guideWatchItem = nil
+        if programmeGuide != nil { programmeGuide = nil }
+        #endif
+    }
     /// Started in the middle of a season (David, 9/12): the episodes before it that were never
     /// marked are offered to be marked as watched; once answered, not again for that season.
     private func offerEarlierEpisodes() {
@@ -6844,7 +6903,7 @@ struct FluxScreen: View, Equatable {
         }
         playItem(target)
     }
-    private func home() { playerControlsTask?.cancel(); seriesTask?.cancel(); seriesTask=nil; cancelEntrance(); dismissCaseImmediately(); if cinema { toggleCinema(restoringPreviousWindow: true) }; playback.stop(); page = .catalogue; series = nil; seasons = []; seasonNumber=nil; episodesLoading=false; episodesFailed=false; seriesRequest = UUID(); focusID = "tab-\(library.contentKind.rawValue)" }
+    private func home() { leavePlayer(); playerControlsTask?.cancel(); seriesTask?.cancel(); seriesTask=nil; cancelEntrance(); dismissCaseImmediately(); if cinema { toggleCinema(restoringPreviousWindow: true) }; playback.stop(); page = .catalogue; series = nil; seasons = []; seasonNumber=nil; episodesLoading=false; episodesFailed=false; seriesRequest = UUID(); focusID = "tab-\(library.contentKind.rawValue)" }
     private func back() {
         if entranceItem != nil { cancelEntrance(); return }
         if nextEpisodeCountdown != nil { cancelNextEpisode(); return }
@@ -6901,6 +6960,7 @@ struct FluxScreen: View, Equatable {
         }
     }
     private func stopPlayback() {
+        leavePlayer()
         playerControlsTask?.cancel(); playerControlsTask = nil
         if cinema { toggleCinema(restoringPreviousWindow: true) }
         let lastItem = playback.playingItem
@@ -6910,7 +6970,9 @@ struct FluxScreen: View, Equatable {
         #endif
         page = series == nil ? .catalogue : .series
         if let collection = series {
-            if let season=seasons.first(where:{$0.number == seasonNumber}) ?? seasons.first {showSeason(season,episodeID:lastItem?.id, returning: usesDesk)}
+            // The season of the episode left, which another one may have begun.
+            let left = lastItem.flatMap { item in seasons.first { $0.episodes.contains { $0.id == item.id } } }
+            if let season=left ?? seasons.first(where:{$0.number == seasonNumber}) ?? seasons.first {showSeason(season,episodeID:lastItem?.id, returning: usesDesk)}
             else {loadSeries(collection)}
         }
         else if let item = lastItem, item.kind == .movie { showCase(item, returning: usesDesk) }
@@ -6934,8 +6996,13 @@ struct FluxScreen: View, Equatable {
         #if !os(tvOS)
         guard page == .player else { return }
         #if os(macOS)
-        if cinema { if (!restoringPreviousWindow || !wasFullscreen), let w = NSApp.windows.first(where: { $0.windowNumber == cinemaWindowNumber }), w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }; cinemaWindowNumber = nil; cinema = false }
-        else if let w = NSApp.keyWindow { wasFullscreen = w.styleMask.contains(.fullScreen); cinemaWindowNumber = w.windowNumber; cinema = true; if !wasFullscreen { w.toggleFullScreen(nil) } }
+        if cinema {
+            if !restoringPreviousWindow || !wasFullscreen { hostWindow.setFullScreen(false) }
+            cinema = false
+        } else if NSApp.keyWindow != nil, hostWindow.window != nil {
+            wasFullscreen = hostWindow.isFullScreen; cinema = true
+            hostWindow.setFullScreen(true)
+        }
         #else
         cinema.toggle()
         #endif
@@ -6986,6 +7053,9 @@ struct FluxScreen: View, Equatable {
             // and the dock have their own zones.
             var toolbar: [String] = deskHeaderIDs
             toolbar.append(DeskZone.searchID)
+            #if os(macOS)
+            toolbar += favoriteListKeys
+            #endif
             toolbar.append("catalog-axis")
             if library.selectedSourceID != nil && !library.isLoading { toolbar.append("reload") }
             rows.append(toolbar)
@@ -7230,7 +7300,10 @@ struct FluxScreen: View, Equatable {
         #endif
         case PlayerTracks.buttonID: openPlayerTracks()
         case PlayerTracks.closeID: closePlayerTracks()
-        case "favorite-toggle": if let item = playback.playingItem { chooseFavorites(item) }
+        case "favorite-toggle":
+            if let item = playerFavorite {
+                chooseFavorites(item, episode: item.isSeriesCollection ? playback.playingItem : nil)
+            }
         case "zap-list": if zapListVisible { closeZapList() } else { openZapList(keyboard: remoteNavigationActive, fromKey: true) }
         case "live-watch": if let item = previewItem { playItem(item) }
         case "live-favorite": if let item = previewItem { chooseFavorites(item) }
@@ -7457,6 +7530,7 @@ extension FluxScreen {
             FluxBrowseReader(selection: browse) {
                 SelectionFollower(item: selectionTitle, stage: selectionStage, pictures: artworkEnabled,
                                   resolve: { [library] item in await library.info(for: item) },
+                                  known: { [library] item in library.knownInfo(for: item) },
                                   warm: { [library] item in library.warmInfoNeighbors(of: item) })
             }
             #if FLUX_CATALOG_UI_TESTING
@@ -7908,7 +7982,10 @@ extension FluxScreen {
         // 1,000 titles, and sorting them all took 0.12 to 0.47 ms on a Mac
         // at each move of the remote; kept in one reading, 11 to 21 µs,
         // compiled as a whole module (bench of the 0.9.10).
-        let unfinished = playback.history.entries.values.lazy.filter(\.resumable).sortedPrefix(12) { $0.updated > $1.updated }
+        // Those of this source only: twelve films of another one hid them.
+        let origin = source?.uuidString
+        let unfinished = playback.history.entries.values.lazy.filter { $0.resumable && $0.mayBelong(to: origin) }
+            .sortedPrefix(12) { $0.updated > $1.updated }
         for entry in unfinished {
             if let recent = shelf.recent(played: entry.id, sourceID: source) { return recent }
             if let item = library.catalogItem(id: entry.id), item.kind == .movie, item.sourceID == source { return DockShortcut(item: item) }
@@ -8439,7 +8516,9 @@ extension FluxScreen {
             // without adding that section to the navigation history.
             let fromHome = page == .home
             if fromHome { showSection(library.contentKind, fromTheTop: false) }
-            search(recordingOrigin: !fromHome)
+            // Nor does Back: the screen it leaves went after this one, and the
+            // next Back returned to it, then here again, without end.
+            search(recordingOrigin: !fromHome && !returning)
         case .favorites: enterFavorites()
         case .settings: openSettings()
         }
@@ -9031,6 +9110,20 @@ extension FluxScreen {
         }
         if id == DeskZone.backID { deskLeaveScreen(); return true }
         if id == DeskZone.homeID { showHome(); return true }
+        #if os(macOS)
+        if favoriteListKeys.contains(id) {
+            actOnFavoriteList(id)
+            // The keys that answer stand where the one just pressed did.
+            if !favoriteListKeys.contains(id), !renamingList, let next = favoriteListKeys.first {
+                focusID = next
+                Task { @MainActor in
+                    await Task.yield()
+                    if focusID == next { systemFocus = next }
+                }
+            }
+            return true
+        }
+        #endif
         // The panels that fold away, and the keys under the last row of a page (0.9.12).
         if let panel = DeskPanel.allCases.first(where: { $0.foldID == id }) { setDeskPanel(panel, folded: true); return true }
         if let panel = DeskPanel.allCases.first(where: { $0.unfoldID == id }) { setDeskPanel(panel, folded: false); return true }
@@ -9489,7 +9582,7 @@ extension FluxScreen {
             if item.kind == .live, let playing = livePreview.takePlayingPlayer(for: item.id) { homeMemory.keepPicture(playing, of: item.id) }
             // Where a film begins is asked on the home screen, which stays.
             if let resume = tile.resume, resume.target == .film, playback.resumeEnabled,
-               let film = dockItem(resume), let seconds = playback.history.resumeSeconds(for: library.historyID(for: film)) {
+               let film = dockItem(resume), let seconds = playback.resumeSeconds(for: film) {
                 resumeChoice = ResumeChoice(item: film, seconds: seconds, home: origin)
                 return
             }
@@ -9506,7 +9599,9 @@ extension FluxScreen {
     /// Back from what a tile opened: the home screen, on that tile.
     private func returnsHome() -> Bool {
         guard let tile = homeReturn else { return false }
-        showHome()
+        showHome(returningFrom: tile.destination)
+        // A film that is over has left its shelf: the remote stays on the icon.
+        refreshHomeShelves()
         homeVisited.formUnion([homeItem, tile.destination])
         homeDestination = tile.destination
         restOnHomeTile(tile)
@@ -9536,14 +9631,14 @@ extension FluxScreen {
         let dock: [DockSection]
         let lists: [FavoritePreset]
         let queries: [String]
-        let watched: Date?
+        let watched: Int
         let personalRevision: UUID
     }
     private var homeContents: HomeContents {
         let shelf = library.visibleDockShelf
         return HomeContents(source: library.selectedSourceID, revision: library.browsingRevision, loading: library.isLoading,
                      recents: shelf.recents, dock: shelf.sections, lists: library.presets.lists, queries: library.recentSearches,
-                     watched: playback.history.entries.values.lazy.map(\.updated).max(), personalRevision: library.personalRevision)
+                     watched: playback.historyRevision, personalRevision: library.personalRevision)
     }
 
     /// What the home screen says of the icon being pointed at: a
@@ -9688,7 +9783,9 @@ extension FluxScreen {
                     FluxBackdrop(theme: theme(for: stageKind(space)))
                     // Several screens mounted together share the memory of
                     // one picture in full size.
-                    FluxSpaceStage(space: space, kind: stageKind(space), pixelLimit: 2560, active: space == shown)
+                    // An Apple TV HD keeps ready those of the three kinds only.
+                    FluxSpaceStage(space: space, kind: stageKind(space), pixelLimit: 2560, active: space == shown,
+                                   ahead: !FluxGraphics.device.modest || [.live, .movie, .series].contains(space))
                 }
                 .opacity(space == shown ? 1 : 0)
             }
@@ -10505,14 +10602,43 @@ extension FluxScreen {
         if let created = library.presets.lists(for: kind).first(where: { !before.contains($0.id) }) { selectFavoriteList(created) }
     }
 
+    /// The keys of the list of favourites on screen, in the order of the line:
+    /// the arrows of a Mac went from the search past them.
+    private var favoriteListKeys: [String] {
+        guard favoritesMode, let preset = library.selectedPreset else { return [] }
+        if renamingList { return preset.isDefault ? [] : ["favorite-rename-save", "favorite-rename-cancel"] }
+        if confirmingListDeletion { return preset.isDefault ? [] : ["favorite-delete-cancel", "favorite-delete-confirm"] }
+        return ["favorite-dock"] + (preset.isDefault ? [] : ["favorite-rename", "favorite-delete"])
+    }
+    private func actOnFavoriteList(_ id: String) {
+        guard let preset = library.selectedPreset else { return }
+        switch id {
+        case "favorite-dock": library.setDockStack(preset.id, shown: !library.visibleDockShelf.showsStack(preset.id))
+        case "favorite-rename":
+            listNameInvalid = false; newListName = preset.name; renamingList = true
+            Task { @MainActor in
+                await Task.yield()
+                listNameFocus = true
+            }
+        case "favorite-rename-save": renameList(preset)
+        case "favorite-rename-cancel": renamingList = false
+        case "favorite-delete": confirmingListDeletion = true
+        case "favorite-delete-cancel": confirmingListDeletion = false
+        case "favorite-delete-confirm":
+            let kind = preset.kind
+            library.deletePreset(preset)
+            confirmingListDeletion = false
+            if let fallback = library.presets.lists(for: kind).first { selectFavoriteList(fallback) }
+        default: break
+        }
+    }
+
     /// A list created by the user can be renamed or removed from its own screen.
     @ViewBuilder private var favoriteListActions: some View {
         if favoritesMode, let preset = library.selectedPreset, !renamingList, !confirmingListDeletion {
             // Any list can stand in the dock as a folder.
             let shown = library.visibleDockShelf.showsStack(preset.id)
-            navButton(shown ? "Retirer du dock" : "Dossier dans le dock", icon: "dock.rectangle", id: "favorite-dock", active: shown) {
-                library.setDockStack(preset.id, shown: !shown)
-            }
+            navButton(shown ? "Retirer du dock" : "Dossier dans le dock", icon: "dock.rectangle", id: "favorite-dock", active: shown) { actOnFavoriteList("favorite-dock") }
         }
         if favoritesMode, let preset = library.selectedPreset, !preset.isDefault {
             if renamingList {
@@ -10523,26 +10649,15 @@ extension FluxScreen {
                     .padding(.horizontal, Desk.pt(12)).padding(.vertical, Desk.pt(9)).frame(width: Desk.pt(220))
                     .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: Desk.pt(12)))
                     .overlay { RoundedRectangle(cornerRadius: Desk.pt(12)).strokeBorder(listNameInvalid ? Color.orange : .white.opacity(0.12), lineWidth: 1) }
-                navButton("Enregistrer", icon: "checkmark", id: "favorite-rename-save") { renameList(preset) }
-                navButton("Annuler", icon: "xmark", id: "favorite-rename-cancel", iconOnly: true) { renamingList = false }
+                navButton("Enregistrer", icon: "checkmark", id: "favorite-rename-save") { actOnFavoriteList("favorite-rename-save") }
+                navButton("Annuler", icon: "xmark", id: "favorite-rename-cancel", iconOnly: true) { actOnFavoriteList("favorite-rename-cancel") }
             } else if confirmingListDeletion {
                 Text("Supprimer cette liste ?").font(Desk.font(.callout, .semibold))
-                navButton("Annuler", icon: "xmark", id: "favorite-delete-cancel") { confirmingListDeletion = false }
-                navButton("Supprimer", icon: "trash", id: "favorite-delete-confirm", active: true) {
-                    let kind = preset.kind
-                    library.deletePreset(preset)
-                    confirmingListDeletion = false
-                    if let fallback = library.presets.lists(for: kind).first { selectFavoriteList(fallback) }
-                }
+                navButton("Annuler", icon: "xmark", id: "favorite-delete-cancel") { actOnFavoriteList("favorite-delete-cancel") }
+                navButton("Supprimer", icon: "trash", id: "favorite-delete-confirm", active: true) { actOnFavoriteList("favorite-delete-confirm") }
             } else {
-                navButton("Renommer", icon: "pencil", id: "favorite-rename") {
-                    listNameInvalid = false; newListName = preset.name; renamingList = true
-                    Task { @MainActor in
-                        await Task.yield()
-                        listNameFocus = true
-                    }
-                }
-                navButton("Supprimer", icon: "trash", id: "favorite-delete", iconOnly: true) { confirmingListDeletion = true }
+                navButton("Renommer", icon: "pencil", id: "favorite-rename") { actOnFavoriteList("favorite-rename") }
+                navButton("Supprimer", icon: "trash", id: "favorite-delete", iconOnly: true) { actOnFavoriteList("favorite-delete") }
             }
         }
     }

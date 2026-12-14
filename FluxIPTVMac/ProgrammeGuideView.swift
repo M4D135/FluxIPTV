@@ -1083,7 +1083,6 @@ struct ProgrammeGuideView: View {
 
     private func channelRow(_ channel: IPTVItem, now: Date) -> some View {
         let programmes = visibleProgrammes(channel)
-        let isLoadingRow = library.isGuideOnDemand && library.isLoadingProgrammes(for: channel)
         let channelListing = Listing(channel: channel, programme: nil)
         let isFav = library.isFavorite(channel)
         let cellShape = RoundedRectangle(cornerRadius: Desk.tv(10), style: .continuous)
@@ -1129,7 +1128,7 @@ struct ProgrammeGuideView: View {
                     cellShape.fill(.white.opacity(0.035))
                         .overlay(cellShape.strokeBorder(.white.opacity(0.06), lineWidth: 0.5).allowsHitTesting(false))
                     if programmes.isEmpty {
-                        Text(InterfaceLanguage.text(isLoadingRow ? "Chargement…" : "Programme non communiqué"))
+                        Text(InterfaceLanguage.text(library.programmesMissing(for: channel)))
                             .lineLimit(1)
                             .font(Desk.font(.caption))
                             .foregroundStyle(.secondary)
@@ -1293,7 +1292,7 @@ struct ProgrammeGuideView: View {
                         .font(Desk.font(.headline, .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text(InterfaceLanguage.text("Programme non communiqué"))
+                    Text(InterfaceLanguage.text(library.programmesMissing(for: listing.channel)))
                         .font(Desk.font(.caption))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -1371,7 +1370,7 @@ struct ProgrammeGuideView: View {
                     .frame(maxHeight: Desk.tv(220))
                 }
             } else {
-                Text(InterfaceLanguage.text("Programme non communiqué"))
+                Text(InterfaceLanguage.text(library.programmesMissing(for: listing.channel)))
                     .font(Desk.font(.title3, .semibold))
                     .foregroundStyle(.secondary)
             }

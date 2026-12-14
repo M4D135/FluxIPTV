@@ -117,6 +117,84 @@ final class CatalogProjectionTests: XCTestCase {
         XCTAssertEqual(merged.resumeSeconds(for: hd.id),150); XCTAssertEqual(merged.entries[hd.id]?.completed,false)
     }
 
+    /// « Johnny English » was taken for a version of « Johnny » in English,
+    /// and « La Longue Marche » for the long cut of a film.
+    func testALanguageInANameIsNoLabelAndALabelStillIs() {
+        func merged(_ a: String, _ b: String) -> Bool {
+            let titles = [movie("a", a, year: "", tmdb: nil), movie("b", b, year: "", tmdb: nil)]
+            return CatalogIndex(titles).unfiltered(.movie).all.items.count == 1
+        }
+        XCTAssertFalse(merged("Johnny English (2003)", "Johnny (2003)"))
+        XCTAssertTrue(merged("Johnny English (2003) 1080p", "FR - Johnny English (2003)"))
+        XCTAssertTrue(merged("Dune FRENCH (2021)", "Dune (2021)"))
+        XCTAssertTrue(merged("Dune | English (2021)", "Dune (2021)"))
+        XCTAssertTrue(merged("Dune TRUEFRENCH HD (2021)", "Dune (2021)"))
+        XCTAssertTrue(merged("Dune (2021 VF) HD", "Dune (2021)"))
+        XCTAssertTrue(merged("Dune (VF)(2021)", "Dune (2021)"))
+        XCTAssertFalse(merged("Archives (1914-1918) (2021)", "Archives (2021)"))
+        func works(_ a: String, _ b: String) -> Int { CatalogIndex([movie("a", a), movie("b", b)]).unfiltered(.movie).all.items.count }
+        XCTAssertEqual(works("La Longue Marche", "The Long Walk"), 1)
+        XCTAssertEqual(works("Film version longue", "Film"), 2)
+    }
+
+    /// The list learned the director of a film, or its number: its key
+    /// changed, and its position, its shortcut and its version were lost.
+    func testWhatIsKeptOfAWorkFollowsItsNewKey() throws {
+        let first = movie("42", "Dune (2021)", year: "", tmdb: nil), other = movie("50", "Dune (2021) 4K", year: "", tmdb: nil)
+        let before = CatalogIndex([first, other]).versions
+        let key = try XCTUnwrap(before.key(for: "42"))
+        var choices = CatalogVersionPreferences()
+        XCTAssertTrue(choices.choose("50", for: first, in: before))
+        let kept = PersonalLibraryStore.WorkReferences(keys: ["42": key, "50": key, "gone": key], anchors: [key: "50"])
+        for next in [[movie("42", "Dune (2021)", year: "", tmdb: nil, director: "Denis Villeneuve"), other],
+                     [movie("42", "Dune (2021)", year: "", tmdb: "438631"), movie("50", "Dune (2021) 4K", year: "", tmdb: "438631")],
+                     [movie("42", "Dune : première partie (2021)", year: "", tmdb: nil), movie("50", "Dune : première partie (2021) 4K", year: "", tmdb: nil)]] {
+            let versions = CatalogIndex(next).versions
+            var references = kept, pref = choices
+            let followed = references.follow(versions, source: source)
+            let now = try XCTUnwrap(versions.key(for: "42"))
+            XCTAssertNotEqual(now, key)
+            XCTAssertTrue(followed.changed)
+            XCTAssertEqual(followed.renamed, [key: now])
+            XCTAssertEqual(references.keys, ["42": now, "50": now, "gone": now])
+            XCTAssertEqual(references.anchors, [now: "50"])
+            XCTAssertTrue(pref.follow(followed.renamed))
+            XCTAssertEqual(versions.choice(for: next[0], preferences: pref).id, "50")
+            // Nothing more to follow the next time.
+            XCTAssertFalse(references.follow(versions, source: source).changed)
+        }
+    }
+
+    /// The provider gave the place to another film: what was kept is not its.
+    func testANumberGivenToAnotherTitleKeepsNothingOfTheFormer() throws {
+        let named = try XCTUnwrap(CatalogIndex([movie("42", "Dune (2021)", year: "", tmdb: nil)]).versions.key(for: "42"))
+        let numbered = try XCTUnwrap(CatalogIndex([movie("42", "Dune", tmdb: "438631")]).versions.key(for: "42"))
+        let another = CatalogIndex([movie("42", "Alien (1979)", year: "", tmdb: "348")]).versions
+        for key in [named, numbered] {
+            XCTAssertFalse(another.continues(key, at: "42"))
+            var references = PersonalLibraryStore.WorkReferences(keys: ["42": key], anchors: [key: "42"])
+            XCTAssertFalse(references.follow(another, source: source).changed)
+            XCTAssertEqual(references.keys, ["42": key])
+        }
+        // Another source, or a title no longer listed, is left alone.
+        XCTAssertFalse(another.continues(named, at: "43"))
+        var elsewhere = PersonalLibraryStore.WorkReferences(keys: ["42": named], anchors: [:])
+        XCTAssertFalse(elsewhere.follow(another, source: UUID()).changed)
+    }
+
+    func testAChannelGoesOnThroughAnotherCategoryOrGuide() throws {
+        func channel(_ name: String, group: String, guide: String?) -> IPTVItem {
+            IPTVItem(id: "7", sourceID: source, name: name, group: group, logoURL: nil, kind: .live, directURL: nil,
+                     xtreamStreamID: "7", fileExtension: nil, epgChannelID: guide)
+        }
+        let former = try XCTUnwrap(CatalogIndex([channel("BE | RTL TVI HD", group: "BE | Belgique", guide: "rtl.be")]).versions.key(for: "7"))
+        func goesOn(_ item: IPTVItem) -> Bool { CatalogIndex([item]).versions.continues(former, at: "7") }
+        XCTAssertTrue(goesOn(channel("BE | RTL TVI HD", group: "BE | Généralistes", guide: "rtl.be")))
+        XCTAssertTrue(goesOn(channel("BE | RTL TVI FHD", group: "BE | Belgique", guide: "rtltvi.be")))
+        XCTAssertTrue(goesOn(channel("BE | RTL TVI", group: "BE | Belgique", guide: nil)))
+        XCTAssertFalse(goesOn(channel("BE | La Une HD", group: "BE | Belgique", guide: "laune.be")))
+    }
+
     func testPreviousSourceCannotAliasAnAbsentIDAndEpisodesStaySeparate() {
         let previous = CatalogVersions([movie("old","Film HD")])
         let changedSource = CatalogVersions([movie("new","Film HD",source: UUID())], previous: previous)

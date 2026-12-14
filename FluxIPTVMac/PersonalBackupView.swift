@@ -222,6 +222,12 @@ struct PersonalBackupView: View {
                     let f = try encoder.encode(FavoritePresets(portable: p.portableState.favoriteLists))
                     let d = try encoder.encode(DockShelf(portable: p.portableState.dockSections, lookup: { resolvedItems[$0] }))
                     let h = try encoder.encode(history)
+                    #if os(tvOS)
+                    // tvOS stops an application whose preferences pass 1 MiB.
+                    guard f.count + d.count + h.count + settings.count <= PersonalLibraryStore.preferencesBudget else {
+                        throw PersonalLibraryError.invalid("Écriture du profil impossible.")
+                    }
+                    #endif
                     defaults.set(f, forKey: "fluxiptv.favoritePresets.v2")
                     defaults.set(d, forKey: DockShelf.storageKey)
                     defaults.set(h, forKey: "fluxiptv.history.v1")

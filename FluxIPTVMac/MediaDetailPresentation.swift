@@ -76,6 +76,8 @@ struct MediaDetailPresentation: View {
     @State private var trailerPlan: TrailerPlan?
     @State private var seasons: [IPTVSeason] = []
     @State private var selectedEpisodeID: String?
+    /// What the episodes were last opened for.
+    @State private var openedFor: String?
     @State private var seasonLoading = false
     @State private var seasonFailed = false
     @State private var seasonReload = UUID()
@@ -122,6 +124,7 @@ struct MediaDetailPresentation: View {
         self.isFavorite = isFavorite
         self.remoteEvent = remoteEvent
         self.credits = credits
+        titleCredits = credits.fillingMissing(from: IPTVTitleCredits(details: details))
         self.info = info
         self.initialSeasons = initialSeasons
         self.initialSeasonNumber = initialSeasonNumber
@@ -163,9 +166,8 @@ struct MediaDetailPresentation: View {
         let value = details.synopsis?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return value.isEmpty ? InterfaceLanguage.text("Aucune description fournie pour ce titre.") : value
     }
-    private var titleCredits: IPTVTitleCredits {
-        credits.fillingMissing(from: IPTVTitleCredits(details: details))
-    }
+    /// Read by seven parts of the fiche each time it is drawn: put together once.
+    private let titleCredits: IPTVTitleCredits
     /// The first countries of the title, as its provider writes them.
     private var shownCountry: String? {
         let countries = TitleFacts.genres(info?.country, limit: 2)
@@ -855,6 +857,11 @@ struct MediaDetailPresentation: View {
             else { result = initialSeasons }
             guard !Task.isCancelled else { return }
             seasons = result; seasonLoading = false
+            // An episode marked as seen changes what the others say of
+            // themselves: the one chosen stays chosen.
+            let opening = "\(item.id)|\(initialSeasonNumber.map(String.init) ?? "")|\(initialEpisodeID ?? "")"
+            if openedFor == opening, episodes.contains(where: { $0.id == selectedEpisodeID }) { return }
+            openedFor = opening
             // The episode asked for; else the one to go on with in this season.
             selectedEpisodeID = episodes.first(where: { $0.id == initialEpisodeID })?.id
                 ?? playback.history.episodeToResume(among: episodes.map(\.id)) ?? episodes.first?.id
@@ -1071,7 +1078,9 @@ struct MediaDetailPresentation: View {
     }
 
     private func operateTrailer() {
-        if trailer.isPresented, trailer.phase != .failed { returnFromTrailer(); return }
+        // As the key says it, « Revoir la jaquette »: after a trailer that did
+        // not answer, it tried the same one again and nothing left it.
+        if trailer.isPresented { returnFromTrailer(); return }
         cancelAutomaticTrailer()
         // Every trailer plays inside the fiche, never in an application opened
         // outside (« jamais d'ouverture YouTube externe », David 6/12): with no
@@ -1295,16 +1304,23 @@ struct MediaDetailPresentation: View {
         let navigationHeight: CGFloat
         let fontSize: CGFloat
         let lineSpacing: CGFloat
+        // The size first: the text is long.
+        static func == (a: Key, b: Key) -> Bool {
+            a.fontSize == b.fontSize && a.width == b.width && a.height == b.height && a.navigationHeight == b.navigationHeight
+                && a.lineSpacing == b.lineSpacing && a.text == b.text
+        }
     }
     private static var cached: (key: Key, pages: [String])?
-    private static var fitCached: (key: Key, fits: Bool)?
+    /// The last sizes tried: the search of one overlay asks for up to six of
+    /// them at each page that is turned.
+    private static var fitsCached: [(key: Key, fits: Bool)] = []
 
     /// Whether the whole text holds on one screen at this size, with the
     /// renderer's own metrics: the size search of the description overlay.
     static func singlePage(_ text: String, width: CGFloat, height: CGFloat, fontSize: CGFloat, lineSpacing: CGFloat) -> Bool {
         let key = Key(text: text, width: max(fontSize * 2, width - 4), height: max(fontSize * 1.25, height - 3),
                       navigationHeight: 0, fontSize: fontSize, lineSpacing: lineSpacing)
-        if let fitCached, fitCached.key == key { return fitCached.fits }
+        if let known = fitsCached.last(where: { $0.key == key }) { return known.fits }
         #if os(macOS)
         let font = NSFont.systemFont(ofSize: fontSize)
         #else
@@ -1317,7 +1333,8 @@ struct MediaDetailPresentation: View {
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: font, .paragraphStyle: paragraph], context: nil)
         let fits = ceil(bounds.height) <= key.height
-        fitCached = (key, fits)
+        if fitsCached.count >= 8 { fitsCached.removeFirst() }
+        fitsCached.append((key, fits))
         return fits
     }
 
@@ -1392,10 +1409,14 @@ private struct MediaDetailCaseArtwork: View {
     /// Room kept on the sides for the perspective and the shadow.
     var sideMargin: CGFloat = 70
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
     private var format: CasePackageFormat { .resolve(year: year) }
 
     var body: some View {
         GeometryReader { geometry in
+            // A wide blurred shadow is drawn again with each picture of the
+            // screen: an Apple TV HD in Fluide does without.
+            let flat = !richMotion && FluxGraphics.device.modest
             let ratio = CGFloat(format.halfWidth / format.halfHeight)
             let height = max(1, min(geometry.size.height - (showsFormat ? 42 : 0), (geometry.size.width - sideMargin) / ratio))
             let width = height * ratio
@@ -1406,7 +1427,7 @@ private struct MediaDetailCaseArtwork: View {
                 MediaDetailCaseBox(item: item, format: format)
                     .rotation3DEffect(.degrees(resting ? -8 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
                     .modifier(MediaDetailCaseFlourish(expanded: expanded, active: hero != nil && !reduceMotion))
-                    .shadow(color: .black.opacity(0.55), radius: 14, x: resting ? 12 : 3, y: resting ? 14 : 4)
+                    .shadow(color: .black.opacity(flat ? 0 : 0.55), radius: flat ? 0 : 14, x: resting ? 12 : 3, y: resting ? 14 : 4)
                     .modifier(MediaDetailCaseHero(hero: hero, isSource: expanded))
                     .opacity(hero == nil && !expanded ? 0 : 1)
                     .frame(width: width, height: height)

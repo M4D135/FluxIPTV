@@ -543,7 +543,7 @@ final class IPTVLibrary: ObservableObject {
     func changedItems(_ changes: PersonalCatalogueChanges) async -> [IPTVItem] {
         guard !personalProfile.isChild else { return [] }
         let index = catalogIndex, ids = Set(changes.addedIDs)
-        return await Task.detached(priority: .utility) {
+        let worker = Task.detached(priority: .utility) { () -> [IPTVItem] in
             var found: [IPTVItem] = []
             for item in index.items {
                 if Task.isCancelled { break }
@@ -551,19 +551,24 @@ final class IPTVLibrary: ObservableObject {
                 if ids.contains(id), index.versions.representativeID(for: item.id) == item.id { found.append(item) }
             }
             return found
-        }.value
+        }
+        // Left before it is read, the page no longer goes through the list.
+        return await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
     }
     func setFavorite(_ items: [IPTVItem], enabled: Bool, restore: [String: Bool]? = nil) {
         var referencesChanged = false
+        // Told once, not title after title.
+        var draft = presets
         for item in items where mayOpen(item) {
             let list = FavoritePresets.defaultID(for: item.kind)
             let desired = restore?[item.id] ?? enabled
             let representative = catalogIndex.versions.representative(for: item.id) ?? item
-            if (presets.list(id: list)?.itemIDs.contains(representative.id) == true) != desired {
-                _ = presets.toggle(representative, in: list)
+            if (draft.list(id: list)?.itemIDs.contains(representative.id) == true) != desired {
+                _ = draft.toggle(representative, in: list)
                 if rememberWorkReferences(of: item) { referencesChanged = true }
             }
         }
+        presets = draft
         if referencesChanged { persistIdentities() }
         persistPresets()
     }
@@ -581,6 +586,15 @@ final class IPTVLibrary: ObservableObject {
         guard draft.activeProfileID == personalDocument.activeProfileID,
               draft.activeProfile?.isChild == false else { throw PersonalLibraryError.invalid("Changement de profil invalide.") }
         let removed = Set(personalDocument.profiles.map(\.id)).subtracting(draft.profiles.map(\.id))
+        for child in draft.profiles where child.isChild {
+            // What was known of a title allowed again is not what it is now.
+            let before = personalDocument.profiles.first { $0.id == child.id }?.allowedIDs ?? []
+            let decided = before.symmetricDifference(child.allowedIDs)
+            guard !decided.isEmpty, var known = try profileStore.workReferences(for: child.id),
+                  decided.contains(where: { known.keys[$0] != nil }) else { continue }
+            for id in decided { known.keys[id] = nil }
+            try profileStore.saveWorkReferences(known, for: child.id)
+        }
         try profileStore.save(draft)
         for id in removed where id != "principal" {
             PersonalProfileStorage.removeDomain(for: id)
@@ -711,6 +725,29 @@ final class IPTVLibrary: ObservableObject {
             }
         } catch { alertMessage = personalText("Impossible d’enregistrer les références des versions.", "Version references could not be saved.") }
     }
+    /// The works that the list names otherwise now keep what was kept of them.
+    private func followRenamedWorks(_ versions: CatalogVersions) {
+        guard let source = selectedSourceID else { return }
+        var references = PersonalLibraryStore.WorkReferences(keys: rememberedKeys, anchors: historyAnchors)
+        let followed = references.follow(versions, source: source, certain: personalProfile.isChild)
+        guard followed.changed else { return }
+        rememberedKeys = references.keys; historyAnchors = references.anchors
+        persistIdentities()
+        if versionChoices.follow(followed.renamed), let data = try? JSONEncoder().encode(versionChoices) {
+            browsingDefaults?.set(data, forKey: CatalogVersionPreferences.storageKey)
+        }
+    }
+    /// A child is allowed a title, not a number: one that the provider gives
+    /// to another title later opens nothing until it is allowed again.
+    private func rememberAllowedTitles(_ versions: CatalogVersions) {
+        guard personalProfile.isChild else { return }
+        var changed = false
+        for id in personalProfile.allowedIDs where rememberedKeys[id] == nil {
+            guard let key = versions.key(for: id) else { continue }
+            rememberedKeys[id] = key; changed = true
+        }
+        if changed { persistIdentities() }
+    }
     private func restoreWorkReferences() {
         var ids = Set(sessionHistory.entries.keys)
         for list in presets.lists { ids.formUnion(list.itemIDs) }
@@ -723,7 +760,9 @@ final class IPTVLibrary: ObservableObject {
             if rememberedKeys[id] == nil { rememberedKeys[id] = key; changed = true }
             if historyAnchors[key] == nil { historyAnchors[key] = stableAnchor(for: key, item: item); changed = true }
             if id != representative { aliases[id] = representative }
-            for variant in catalogIndex.versions.variants(for: id) where rememberedKeys[variant.id] == nil {
+            // From the title that stands for it now: the former number is in
+            // no list any more, and a second change lost the favourite.
+            for variant in catalogIndex.versions.variants(for: representative) where rememberedKeys[variant.id] == nil {
                 rememberedKeys[variant.id] = key; changed = true
             }
         }
@@ -1261,6 +1300,9 @@ final class IPTVLibrary: ObservableObject {
             // the next time (lot C). On a modest machine the sort owes the
             // remote its cores first, and a sort whose task was cancelled
             // stops between tranches and is never kept (lot C2).
+            // Another section keeps nothing in front: what stands there are
+            // titles of another kind.
+            if catalogResults.kind != kind { catalogResults = CatalogResults(kind: kind); isFiltering = true }
             let index = catalogIndex
             filterTask = Task { @MainActor [weak self] in
                 guard !Task.isCancelled else { return }
@@ -1268,9 +1310,14 @@ final class IPTVLibrary: ObservableObject {
                     try index.unfiltered(kind, order: order)
                 }
                 let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
-                guard let self, !Task.isCancelled, self.filterToken == token, let result else { return }
-                self.orderCache[kind, default: [:]][order] = result
-                self.catalogResults = result
+                guard let self, !Task.isCancelled, self.filterToken == token else { return }
+                if let result {
+                    self.orderCache[kind, default: [:]][order] = result
+                    self.catalogResults = result
+                }
+                // A search emptied before it answered left « Recherche… »
+                // behind it, and no title opened any more.
+                self.isFiltering = false
                 self.reconcileVisibleBrowsingSelection()
             }
             return
@@ -1309,6 +1356,8 @@ final class IPTVLibrary: ObservableObject {
         providerIndex = index
         projectionPending = false
         projectionTask?.cancel()
+        followRenamedWorks(index.versions)
+        rememberAllowedTitles(index.versions)
         let profile = personalProfile
         let mustProject = profile.isChild || !profile.hiddenIDs.isEmpty || !profile.hiddenGroups.isEmpty || !profile.overrides.isEmpty
         if mustProject {
@@ -1332,6 +1381,8 @@ final class IPTVLibrary: ObservableObject {
                           !hiddenGroups.contains(PersonalHiddenGroup(sourceID: item.sourceID.uuidString, name: item.group)),
                           !profile.isChild || profile.allowedIDs.contains(item.id) else { continue }
                     let key = index.versions.key(for: item.id)
+                    if profile.isChild, let allowed = aliases[item.id], allowed != key,
+                       !index.versions.continues(allowed, at: item.id, certain: true) { continue }
                     if let key, hiddenWorks.contains(key) { continue }
                     let correction = key.flatMap { overridesByWork[$0] } ?? overrides[item.id]
                     items.append(correction?.applying(to: item) ?? item)
@@ -1457,6 +1508,8 @@ final class IPTVLibrary: ObservableObject {
         loadedKinds = []
         catalogIndex = CatalogIndex()
         detailCache.removeAll(); detailOrder.removeAll()
+        // Nor the list of the former source, nor the ones sorted from it.
+        orderCache.removeAll(); catalogResults = CatalogResults(kind: contentKind)
         updateResults(clear: true)
     }
 
@@ -1516,6 +1569,7 @@ final class IPTVLibrary: ObservableObject {
             try? IPTVSecretStore.local().remove(for: record.id)
         }
         #endif
+        if existing != nil, !sameAccount { Task { [titleInfoStore] in await titleInfoStore.removeAll() } }
         activate(record, loaded: loaded, secret: secret, token: token, sameAccount: sameAccount,
                  keptOpens: former.map { seal($0) == seal(secret) } ?? false)
     }
@@ -1797,6 +1851,7 @@ final class IPTVLibrary: ObservableObject {
         #endif
         do {
             let previous = shownTitles(of: id)
+            var restored: Set<IPTVMediaKind> = []
             // "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12):
             // the list kept on the device opens at once, and its provider is asked again when it
             // is older than its user chose. A provider that does not answer leaves it in place.
@@ -1818,6 +1873,12 @@ final class IPTVLibrary: ObservableObject {
                 if !asked, source.kind != .m3uFile { beginSynchronization(of: id, id: token, guideOnDemand: usesOnDemandGuide(for: source)) }
                 do {
                     read = try await Self.indexedLoad(source: source, secret: secret, previous: previous, progress: listProgress(token))
+                    // Cut off in the middle of its first load: what the
+                    // provider did not give is still in the list kept here.
+                    if let partial = read, !partial.unavailable.isEmpty, previous.isEmpty, loadID == token {
+                        if kept == nil, let seal { kept = await catalogStore.read(id, secret: seal) }
+                        if let kept { (read, restored) = await Self.completed(partial, from: kept.items) }
+                    }
                 } catch {
                     guard loadID == token else { return }
                     if asked, !refresh, let seal { kept = await catalogStore.read(id, secret: seal) }
@@ -1839,7 +1900,7 @@ final class IPTVLibrary: ObservableObject {
             }
             forgetSeasons()
             configureGuide(loaded.guideURL, for: id)
-            installCatalog(loaded.index, unavailable: loaded.unavailable)
+            installCatalog(loaded.index, unavailable: loaded.unavailable.subtracting(restored))
             if fromProvider { recordSubscription(loaded.subscription, for: id) }
             listFetched = seal == nil ? nil : fromProvider ? Date() : kept?.fetched
             if let warning = loaded.warning { loadMessage = warning }
@@ -1953,13 +2014,16 @@ final class IPTVLibrary: ObservableObject {
     /// list on screen stays usable; the new one replaces it when it is ready, without losing the
     /// selection, the focus, a video or a screen.
     private(set) var listRefreshQueued = false
-    private var listRefreshRunning = false
+    /// The provider asked again behind the list that `token` opened. Another
+    /// list takes its place: a source chosen meanwhile waited behind the one
+    /// that was left, and never had its turn.
+    private var listRefresh: (token: UUID, task: Task<Void, Never>)?
 
     /// Called when the application comes back to the front and every hour while it is open.
     /// `playing`: a video is on screen — it is never interrupted, the check waits for its end
     /// ("attendre la fin ou la mettre en file", David, 7/12).
     func listRefreshCheck(playing: Bool = false) {
-        guard !listRefreshRunning else { return }
+        guard listRefresh == nil || listRefresh?.token != loadID else { return }
         guard !playing, !isLoading, synchronization == nil else { listRefreshQueued = true; return }
         listRefreshQueued = false
         guard listIsDue() else { return }
@@ -1980,11 +2044,11 @@ final class IPTVLibrary: ObservableObject {
     /// Asks the provider of `source` behind the list on screen: its answer replaces it when it is
     /// ready and whole, and never while the screen moved on or a load stands in its way.
     private func askProviderBehindList(_ source: IPTVSource, secret: IPTVSecret?, id: UUID, token: UUID) {
-        guard !listRefreshRunning else { return }
-        listRefreshRunning = true
-        Task { [weak self] in
+        guard listRefresh?.token != token else { return }
+        listRefresh?.task.cancel()
+        listRefresh = (token, Task { [weak self] in
             guard let self else { return }
-            defer { self.listRefreshRunning = false }
+            defer { if self.listRefresh?.token == token { self.listRefresh = nil } }
             // Lot P3 (mission 0.9.64): on a modest machine the remote is served
             // first — a background list refresh waits for a real rest, twenty
             // seconds without the remote serving, and never while it serves.
@@ -2002,11 +2066,13 @@ final class IPTVLibrary: ObservableObject {
                                                            priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) else { return }
             guard self.loadID == token, self.selectedSourceID == id, !self.isLoading, self.synchronization == nil,
                   loaded.unavailable.isEmpty else { return }
+            // A list may name another guide than the one it replaces.
+            self.configureGuide(loaded.guideURL, for: id)
             self.installCatalog(loaded.index)
             self.recordSubscription(loaded.subscription, for: id)
             self.listFetched = Date()
             self.keep(loaded, of: id, secret: secret)
-        }
+        })
     }
 
     private typealias IndexedLoad = (index: CatalogIndex, unavailable: Set<IPTVMediaKind>, warning: String?, guideURL: URL?,
@@ -2030,6 +2096,17 @@ final class IPTVLibrary: ObservableObject {
 
     nonisolated private static func indexedKept(_ kept: CatalogStore.Kept) async -> IndexedLoad {
         await Task.detached(priority: .userInitiated) { (CatalogIndex(kept.items), [], nil, kept.guideURL, nil) }.value
+    }
+
+    /// A list that came without some of its sections, with those of `items`.
+    nonisolated private static func completed(_ loaded: IndexedLoad, from items: [IPTVItem]) async -> (IndexedLoad, Set<IPTVMediaKind>) {
+        await Task.detached(priority: .userInitiated) {
+            let missing = items.filter { loaded.unavailable.contains($0.kind) }
+            guard !missing.isEmpty else { return (loaded, []) }
+            var result = loaded
+            result.index = CatalogIndex(loaded.index.items + missing)
+            return (result, Set(missing.map(\.kind)))
+        }.value
     }
 
     nonisolated private static func indexedLoad(source: IPTVSource, secret: IPTVSecret?, previous: [IPTVItem] = [],
@@ -2371,6 +2448,7 @@ final class IPTVLibrary: ObservableObject {
     func assignDock(_ shortcut: DockShortcut, to sectionIDs: Set<String>, creating name: String? = nil,
                     folded: Bool = false, in parentID: String? = nil) -> Bool {
         guard dockShelf.assign(shortcut, to: sectionIDs, creating: name, folded: folded, in: parentID) else { return false }
+        if let item = catalogIndex.item(id: shortcut.itemID) { rememberIdentity(of: item) }
         persistDock()
         return true
     }
@@ -2737,6 +2815,13 @@ extension IPTVLibrary {
         guard let id = selectedSourceID, item.sourceID == id else { return false }
         if isOnDemandSource(id) { return _channelGuide?.isLoading(item) ?? false }
         return guideStatus == .loading
+    }
+    /// What stands for the programmes of a channel that has none to show: the
+    /// provider gives none, or its answer did not come.
+    func programmesMissing(for item: IPTVItem) -> String {
+        if isLoadingProgrammes(for: item), isGuideOnDemand { return "Chargement…" }
+        guard item.sourceID == selectedSourceID, _channelGuide?.failed(item) == true else { return "Programme non communiqué" }
+        return "Guide indisponible pour cette chaîne."
     }
 
     func programmes(for item: IPTVItem, from date: Date = Date(), before end: Date? = nil, limit: Int = 24) -> [EPGProgramme] {

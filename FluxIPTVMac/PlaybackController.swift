@@ -165,7 +165,12 @@ final class PlaybackController: ObservableObject {
     private var liveSeekRevision = 0
     var liveSeekRange: ClosedRange<Double>? { seekable ? liveWindow.ranges.first : nil }
     var historyIDForItem: (IPTVItem) -> String = { $0.id }
-    @Published private(set) var history = (PersonalProfileStorage.defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory())
+    @Published private(set) var history = (PersonalProfileStorage.defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()) {
+        didSet { historyRevision &+= 1 }
+    }
+    /// One more at every change of the history, for a screen that would
+    /// otherwise read a thousand titles to know that nothing moved.
+    private(set) var historyRevision = 0
     @Published var resumeEnabled = PersonalProfileStorage.defaults.object(forKey: "fluxiptv.resumeEnabled") as? Bool ?? true
     // Kept across attempts until the decoder confirms a picture at the bookmark.
     private var pendingResume: Double?
@@ -220,7 +225,7 @@ final class PlaybackController: ObservableObject {
     }()
     @Published private(set) var reconnectCount = 0
     private var activeSettings = PlaybackSettings()
-    private var userPaused = false
+    @Published private var userPaused = false
     private var sessionStarted = ProcessInfo.processInfo.systemUptime
     private var sessionID = UUID()
     private var firstPictureMS: Int?
@@ -244,6 +249,9 @@ final class PlaybackController: ObservableObject {
         let own = "version:" + item.id
         return history.entries[own] != nil ? own : historyIDForItem(item)
     }
+    /// Where this version goes on from: a longer cut of the same film keeps
+    /// its own place, and the question asked before it says that one.
+    func resumeSeconds(for item: IPTVItem) -> Double? { history.resumeSeconds(for: progressID(for: item)) }
 
     var availableFallbacks: [IPTVItem] {
         guard playbackError != nil, let current = playingItem else { return [] }
@@ -809,9 +817,13 @@ final class PlaybackController: ObservableObject {
         if fixtureTracks { objectWillChange.send(); activeSettings = settings; return }
         #endif
         saveProgress()
-        if pendingResume == nil, resumeEnabled, let item = playingItem, item.kind != .live {
-            pendingResume = history.resumeSeconds(for: progressID(for: item))
+        if pendingResume == nil, endedItemID == nil, let item = playingItem, item.kind != .live {
+            // Where it was cut, even in its last minutes: the history calls
+            // them seen, and the film began again.
+            if let time = lastReliableTime, time.position >= 5 { pendingResume = time.position }
+            else if resumeEnabled { pendingResume = history.resumeSeconds(for: progressID(for: item)) }
         }
+        endedItemID = nil
         preferredEngine = preferred
         blindURLs = []
         startPlan()
@@ -1371,14 +1383,16 @@ final class PlaybackController: ObservableObject {
                     // VLC may forget its time once it stops: the end is the stop that came near it.
                     if self.vlcActive && started && Self.hasStopped(state) && nearEnd { vlcEnded = true }
                     if self.vlcActive && state == .error && !self.openingTransportReader {
-                        self.fail(token: token, reason: "VLC : ouverture ou décodage impossible."); return
+                        self.fail(token: token, reason: "VLC : ouverture ou décodage impossible.", transient: started); return
                     }
                     // Refused, it stops without an error: nothing else will come of it.
                     if self.vlcActive && self.playsLive && !heard && !started && !self.openingTransportReader
                         && Date().timeIntervalSince(startedAt) > 2 && Self.hasStopped(state) {
                         self.fail(token: token, reason: "VLC : le flux s’est fermé à l’ouverture."); return
                     }
-                    if self.vlcActive {
+                    // What VLC has read to the end, it has closed: the bar keeps
+                    // its last position, to go back from.
+                    if self.vlcActive, self.endedItemID == nil {
                         let current = (vlcPlayer.time.value?.doubleValue ?? .nan) / 1000
                         let total = (vlcPlayer.media?.length.value?.doubleValue ?? 0) / 1000
                         self.updateTime(current: current, total: total, canSeek: vlcPlayer.isSeekable, playing: playing)
@@ -1401,7 +1415,7 @@ final class PlaybackController: ObservableObject {
                         self.player.automaticallyWaitsToMinimizeStalling = false
                     }
                 }
-                if self.durationSeconds > 30 && self.currentSeconds > 0 { nearEnd = self.currentSeconds >= self.durationSeconds - 1 }
+                if self.durationSeconds > 5 && self.currentSeconds > 0 { nearEnd = self.currentSeconds >= self.durationSeconds - 1 }
                 // A film or an episode read to its end: told once, the position saved as complete.
                 if !live, started, !playing, !self.userPaused, let item = self.playingItem, self.endedItemID != item.id,
                    vlcEnded {
@@ -1473,7 +1487,7 @@ final class PlaybackController: ObservableObject {
                     return
                 }
                 if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
-                if started && self.userPaused { lastPlaying = Date() }
+                if started && (self.userPaused || self.endedItemID != nil) { lastPlaying = Date() }
                 if started && !playing && !self.userPaused && self.endedItemID == nil && Date().timeIntervalSince(lastPlaying) > Double(self.activeSettings.stallTimeout) {
                     self.fail(token: token, reason: live ? "Flux direct interrompu." : "Lecture interrompue", transient: true); return
                 }
@@ -1838,12 +1852,22 @@ final class PlaybackController: ObservableObject {
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 
+    /// What the key Lecture does now: it pauses what plays, and what waits for
+    /// the network to play on. Named « Lecture » then, it took two presses.
+    var pauses: Bool {
+        if userPaused || endedItemID != nil { return false }
+        guard !opening, playbackError == nil, playingItem != nil else { return isPlaying }
+        return isPlaying || hasPlayed && (engine == .vlc || player.timeControlStatus != .paused)
+    }
+
     func togglePause() {
         guard !opening, playbackError == nil else { return }
+        // Read to its end, it begins again.
+        if endedItemID != nil { seek(0); return }
         if engine == .native {
             // The system pauses a film by itself — a call, headphones taken
             // out, the app left for another: the first press starts it again.
-            let stands = userPaused || (player.timeControlStatus == .paused && endedItemID == nil)
+            let stands = userPaused || player.timeControlStatus == .paused
             if !stands { userPaused = true; player.pause() } else { userPaused = false; player.play() }
         }
         #if !os(macOS) || FLUX_MAC_VLC
@@ -1960,11 +1984,23 @@ final class PlaybackController: ObservableObject {
         let f = min(1, max(0, fraction))
         previewSeek(f, briefly: true)
         progress.position = f
+        // Read to its end and taken back: it plays on from there, its position
+        // is kept again, and what was to follow it is called off.
+        let ended = endedItemID != nil
+        if ended { endedItemID = nil; userPaused = false }
         if engine == .native, let total = player.currentItem?.duration.seconds, total.isFinite, total > 0 {
             player.seek(to: CMTime(seconds: total * f, preferredTimescale: 600))
+            if ended { player.play() }
         }
         #if !os(macOS) || FLUX_MAC_VLC
-        if engine == .vlc && vlcActive { vlcPlayer?.position = .init(f) }
+        if engine == .vlc && vlcActive {
+            if ended {
+                // VLC has closed it: it is opened again there.
+                let target = f * durationSeconds
+                pendingResume = target >= 1 ? target : nil
+                startAttempt()
+            } else { vlcPlayer?.position = .init(f) }
+        }
         #endif
     }
 

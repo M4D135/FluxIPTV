@@ -15,6 +15,14 @@ public struct ViewingHistory: Codable, Sendable {
         }
         public var fraction: Double { duration > 0 ? min(1, max(0, seconds / duration)) : 0 }
         public var resumable: Bool { seconds >= 30 && duration - seconds >= 30 && fraction < 0.95 }
+        /// Whether it can be a title of this source. The identity of a title
+        /// begins with its source; one that names none belongs to any.
+        public func mayBelong(to source: String?) -> Bool {
+            guard let source, !id.hasPrefix(source) else { return true }
+            let bytes = id.utf8
+            guard bytes.count > 36 else { return true }
+            return ![8, 13, 18, 23].allSatisfy { bytes[bytes.index(bytes.startIndex, offsetBy: $0)] == UInt8(ascii: "-") }
+        }
     }
     public private(set) var entries: [String: Entry] = [:]
     public init() {}

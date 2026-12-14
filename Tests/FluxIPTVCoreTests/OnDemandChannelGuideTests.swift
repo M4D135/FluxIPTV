@@ -323,4 +323,60 @@ final class OnDemandChannelGuideTests: XCTestCase {
         XCTAssertEqual(started.last, "8", "only the channel the cache does not hold is warmed")
         guide.cancelWarm()
     }
+
+    /// A channel being warmed that comes on screen kept its place in the
+    /// warming: a video that started took its programmes away.
+    func testAWarmedChannelThatComesOnScreenIsTheScreens() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var gates: [String: CheckedContinuation<Void, Never>] = [:]
+        var asked: [String] = []
+        let guide = OnDemandChannelGuide(now: { base }) { item in
+            let id = item.xtreamStreamID ?? item.id
+            asked.append(id)
+            await withCheckedContinuation { gates[id] = $0 }
+            try Task.checkCancellation()
+            return [EPGProgramme(channelID: id, title: "Émission \(id)", start: base.addingTimeInterval(-600), end: base.addingTimeInterval(3000))]
+        }
+        guide.warm([channel(1)])
+        try await waitUntil("channel 1 asked") { gates["1"] != nil }
+        guide.want([channel(1)])
+        guide.cancelWarm()
+        XCTAssertEqual(guide.activeCount, 1)
+        gates["1"]?.resume()
+        try await waitUntil("channel 1 loaded") { guide.currentProgramme(for: self.channel(1), at: base) != nil }
+        XCTAssertEqual(asked, ["1"])
+
+        // Three of the screen are read and two wait: no warming goes first.
+        guide.want([2, 3, 4, 5, 6].map { channel($0) })
+        guide.warm([channel(9)])
+        try await waitUntil("three asked") { gates["4"] != nil }
+        XCTAssertEqual(asked.suffix(3), ["2", "3", "4"])
+        for id in ["2", "3", "4"] { gates[id]?.resume() }
+        try await waitUntil("the last of the screen, then the warming") { gates["6"] != nil && gates["9"] != nil }
+        XCTAssertEqual(asked.suffix(3), ["5", "6", "9"])
+        for id in ["5", "6", "9"] { gates[id]?.resume() }
+        try await waitUntil("all read") { !guide.hasInFlight }
+    }
+
+    func testAServerAskedTooOftenRestsAndThenAnswers() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var asked: [String] = [], busy = true
+        let guide = OnDemandChannelGuide(policy: .init(busyRest: 0.05), now: { base }) { item in
+            let id = item.xtreamStreamID ?? item.id
+            asked.append(id)
+            if busy { throw IPTVError.serverError(429) }
+            if id == "3" { throw IPTVError.serverError(500) }
+            return [EPGProgramme(channelID: id, title: "Émission \(id)", start: base.addingTimeInterval(-600), end: base.addingTimeInterval(3000))]
+        }
+        let channels = (1...8).map { channel($0) }
+        guide.want(channels)
+        try await waitUntil("refused") { !guide.hasInFlight }
+        XCTAssertEqual(asked.count, 3, "the five others are not asked of a server that refuses")
+        XCTAssertTrue(guide.isLoading(channels[0]))
+        XCTAssertFalse(guide.failed(channels[0]))
+        busy = false
+        try await waitUntil("read after the rest") { channels.filter { guide.currentProgramme(for: $0, at: base) != nil }.count == 7 }
+        XCTAssertTrue(guide.failed(channels[2]))
+        XCTAssertFalse(guide.failed(channels[1]))
+    }
 }

@@ -127,6 +127,34 @@ enum CatalogCountsSmoke {
         precondition((try? returned.playbackURLs(for: stranger)) == nil)
         precondition(!returned.isFavorite(hd, in: FavoritePresets.defaultID(for: .movie)))
         let afterRestart = try open([hd,uhd,stranger]); precondition(afterRestart.personalProfile.id == childID)
+        // The provider gives the number of the allowed film to another one:
+        // nothing opens, until it is allowed under its new name.
+        func installed(_ library: IPTVLibrary) async throws {
+            let revision = library.personalRevision
+            for _ in 0..<200 where library.personalRevision == revision { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(library.personalRevision != revision)
+        }
+        for other in [raw("1","Autre histoire","77"), raw("1","Autre histoire","")] {
+            let reused = try open([other,uhd,stranger]); try await installed(reused)
+            precondition(reused.personalProfile.id == childID && reused.catalogItem(id: hd.id) == nil && !reused.mayOpen(other))
+            precondition((try? reused.playbackURLs(for: other)) == nil)
+        }
+        // The same film, whose year is learnt, stays open.
+        let learnt = IPTVItem(id: hd.id, sourceID: source.id, name: "Film HD", group: "Films", logoURL: nil, kind: .movie,
+                              directURL: hd.directURL, xtreamStreamID: nil, fileExtension: "mp4",
+                              details: IPTVDetails(year: "2021", duration: "70", tmdbID: "1"))
+        let same = try open([learnt,uhd,stranger]); try await installed(same)
+        precondition(same.mayOpen(learnt))
+        let decided = try open([raw("1","Autre histoire","77"),uhd,stranger]); try await installed(decided)
+        try decided.selectProfile("principal", pin: "7619", beforeChange: {})
+        for allowed in [false, true] {
+            try decided.modifyProfiles { doc in
+                let n = doc.profiles.firstIndex { $0.id == childID }!
+                if allowed { doc.profiles[n].allowedIDs.insert(hd.id) } else { doc.profiles[n].allowedIDs.remove(hd.id) }
+            }
+        }
+        try decided.selectProfile(childID, pin: "", beforeChange: {}); try await installed(decided)
+        precondition(decided.catalogItem(id: hd.id)?.name == "Autre histoire")
         do {
             try afterRestart.selectProfile("principal", pin: "0000", beforeChange: {})
             preconditionFailure("La sortie du profil enfant doit vérifier le code")

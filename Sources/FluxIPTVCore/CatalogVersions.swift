@@ -132,6 +132,43 @@ public struct CatalogVersions: Sendable {
     public func representative(for id: String) -> IPTVItem? { rawItem(id: representativeID(for: id)) }
     public func representativeID(forKey key: String) -> String? { representativeByKey[key] }
     public func key(for id: String) -> String? { workKeys[id] }
+
+    /// Whether the title that stands at `id` is still the work that the key
+    /// `former` named. A list learns the year, the director or the number of
+    /// a title, another version brings them, a channel changes category: the
+    /// key changes, and what was kept of the title was no longer found. A
+    /// place that the provider gave to another title has neither the number
+    /// nor the name of the former one. `certain`: what cannot be told is a no,
+    /// for what a child may open.
+    public func continues(_ former: String, at id: String, certain: Bool = false) -> Bool {
+        guard let item = rawItem(id: id), let before = Self.evidence(former) else { return false }
+        if let now = key(for: id).flatMap(Self.evidence) {
+            guard now.scope == before.scope else { return false }
+            if let number = now.number, number == before.number { return true }
+            if item.kind != .live, now.number != nil, before.number != nil { return false }
+        }
+        // A number says no name: its place is all that is left to go by.
+        guard let name = before.name else { return !certain }
+        let current = Self.title(of: item).name
+        return current == name || current.hasPrefix(name + " ") || name.hasPrefix(current + " ")
+    }
+    /// What a key tells of its work: the number of a film or the guide of a
+    /// channel, and the name it was read from.
+    private static func evidence(_ key: String) -> (scope: String, number: String?, name: String?)? {
+        let parts = key.split(separator: "|", omittingEmptySubsequences: false)
+        guard parts.count > 3 else { return nil }
+        let scope = String(parts[0]) + "|" + String(parts[1]), first = parts[2]
+        if first.hasPrefix("tmdb:") { return (scope, String(first), nil) }
+        // A name may hold the sign that parts a key.
+        if first.hasPrefix("name:"), let end = parts.lastIndex(where: { $0.hasPrefix("edition:") }) {
+            return (scope, nil, String(parts[2..<end].joined(separator: "|").dropFirst(5)))
+        }
+        if first.hasPrefix("guide:"),
+           let end = parts.indices.dropFirst(4).first(where: { parts[$0] == LiveCountry.unknownCode || parts[$0].utf8.count == 2 && parts[$0].utf8.allSatisfy { (65...90).contains($0) } }) {
+            return (scope, String(first), parts[3..<end].joined(separator: "|"))
+        }
+        return nil
+    }
     public func variants(for id: String) -> [IPTVItem] {
         let representative = representativeID(for: id)
         if let positions = members[representative] { return positions.map { items[Int($0)] } }
@@ -199,6 +236,30 @@ public struct CatalogVersions: Sendable {
         // Most lists/synthetic test catalogues have no identity evidence at all:
         // do not normalize every string just to find that out.
         if item.kind != .live && !validTMDB && year == nil && !item.name.contains("(") && !item.name.contains("[") { return nil }
+        let written = Self.title(of: item), name = written.name
+        year = year ?? written.year
+        guard !name.isEmpty else { return nil }
+        let prefix = item.sourceID.uuidString + "|" + item.kind.rawValue + "|"
+        if item.kind == .live {
+            guard let guide = item.epgChannelID?.trimmingCharacters(in: .whitespacesAndNewlines), !guide.isEmpty else { return nil }
+            let country = LiveCountry.detectCode(in: item.group) ?? LiveCountry.unknownCode
+            return Identity(base: prefix + "guide:" + guide + "|" + name + "|" + country + "|" + folded(item.group), year: nil, director: nil)
+        }
+        let list = plainWords(name), tokens = Set(list)
+        // « La Longue Marche » is no edition: only « version longue » is.
+        let long = zip(list, list.dropFirst()).contains { $0 == "version" && $1 == "longue" }
+        let edition = ["extended", "remastered", "imax", "uncut", "director", "longue", "theatrical"]
+            .filter { $0 == "longue" ? long : tokens.contains($0) }.joined(separator: ",")
+        let director = item.details.director.map(folded).flatMap { $0.isEmpty ? nil : $0 }
+        if validTMDB { return Identity(base: prefix + "tmdb:" + tmdb! + "|edition:" + edition, year: year, director: director) }
+        guard let year else { return nil }
+        return Identity(base: prefix + "name:" + name + "|edition:" + edition, year: year, director: director)
+    }
+
+    /// The name of a title without the labels of its file, and the year that
+    /// it gives between brackets.
+    private static func title(of item: IPTVItem) -> (name: String, year: Int?) {
+        var year: Int?
         var title = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
         // Remove one explicit language prefix, only from a known label vocabulary.
         if let label = MediaLanguage.titleLabel(of: title), Self.languageLabels.contains(folded(label)),
@@ -215,30 +276,37 @@ public struct CatalogVersions: Sendable {
                 if character == expected {
                     let inside = bracket.trimmingCharacters(in: .whitespacesAndNewlines)
                     if let bracketYear = CatalogQuery.year(inside), inside.count == 4 { year = year ?? bracketYear }
-                    else if !plainWords(inside).allSatisfy({ marks.contains($0) || languageLabels.contains($0) }) { clean += " " + String(expected == ")" ? "(" : "[") + bracket + String(expected) }
+                    else {
+                        // « (2021 VF) »: a year among the labels of the file.
+                        let parts = plainWords(inside), years = parts.filter { $0.count == 4 && (1880...2100).contains(Int($0) ?? 0) }
+                        if years.count <= 1, parts.allSatisfy({ marks.contains($0) || languageLabels.contains($0) || years.contains($0) }) {
+                            year = year ?? years.first.flatMap { Int($0) }
+                        } else { clean += " " + String(expected == ")" ? "(" : "[") + bracket + String(expected) }
+                    }
                     closing = nil
                 } else { bracket.append(character) }
             } else { clean.append(character) }
         }
         if closing != nil { clean += " " + bracket }
-        var words = folded(clean).split(separator: " ").map(String.init)
-        while words.count > 1, let last = words.last, marks.contains(last.trimmingCharacters(in: CharacterSet(charactersIn: "|_-"))) { words.removeLast() }
-        while words.count > 1, let first = words.first, marks.contains(first.trimmingCharacters(in: CharacterSet(charactersIn: "|_-"))) { words.removeFirst() }
-        let name = words.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return nil }
-        let prefix = item.sourceID.uuidString + "|" + item.kind.rawValue + "|"
-        if item.kind == .live {
-            guard let guide = item.epgChannelID?.trimmingCharacters(in: .whitespacesAndNewlines), !guide.isEmpty else { return nil }
-            let country = LiveCountry.detectCode(in: item.group) ?? LiveCountry.unknownCode
-            return Identity(base: prefix + "guide:" + guide + "|" + name + "|" + country + "|" + folded(item.group), year: nil, director: nil)
+        let words = folded(clean).split(separator: " ").map(String.init)
+        var low = 0, high = words.count
+        func isMark(_ place: Int, besides neighbour: Int) -> Bool {
+            let word = words[place], bare = word.trimmingCharacters(in: separators)
+            // Nor the sign that parted a label from the name.
+            guard !bare.isEmpty else { return true }
+            guard marks.contains(bare) else { return false }
+            // « Johnny English » is a name; « Dune ENGLISH » and
+            // « Dune | English » say the language of a file.
+            guard bare == "english" || bare == "french" else { return true }
+            if word != bare || words[neighbour].unicodeScalars.allSatisfy(separators.contains) { return true }
+            let written = clean.split(whereSeparator: \.isWhitespace)
+            return written.count == words.count && written[place] == written[place].uppercased() && clean != clean.uppercased()
         }
-        let tokens = Set(plainWords(name))
-        let edition = ["extended", "remastered", "imax", "uncut", "director", "longue", "theatrical"].filter { tokens.contains($0) }.joined(separator: ",")
-        let director = item.details.director.map(folded).flatMap { $0.isEmpty ? nil : $0 }
-        if validTMDB { return Identity(base: prefix + "tmdb:" + tmdb! + "|edition:" + edition, year: year, director: director) }
-        guard let year else { return nil }
-        return Identity(base: prefix + "name:" + name + "|edition:" + edition, year: year, director: director)
+        while high - low > 1, isMark(high - 1, besides: high - 2) { high -= 1 }
+        while high - low > 1, isMark(low, besides: low + 1) { low += 1 }
+        return (words[low..<high].joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines), year)
     }
+    private static let separators = CharacterSet(charactersIn: "|_-–—")
 }
 
 public struct CatalogVersionPreferences: Codable, Equatable, Sendable {
@@ -261,4 +329,14 @@ public struct CatalogVersionPreferences: Codable, Equatable, Sendable {
         return true
     }
     public mutating func removeSource(_ id: UUID) { choices = choices.filter { !$0.key.hasPrefix(id.uuidString + "|") } }
+    /// The versions chosen for works that the list names otherwise now.
+    @discardableResult public mutating func follow(_ renamed: [String: String]) -> Bool {
+        var changed = false
+        for (former, key) in renamed where key.count <= 2000 {
+            guard let id = choices.removeValue(forKey: former) else { continue }
+            if choices[key] == nil { choices[key] = id }
+            changed = true
+        }
+        return changed
+    }
 }

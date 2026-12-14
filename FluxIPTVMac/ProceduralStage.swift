@@ -73,15 +73,20 @@ private enum StageRaster {
         return nil
     }
 
-    /// Decodes a picture before its turn, so that it shows at once.
-    static func preload(_ picture: FluxBackdropPicture, maxPixels: Int) async {
-        let key = key(picture, maxPixels), cache = cache(for: maxPixels)
-        guard cache.object(forKey: key as NSString) == nil else { return }
-        let budget = pixelBudget(maxPixels)
-        let worker = Task.detached(priority: .utility) { load(picture, maxPixels: budget) }
-        let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
-        guard let result else { return }
-        cache.setObject(result, forKey: key as NSString, cost: result.image.bytesPerRow * result.image.height)
+}
+
+/// One picture at a time, kept as it comes. The twenty thumbnails of a shelf
+/// decoded twenty times the same one, and the screens that wait behind the
+/// one in front held both cores of an Apple TV HD at its start.
+private actor StageDecoder {
+    static let shared = StageDecoder()
+    @discardableResult
+    func picture(_ picture: FluxBackdropPicture, maxPixels: Int) -> StageBitmap? {
+        let key = StageRaster.key(picture, maxPixels) as NSString, cache = StageRaster.cache(for: maxPixels)
+        if let known = cache.object(forKey: key) { return known }
+        guard let result = StageRaster.load(picture, maxPixels: StageRaster.pixelBudget(maxPixels)) else { return nil }
+        cache.setObject(result, forKey: key, cost: result.image.bytesPerRow * result.image.height)
+        return result
     }
 }
 
@@ -89,15 +94,16 @@ private enum StageRaster {
 private struct StagePictureImage: View {
     let picture: FluxBackdropPicture
     let maxPixels: Int
-    var cachedOnly = false
+    /// Behind another screen: the one in front is decoded first.
+    var waiting = false
     @State private var bitmap: StageBitmap?
     @State private var displayedKey = ""
     private var key: String { StageRaster.key(picture, maxPixels) }
 
     /// A decoded picture shows in the first frame: a cut between two
     /// pictures never lets the colour behind them through.
-    init(picture: FluxBackdropPicture, maxPixels: Int, cachedOnly: Bool = false) {
-        self.picture = picture; self.maxPixels = maxPixels; self.cachedOnly = cachedOnly
+    init(picture: FluxBackdropPicture, maxPixels: Int, waiting: Bool = false) {
+        self.picture = picture; self.maxPixels = maxPixels; self.waiting = waiting
         let key = StageRaster.key(picture, maxPixels)
         let cached = StageRaster.cache(for: maxPixels).object(forKey: key as NSString)
         _bitmap = State(initialValue: cached)
@@ -113,19 +119,15 @@ private struct StagePictureImage: View {
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
-        .task(id: "\(key)|\(cachedOnly)") {
+        .task(id: "\(key)|\(waiting)", priority: waiting ? .utility : .userInitiated) {
             let requested = key
-            let cache = StageRaster.cache(for: maxPixels)
-            if let cached = cache.object(forKey: requested as NSString) {
+            guard bitmap == nil || displayedKey != requested else { return }
+            if let cached = StageRaster.cache(for: maxPixels).object(forKey: requested as NSString) {
                 bitmap = cached; displayedKey = requested; return
             }
             bitmap = nil; displayedKey = ""
-            guard !cachedOnly else { return }
-            let selected = picture, pixelLimit = StageRaster.pixelBudget(maxPixels)
-            let worker = Task.detached(priority: .utility) { StageRaster.load(selected, maxPixels: pixelLimit) }
-            let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+            let result = await StageDecoder.shared.picture(picture, maxPixels: maxPixels)
             guard !Task.isCancelled, let result else { return }
-            cache.setObject(result, forKey: requested as NSString, cost: result.image.bytesPerRow * result.image.height)
             bitmap = result; displayedKey = requested
         }
         .onDisappear { bitmap = nil; displayedKey = "" }
@@ -148,8 +150,11 @@ struct BackdropSlideshow: View {
     /// A screen kept mounted behind another one waits: it decodes nothing
     /// until it comes in front, then catches up with the clock.
     var active = true
+    /// Its picture is decoded before it comes in front.
+    var ahead = true
     /// Seconds of the fade from one picture to the next.
     var fade = 1.4
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: FluxBackdropPicture?
@@ -168,20 +173,21 @@ struct BackdropSlideshow: View {
             let frames = pictures
             ZStack {
                 if let shown {
-                    StagePictureImage(picture: shown, maxPixels: pixels)
+                    StagePictureImage(picture: shown, maxPixels: pixels, waiting: !active)
                         .id(shown.id)
                         .transition(.opacity)
                 }
             }
             .animation(plan.transition == .fade && !reduceMotion ? .easeInOut(duration: fade) : nil, value: shown)
             .task(id: Turn(pictures: frames.map(\.id), interval: plan.interval, order: plan.order,
-                           budget: pixels, active: active)) { await turn(frames, budget: pixels) }
+                           budget: pixels, active: active && scenePhase != .background)) { await turn(frames, budget: pixels) }
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private func turn(_ pictures: [FluxBackdropPicture], budget: Int) async {
-        guard !pictures.isEmpty else { return }
+        guard !pictures.isEmpty, active || ahead || shown != nil else { return }
+        let active = active && scenePhase != .background
         let clock = pictures[plan.slot(at: Date().timeIntervalSinceReferenceDate, count: pictures.count).current]
         if shown == nil || (!active && shown != clock) {
             // Nothing shown yet, or out of sight: no fade.
@@ -191,7 +197,7 @@ struct BackdropSlideshow: View {
             // In front again, or other pictures chosen: the picture of the
             // clock comes once it is decoded.
             guard budget > 0 else { return }
-            await StageRaster.preload(clock, maxPixels: budget)
+            await StageDecoder.shared.picture(clock, maxPixels: budget)
             guard !Task.isCancelled else { return }
             shown = clock
         }
@@ -203,7 +209,7 @@ struct BackdropSlideshow: View {
             let early = slot.change - now - 4
             if early > 0 { try? await Task.sleep(nanoseconds: UInt64(early * 1_000_000_000)) }
             guard !Task.isCancelled else { return }
-            await StageRaster.preload(pictures[slot.next], maxPixels: budget)
+            await StageDecoder.shared.picture(pictures[slot.next], maxPixels: budget)
             let wait = slot.change - Date().timeIntervalSinceReferenceDate
             if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
             guard !Task.isCancelled else { return }
@@ -226,6 +232,7 @@ struct FluxSpaceStage: View {
     var trying: FluxBackdropPlan?
     /// Mounted behind the screen in front, ready to come forward.
     var active = true
+    var ahead = true
     /// The studio fades quicker from one picture tried to the next.
     var fade = 1.4
     @AppStorage(FluxBackdropChoices.storageKey) private var stored = ""
@@ -239,7 +246,7 @@ struct FluxSpaceStage: View {
         ZStack {
             if !reduced, style != .off || trying != nil, shown.plan.mode != .plain {
                 BackdropSlideshow(pictures: pictures(shown.plan, space: shown.space), plan: shown.plan,
-                                  pixelLimit: pixelLimit, active: active, fade: fade)
+                                  pixelLimit: pixelLimit, active: active, ahead: ahead, fade: fade)
                     .id(shown.space)
                     .transition(.opacity)
             }

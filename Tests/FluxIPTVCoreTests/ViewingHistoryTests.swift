@@ -1,6 +1,20 @@
 import XCTest
 @testable import FluxIPTVCore
 final class ViewingHistoryTests: XCTestCase {
+    func testATitleBelongsToTheSourceItsIdentityNames() {
+        let one = UUID().uuidString, two = UUID().uuidString
+        var history = ViewingHistory()
+        for id in [one + ":movie:1", two + ":movie:1", two, "film", "a-film-of-a-fixture-with-a-rather-long-name"] {
+            history.record(id: id, seconds: 60, duration: 600)
+        }
+        func belongs(_ id: String, _ source: String?) -> Bool { history.entries[id]?.mayBelong(to: source) == true }
+        XCTAssertTrue(belongs(one + ":movie:1", one))
+        XCTAssertFalse(belongs(two + ":movie:1", one))
+        XCTAssertTrue(belongs(two + ":movie:1", nil))
+        XCTAssertTrue(belongs("film", one))
+        XCTAssertTrue(belongs("a-film-of-a-fixture-with-a-rather-long-name", one))
+    }
+
     func testResumeAndCompletion() {
         var h = ViewingHistory()
         h.record(id: "a", seconds: 120, duration: 600)

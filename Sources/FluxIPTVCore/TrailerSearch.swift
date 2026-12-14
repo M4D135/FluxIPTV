@@ -67,7 +67,10 @@ public enum TrailerTitleMatch {
 
     /// The same name as people write it: what is asked of a service that
     /// reads names, accents and punctuation included.
+    /// None for an address: a list that names a stream by its own address
+    /// carries the account in it, and this name is asked of other sites.
     public static func readableName(ofCatalogueName name: String) -> String {
+        guard !name.contains("://") else { return "" }
         var parts = split(MediaLanguage.bareTitle(of: name)).outside.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         func isNoise(_ part: String) -> Bool {
             let inside = words(part)

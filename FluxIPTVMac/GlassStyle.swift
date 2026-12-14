@@ -14,6 +14,18 @@ struct FluxBareButtonStyle: ButtonStyle {
     }
 }
 
+#if os(iOS)
+/// A bare key that says when a finger is on it.
+struct PlayerPressStyle: ButtonStyle {
+    let pressing: (Bool) -> Void
+    func makeBody(configuration: Configuration) -> some View {
+        FluxBareButtonStyle().makeBody(configuration: configuration)
+            .onChange(of: configuration.isPressed) { _, pressed in pressing(pressed) }
+            .onDisappear { pressing(false) }
+    }
+}
+#endif
+
 private struct DeskTargetedKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
@@ -698,6 +710,16 @@ enum Desk {
         #endif
     }
 
+    #if os(tvOS)
+    /// What a cover adds to the margins of the system, its own, on a
+    /// television whose owner brought the sides further in.
+    static var coverMargins: EdgeInsets {
+        let wanted = screenMargins
+        return EdgeInsets(top: max(0, wanted.top - 60), leading: max(0, wanted.leading - 80),
+                          bottom: max(0, wanted.bottom - 60), trailing: max(0, wanted.trailing - 80))
+    }
+    #endif
+
     static func font(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
         #if !os(iOS)
         let size: CGFloat
@@ -871,7 +893,7 @@ extension View {
     @ViewBuilder func fluxFormCover<Content: View>(isPresented: Binding<Bool>,
                                                    @ViewBuilder content: @escaping () -> Content) -> some View {
         #if os(tvOS)
-        fullScreenCover(isPresented: isPresented) { content().presentationBackground(.clear) }
+        fullScreenCover(isPresented: isPresented) { content().safeAreaPadding(Desk.coverMargins).presentationBackground(.clear) }
         #else
         fluxSheet(isPresented: isPresented, content: content)
         #endif
@@ -879,9 +901,18 @@ extension View {
     @ViewBuilder func fluxFormCover<Item: Identifiable, Content: View>(item: Binding<Item?>,
                                                                        @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         #if os(tvOS)
-        fullScreenCover(item: item) { value in content(value).presentationBackground(.clear) }
+        fullScreenCover(item: item) { value in content(value).safeAreaPadding(Desk.coverMargins).presentationBackground(.clear) }
         #else
         fluxSheet(item: item, content: content)
+        #endif
+    }
+    /// An address or an identifier is kept as it is typed: « client42 »
+    /// became « Client42 », which its provider refuses.
+    @ViewBuilder func fluxLiteralField(address: Bool = false) -> some View {
+        #if os(macOS)
+        autocorrectionDisabled()
+        #else
+        textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(address ? .URL : .default)
         #endif
     }
     @ViewBuilder func fluxSheetSize(width: CGFloat, height: CGFloat? = nil) -> some View {

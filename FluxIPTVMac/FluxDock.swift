@@ -462,6 +462,9 @@ struct FluxDock: View {
     var body: some View {
         let tiles = tiles
         let named = namedID
+        // Read once: the closures below run for every icon at every picture
+        // of the wave, and the theme is written in a preference to be parsed.
+        let theme = theme
         FluxDockStrip(intensity: magnification, pointer: magnifiedPoint, magnifier: magnifier, metrics: metrics, vertical: vertical,
                       anchor: anchor, tiles: tiles, dragged: dragged, dragTranslation: dragTranslation,
                       // The strip shows the icons at once on a television asked
@@ -477,7 +480,7 @@ struct FluxDock: View {
                                   }
                               }
                       },
-                      cell: { tile, scale in cell(tile, scale: scale) },
+                      cell: { tile, scale in cell(tile, scale: scale, theme: theme) },
                       above: { centers, scales in above(centers: centers, scales: scales, named: named) })
             .deskLayoutProbe("catalog-dock")
             .onGeometryChange(for: CGSize.self) { $0.size } action: { measurePlate?($0) }
@@ -554,9 +557,9 @@ struct FluxDock: View {
 
     /// `scale`: what the magnifier gives the icon, drawn here on a
     /// television (`FluxDockStrip.cellsDrawTheirScale`).
-    @ViewBuilder private func cell(_ tile: DockTile, scale: Double) -> some View {
+    @ViewBuilder private func cell(_ tile: DockTile, scale: Double, theme: FluxDockTheme) -> some View {
         if interactive {
-            interactiveCell(tile, scale: scale)
+            interactiveCell(tile, scale: scale, theme: theme)
         } else {
             FluxDockCell(tile: tile, selected: tile.destination.map(selection.contains) ?? false, focused: false,
                          theme: theme, position: placement, metrics: metrics, look: look)
@@ -564,7 +567,7 @@ struct FluxDock: View {
         }
     }
 
-    private func interactiveCell(_ tile: DockTile, scale: Double) -> some View {
+    private func interactiveCell(_ tile: DockTile, scale: Double, theme: FluxDockTheme) -> some View {
         let id = tile.id
         let focused = showsFocus && shownID == id
         let open = fan?.anchorID == id

@@ -28,6 +28,76 @@ final class XtreamClientTests: XCTestCase {
         XCTAssertEqual(XtreamClient.catalogRows(indexed)?.compactMap { $0["name"] as? String }, ["premier", "second"])
     }
 
+    /// One entry that is null took a whole section with it, and a season.
+    func testABrokenEntryIsLeftOutAlone() throws {
+        let rows = try JSONSerialization.jsonObject(with: Data(#"[{"name":"Un"}, null, {"name":"Deux"}, "x"]"#.utf8))
+        XCTAssertEqual(XtreamClient.catalogRows(rows)?.compactMap { $0["name"] as? String }, ["Un", "Deux"])
+        XCTAssertEqual(XtreamClient.catalogRows(["data": rows])?.count, 2)
+        XCTAssertNil(XtreamClient.catalogRows([NSNull(), "x"]))
+        let series = try XCTUnwrap(XtreamClient.decodeItems([["name": "Série", "series_id": 9]], categories: [], sourceID: id, kind: .series).first)
+        func episodes(_ json: String) throws -> [IPTVSeason] {
+            XtreamClient.decodeSeasons(try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]), series: series)
+        }
+        let keyed = try episodes(#"{"episodes":{"2":[{"id":1,"episode_num":1}, null, {"id":2,"episode_num":2}]}}"#)
+        XCTAssertEqual(keyed.map(\.number), [2])
+        XCTAssertEqual(keyed[0].episodes.map(\.xtreamStreamID), ["1", "2"])
+        XCTAssertEqual(try episodes(#"{"episodes":[{"id":1,"season":3,"episode_num":1}, null]}"#).map(\.number), [3])
+        XCTAssertEqual(try episodes(#"{"episodes":[[{"id":1,"episode_num":1}], [{"id":2,"episode_num":1}, null]]}"#).map(\.number), [1, 2])
+        // Without a number, in the order of the provider.
+        let plain = try episodes(#"{"episodes":{"1":[{"id":"8"},{"id":"9"},{"id":"10"},{"id":"3"}]}}"#)
+        XCTAssertEqual(plain[0].episodes.map(\.xtreamStreamID), ["8", "9", "10", "3"])
+        let film = try XCTUnwrap(XtreamClient.decodeItems([["name": "Film", "stream_id": 5, "container_extension": "null"]], categories: [], sourceID: id, kind: .movie).first)
+        XCTAssertNil(film.fileExtension)
+    }
+
+    private func answers(_ body: @escaping (String?) -> (Int, String)?) -> XtreamClient {
+        AccountFixture.answer = body
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AccountFixture.self]
+        return XtreamClient(session: URLSession(configuration: configuration))
+    }
+
+    func testWhyNothingCameIsTheReasonOfTheProvider() async throws {
+        let server = try XCTUnwrap(URL(string: "http://account.invalid"))
+        func failure(_ client: XtreamClient) async -> Error? {
+            do { _ = try await client.fetchCatalogSections(server: server, username: "u", password: "p", sourceID: id); return nil } catch { return error }
+        }
+        let expired = await failure(answers { $0 == nil ? (200, #"{"user_info":{"auth":1,"status":"Expired"}}"#) : (200, "[]") })
+        guard case .subscriptionExpired? = expired as? IPTVError else { return XCTFail("\(String(describing: expired))") }
+        let closed = await failure(answers { _ in (200, #"{"user_info":{"auth":0,"status":"Banned"}}"#) })
+        guard case .subscriptionDisabled? = closed as? IPTVError else { return XCTFail("\(String(describing: closed))") }
+        // The connection is lost once the account answered.
+        let cut = await failure(answers { $0 == nil ? (200, #"{"user_info":{"auth":1,"status":"Active"}}"#) : nil })
+        XCTAssertTrue(cut is URLError, "\(String(describing: cut))")
+        let empty = await failure(answers { $0 == nil ? (200, #"{"user_info":{"auth":1}}"#) : (200, "[]") })
+        guard case .emptyCatalog? = empty as? IPTVError else { return XCTFail("\(String(describing: empty))") }
+    }
+
+    func testAnErrorIsNoFicheAndACutIsNoEmptyGuide() async throws {
+        let server = try XCTUnwrap(URL(string: "http://account.invalid"))
+        let film = try XCTUnwrap(XtreamClient.decodeItems([["name": "Film", "stream_id": 5]], categories: [], sourceID: id, kind: .movie).first)
+        for body in [#"{"error":"busy"}"#, "{}", #"{"user_info":{"auth":1}}"#] {
+            let client = answers { _ in (200, body) }
+            do { _ = try await client.fetchTitleInfo(server: server, username: "u", password: "p", item: film); XCTFail(body) } catch {}
+        }
+        let info = try await answers { _ in (200, #"{"info":{"plot":"Un film."}}"#) }.fetchTitleInfo(server: server, username: "u", password: "p", item: film)
+        XCTAssertEqual(info.details.synopsis, "Un film.")
+
+        func programmes(_ client: XtreamClient) async throws -> Int {
+            try await client.fetchChannelProgrammes(server: server, username: "u", password: "p", streamID: "1", channelID: "1").count
+        }
+        let empty = #"{"epg_listings":[]}"#
+        let none = try await programmes(answers { _ in (200, empty) })
+        XCTAssertEqual(none, 0)
+        let refused = try await programmes(answers { $0 == "get_simple_data_table" ? (200, empty) : (404, "") })
+        XCTAssertEqual(refused, 0)
+        do { _ = try await programmes(answers { $0 == "get_simple_data_table" ? (200, empty) : nil }); XCTFail("a cut is no answer") } catch {}
+        var asked = 0
+        do { _ = try await programmes(answers { _ in asked += 1; return (429, "") }); XCTFail("busy") }
+        catch { XCTAssertTrue((error as? IPTVError)?.asksToWait == true) }
+        XCTAssertEqual(asked, 1, "no second question to a server asked too often")
+    }
+
     func testMovieDetailRefreshesPlaybackCandidates() throws {
         let item = try XCTUnwrap(XtreamClient.decodeItems([["name": "Film", "stream_id": "55", "container_extension": "mkv"]],
                                                           categories: [], sourceID: id, kind: .movie).first)
@@ -192,4 +262,21 @@ final class XtreamClientTests: XCTestCase {
         XCTAssertEqual(filled.originalTitle, "Dune: Part Two")
         XCTAssertEqual(filled.tmdbID, "693134")
     }
+}
+
+/// An account that answers from here; nil cuts the connection.
+private final class AccountFixture: URLProtocol {
+    nonisolated(unsafe) static var answer: (String?) -> (Int, String)? = { _ in nil }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "account.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let action = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "action" }?.value
+        guard let (status, body) = Self.answer(action) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)); return
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

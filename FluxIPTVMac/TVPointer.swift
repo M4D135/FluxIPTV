@@ -1419,7 +1419,12 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             railScrolled(scrolled.moved)
             pageMoved()
         }
-        if abs(glideSpeed) < 60 || scrolled.moved == 0 { stopGlide() }
+        if abs(glideSpeed) < 60 || scrolled.moved == 0 {
+            stopGlide()
+            // At the end of a list nothing scrolls: the pointer looks under
+            // itself, as after any other move of the thumb.
+            if settle == nil { hover(force: true) }
+        }
         show()
     }
 

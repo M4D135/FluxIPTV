@@ -488,7 +488,7 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         closeNativePlayer()
         #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
         retireVLC()
-        engine = .none
+        if engine != .none { engine = .none }
         // The surface belongs to the view, not to the session: it is weak, and
         // a view that goes away clears itself. Clearing it here would leave a
         // decoder waiting for a view that never re-attaches.

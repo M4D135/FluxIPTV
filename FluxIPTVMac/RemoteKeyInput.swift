@@ -25,7 +25,15 @@ import UIKit.UIGestureRecognizerSubclass
     @Published private(set) var conflict: RemoteKeyAction?
     @Published private(set) var notice = ""
     @Published var configuring = false
-    var suspended = false
+    var suspended = false {
+        didSet {
+            #if os(macOS)
+            // A held key that opens a sheet rises in the window of the sheet:
+            // still down here, it took the next press of the same key.
+            if suspended, !oldValue { releaseAll() }
+            #endif
+        }
+    }
     var action: ((RemoteKeyAction, RemoteKeyPhase) -> Bool)?
     var heldConsumed: ((RemoteKeyStroke) -> Void)?
     private var timeout: Task<Void, Never>?
@@ -216,10 +224,14 @@ import UIKit.UIGestureRecognizerSubclass
     /// iPad hardware keys enter here before ContentView's legacy keyboard
     /// cases. Mac events have already passed the app-local NSEvent monitor.
     @discardableResult func receive(_ press: KeyPress) -> Bool {
-        let stroke = RemoteKeyStroke.keyboard(character: String(press.key.character),
-            shift: press.modifiers.contains(.shift),
-            systemModifier: !press.modifiers.intersection([.command, .control, .option]).isEmpty)
-        if press.phase == .up { return ended(stroke) }
+        let shift = press.modifiers.contains(.shift)
+        func stroke(shift: Bool) -> RemoteKeyStroke {
+            .keyboard(character: String(press.key.character), shift: shift,
+                      systemModifier: !press.modifiers.intersection([.command, .control, .option]).isEmpty)
+        }
+        // Shift may rise before its key.
+        if press.phase == .up { return ended(stroke(shift: shift)) || ended(stroke(shift: !shift)) }
+        let stroke = stroke(shift: shift)
         return began(stroke, repeating: press.phase == .repeat)
     }
     #if os(tvOS)
@@ -306,8 +318,17 @@ private struct FluxRemoteKeyAdapter: NSViewRepresentable {
         var monitor: Any?
         private var pressedKeys: [UInt16: RemoteKeyStroke] = [:]
         var windowAction: ((RemoteKeyAction, RemoteKeyPhase) -> Bool)?
+        var windowSuspended = false
+        /// The router is one for the application: the keys of a window act on
+        /// that window, whichever of two was drawn last.
+        func takeRouter() {
+            let router = FluxRemoteKeys.shared
+            if router.suspended != windowSuspended { router.suspended = windowSuspended }
+            router.action = windowAction
+        }
         func routeKeyboardEvent(_ event: NSEvent) -> Bool {
             guard let window else { return false }
+            takeRouter()
             let router = FluxRemoteKeys.shared
             let stroke = RemoteKeyStroke.keyboard(character: event.charactersIgnoringModifiers ?? "",
                 shift: event.modifierFlags.contains(.shift),
@@ -333,6 +354,7 @@ private struct FluxRemoteKeyAdapter: NSViewRepresentable {
                 // deliberately stay with macOS. This is not a global event tap.
                 if event.type == .systemDefined {
                     guard let media = RemoteMediaKeyEvent(subtype: Int(event.subtype.rawValue), data: event.data1) else { return event }
+                    takeRouter()
                     let consumed = media.isDown ? router.began(media.stroke, repeating: media.isRepeat, editingText: window.firstResponder is NSText)
                                                 : router.ended(media.stroke)
                     return consumed ? nil : event
@@ -344,9 +366,8 @@ private struct FluxRemoteKeyAdapter: NSViewRepresentable {
     }
     func makeNSView(context: Context) -> Target { Target() }
     func updateNSView(_ view: Target, context: Context) {
-        view.windowAction = action
-        FluxRemoteKeys.shared.suspended = suspended
-        FluxRemoteKeys.shared.action = action
+        view.windowAction = action; view.windowSuspended = suspended
+        view.takeRouter()
     }
     static func dismantleNSView(_ view: Target, coordinator: ()) {
         if let monitor = view.monitor { NSEvent.removeMonitor(monitor); view.monitor = nil }

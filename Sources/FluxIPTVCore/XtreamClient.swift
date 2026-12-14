@@ -50,11 +50,12 @@ public struct XtreamClient: Sendable {
               let info = user["user_info"] as? [String: Any] else {
             throw IPTVError.invalidResponse
         }
-        guard Self.string(info["auth"]) == "1" else { throw IPTVError.authenticationFailed }
+        let ended = Self.ended(info)
+        guard Self.string(info["auth"]) == "1" else { throw ended ?? IPTVError.authenticationFailed }
         let subscription = Self.subscription(info)
         let archiveTimeZone = (user["server_info"] as? [String: Any])?["timezone"] as? String
 
-        @Sendable func load(_ kind: IPTVMediaKind) async -> [IPTVItem]? {
+        @Sendable func load(_ kind: IPTVMediaKind) async -> Result<[IPTVItem], Error> {
             let actions: (String, String)
             switch kind {
             case .live: actions = ("get_live_streams", "get_live_categories")
@@ -64,12 +65,12 @@ public struct XtreamClient: Sendable {
             let items = await section(server: server, username: username, password: password, streams: actions.0,
                                       categories: actions.1, sourceID: sourceID, kind: kind, archiveTimeZone: archiveTimeZone)
             // A section given up is not one the provider failed to give.
-            if !Task.isCancelled { await progress?(.ended(kind, count: items?.count)) }
+            if !Task.isCancelled { await progress?(.ended(kind, count: (try? items.get())?.count)) }
             return items
         }
         #if os(tvOS)
         // Keep only one large JSON response in memory while decoding it on the television.
-        var parts: [[IPTVItem]?] = []
+        var parts: [Result<[IPTVItem], Error>] = []
         for kind in IPTVMediaKind.allCases {
             try Task.checkCancellation()
             await progress?(.started(kind))
@@ -84,26 +85,25 @@ public struct XtreamClient: Sendable {
         try Task.checkCancellation()
         var result = CatalogResponse(items: [], unavailable: [])
         result.subscription = subscription
-        result.items.reserveCapacity(parts.reduce(0) { $0 + ($1?.count ?? 0) })
+        result.items.reserveCapacity(parts.reduce(0) { $0 + ((try? $1.get())?.count ?? 0) })
+        var failure: Error?
         for (kind, part) in zip(IPTVMediaKind.allCases, parts) {
-            if let part { result.items += part }
-            else { result.unavailable.append(kind) }
+            switch part {
+            case .success(let items): result.items += items
+            case .failure(let error): result.unavailable.append(kind); failure = failure ?? error
+            }
         }
-        if result.items.isEmpty {
-            if !result.unavailable.isEmpty { throw IPTVError.invalidResponse }
-            throw IPTVError.emptyCatalog
-        }
+        // Nothing came: the reason is the end of the subscription when the
+        // account tells it, else the one of the first section, a connection
+        // lost in the middle being no answer that was not understood.
+        if result.items.isEmpty { throw ended ?? failure ?? IPTVError.emptyCatalog }
         return result
     }
 
     public func connectionUsage(server: URL, username: String, password: String) async throws -> String? {
         let response = try await request(server: server, username: username, password: password, action: nil)
         guard let root = response as? [String: Any], let info = root["user_info"] as? [String: Any] else { return nil }
-        switch Self.string(info["status"])?.lowercased() {
-        case "expired": return "Le fournisseur indique que l’abonnement a expiré."
-        case "disabled", "banned": return "Le fournisseur indique que l’abonnement est désactivé."
-        default: break
-        }
+        if let ended = Self.ended(info) { return ended.errorDescription }
         if Self.string(info["auth"]) == "0" { return "Le fournisseur a refusé l’authentification de la liste." }
         guard Self.string(info["auth"]) == "1", let active = Int(Self.string(info["active_cons"]) ?? ""),
               let maximum = Int(Self.string(info["max_connections"]) ?? ""), maximum > 0, active >= 0 else { return nil }
@@ -111,8 +111,17 @@ public struct XtreamClient: Sendable {
         return "L’abonnement indique \(count) sur \(maximum)."
     }
 
+    /// An account that its provider closed says it, and still opens.
+    private static func ended(_ info: [String: Any]) -> IPTVError? {
+        switch string(info["status"])?.lowercased() {
+        case "expired": return .subscriptionExpired
+        case "disabled", "banned": return .subscriptionDisabled
+        default: return nil
+        }
+    }
+
     private func section(server: URL, username: String, password: String, streams: String, categories: String,
-                         sourceID: UUID, kind: IPTVMediaKind, archiveTimeZone: String?) async -> [IPTVItem]? {
+                         sourceID: UUID, kind: IPTVMediaKind, archiveTimeZone: String?) async -> Result<[IPTVItem], Error> {
         async let groups = try? request(server: server, username: username, password: password, action: categories)
         for attempt in 0...1 {
             do {
@@ -120,27 +129,38 @@ public struct XtreamClient: Sendable {
                 let response = try await request(server: server, username: username, password: password, action: streams)
                 guard let rows = Self.catalogRows(response) else { throw IPTVError.invalidResponse }
                 let names = await groups.flatMap(Self.catalogRows) ?? []
-                return Self.decodeItems(rows, categories: names, sourceID: sourceID, kind: kind, archiveTimeZone: archiveTimeZone)
+                return .success(Self.decodeItems(rows, categories: names, sourceID: sourceID, kind: kind, archiveTimeZone: archiveTimeZone))
             } catch {
-                if Task.isCancelled || attempt == 1 { return nil }
-                if let error = error as? IPTVError, case .serverError(let status) = error,
-                   status < 500 && status != 408 { return nil }
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                if Task.isCancelled || attempt == 1 { return .failure(error) }
+                // Asked too often, it answers a little later.
+                let busy = (error as? IPTVError)?.asksToWait == true
+                if !busy, let error = error as? IPTVError, case .serverError(let status) = error,
+                   status < 500 && status != 408 { return .failure(error) }
+                try? await Task.sleep(nanoseconds: busy ? 3_000_000_000 : 500_000_000)
             }
         }
-        return nil
+        return .failure(IPTVError.invalidResponse)
+    }
+
+    /// The entries of a list: one that is empty or broken among them is left
+    /// out, and no longer takes the whole section with it.
+    static func rows(_ response: Any?) -> [[String: Any]]? {
+        if let rows = response as? [[String: Any]] { return rows }
+        guard let list = response as? [Any] else { return nil }
+        let kept = list.compactMap { $0 as? [String: Any] }
+        return kept.isEmpty && !list.isEmpty ? nil : kept
     }
 
     static func catalogRows(_ response: Any) -> [[String: Any]]? {
-        if let rows = response as? [[String: Any]] { return rows }
+        if let rows = rows(response) { return rows }
         guard let object = response as? [String: Any], object["error"] == nil, object["message"] == nil,
               object["code"] == nil || string(object["code"]) == "0" else { return nil }
         for key in ["data", "streams", "series", "categories"] {
-            if let rows = object[key] as? [[String: Any]] { return rows }
+            if let rows = rows(object[key]) { return rows }
         }
         guard !object.isEmpty, object.keys.allSatisfy({ Int($0) != nil }) else { return nil }
         let ordered = object.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
-        return ordered.map { object[$0] as Any } as? [[String: Any]]
+        return rows(ordered.map { object[$0] as Any })
     }
 
     public func fetchSeasons(server: URL, username: String, password: String, series: IPTVItem) async throws -> [IPTVSeason] {
@@ -160,7 +180,10 @@ public struct XtreamClient: Sendable {
     public func fetchTitleInfo(server: URL, username: String, password: String, item: IPTVItem) async throws -> IPTVTitleInfo {
         guard let id = item.xtreamStreamID, item.kind == .movie || item.isSeriesCollection else { return IPTVTitleInfo(item: item) }
         let response = try await request(server: server, username: username, password: password, action: item.isSeriesCollection ? "get_series_info" : "get_vod_info", parameters: [URLQueryItem(name: item.isSeriesCollection ? "series_id" : "vod_id", value: id)])
-        guard let object = response as? [String:Any] else { throw IPTVError.invalidResponse }
+        // An error is no fiche: kept as one, the title stayed without its
+        // details until the list was read again.
+        guard let object = response as? [String:Any], !object.isEmpty, object["error"] == nil,
+              object["user_info"] == nil || object["info"] != nil else { throw IPTVError.invalidResponse }
         return Self.titleInfo(object, item: item)
     }
 
@@ -192,6 +215,8 @@ public struct XtreamClient: Sendable {
             throw CancellationError()
         } catch {
             if Task.isCancelled { throw CancellationError() }
+            // Asked too often: a second question at once is one more.
+            if (error as? IPTVError)?.asksToWait == true { throw error }
         }
         try Task.checkCancellation()
         do {
@@ -209,7 +234,9 @@ public struct XtreamClient: Sendable {
             throw CancellationError()
         } catch {
             if Task.isCancelled { throw CancellationError() }
-            if tableSucceededEmpty { return [] }
+            // A channel without programmes is remembered for half an hour: not
+            // one whose second question was cut off.
+            if tableSucceededEmpty, !(error is URLError), (error as? IPTVError)?.asksToWait != true { return [] }
             throw error
         }
     }
@@ -444,19 +471,23 @@ public struct XtreamClient: Sendable {
 
     /// Providers return episodes either keyed by season or as a flat array.
     static func decodeSeasons(_ response: [String: Any], series: IPTVItem) -> [IPTVSeason] {
+        // An episode that is empty or broken is left out, and no longer takes
+        // its season with it.
         var entries: [(Int, [String: Any])] = []
         if let bySeason = response["episodes"] as? [String: Any] {
-            for (key, value) in bySeason {
-                for entry in value as? [[String: Any]] ?? [] {
+            for key in bySeason.keys.sorted() {
+                for entry in rows(bySeason[key]) ?? [] {
                     let season = Int(key) ?? string(entry["season"]).flatMap(Int.init) ?? 0
                     entries.append((max(0, season), entry))
                 }
             }
-        } else if let flat = response["episodes"] as? [[String: Any]] {
-            entries = flat.map { (max(0, string($0["season"]).flatMap(Int.init) ?? 0), $0) }
-        } else if let nested = response["episodes"] as? [[[String: Any]]] {
-            for (index, season) in nested.enumerated() {
-                entries += season.map { (max(0, string($0["season"]).flatMap(Int.init) ?? index + 1), $0) }
+        } else if let list = response["episodes"] as? [Any] {
+            for (index, value) in list.enumerated() {
+                if let entry = value as? [String: Any] {
+                    entries.append((max(0, string(entry["season"]).flatMap(Int.init) ?? 0), entry))
+                } else {
+                    entries += (rows(value) ?? []).map { (max(0, string($0["season"]).flatMap(Int.init) ?? index + 1), $0) }
+                }
             }
         }
         var groups: [Int: [(number: Int, item: IPTVItem)]] = [:]
@@ -492,10 +523,11 @@ public struct XtreamClient: Sendable {
         }
         let described = seasonDetails(response["seasons"])
         return groups.keys.sorted().map { season in
-            let episodes = groups[season, default: []].sorted { a, b in
-                if a.number != b.number { return a.number < b.number }
-                return a.item.id < b.item.id
-            }.map(\.item)
+            // Those without a number stay as the provider lists them: by their
+            // identity, the tenth came before the second.
+            let episodes = groups[season, default: []].enumerated().sorted { a, b in
+                a.element.number != b.element.number ? a.element.number < b.element.number : a.offset < b.offset
+            }.map(\.element.item)
             var result = IPTVSeason(number: season, episodes: episodes)
             if let known = described[season] {
                 result.name = known.name
@@ -579,7 +611,7 @@ public struct XtreamClient: Sendable {
 
     private static func sanitizedExtension(_ raw: String?) -> String? {
         guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-              (2...6).contains(value.count),
+              (2...6).contains(value.count), !isNull(value),
               value.unicodeScalars.allSatisfy({ alphanumerics.contains($0) }) else { return nil }
         return value.lowercased()
     }

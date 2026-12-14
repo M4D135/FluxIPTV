@@ -36,6 +36,12 @@ public enum PersonalBackupTransfer {
             }
             return "unresolved:" + StableID.hash(id)
         }
+        // A season kept in the dock goes with its series.
+        if let (series, number) = DockShortcut.season(of: id) {
+            let ref = portableID(series)
+            guard !ref.hasPrefix("unresolved:"), let split = ref.firstIndex(of: ":") else { return unresolved(id) }
+            return ref[...split] + "season-\(number)-" + ref[ref.index(after: split)...]
+        }
         let v = id.components(separatedBy: ":")
         guard let first = v.first, let alias = UUID(uuidString: first)?.uuidString.lowercased() else {
             return unresolved(id)
@@ -58,6 +64,12 @@ public enum PersonalBackupTransfer {
             let media = String(tail.dropFirst("version-".count))
             guard !media.hasPrefix("version-"), let local = localID(media, source: source) else { return nil }
             return "version:" + local
+        }
+        if tail.hasPrefix("season-") {
+            let parts = tail.split(separator: "-", maxSplits: 2)
+            guard parts.count == 3, let number = Int(parts[1]), (0...9999).contains(number), !parts[2].hasPrefix("season-"),
+                  let local = localID(String(parts[2]), source: source) else { return nil }
+            return "season:\(number):" + local
         }
         let v = tail.components(separatedBy: "-")
         let prefix = source.uuidString + ":"
@@ -108,7 +120,7 @@ public enum PersonalBackupTransfer {
             guard let target = pairing[alias] else { absent.insert(id); return unresolved(id) }
             guard matching[target]?.count == 1 else { ambiguous.insert(id); return unresolved(id) }
             guard let mapped = localID(v[1], source: target) else { absent.insert(id); return unresolved(id) }
-            let mediaID = mapped.hasPrefix("version:") ? String(mapped.dropFirst("version:".count)) : mapped
+            let mediaID = mapped.hasPrefix("version:") ? String(mapped.dropFirst("version:".count)) : DockShortcut.season(of: mapped)?.series ?? mapped
             guard contains(mediaID) else { absent.insert(id); return unresolved(target.uuidString.lowercased() + ":" + v[1]) }
             found.insert(id)
             return mapped

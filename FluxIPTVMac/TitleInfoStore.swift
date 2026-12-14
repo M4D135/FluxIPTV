@@ -33,9 +33,10 @@ actor TitleInfoStore {
         }
     }
 
-    /// The kept details of a title, by its source and its identifier.
+    /// The kept details of a title, by its source, its identifier and its
+    /// name: a provider gives a number again to another title.
     private nonisolated func file(_ item: IPTVItem) -> URL {
-        let key = SHA256.hash(data: Data("\(item.sourceID.uuidString)|\(item.id)".utf8))
+        let key = SHA256.hash(data: Data("\(item.sourceID.uuidString)|\(item.id)|\(item.name)".utf8))
         return directory.appendingPathComponent(key.map { String(format: "%02x", $0) }.joined() + ".json")
     }
 
@@ -45,6 +46,10 @@ actor TitleInfoStore {
               let info = try? JSONDecoder().decode(IPTVTitleInfo.self, from: bytes) else { return nil }
         return info
     }
+
+    /// A source that became another account keeps its identity: what the
+    /// former one said of its titles, and where it played them, goes with it.
+    func removeAll() { try? FileManager.default.removeItem(at: directory) }
 
     func write(_ info: IPTVTitleInfo, for item: IPTVItem) {
         guard !Task.isCancelled, let data = try? JSONEncoder().encode(info) else { return }

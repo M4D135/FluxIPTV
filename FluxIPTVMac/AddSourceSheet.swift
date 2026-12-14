@@ -65,6 +65,12 @@ struct AddSourceSheet: View {
     private var guideURLValid: Bool {
         guideAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (try? IPTVURL.validated(guideAddress)) != nil
     }
+    /// An address that is wrong keeps its field in sight: the action was
+    /// dimmed, and nothing said why.
+    private var guideShown: Bool { editingGuide || !guideURLValid }
+    private var remoteURLWrong: Bool {
+        !remoteURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (try? IPTVURL.validated(remoteURL)) == nil
+    }
     private var valid: Bool {
         guard guideURLValid else { return false }
         switch mode {
@@ -184,19 +190,21 @@ struct AddSourceSheet: View {
                         #endif
                     }
                     TextField("https://serveur.exemple:8080", text: $server)
+                        .fluxLiteralField(address: true)
                         .focused($focused, equals: .server)
                         .onSubmit { focused = .username }
                     Text("Adresse complète, avec le port si nécessaire. Sans protocole : HTTPS.")
                         .font(.caption).foregroundStyle(.secondary)
                     field("Identifiant") {
                         TextField("Votre identifiant", text: $username)
+                            .fluxLiteralField()
                             .focused($focused, equals: .username).onSubmit { focused = .password }
                     }
                     field("Mot de passe") {
                         HStack(spacing: 8) {
                             Group {
                                 if showPassword {
-                                    TextField("Votre mot de passe", text: $password)
+                                    TextField("Votre mot de passe", text: $password).fluxLiteralField()
                                 } else {
                                     SecureField("Votre mot de passe", text: $password)
                                 }
@@ -216,7 +224,11 @@ struct AddSourceSheet: View {
                     }
                 case .remote:
                     field("URL de la playlist M3U") {
-                        TextField("https://serveur.exemple/playlist.m3u", text: $remoteURL).focused($focused, equals: .remote)
+                        TextField("https://serveur.exemple/playlist.m3u", text: $remoteURL)
+                            .fluxLiteralField(address: true).focused($focused, equals: .remote)
+                    }
+                    if remoteURLWrong {
+                        Text("Saisissez une adresse HTTP ou HTTPS complète.").font(.caption).foregroundStyle(.orange)
                     }
                 #if !os(tvOS)
                 case .file:
@@ -233,7 +245,7 @@ struct AddSourceSheet: View {
             .fluxFieldStyle()
             .disabled(saving)
             #if os(macOS)
-            DisclosureGroup("Guide des programmes", isExpanded: $editingGuide) {
+            DisclosureGroup("Guide des programmes", isExpanded: Binding(get: { guideShown }, set: { editingGuide = $0 })) {
                 guideField.padding(.vertical, 6)
             }.disabled(saving)
             #endif
@@ -320,7 +332,7 @@ struct AddSourceSheet: View {
                 } label: {
                     Label("Guide des programmes", systemImage: "calendar")
                 }.font(.system(size: 24, weight: .semibold)).disabled(saving)
-                if editingGuide { guideField.disabled(saving) }
+                if guideShown { guideField.disabled(saving) }
                 Spacer(minLength: 0)
                 Label("En HTTP, les identifiants ne sont pas chiffrés sur le réseau.", systemImage: "lock.shield")
                     .font(.system(size: 22)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -376,6 +388,7 @@ struct AddSourceSheet: View {
         case .xtream:
             televisionField("Serveur", hint: "Adresse complète, avec le port si nécessaire. Sans protocole : HTTPS.") {
                 TextField("https://serveur.exemple:8080", text: $server)
+                    .fluxLiteralField(address: true)
                     .focused($focused, equals: .server).onSubmit { focused = .username }
                     .accessibilityIdentifier("source-server")
                     #if FLUX_CATALOG_UI_TESTING
@@ -384,12 +397,13 @@ struct AddSourceSheet: View {
             }
             televisionField("Identifiant") {
                 TextField("Votre identifiant", text: $username)
+                    .fluxLiteralField()
                     .focused($focused, equals: .username).onSubmit { focused = .password }
             }
             televisionField("Mot de passe") {
                 HStack(spacing: 16) {
                     Group {
-                        if showPassword { TextField("Votre mot de passe", text: $password) }
+                        if showPassword { TextField("Votre mot de passe", text: $password).fluxLiteralField() }
                         else { SecureField("Votre mot de passe", text: $password) }
                     }
                     .focused($focused, equals: .password)
@@ -405,8 +419,9 @@ struct AddSourceSheet: View {
                 .pickerStyle(.segmented).labelsHidden()
             }
         case .remote:
-            televisionField("URL de la playlist M3U") {
-                TextField("https://serveur.exemple/playlist.m3u", text: $remoteURL).focused($focused, equals: .remote)
+            televisionField("URL de la playlist M3U", hint: remoteURLWrong ? "Saisissez une adresse HTTP ou HTTPS complète." : nil) {
+                TextField("https://serveur.exemple/playlist.m3u", text: $remoteURL)
+                    .fluxLiteralField(address: true).focused($focused, equals: .remote)
                     .accessibilityIdentifier("source-server")
                     #if FLUX_CATALOG_UI_TESTING
                     .background(TVCatalogControlFrameProbe(identifier: "source-server").allowsHitTesting(false))
@@ -431,6 +446,7 @@ struct AddSourceSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Adresse XMLTV (facultative)").font(.callout.weight(.medium))
             TextField("https://…/guide.xml", text: $guideAddress)
+                .fluxLiteralField(address: true)
                 .focused($focused, equals: .guide)
                 .accessibilityLabel("Adresse XMLTV")
                 .accessibilityIdentifier("source-guide-address")
