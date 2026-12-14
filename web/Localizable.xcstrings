@@ -27680,6 +27680,422 @@
      }
     }
    }
+  },
+  "Jaquettes et résumés gardés": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Jaquettes et résumés gardés"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Saved covers and stories"
+     }
+    }
+   }
+  },
+  "Ils s’affichent sans attendre, même quand le fournisseur ne répond pas, et suivent la liste à chaque mise à jour.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ils s’affichent sans attendre, même quand le fournisseur ne répond pas, et suivent la liste à chaque mise à jour."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "They show at once, even when the provider does not answer, and follow the list at each update."
+     }
+    }
+   }
+  },
+  "Place pour les jaquettes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Place pour les jaquettes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Room for covers"
+     }
+    }
+   }
+  },
+  "Préparer à l’avance": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Préparer à l’avance"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Prepare ahead"
+     }
+    }
+   }
+  },
+  "Mes titres": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mes titres"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "My titles"
+     }
+    }
+   }
+  },
+  "Toute la bibliothèque": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Toute la bibliothèque"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The whole library"
+     }
+    }
+   }
+  },
+  "Préparer maintenant": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Préparer maintenant"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Prepare now"
+     }
+    }
+   }
+  },
+  "Mettre en pause": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mettre en pause"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pause"
+     }
+    }
+   }
+  },
+  "Vider": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vider"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Empty"
+     }
+    }
+   }
+  },
+  "Vider les jaquettes et les résumés gardés ?": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vider les jaquettes et les résumés gardés ?"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Empty the saved covers and stories?"
+     }
+    }
+   }
+  },
+  "Vos listes, vos favoris et vos positions de lecture ne changent pas. Les jaquettes seront redemandées quand elles s’afficheront.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vos listes, vos favoris et vos positions de lecture ne changent pas. Les jaquettes seront redemandées quand elles s’afficheront."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Your lists, favorites and playback positions do not change. Covers will be requested again when they are shown."
+     }
+    }
+   }
+  },
+  "Seul ce que vous regardez est gardé.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Seul ce que vous regardez est gardé."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Only what you look at is saved."
+     }
+    }
+   }
+  },
+  "Vos favoris, vos listes, votre dock, vos derniers titres vus et les derniers ajouts. La préparation avance quand rien ne joue et que la télécommande se repose.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Vos favoris, vos listes, votre dock, vos derniers titres vus et les derniers ajouts. La préparation avance quand rien ne joue et que la télécommande se repose."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Your favorites, your lists, your Dock, the titles you watched last and the latest additions. Preparation moves on when nothing plays and the remote rests."
+     }
+    }
+   }
+  },
+  "Toutes les jaquettes tant qu’il reste de la place, et le résumé de chaque film, demandé un par un au fournisseur : cela peut prendre des heures. La préparation avance quand rien ne joue et reprend où elle s’était arrêtée.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Toutes les jaquettes tant qu’il reste de la place, et le résumé de chaque film, demandé un par un au fournisseur : cela peut prendre des heures. La préparation avance quand rien ne joue et reprend où elle s’était arrêtée."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Every cover as long as there is room, and the story of each film, requested one by one from the provider: this can take hours. Preparation moves on when nothing plays and resumes where it stopped."
+     }
+    }
+   }
+  },
+  "L’Apple TV peut vider cette réserve quand la place lui manque : elle se refait toute seule.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "L’Apple TV peut vider cette réserve quand la place lui manque : elle se refait toute seule."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The Apple TV may empty this store when it runs out of room: it fills again by itself."
+     }
+    }
+   }
+  },
+  "Gardés : %@ fiches et %@ jaquettes, %@.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Gardés : %@ fiches et %@ jaquettes, %@."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Saved: %@ title pages and %@ covers, %@."
+     }
+    }
+   }
+  },
+  "Recherche de ce qui manque…": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Recherche de ce qui manque…"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Looking for what is missing…"
+     }
+    }
+   }
+  },
+  "Préparation : %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Préparation : %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preparing: %@"
+     }
+    }
+   }
+  },
+  "En attente de la fin de la lecture : %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "En attente de la fin de la lecture : %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Waiting for playback to end: %@"
+     }
+    }
+   }
+  },
+  "La préparation va commencer.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La préparation va commencer."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preparation is about to start."
+     }
+    }
+   }
+  },
+  "Préparation en pause.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Préparation en pause."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Preparation paused."
+     }
+    }
+   }
+  },
+  "En pause : %@": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "En pause : %@"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Paused: %@"
+     }
+    }
+   }
+  },
+  "Tout est prêt. La prochaine mise à jour de la liste ajoutera ses nouveautés.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tout est prêt. La prochaine mise à jour de la liste ajoutera ses nouveautés."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Everything is ready. The next update of the list will add its new titles."
+     }
+    }
+   }
+  },
+  "Le fournisseur demande moins de requêtes : la préparation reprendra à la prochaine ouverture.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le fournisseur demande moins de requêtes : la préparation reprendra à la prochaine ouverture."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The provider asks for fewer requests: preparation will resume next time the app opens."
+     }
+    }
+   }
+  },
+  "Plus de réponse : la préparation reprendra à la prochaine ouverture.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Plus de réponse : la préparation reprendra à la prochaine ouverture."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No more answers: preparation will resume next time the app opens."
+     }
+    }
+   }
+  },
+  "Cette source ne dit pas quand ses titres sont arrivés : « %@ » reste vide.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cette source ne dit pas quand ses titres sont arrivés : « %@ » reste vide."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This source does not say when its titles came: “%@” stays empty."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

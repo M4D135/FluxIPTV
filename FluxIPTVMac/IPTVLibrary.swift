@@ -420,13 +420,17 @@ final class IPTVLibrary: ObservableObject {
 
     // MARK: The libraries that fill themselves
 
-    private static func storedAutoShelves() -> AutoShelves {
-        UserDefaults.standard.string(forKey: AutoShelves.storageKey).flatMap(AutoShelves.init(rawValue:)) ?? AutoShelves()
+    /// Those of the profile, as its dock and its lists are.
+    private static func storedAutoShelves(_ defaults: UserDefaults) -> AutoShelves {
+        defaults.string(forKey: AutoShelves.storageKey).flatMap(AutoShelves.init(rawValue:)) ?? AutoShelves()
     }
+    /// Whether the list on screen says when its titles came. Without it the
+    /// libraries of what is new stay empty.
+    func tellsArrivals(_ kind: IPTVMediaKind) -> Bool { !browsingCatalogReady || !loadedKinds.contains(kind) || catalogIndex.isDated(kind) }
     func setAutoShelves(_ next: AutoShelves) {
         guard next != autoShelves else { return }
         autoShelves = next
-        UserDefaults.standard.set(next.rawValue, forKey: AutoShelves.storageKey)
+        (browsingDefaults ?? .standard).set(next.rawValue, forKey: AutoShelves.storageKey)
         // One that is on screen and is hidden now leaves it.
         for (kind, id) in selectedPresetIDs where AutoShelf(listID: id).map(next.place(of:)) == .off { selectedPresetIDs.removeValue(forKey: kind) }
         rebuildAutoLists()
@@ -554,6 +558,7 @@ final class IPTVLibrary: ObservableObject {
             sources = saved
         }
         browsingPreferences.retainSources(Set(sources.map(\.id)))
+        Task.detached(priority: .background) { FluxKept.forgetFormerFiches() }
         if let first = sources.first(where: { $0.id == browsingPreferences.lastSourceID }) ?? sources.first {
             // Known before the first picture: a window that showed its bar
             // would take it back at once for the loading panel.
@@ -596,7 +601,7 @@ final class IPTVLibrary: ObservableObject {
         rememberedKeys = references?.keys ?? defaults.dictionary(forKey: "dockiptv.work.aliases") as? [String: String] ?? [:]
         historyAnchors = references?.anchors ?? defaults.dictionary(forKey: "dockiptv.work.anchors") as? [String: String] ?? [:]
         sessionHistory = defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()
-        autoShelves = Self.storedAutoShelves()
+        autoShelves = Self.storedAutoShelves(defaults)
     }
 
     /// Only the adult import preview reads the exact supplier IDs, including hidden titles.
@@ -978,7 +983,7 @@ final class IPTVLibrary: ObservableObject {
         sources[0].recordCounts(catalogIndex.totals())
         loadedCatalogSourceID = source.id
         contentKind = kind
-        autoShelves = Self.storedAutoShelves()
+        autoShelves = Self.storedAutoShelves(browsingDefaults ?? .standard)
         rebuildAutoLists()
         restoreBrowsingContext()
         updateResults(clear: true)
@@ -1646,6 +1651,7 @@ final class IPTVLibrary: ObservableObject {
     private func clearCatalog() {
         ruleLists = []; ruleOrder = [:]; rulesTask?.cancel(); changesTask?.cancel(); catalogueChanges = nil
         clearAutoLists()
+        preparation.begin(nil)
         projectionTask?.cancel(); providerIndex = nil; replayPermits.removeAll(); episodeParents.removeAll()
         favoriteCounts.removeAll()
         loadedCatalogSourceID = nil

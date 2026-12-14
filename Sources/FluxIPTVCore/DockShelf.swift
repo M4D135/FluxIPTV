@@ -409,6 +409,8 @@ public struct DockShelf: Codable, Equatable, Sendable {
     public static let recentLimit = 30
     /// And of each series: an evening of episodes does not drive out the others.
     static let recentEpisodes = 3
+    /// And in all: many sources do not fill the preferences of a television.
+    static let recentTotal = 240
 
     public private(set) var sections: [DockSection]
     /// Lists of favourites shown as folders, in the order they were added.
@@ -683,7 +685,8 @@ public struct DockShelf: Codable, Equatable, Sendable {
     /// What has just been opened comes first; the list is bounded.
     public mutating func visit(_ shortcut: DockShortcut) {
         var kept = 0, episodes = 0
-        recents = ([shortcut] + recents.filter { $0.id != shortcut.id }).filter { one in
+        let before = recents.filter { $0.id != shortcut.id }.prefix(Self.recentTotal - 1)
+        recents = ([shortcut] + before).filter { one in
             guard one.sourceID == shortcut.sourceID, one.kind == shortcut.kind else { return true }
             if one.kind == .series, one.itemID == shortcut.itemID {
                 episodes += 1

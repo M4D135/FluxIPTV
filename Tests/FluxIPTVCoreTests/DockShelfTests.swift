@@ -112,6 +112,15 @@ final class DockShelfTests: XCTestCase {
         XCTAssertFalse(shelf.recents.contains { $0.id == "r10" })
     }
 
+    func testManySourcesDoNotMakeTheMemoryGrowForever() {
+        var shelf = DockShelf()
+        for _ in 0..<20 {
+            let source = UUID()
+            for index in 0..<DockShelf.recentLimit { shelf.visit(DockShortcut(item: item("\(source)-\(index)", .live, source: source))) }
+        }
+        XCTAssertEqual(shelf.recents.count, DockShelf.recentTotal)
+    }
+
     func testEachKindKeepsItsOwnMemory() {
         var shelf = DockShelf()
         shelf.visit(DockShortcut(item: item("film", .movie)))

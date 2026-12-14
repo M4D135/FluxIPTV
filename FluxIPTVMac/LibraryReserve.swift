@@ -6,10 +6,21 @@ import UIKit
 
 /// Where the device keeps what can be made again.
 enum FluxKept {
+    #if FLUX_CATALOG_UI_TESTING
+    /// What a check keeps says nothing to the next one, which throws it away.
+    private static let root: URL = {
+        let files = FileManager.default, place = files.temporaryDirectory, mark = "flux-kept-"
+        for name in (try? files.contentsOfDirectory(atPath: place.path)) ?? [] where name.hasPrefix(mark) {
+            if let process = Int32(name.dropFirst(mark.count)), kill(process, 0) != 0, errno == ESRCH { try? files.removeItem(at: place.appendingPathComponent(name)) }
+        }
+        return place.appendingPathComponent(mark + String(ProcessInfo.processInfo.processIdentifier), isDirectory: true)
+    }()
+    #endif
+    /// The fiches of before 0.9.71 were as many files, in clear.
+    static func forgetFormerFiches() { try? FileManager.default.removeItem(at: folder("FluxCatalogues").appendingPathComponent("fiches", isDirectory: true)) }
     static func folder(_ name: String) -> URL {
         #if FLUX_CATALOG_UI_TESTING
-        // What a check keeps says nothing to the next one.
-        FileManager.default.temporaryDirectory.appendingPathComponent("flux-kept-\(ProcessInfo.processInfo.processIdentifier)/\(name)", isDirectory: true)
+        root.appendingPathComponent(name, isDirectory: true)
         #elseif os(tvOS)
         // A television accepts files in its Caches only, which the system may
         // empty when it lacks room (David, 7/12): they are asked for again.
@@ -173,14 +184,14 @@ enum FluxKept {
 
     private func keepFiches(_ places: [Int32], of plan: Plan) async throws {
         guard let ask = plan.ask else { return }
-        var failures = 0
+        var failures = 0, blanks = 0
         for place in places {
             try await rest()
             let item = plan.index.items[Int(place)]
             do {
                 let info = try await ask(item)
                 await plan.keep(info, item, Date())
-                failures = 0
+                failures = 0; blanks = 0
             } catch {
                 try Task.checkCancellation()
                 switch error as? IPTVError {
@@ -188,6 +199,10 @@ enum FluxKept {
                 case .invalidResponse, .serverError(404):
                     // It has nothing to say of this title: not asked again for a week.
                     await plan.keep(IPTVTitleInfo(item: item), item, Date().addingTimeInterval(7 * 86_400 - TitleReserve.freshness))
+                    // A long run of them says nothing of the titles: a page of
+                    // error stands in for every answer.
+                    blanks += 1
+                    guard blanks < 20 else { throw Silence() }
                 default:
                     failures += 1
                     guard failures < 5 else { throw Silence() }
@@ -238,6 +253,9 @@ struct ReserveSettings: View {
         DeskChoice(title: "Préparer à l’avance", options: ReserveDepth.allCases.map { ($0, $0.title) },
                    selection: Binding(get: { depth }, set: { depth = $0; preparation.resume(); library.prepareReserve() }))
         caption(InterfaceLanguage.text(explanation))
+        #if os(tvOS)
+        caption(InterfaceLanguage.text("L’Apple TV peut vider cette réserve quand la place lui manque : elle se refait toute seule."))
+        #endif
         if let kept = preparation.kept {
             Label { Text(verbatim: Self.summary(kept)) } icon: { Image(systemName: "internaldrive") }
                 .font(Desk.font(.callout)).accessibilityIdentifier("settings-reserve-kept")

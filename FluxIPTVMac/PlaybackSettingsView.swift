@@ -1338,6 +1338,10 @@ struct PlaybackSettingsView: View {
                                    library.setAutoShelves(next)
                                }))
                 }
+                ForEach([AutoShelf.newFilms, .newSeries].filter { chosen.place(of: $0) != .off && !library.tellsArrivals($0.kind) }) { shelf in
+                    Text(verbatim: InterfaceLanguage.format("Cette source ne dit pas quand ses titres sont arrivés : « %@ » reste vide.", InterfaceLanguage.text(shelf.title)))
+                        .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 settingsKey("Bibliothèques par défaut") { library.setAutoShelves(AutoShelves()) }
             }
         }
