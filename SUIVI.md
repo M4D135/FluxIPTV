@@ -1,5 +1,64 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 14 décembre · 0.9.69 (112), installée sur les deux Apple TV, non publiée — chaînes sans coupure visible, films qui reprennent aussitôt, relecture générale
+
+David, 13/12 : « le flux bugg en tv, optimise la fluidité à fond, … surtout sur l'apple tv chambre, le flux est saccadé
+sur toutes les chaines. ça fige accroche etc ». Enregistré en local seulement : ni poussé, ni publié. Installée sur
+« Chambre » et « Séjour » le 14/12 vers 11 h 22, écrans éteints, sans être lancée (« go pour chambre et sejour,
+illimité de go »).
+
+**Chaînes**
+- Cause reproduite au banc, probable chez David et non prouvée chez lui : le serveur d'une chaîne ferme sa connexion de
+  temps en temps, ou la laisse muette. L'image restait alors figée une vingtaine de secondes avant que la chaîne ne se
+  rouvre.
+- Le lecteur local redemande maintenant la chaîne lui-même et recolle les deux connexions au paquet près
+  (`LiveSplice`, `TransportTables`) : le décodeur n'en sait rien. Quand le serveur renvoie d'autres octets, la dernière
+  image est reprise à son début et les compteurs de paquets se suivent.
+- Une connexion muette n'est quittée que lorsque la réserve est presque finie.
+- Après deux coupures, la chaîne s'ouvre avec plus d'avance (3 s, puis 5 s, puis 8 s sur Apple TV).
+- AVPlayer garde 12 à 24 s d'avance au lieu de 1 à 3 s ; une chaîne entrelacée montre ses 50 images par seconde avec VLC.
+- Une image vraiment arrêtée dit « La suite se fait attendre… ». Plus rien n'arrive : la chaîne se relance, puis
+  l'application dit que son serveur est en panne.
+
+**Films et épisodes**
+- Un film coupé se relance en 1,5 s au même endroit, au lieu de 20 s. Un film lent à s'ouvrir avec VLC n'est plus
+  abandonné au bout de 12 s.
+- La barre avance même quand l'horloge de VLC 4 reste bloquée après une avance faite en pause.
+- Un film refusé par le serveur est annoncé en 3 à 9 s au lieu de 21.
+- Un appel ou Siri met en pause, puis la vidéo repart seule ; un casque retiré la laisse en pause. Avant, la pause du
+  système passait pour une panne et la lecture se relançait au bout de 20 s. iPhone et iPad : le film garde son son quand
+  le téléphone est en silencieux.
+
+**Le reste** (détail dans les messages de `b0d5eeb`, `cb7655b`, `03a271c`, `1dfebde`, `e576a7d`)
+- Mode Fluide sans fondu ; fiches, accueil, guide, atelier, listes M3U, sauvegarde, profils enfants, plein écran du Mac.
+- Guide : un fournisseur qui refuse (HTTP 429) est redemandé de moins en moins souvent.
+- Web : la télécommande garde toujours une place à l'écran, quelle que soit la façon dont une touche disparaît.
+- Cinq relectures par le Spark : chaque remarque contrôlée dans le code, trois retenues.
+
+**Vérifié.**
+- 544 tests du cœur, 242 tests web, essai d'actualisation des listes ; Mac, iOS et tvOS compilent.
+- Banc des coupures, sans serveur ni adresse réelle. Secondes d'image figée, dix situations d'une minute sur Mac :
+  aucune pour une chaîne calme, coupée, renumérotée, muette ou en boucle ; 1,8 pour des trous de 2 s ; 3,0 quand le
+  serveur refuse 5 s ; 3,5 quand il n'accepte qu'une place ; 4,7 quand il ne renvoie rien de déjà vu ; 7,2 pour des
+  trous de 5 s. Avant : 43 à 51 s sur 62. Le simulateur Apple TV donne les mêmes ordres de grandeur.
+- Films au simulateur Apple TV : fin, retour, pause, 8 avances en une seconde, changement de lecteur, reprise, 7
+  changements rapides, adresse morte, appel ou Siri, avec VLC et avec le lecteur d'Apple.
+- 13 parcours Apple TV du lecteur, des chaînes, des films et du guide, réussis sur le code installé ; premier démarrage,
+  Application Support verrouillé, correct.
+- Web : touches au hasard, 4 séries de 300 (LG et Android TV) : aucune place perdue, aucune erreur.
+
+**Non vérifié.**
+- Rien de ce lot n'a tourné sur une vraie Apple TV, ni avec le fournisseur de David : c'est l'essai qui compte.
+- iPhone et iPad : l'appel, le casque et le retour sur l'app, relus seulement.
+- Aucun appareil Android ou LG.
+
+**Ce qui attend David.**
+1. Regarder une chaîne sur « Chambre » et dire si elle se fige encore, et si « La suite se fait attendre… » apparaît.
+2. Réglages de l'Apple TV : « Adapter au contenu » pour la fréquence d'images, sinon une chaîne à 50 images par seconde
+   saccade sur un écran à 60.
+3. Nouvelle installation le 17/12 après 13 h 27 : le profil gratuit expire alors.
+4. Son accord avant tout envoi vers GitHub ou toute publication.
+
 ## 13 décembre, soir · après la 0.9.68 (111), non publié — guide, touche Accueil, retour d'une fiche
 
 Enregistré en local seulement : ni poussé, ni publié. La 0.9.68 (111) est installée sur « Séjour », sans ces corrections ;
