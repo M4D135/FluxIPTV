@@ -14,6 +14,20 @@ test("versions collapse only with an identity, while real playable IDs remain av
   assert.equal(index.byID.size, 4);
 });
 
+test("a language in a name is no label, and a label still is", () => {
+  const merged = (a, b, extras = {}) => buildCatalogVersions([movie("a", a, extras), movie("b", b, extras)]).groups.size === 1;
+  assert.equal(merged("Johnny English (2003)", "Johnny (2003)"), false);
+  assert.equal(merged("Johnny English (2003) 1080p", "FR - Johnny English (2003)"), true);
+  assert.equal(merged("Dune FRENCH (2021)", "Dune (2021)"), true);
+  assert.equal(merged("Dune | English (2021)", "Dune (2021)"), true);
+  assert.equal(merged("Dune TRUEFRENCH HD (2021)", "Dune (2021)"), true);
+  assert.equal(merged("Dune (2021 VF) HD", "Dune (2021)"), true);
+  assert.equal(merged("Dune (VF)(2021)", "Dune (2021)"), true);
+  assert.equal(merged("Archives (1914-1918) (2021)", "Archives (2021)"), false);
+  assert.equal(merged("La Longue Marche", "The Long Walk", { tmdb: "5" }), true);
+  assert.equal(merged("Film version longue", "Film", { tmdb: "5" }), false);
+});
+
 test("source, editions, sequels, conflicting facts and episodes remain distinct", () => {
   const items = [movie("one", "Film (2020)", { tmdb: "1", director: "A" }), movie("director", "Film (2020)", { tmdb: "1", director: "B" }),
     movie("extended", "Film Extended (2020)", { tmdb: "1", director: "A" }), movie("other-source", "Film (2020)", { tmdb: "1", director: "A", sourceID: "other" }),

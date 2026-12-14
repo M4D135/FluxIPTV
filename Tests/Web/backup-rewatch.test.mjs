@@ -16,3 +16,14 @@ test("une relecture et une marque manuelle conservent leurs positions après tra
   assert.equal(result.progress.marked,undefined);
   assert.equal(unwatchedEntry(result.viewed.marked).time,75);
 });
+
+test("the icon of a folder and the folder it stands in come back as another device wrote them", async () => {
+  const shelf = [{id:"shortcuts",name:"Raccourcis",itemIDs:[],symbol:"star"},{id:"saga",name:"Sagas",itemIDs:["a"],symbol:"film.stack"},
+    {id:"space",name:"Espace",itemIDs:["b"],parentID:"saga",symbol:"folder"}];
+  const empty = {favorites:{Favoris:[]},viewed:{},progress:{},keyRef:key=>key,kindFor:()=>"movie"};
+  const {sections} = await restorePortable({favoriteLists:[],dockSections:shelf,history:[]}, async key=>key);
+  assert.deepEqual(sections.map(s=>s.folder),[false,true,true]);
+  assert.deepEqual(capturePortable({...empty,sections}).dockSections,shelf);
+  // Its parent is gone: the folder stays, on its own.
+  assert.equal("parentID" in capturePortable({...empty,sections:sections.filter(s=>s.id!=="saga")}).dockSections.at(-1),false);
+});

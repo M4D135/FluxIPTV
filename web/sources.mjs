@@ -286,10 +286,10 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
       }
       androidRoute(transportOrigin);
     }
-    refresh = (signal, report, kept) => {
+    refresh = (signal, report, kept, shown) => {
       if (!kept) report?.({ type: "account" });
       return loadXtream({ server: endpoint.href, username: config.username,
-        password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal, report, kept);
+        password: config.password, tvFormat: config.tvFormat, transportOrigin, androidMedia: androidApp() }, signal, report, kept, shown);
     };
   } else {
     const url = format === "url" ? usableURL(config.address) : null;
@@ -346,15 +346,16 @@ export async function openPlaylist(config, signal, transportOrigin, report, kept
     };
   }
   try {
+    const filterID = await digest(format === "xtream" ? key : format === "url" ? config.address : config.text);
     // The titles of a kept list carry the way the application of Android lent their provider
-    // that day: with another way, the list is read again.
-    const usable = kept?.items?.length && (kept.transportOrigin || "") === (transportOrigin || "") ? kept : undefined;
+    // that day: with another way, the list is read again. So is the one of another source.
+    const usable = kept?.items?.length && (kept.transportOrigin || "") === (transportOrigin || "") &&
+      (!kept.source || kept.source === filterID) ? kept : undefined;
     if (keptOnly && !usable) throw new DOMException("Kept list", "AbortError");
     const data = await refresh(signal, report, usable);
     if (!data.items?.length) throw new Error(uiText("Cette source ne contient aucun titre lisible."));
     if (restoredGrant) androidHTTP("commit", restoredGrant, true);
-    const filterID = await digest(format === "xtream" ? key : format === "url" ? config.address : config.text);
-    return { source: { ...data, label: name || label, type, refresh: (signal, report) => refresh(signal, report), filterID,
+    return { source: { ...data, label: name || label, type, refresh: (signal, report, shown) => refresh(signal, report, undefined, shown), filterID,
       transportOrigin: transportOrigin || "" }, key, kept: Boolean(usable) };
   } catch (error) {
     if (restoredGrant) androidHTTP("discard", restoredGrant);

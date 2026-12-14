@@ -7,7 +7,8 @@ function captureExisting() {
   const snapshot = {};
   for (const key of ["collections","sections","raccourcis","viewed","progress","recents","earlierEpisodesAsked","preferences","remote-controls"]) {
     const raw = localStorage.getItem("flux.web."+key);
-    if (raw != null) snapshot[key] = JSON.parse(raw);
+    // One unreadable part is left out, as the application does for it: the others are kept.
+    if (raw != null) try { snapshot[key] = JSON.parse(raw); } catch {}
   }
   return snapshot;
 }

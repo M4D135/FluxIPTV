@@ -144,3 +144,39 @@ test("a channel of sound alone is tried everywhere, then heard, and it is said",
   assert.equal(said.at(-1), "Cette chaîne n’envoie que du son pour le moment.");
   player.stop();
 });
+
+test("a channel whose server hangs up is asked for again, and the end of a film is its end", t => {
+  let clock = 1000;
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  t.mock.method(performance, "now", () => clock);
+  const pass = seconds => { for (let n = 0; n < seconds * 4; n++) { clock += 250; t.mock.timers.tick(250); } };
+  const opened = [];
+  class Page extends Video {
+    canPlayType() { return "maybe"; }
+    set src(value) { opened.push(value); }
+    get src() { return opened.at(-1); }
+  }
+  const play = (kind, address) => {
+    const video = new Page(), said = [];
+    video.dataset.kind = kind;
+    const player = createPlayer(video, text => said.push(text), () => 20, () => 15, () => []);
+    player.play(address, true);
+    Object.assign(video, { readyState: 4, videoWidth: 1920, currentTime: 5, duration: kind === "live" ? Infinity : 5 });
+    video.onloadeddata();
+    video.dispatchEvent(new Event("playing"));
+    pass(2);
+    opened.length = 0;
+    video.ended = true;
+    video.dispatchEvent(new Event("ended"));
+    pass(3);
+    return { player, said, video };
+  };
+  const channel = play("live", "https://p.invalid/live/u/p/1.mp4");
+  assert.ok(channel.said.includes("Reconnexion…"));
+  assert.ok(opened.length >= 1 && opened.every(url => url === "https://p.invalid/live/u/p/1.mp4"));
+  channel.player.stop();
+  const film = play("movie", "https://p.invalid/movie/u/p/1.mp4");
+  assert.deepEqual(opened, []);
+  assert.equal(film.said.includes("Reconnexion…"), false);
+  film.player.stop();
+});

@@ -338,3 +338,53 @@ test("des catégories refusées laissent la liste visible, partielle, et redeman
   assert.ok(!told.some(event => event.type === "part" && event.kind === "movie" && event.state === "failed"),
     "les parties qui répondent ne le sont pas");
 });
+
+const account = { server: "https://fixture.invalid/", username: "essai", password: "essai" };
+test("les épisodes gardent leur saison, quelle que soit la forme de la réponse", async (t) => {
+  let episodes;
+  t.mock.method(globalThis, "fetch", async url => {
+    const action = new URL(url).searchParams.get("action");
+    if (!action) return Response.json({ user_info: { auth: 1, status: "Active" } });
+    if (action === "get_series_info") return Response.json({ episodes });
+    return Response.json(action === "get_series" ? [{ name: "Série", series_id: 5 }] : []);
+  });
+  const told = async value => {
+    episodes = value;
+    const catalog = await loadXtream(account, new AbortController().signal);
+    return (await catalog.episodes("series-5", new AbortController().signal)).map(ep => [ep.season, ep.episode]);
+  };
+  assert.deepEqual(await told({ 2: [{ id: 1, episode_num: 1 }], 3: { id: 2, episode_num: 4 } }), [[2, 1], [3, 4]]);
+  assert.deepEqual(await told([[{ id: 1, episode_num: 1 }], [{ id: 2, episode_num: 1 }]]), [[1, 1], [2, 1]]);
+});
+
+test("une réponse partagée survit au départ de son premier demandeur, pas à celui du dernier", async (t) => {
+  let answer, asked = [];
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    const action = new URL(url).searchParams.get("action");
+    if (!action) return Promise.resolve(Response.json({ user_info: { auth: 1, status: "Active" } }));
+    if (action !== "get_series_info") return Promise.resolve(Response.json(action === "get_series" ? [{ name: "Série", series_id: 5 }] : []));
+    asked.push(options.signal);
+    return new Promise((resolve, reject) => {
+      answer = () => resolve(Response.json({ info: {}, episodes: { 1: [{ id: 1, episode_num: 1 }] } }));
+      options.signal.addEventListener("abort", () => reject(options.signal.reason));
+    });
+  });
+  const catalog = await loadXtream(account, new AbortController().signal);
+  const background = new AbortController(), sheet = new AbortController();
+  const first = catalog.episodes("series-5", background.signal), second = catalog.episodes("series-5", sheet.signal);
+  background.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  answer();
+  assert.equal((await second).length, 1);
+  assert.equal(asked.length, 1);
+  // Nobody waits for it any more: it is cancelled, and the next opening asks again.
+  const other = await loadXtream(account, new AbortController().signal), alone = new AbortController();
+  const left = other.episodes("series-5", alone.signal);
+  alone.abort();
+  await assert.rejects(left, { name: "AbortError" });
+  assert.equal(asked.at(-1).aborted, true);
+  const back = other.episodes("series-5", new AbortController().signal);
+  answer();
+  assert.equal((await back).length, 1);
+  assert.equal(asked.length, 3);
+});

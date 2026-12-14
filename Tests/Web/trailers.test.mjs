@@ -12,6 +12,8 @@ test("the name of a film is read without what a provider writes around it", () =
   assert.equal(readableName("|EN| Blade Runner 2049"), "Blade Runner 2049");
   assert.equal(bareTitle("Mission : Impossible"), "Mission : Impossible");
   assert.equal(readableName("Alien: Romulus"), "Alien: Romulus");
+  // An address carries the account of its user: it is the name of nothing.
+  assert.equal(readableName("http://p.invalid:8080/movie/user/pass/42.mp4"), "");
   assert.equal(bracketedYear("Dune (2021) [4K]"), 2021);
   assert.equal(comparable("The Fast & the Furious"), comparable("Fast and the Furious"));
 });

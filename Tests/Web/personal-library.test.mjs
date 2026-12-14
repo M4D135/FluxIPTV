@@ -142,3 +142,23 @@ test("custom poster URLs reject local or authenticated endpoints and embedded pl
   assert.equal(publicArtworkURL("https://image.tmdb.org/t/p/w500/poster.jpg"), "https://image.tmdb.org/t/p/w500/poster.jpg");
   for (const value of ["http://127.0.0.1/poster.jpg", "http://machine.local/poster.jpg", "https://user:pass@image.example/poster.jpg", "https://image.example/poster.jpg?token=secret", "https://provider.example/live/user/password/1.jpg", "javascript:alert(1)"]) assert.throws(() => publicArtworkURL(value));
 });
+
+test("a device without the room for the second copy of its marks starts all the same", () => {
+  const storage = memory(), write = storage.setItem;
+  storage.setItem = (key, value) => { if (value.includes("movie:one")) throw new DOMException("full", "QuotaExceededError"); write(key, value); };
+  const library = createPersonalLibrary({ storage, legacyState: { favoriteIDs: ["movie:one"] } });
+  assert.deepEqual(library.legacyState(), {});
+  assert.ok(storage.values.get(PERSONAL_LIBRARY_KEY));
+});
+
+test("a picture chosen by hand leaves the device only when it is one of TMDB", () => {
+  const library = createPersonalLibrary({ storage: memory() });
+  library.setOverride("movie:one", { artworkURL: "https://image.tmdb.org/t/p/w500/poster.jpg" });
+  library.setOverride("movie:two", { title: "Deux", artworkURL: "https://images.example/u/account-key/poster.jpg" });
+  library.setOverride("movie:three", { artworkURL: "https://images.example/u/account-key/poster.jpg" });
+  const raw = library.exportBackup();
+  assert.equal(raw.includes("account-key"), false);
+  assert.deepEqual(JSON.parse(raw).profiles[0].overrides, [
+    { id: "movie:one", artworkURL: "https://image.tmdb.org/t/p/w500/poster.jpg" }, { id: "movie:two", title: "Deux" }]);
+  assert.equal(library.activeProfile.overrides.length, 3, "the profile keeps them");
+});

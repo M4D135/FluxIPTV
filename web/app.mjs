@@ -23,6 +23,7 @@ import {
   normalized,
   storeGet,
   storePut,
+  profileStorageKey,
   useStorageProfile,
   textCount,
   showDialog,
@@ -711,14 +712,20 @@ async function switchUser(id,pin) {
     if (p.id !== target.id || p.id === "principal") return;
     const key = "flux.web.import." + p.id;
     if (localStorage.getItem(key) != null) return;
+    const absent = {};
     const snapshot = await restorePortable(p.portableState, async ref => {
       const id = localID(ref);
       if (!id || id.startsWith("version-")) return ref;
       const item = projection?.resolve(id);
       // A child imports against the provider inventory; its current allow-list will still
       // gate projecting and opening media when that profile takes control.
-      return digest(sourceKey + "\n" + (item ? projection.stableID(item.id) : id));
+      const kept = await digest(sourceKey + "\n" + (item ? projection.stableID(item.id) : id));
+      // An episode, or a title its provider does not give for now, keeps its reference: without
+      // it, the next backup could no longer say which one it was.
+      if (!item) absent[kept] = ref;
+      return kept;
     });
+    snapshot.episodeRefs = Object.fromEntries(Object.entries(absent).slice(0,1000));
     localStorage.setItem(key,JSON.stringify(snapshot));
   }});
   // Stop every producer before changing its namespace. Reuse the in-memory source so
@@ -832,7 +839,7 @@ async function keepList(read) {
   if (read.items?.length && read.items.every(item => !item.group)) return;
   try {
     const { build } = await installedRelease();
-    const savedAt = await saveCatalogue({ items: read.items, account: read.account, guideURL:read.guideURL, transportOrigin: read.transportOrigin }, build);
+    const savedAt = await saveCatalogue({ items: read.items, account: read.account, guideURL:read.guideURL, source: read.filterID, transportOrigin: read.transportOrigin }, build);
     // Over the cap the list is not kept (audit of 0.9.61, finding 8): the Diagnostic says why it
     // is read again at every opening, and the card of the settings must not claim a list stays on
     // the device when none does — the one kept before, if any, still opens.
@@ -1112,7 +1119,7 @@ async function refresh() {
   const asked = document.activeElement === again();
   const sync = openLoading(() => { job.abort(); sync.end(); });
   try {
-    const data = await old.refresh(job.signal, sync.report);
+    const data = await old.refresh(job.signal, sync.report, old.items);
     if (source !== old || job.signal.aborted) return;
     if (!data.items?.length) throw new Error();
     await sync.finish();
@@ -1124,7 +1131,8 @@ async function refresh() {
     indexed = null;
     itemKeys.clear();
     forgetLocales();
-    listDate = Date.now();
+    // A part that did not answer is asked for again at the next check.
+    if (!data.partial) listDate = Date.now();
     void keepList(old);
     prepareIndex();
     render(false, asked ? again : undefined);
@@ -1155,9 +1163,10 @@ async function silentListRefresh(atLaunch = false) {
   listRefreshing = true;
   const job = new AbortController();
   try {
-    const data = await old.refresh(job.signal, undefined);
+    const data = await old.refresh(job.signal, undefined, old.items);
     if (source !== old || job.signal.aborted) return;
-    if (!data.items?.length) return;
+    // Half an answer, in the background: the list on screen stays, and the next check asks again.
+    if (!data.items?.length || data.partial) return;
     if (!data.programmes) { delete old.programmes; delete old.guideURL; }
     Object.assign(old, data);
     old.partial = !!data.partial;
@@ -1204,13 +1213,13 @@ async function addGeneralFavorite(item) {
   if (!origin || source !== origin) return;
   if (!favorites.Favoris.includes(key)) {
     favorites.Favoris.push(key);
-    storePut("collections", favorites);
+    if (!keptOrTold(storePut("collections", favorites))) { favorites.Favoris.pop(); return; }
   }
   updateStars();
   const status = document.getElementById("quick-favorite-status") || el("div", null, "favorite-feedback");
   status.id = "quick-favorite-status";
   status.setAttribute("role", "status");
-  ([...document.querySelectorAll("dialog[open]")].at(-1) || document.body).append(status);
+  (frontDialog() || document.body).append(status);
   status.textContent = uiText("Ajouté aux favoris");
   clearTimeout(favoriteStatusTimer);
   favoriteStatusTimer = setTimeout(() => status.remove(), 1500);
@@ -1377,8 +1386,12 @@ function leaveScreen() {
   }
   location.hash = "accueil";
 }
+/** The dialog in front is the one that holds the remote: the profiles opened over the sheet of a
+    film come before it in the page, and Back closed the sheet behind them. */
+const frontDialog = () => document.activeElement?.closest?.("dialog[open]") ||
+  [...document.querySelectorAll("dialog[open]")].at(-1);
 function goBack() {
-  const opened = [...document.querySelectorAll("dialog[open]")].at(-1);
+  const opened = frontDialog();
   if (opened?.classList.contains("list-loading")) {
     loading?.stop();
     return;
@@ -1829,17 +1842,23 @@ function offerNextEpisode() {
 }
 // The episodes of the series on screen, beside the picture, as the channels of the television
 // (David, 9/12): a season at a time, the one playing first; OK plays, Back closes.
+let episodePanelLauncher;
 function closeEpisodePanel() {
   const panel = $("#episode-panel");
   if (panel.hidden) return false;
+  const held = panel.contains(document.activeElement), launcher = episodePanelLauncher;
   panel.hidden = true;
   panel.replaceChildren();
+  episodePanelLauncher = null;
+  // The remote goes back to the key that opened the list: on nothing, its arrows did nothing.
+  if (held && playDialog.open && launcher?.isConnected) launcher.focus({ preventScroll: true });
   return true;
 }
 async function openEpisodePanel(season, markIndex) {
   const item = nowPlaying;
   if (item?.kind !== "episode" || !Array.isArray(item.sequence)) return;
   const panel = $("#episode-panel");
+  if (panel.hidden) episodePanelLauncher = document.activeElement;
   const seasons = [...new Set(item.sequence.map(ep => String(ep.season ?? 1)))];
   const shown = season ?? String(item.season ?? seasons[0]);
   const list = item.sequence.filter(ep => String(ep.season ?? 1) === shown);
@@ -2088,6 +2107,19 @@ function previewItem(i, cover) {
   }, 1000 * ([1, 3, 5, 10].includes(Number(prefs.previewDelay)) ? Number(prefs.previewDelay) : 1));
 }
 const viewed = storeGet("viewed", {});
+// Two windows share one storage, and each writes its lists whole: what the other one marks is
+// taken here too, or the next mark of this one would erase it.
+addEventListener("storage", event => {
+  if (event.key === profileStorageKey("viewed")) {
+    for (const key of Object.keys(viewed)) delete viewed[key];
+    Object.assign(viewed, storeGet("viewed", {}));
+    shelfCache = new Map();
+    for (const node of document.querySelectorAll("[data-watch-key]")) watchMarker(node, node.dataset.watchKey);
+  } else if (event.key === profileStorageKey("collections")) {
+    favorites = storeGet("collections", { Favoris: [] });
+    if (!Array.isArray(favorites.Favoris)) favorites.Favoris = [];
+  } else if (event.key === profileStorageKey("recents")) recent = storeGet("recents", []);
+});
 // The marks are bounded on the device (audit of 0.9.61, finding 7): a series of a hundred
 // seasons added an entry per season watched, and a box that runs out of storage stops keeping
 // marks without saying so. The answers about earlier episodes are per season: far fewer.
@@ -2197,7 +2229,7 @@ function recordPosition() {
 // The programme of the channel on screen, and what follows it. It is asked of the provider when
 // the channel is watched, never with the list: the guide is always read (David, 7/12).
 let guideJob, guideTimer;
-function showProgramme(item) {
+function showProgramme(item, again = 120000) {
   guideJob?.abort();
   clearTimeout(guideTimer);
   const line = $("#play-programme");
@@ -2219,7 +2251,11 @@ function showProgramme(item) {
     if (current) line.append(el("strong", current.title), el("span", hour.format(current.start) + " – " + hour.format(current.end)));
     if (next) line.append(el("small", uiText("À suivre") + " : " + next.title + " · " + hour.format(next.start)));
     line.hidden = false;
-  }).catch(() => {});
+  }).catch(() => {
+    // Its provider did not answer, or the network was cut: asked again, less and less often.
+    if (!job.signal.aborted && nowPlaying === item)
+      guideTimer = setTimeout(() => showProgramme(item, Math.min(1800000, again * 2)), again);
+  });
 }
 let detailLauncher, playerLauncher;
 function restoreLauncher(node) {
@@ -2690,7 +2726,9 @@ async function seriesScreen(i) {
     panel.replaceChildren(still, el("h2", ep.title), tags, actions);
     if (synopsis) panel.append(el("p", synopsis));
   }
-  function display(number, preferred) {
+  /** `quiet`: what was missing has come from outside; the remote stays where it is. */
+  function display(number, preferred, quiet = false) {
+    const rowHeld = grid.contains(document.activeElement), panelHeld = panel.contains(document.activeElement), place = grid.scrollTop;
     for (const tab of picker.children) tab.setAttribute("aria-pressed", String(tab.dataset.season === number));
     const list = seasons.get(number) || [];
     const fact = seasonFacts?.get(Number(number));
@@ -2726,7 +2764,13 @@ async function seriesScreen(i) {
     }
     const activeSeason = picker.querySelector('[aria-pressed="true"]');
     activeSeason?.scrollIntoView({block:"nearest"});
-    (target || grid.firstElementChild)?.focus();
+    const row = target || grid.firstElementChild;
+    if (!quiet || rowHeld) row?.focus();
+    else {
+      grid.scrollTop = place;
+      if (!panelHeld) row?.onfocus();
+      else if (row) { selectedRow = row; row.setAttribute("aria-current", "true"); }
+    }
     if (!list.length) { panel.replaceChildren(); grid.append(el("p", uiText("Aucun épisode disponible."))); }
   }
   grid.onkeydown = event => {
@@ -2762,7 +2806,7 @@ async function seriesScreen(i) {
         }
         if (!changed) return;
         dress();
-        display(shown.season, shown.episode);
+        display(shown.season, shown.episode, true);
       })
       .catch(() => {});
   }
@@ -2778,6 +2822,11 @@ async function browse(path) {
   catalogGrid?.destroy(); catalogGrid = null;
   gridObserver?.disconnect();
   clearCatalogFront();
+  // The control that was pressed is drawn again, or gone: the remote goes to `place`.
+  function keepRemote(place) {
+    if (tvRemote && route() === path && document.activeElement === document.body)
+      (main.querySelector(place) || roomEntry())?.focus();
+  }
   const gen = ++viewGeneration,
     scope = rooms[path]?.kind ? path : activeScope,
     r = rooms[scope],
@@ -2830,7 +2879,7 @@ async function browse(path) {
     uiText("Afficher les catégories"),
     () => {
       folded = false;
-      browse(path);
+      browse(path).then(() => keepRemote(".side-row.selected"));
     },
     "layout",
   );
@@ -2919,7 +2968,7 @@ async function browse(path) {
       uiText("Replier la colonne"),
       () => {
         folded = true;
-        browse(path);
+        browse(path).then(() => keepRemote(".reveal"));
       },
       "layout",
     ),
@@ -2936,10 +2985,7 @@ async function browse(path) {
     page = 0;
     lastFocus = "";
     fn();
-    browse(path).then(() => {
-      if (tvRemote && route() === path && document.activeElement === document.body)
-        (main.querySelector(".side-row.selected") || roomEntry())?.focus();
-    });
+    browse(path).then(() => keepRemote(".side-row.selected"));
   }
   const favoriteKeys = new Map(Object.keys(favorites).map(name => [name, savedKeys(name)]));
   const hasFavorites = [...favoriteKeys.values()].some(keys => keys.length);
@@ -3019,7 +3065,7 @@ async function browse(path) {
                   configurable: true,
                   enumerable: true,
                 });
-                storePut("collections", favorites);
+                if (!keptOrTold(storePut("collections", favorites))) delete favorites[n];
                 dialog.close();
                 choose(() => {
                   sublist = n;
@@ -3545,6 +3591,8 @@ detail.addEventListener("close", () => {
 });
 playDialog.addEventListener("close", () => {
   if(playDialog.open) return;
+  // A channel asked for just before the player was left does not open it again.
+  playRequest++;
   sleepTimer.cancel();clearTimeout(timerAlarm);thumbnails.clear();playbackPolicy=null;
   cancelNextEpisode();
   closeEpisodePanel();
@@ -3573,7 +3621,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 // taken before the player, the remote or the dialog sees it.
 // The list of the episodes and the offer close the same way, before the player.
 function closeOverPlayer() {
-  if (!playDialog.open || [...document.querySelectorAll("dialog[open]")].at(-1)!==playDialog) return false;
+  if (!playDialog.open || frontDialog()!==playDialog) return false;
   if (closeEpisodePanel()) return true;
   if (!$("#next-episode").hidden) { cancelNextEpisode(); return true; }
   return closeEpisodeOffer();
@@ -3608,7 +3656,7 @@ mountControls(
   video,
   {
     liveRange: player.liveRange,
-    retry: () => permitted(nowPlaying) && player.play(nowPlaying.url, true, nowPlaying.alternatives, player.lastPosition || requestedStart, true, channelOf(nowPlaying),{policy:playbackPolicy}),
+    retry: () => permitted(nowPlaying) && player.play(nowPlaying.url, true, nowPlaying.alternatives, player.lastPosition ?? requestedStart, true, channelOf(nowPlaying),{policy:playbackPolicy}),
     tracks: () => player.tracks(),
     selectTrack: manualTrack,
   },

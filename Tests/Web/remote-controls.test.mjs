@@ -2,8 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   remoteProfiles, remoteActions, defaultBindings, normalizeRemoteState,
-  actionForKey, assignRemoteKey, keyToken, describeRemoteKey, editingControl,
-} from "../../web/remote-controls.mjs";
+  actionForKey, assignRemoteKey, keyToken, describeRemoteKey, editingControl, installRemoteControls } from "../../web/remote-controls.mjs";
 
 test("les cinq profils gardent des affectations indépendantes après un aller-retour JSON", () => {
   let state = normalizeRemoteState(null, "android-basic");
@@ -104,4 +103,26 @@ test("la saisie et les contrôles natifs restent à leur propriétaire", () => {
   assert.equal(editingControl({closest: selector => selector.includes("contenteditable") ? {} : null}), true);
   assert.equal(editingControl({closest: () => null}), false);
   assert.equal(editingControl(null), false);
+});
+
+test("une touche que le téléviseur ne nomme pas arrive nommée aux écrans", () => {
+  class Key extends Event {
+    constructor(type, { key, keyCode = 0, repeat = false }) {
+      super(type, { bubbles: true, cancelable: true });
+      Object.assign(this, { key, keyCode, repeat });
+    }
+  }
+  const doc = new EventTarget(), win = new EventTarget(), got = [];
+  Object.assign(win, { KeyboardEvent: Key, Event });
+  Object.assign(doc, { defaultView: win, querySelector: () => doc.settings || null, closest: () => null, matches: () => false });
+  const remote = installRemoteControls({ document: doc, read: () => null, write: () => true, execute: () => true });
+  for (const type of ["keydown", "keyup"]) doc.addEventListener(type, event => got.push([type, event.key]));
+  const press = init => { doc.dispatchEvent(new Key("keydown", init)); doc.dispatchEvent(new Key("keyup", init)); return got.splice(0); };
+  const right = [["keydown", "ArrowRight"], ["keyup", "ArrowRight"]];
+  assert.deepEqual(press({ key: "ArrowRight", keyCode: 39 }), right);
+  assert.deepEqual(press({ key: "Unidentified", keyCode: 39 }), right);
+  // The page that sets the keys too: without its arrows nobody leaves it.
+  doc.settings = {};
+  assert.deepEqual(press({ key: "Unidentified", keyCode: 39 }), right);
+  remote.dispose();
 });

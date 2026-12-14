@@ -89,13 +89,16 @@ const keptList = "catalogue", listFormat = 2, slice = 4000;
 const keptDB = "flux.kept-list", keptStore = "kept", keptCap = 64 * 1024 * 1024;
 const breath = () => new Promise(resolve => setTimeout(resolve));
 
-// `list` is { items, account, transportOrigin }; `build` is the application that read it.
+// `list` is { items, account, transportOrigin, source }; `build` is the application that read it.
+// `source` says whose list it is: where the one of a new source could not be written, the one of
+// the source before it stayed, and opened in its place.
 // `cap` is the room a kept list may take, for the tests that do not write sixty-four megabytes.
 export async function saveCatalogue(list, build, signal, cap = keptCap) {
   if (!canSaveSource || !Array.isArray(list?.items) || !list.items.length) return;
   const savedAt = Date.now();
   // A long list is written in slices, so that the remote keeps its answer meanwhile.
-  const lines = [JSON.stringify({ format: listFormat, account: list.account, ...(list.guideURL ? {guideURL:list.guideURL} : {}), transportOrigin: list.transportOrigin || "" })];
+  const lines = [JSON.stringify({ format: listFormat, account: list.account, ...(list.guideURL ? {guideURL:list.guideURL} : {}),
+    ...(list.source ? {source:list.source} : {}), transportOrigin: list.transportOrigin || "" })];
   for (let at = 0; at < list.items.length; at += slice) {
     lines.push(JSON.stringify(list.items.slice(at, at + slice)));
     await breath();
@@ -143,7 +146,8 @@ export async function keptCatalogue(build) {
       await breath();
     }
     if (!items.length) return;
-    return { savedAt: stored.savedAt, items, account: head.account, ...(head.guideURL ? {guideURL:head.guideURL} : {}), transportOrigin: head.transportOrigin };
+    return { savedAt: stored.savedAt, items, account: head.account, ...(head.guideURL ? {guideURL:head.guideURL} : {}),
+      ...(head.source ? {source:head.source} : {}), transportOrigin: head.transportOrigin };
   } };
 }
 

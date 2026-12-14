@@ -154,6 +154,14 @@ function deviceSession(video, url, { engine, autoplay, startAt, live, timeout, s
     if (live && next.duration !== undefined) next = { ...next, duration: undefined };
     if (next.state === "failed" || next.state === "idle" || (live && next.state === "ended")) { lost(next); return; }
     const wasPaused = paused(), wasEnded = report.state === "ended", duration = report.duration;
+    // Played again after the sleep of the device, or from its end, the stream is opened anew: it is
+    // waited for as the first time. A server that had gone left a black screen and not a word.
+    if (settled && wanted && next.state === "preparing") {
+      prepared = shown = settled = moves = received = false;
+      origin = null;
+      movedAt = performance.now();
+      wait(silence);
+    }
     report = next;
     // Its server answers: the stream has a little longer to show something.
     if (!received && (next.received || next.state !== "preparing")) {
@@ -506,7 +514,11 @@ export function createPlayer(video, message, timeoutSeconds = () => 20, liveBuff
       const playing=()=>{wasWanted=true;interrupted=false;reading.state="playing";holdPosition();};
       const paused=()=>{if(!video.error && !video.ended){wasWanted=false;reading.state="paused";} holdPosition();};
       const waiting=()=>{if(vodReady && wasWanted && !video.seeking && !interrupted){reading.interruptions++;interrupted=true;}};
-      const ended=()=>{reading.state="ended";wasWanted=false;};
+      const ended=()=>{
+        // A channel has no end: its server hung up, and its last picture stayed there for good.
+        if (live && method!=="device" && !video.error) {failed("La connexion au serveur vidéo a été interrompue.",undefined,{network:true});return;}
+        reading.state="ended";wasWanted=false;
+      };
       const listeners={timeupdate:holdPosition,playing,play:playing,pause:paused,waiting,ended};
       for (const [name,fn] of Object.entries(listeners)) video.addEventListener?.(name,fn);
       stopListeners=()=>{for(const [name,fn] of Object.entries(listeners)) video.removeEventListener?.(name,fn);};

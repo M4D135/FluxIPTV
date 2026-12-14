@@ -247,7 +247,7 @@ function extension(value, fallback) {
 // with the events of list-loading.mjs.
 export async function loadXtream(
   { server, username, password, tvFormat = "m3u8", transportOrigin, androidMedia = false },
-  signal, report, kept,
+  signal, report, kept, shown,
 ) {
   const base = address(server);
   if (!base || !username || !password || base.username || base.password)
@@ -462,12 +462,15 @@ export async function loadXtream(
         const guide = typeof stream.epg_channel_id === "string" ? stream.epg_channel_id.trim().slice(0, 80) : "";
         if (guide) item.guide = guide;
       }
+      // The number at TMDB, of a film too: it brings its versions together, and finds its trailer.
+      if (type.kind !== "live") {
+        const tmdb = String(stream.tmdb ?? stream.tmdb_id ?? "").trim();
+        if (/^[1-9]\d{0,8}$/.test(tmdb)) item.tmdb = tmdb;
+      }
       if (type.kind === "series") {
         seriesIDs.set(item.id, id);
         const trailer = routeTrailer(preferredTrailer(stream));
         if (trailer) item.trailer = trailer;
-        const tmdb = String(stream.tmdb ?? stream.tmdb_id ?? "");
-        if (/^[1-9]\d{0,8}$/.test(tmdb)) item.tmdb = tmdb;
         if (typeof stream.genre === "string" && stream.genre.trim()) item.genre = stream.genre.trim().slice(0, 80);
         const year = /^\d{4}/.exec(String(stream.releaseDate || stream.release_date || ""))?.[0];
         if (year && !stream.year) item.year = year;
@@ -508,11 +511,21 @@ export async function loadXtream(
   }));
   if (signal?.aborted)
     throw new DOMException(uiText("Chargement annulé."), "AbortError");
-  const items = outcomes.flatMap((part) =>
-    part.status === "fulfilled" ? part.value.rows : [],
-  );
-  if (!items.length && outcomes.some((p) => p.status === "rejected"))
+  if (outcomes.some(part => part.status === "rejected") && !outcomes.some(part => part.value?.rows.length))
     throw new Error(uiText("Catalogue Xtream indisponible."));
+  // An update keeps the titles on screen for a part that failed, or that came without its
+  // categories: a provider that answered for its channels alone took every film away.
+  const items = outcomes.flatMap((part, n) => {
+    const rows = part.value?.rows || [];
+    if (part.status === "fulfilled" && !part.value.degraded) return rows;
+    const before = (shown || []).filter(item => item.kind === catalogTypes[n].kind);
+    if (!before.length) return rows;
+    for (const item of before) {
+      if (item.kind === "series") seriesIDs.set(item.id, item.id.slice("series-".length));
+      else if (item.kind === "movie") movies.set(item.id, item);
+    }
+    return before;
+  });
   // A catalogue of which a part failed, or whose categories the provider refused, is shown, and
   // asked for again the next time.
   return { ...catalogue(items), partial: outcomes.some(part =>
@@ -532,15 +545,30 @@ export async function loadXtream(
     return Number.isFinite(read) ? read : NaN;
   }
   // The answer of get_series_info serves the episodes and the sheet of the series: asked once.
+  // A caller that leaves does not take the answer from the others: the sheet opened while the
+  // background read the same series lost its episodes with it. The last one to leave cancels it.
   function seriesInfo(id, activeSignal) {
     const series = seriesIDs.get(id);
     if (!series) return Promise.resolve(null);
-    if (!seriesAnswers.has(id)) {
+    let answer = seriesAnswers.get(id);
+    const forget = () => { if (seriesAnswers.get(id) === answer) seriesAnswers.delete(id); };
+    if (!answer) {
       if (seriesAnswers.size >= 30) seriesAnswers.delete(seriesAnswers.keys().next().value);
-      seriesAnswers.set(id, request("get_series_info", { series_id: series }, activeSignal)
-        .catch(error => { seriesAnswers.delete(id); throw error; }));
+      const job = new AbortController(), made = (answer = { job, callers: 0, done: false });
+      seriesAnswers.set(id, made);
+      made.data = request("get_series_info", { series_id: series }, job.signal)
+        .then(data => { made.done = true; return data; }, error => { forget(); throw error; });
     }
-    return seriesAnswers.get(id);
+    answer.callers++;
+    if (answer.done || !activeSignal) return answer.data;
+    return new Promise((resolve, reject) => {
+      const leave = () => {
+        if (--answer.callers === 0 && !answer.done) { forget(); answer.job.abort(); }
+        reject(activeSignal.reason || new DOMException("Aborted", "AbortError"));
+      };
+      answer.data.then(resolve, reject).finally(() => activeSignal.removeEventListener("abort", leave));
+      if (activeSignal.aborted) leave(); else activeSignal.addEventListener("abort", leave, { once: true });
+    });
   }
   // An episode's mark, date, and what its stream holds in picture and sound.
   function episodeExtras(info) {
@@ -624,7 +652,10 @@ export async function loadXtream(
           ...vodPlayback("series", id, record),
         });
       };
-      for (const [season, records] of Object.entries(groups)) {
+      const listed = Array.isArray(groups);
+      for (const [key, records] of Object.entries(groups)) {
+        // A list of lists holds one season in each, from the first.
+        const season = listed ? Number(key) + 1 : key;
         if (Array.isArray(records))
           for (const record of records) add(record, season);
         else if (records && typeof records === "object") {
@@ -633,7 +664,7 @@ export async function loadXtream(
             records.episode_id != null ||
             records.stream_id != null
           )
-            add(records, 0);
+            add(records, listed ? 0 : season);
           else for (const record of Object.values(records)) add(record, season);
         }
       }

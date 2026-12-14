@@ -17,13 +17,27 @@ function identity(item, sourceID) {
   title = title.replace(/\(([^()]*)\)|\[([^\[\]]*)\]/g, (original, a, b) => {
     const part = (a ?? b).trim(), knownYear = yearOf(part);
     if (knownYear != null && part.length === 4) { year ??= knownYear; return " "; }
-    return words(part).every(word => marks.has(word) || languages.has(word)) ? " " : original;
+    // « (2021 VF) »: a year among the labels of the file.
+    const inside = words(part), years = inside.filter(word => /^\d{4}$/.test(word) && word >= "1880" && word <= "2100");
+    if (years.length > 1 || !inside.every(word => marks.has(word) || languages.has(word) || years.includes(word))) return original;
+    if (years.length) year ??= Number(years[0]);
+    return " ";
   });
-  const parts = fold(title).split(" ");
-  const technical = value => marks.has(value.replace(/^[|_-]+|[|_-]+$/g, ""));
-  while (parts.length > 1 && technical(parts.at(-1))) parts.pop();
-  while (parts.length > 1 && technical(parts[0])) parts.shift();
-  const name = parts.join(" ").trim();
+  const written = title.trim().split(/\s+/), parts = written.map(fold), lower = title !== title.toUpperCase();
+  const separator = value => /^[|_–—-]*$/.test(value);
+  const technical = (place, neighbour) => {
+    const bare = parts[place].replace(/^[|_–—-]+|[|_–—-]+$/g, "");
+    // The sign that parted a label from the name goes with it.
+    if (!bare) return true;
+    if (!marks.has(bare)) return false;
+    // « Johnny English » is a name; « Dune ENGLISH » and « Dune | English » say the language of a file.
+    if (bare !== "english" && bare !== "french") return true;
+    return parts[place] !== bare || separator(parts[neighbour]) || (lower && written[place] === written[place].toUpperCase());
+  };
+  let low = 0, high = parts.length;
+  while (high - low > 1 && technical(high - 1, high - 2)) high--;
+  while (high - low > 1 && technical(low, low + 1)) low++;
+  const name = parts.slice(low, high).join(" ").trim();
   if (!name) return null;
   const source = item.sourceID ?? sourceID ?? "current";
   const scope = JSON.stringify([source, item.kind]);
@@ -32,8 +46,10 @@ function identity(item, sourceID) {
     if (!guide) return null;
     return { base: JSON.stringify([scope, "guide", guide, name, fold(item.group)]), year: null, director: null };
   }
-  const tokens = new Set(words(name));
-  const edition = ["extended", "remastered", "imax", "uncut", "director", "longue", "theatrical"].filter(word => tokens.has(word)).join(",");
+  const list = words(name), tokens = new Set(list);
+  // « La Longue Marche » is no edition: only « version longue » is.
+  const long = list.some((word, place) => word === "longue" && list[place - 1] === "version");
+  const edition = ["extended", "remastered", "imax", "uncut", "director", "longue", "theatrical"].filter(word => word === "longue" ? long : tokens.has(word)).join(",");
   const director = fold(item.director) || null;
   if (validTMDB) return { base: JSON.stringify([scope, "tmdb", tmdb, edition]), year, director };
   if (year == null) return null;

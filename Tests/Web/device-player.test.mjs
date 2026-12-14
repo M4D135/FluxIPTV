@@ -365,3 +365,28 @@ test("VLC gives the languages and the subtitles of a stream, and the page choose
     { action: "select", kind: "subtitles", track: -1 }, { action: "select", kind: "audio", track: 2 }]);
   player.stop();
 });
+
+test("a film played again after the sleep of the device is waited for as the first time", t => {
+  const { commands, native, pass } = android(t);
+  const video = new Video(), said = [];
+  const player = createPlayer(video, text => said.push(text), () => 20, () => 15, () => true);
+  const film = "http://provider.invalid:8080/movie/u/p/7.mkv";
+  player.play(film, true);
+  Object.assign(native, { state: "playing", position: 300, duration: 5400, rendered: true });
+  pass();
+  assert.equal(said.at(-1), "");
+  // The device slept: Android gave the stream up, and opens it anew when it is played.
+  native.state = "paused";
+  pass();
+  assert.equal(video.paused, true);
+  const opened = () => commands.filter(command => command.action === "open").length, before = opened();
+  video.play();
+  Object.assign(native, { state: "preparing", rendered: false });
+  for (let n = 0; n < 78; n++) pass();
+  assert.equal(opened(), before, "it has the time of a first opening");
+  for (let n = 0; n < 4; n++) pass();
+  assert.equal(said.at(-1), "Reconnexion…", "a server that says nothing is not a black screen");
+  assert.equal(opened(), before + 1);
+  assert.equal(commands.at(-1).position, 300, "the film is taken up where it was");
+  player.stop();
+});

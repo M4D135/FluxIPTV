@@ -37,8 +37,10 @@ export function yearIn(text) {
   for (const word of words(text)) if (/^(19|20)\d\d$/.test(word)) return Number(word);
   return null;
 }
-/** The name as people write it, accents and punctuation included. */
+/** The name as people write it, accents and punctuation included. None for an address: a list that
+    names a stream by its own address carries the account in it, and this name is asked of other sites. */
 export function readableName(name) {
+  if (String(name || "").includes("://")) return "";
   const parts = split(bareTitle(name)).outside.split(/\s+/).filter(Boolean);
   const noise = part => words(part).every(word => marks.has(word));
   while (parts.length > 1 && noise(parts.at(-1))) parts.pop();

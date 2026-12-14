@@ -150,6 +150,16 @@ export function installRemoteControls({ document:doc = document, read, write, ex
     if (event.type === "keyup" && key === "Enter" && allowed && target.isConnected && target === doc.activeElement &&
         target.matches('button:not(:disabled),a[href],summary,input[type="checkbox"],input[type="radio"]')) target.click();
   }
+  /** The press goes on under the name of `key`: the screens read that name. */
+  function relay(event, token, key) {
+    consume(event);
+    let press = forwarded.get(token);
+    if (!press) { press = {key, target:event.target}; forwarded.set(token, press); }
+    // Each directional repeat starts from the newly focused control. Only OK
+    // keeps its original target so a long press cannot activate another item.
+    else if (key !== "Enter") press.target = event.target;
+    forward(event, press.key, press.target);
+  }
   function handle(event) {
     if (event.fluxMapped) return;
     const token = keyToken(event);
@@ -173,7 +183,11 @@ export function installRemoteControls({ document:doc = document, read, write, ex
     if (!token || event.defaultPrevented || editingControl(event.target)) return;
     // The configuration page always has a physical D-pad/OK exit path, even
     // after the user has assigned the normal directional keys to other actions.
-    if (recovering() && (Object.values(directionKeys).includes(token) || token === "Enter")) return;
+    // A television that says the number of a key and not its name is understood all the same.
+    if (recovering() && (Object.values(directionKeys).includes(token) || token === "Enter")) {
+      if (event.key !== token) relay(event, token, token);
+      return;
+    }
     const action = actionForKey(state, token);
     if (!action) {
       // These are the application's old navigation keys. An explicit removal
@@ -186,14 +200,7 @@ export function installRemoteControls({ document:doc = document, read, write, ex
     }
     const canonical = directionKeys[action] || (action === "select" ? "Enter" : null);
     if (canonical) {
-      if (token === canonical) return;
-      consume(event);
-      let press = forwarded.get(token);
-      if (!press) { press = {key:canonical, target:event.target}; forwarded.set(token, press); }
-      // Each directional repeat starts from the newly focused control. Only OK
-      // keeps its original target so a long press cannot activate another item.
-      else if (directionKeys[action]) press.target = event.target;
-      forward(event, press.key, press.target);
+      if (event.key !== canonical) relay(event, token, canonical);
       return;
     }
     // Space keeps normal button/anchor activation; a media key is still global.

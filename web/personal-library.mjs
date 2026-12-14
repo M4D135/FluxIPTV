@@ -163,7 +163,13 @@ export function createPersonalLibrary({ storage = globalThis.localStorage, legac
   let local = read(LOCAL_KEY) || { legacy: {}, snapshots: {}, changes: {} };
   let credential = read(PIN_KEY), unlockedUntil = 0, undoEntry, switching = false;
   let permissionCache, overrideCache, checkingPIN=false;
-  if (!initial) { if (legacyState) local.legacy.principal = clone(legacyState); storage.setItem(LOCAL_KEY, JSON.stringify(local)); storage.setItem(PERSONAL_LIBRARY_KEY, JSON.stringify(document)); }
+  if (!initial) {
+    storage.setItem(PERSONAL_LIBRARY_KEY, JSON.stringify(document));
+    // What an earlier version kept stays where it is; this second copy of it is for more safety. A
+    // device without the room for it starts all the same.
+    const copied = legacyState ? { ...local, legacy: { ...local.legacy, principal: clone(legacyState) } } : local;
+    try { storage.setItem(LOCAL_KEY, JSON.stringify(copied)); local = copied; } catch {}
+  }
   let documentBytes=storage.getItem(PERSONAL_LIBRARY_KEY);
   function freshCredential() {
     const next=read(PIN_KEY);
@@ -272,7 +278,13 @@ export function createPersonalLibrary({ storage = globalThis.localStorage, legac
     },
     catalogueChanges(sourceID) { return clone(local.changes[document.activeProfileID + ":" + sourceID] || { sourceID, initialized: false, addedIDs: [], removedIDs: [] }); },
     undo() { requireManagement(); if (!api.canUndo) return false; const previous = undoEntry, next = clone(document); const index = next.profiles.findIndex(p => p.id === previous.profileID); next.profiles[index] = previous.profile; commit(next); undoEntry = undefined; return true; },
-    exportBackup() { requireManagement(); const payload = { format: "dockiptv-personal-library", schemaVersion: 1, exportedAt: new Date(now()).toISOString(), profiles: clone(document.profiles) }; const output = JSON.stringify(payload, null, 2); previewPersonalBackup(output); return output; },
+    exportBackup() { requireManagement();
+      // A picture chosen by hand may carry an account in its path: the public ones of TMDB alone
+      // leave the device, as on Apple.
+      const publicPicture = /^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)\/[\w-]+\.(?:jpg|jpeg|png|webp)$/;
+      const profiles = clone(document.profiles).map(p => ({ ...p, overrides: p.overrides.map(({ artworkURL, ...o }) => publicPicture.test(artworkURL || "") ? { ...o, artworkURL } : o)
+        .filter(o => Object.keys(o).length > 1) }));
+      const payload = { format: "dockiptv-personal-library", schemaVersion: 1, exportedAt: new Date(now()).toISOString(), profiles }; const output = JSON.stringify(payload, null, 2); previewPersonalBackup(output); return output; },
     previewBackup: previewPersonalBackup,
     importBackup(input) {
       requireManagement(); const preview = previewPersonalBackup(input); if (preview.summary.children && !credential) fail("Créez un code parental avant d’importer des profils enfant.");

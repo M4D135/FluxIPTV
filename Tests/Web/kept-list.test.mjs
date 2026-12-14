@@ -108,6 +108,12 @@ test("a list read at its provider says the doors of the account and whether a pa
   assert.deepEqual(list.account, { endpoints: ["https://provider.invalid/", "https://provider.invalid:8443/"] });
   assert.equal(list.partial, true);
   assert.equal(list.items.length, 1);
+  // « Actualiser » : the part that did not answer keeps the titles on screen, which still open.
+  const shown = [{ id: "live-9", kind: "live", title: "Ancienne" }, { id: "series-3", kind: "series", title: "Série" }];
+  const again = await loadXtream({ server: "https://provider.invalid", username: "user", password: "secret" }, new AbortController().signal, undefined, undefined, shown);
+  assert.deepEqual([again.partial, again.items.map(item => item.id)], [true, ["live-1", "series-3"]]);
+  await again.episodes("series-3");
+  assert.equal(new URL(globalThis.fetch.mock.calls.at(-1).arguments[0]).searchParams.get("series_id"), "3");
 });
 
 test("a source opens with the list kept for it, and reads it again when asked", async t => {
@@ -128,6 +134,12 @@ test("a source opens with the list kept for it, and reads it again when asked", 
   const back = await openPlaylist(config, new AbortController().signal, undefined, undefined, kept, true);
   assert.equal(back.source.items, kept.items);
   await assert.rejects(openPlaylist(config, new AbortController().signal, undefined, undefined, { items: [] }, true), { name: "AbortError" });
+  assert.equal(read.mock.callCount(), 1);
+  // The list of another source, which could not be replaced on the device, does not open under this one.
+  const own = { ...kept, source: opened.source.filterID };
+  assert.equal((await openPlaylist(config, new AbortController().signal, undefined, undefined, own)).source.items, kept.items);
+  const other = { ...config, address: "https://provider.invalid/other.m3u" };
+  await assert.rejects(openPlaylist(other, new AbortController().signal, undefined, undefined, own, true), { name: "AbortError" });
   assert.equal(read.mock.callCount(), 1);
   // Without a kept list, the source is read as before.
   const fresh = await openPlaylist(config, new AbortController().signal);

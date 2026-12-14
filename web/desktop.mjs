@@ -237,7 +237,11 @@ export function profileStorageKey(key, profile = storageProfile) {
 export function storeGet(key, fallback) {
   try {
     const name = profileStorageKey(key), raw = localStorage.getItem(name);
-    if (raw != null) return JSON.parse(raw) ?? fallback;
+    if (raw != null) {
+      const kept = JSON.parse(raw) ?? fallback;
+      // A list where a table is expected would take the marks written in it, and keep none.
+      return Array.isArray(kept) === Array.isArray(fallback) || fallback == null ? kept : fallback;
+    }
     if (storageProfile !== "principal" && name.startsWith("flux.web.profile.")) {
       const imported = localStorage.getItem("flux.web.import." + storageProfile);
       if (imported) return JSON.parse(imported)[key] ?? fallback;
