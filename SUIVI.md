@@ -24,7 +24,8 @@ illimité de go »).
 - Un film coupé se relance en 1,5 s au même endroit, au lieu de 20 s. Un film lent à s'ouvrir avec VLC n'est plus
   abandonné au bout de 12 s.
 - La barre avance même quand l'horloge de VLC 4 reste bloquée après une avance faite en pause.
-- Un film refusé par le serveur est annoncé en 3 à 9 s au lieu de 21.
+- Un film refusé par le serveur est annoncé en 3 à 9 s au lieu de 21 en lecture automatique ; avec VLC choisi seul, il
+  peut encore en falloir 20, car VLC 4 se bloque parfois en fermant la connexion.
 - Un appel ou Siri met en pause, puis la vidéo repart seule ; un casque retiré la laisse en pause. Avant, la pause du
   système passait pour une panne et la lecture se relançait au bout de 20 s. iPhone et iPad : le film garde son son quand
   le téléphone est en silencieux.
@@ -33,7 +34,7 @@ illimité de go »).
 - Mode Fluide sans fondu ; fiches, accueil, guide, atelier, listes M3U, sauvegarde, profils enfants, plein écran du Mac.
 - Guide : un fournisseur qui refuse (HTTP 429) est redemandé de moins en moins souvent.
 - Web : la télécommande garde toujours une place à l'écran, quelle que soit la façon dont une touche disparaît.
-- Cinq relectures par le Spark : chaque remarque contrôlée dans le code, trois retenues.
+- Cinq relectures par le Spark : chaque remarque contrôlée dans le code, quatre retenues.
 
 **Vérifié.**
 - 544 tests du cœur, 242 tests web, essai d'actualisation des listes ; Mac, iOS et tvOS compilent.
@@ -43,13 +44,16 @@ illimité de go »).
   trous de 5 s. Avant : 43 à 51 s sur 62. Le simulateur Apple TV donne les mêmes ordres de grandeur.
 - Films au simulateur Apple TV : fin, retour, pause, 8 avances en une seconde, changement de lecteur, reprise, 7
   changements rapides, adresse morte, appel ou Siri, avec VLC et avec le lecteur d'Apple.
+- Films sur Mac, code final : 18 étapes sur 18, avec VLC et avec le lecteur d'Apple.
+- Écrans du lecteur sur Mac regardés un par un (barre, langues, réglages, liste des chaînes, mot d'attente) ; deux
+  parcours tactiles réussis au simulateur iPhone 17.
 - 13 parcours Apple TV du lecteur, des chaînes, des films et du guide, réussis sur le code installé ; premier démarrage,
   Application Support verrouillé, correct.
 - Web : touches au hasard, 4 séries de 300 (LG et Android TV) : aucune place perdue, aucune erreur.
 
 **Non vérifié.**
 - Rien de ce lot n'a tourné sur une vraie Apple TV, ni avec le fournisseur de David : c'est l'essai qui compte.
-- iPhone et iPad : l'appel, le casque et le retour sur l'app, relus seulement.
+- iPhone et iPad : l'appel, le casque et le retour sur l'app, relus seulement ; le lecteur n'a pas été regardé à l'écran.
 - Aucun appareil Android ou LG.
 
 **Ce qui attend David.**
