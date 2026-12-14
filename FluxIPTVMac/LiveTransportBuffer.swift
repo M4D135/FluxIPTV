@@ -442,28 +442,44 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
         if tables.tablesPID != programme { points.removeAll() }
     }
 
-    /// One anonymous file grows a chunk at a time. Reuse an expired extent
-    /// before growing the file; under storage pressure reuse the oldest one.
-    /// The RAM tail sustains ordinary live playback if disk writes fail.
+    /// What was received lately stays in memory, which serves ordinary live
+    /// playback by itself. What leaves it, and may still be gone back to, goes to
+    /// one anonymous file, a megabyte at a time: a channel only passed through
+    /// writes nothing to the flash memory of the device, nor does one whose
+    /// window fits in memory. Until the 0.9.70 every byte was written as it came.
+    /// The file grows a chunk at a time. Reuse an expired extent before growing
+    /// it; under storage pressure reuse the oldest one.
     private final class Storage {
         private static let chunkSize: Int64 = 8 * 1024 * 1024
+        /// What is written in one go; a chunk holds whole blocks.
+        private static let block: Int64 = 1024 * 1024
         private static let reserve = 512 * 1024 * 1024
         private static let directory = FileManager.default.temporaryDirectory
         private var tail: Data
         private var end: Int64 = 0
+        /// Whether there is more to keep than the memory holds, and a file to keep it.
+        private var spills: Bool
+        /// What comes before was written, or was too old to be. It only grows.
+        private var spilled: Int64 = 0
+        /// What comes before is asked for no more.
+        private var floor: Int64 = 0
         private var fd: Int32 = -1
         private var chunks: [Int64: Int64] = [:]
         private var freeSlots: [Int64] = []
         private var nextSlot: Int64 = 0
         private var firstChunk: Int64 = 0
         private(set) var closed = false
+        private var inMemory: Int64 { max(0, end - Int64(tail.count)) }
         var oldestReadable: Int64 {
-            fd >= 0 ? min(firstChunk * Self.chunkSize, max(0, end - Int64(tail.count))) : max(0, end - Int64(tail.count))
+            spilled > 0 && spills ? min(max(floor, firstChunk * Self.chunkSize), inMemory) : inMemory
         }
 
         init(capacity: Int) {
             tail = Data(count: min(capacity, 32 * 1024 * 1024))
-            guard capacity > tail.count else { return }
+            spills = capacity > tail.count
+        }
+
+        private func openFile() {
             var template = Self.directory.appendingPathComponent("flux-live-XXXXXX").path.utf8CString
             fd = template.withUnsafeMutableBufferPointer { path in
                 guard let name = path.baseAddress else { return -1 }
@@ -497,8 +513,37 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
             return nextSlot - 1
         }
 
+        /// Writes the blocks of the memory that `count` more bytes at `offset` would cover.
+        private func spill(before covered: Int64) {
+            while spills, spilled < covered {
+                let start = spilled
+                spilled += Self.block
+                // Too old already: the window of the channel has left it behind.
+                guard spilled > floor else { continue }
+                if fd < 0 { openFile() }
+                var copied: Int64 = 0
+                while fd >= 0, copied < Self.block {
+                    let position = start + copied
+                    let chunk = position / Self.chunkSize, local = position % Self.chunkSize
+                    if let slot = slot(for: chunk) {
+                        let n = tail.withUnsafeBytes { bytes -> Int in
+                            let at = Int(position % Int64(bytes.count))
+                            let length = min(Int(min(Self.block - copied, Self.chunkSize - local)), bytes.count - at)
+                            return pwrite(fd, bytes.baseAddress!.advanced(by: at), length, slot * Self.chunkSize + local)
+                        }
+                        if n > 0 { copied += Int64(n); continue }
+                        if n < 0 && errno == EINTR { continue }
+                    }
+                    Darwin.close(fd); fd = -1
+                }
+                // Without a file the memory alone serves the channel.
+                if fd < 0 { spills = false; chunks.removeAll(); freeSlots.removeAll() }
+            }
+        }
+
         func append(_ data: Data, at offset: Int64) {
             let size = tail.count
+            spill(before: offset + Int64(data.count - size))
             let at = Int(offset % Int64(size)), first = min(data.count, size - at)
             data.withUnsafeBytes { source in
                 guard let bytes = source.baseAddress else { return }
@@ -507,26 +552,13 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                     dst.advanced(by: at).copyMemory(from: bytes, byteCount: first)
                     if first < data.count { dst.copyMemory(from: bytes.advanced(by: first), byteCount: data.count - first) }
                 }
-                var copied = 0
-                while fd >= 0 && copied < data.count {
-                    let position = offset + Int64(copied)
-                    let chunk = position / Self.chunkSize, local = position % Self.chunkSize
-                    if let slot = slot(for: chunk) {
-                        let length = min(data.count - copied, Int(Self.chunkSize - local))
-                        let n = pwrite(fd, bytes.advanced(by: copied), length, slot * Self.chunkSize + local)
-                        if n > 0 { copied += n; continue }
-                        if n < 0 && errno == EINTR { continue }
-                    }
-                    Darwin.close(fd); fd = -1
-                    chunks.removeAll(); freeSlots.removeAll()
-                }
             }
             // A picture taken again writes a little further back.
             end = max(end, offset + Int64(data.count))
         }
 
         func discard(before offset: Int64) {
-            guard fd >= 0 else { return }
+            floor = max(floor, offset)
             let kept = offset / Self.chunkSize
             while firstChunk < kept {
                 if let slot = chunks.removeValue(forKey: firstChunk) { freeSlots.append(slot) }
@@ -543,9 +575,10 @@ final class LiveTransportBuffer: NSObject, URLSessionDataDelegate, @unchecked Se
                 }
                 return n
             }
-            guard fd >= 0, let slot = chunks[offset / Self.chunkSize] else { return -1 }
+            guard fd >= 0, offset < spilled, let slot = chunks[offset / Self.chunkSize] else { return -1 }
             let local = offset % Self.chunkSize
-            let length = min(count, Int(Self.chunkSize - local))
+            // Not past what was written: the rest is still in memory.
+            let length = min(count, Int(min(Self.chunkSize - local, spilled - offset)))
             var n: Int
             repeat { n = pread(fd, buffer, length, slot * Self.chunkSize + local) } while n < 0 && errno == EINTR
             return n
