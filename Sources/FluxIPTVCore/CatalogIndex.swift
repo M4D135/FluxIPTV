@@ -1062,3 +1062,66 @@ public enum CatalogScope {
         group == nil && search.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && presetID == nil && !resumeOnly && countryCode == nil
     }
 }
+
+/// How much of a library is kept on the device before it is looked at.
+public enum ReserveDepth: String, CaseIterable, Identifiable, Sendable {
+    /// Only what was looked at.
+    case seen
+    /// The titles of the user, and the last ones that came.
+    case mine
+    /// The whole library, the newest titles first.
+    case all
+
+    public static let storageKey = "fluxiptv.reserve.depth.v1"
+    public static let defaultValue = Self.mine
+    /// How many of the last titles that came, of each kind, go with those of the user.
+    public static let newest = 150
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .seen: "Non"
+        case .mine: "Mes titres"
+        case .all: "Toute la bibliothèque"
+        }
+    }
+}
+
+extension CatalogIndex {
+    /// The titles worth keeping before they are looked at, as their places
+    /// among `items`: those of the user (`ids`), then the last ones that came;
+    /// with `everything`, the channels and all the others after them, the
+    /// newest first. `codes` are the languages or the countries that the user
+    /// keeps of a kind. What a category of adults holds is never prepared.
+    public func preparation(first ids: [String], codes: [IPTVMediaKind: Set<String>], newest: Int, everything: Bool) -> [Int32] {
+        var taken = [Bool](repeating: false, count: items.count), order: [Int32] = []
+        func take(_ place: Int32) {
+            guard !taken[Int(place)] else { return }
+            taken[Int(place)] = true
+            order.append(place)
+        }
+        for id in ids { if let place = all.places[id] { take(place) } }
+        var adult: [String: Bool] = [:]
+        func places(_ kind: IPTVMediaKind) -> [Int32] {
+            let titles = unfiltered(kind).all.items, wanted = codes[kind] ?? []
+            return titles.indices.compactMap { position in
+                let place = titles.place(position), item = items[Int(place)]
+                let hidden = adult[item.group] ?? AdultCategory.matches(item.group)
+                adult[item.group] = hidden
+                return hidden || !includes(item, codes: wanted) ? nil : place
+            }
+        }
+        // Stable: two titles of one day keep the order of the provider.
+        func latestFirst(_ places: [Int32]) -> [Int32] {
+            places.map { (place: $0, day: items[Int($0)].addedOn ?? 0) }.enumerated()
+                .sorted { $0.element.day != $1.element.day ? $0.element.day > $1.element.day : $0.offset < $1.offset }
+                .map(\.element.place)
+        }
+        let films = latestFirst(places(.movie)), series = latestFirst(places(.series))
+        if isDated(.movie) { films.prefix(newest).forEach(take) }
+        if isDated(.series) { series.prefix(newest).forEach(take) }
+        guard everything else { return order }
+        places(.live).forEach(take)
+        latestFirst(series + films).forEach(take)
+        return order
+    }
+}

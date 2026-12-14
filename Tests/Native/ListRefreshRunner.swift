@@ -31,6 +31,7 @@ struct ListRefreshRunner {
             }
             try await CatalogCountsSmoke.run()
             try await ListLoadingSmoke.run()
+            try await ListLoadingSmoke.checkReserve()
         } catch {
             FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8))
             exit(1)

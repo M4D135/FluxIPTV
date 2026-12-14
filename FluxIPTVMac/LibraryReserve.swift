@@ -1,0 +1,308 @@
+import Foundation
+import SwiftUI
+#if os(iOS) || os(tvOS)
+import UIKit
+#endif
+
+/// Where the device keeps what can be made again.
+enum FluxKept {
+    static func folder(_ name: String) -> URL {
+        #if FLUX_CATALOG_UI_TESTING
+        // What a check keeps says nothing to the next one.
+        FileManager.default.temporaryDirectory.appendingPathComponent("flux-kept-\(ProcessInfo.processInfo.processIdentifier)/\(name)", isDirectory: true)
+        #elseif os(tvOS)
+        // A television accepts files in its Caches only, which the system may
+        // empty when it lacks room (David, 7/12): they are asked for again.
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
+        #else
+        // Out of Caches, which the system may empty, and out of the backup.
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
+        #endif
+    }
+}
+
+/// Keeps on the device, while nothing else is asked of it, the pictures and
+/// the fiches that its user is likely to look at: "afin de mettre en cache
+/// permanent qui se met à jour quand on met à jour la liste" (David,
+/// 14/12/2026). It asks for little at a time, rests while a video plays and
+/// while the remote moves, and stops when a provider asks for fewer requests.
+@MainActor final class LibraryPreparation: ObservableObject {
+    enum Wait: Equatable { case playing, remote, away, power }
+    enum Phase: Equatable {
+        case idle, counting, working, waiting(Wait), paused, done
+        /// The provider refuses to answer so many questions.
+        case refused
+        /// Nothing answers: the network, or the provider.
+        case silent
+    }
+    struct Kept: Equatable { var fiches = 0, pictures = 0, bytes: Int64 = 0 }
+
+    /// What is prepared, for whom, and how its provider is asked.
+    struct Plan {
+        let index: CatalogIndex
+        let ids: [String]
+        let codes: [IPTVMediaKind: Set<String>]
+        let depth: ReserveDepth
+        let pictures: Bool
+        let reserve: TitleReserve
+        /// Nil for a list that has no fiches to ask for.
+        let ask: (@Sendable (IPTVItem) async throws -> IPTVTitleInfo)?
+        let keep: @Sendable (IPTVTitleInfo, IPTVItem, Date) async -> Void
+        let source: UUID
+    }
+
+    @Published private(set) var phase = Phase.idle
+    @Published private(set) var done = 0
+    @Published private(set) var wanted = 0
+    @Published private(set) var kept: Kept?
+
+    /// Whether a video is open, and how long the remote has rested, in seconds.
+    var isPlaying: () -> Bool = { false }
+    var rested: () -> TimeInterval = { .infinity }
+    /// The screen that opens has the device to itself for so long.
+    var opening = Duration.seconds(FluxGraphics.device.modest ? 20 : 6)
+
+    private var work: Task<Void, Never>?
+    private var heldByUser = false
+    private var shownAt = Date.distantPast
+    private var progress = 0
+
+    var isRunning: Bool {
+        switch phase {
+        case .counting, .working, .waiting: true
+        default: false
+        }
+    }
+
+    /// Begins again with another plan, or stops with none.
+    func begin(_ plan: Plan?) {
+        work?.cancel(); work = nil
+        done = 0; progress = 0; wanted = 0; phase = heldByUser ? .paused : .idle
+        guard let plan, plan.depth != .seen, plan.ask != nil || plan.pictures else { return }
+        work = Task(priority: .utility) { [weak self] in await self?.run(plan) }
+    }
+
+    func pause() { heldByUser = true; if isRunning { phase = .paused } }
+    func resume() { heldByUser = false }
+
+    private func waiting() -> Phase? {
+        if heldByUser { return .paused }
+        if isPlaying() { return .waiting(.playing) }
+        #if os(iOS) || os(tvOS)
+        if UIApplication.shared.applicationState != .active { return .waiting(.away) }
+        #endif
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return .waiting(.power) }
+        if rested() < BackgroundWork.reserveRest(modest: FluxGraphics.device.modest) { return .waiting(.remote) }
+        return nil
+    }
+    /// Returns when the device has nothing better to do.
+    private func rest() async throws {
+        while let reason = waiting() {
+            if phase != reason { phase = reason }
+            try await Task.sleep(for: .seconds(2))
+        }
+        try Task.checkCancellation()
+        if phase != .working { phase = .working }
+    }
+    /// The figure on screen follows twice a second.
+    private func count(_ more: Int = 1) {
+        progress += more
+        guard Date().timeIntervalSince(shownAt) > 0.5 else { return }
+        shownAt = Date(); done = progress
+    }
+
+    private struct Jobs: Sendable { var pictures: [URL] = [], fiches: [Int32] = [] }
+
+    private func run(_ plan: Plan) async {
+        do {
+            try await Task.sleep(for: opening)
+            try await rest()
+            phase = .counting
+            let jobs = await Self.jobs(of: plan)
+            try Task.checkCancellation()
+            wanted = jobs.pictures.count + jobs.fiches.count
+            async let pictures: Void = keepPictures(jobs.pictures)
+            async let fiches: Void = keepFiches(jobs.fiches, of: plan)
+            _ = try await (pictures, fiches)
+            done = progress; phase = .done
+        } catch is Refusal { done = progress; phase = .refused }
+        catch is Silence { done = progress; phase = .silent }
+        catch { return }
+        await measure(plan.reserve)
+    }
+
+    /// What is missing, in the order it is worth having.
+    private nonisolated static func jobs(of plan: Plan) async -> Jobs {
+        await Task.detached(priority: .background) {
+            let places = plan.index.preparation(first: plan.ids, codes: plan.codes, newest: ReserveDepth.newest, everything: plan.depth == .all)
+            let fresh = plan.ask == nil ? [] : await plan.reserve.fresh(of: plan.source)
+            var jobs = Jobs(), asked = Set<String>()
+            for place in places {
+                guard !Task.isCancelled else { break }
+                let item = plan.index.items[Int(place)]
+                if plan.ask != nil, item.kind == .movie || item.isSeriesCollection, item.xtreamStreamID != nil, !fresh.contains(item.id) { jobs.fiches.append(place) }
+                if plan.pictures, let url = item.logoURL, !url.isFileURL, asked.insert(url.absoluteString).inserted, !ArtworkLoader.reserve.holds(url) { jobs.pictures.append(url) }
+            }
+            return jobs
+        }.value
+    }
+
+    private struct Refusal: Error {}
+    private struct Silence: Error {}
+
+    private func keepPictures(_ urls: [URL]) async throws {
+        let width = BackgroundWork.reservePictures(modest: FluxGraphics.device.modest)
+        var next = 0, missed = 0
+        while next < urls.count {
+            try await rest()
+            // What was kept first would go: the room is for what comes first.
+            guard !ArtworkLoader.reserve.isFull else { count(urls.count - next); return }
+            let some = Array(urls[next..<min(urls.count, next + width)])
+            let came = await withTaskGroup(of: Bool.self) { group in
+                for url in some { group.addTask(priority: .background) { await ArtworkLoader.keepAhead(url) } }
+                return await group.reduce(0) { $0 + ($1 ? 1 : 0) }
+            }
+            try Task.checkCancellation()
+            // Lists name many pictures that no longer exist: only a long run
+            // without one says that the network is gone.
+            missed = came == 0 ? missed + some.count : 0
+            guard missed < 60 else { throw Silence() }
+            next += some.count; count(some.count)
+        }
+    }
+
+    private func keepFiches(_ places: [Int32], of plan: Plan) async throws {
+        guard let ask = plan.ask else { return }
+        var failures = 0
+        for place in places {
+            try await rest()
+            let item = plan.index.items[Int(place)]
+            do {
+                let info = try await ask(item)
+                await plan.keep(info, item, Date())
+                failures = 0
+            } catch {
+                try Task.checkCancellation()
+                switch error as? IPTVError {
+                case .serverError(429), .serverError(403), .serverError(401), .authenticationFailed, .subscriptionExpired, .subscriptionDisabled: throw Refusal()
+                case .invalidResponse, .serverError(404):
+                    // It has nothing to say of this title: not asked again for a week.
+                    await plan.keep(IPTVTitleInfo(item: item), item, Date().addingTimeInterval(7 * 86_400 - TitleReserve.freshness))
+                default:
+                    failures += 1
+                    guard failures < 5 else { throw Silence() }
+                }
+            }
+            count()
+            try await Task.sleep(for: BackgroundWork.ficheRest)
+        }
+    }
+
+    // MARK: What is kept
+
+    func measure(_ reserve: TitleReserve) async {
+        let fiches = await reserve.count(), bytes = reserve.bytes
+        let pictures = await Task.detached(priority: .utility) { ArtworkLoader.reserve.census() }.value
+        let now = Kept(fiches: fiches, pictures: pictures.count, bytes: bytes + pictures.bytes)
+        if kept != now { kept = now }
+    }
+}
+
+/// Réglages › Bibliothèque: the room given to what is kept, how much of the
+/// library is prepared, and where it stands.
+struct ReserveSettings: View {
+    @ObservedObject var library: IPTVLibrary
+    @ObservedObject var preparation: LibraryPreparation
+    @AppStorage(ArtworkReserve.roomKey) private var room = ArtworkReserve.roomDefault
+    @AppStorage(ReserveDepth.storageKey) private var depth: ReserveDepth = .defaultValue
+    @State private var emptying = false
+
+    private static func title(ofRoom megabytes: Int) -> String {
+        switch megabytes {
+        case 0: InterfaceLanguage.text("Aucune")
+        case ..<1_000: personalText("\(megabytes) Mo", "\(megabytes) MB")
+        default: personalText("\(megabytes / 1_000) Go", "\(megabytes / 1_000) GB")
+        }
+    }
+
+    var body: some View {
+        DeskChoice(title: "Place pour les jaquettes", options: ArtworkReserve.rooms.map { ($0, Self.title(ofRoom: $0)) },
+                   selection: Binding(get: { ArtworkReserve.room(room) }, set: { megabytes in
+                       room = megabytes
+                       Task {
+                           await Task.detached(priority: .userInitiated) { ArtworkLoader.reserve.give(megabytes: megabytes) }.value
+                           library.prepareReserve()
+                           await preparation.measure(library.titleReserve)
+                       }
+                   }))
+        DeskChoice(title: "Préparer à l’avance", options: ReserveDepth.allCases.map { ($0, $0.title) },
+                   selection: Binding(get: { depth }, set: { depth = $0; preparation.resume(); library.prepareReserve() }))
+        caption(InterfaceLanguage.text(explanation))
+        if let kept = preparation.kept {
+            Label { Text(verbatim: Self.summary(kept)) } icon: { Image(systemName: "internaldrive") }
+                .font(Desk.font(.callout)).accessibilityIdentifier("settings-reserve-kept")
+        }
+        if let told = standing {
+            VStack(alignment: .leading, spacing: Desk.pt(7)) {
+                Text(verbatim: told).font(Desk.font(.callout)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if preparation.wanted > 0, preparation.phase != .done {
+                    ProgressView(value: Double(min(preparation.done, preparation.wanted)), total: Double(preparation.wanted))
+                        .tint(.cyan).frame(maxWidth: Desk.pt(420))
+                }
+            }
+            .accessibilityElement(children: .combine).accessibilityIdentifier("settings-reserve-state")
+        }
+        HStack(spacing: Desk.pt(10)) {
+            if depth != .seen {
+                if preparation.isRunning { key("Mettre en pause", "reserve-pause") { preparation.pause() } }
+                else if preparation.phase == .paused { key("Reprendre", "reserve-resume") { preparation.resume() } }
+                else { key("Préparer maintenant", "reserve-begin") { library.prepareReserve() } }
+            }
+            key("Vider", "reserve-empty", role: .destructive) { emptying = true }
+                .disabled(preparation.kept.map { $0.bytes == 0 } ?? true)
+        }
+        .task { await preparation.measure(library.titleReserve) }
+        .fluxDecision(emptying ? FluxDecision(id: "empty-reserve", title: InterfaceLanguage.text("Vider les jaquettes et les résumés gardés ?"),
+                                              message: InterfaceLanguage.text("Vos listes, vos favoris et vos positions de lecture ne changent pas. Les jaquettes seront redemandées quand elles s’afficheront."), choices: [
+            .init("empty", InterfaceLanguage.text("Vider"), role: .destructive) { Task { await library.emptyReserve() } },
+            .init("cancel", InterfaceLanguage.text("Annuler"), role: .cancel)
+        ]) : nil) { _ in emptying = false }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(verbatim: text).font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+    private func key(_ title: String, _ id: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
+        Button(LocalizedStringKey(title), role: role, action: action)
+            .deskKey().deskTarget("key-" + id, perform: action).accessibilityIdentifier("settings-" + id)
+    }
+
+    private var explanation: String {
+        switch depth {
+        case .seen: "Seul ce que vous regardez est gardé."
+        case .mine: "Vos favoris, vos listes, votre dock, vos derniers titres vus et les derniers ajouts. La préparation avance quand rien ne joue et que la télécommande se repose."
+        case .all: "Toutes les jaquettes tant qu’il reste de la place, et le résumé de chaque film, demandé un par un au fournisseur : cela peut prendre des heures. La préparation avance quand rien ne joue et reprend où elle s’était arrêtée."
+        }
+    }
+
+    private static func summary(_ kept: LibraryPreparation.Kept) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: kept.bytes, countStyle: .file)
+        return InterfaceLanguage.format("Gardés : %@ fiches et %@ jaquettes, %@.", kept.fiches.formatted(), kept.pictures.formatted(), size)
+    }
+
+    private var standing: String? {
+        let figure = InterfaceLanguage.format("%@ sur %@", preparation.done.formatted(), preparation.wanted.formatted())
+        switch preparation.phase {
+        case .idle: return nil
+        case .counting: return InterfaceLanguage.text("Recherche de ce qui manque…")
+        case .working: return InterfaceLanguage.format("Préparation : %@", figure)
+        case .waiting(.playing): return InterfaceLanguage.format("En attente de la fin de la lecture : %@", figure)
+        case .waiting: return preparation.wanted == 0 ? InterfaceLanguage.text("La préparation va commencer.") : InterfaceLanguage.format("Préparation : %@", figure)
+        case .paused: return preparation.wanted == 0 ? InterfaceLanguage.text("Préparation en pause.") : InterfaceLanguage.format("En pause : %@", figure)
+        case .done: return InterfaceLanguage.text("Tout est prêt. La prochaine mise à jour de la liste ajoutera ses nouveautés.")
+        case .refused: return InterfaceLanguage.text("Le fournisseur demande moins de requêtes : la préparation reprendra à la prochaine ouverture.")
+        case .silent: return InterfaceLanguage.text("Plus de réponse : la préparation reprendra à la prochaine ouverture.")
+        }
+    }
+}

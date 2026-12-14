@@ -5,7 +5,8 @@ import Foundation
 import UIKit
 #endif
 
-/// RAM-only, bounded thumbnail cache shared by the three Apple targets.
+/// The thumbnails shared by the three Apple targets: bounded in memory, over
+/// those that the device keeps (`ArtworkReserve`).
 /// Artwork is optional; loading/decoding is never a prerequisite for playback.
 final class FluxBitmap: NSObject, @unchecked Sendable {
     let image: CGImage
@@ -129,6 +130,9 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
 enum ArtworkLoader {
     private static let connections = 6
     private static let gate = ArtworkGate(limit: connections)
+    /// What is read from the device waits for nothing of the network: a server
+    /// that no longer answers held back the sleeves that were kept.
+    private static let readers = ArtworkGate(limit: 3)
     private static let flights = ArtworkFlights()
     /// Several screens of sleeves. At 32 MB it held 46 of them, two screens
     /// of a television: going back up a list asked the network for pictures
@@ -169,6 +173,30 @@ enum ArtworkLoader {
     /// What did not come lately, and is not asked for at each passage.
     static let misses = ArtworkMisses()
 
+    /// What the device keeps of them, from one launch to the next.
+    static let reserve = ArtworkReserve(directory: FluxKept.folder("FluxJaquettes"),
+                                        megabytes: ArtworkReserve.room(UserDefaults.standard.object(forKey: ArtworkReserve.roomKey)))
+    #if FLUX_CATALOG_UI_TESTING
+    /// The provider of a check, which answers from inside it.
+    nonisolated(unsafe) static var fixtureProtocols: [AnyClass] = []
+    #endif
+    /// What is kept ahead of the screen: never over a connection that is
+    /// counted, and behind everything else.
+    static let quietSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.httpMaximumConnectionsPerHost = 2
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 40
+        configuration.allowsExpensiveNetworkAccess = false
+        configuration.allowsConstrainedNetworkAccess = false
+        configuration.networkServiceType = .background
+        #if FLUX_CATALOG_UI_TESTING
+        configuration.protocolClasses = fixtureProtocols + (configuration.protocolClasses ?? [])
+        #endif
+        return URLSession(configuration: configuration)
+    }()
+
     static func cached(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) -> FluxBitmap? { (caseHD ? caseCache : wallpaper ? wallpaperCache : cache).object(forKey: url.absoluteString as NSString) }
 
     /// The largest picture already decoded for this address, whatever it
@@ -181,6 +209,7 @@ enum ArtworkLoader {
     /// The bytes of a picture of the web, within the connections that the
     /// artwork shares; nothing for an answer that is not a picture's.
     static func bytes(_ url: URL) async -> Data? {
+        if let kept = await Task.detached(priority: .userInitiated, operation: { reserve.read(url, pixels: 1024) }).value { return kept }
         guard !misses.holds(url), await gate.acquire() else { return nil }
         let result = await transfer(url)
         await gate.release()
@@ -188,12 +217,15 @@ enum ArtworkLoader {
     }
 
     /// The bytes of `url`, and what is learnt of an address that has none.
-    private static func transfer(_ url: URL) async -> Data? {
+    private static func transfer(_ url: URL, quietly: Bool = false) async -> Data? {
         // Those that waited behind a server without an answer wait no more.
         guard !misses.holds(url) else { return nil }
         let transfer = ArtworkTransfer()
-        let data = await transfer.data(from: url, using: session)
-        if data != nil { misses.answered(url) } else if let miss = transfer.miss { misses.record(miss, for: url) }
+        let data = await transfer.data(from: url, using: quietly ? quietSession : session)
+        if data != nil { misses.answered(url) }
+        // A connection that is counted lets nothing be kept ahead: it says
+        // nothing of the server, which answers what is on screen.
+        else if let miss = transfer.miss, !quietly || miss == .refused { misses.record(miss, for: url) }
         return data
     }
 
@@ -219,14 +251,93 @@ enum ArtworkLoader {
 
     static func load(_ url: URL, wallpaper: Bool = false, caseHD: Bool = false) async -> FluxBitmap? {
         if let image = cached(url, wallpaper: wallpaper, caseHD: caseHD) { return image }
-        guard !misses.holds(url) else { return nil }
+        guard reserve.isOpen || !misses.holds(url) else { return nil }
         let key = (caseHD ? "case:" : wallpaper ? "wall:" : "thumb:") + url.absoluteString
         return await flights.value(for: key) {
-            guard await gate.acquire() else { return nil }
+            if let kept = await loadKept(url, wallpaper: wallpaper, caseHD: caseHD) { return kept }
+            guard !misses.holds(url), await gate.acquire() else { return nil }
             let result = await loadWithinBudget(url, wallpaper: wallpaper, caseHD: caseHD)
             await gate.release()
             return result
         }
+    }
+
+    private static func pixels(wallpaper: Bool, caseHD: Bool) -> Int { caseHD ? 1536 : wallpaper ? 1024 : 512 }
+
+    /// The picture that the device kept of `url`, if it did.
+    private static func loadKept(_ url: URL, wallpaper: Bool, caseHD: Bool) async -> FluxBitmap? {
+        guard reserve.isOpen, await readers.acquire() else { return nil }
+        let pixels = pixels(wallpaper: wallpaper, caseHD: caseHD)
+        let worker = Task.detached(priority: .utility) { () -> FluxBitmap? in
+            guard !Task.isCancelled, let data = reserve.read(url, pixels: pixels) else { return nil }
+            guard let bitmap = decode(data, pixels: pixels) else {
+                // Cut short as it was written, or no picture at all.
+                if !Task.isCancelled { reserve.remove(url) }
+                return nil
+            }
+            return bitmap
+        }
+        let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+        await readers.release()
+        guard !Task.isCancelled, let result else { return nil }
+        remember(result, for: url, wallpaper: wallpaper, caseHD: caseHD)
+        return result
+    }
+
+    private static func remember(_ bitmap: FluxBitmap, for url: URL, wallpaper: Bool, caseHD: Bool) {
+        (caseHD ? caseCache : wallpaper ? wallpaperCache : cache)
+            .setObject(bitmap, forKey: url.absoluteString as NSString, cost: bitmap.image.bytesPerRow * bitmap.image.height)
+    }
+
+    private static func thumbnail(_ data: Data, pixels: Int) -> CGImage? {
+        let sourceOptions = [kCGImageSourceShouldCache as String: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+        let options: [String: Any] = [kCGImageSourceCreateThumbnailFromImageAlways as String: true,
+                       kCGImageSourceCreateThumbnailWithTransform as String: true,
+                       kCGImageSourceShouldCacheImmediately as String: true,
+                       kCGImageSourceThumbnailMaxPixelSize as String: pixels]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    private static func decode(_ data: Data, pixels: Int) -> FluxBitmap? {
+        guard !Task.isCancelled, let thumb = thumbnail(data, pixels: pixels), !Task.isCancelled else { return nil }
+        #if os(iOS) || os(tvOS)
+        // In the form the screen draws, made here: it was otherwise made
+        // on the thread that moves the selection, as the row arrived.
+        return FluxBitmap(UIImage(cgImage: thumb).preparingForDisplay()?.cgImage ?? thumb)
+        #else
+        return FluxBitmap(thumb)
+        #endif
+    }
+
+    /// Keeps on the device a picture that came: as it is when it is light,
+    /// else a copy of the size it is drawn at. `drawn`: that copy, where it
+    /// was already made.
+    private static func keep(_ data: Data, for url: URL, pixels: Int, drawn: CGImage? = nil) -> Bool {
+        guard reserve.isOpen, !url.isFileURL else { return false }
+        if data.count <= ArtworkReserve.wholeLimit { return reserve.write(data, for: url, grain: .whole) }
+        guard let image = drawn ?? thumbnail(data, pixels: pixels) else { return false }
+        // A logo keeps its cut out: what surrounds it is not white.
+        let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        let copy = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(copy, (opaque ? "public.jpeg" : "public.png") as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality as String: 0.86] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return false }
+        return reserve.write(copy as Data, for: url, grain: .copy(for: pixels))
+    }
+
+    /// Keeps the picture of `url` on the device without showing it, behind
+    /// everything that is on screen. Nothing is drawn of it.
+    /// - Returns: whether the device has it now.
+    static func keepAhead(_ url: URL, pixels: Int = 512) async -> Bool {
+        if reserve.holds(url, pixels: pixels) { return true }
+        guard reserve.isOpen, let data = await transfer(url, quietly: true), !Task.isCancelled else { return false }
+        return await Task.detached(priority: .background) {
+            // An answer that is no picture.
+            guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache as String: false] as CFDictionary),
+                  CGImageSourceGetType(source) != nil, CGImageSourceGetCount(source) > 0 else { misses.record(.failed, for: url); return false }
+            return keep(data, for: url, pixels: pixels)
+        }.value
     }
 
     private static func loadWithinBudget(_ url:URL,wallpaper:Bool,caseHD:Bool) async -> FluxBitmap? {
@@ -234,29 +345,15 @@ enum ArtworkLoader {
         // Re-check after waiting; another view may have filled the cache.
         if let image = cached(url,wallpaper:wallpaper,caseHD:caseHD) {return image}
         guard let data = await transfer(url), !Task.isCancelled else { return nil }
-        let worker = Task.detached(priority: .utility) { () -> FluxBitmap? in
-            guard !Task.isCancelled else { return nil }
-            let sourceOptions = [kCGImageSourceShouldCache as String: false] as CFDictionary
-            guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
-            let options: [String: Any] = [kCGImageSourceCreateThumbnailFromImageAlways as String: true,
-                           kCGImageSourceCreateThumbnailWithTransform as String: true,
-                           kCGImageSourceShouldCacheImmediately as String: true,
-                           kCGImageSourceThumbnailMaxPixelSize as String: caseHD ? 1536 : wallpaper ? 1024 : 512]
-            guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-            guard !Task.isCancelled else { return nil }
-            #if os(iOS) || os(tvOS)
-            // In the form the screen draws, made here: it was otherwise made
-            // on the thread that moves the selection, as the row arrived.
-            return FluxBitmap(UIImage(cgImage: thumb).preparingForDisplay()?.cgImage ?? thumb)
-            #else
-            return FluxBitmap(thumb)
-            #endif
-        }
+        let pixels = pixels(wallpaper: wallpaper, caseHD: caseHD)
+        let worker = Task.detached(priority: .utility) { decode(data, pixels: pixels) }
         let result = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
         guard !Task.isCancelled else { return nil }
         // An answer that is no picture.
         guard let result else { misses.record(.failed, for: url); return nil }
-        (caseHD ? caseCache : wallpaper ? wallpaperCache : cache).setObject(result, forKey: url.absoluteString as NSString, cost: result.image.bytesPerRow * result.image.height)
+        remember(result, for: url, wallpaper: wallpaper, caseHD: caseHD)
+        // It shows first, and is kept after.
+        Task.detached(priority: .background) { _ = keep(data, for: url, pixels: pixels, drawn: result.image) }
         return result
     }
 }

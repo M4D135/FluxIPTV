@@ -225,7 +225,7 @@ public struct IPTVTitleInfo: Hashable, Codable, Sendable {
     }
 }
 
-public struct IPTVSeason: Identifiable, Hashable, Sendable {
+public struct IPTVSeason: Identifiable, Hashable, Codable, Sendable {
     public let number: Int
     public let episodes: [IPTVItem]
     /// What the source says of the season itself, when it does: its name,

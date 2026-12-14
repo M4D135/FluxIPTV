@@ -785,6 +785,9 @@ struct PlaybackSettingsView: View {
                     DeskChoice(title: InterfaceLanguage.text("Ordre des titres"), options: CatalogOrder.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
                                selection: $catalogueOrder)
                 }
+                section("Jaquettes et résumés gardés", "Ils s’affichent sans attendre, même quand le fournisseur ne répond pas, et suivent la liste à chaque mise à jour.") {
+                    ReserveSettings(library: library, preparation: library.preparation)
+                }
                 section("Historique et confidentialité", "Les listes et les positions restent sur votre appareil.") {
                     Text("\(playback.history.entries.count) positions enregistrées")
                     DeskToggle(title: "Reprise automatique", isOn: Binding(get: { playback.resumeEnabled }, set: { playback.setResumeEnabled($0) }))

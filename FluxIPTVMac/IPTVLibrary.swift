@@ -48,9 +48,12 @@ final class IPTVLibrary: ObservableObject {
     private var guideLanguageWatcher: AnyCancellable?
     /// The list of each source, kept on the device between two updates.
     private var catalogStore = CatalogStore()
-    /// The details each source gave for a title, kept on the device with its
-    /// list (« ≈ 300 fiches + disque avec la liste », chantier 3, David 7/12).
-    private var titleInfoStore = TitleInfoStore()
+    /// What each source says of its titles, kept on the device with its list
+    /// (« mettre en cache permanent qui se met à jour quand on met à jour la
+    /// liste », David 14/12).
+    private(set) var titleReserve = TitleReserve(directory: FluxKept.folder("FluxCatalogues"))
+    /// What is kept ahead of the screen, while nothing else is asked.
+    let preparation = LibraryPreparation()
     /// When the list on screen was read at its provider; nil for a file, which has no provider.
     @Published private(set) var listFetched: Date?
     // The guide has no setting any more (David, 7/12 : « la case a cocher au
@@ -1028,7 +1031,7 @@ final class IPTVLibrary: ObservableObject {
         browsingDefaults = nil
         catalogStore = CatalogStore(directory: directory.appendingPathComponent("lists"), build: build)
         guideStore = ProgrammeGuideStore(directory: directory.appendingPathComponent("guides"))
-        titleInfoStore = TitleInfoStore(directory: directory.appendingPathComponent("fiches"))
+        titleReserve = TitleReserve(directory: directory.appendingPathComponent("fiches"))
         self.sources = sources.map(\.0)
         fixtureSecrets = true
         for (source, secret) in sources { sessionCredentials.store(secret, for: source.id) }
@@ -1489,6 +1492,8 @@ final class IPTVLibrary: ObservableObject {
     func reorderCatalog() { updateResults() }
 
     private func installCatalog(_ index: CatalogIndex, unavailable: Set<IPTVMediaKind> = []) {
+        // What is kept ahead holds the list that it reads: not two of them.
+        preparation.begin(nil)
         providerIndex = index
         projectionPending = false
         projectionTask?.cancel()
@@ -1565,6 +1570,7 @@ final class IPTVLibrary: ObservableObject {
         restoreBrowsingContext()
         updateResults(clear: true)
         updateSearchCounts()
+        prepareReserve()
     }
 
     /// Opens the screen of the search over the section in front, which
@@ -1707,7 +1713,8 @@ final class IPTVLibrary: ObservableObject {
             try? IPTVSecretStore.local().remove(for: record.id)
         }
         #endif
-        if existing != nil, !sameAccount { Task { [titleInfoStore] in await titleInfoStore.removeAll() } }
+        // What it said is sealed with what opened it before.
+        if existing != nil, former.map(Self.reserveSeal) != Self.reserveSeal(secret) { Task { [titleReserve] in await titleReserve.remove(source: record.id) } }
         activate(record, loaded: loaded, secret: secret, token: token, sameAccount: sameAccount,
                  keptOpens: former.map { seal($0) == seal(secret) } ?? false)
     }
@@ -1863,6 +1870,10 @@ final class IPTVLibrary: ObservableObject {
     private func keep(_ loaded: IndexedLoad, of id: UUID, secret: IPTVSecret?) {
         guard loaded.unavailable.isEmpty else { return }
         observeComplete(loaded.index, source: id)
+        if !loaded.index.items.isEmpty {
+            let index = loaded.index, reserve = titleReserve
+            Task.detached(priority: .background) { await reserve.reconcile(source: id) { index.item(id: $0)?.name } }
+        }
         guard let seal = seal(secret) else { return }
         let items = loaded.index.items, guide = loaded.guideURL, store = catalogStore
         Task.detached(priority: .utility) { await store.write(items, guideURL: guide, id: id, secret: seal) }
@@ -2390,18 +2401,71 @@ final class IPTVLibrary: ObservableObject {
         }
         let known = IPTVTitleInfo(item: item)
         guard let source = sources.first(where: { $0.id == item.sourceID }), source.kind == .xtream else { return known }
+        // An episode and a channel say all they know in the list.
+        guard item.kind == .movie || item.isSeriesCollection else { keepDetail(known, for: item); return correctedInfo(known, for: item) }
+        guard let secret = try? unlockedSecret(for: item.sourceID), let server = try? IPTVURL.validated(secret.endpoint) else { return known }
+        let key = reserveKey(item), seal = Self.reserveSeal(secret), reserve = titleReserve
         // What the device kept of this title opens from its disk, not from its provider.
-        if let kept = await titleInfoStore.read(item), !Task.isCancelled, token == loadID, session == personalSession {
-            keepDetail(kept, for: item)
-            return correctedInfo(kept, for: item)
+        let kept = await reserve.read(.info, as: IPTVTitleInfo.self, of: key, secret: seal)
+        guard !Task.isCancelled, token == loadID, session == personalSession else { return known }
+        if let kept {
+            keepDetail(kept.value, for: item)
+            if Date().timeIntervalSince(kept.kept) >= TitleReserve.freshness {
+                // It has shown for two months: another is asked for the next time.
+                Task.detached(priority: .background) {
+                    guard let later = try? await XtreamClient().fetchTitleInfo(server: server, username: secret.username, password: secret.password, item: item) else { return }
+                    await reserve.write(later, .info, of: key, secret: seal)
+                }
+            }
+            return correctedInfo(kept.value, for: item)
         }
-        guard !Task.isCancelled, token == loadID, session == personalSession,
-              let secret = try? unlockedSecret(for: item.sourceID), let server = try? IPTVURL.validated(secret.endpoint) else { return known }
         guard let result = try? await XtreamClient().fetchTitleInfo(server: server, username: secret.username, password: secret.password, item: item),
               !Task.isCancelled, token == loadID, session == personalSession, mayOpen(item) else { return known }
         keepDetail(result, for: item)
-        Task.detached(priority: .utility) { [titleInfoStore] in await titleInfoStore.write(result, for: item) }
+        Task.detached(priority: .utility) { await reserve.write(result, .info, of: key, secret: seal) }
         return correctedInfo(result, for: item)
+    }
+
+    // MARK: What the device keeps of the library
+
+    /// What opens what is kept of a source: its account, whatever else
+    /// changes in the way it is read.
+    nonisolated static func reserveSeal(_ secret: IPTVSecret) -> String { [secret.endpoint, secret.username, secret.password].joined(separator: "\n") }
+    /// The name is that of the provider: the one its user gave says nothing
+    /// to the list when it comes again.
+    private func reserveKey(_ item: IPTVItem) -> TitleReserve.Key { TitleReserve.Key(providerIndex?.item(id: item.id) ?? item) }
+
+    /// The titles of the user, those they are likeliest to look at first.
+    private func ownTitles() -> [String] {
+        var ids: [String] = []
+        for kind in IPTVMediaKind.allCases { ids += watchedTitles(kind, history: sessionHistory, limit: AutoShelves.largest).compactMap { $0.item?.id } }
+        ids += unfinishedTitles(history: sessionHistory).compactMap { $0.item?.id }
+        for section in dockShelf.sections { ids += section.shortcuts.filter { $0.sourceID == selectedSourceID }.map(\.itemID) }
+        for list in presets.lists + autoLists { ids += list.itemIDs.sorted() }
+        return ids
+    }
+
+    /// Keeps ahead what is missing of the library on screen.
+    func prepareReserve() {
+        guard browsingCatalogReady, !projectionPending, let id = selectedSourceID, let source = sources.first(where: { $0.id == id }) else { preparation.begin(nil); return }
+        let depth = UserDefaults.standard.string(forKey: ReserveDepth.storageKey).flatMap(ReserveDepth.init(rawValue:)) ?? .defaultValue
+        var ask: (@Sendable (IPTVItem) async throws -> IPTVTitleInfo)?, keep: @Sendable (IPTVTitleInfo, IPTVItem, Date) async -> Void = { _, _, _ in }
+        if source.kind == .xtream, let secret = try? unlockedSecret(for: id), let server = try? IPTVURL.validated(secret.endpoint) {
+            let client = XtreamClient(session: ArtworkLoader.quietSession), seal = Self.reserveSeal(secret), reserve = titleReserve, provider = providerIndex
+            ask = { try await client.fetchTitleInfo(server: server, username: secret.username, password: secret.password, item: $0) }
+            keep = { info, item, date in await reserve.write(info, .info, of: TitleReserve.Key(provider?.item(id: item.id) ?? item), secret: seal, at: date) }
+        }
+        var codes: [IPTVMediaKind: Set<String>] = [:]
+        for kind in IPTVMediaKind.allCases { codes[kind] = homeSource(kind, language: Self.currentGuideLanguage())?.codes }
+        preparation.begin(.init(index: catalogIndex, ids: ownTitles(), codes: codes, depth: depth, pictures: ArtworkLoader.reserve.isOpen,
+                                reserve: titleReserve, ask: ask, keep: keep, source: id))
+    }
+    /// Nothing is kept any more; what is looked at fills it again.
+    func emptyReserve() async {
+        preparation.begin(nil)
+        await titleReserve.removeAll()
+        await Task.detached(priority: .userInitiated) { ArtworkLoader.reserve.removeAll() }.value
+        await preparation.measure(titleReserve)
     }
     private func correctedInfo(_ info: IPTVTitleInfo, for item: IPTVItem) -> IPTVTitleInfo {
         guard let local = personalProfile.overrides.first(where: { $0.id == item.id }) else { return info }
@@ -2492,8 +2556,27 @@ final class IPTVLibrary: ObservableObject {
         let secret = try unlockedSecret(for: series.sourceID)
         let server = try IPTVURL.validated(secret.endpoint)
         let token = loadID
-        let seasons = try await XtreamClient().fetchSeasons(server: server, username: secret.username,
-                                                           password: secret.password, series: series)
+        let key = reserveKey(series), seal = Self.reserveSeal(secret), reserve = titleReserve
+        // Opened again the same evening, a series shows its episodes at once;
+        // the next day its provider is asked for those that came.
+        let kept = force ? nil : await reserve.read(.seasons, as: [IPTVSeason].self, of: key, secret: seal)
+        try Task.checkCancellation()
+        guard token == loadID else { throw CancellationError() }
+        var seasons: [IPTVSeason]
+        if let kept, Date().timeIntervalSince(kept.kept) < TitleReserve.seasonsFreshness { seasons = kept.value }
+        else {
+            do {
+                seasons = try await XtreamClient().fetchSeasons(server: server, username: secret.username,
+                                                                password: secret.password, series: series)
+                let given = seasons
+                if !given.isEmpty { Task.detached(priority: .utility) { await reserve.write(given, .seasons, of: key, secret: seal) } }
+            } catch {
+                try Task.checkCancellation()
+                // A provider that does not answer leaves the episodes known.
+                guard let kept else { throw error }
+                seasons = kept.value
+            }
+        }
         try Task.checkCancellation()
         guard token == loadID else { throw CancellationError() }
         keepSeasons(seasons, for: series.id)
@@ -2698,6 +2781,7 @@ final class IPTVLibrary: ObservableObject {
         if selectedSourceID == source.id { resetGuide() }
         Task { await guideStore.remove(source.id) }
         Task { await catalogStore.remove(source.id) }
+        Task { [titleReserve] in await titleReserve.remove(source: source.id) }
         storeActiveBrowsingState()
         browsingPreferences.removeSource(source.id)
         browsingDirty = true

@@ -34,4 +34,13 @@ public enum BackgroundWork {
     public static func refreshOwed(modest: Bool, remoteRested: Duration) -> Bool {
         !modest || remoteRested >= refreshRest
     }
+
+    /// How long the remote must have rested before anything is kept ahead of
+    /// the library: the sleeves on their way to the screen go first.
+    public static func reserveRest(modest: Bool) -> TimeInterval { modest ? 12 : 4 }
+    /// The pause between two fiches asked of a provider, which answers
+    /// everybody: a little more than one a second.
+    public static let ficheRest = Duration.milliseconds(600)
+    /// How many pictures are asked at once behind the screen.
+    public static func reservePictures(modest: Bool) -> Int { modest ? 1 : 2 }
 }

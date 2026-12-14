@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 /// Runs against an isolated catalogue and preferences suite, without network or accounts.
 enum CatalogCountsSmoke {
@@ -248,14 +249,7 @@ enum ListLoadingSmoke {
             let warmMS = (now() - hot) * 1000
             try require(cached.details.synopsis == "Synopsis du film 3" && supplied.details.synopsis == cached.details.synopsis,
                         "the visible film received its own metadata")
-            let fiches = directory.appendingPathComponent("fiches")
-            try await until("persisted title enrichment") {
-                let files = (try? FileManager.default.contentsOfDirectory(at: fiches, includingPropertiesForKeys: nil)) ?? []
-                return files.contains { url in
-                    guard url.pathExtension == "json", let bytes = try? Data(contentsOf: url) else { return false }
-                    return (try? JSONDecoder().decode(IPTVTitleInfo.self, from: bytes))?.details.synopsis == cached.details.synopsis
-                }
-            }
+            try await untilKept("persisted title enrichment") { await shown.titleReserve.count() == 1 }
             let relaunched = await load()
             let disk = now()
             let restored = await relaunched.info(for: item)
@@ -280,9 +274,95 @@ enum ListLoadingSmoke {
         }
     }
 
+    @MainActor private static func untilKept(_ what: String, line: Int = #line, _ condition: () async -> Bool) async throws {
+        for _ in 0..<600 {
+            if await condition() { return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        throw Failure(description: "The reserve, line \(line): waited six seconds for \(what)")
+    }
+
+    /// What the device keeps of a library: prepared while nothing else is
+    /// asked of it, found again without its provider, and in step with the list.
+    @MainActor static func checkReserve() async throws {
+        URLProtocol.registerClass(LoadingProvider.self)
+        defer { URLProtocol.unregisterClass(LoadingProvider.self) }
+        let settings = UserDefaults.standard
+        defer { for key in [CatalogStore.refreshKey, ReserveDepth.storageKey] { settings.removeObject(forKey: key) } }
+        settings.set("1", forKey: CatalogStore.refreshKey)
+        settings.set(ReserveDepth.all.rawValue, forKey: ReserveDepth.storageKey)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("FluxReserve-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory); ArtworkLoader.reserve.removeAll() }
+        let provider = LoadingProvider.state
+        provider.tells = true
+        defer { provider.tells = false; provider.renames = false; for action in ["get_vod_info", "get_series_info", "cover"] { provider.breaks(action, false) } }
+        let source = IPTVSource(id: UUID(), name: "Réserve", kind: .xtream)
+        let secret = IPTVSecret(endpoint: "http://list-loading.invalid", username: "reserve", password: "fixture", liveExtension: "m3u8")
+        func library() -> IPTVLibrary {
+            let library = IPTVLibrary(providerFixture: [(source, secret)], directory: directory)
+            library.fixtureGuideFetch = { _ in .empty }
+            library.preparation.opening = .milliseconds(30)
+            return library
+        }
+        func title(_ library: IPTVLibrary, _ rest: String) throws -> IPTVItem {
+            guard let item = library.catalogItem(id: source.id.uuidString + rest) else { throw Failure(description: "Missing title " + rest) }
+            return item
+        }
+        let cover = URL(string: "http://list-loading.invalid/cover-3.png")!
+        let before = ["get_vod_info", "get_series_info", "cover"].reduce(into: [:]) { $0[$1] = provider.asked($1) }
+        func asked(_ action: String) -> Int { provider.asked(action) - (before[action] ?? 0) }
+
+        // Nothing is asked while a video plays.
+        let shown = library()
+        shown.preparation.isPlaying = { true }
+        await shown.selectSource(source.id)
+        try await until("the wait for the end of a video") { shown.preparation.phase == .waiting(.playing) }
+        try require(asked("get_vod_info") == 0 && asked("cover") == 0, "something was asked during a video")
+        shown.preparation.isPlaying = { false }
+        try await until("the end of the preparation") { shown.preparation.phase == .done }
+        let film = try title(shown, ":movie:3"), series = try title(shown, ":series:9")
+        try require(asked("get_vod_info") == 1 && asked("get_series_info") == 1 && asked("cover") == 1
+                    && shown.preparation.done == 3 && shown.preparation.wanted == 3,
+                    "prepared once each: \(asked("get_vod_info")), \(asked("get_series_info")), \(asked("cover")), \(shown.preparation.done) of \(shown.preparation.wanted)")
+        try require(shown.preparation.kept?.fiches == 2 && shown.preparation.kept?.pictures == 1, "what is kept: \(String(describing: shown.preparation.kept))")
+        let episodes = try await shown.seasons(for: series)
+        try require(episodes.flatMap(\.episodes).count == 2, "the episodes of the provider")
+
+        // The provider answers nothing but its list: all of it is found again.
+        for action in ["get_vod_info", "get_series_info", "cover"] { provider.breaks(action, true) }
+        try await untilKept("the episodes on the disk") {
+            await shown.titleReserve.read(.seasons, as: [IPTVSeason].self, of: TitleReserve.Key(series), secret: IPTVLibrary.reserveSeal(secret)) != nil
+        }
+        let later = library()
+        await later.selectSource(source.id)
+        let told = await later.info(for: film), again = try await later.seasons(for: series)
+        try require(told.details.synopsis == "Synopsis du film 3" && again == episodes && asked("get_vod_info") == 1,
+                    "the next launch without its provider: \(told.details.synopsis ?? "no story"), \(again.count)")
+        let picture = await ArtworkLoader.load(cover, wallpaper: true)
+        try require(picture != nil && asked("cover") == 1, "the picture of the disk")
+        try await until("a preparation without anything missing") { later.preparation.phase == .done }
+        try require(later.preparation.wanted == 0, "\(later.preparation.wanted) asked again")
+
+        // The number of the film goes to another one: its story goes with it.
+        provider.renames = true
+        for action in ["get_vod_info", "get_series_info", "cover"] { provider.breaks(action, false) }
+        later.preparation.isPlaying = { true }
+        await later.selectSource(source.id, refresh: true)
+        try await untilKept("the reserve in step with the list") { await later.titleReserve.count() == 1 }
+        later.preparation.isPlaying = { false }
+        try await until("the new film") { later.preparation.phase == .done }
+        let count = await later.titleReserve.count()
+        try require(count == 2 && asked("get_vod_info") == 2, "the new film was not prepared: \(count)")
+        await later.emptyReserve()
+        try require(later.preparation.kept?.fiches == 0 && later.preparation.kept?.pictures == 0, "an emptied reserve keeps nothing")
+        print("PASS: the reserve waits for a video, is found again without its provider and follows the list.")
+    }
+
     @MainActor static func run() async throws {
         URLProtocol.registerClass(LoadingProvider.self)
         defer { URLProtocol.unregisterClass(LoadingProvider.self) }
+        // Before the first list: what is kept ahead asks over its own session.
+        ArtworkLoader.fixtureProtocols = [LoadingProvider.self]
         let settings = UserDefaults.standard
         defer { settings.removeObject(forKey: CatalogStore.refreshKey) }
         settings.set("1", forKey: CatalogStore.refreshKey)
@@ -650,7 +730,7 @@ private final class GuideFixture: @unchecked Sendable {
 private final class LoadingProvider: URLProtocol {
     final class State: @unchecked Sendable {
         private let lock = NSLock()
-        private var held = Set<String>(), broken = Set<String>(), counts: [String: Int] = [:], refusing = false
+        private var held = Set<String>(), broken = Set<String>(), counts: [String: Int] = [:], refusing = false, telling = false, renaming = false
         private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
         func hold(_ action: String) { locked { _ = held.insert(action) } }
         func release(_ action: String) { locked { _ = held.remove(action) } }
@@ -661,6 +741,10 @@ private final class LoadingProvider: URLProtocol {
         func note(_ action: String) { locked { counts[action, default: 0] += 1 } }
         func asked(_ action: String) -> Int { locked { counts[action] ?? 0 } }
         var refuses: Bool { get { locked { refusing } } set { locked { refusing = newValue } } }
+        /// Its film has a picture, and it has a series.
+        var tells: Bool { get { locked { telling } } set { locked { telling = newValue } } }
+        /// The number of its film is given to another one.
+        var renames: Bool { get { locked { renaming } } set { locked { renaming = newValue } } }
     }
     static let state = State()
     private let stopped = NSLock()
@@ -670,16 +754,22 @@ private final class LoadingProvider: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        let action = items.first(where: { $0.name == "action" })?.value ?? ""
+        let action = request.url!.path.hasPrefix("/cover") ? "cover" : items.first(where: { $0.name == "action" })?.value ?? ""
         Self.state.note(action)
         DispatchQueue.global().async { [self] in
             while Self.state.isHeld(action) {
                 usleep(5_000)
                 if ended { return }
             }
-            let answer: String
+            var answer: String, picture: Data?
             switch Self.state.isBroken(action) ? "broken" : action {
             case "broken": answer = "<html>502</html>"
+            case "cover": answer = ""; picture = Self.picture
+            case "get_series" where Self.state.tells: answer = #"[{"name":"Série","series_id":9,"plot":"Une île"}]"#
+            case "get_series_info" where Self.state.tells:
+                answer = #"{"info":{"name":"Série","plot":"Une île"},"episodes":{"1":[{"id":"91","episode_num":1,"title":"Un","container_extension":"mkv","season":1},{"id":"92","episode_num":2,"title":"Deux","container_extension":"mkv","season":1}]}}"#
+            case "get_vod_streams" where Self.state.tells:
+                answer = #"[{"name":"\#(Self.state.renames ? "Un autre film" : "Film")","stream_id":3,"container_extension":"mkv","stream_icon":"http://list-loading.invalid/cover-3.png"}]"#
             case "": answer = Self.state.refuses ? #"{"user_info":{"auth":0}}"# : #"{"user_info":{"auth":1}}"#
             case "get_live_streams": answer = #"[{"name":"Une","stream_id":1},{"name":"Deux","stream_id":2}]"#
             case "get_vod_info": answer = #"{"info":{"plot":"Synopsis du film 3"}}"#
@@ -689,10 +779,18 @@ private final class LoadingProvider: URLProtocol {
             guard !ended, let url = request.url,
                   let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil) else { return }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(answer.utf8))
+            client?.urlProtocol(self, didLoad: picture ?? Data(answer.utf8))
             client?.urlProtocolDidFinishLoading(self)
         }
     }
+    private static let picture: Data = {
+        let context = CGContext(data: nil, width: 40, height: 60, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.7, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 40, height: 60))
+        let data = NSMutableData(), destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil); CGImageDestinationFinalize(destination)
+        return data as Data
+    }()
     override func stopLoading() { stopped.lock(); isStopped = true; stopped.unlock() }
     private var ended: Bool { stopped.lock(); defer { stopped.unlock() }; return isStopped }
 }

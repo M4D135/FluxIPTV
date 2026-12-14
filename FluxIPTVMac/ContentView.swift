@@ -2667,6 +2667,8 @@ struct FluxScreen: View, Equatable {
             }
             #endif
         }
+        // What is kept ahead of the library waits for the end of a video, and for the remote.
+        .onAppear { armPreparation() }
         // The application left open checks the kept list of its source every hour (David, 7/12).
         .task {
             while !Task.isCancelled {
@@ -2675,6 +2677,14 @@ struct FluxScreen: View, Equatable {
             }
         }
         .onDisappear { caseDetailTask?.cancel(); caseTransitionTask?.cancel(); seriesTask?.cancel(); entranceTask?.cancel(); favoriteFeedbackTask?.cancel(); playerControlsTask?.cancel(); browseRestoreTask?.cancel(); livePreview.stop(); library.flushBrowsingPreferences() }
+    }
+
+    private func armPreparation() {
+        let playback = playback, preview = livePreview, library = library
+        library.preparation.isPlaying = { [weak playback, weak preview] in
+            playback?.playingItem != nil || preview.map { $0.phase != .idle && $0.phase != .failed } ?? false
+        }
+        library.preparation.rested = { [weak library] in library?.remoteRested ?? 0 }
     }
 
     #if !os(tvOS)
