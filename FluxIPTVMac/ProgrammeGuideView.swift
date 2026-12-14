@@ -812,7 +812,7 @@ struct ProgrammeGuideView: View {
             guideRevision: library.guideRevision,
             guideStatus: library.guideStatus,
             minuteBucket: Int(now.timeIntervalSinceReferenceDate / 60),
-            favoriteCount: library.currentPresets.compactMap { library.favoriteCount($0) }.reduce(0, +),
+            favoriteCount: library.presets.lists(for: .live).compactMap { library.favoriteCount($0) }.reduce(0, +),
             accent: themeAccent,
             active: isActive
         )

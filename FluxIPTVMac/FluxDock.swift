@@ -168,13 +168,13 @@ struct FluxDockMetrics: Equatable {
         let fitted = min((width / share - 96) / (natural + 128), (height / share - 120) / tall)
         return share * min(1.2, max(0.6, fitted))
     }
-    /// Icons that one row of the home screen holds before they would be
-    /// drawn smaller than nine tenths of their size: past it the bar takes
-    /// one more row instead.
-    static func heroRowCapacity(width: CGFloat) -> Int {
+    /// Icons that the row of the home screen holds before they would be
+    /// drawn smaller than `scale` of their size: twelve of them on a
+    /// television at close to nine tenths.
+    static func heroRowCapacity(width: CGFloat, scale: CGFloat = 0.88) -> Int {
         let share = max(0.01, Desk.scale)
         // Two dividers of 22, the plate and the room where the icons grow.
-        let free = (width / share - 96) / 0.9 - 128 - 40 - 44 + 10
+        let free = (width / share - 96) / scale - 128 - 40 - 44 + 10
         return max(6, Int(free / 148))
     }
 }
@@ -206,6 +206,22 @@ struct DockTile: Identifiable, Equatable {
         case .destination(let item): item.tint
         case .title(_, let kind, _, _): FluxDockItem(kind: kind).tint
         case .folder: FluxDockItem.favorites.tint
+        }
+    }
+    /// What OK held on the icon opens: the lists of a title, or the page of
+    /// the settings where a folder and a list are kept. Nil where a held
+    /// press is a press: the destinations, and « Autres ».
+    var holdTitle: String? {
+        switch entry {
+        case .destination, .more: nil
+        case .folder, .stack: "Raccourcis et dossiers"
+        case .shortcut, .resume, .recent: "Favoris, listes et dock"
+        }
+    }
+    var holdHint: String {
+        switch entry {
+        case .folder, .stack: "Maintenir pour ouvrir les réglages du dock."
+        default: "Maintenir pour choisir les favoris et les listes."
         }
     }
 }
@@ -571,10 +587,10 @@ struct FluxDock: View {
         let id = tile.id
         let focused = showsFocus && shownID == id
         let open = fan?.anchorID == id
-        return Button {
+        return FluxHoldButton(hold: hold(on: tile), action: {
             guard !suppressActivation else { return }
             activate(tile.entry)
-        } label: {
+        }, holdLabel: tile.holdTitle ?? "", holdHint: tile.holdHint) {
             FluxDockCell(tile: tile, selected: tile.destination.map(selection.contains) ?? open, focused: focused,
                          theme: theme, position: placement, metrics: metrics, look: look)
                 #if os(tvOS)
@@ -612,15 +628,22 @@ struct FluxDock: View {
         #elseif os(macOS) && FLUX_CATALOG_UI_TESTING
         .background(CatalogDetailControlFrameProbe(identifier: "navigation-\(id)").allowsHitTesting(false))
         #endif
-        #if os(tvOS)
-        // Held, OK opens the lists of a title, where it leaves the bar.
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.65).onEnded { _ in
-            if tile.destination == nil { manage?(tile.entry) }
-        })
-        #else
+        #if !os(tvOS)
         .help(tile.destination == nil ? "" : LocalizedStringKey(tile.full))
         .simultaneousGesture(reorderGesture(tile))
         .contextMenu { tileMenu(tile); menu }
+        #endif
+    }
+
+    /// Held, OK opens the lists of a title, where it leaves the bar, or the
+    /// settings of a folder or of a list. The release that follows opens
+    /// nothing: a held folder opened its titles over the settings (14/12).
+    private func hold(on tile: DockTile) -> (() -> Void)? {
+        #if os(tvOS)
+        guard let manage, tile.holdTitle != nil else { return nil }
+        return { manage(tile.entry) }
+        #else
+        return nil
         #endif
     }
 

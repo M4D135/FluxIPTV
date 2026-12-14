@@ -203,11 +203,16 @@ if (prefs.liveBufferMinutes !== 0 && prefs.liveBufferMinutes !== 15) {
   storePut("preferences", prefs);
 }
 
-// The previous Dock setting controlled both kinds of activity.
-if (prefs.dockResume == null) {
-  prefs.dockResume = prefs.dockRecents;
-  storePut("preferences", prefs);
+/** One switch controlled both kinds of activity in the dock, then each had its own; how many of the
+    titles watched last it shows is chosen now (David, 14/12): the switch turned off is none of them. */
+function countDockRecents(choices) {
+  const before = choices.dockResume + "|" + choices.dockRecentCount;
+  choices.dockResume ??= choices.dockRecents;
+  choices.dockRecentCount ??= choices.dockRecents === "off" ? "0" : "3";
+  return before !== choices.dockResume + "|" + choices.dockRecentCount;
 }
+if (countDockRecents(prefs)) storePut("preferences", prefs);
+const dockRecentCount = () => Math.max(0, Math.min(12, Number(prefs.dockRecentCount) || 0));
 
 const translateTemplate = staticTranslations(document.body);
 translateTemplate();
@@ -229,6 +234,8 @@ if (prefs.magnify === "on") prefs.magnify = "normal";
 let source = null,
   sourceKey = "",
   homeRoom = "direct",
+  // The icon that the user keeps in the bar, when the home screen tells of it and not of a room.
+  homeKept = null,
   section = "Sources",
   activeScope = "direct",
   subgroup = "",
@@ -316,7 +323,7 @@ function savePref(k, v) {
     return;
   }
   applyPrefs();
-  if (k === "dockOrder" || k === "dockRecents" || k === "dockResume") drawDock(true);
+  if (k === "dockOrder" || k === "dockRecentCount" || k === "dockResume") drawDock(true);
   if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
   if (route() === "reglages") dress("reglages");
 }
@@ -738,7 +745,7 @@ async function switchUser(id,pin) {
   remoteControls.dispose(); useStorageProfile(id);
   for (const k of Object.keys(prefs)) delete prefs[k];
   Object.assign(prefs,defaultPrefs,storeGet("preferences",{}));
-  prefs.quality ||= migratedChoice(prefs); prefs.dockResume ??= prefs.dockRecents;
+  prefs.quality ||= migratedChoice(prefs); countDockRecents(prefs);
   remoteControls=makeRemoteControls(); liveChoices=liveMemory(()=>storeGet("live-choices",null),v=>storePut("live-choices",v));
   favorites=storeGet("collections",{Favoris:[]}); if (!Array.isArray(favorites.Favoris)) favorites.Favoris=[];
   recent=storeGet("recents",[]);
@@ -819,7 +826,7 @@ function setSource(next, key, destination = "accueil") {
   byRoom.clear();
   regionPreferences = next?.filterID ? storeGet("regions." + next.filterID, {}) || {} : {};
   readRoom(destination);
-  homeRoom = "direct";
+  homeRoom = "direct"; homeKept = null;
   roomHistory = [];
   originRoute = destination;
   history.replaceState(null, "", "#" + destination);
@@ -1448,16 +1455,53 @@ function describeHome(room) {
 function pickHome(room, initial = false) {
   if (!rooms[room]) return;
   homeRoom = room;
+  homeKept = null;
   if (!source || route() !== "accueil" || !$("#room-title")) return;
   dress(initial ? "accueil" : room);
-  sayHome(rooms[room].title, describeHome(room));
+  sayPlace();
   if (homeShelf) showHomeShelf();
+}
+/** An icon that the user keeps in the bar: what was watched last, or what its folder holds, stands
+    above it in large (David, 14/12). */
+function pickKept(kept) {
+  if (!source || route() !== "accueil" || !$("#room-title")) return;
+  homeKept = kept;
+  if (kept.item) homeShelf?.aim(kept.place, kept.item.id);
+  dress(homeLook());
+  sayPlace();
+  if (homeShelf) showHomeShelf();
+}
+const homeLook = () => !homeKept ? homeRoom
+  : homeKept.item ? Object.keys(rooms).find(name => rooms[name].kind === homeKept.item.kind) || homeRoom : "favoris";
+function sayPlace() {
+  if (!homeKept) { sayHome(rooms[homeRoom].title, describeHome(homeRoom)); return; }
+  const { item, place, name, items, count, section, progress } = homeKept;
+  if (place === "more") {
+    sayHome(uiText("Autres raccourcis"), uiText(count === 1 ? "%@ raccourci de plus" : "%@ raccourcis de plus", count));
+  } else if (!item) {
+    sayHome(name, uiText("Dossier du dock · %@", textCount(items.length, "titre", "titres")));
+  } else if (place === "resume") {
+    sayHome(item.title, seenSoFar(progress));
+  } else {
+    const kind = uiText({ live: "Chaîne en direct", movie: "Film", series: "Série" }[item.kind]);
+    sayHome(item.title, uiText("%@ · %@", kind, place.startsWith("recents-") ? uiText("vu récemment") : section === "Raccourcis" ? uiText(section) : section));
+  }
+}
+const seenSoFar = progress => uiText("Reprendre · %lld %% vus").replace("%lld", Math.round((progress || 0) * 100)).replace("%%", "%");
+/** The icon of that place in the bar, drawn again meanwhile: the same one, or another of its place. */
+const keptIcon = () => homeKept && route() === "accueil"
+  ? [...dock.children].find(item => item.kept?.id === homeKept.id) || [...dock.children].find(item => item.kept?.place === homeKept.place) : null;
+/** The bar was drawn again under the shelf of one of its icons; `last`: with all that it keeps. */
+function followKept(last) {
+  if (!homeKept) return;
+  const icon = keptIcon();
+  if (icon) { homeKept = icon.kept; if (homeShelf) showHomeShelf(); } else if (last) pickHome(homeRoom);
 }
 function highlightDock(target) {
   const items = [...dock.querySelectorAll(".dock-item")];
   const home = route() === "accueil" || document.body.classList.contains("is-welcome");
   const selected = target || items.find(item => item === document.activeElement) ||
-    (home && source && !document.querySelector("dialog[open]") && items.find(item => item.dataset.room === homeRoom));
+    (home && source && !document.querySelector("dialog[open]") && (keptIcon() || items.find(item => item.dataset.room === homeRoom)));
   const index = items.indexOf(selected);
   // Fluide has no magnifier: the dock keeps its size and the tile under the remote wears a ring.
   const zoom = fluid() ? 0 : {off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7}[prefs.magnify] ?? 1.55;
@@ -1471,6 +1515,7 @@ function highlightDock(target) {
 }
 function pointDock(item) {
   if (item?.dataset.room) pickHome(item.dataset.room);
+  else if (item?.kept) pickKept(item.kept);
   highlightDock(item);
 }
 // A stationary pointer can cross a tile boundary when keyboard focus resizes the dock.
@@ -1562,43 +1607,42 @@ async function drawDock(held = false) {
       subgroup = "";
       if (route() === "favoris") void browse("favoris");
       else location.hash = "favoris";
-    }, () => prefs.magnify);
+    }, () => prefs.magnify, () => 12 + Math.max(0, dockRecentCount() - 3));
     highlightDock();
   }
   install([], new Map());
   const sections = readSections();
-  const activity = recent.length && (prefs.dockResume === "on" || prefs.dockRecents === "on");
+  const activity = recent.length && (prefs.dockResume === "on" || dockRecentCount() > 0);
   const profile = library.activeProfile, disabled = new Set(storeGet("disabledShelves",[]));
   const personal = [...profile.collections,...profile.smartShelves.filter(r=>r.enabled !== false && !disabled.has(r.id) && (!r.sourceID || r.sourceID === sourceScope()))];
   const shortcuts = source && (personal.length || activity || sections.some(s => s.folder || s.keys.length));
   giveDockBack(!shortcuts);
+  if (!shortcuts) followKept(true);
   if (shortcuts) {
     const token = source;
     const items = activity || sections.some(s => s.keys.length) ? await indexItems() : new Map();
     for (const folder of personal) {
-      const members = (await folderItems(folder.id)).slice(0,12);
+      const members = (await folderItems(folder.id)).slice(0,homeShelves.limits.folder);
       if (revision !== dockRevision || source !== token) return;
       const keys = await Promise.all(members.map(keyFor));
       members.forEach((i,n)=>items.set(keys[n],i));
-      sections.push({id:folder.id,name:folder.name,kind:folder.kind || members[0]?.kind || "movie",personal:true,folder:true,keys});
+      sections.push({id:folder.id,name:folder.name,kind:folder.kind || members[0]?.kind || "movie",personal:true,folder:true,keys:keys.slice(0,12),items:members});
     }
     if (activity) {
       // Episode history uses the episode key. Its series opens at the saved episode.
       const activityItem = key => items.has(key) ? key : viewed[key]?.seriesKey;
       const resume = prefs.dockResume === "on" && recent.find(key => viewed[key]?.resumable && items.has(activityItem(key)));
       const pinned = new Set(sections.filter(section => !section.folder).flatMap(section => section.keys));
-      const keys = new Set();
-      if (resume) keys.add(activityItem(resume));
-      if (prefs.dockRecents === "on") {
-        for (const key of recent) {
-          const item = activityItem(key);
-          if (items.has(item) && !pinned.has(item)) keys.add(item);
-          if (keys.size >= (resume ? 4 : 3)) break;
-        }
+      const keys = new Set(resume ? [activityItem(resume)] : []), most = dockRecentCount() + keys.size;
+      for (const key of recent) {
+        if (keys.size >= most) break;
+        const item = activityItem(key);
+        if (items.has(item) && !pinned.has(item)) keys.add(item);
       }
-      if (keys.size) sections.push({ id: "activity", folder: false, keys: [...keys] });
+      if (keys.size) sections.push({ id: "activity", folder: false, keys: [...keys],
+        resume: resume ? { key: activityItem(resume), progress: viewed[resume].fraction } : null });
     }
-    if (revision === dockRevision && source === token && path === route()) { install(sections, items); giveDockBack(true); }
+    if (revision === dockRevision && source === token && path === route()) { install(sections, items); followKept(true); giveDockBack(true); }
   }
 }
 function welcome() {
@@ -1669,7 +1713,7 @@ function homePlace() {
 }
 function showHomeShelf() {
   const stage = main.querySelector(".home-shelf"), spot = homeContent && homePlace();
-  const shelf = homeContent?.[homeRoom];
+  const shelf = !homeKept ? homeContent?.[homeRoom] : homeKept.items ? homeShelves.folderShelf(homeKept.items, homeKept.inside) : homeContent?.[homeKept.place];
   const name = main.querySelector(".home-name");
   stage.hidden = !spot || !shelf?.length;
   name.classList.toggle("over-shelf", !stage.hidden);
@@ -1681,9 +1725,16 @@ function showHomeShelf() {
   name.style.top = spot.headlineTop + "px";
   name.style.height = spot.headlineHeight + "px";
   stage.style.top = spot.shelfTop + "px";
-  homeShelf.show(homeRoom, shelf, spot.metrics);
+  homeShelf.show(homeKept?.place || homeRoom, shelf, spot.metrics);
 }
 addEventListener("resize", () => { if (homeShelf && route() === "accueil" && source) showHomeShelf(); });
+// The bar is lower once its icons draw closer (`dockFit`): the shelf stands above it again.
+let barHeight = 0;
+new ResizeObserver(() => {
+  const height = dock.offsetHeight, before = barHeight;
+  barHeight = height;
+  if (before && height && height !== before && homeShelf && route() === "accueil" && source) showHomeShelf();
+}).observe(dock);
 /** The titles a list offers are chosen once for each list, apart from the first picture of the screen. */
 function pickHomeTitles() {
   const day = Math.floor(Date.now() / 86400000);
@@ -1723,13 +1774,24 @@ async function readHome() {
 }
 async function buildHome(map) {
   const picks = pickHomeTitles();
-  const resume = { movie: [], series: [] }, seen = new Set();
+  const resume = { movie: [], series: [] }, seen = new Set(), begun = [];
   const unfinished = Object.entries(viewed).filter(([, entry]) => entry?.resumable).sort((a, b) => (b[1].time || 0) - (a[1].time || 0));
   for (const [key, entry] of unfinished.slice(0, 40)) {
     const item = map.get(entry.seriesKey || key);
     if (!item || item.kind === "live" || homeShelves.isAdult(item.group) || seen.has(item.id)) continue;
     seen.add(item.id);
-    resume[item.kind]?.push({ id: item.id, item, resume: key, progress: entry.fraction, badge: entry.code || "" });
+    const tile = { id: item.id, item, resume: key, progress: entry.fraction, badge: entry.code || "" };
+    resume[item.kind]?.push(tile);
+    begun.push(tile);
+  }
+  // What was watched last: what was played here, the last one first, then what the marks remember.
+  const watched = { live: [], movie: [], series: [] }, known = new Set();
+  const marks = Object.entries(viewed).sort((a, b) => (b[1]?.time || 0) - (a[1]?.time || 0)).map(([key]) => key);
+  for (const key of [...recent, ...marks]) {
+    const entry = viewed[key], item = map.get(key) || map.get(entry?.seriesKey), tiles = watched[item?.kind];
+    if (!tiles || tiles.length >= homeShelves.limits.watched || known.has(item.id) || homeShelves.isAdult(item.group)) continue;
+    known.add(item.id);
+    tiles.push({ id: item.id, item, badge: entry?.code || "", ...(entry?.resumable ? { resume: key, progress: entry.fraction } : {}) });
   }
   const items = (keys, kind) => keys.map(key => map.get(key)).filter(item => item && (!kind || item.kind === kind));
   const byName = list => [...list].sort((a, b) => a.title.localeCompare(b.title, interfaceLocale, { numeric: true }));
@@ -1765,11 +1827,17 @@ async function buildHome(map) {
     films: titles("movie"), series: titles("series"), favoris: order.includes("favorites") ? homeShelves.listShelf(lists) : [],
     recherche: homeShelves.searchShelf(storeGet("searches", []), picks.movie.items.length ? picks.movie : picks.series),
     reglages: homeShelves.pageShelf(p.isChild ? settingsPages.filter(([key])=>key==="Profils") : settingsPages),
+    // Above what the bar keeps of what was watched (`pickKept`).
+    resume: homeShelves.watchedShelf(watched, "", begun),
+    ...Object.fromEntries(Object.keys(watched).map(kind => ["recents-" + kind, homeShelves.watchedShelf(watched, kind)])),
   };
 }
 function homeHeading(group) {
+  const kinds = group.part === "watched" ? { live: "Dernières chaînes regardées", movie: "Derniers films vus", series: "Dernières séries vues" }
+    : { live: "Chaînes", movie: "Films", series: "Séries" };
   return { resume: uiText("À reprendre"), channels: uiText("Vos chaînes"), live: group.name || uiText("En direct"),
     newest: uiText("Derniers ajouts"), discover: uiText("À découvrir"), list: group.name,
+    watched: uiText(kinds[group.kind]), kept: uiText(kinds[group.kind]),
     queries: uiText("Recherches récentes"), pages: uiText("Toutes les pages") }[group.part];
 }
 function homeTile(tile, shape) {
@@ -1778,12 +1846,14 @@ function homeTile(tile, shape) {
     const item = tile.item;
     b.setAttribute("aria-label", item.title);
     const cover = sleeve(item, shape === "screen" ? "screen-face" : "cover-face");
-    if (tile.progress != null) {
+    if (tile.progress != null || tile.badge) {
       const bar = el("span", null, "home-progress");
       if (tile.badge) bar.append(el("small", tile.badge));
-      const line = el("i");
-      line.style.setProperty("--done", Math.max(3, Math.min(100, tile.progress * 100)) + "%");
-      bar.append(line);
+      if (tile.progress != null) {
+        const line = el("i");
+        line.style.setProperty("--done", Math.max(3, Math.min(100, tile.progress * 100)) + "%");
+        bar.append(line);
+      }
       cover.append(bar);
     }
     if(tile.episodeCount) cover.append(el("span",uiText("%@ nouveaux épisodes",tile.episodeCount),"episode-count"));
@@ -2036,12 +2106,12 @@ function restOnTile(tile, node) {
   }
   const item = tile.item, info = { ...item, ...homeDetails.get(item.id) };
   const line = tile.progress == null ? tileFacts(item, info)
-    : [tile.badge, uiText("Reprendre · %lld %% vus").replace("%lld", Math.round(tile.progress * 100)).replace("%%", "%")].filter(Boolean).join("  ·  ");
+    : [tile.badge, seenSoFar(tile.progress)].filter(Boolean).join("  ·  ");
   const programme = homeProgrammes.get(item.id);
   const said = () => item.kind === "live" ? sayProgramme(item, homeProgrammes.get(item.id)) : sayHome(item.title, line, info.synopsis || "", true);
   if (item.kind === "live") previewItem(item, node.querySelector(".sleeve"));
   said();
-  if (item.kind !== "live" && item.backdrop) dress(homeRoom, item.backdrop);
+  if (item.kind !== "live" && item.backdrop) dress(homeLook(), item.backdrop);
   const job = homeRestJob = new AbortController();
   homeRest = setTimeout(async () => {
     const origin = source;
@@ -2072,7 +2142,7 @@ function restOnTile(tile, node) {
       if (!stays() || !found) return;
       const all = { ...item, ...Object.fromEntries(Object.entries(found).filter(([, value]) => value)) };
       sayHome(item.title, tile.progress == null ? tileFacts(item, all) : line, all.synopsis || "", true);
-      if (all.backdrop) dress(homeRoom, all.backdrop);
+      if (all.backdrop) dress(homeLook(), all.backdrop);
     }
   }, 450);
 }
@@ -2085,8 +2155,8 @@ function leaveTile() {
   homeRestJob?.abort();
   stopPreview();
   if (!source || route() !== "accueil" || !homeShelf) return;
-  dress(homeRoom);
-  sayHome(rooms[homeRoom].title, describeHome(homeRoom));
+  dress(homeLook());
+  sayPlace();
 }
 let catalogFront;
 function clearCatalogFront() {
@@ -3543,7 +3613,7 @@ async function browse(path) {
   if (path === "recherche" && !query) search.focus();
 }
 function preferredDockItem() {
-  return dock.querySelector("[aria-current]") || dock.querySelector('[data-room="' + homeRoom + '"]') || dock.querySelector(".dock-item");
+  return dock.querySelector("[aria-current]") || keptIcon() || dock.querySelector('[data-room="' + homeRoom + '"]') || dock.querySelector(".dock-item");
 }
 function roomEntry() {
   return (route() === "accueil" && homeShelf?.entry()) || main.querySelector(".welcome-load") || main.querySelector('.media-item[aria-selected="true"]') ||

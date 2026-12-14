@@ -5,7 +5,9 @@
 import { el, icon, normalized } from "./desktop.mjs";
 import { comparable, readableName } from "./film-names.mjs";
 
-export const limits = { resume: 5, newest: 16, channels: 12, lists: 8, listTitles: 8, queries: 8 };
+export const limits = { resume: 5, newest: 16, channels: 12, lists: 8, listTitles: 8, queries: 8,
+  // What was watched last of the kind asked for, and of each other kind beside it; the titles of one folder.
+  watched: 12, beside: 6, folder: 24 };
 const enough = 6, spare = 6;
 
 // ---- The categories a home screen does not show of itself.
@@ -112,8 +114,37 @@ export function channelShelf({ recent = [], favorites = [], category = [], name 
   const known = chosen.length > 0;
   add(recent, limits.channels);
   add(category, limits.channels);
-  const whole = chosen.length > 1 && chosen.length % 2 ? chosen.slice(0, -1) : chosen;
-  return makeShelf([{ part: known ? "channels" : "live", shape: "screen", name: known ? "" : name, tiles: whole.map(title) }]);
+  return makeShelf([{ part: known ? "channels" : "live", shape: "screen", name: known ? "" : name, tiles: wholeColumns(chosen).map(title) }]);
+}
+const wholeColumns = list => list.length > 1 && list.length % 2 ? list.slice(0, -1) : list;
+const shapeOf = kind => kind === "live" ? "screen" : "cover";
+/** What was watched last, each kind apart and the one asked for first; before it, what was left
+    unfinished, which then stands there alone: "quand on survole les derniers regardé serie film ou tv
+    on affiche en grand la liste des derniers vus" (David, 14/12). `seen`: tiles by kind. */
+export function watchedShelf(seen, first = "", unfinished = []) {
+  const begun = unfinished.slice(0, limits.watched), held = new Set(begun.map(tile => tile.id));
+  const kinds = [first, "movie", "series", "live"].filter((kind, n, all) => kind && all.indexOf(kind) === n);
+  return makeShelf([{ part: "resume", shape: "cover", tiles: begun }, ...kinds.map(kind => {
+    const tiles = (seen[kind] || []).filter(tile => !held.has(tile.id)).slice(0, kind === first ? limits.watched : limits.beside);
+    return { part: "watched", shape: shapeOf(kind), kind, tiles: kind === "live" ? wholeColumns(tiles) : tiles };
+  })]);
+}
+/** What a folder of the dock keeps, by kind and in its order, then each folder beside it under its
+    name: "quand on survole un dossier dans le dock on doit voir son contenu en grand aussi". */
+export function folderShelf(items, inside = []) {
+  const byKind = list => {
+    const kinds = new Map();
+    for (const item of list) {
+      if (!kinds.has(item.kind)) kinds.set(item.kind, []);
+      kinds.get(item.kind).push(title(item));
+    }
+    return [...kinds];
+  };
+  return makeShelf([
+    ...byKind(items.slice(0, limits.folder)).map(([kind, tiles]) => ({ part: "kept", shape: shapeOf(kind), kind, tiles })),
+    ...inside.slice(0, limits.lists).flatMap(folder => byKind(folder.items.slice(0, limits.listTitles))
+      .map(([kind, tiles]) => ({ part: "list", shape: shapeOf(kind), kind, name: folder.name, key: folder.id + ":" + kind, tiles }))),
+  ]);
 }
 export function categoryChannels(items, { seen = "", accepts = () => true, limit = limits.channels } = {}) {
   const groups = new Map();
@@ -292,6 +323,8 @@ export function mountHomeShelf(host, act) {
       if (changed && kept) reveal(kept, false);
     },
     get room() { return room; },
+    /** The tile that the remote finds first on that shelf. */
+    aim(name, id) { left.set(name, id); },
     get shown() { return nodes.size > 0; },
     node: id => nodes.get(id),
     /** The tile the remote left on this shelf, or the first one. */

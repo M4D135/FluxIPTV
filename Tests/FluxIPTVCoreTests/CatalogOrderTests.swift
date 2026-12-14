@@ -72,6 +72,29 @@ final class CatalogOrderTests: XCTestCase {
                        ["Film un", "Film deux", "Film trois"])
     }
 
+    /// A library that fills itself names its titles in an order of its own:
+    /// what was watched last comes first, whatever the catalogue is sorted by.
+    func testAListThatNamesItsTitlesInAnOrderKeepsIt() throws {
+        let index = CatalogIndex([item(1, name: "Alpha", added: 1), item(2, name: "Bravo", group: "Belgique", added: 9),
+                                  item(3, name: "Charlie", added: 5), item(4, name: "Delta", added: 7)])
+        func names(_ ids: [String], search: String = "", order: CatalogOrder = .provider) throws -> [String] {
+            try index.matching(kind: .movie, search: search, membership: Set(ids), countryCodes: [], order: order, sequence: ids).all.items.map(\.name)
+        }
+        XCTAssertEqual(try names(["movie-3", "movie-1", "movie-2"]), ["Charlie", "Alpha", "Bravo"])
+        for order in [CatalogOrder.provider, .name, .recent] {
+            XCTAssertEqual(try names(["movie-2", "movie-4", "movie-1"], order: order), ["Bravo", "Delta", "Alpha"])
+        }
+        // A title that left the list of the provider, or is named twice, moves none of the others.
+        XCTAssertEqual(try names(["gone", "movie-4", "movie-1", "movie-4"]), ["Delta", "Alpha"])
+        // What is searched in it keeps that order; a category too.
+        let found = try index.matching(kind: .movie, search: "a", membership: ["movie-3", "movie-1", "movie-2"], countryCodes: [],
+                                       sequence: ["movie-3", "movie-1", "movie-2"])
+        XCTAssertEqual(found.all.items.map(\.name), ["Charlie", "Alpha", "Bravo"])
+        XCTAssertEqual(found.slice(group: "France").items.map(\.name), ["Charlie", "Alpha"])
+        // Without an order of its own the list is that of the catalogue.
+        XCTAssertEqual(try index.matching(kind: .movie, search: "", membership: ["movie-3", "movie-1"], countryCodes: []).all.items.map(\.name), ["Alpha", "Charlie"])
+    }
+
     func testTheCategoriesKeepTheirPlaceUnderAnOrder() throws {
         let index = CatalogIndex([item(1, name: "Zulu", group: "Avant", added: 3),
                                   item(2, name: "Alpha", group: "Après", added: 7),

@@ -396,9 +396,19 @@ public struct DockShelf: Codable, Equatable, Sendable {
     public static let storageKey = "fluxiptv.dock.shelf.v1"
     /// Whether the bar shows the video in progress and the recents.
     public static let resumeKey = "fluxiptv.dock.resume.v1"
+    /// Whether the bar showed them, up to the 0.9.69: no, or three.
     public static let recentsKey = "fluxiptv.dock.recents.v1"
+    /// How many of them it shows. "on doit choisir les combien de n derniers
+    /// on affiche aussi dans le dock" (David, 14/12/2026).
+    public static let recentCountKey = "fluxiptv.dock.recentCount.v1"
+    public static let recentCounts = [0, 3, 5, 8, 12]
+    public static let recentCountDefault = 3
     public static let defaultSectionID = "shortcuts"
-    public static let recentLimit = 12
+    /// How many of each kind are remembered, for each source: the libraries
+    /// that fill themselves show more of them than the bar does.
+    public static let recentLimit = 30
+    /// And of each series: an evening of episodes does not drive out the others.
+    static let recentEpisodes = 3
 
     public private(set) var sections: [DockSection]
     /// Lists of favourites shown as folders, in the order they were added.
@@ -672,9 +682,16 @@ public struct DockShelf: Codable, Equatable, Sendable {
 
     /// What has just been opened comes first; the list is bounded.
     public mutating func visit(_ shortcut: DockShortcut) {
-        recents.removeAll { $0.id == shortcut.id }
-        recents.insert(shortcut, at: 0)
-        if recents.count > Self.recentLimit { recents.removeLast(recents.count - Self.recentLimit) }
+        var kept = 0, episodes = 0
+        recents = ([shortcut] + recents.filter { $0.id != shortcut.id }).filter { one in
+            guard one.sourceID == shortcut.sourceID, one.kind == shortcut.kind else { return true }
+            if one.kind == .series, one.itemID == shortcut.itemID {
+                episodes += 1
+                if episodes > Self.recentEpisodes { return false }
+            }
+            kept += 1
+            return kept <= Self.recentLimit
+        }
     }
     public mutating func forget(recentID: String) { recents.removeAll { $0.id == recentID } }
 
@@ -714,11 +731,16 @@ public struct DockShelf: Codable, Equatable, Sendable {
             shown.forEach { pinned.insert($0.id) }
             groups.append(shown.map { DockEntry.shortcut($0, section: section.id) })
         }
-        let history = recents.filter(mine)
         let resume = resume.flatMap { mine($0) ? $0 : nil }
         var activity: [DockEntry] = resume.map { [.resume($0)] } ?? []
-        let others = history.filter { $0.id != resume?.id && !pinned.contains($0.id) }
-        activity += others.prefix(max(0, recentCount)).map(DockEntry.recent)
+        // A series stands once, on the episode watched last.
+        var series = Set(resume.flatMap { $0.kind == .series ? $0.itemID : nil }.map { [$0] } ?? [])
+        for recent in recents {
+            guard activity.count - (resume == nil ? 0 : 1) < recentCount else { break }
+            guard mine(recent), recent.id != resume?.id, !pinned.contains(recent.id),
+                  recent.kind != .series || series.insert(recent.itemID).inserted else { continue }
+            activity.append(.recent(recent))
+        }
         groups.append(activity)
         // The folders stand together at the end of the bar, as in the Dock
         // of a Mac: those of shortcuts, then the lists of favourites.

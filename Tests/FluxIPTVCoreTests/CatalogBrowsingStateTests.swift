@@ -94,6 +94,25 @@ final class CatalogBrowsingStateTests: XCTestCase {
         XCTAssertEqual(restored.catalogPage, 0)
     }
 
+    /// The libraries that fill themselves are no lists of the user: the one
+    /// on screen when the application was left is found again.
+    func testALibraryThatFillsItselfIsFoundAgain() {
+        let seen = item("fr1", group: "FR | Cinéma"), other = item("fr2", group: "FR | Cinéma")
+        let index = CatalogIndex([seen, other])
+        let library = FavoritePreset(id: AutoShelf.watchedChannels.listID, kind: .live, name: "Dernières chaînes", itemIDs: [seen.id], isDefault: false)
+        let state = CatalogBrowsingState(presetID: library.id, browseItemID: seen.id)
+        XCTAssertEqual(state.validated(kind: .live, index: index, presets: FavoritePresets(), lists: [library]), state)
+        // Gone, or of another catalogue, it is left for the whole list.
+        XCTAssertNil(state.validated(kind: .live, index: index, presets: FavoritePresets()).presetID)
+        XCTAssertNil(state.validated(kind: .movie, index: index, presets: FavoritePresets(), lists: [library]).presetID)
+        // A title that it no longer holds is not selected in it.
+        var absent = state
+        absent.browseItemID = other.id
+        let restored = absent.validated(kind: .live, index: index, presets: FavoritePresets(), lists: [library])
+        XCTAssertEqual(restored.presetID, library.id)
+        XCTAssertNil(restored.browseItemID)
+    }
+
     func testRemovingSourceDoesNotEraseOtherSourceAndSections() {
         var preferences = CatalogBrowsingPreferences()
         preferences.remember(CatalogBrowsingState(search: "one"), sourceID: sourceA, kind: .live)

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 globalThis.document ??= { querySelector() {} };
-const { channelShelf, columnsOf, isAdult, isSeparator, listShelf, metrics, newest, ofTheDay, pickTitles, place, step, titleShelf } =
+const { channelShelf, columnsOf, folderShelf, isAdult, isSeparator, listShelf, metrics, newest, ofTheDay, pickTitles, place, step, titleShelf, watchedShelf } =
   await import("../../web/home-shelf.mjs");
 
 const film = (number, title = "Film " + number, extra = {}) => ({ id: "movie-" + number, kind: "movie", title, group: "Cinéma", art: "https://a.b/c.jpg", ...extra });
@@ -47,6 +47,27 @@ test("the arrows walk the shelf, and leave it for the bar", () => {
 test("what was left unfinished is not shown twice", () => {
   const shelf = titleShelf([{ id: "movie-1", item: film(1), progress: 0.4 }], { items: [film(1), film(2)], newest: true });
   assert.deepEqual(shelf.map(group => group.tiles.map(tile => tile.id)), [["movie-1"], ["movie-2"]]);
+});
+test("what was watched last stands by kind, the one pointed at first and longer, what was left unfinished before it", () => {
+  const tiles = (make, count) => Array.from({ length: count }, (_, n) => ({ id: make(n).id, item: make(n) }));
+  const show = number => ({ id: "series-" + number, kind: "series", title: "Série " + number });
+  const seen = { live: tiles(channel, 9), movie: tiles(film, 20), series: tiles(show, 1) };
+  const films = watchedShelf(seen, "movie");
+  assert.deepEqual(films.map(group => [group.part, group.kind, group.shape, group.tiles.length]),
+    [["watched", "movie", "cover", 12], ["watched", "series", "cover", 1], ["watched", "live", "screen", 6]]);
+  // Two rows of channels are never left with a hole.
+  assert.deepEqual(watchedShelf(seen, "live").map(group => [group.kind, group.tiles.length]), [["live", 8], ["movie", 6], ["series", 1]]);
+  const resumed = watchedShelf(seen, "", [{ id: "movie-1", item: film(1), progress: 0.4 }]);
+  assert.deepEqual(resumed.map(group => [group.part, group.tiles.length]), [["resume", 1], ["watched", 6], ["watched", 1], ["watched", 6]]);
+  assert.ok(!resumed[1].tiles.some(tile => tile.id === "movie-1"));
+  assert.deepEqual(watchedShelf({ live: [], movie: [], series: [] }, "live"), []);
+});
+test("a folder shows what it keeps by kind, in its order, then those beside it under their names", () => {
+  const shelf = folderShelf([channel(1), film(1), channel(2), film(2)], [{ id: "folder-a", name: "Soirée", items: [film(2), film(3)] }]);
+  assert.deepEqual(shelf.map(group => [group.part, group.kind, group.name ?? "", group.tiles.map(tile => tile.id).join()]),
+    [["kept", "live", "", "live-1,live-2"], ["kept", "movie", "", "movie-1,movie-2"], ["list", "movie", "Soirée", "movie-3"]]);
+  assert.equal(folderShelf(Array.from({ length: 60 }, (_, n) => film(n)))[0].tiles.length, 24);
+  assert.deepEqual(folderShelf([]), []);
 });
 test("a home screen does not show adult categories of itself, nor the lines between two groups", () => {
   assert.ok(isAdult("FR | +18 Adultes") && isAdult("XXX") && !isAdult("Essex") && !isAdult("Documentaires"));

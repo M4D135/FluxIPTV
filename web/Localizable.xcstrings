@@ -27280,6 +27280,406 @@
      }
     }
    }
+  },
+  "Derniers titres regardés": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Derniers titres regardés"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Recently watched titles"
+     }
+    }
+   }
+  },
+  "Bibliothèques automatiques": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bibliothèques automatiques"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Automatic libraries"
+     }
+    }
+   }
+  },
+  "Elles se remplissent toutes seules : ce que vous avez regardé en dernier, ce qui reste à finir, ce qui vient d’arriver. Chacune se trouve dans la colonne de son catalogue et dans Favoris. Dans le dock, elle est un dossier de plus, et l’accueil montre ses titres en grand.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Elles se remplissent toutes seules : ce que vous avez regardé en dernier, ce qui reste à finir, ce qui vient d’arriver. Chacune se trouve dans la colonne de son catalogue et dans Favoris. Dans le dock, elle est un dossier de plus, et l’accueil montre ses titres en grand."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "They fill themselves: what you watched last, what is left to finish, what has just arrived. Each one is in the column of its catalogue and in Favorites. In the dock it is one more folder, and Home shows its titles in large."
+     }
+    }
+   }
+  },
+  "Titres dans chacune": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Titres dans chacune"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Titles in each"
+     }
+    }
+   }
+  },
+  "Bibliothèques par défaut": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bibliothèques par défaut"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Default libraries"
+     }
+    }
+   }
+  },
+  "Dernières chaînes regardées": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dernières chaînes regardées"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Channels watched last"
+     }
+    }
+   }
+  },
+  "Derniers films vus": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Derniers films vus"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Films watched last"
+     }
+    }
+   }
+  },
+  "Dernières séries vues": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dernières séries vues"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Series watched last"
+     }
+    }
+   }
+  },
+  "Films à reprendre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Films à reprendre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Films to continue"
+     }
+    }
+   }
+  },
+  "Séries à reprendre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Séries à reprendre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Series to continue"
+     }
+    }
+   }
+  },
+  "Derniers films ajoutés": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Derniers films ajoutés"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Films added last"
+     }
+    }
+   }
+  },
+  "Dernières séries ajoutées": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dernières séries ajoutées"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Series added last"
+     }
+    }
+   }
+  },
+  "Masquée": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Masquée"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hidden"
+     }
+    }
+   }
+  },
+  "Dans les listes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Dans les listes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "In the lists"
+     }
+    }
+   }
+  },
+  "Listes et dock": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Listes et dock"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lists and dock"
+     }
+    }
+   }
+  },
+  "Changer de chaîne": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Changer de chaîne"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Changing channel"
+     }
+    }
+   }
+  },
+  "Sur l’image d’une chaîne, un appui en haut ou en bas de l’anneau change toujours de chaîne. Un glissement du pouce le fait selon votre choix.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sur l’image d’une chaîne, un appui en haut ou en bas de l’anneau change toujours de chaîne. Un glissement du pouce le fait selon votre choix."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Over the picture of a channel, a press at the top or the bottom of the ring always changes channel. A slide of the thumb does as you choose."
+     }
+    }
+   }
+  },
+  "En glissant": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "En glissant"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "By sliding"
+     }
+    }
+   }
+  },
+  "Jamais": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Jamais"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Never"
+     }
+    }
+   }
+  },
+  "Long glissement": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Long glissement"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Long slide"
+     }
+    }
+   }
+  },
+  "Petit glissement": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Petit glissement"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Short slide"
+     }
+    }
+   }
+  },
+  "Un pouce qui glisse ne change jamais de chaîne : il montre seulement le bandeau de la chaîne.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Un pouce qui glisse ne change jamais de chaîne : il montre seulement le bandeau de la chaîne."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A sliding thumb never changes channel: it only shows the channel banner."
+     }
+    }
+   }
+  },
+  "Le pouce traverse la moitié du pavé, bien droit vers le haut ou le bas, d’un seul geste : une chaîne par glissement. Plus court, il montre seulement le bandeau de la chaîne.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le pouce traverse la moitié du pavé, bien droit vers le haut ou le bas, d’un seul geste : une chaîne par glissement. Plus court, il montre seulement le bandeau de la chaîne."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The thumb crosses half of the pad, straight up or down, in one movement: one channel per slide. Any shorter, it only shows the channel banner."
+     }
+    }
+   }
+  },
+  "Le moindre glissement du pouce change de chaîne.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le moindre glissement du pouce change de chaîne."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The slightest slide of the thumb changes channel."
+     }
+    }
+   }
+  },
+  "Maintenir pour ouvrir les réglages du dock.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Maintenir pour ouvrir les réglages du dock."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hold to open the Dock settings."
+     }
+    }
+   }
   }
  },
  "version": "1.0"

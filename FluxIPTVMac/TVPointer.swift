@@ -29,6 +29,19 @@ import UIKit.UIGestureRecognizerSubclass
     /// Whether the pointer is the remote now.
     var active: Bool { controller?.pointerActive ?? false }
 
+    /// What a slide of the thumb does over the bare picture of a channel, in
+    /// either mode; nil where the slides are those of tvOS (`ZapSlide`).
+    var zapSlide: ((ZapSlideMeter.Verdict) -> Void)? {
+        didSet { if (zapSlide == nil) != (oldValue == nil) { controller?.refresh() } }
+    }
+    /// Whether a move command comes from a slide that the meter judges: tvOS
+    /// sends the same one for a press of an arrow and for the least slide,
+    /// and a thumb laid on the remote changed channel.
+    func judgesSlide(_ direction: MoveCommandDirection) -> Bool {
+        guard zapSlide != nil, direction == .up || direction == .down else { return false }
+        return controller?.thumbSlides ?? false
+    }
+
     /// The controllers of the pointer on screen, the last one above the
     /// others: a panel that covers the whole screen brings its own, as the
     /// studio does.
@@ -662,6 +675,16 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     /// below it ("qui pop perma", David, 28/11).
     private var arrowRose: TimeInterval = 0
     private var thumbPresses: Bool { arrowDown || ProcessInfo.processInfo.systemUptime < arrowRose + 0.3 }
+    /// Over the bare picture of a channel: how far the thumb has gone, and
+    /// when it last moved on the surface.
+    private var zapMeter = ZapSlideMeter()
+    private var slidAt: TimeInterval = -1
+    /// The thumb slides on the surface, or has just left it: tvOS goes on
+    /// with a quick slide for a moment.
+    fileprivate var thumbSlides: Bool {
+        guard !thumbPresses else { return false }
+        return pan.state == .began || pan.state == .changed || (slidAt >= 0 && ProcessInfo.processInfo.systemUptime < slidAt + 1)
+    }
     /// A control has been found under the pointer: the controls of the
     /// screens can be found. Until then a click is never held back.
     private var found = false
@@ -897,8 +920,11 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
         let active = pointerActive
         if !active { leaveRail() }
         followFrames()
-        pan.isEnabled = active
-        arrows.isEnabled = active
+        // Over the bare picture of a channel the thumb is followed too: its
+        // slide is measured, and an arrow being pressed is no slide.
+        let judging = !active && FluxPointerState.shared.zapSlide != nil
+        pan.isEnabled = active || judging
+        arrows.isEnabled = active || judging
         hold.isEnabled = settings.toggles && !FluxPointerState.shared.suspended
         playPauseWatch.isEnabled = hold.isEnabled
         if hold.isEnabled { FluxPointerState.shared.watchesPlayPause = true }
@@ -1176,6 +1202,7 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     // MARK: The thumb
 
     @objc private func panned(_ pan: UIPanGestureRecognizer) {
+        guard pointerActive else { judge(pan); return }
         switch pan.state {
         case .began:
             lastTranslation = .zero
@@ -1206,6 +1233,23 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
             show()
         default:
             break
+        }
+    }
+
+    /// Over the bare picture of a channel the thumb moves no pointer: its
+    /// slide changes channel when it is long and straight.
+    private func judge(_ pan: UIPanGestureRecognizer) {
+        let now = ProcessInfo.processInfo.systemUptime
+        slidAt = now
+        guard let act = FluxPointerState.shared.zapSlide, !thumbPresses else { zapMeter = ZapSlideMeter(); return }
+        switch pan.state {
+        case .began, .changed:
+            if pan.state == .began { zapMeter = ZapSlideMeter() }
+            let way = pan.translation(in: view)
+            if let verdict = zapMeter.moved(x: Double(way.x), y: Double(way.y), at: now) { act(verdict) }
+        default:
+            let verdict = zapMeter.released()
+            if pan.state == .ended, let verdict { act(verdict) }
         }
     }
 

@@ -13,19 +13,22 @@ public struct HomeTile: Identifiable, Hashable, Sendable {
 
     public let content: Content
     /// What OK opens instead of the title: the film or the episode that was
-    /// left unfinished.
+    /// left unfinished, or the season or the episode that was kept or watched.
     public let resume: DockShortcut?
-    /// How much of it was watched.
+    /// How much of it was watched, where it was left unfinished.
     public let progress: Double?
+    /// Its name where a shelf may hold several seasons or episodes of one series.
+    public let key: String?
 
-    public init(_ content: Content, resume: DockShortcut? = nil, progress: Double? = nil) {
-        self.content = content; self.resume = resume; self.progress = progress
+    public init(_ content: Content, resume: DockShortcut? = nil, progress: Double? = nil, key: String? = nil) {
+        self.content = content; self.resume = resume; self.progress = progress; self.key = key
     }
 
     public var item: IPTVItem? { if case .title(let item) = content { item } else { nil } }
     /// Alone in its shelf.
     public var id: String {
-        switch content {
+        if let key { return key }
+        return switch content {
         case .title(let item): item.id
         case .query(let text): "query-" + text
         case .page(let name): "page-" + name
@@ -39,7 +42,13 @@ public struct HomeTile: Identifiable, Hashable, Sendable {
 /// last, the pages of the settings.
 public struct HomeShelf: Equatable, Sendable {
     /// What a part of the shelf holds.
-    public enum Part: String, Sendable { case resume, channels, live, newest, discover, list, queries, pages }
+    public enum Part: String, Sendable {
+        case resume, channels, live, newest, discover, list, queries, pages
+        /// What was watched last of a kind.
+        case watched
+        /// What a folder keeps itself, named by its kind.
+        case kept
+    }
     /// How its tiles are drawn: the cover of a title, the picture of a
     /// channel, or a name on a plate.
     public enum Shape: Sendable {
@@ -62,10 +71,12 @@ public struct HomeShelf: Equatable, Sendable {
         public let name: String?
         /// Tells a list from the others: two may have the same name.
         public let key: String?
+        /// The kind of its titles, where its heading says it.
+        public let kind: IPTVMediaKind?
         public let tiles: [HomeTile]
 
-        public init(_ part: Part, shape: Shape, name: String? = nil, key: String? = nil, tiles: [HomeTile]) {
-            self.part = part; self.shape = shape; self.name = name; self.key = key; self.tiles = tiles
+        public init(_ part: Part, shape: Shape, name: String? = nil, key: String? = nil, kind: IPTVMediaKind? = nil, tiles: [HomeTile]) {
+            self.part = part; self.shape = shape; self.name = name; self.key = key; self.kind = kind; self.tiles = tiles
         }
 
         public var id: String { part.rawValue + ((key ?? name).map { "-" + $0 } ?? "") }
@@ -87,7 +98,7 @@ public struct HomeShelf: Equatable, Sendable {
         var seen = Set<String>()
         self.groups = groups.compactMap { group in
             let tiles = group.tiles.filter { seen.insert($0.id).inserted }
-            return tiles.isEmpty ? nil : Group(group.part, shape: group.shape, name: group.name, key: group.key, tiles: tiles)
+            return tiles.isEmpty ? nil : Group(group.part, shape: group.shape, name: group.name, key: group.key, kind: group.kind, tiles: tiles)
         }
     }
 
@@ -138,8 +149,8 @@ extension HomeShelf {
     public static func titles(resume: [HomeTile], newest: [IPTVItem], discover: [IPTVItem] = []) -> HomeShelf {
         HomeShelf([
             Group(.resume, shape: .cover, tiles: Array(resume.prefix(resumeLimit))),
-            newest.isEmpty ? Group(.discover, shape: .cover, tiles: discover.map { HomeTile(.title($0)) })
-                : Group(.newest, shape: .cover, tiles: newest.map { HomeTile(.title($0)) })
+            newest.isEmpty ? Group(.discover, shape: .cover, tiles: discover.prefix(newestLimit).map { HomeTile(.title($0)) })
+                : Group(.newest, shape: .cover, tiles: newest.prefix(newestLimit).map { HomeTile(.title($0)) })
         ])
     }
 
@@ -172,7 +183,7 @@ extension HomeShelf {
     public static func searches(_ queries: [String], films: [IPTVItem], newest: Bool) -> HomeShelf {
         HomeShelf([
             Group(.queries, shape: .plate, tiles: queries.prefix(queryLimit).map { HomeTile(.query($0)) }),
-            Group(newest ? .newest : .discover, shape: .cover, tiles: films.map { HomeTile(.title($0)) })
+            Group(newest ? .newest : .discover, shape: .cover, tiles: films.prefix(newestLimit).map { HomeTile(.title($0)) })
         ])
     }
 
@@ -180,10 +191,56 @@ extension HomeShelf {
         HomeShelf([Group(.pages, shape: .plate, tiles: names.map { HomeTile(.page($0)) })])
     }
 
+    /// What was watched last, each kind apart and the one asked for first;
+    /// before it, what was left unfinished, which then stands there alone.
+    public static func watched(_ seen: [IPTVMediaKind: [HomeTile]], first: IPTVMediaKind?, unfinished: [HomeTile] = []) -> HomeShelf {
+        let ahead = first.map { [$0] } ?? []
+        let begun = Array(unfinished.prefix(watchedLimit)), held = Set(begun.map(\.id))
+        return HomeShelf([Group(.resume, shape: .cover, tiles: begun)] + (ahead + [.movie, .series, .live].filter { $0 != first }).map { kind in
+            let tiles = (seen[kind] ?? []).filter { !held.contains($0.id) }.prefix(kind == first ? watchedLimit : watchedBeside)
+            return Group(.watched, shape: shape(of: kind), key: kind.rawValue, kind: kind, tiles: kind == .live ? wholeColumns(Array(tiles)) : Array(tiles))
+        })
+    }
+
+    /// What a folder holds: the titles it keeps itself, by kind and in their
+    /// order, then those of each folder inside it, under its name.
+    public static func folder(_ own: [HomeTile], inside: [(id: String, name: String, tiles: [HomeTile])] = []) -> HomeShelf {
+        func kinds(_ tiles: [HomeTile]) -> [(kind: IPTVMediaKind, tiles: [HomeTile])] {
+            var order: [IPTVMediaKind] = [], held: [IPTVMediaKind: [HomeTile]] = [:]
+            for tile in tiles {
+                guard let kind = tile.item?.kind else { continue }
+                if held[kind] == nil { order.append(kind) }
+                held[kind, default: []].append(tile)
+            }
+            return order.map { ($0, held[$0] ?? []) }
+        }
+        let first = kinds(Array(own.prefix(folderLimit))).map { part in
+            Group(.kept, shape: shape(of: part.kind), key: part.kind.rawValue, kind: part.kind, tiles: part.tiles)
+        }
+        return HomeShelf(first + inside.prefix(listLimit).flatMap { folder in
+            let parts = kinds(Array(folder.tiles.prefix(listTitles)))
+            return parts.map { part in
+                Group(.list, shape: shape(of: part.kind), name: folder.name, key: folder.id + ":" + part.kind.rawValue,
+                      kind: parts.count > 1 ? part.kind : nil, tiles: part.tiles)
+            }
+        })
+    }
+
+    /// A list alone, in its own order.
+    public static func list(id: String, name: String, kind: IPTVMediaKind, tiles: [HomeTile]) -> HomeShelf {
+        HomeShelf([Group(.list, shape: shape(of: kind), name: name, key: id, tiles: Array(tiles.prefix(folderLimit)))])
+    }
+
+    private static func shape(of kind: IPTVMediaKind) -> Shape { kind == .live ? .screen : .cover }
+
     public static let resumeLimit = 5, newestLimit = 16, channelLimit = 12, listLimit = 8, listTitles = 8, queryLimit = 8
+    /// What was watched last of the kind asked for, and of each other kind beside it.
+    public static let watchedLimit = 12, watchedBeside = 6
+    /// The titles of one folder or of one list: the rest is on its own screen.
+    public static let folderLimit = 24
 
     /// Two rows without a hole: an odd number loses its last one, unless it is alone.
-    private static func wholeColumns(_ items: [IPTVItem]) -> [IPTVItem] {
+    private static func wholeColumns<Tile>(_ items: [Tile]) -> [Tile] {
         items.count > 1 && !items.count.isMultiple(of: 2) ? Array(items.dropLast()) : items
     }
 }
@@ -194,14 +251,14 @@ public enum HomePicks {
     /// What the films or the series of a list have to offer: the last that
     /// came, or titles of the day where nothing tells when they came. Those
     /// with a picture, unless the list gives none; those `accepts` wants,
-    /// unless there are hardly any.
-    public static func titles<Titles: RandomAccessCollection>(of titles: Titles, day: Int, limit: Int = HomeShelf.newestLimit,
+    /// unless there are hardly any. `newest`: as many of the last that came.
+    public static func titles<Titles: RandomAccessCollection>(of titles: Titles, day: Int, limit: Int = HomeShelf.newestLimit, newest most: Int? = nil,
                                                               accepts: ((IPTVItem) -> Bool)? = nil) -> (items: [IPTVItem], newest: Bool) where Titles.Element == IPTVItem, Titles.Index == Int {
         let enough = min(6, limit)
         var best: (items: [IPTVItem], newest: Bool) = ([], false)
         for wanted in accepts.map({ [$0, { _ in true }] }) ?? [{ _ in true }] {
             for pictures in [true, false] {
-                let latest = newest(of: titles, limit: limit, pictures: pictures, accepts: wanted)
+                let latest = newest(of: titles, limit: most ?? limit, pictures: pictures, accepts: wanted)
                 if latest.count >= enough { return (latest, true) }
                 if latest.count > best.items.count { best = (latest, true) }
                 let today = ofTheDay(titles, day: day, limit: limit, pictures: pictures, accepts: wanted)
@@ -244,21 +301,27 @@ public enum HomePicks {
             return (number, item)
         }
         // Several versions of a film come together: enough are kept to find
-        // as many films among them.
-        var kept: [(number: Int, item: IPTVItem)] = []
-        kept.reserveCapacity(limit * spare + 1)
+        // as many films among them. A panel gives the last ones at the end of
+        // its list, where each candidate goes before all the others: only
+        // their numbers are moved, and the titles stay in their slots.
+        let capacity = limit * spare
+        guard capacity > 0 else { return [] }
+        var kept: [(number: Int, slot: Int)] = [], pool: [IPTVItem] = []
+        kept.reserveCapacity(capacity); pool.reserveCapacity(capacity)
         for candidate in numbered {
-            if kept.count == limit * spare, candidate.number <= kept[kept.count - 1].number { continue }
+            if kept.count == capacity, candidate.number <= kept[capacity - 1].number { continue }
             guard isFit(candidate.item), accepts(candidate.item) else { continue }
             var low = 0, high = kept.count
             while low < high {
                 let middle = (low + high) / 2
                 if candidate.number > kept[middle].number { high = middle } else { low = middle + 1 }
             }
-            kept.insert(candidate, at: low)
-            if kept.count > limit * spare { kept.removeLast() }
+            let slot: Int
+            if kept.count == capacity { slot = kept.removeLast().slot; pool[slot] = candidate.item }
+            else { slot = pool.count; pool.append(candidate.item) }
+            kept.insert((candidate.number, slot), at: low)
         }
-        return distinct(kept.map(\.item), limit: limit)
+        return distinct(kept.map { pool[$0.slot] }, limit: limit)
     }
 
     /// Titles of the day, spread over a catalogue that does not say when they

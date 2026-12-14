@@ -4,38 +4,42 @@ import AVFoundation
 #if os(macOS) || os(tvOS)
 
 /// The name under which the remote and the keys know a tile of the home
-/// screen: the same title may stand on the shelves of two destinations.
+/// screen: the same title may stand on the shelves of two places.
 struct HomeTileFocus: Equatable {
     private static let prefix = "home-tile-"
-    let destination: FluxDockItem
+    let place: HomePlace
     let tile: String
 
-    var id: String { Self.prefix + destination.rawValue + "-" + tile }
+    var id: String { Self.prefix + place.name + "-" + tile }
 
-    init(_ destination: FluxDockItem, _ tile: String) {
-        self.destination = destination; self.tile = tile
+    init(_ place: HomePlace, _ tile: String) {
+        self.place = place; self.tile = tile
     }
     init?(_ id: String?) {
         guard let id, id.hasPrefix(Self.prefix) else { return nil }
         let name = id.dropFirst(Self.prefix.count)
-        guard let dash = name.firstIndex(of: "-"), let destination = FluxDockItem(rawValue: String(name[..<dash])) else { return nil }
-        self.destination = destination
+        guard let dash = name.firstIndex(of: "-"), let place = HomePlace(name: String(name[..<dash])) else { return nil }
+        self.place = place
         tile = String(name[name.index(after: dash)...])
     }
 }
 
 // MARK: - What the shelves hold
 
-/// The shelves of the home screen, one for each destination of its bar. They
-/// are made again when what they show has changed; the films and the series
-/// of a list are looked through apart from the screen, once for each list.
+/// The shelves of the home screen, one for each destination of its bar and
+/// for each thing that the user keeps there. They are made again when what
+/// they show has changed; the films and the series of a list are looked
+/// through apart from the screen, once for each list.
 @MainActor final class HomeShelfModel: ObservableObject {
-    @Published private(set) var shelves: [FluxDockItem: HomeShelf] = [:]
+    @Published private(set) var shelves: [HomePlace: HomeShelf] = [:]
     private struct Pick { let source: IPTVLibrary.HomeSource; let items: [IPTVItem]; let newest: Bool }
     private var picks: [IPTVMediaKind: Pick] = [:]
     private var asked: [IPTVMediaKind: (source: IPTVLibrary.HomeSource, task: Task<Void, Never>)] = [:]
+    private var hidden: [DockEntry] = []
 
-    func refresh(_ library: IPTVLibrary, history: ViewingHistory, language: String) {
+    /// - Parameter hidden: what the bar has no room for.
+    func refresh(_ library: IPTVLibrary, history: ViewingHistory, language: String, hidden: [DockEntry]) {
+        self.hidden = hidden
         for kind in [IPTVMediaKind.movie, .series] {
             guard let source = library.homeSource(kind, language: language) else {
                 asked[kind]?.task.cancel()
@@ -56,11 +60,11 @@ struct HomeTileFocus: Equatable {
     }
 
     private func build(_ library: IPTVLibrary, history: ViewingHistory, language: String) {
-        var next: [FluxDockItem: HomeShelf] = [:]
-        let resume = unfinished(library, history: history)
+        var next: [HomePlace: HomeShelf] = [:]
+        let resume = library.unfinishedTitles(history: history)
         let preferences = library.personalProfile.preferences
         func show(_ item: FluxDockItem, _ shelf: HomeShelf) {
-            guard item != .settings && item != .search else { if !shelf.isEmpty { next[item] = shelf }; return }
+            guard item != .settings && item != .search else { if !shelf.isEmpty { next[.destination(item)] = shelf }; return }
             func section(_ group: HomeShelf.Group) -> String {
                 switch group.part {
                 case .resume: return "continue"
@@ -83,7 +87,7 @@ struct HomeTileFocus: Equatable {
                 }
                 return HomeShelf.Group(group.part, shape: group.shape, name: group.name, key: group.key, tiles: tiles)
             })
-            if !selected.isEmpty { next[item] = selected }
+            if !selected.isEmpty { next[.destination(item)] = selected }
         }
         func titles(_ kind: IPTVMediaKind) -> HomeShelf {
             let pick = picks[kind]
@@ -98,7 +102,7 @@ struct HomeTileFocus: Equatable {
                                               tiles: items.prefix(16).map { HomeTile(.title($0)) }))
             }
             for list in library.ruleLists where list.kind == kind {
-                let order = library.ruleOrder[list.id] ?? []
+                let order = library.listOrder(list.id) ?? []
                 let ids = order.prefix(16).compactMap { library.catalogItem(id: $0) }
                 groups.append(HomeShelf.Group(.list, shape: .cover, name: list.name, key: list.id, tiles: ids.map { HomeTile(.title($0)) }))
             }
@@ -130,23 +134,55 @@ struct HomeTileFocus: Equatable {
         let films = picks[.movie] ?? picks[.series]
         show(.search, HomeShelf.searches(library.recentSearches, films: films?.items ?? [], newest: films?.newest ?? true))
         show(.settings, HomeShelf.pages(PlaybackSettingsView.Page.allCases.map(\.rawValue)))
+        for (place, shelf) in kept(library, history: history, unfinished: resume) where !shelf.isEmpty { next[place] = shelf }
         if next != shelves { shelves = next }
     }
 
-    /// The films and the episodes left unfinished, the last one first. A
-    /// series stands once, on the episode watched last.
-    private func unfinished(_ library: IPTVLibrary, history: ViewingHistory) -> [HomeTile] {
-        let source = library.selectedSourceID, shelf = library.visibleDockShelf
-        var seen = Set<String>()
-        return history.entries.values.lazy.filter(\.resumable).sortedPrefix(40) { $0.updated > $1.updated }.compactMap { entry in
-            let shortcut: DockShortcut
-            if let recent = shelf.recent(played: entry.id, sourceID: source) { shortcut = recent }
-            else if let film = library.catalogItem(id: entry.id), film.kind == .movie, film.sourceID == source { shortcut = DockShortcut(item: film) }
-            else { return nil }
-            guard let item = library.catalogItem(id: shortcut.itemID), item.kind != .live, !AdultCategory.matches(item.group),
-                  seen.insert(item.id).inserted else { return nil }
-            return HomeTile(.title(item), resume: shortcut, progress: entry.fraction)
+    /// What stands in large above the icons that the user keeps in the bar:
+    /// what was watched last, and what a folder or a list holds.
+    private func kept(_ library: IPTVLibrary, history: ViewingHistory, unfinished: [HomeTile]) -> [HomePlace: HomeShelf] {
+        var next: [HomePlace: HomeShelf] = [:]
+        let dock = library.visibleDockShelf, source = library.selectedSourceID
+        let seen = Dictionary(uniqueKeysWithValues: IPTVMediaKind.allCases.map {
+            ($0, library.watchedTitles($0, history: history, limit: HomeShelf.folderLimit))
+        })
+        for kind in IPTVMediaKind.allCases { next[.recents(kind)] = HomeShelf.watched(seen, first: kind) }
+        next[.resume] = HomeShelf.watched(seen, first: nil, unfinished: unfinished)
+
+        func titles(of listID: String, limit: Int) -> (list: FavoritePreset, tiles: [HomeTile])? {
+            guard let list = library.displayList(id: listID) else { return nil }
+            // What was watched shows how much of it, and goes on from there.
+            switch AutoShelf(listID: listID)?.content {
+            case .watched: return (list, (seen[list.kind] ?? []).filter { $0.item.map { list.itemIDs.contains($0.id) } ?? false }.prefix(limit).map { $0 })
+            case .unfinished: return (list, unfinished.filter { $0.item.map { list.itemIDs.contains($0.id) } ?? false }.prefix(limit).map { $0 })
+            case .newest, nil: break
+            }
+            let items = library.listOrder(listID).map { $0.lazy.compactMap { library.catalogItem(id: $0) }.prefix(limit).map { $0 } }
+                ?? contents(of: list, library, limit: limit)
+            return (list, items.map { HomeTile(.title($0)) })
         }
+        func name(_ list: FavoritePreset) -> String { list.isDefault ? InterfaceLanguage.text(list.name) : list.name }
+        func titles(under folder: DockSection) -> (id: String, name: String, tiles: [HomeTile]) {
+            (folder.id, folder.name, dock.titles(under: folder.id, sourceID: source).lazy.compactMap { library.keptTile($0) }.prefix(HomeShelf.listTitles).map { $0 })
+        }
+        for section in dock.sections where section.parentID == nil {
+            next[.folder(section.id)] = HomeShelf.folder(section.shortcuts.lazy.compactMap { library.keptTile($0) }.prefix(HomeShelf.folderLimit).map { $0 },
+                                                         inside: dock.folders(in: section.id).map(titles(under:)))
+        }
+        for id in library.displayDockShelf.stacks {
+            guard let shown = titles(of: id, limit: HomeShelf.folderLimit) else { continue }
+            next[.list(id)] = HomeShelf.list(id: id, name: name(shown.list), kind: shown.list.kind, tiles: shown.tiles)
+        }
+        if !hidden.isEmpty {
+            next[.more] = HomeShelf.folder(hidden.compactMap { $0.shortcut.flatMap { library.keptTile($0) } }, inside: hidden.compactMap { entry in
+                switch entry {
+                case .folder(let id): return dock.section(id: id).map(titles(under:))
+                case .stack(let id): return titles(of: id, limit: HomeShelf.listTitles).map { (id, name($0.list), $0.tiles) }
+                case .destination, .shortcut, .resume, .recent, .more: return nil
+                }
+            })
+        }
+        return next
     }
 
     /// The first titles of a list, in the order of their names: a list keeps them in none.
@@ -158,12 +194,20 @@ struct HomeTileFocus: Equatable {
 
 /// What the home screen remembers without showing it.
 @MainActor final class HomeShelfMemory {
-    /// The tile that the remote left on each shelf.
-    var tiles: [FluxDockItem: String] = [:]
+    /// The tile that the remote left on each shelf, or the title of the
+    /// icon that it was on.
+    var tiles: [HomePlace: String] = [:]
     /// The rows in which the channels stand on the screen.
     var screenRows = 2
     /// The icon of the bar that the remote came up from.
     var icon: String?
+    /// The destination that stood behind when a title was opened from its tile.
+    var left: FluxDockItem?
+    /// The shelf that comes once the remote rests on its icon.
+    var follow: Task<Void, Never>?
+    var awaited: HomePlace = .more
+    /// The places shown, the last one last.
+    var recency: [HomePlace] = []
     /// Whether the shelf of the selected destination is on the screen.
     var shown = false
 
@@ -260,7 +304,7 @@ struct HomeShelfPlace: Equatable {
 
 struct HomeShelfView: View {
     let shelf: HomeShelf
-    let destination: FluxDockItem
+    let place: HomePlace
     let metrics: HomeShelfMetrics
     /// The tile that the keys are on; a television shows its own focus.
     let selected: String?
@@ -332,12 +376,26 @@ struct HomeShelfView: View {
         case .live: group.name.map { Text(verbatim: InterfaceLanguage.text($0)) } ?? Text("En direct")
         case .newest: Text("Derniers ajouts")
         case .discover: Text("À découvrir")
-        case .list: Self.namedByKind(group) ? Text(LocalizedStringKey(group.name ?? "")) : Text(verbatim: group.name ?? "")
+        case .watched: Text(LocalizedStringKey(AutoShelf(watched: group.kind ?? .live).title))
+        case .kept: Text(LocalizedStringKey(Self.name(of: group.kind ?? .live)))
+        case .list: Self.namedByKind(group) ? Text(LocalizedStringKey(group.name ?? "")) : Text(verbatim: Self.name(of: group))
         case .queries: Text("Recherches récentes")
         case .pages: Text("Toutes les pages")
         }
     }
 
+    /// What a folder keeps, named by its kind.
+    private static func name(of kind: IPTVMediaKind) -> String {
+        switch kind {
+        case .live: "Chaînes"
+        case .movie: "Films"
+        case .series: "Séries"
+        }
+    }
+    /// The name of a folder, and the kind of these titles where it holds several.
+    private static func name(of group: HomeShelf.Group) -> String {
+        [group.name, group.kind.map { InterfaceLanguage.text(name(of: $0)) }].compactMap { $0 }.joined(separator: " · ")
+    }
     /// The list of each kind, named by its kind; the user names the others.
     private static func namedByKind(_ group: HomeShelf.Group) -> Bool {
         [IPTVMediaKind.live, .movie, .series].contains { FavoritePresets.defaultID(for: $0) == group.key }
@@ -346,7 +404,7 @@ struct HomeShelfView: View {
     // MARK: A tile
 
     private func button(_ tile: HomeTile, shape: HomeShelf.Shape) -> some View {
-        let id = HomeTileFocus(destination, tile.id).id
+        let id = HomeTileFocus(place, tile.id).id
         return FluxHoldButton(hold: tile.item.map { item in { hold(item) } }, action: { activate(tile) },
                               holdLabel: "Favoris et listes", holdHint: "Maintenir pour choisir les favoris et les listes.") {
             FluxFocused(id: id, logical: selected == id) { focused in
@@ -393,14 +451,17 @@ struct HomeShelfView: View {
         CatalogSleeveArtwork(item: item, titled: true, fillsCell: true)
             .frame(width: metrics.cover.width, height: metrics.cover.height)
             .overlay(alignment: .bottom) {
-                if let progress = tile.progress {
+                // The season or the episode it stands for, and what of it was watched.
+                let badge = tile.resume?.badge
+                if badge != nil || tile.progress != nil {
                     VStack(alignment: .leading, spacing: 8 * metrics.unit) {
-                        if let badge = tile.resume?.badge {
+                        if let badge {
                             // « ÉP. », the badge of an episode without a number, is a key.
                             Text(LocalizedStringKey(badge)).font(.system(size: 18 * metrics.unit, weight: .semibold)).foregroundStyle(.white)
                         }
-                        bar(progress)
+                        if let progress = tile.progress { bar(progress) }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14 * metrics.unit).padding(.bottom, 14 * metrics.unit).padding(.top, 40 * metrics.unit)
                     .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
                     .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: CatalogSleeveArtwork.radius, bottomTrailingRadius: CatalogSleeveArtwork.radius))

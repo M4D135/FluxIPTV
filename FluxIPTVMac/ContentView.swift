@@ -315,10 +315,14 @@ struct FluxScreen: View, Equatable {
     @StateObject private var homeShelves = HomeShelfModel()
     @State private var homeMemory = HomeShelfMemory()
     /// The destination that the home screen describes: the one pointed at or
-    /// selected last. The shelf above the bar stays its own.
+    /// selected last, or the one that what the user keeps in the bar belongs
+    /// to. Its pictures stand behind.
     @State private var homeDestination: FluxDockItem?
-    /// The destinations whose shelves were shown, kept mounted.
-    @State private var homeVisited: Set<FluxDockItem> = []
+    /// What stands in large above the bar: that destination, or what an icon
+    /// of the user leads to (David, 14/12).
+    @State private var homePlace: HomePlace?
+    /// The places whose shelves were shown, kept mounted.
+    @State private var homeVisited: [HomePlace] = []
     /// The tile of the shelf that the pointer is on.
     @State private var homeTileHover: HomeTile?
     /// The tile of the home screen whose title is open: Back comes home, on it.
@@ -326,6 +330,10 @@ struct FluxScreen: View, Equatable {
     @State private var guideWatchItem: IPTVItem?
     #endif
     @State private var showingCountries = false
+    #if os(iOS)
+    /// The channel whose programmes were asked for from the player.
+    @State private var mobileGuideChannel: IPTVItem?
+    #endif
     @State private var showingNavigationMenu = false
     private var groupSearch: String {
         get { library.groupSearch }
@@ -589,7 +597,11 @@ struct FluxScreen: View, Equatable {
     /// fiche, or the shortcut of the dock whose icon was held.
     @State private var itemDockExtra: DockShortcut?
     @AppStorage(DockShelf.resumeKey) private var dockShowsResume = true
-    @AppStorage(DockShelf.recentsKey) private var dockRecents = true
+    @AppStorage(DockShelf.recentCountKey) private var dockRecentCount = DockShelf.recentCountDefault
+    #if os(tvOS)
+    /// How far a thumb slides over the picture to change channel.
+    @AppStorage(ZapSlide.storageKey) private var zapSlide: ZapSlide = .defaultValue
+    #endif
     @State private var homeKind: IPTVMediaKind?
     /// Settings asked for during playback: glass panels above the picture.
     @State private var playerSettings: DeskSettingsRequest?
@@ -1055,6 +1067,8 @@ struct FluxScreen: View, Equatable {
     private var panelOpen: Bool {
         #if os(macOS) || os(tvOS)
         if programmeGuide != nil { return true }
+        #else
+        if mobileGuideChannel != nil { return true }
         #endif
         return personalSearchShown || library.personalPanelCount > 0 || resumeChoice != nil || addingSource || editingSource != nil || presetEditor != nil || deletingPreset != nil || itemOptions != nil || showingSources || showingLists || showingEngines || showingGroups || showingCountries || showingNavigationMenu || library.alertMessage != nil || playerSettings != nil || studioOpen
     }
@@ -1562,7 +1576,7 @@ struct FluxScreen: View, Equatable {
                 if movesQuietly(to: id) { FluxProbe.hit("move-quiet"); moveQuietly(to: item) }
                 else { FluxProbe.hit("move-loud"); revealCatalogItem(id); setPreview(item); focusID = id }
             } else if showsHome, let tile = HomeTileFocus(id), let from = focusID, from == browse.handledFocusID,
-                      HomeTileFocus(from)?.destination == tile.destination {
+                      HomeTileFocus(from)?.place == tile.place {
                 FluxProbe.hit("move-quiet")
                 moveQuietlyAtHome(to: tile)
             } else { focusID = id }
@@ -2095,7 +2109,7 @@ struct FluxScreen: View, Equatable {
             // no longer there to take the remote back.
             if let held = focusID, DockEntry.isShelfID(held), !dockEntryIDs(hero: showsHome).contains(held) { focusID = currentDockID }
             // Nor is a title taken out of the favourites on its shelf.
-            if let held = HomeTileFocus(focusID), homeShelves.shelves[held.destination]?.tile(id: held.tile) == nil {
+            if let held = HomeTileFocus(focusID), homeShelves.shelves[held.place]?.tile(id: held.tile) == nil {
                 focusID = homeEntry(of: .shelf, from: held.id) ?? currentDockID
             }
             let id = deskReturnTarget ?? focusID
@@ -2433,6 +2447,10 @@ struct FluxScreen: View, Equatable {
         .onChange(of: programmeGuide?.id) { previous, current in
             if previous != nil && current == nil { finishProgrammeGuide() }
         }
+        #else
+        .fluxSheet(item: $mobileGuideChannel) { channel in
+            MobileProgrammeSearch(channel: channel) { replay in mobileGuideChannel = nil; playItem(replay) }
+        }
         #endif
         .fluxSheet(isPresented: $showingEngines, onDismiss: { diagnosticSettings = false }) { enginesPanel }
         #if os(iOS)
@@ -2460,8 +2478,9 @@ struct FluxScreen: View, Equatable {
                 .init("restart", InterfaceLanguage.text("Lire depuis le début")) { answer(choice, fromBeginning: true) },
                 .init("cancel", cancel.title, role: .cancel) {
                     #if os(macOS) || os(tvOS)
-                    if let tile = choice.home { restOnHomeTile(tile) }
-                    else if page != .player, heldItem == nil { _ = returnsHome() }
+                    if let tile = choice.home {
+                        if homeShelves.shelves[tile.place]?.tile(id: tile.tile) != nil { restAtHome(on: tile.id) }
+                    } else if page != .player, heldItem == nil { _ = returnsHome() }
                     #endif
                 }
             ])
@@ -3245,8 +3264,10 @@ struct FluxScreen: View, Equatable {
         guideController.leave()
         if let item = guideWatchItem {
             guideWatchItem = nil
+            // A channel chosen in the guide has the screen to itself, as any
+            // channel that opens; a programme seen again keeps its commands.
+            if page == .player, item.kind == .live { closeProgrammes(toPicture: true) }
             if page != .player || playback.playingItem?.id != item.id { playItem(item) }
-            else { closeProgrammes(toPicture: true) }
         } else if page == .player {
             if let item = playback.playingItem, item.kind == .live {
                 library.wantProgrammes(for: [item])
@@ -3894,7 +3915,7 @@ struct FluxScreen: View, Equatable {
                     LazyVStack(alignment: .leading, spacing: 5) {
                         liveScopeButton("Toutes les chaînes", symbol: "square.grid.2x2", id: "group-all", count: library.scopeCount(), family: .function) { showAllCatalog() }
                         ForEach(library.currentPresets) { preset in
-                            liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star", id: "live-preset-\(preset.id)", count: library.favoriteCount(preset), family: .function, starred: preset.isDefault) { selectLivePreset(preset.id) }
+                            liveScopeButton(preset.name, symbol: preset.symbol, id: "live-preset-\(preset.id)", count: library.favoriteCount(preset), family: .function, starred: preset.isDefault) { selectLivePreset(preset.id) }
                         }
                         liveScopeButton("Gérer les listes", symbol: "slider.horizontal.3", id: "live-manage-lists", family: .function) { presentLists() }
                         sidebarSectionTitle("CATÉGORIES")
@@ -4644,7 +4665,7 @@ struct FluxScreen: View, Equatable {
                         .allowsHitTesting(false).transition(.opacity)
                 }
                 #if os(macOS) || os(tvOS)
-                if programmePanel {
+                if programmePanel, !guideOverPicture {
                     PlayerScrim(top: false)
                     #if os(macOS)
                     if geometry.size.height < Desk.pt(330) {
@@ -4738,7 +4759,15 @@ struct FluxScreen: View, Equatable {
         }
         .onChange(of: modalOpen) { _, _ in if page == .player { revealPlayerControls() } }
         .onChange(of: voiceOverEnabled) { _, _ in if page == .player { revealPlayerControls() } }
+        #if os(tvOS)
+        .onChange(of: zapSlide != .short && zapsOverPicture, initial: true) { _, judged in
+            FluxPointerState.shared.zapSlide = judged ? { slidOverPicture($0) } : nil
+        }
+        #endif
         .onDisappear {
+            #if os(tvOS)
+            FluxPointerState.shared.zapSlide = nil
+            #endif
             playerControlsTask?.cancel(); playerControlsTask = nil; hoveredPlayerControls.removeAll()
             zapListTask?.cancel(); zapListTask = nil; zapListVisible = false
             playerSettings = nil; playerTracks = false; hoveredPlayerButton = nil
@@ -4753,7 +4782,19 @@ struct FluxScreen: View, Equatable {
     /// The commands leave the picture to the settings drawn above it, and to
     /// the list of channels: side by side they would overlap, and the remote
     /// would wander from one to the other.
-    private var playerChromeShown: Bool { playerControlsVisible && playerSettings == nil && !zapListVisible && !programmePanel }
+    private var playerChromeShown: Bool {
+        playerControlsVisible && playerSettings == nil && !zapListVisible && !programmePanel && !guideOverPicture
+    }
+    /// The guide of every channel, open above the picture: it lets the
+    /// picture through, and the name of the channel and the keys of the
+    /// player showed behind its own title (14/12).
+    private var guideOverPicture: Bool {
+        #if os(iOS)
+        false
+        #else
+        programmeGuide != nil
+        #endif
+    }
     /// A panel above the picture: the settings or the languages. Nothing
     /// hides the commands under it, and nothing takes the remote from it.
     private var playerPanelOpen: Bool { playerSettings != nil || playerTracks || programmePanel }
@@ -4767,6 +4808,22 @@ struct FluxScreen: View, Equatable {
         #endif
         return page == .player && ((playback.playingItem?.kind == .live && series == nil) || zapEpisodes)
     }
+    #if os(tvOS)
+    /// The bare picture of a channel, over which Up and Down change channel.
+    private var zapsOverPicture: Bool {
+        page == .player && !playerControlsVisible && !playerCovered && programmeGuide == nil && !modalOpen
+            && zapListAvailable && !zapEpisodes
+    }
+    /// The thumb slid over that picture: far enough it changes channel, as
+    /// the arrows do; released too soon, the banner says which channel this
+    /// is and nothing changes.
+    private func slidOverPicture(_ verdict: ZapSlideMeter.Verdict) {
+        guard zapsOverPicture else { return }
+        guard zapSlide == .long, verdict != .short else { showZapBanner(); return }
+        if FluxRemoteKeys.shared.receiveMove(verdict == .up ? .up : .down, judged: true) { return }
+        dispatch(verdict == .up ? .up : .down)
+    }
+    #endif
     /// The episode on screen belongs to the series of the page: the list beside the picture shows
     /// its episodes, as it shows the channels of the television (David, 9/12).
     private var zapEpisodes: Bool {
@@ -5539,7 +5596,7 @@ struct FluxScreen: View, Equatable {
     /// The banner stands alone at the foot of the bare picture: when the
     /// channel has just changed, and for as long as it opens or fails.
     private var liveBannerShown: Bool {
-        guard !playerChromeShown, !playerCovered, series == nil, playback.playingItem?.kind == .live else { return false }
+        guard !playerChromeShown, !playerCovered, !guideOverPicture, series == nil, playback.playingItem?.kind == .live else { return false }
         if zapSurfing { return zapBanner || playback.opening || playback.playbackError != nil }
         return zapBanner && playback.playbackError == nil
     }
@@ -5566,7 +5623,9 @@ struct FluxScreen: View, Equatable {
         let item = playback.playingItem
         var groups: [[String]] = []
         if item?.kind == .live {
-            if series == nil && !narrowPlayer { groups.append(["zap-list"]) }
+            // "guide tv le bouton je le verrai bien dans la barre a coté
+            // liste des chaines" (David, 14/12/2026).
+            if series == nil && !narrowPlayer { groups.append(["zap-list", "guide-tv"]) }
             if playback.seekable {
                 groups.append(["previous", "rewind", "playpause", "live-edge", "next"])
             } else {
@@ -5871,6 +5930,7 @@ struct FluxScreen: View, Equatable {
         case "playpause": label = playback.pauses ? ("Pause", "pause.fill", "Pause") : ("Lecture", "play.fill", "Lecture")
         case "mute": label = playback.muted ? ("Rétablir le son", "speaker.slash.fill", "Son") : ("Couper le son", "speaker.wave.2.fill", "Son")
         case "zap-list": label = zapEpisodes ? ("Liste des épisodes", "list.bullet", "Épisodes") : ("Liste des chaînes", "list.bullet", "Chaînes")
+        case "guide-tv": label = ("Guide TV", "calendar.day.timeline.left", "Guide TV")
         case "favorite-toggle":
             let favorite = playerFavorite.map { library.isFavorite($0) } ?? false
             label = ("Favoris et listes", favorite ? "star.fill" : "star", "Favori")
@@ -6077,8 +6137,8 @@ struct FluxScreen: View, Equatable {
                         if library.contentKind == .live { selectLivePreset(preset.id) }
                         else { continueOnly=false; group=nil; library.selectedPresetID = preset.id }
                         showingLists = false
-                    } label: { Label(presetName(preset) + " (\(preset.itemIDs.count))", systemImage: "star").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.bordered)
-                    if !preset.isDefault {
+                    } label: { Label(presetName(preset) + " (\(preset.itemIDs.count))", systemImage: AutoShelf(listID: preset.id)?.symbol ?? "star").frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.bordered)
+                    if !preset.isDefault && !preset.isAutomatic {
                         Button("Renommer") { afterListsDismiss = { presetEditor = PresetEditor(kind: preset.kind, existing: preset) }; showingLists = false }
                         Button(role: .destructive) { afterListsDismiss = { deletingPreset = preset }; showingLists = false } label: { Image(systemName: "trash") }
                     }
@@ -6567,7 +6627,6 @@ struct FluxScreen: View, Equatable {
     /// remote that runs through the channels leaves none behind.
     private func rememberInDock(_ item: IPTVItem) {
         guard !item.id.hasPrefix("replay:") else { return }
-        #if os(macOS) || os(tvOS)
         if item.kind == .live {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
@@ -6579,7 +6638,6 @@ struct FluxScreen: View, Equatable {
         } else if let collection = series, !item.isSeriesCollection {
             library.visitDock(DockShortcut(series: collection, episode: item))
         }
-        #endif
     }
     private func startPlayback(_ item: IPTVItem, urls: [URL], entering: Bool, fromBeginning: Bool, preview: AVPlayer? = nil, blind: Set<URL> = []) {
         #if os(macOS) || os(tvOS)
@@ -6660,9 +6718,11 @@ struct FluxScreen: View, Equatable {
         #endif
     }
 
+    /// The guide gives the remote back to the key that opened it: that of
+    /// the programmes of the channel, or that of the commands.
     private func restoreProgrammeGuideFocus() {
-        guard programmePanel, page == .player else { return }
-        focusProgrammeControl(PlayerProgrammeBrowser.guide)
+        guard page == .player else { return }
+        if programmePanel { focusProgrammeControl(PlayerProgrammeBrowser.guide) } else { revealPlayerControls(on: "guide-tv") }
     }
 
     private func closeProgrammes(toPicture: Bool = false) {
@@ -7316,6 +7376,12 @@ struct FluxScreen: View, Equatable {
                 chooseFavorites(item, episode: item.isSeriesCollection ? playback.playingItem : nil)
             }
         case "zap-list": if zapListVisible { closeZapList() } else { openZapList(keyboard: remoteNavigationActive, fromKey: true) }
+        case "guide-tv":
+            #if os(iOS)
+            mobileGuideChannel = playback.playingItem
+            #else
+            presentProgrammeGuide(for: playback.playingItem)
+            #endif
         case "live-watch": if let item = previewItem { playItem(item) }
         case "live-favorite": if let item = previewItem { chooseFavorites(item) }
         case "live-preview-mute": livePreview.toggleMuted()
@@ -8014,7 +8080,7 @@ extension FluxScreen {
             switch entry {
             case .stack(let id):
                 guard let list = library.displayList(id: id) else { return nil }
-                return "\(id)|\(list.name)|\(list.itemIDs.count)|\(list.itemIDs.hashValue)"
+                return "\(id)|\(list.name)|\(list.itemIDs.count)|\(list.itemIDs.hashValue)|\(library.listOrder(id)?.prefix(3).joined(separator: ",") ?? "")"
             case .folder(let id):
                 guard let folder = shelf.section(id: id) else { return nil }
                 let titles = shelf.titles(under: id, sourceID: library.selectedSourceID)
@@ -8054,13 +8120,13 @@ extension FluxScreen {
         let shelf = library.displayDockShelf
         let resume = dockShowsResume ? dockResume(shelf) : nil
         var arrangement = shelf.arrangement(destinations: destinations, sourceID: library.selectedSourceID,
-                                            lists: library.allDisplayLists.map(\.id), recentCount: dockRecents ? 3 : 0, resume: resume)
+                                            lists: library.allDisplayLists.map(\.id), recentCount: dockRecentCount, resume: resume)
         let room = dockLength(position)
         if hero {
             // One bar, as under the other screens, at the size of the home
             // screen: what it cannot hold goes into the folder of the
             // others, the shortcuts first, then the recents.
-            let limit = max(min(12, heroRowLimit), destinations.count + 1)
+            let limit = max(heroLimit(of: arrangement.entries.count), destinations.count + 1)
             if arrangement.entries.count > limit {
                 let spared = arrangement.fitted(to: limit, sparingRecents: true)
                 arrangement = spared.entries.count > limit ? arrangement.fitted(to: limit) : spared
@@ -8072,8 +8138,17 @@ extension FluxScreen {
         return DockLayout(arrangement: arrangement, position: position, room: room, resume: resume)
     }
 
-    /// What the bar of the home screen holds at nine tenths of its size.
-    private var heroRowLimit: Int { FluxDockMetrics.heroRowCapacity(width: deskWidth > 0 ? deskWidth : 1920 * Desk.scale) }
+    /// How many of `total` icons the bar of the home screen holds: twelve,
+    /// at close to nine tenths of their size. Once more titles watched last
+    /// were asked for than the first three, the icons shrink to two thirds
+    /// before any of them goes into « Autres » : the number chosen is the
+    /// number seen.
+    private func heroLimit(of total: Int) -> Int {
+        let width = deskWidth > 0 ? deskWidth : 1920 * Desk.scale
+        let usual = min(12, FluxDockMetrics.heroRowCapacity(width: width))
+        guard dockRecentCount > DockShelf.recentCountDefault else { return usual }
+        return max(usual, min(total, FluxDockMetrics.heroRowCapacity(width: width, scale: 0.66)))
+    }
     /// The bar of the home screen: one row, whose surplus is in Autres.
     func heroRows(_ plan: DockPlan) -> [DockArrangement] { [plan.arrangement] }
 
@@ -8081,7 +8156,7 @@ extension FluxScreen {
     /// keeps them in none. Only those shown are ordered (`sortedPrefix`):
     /// the covers of a list are asked at each move along the bar.
     private func dockListItems(_ listID: String, limit: Int) -> [IPTVItem] {
-        if let ids = library.ruleOrder[listID] { return ids.prefix(limit).compactMap { library.catalogItem(id: $0) } }
+        if let ids = library.listOrder(listID) { return ids.prefix(limit).compactMap { library.catalogItem(id: $0) } }
         guard let list = library.displayList(id: listID) else { return [] }
         return list.itemIDs.lazy.compactMap { library.catalogItem(id: $0) }
             .sortedPrefix(limit) { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -8113,7 +8188,7 @@ extension FluxScreen {
                 let name = list?.name ?? "Liste"
                 return DockTile(entry: entry, name: name,
                                 full: "\(name) · \(list?.kind.frenchTitle ?? "Favoris") · \(count) \(count == 1 ? "titre" : "titres")",
-                                face: .folder(covers: dockListItems(listID, limit: 3), count: count, symbol: "star.fill"))
+                                face: .folder(covers: dockListItems(listID, limit: 3), count: count, symbol: AutoShelf(listID: listID)?.symbol ?? "star.fill"))
             case .folder(let sectionID):
                 let shelf = library.visibleDockShelf
                 let folder = shelf.section(id: sectionID)
@@ -8210,7 +8285,8 @@ extension FluxScreen {
                                      covers: titles.prefix(1).compactMap { dockItem($0) })
                 case .stack(let listID):
                     guard let list = library.displayList(id: listID) else { continue }
-                    row = DockFanRow(folder: listID, name: list.name, count: list.itemIDs.count, symbol: "star.fill", covers: [])
+                    row = DockFanRow(folder: listID, name: list.name, count: list.itemIDs.count,
+                                     symbol: AutoShelf(listID: listID)?.symbol ?? "star.fill", covers: [])
                 default:
                     guard let shortcut = entry.shortcut else { continue }
                     row = DockFanRow(shortcut: shortcut, item: dockItem(shortcut))
@@ -8479,6 +8555,13 @@ extension FluxScreen {
         if case .folder(let id) = entry {
             dockFan = nil
             openSettings(.dock, folderID: id)
+            return
+        }
+        // A list leaves the bar there, and a library that fills itself is
+        // chosen there too.
+        if case .stack = entry {
+            dockFan = nil
+            openSettings(.dock)
             return
         }
         guard let shortcut = entry.shortcut else { return }
@@ -8915,7 +8998,8 @@ extension FluxScreen {
         .accessibilityLabel("Parties de l’écran. " + reachable.map { "\($0.1)" }.joined(separator: ", ") + ". Retour pour \(deskBackTarget).")
     }
 
-    func showHome(returningFrom origin: FluxDockItem? = nil) {
+    /// - Parameter place: what stood above the bar, where it was not `origin`.
+    func showHome(returningFrom origin: FluxDockItem? = nil, at place: HomePlace? = nil) {
         guard !library.sources.isEmpty else { return }
         homeReturn = nil
         cancelEntrance()
@@ -8934,12 +9018,19 @@ extension FluxScreen {
         let destination = origin ?? FluxDockItem(kind: library.contentKind)
         if destination != .live { library.wantProgrammes(for: []) }
         page = .home
+        homeMemory.follow?.cancel(); homeMemory.follow = nil
         homeDestination = destination
-        focusID = destination.focusID
+        keepHomePlace(place ?? .destination(destination))
+        // What stood above an icon of the user comes back with that icon:
+        // the destination, selected, brought its own shelf in its place.
+        let icon = place.flatMap { place in
+            place.destination == nil ? dockLayout(hero: true).arrangement.entries.first { HomePlace($0) == place }?.id : nil
+        } ?? destination.focusID
+        focusID = icon
         systemFocus = focusID
         #if os(tvOS)
         if origin != nil {
-            holdRemote(on: destination.focusID) { showsHome && !modalOpen && focusID == destination.focusID }
+            holdRemote(on: icon) { showsHome && !modalOpen && focusID == icon }
         }
         #endif
     }
@@ -9148,7 +9239,7 @@ extension FluxScreen {
         }
         if id == Self.searchClearID { clearSearch(); return true }
         if let focus = HomeTileFocus(id) {
-            if let tile = homeShelves.shelves[focus.destination]?.tile(id: focus.tile) { openHomeTile(tile) }
+            if let tile = homeShelves.shelves[focus.place]?.tile(id: focus.tile) { openHomeTile(tile) }
             return true
         }
         if id == "live-guide" { openOrToggleLiveGuide(); return true }
@@ -9170,6 +9261,7 @@ extension FluxScreen {
         if favoritesMode {
             return IPTVMediaKind.allCases.flatMap { kind in
                 library.presets.lists(for: kind).map { "favorite-list-\($0.id)" } + ["favorite-new-\(kind.rawValue)"]
+                    + library.autoLists.filter { $0.kind == kind }.map { "favorite-list-\($0.id)" }
                     + favoriteShelves(kind).compactMap { favoriteShelfID(kind, $0.section.id) }
             }
         }
@@ -9328,9 +9420,9 @@ extension FluxScreen {
             let plan = DockPlan(arrangement: dockLayout(hero: true).arrangement)
             let ids = plan.ids
             if let tile = HomeTileFocus(focusID) {
-                guard let shelf = homeShelves.shelves[tile.destination] else { return currentDockID }
+                guard let shelf = homeShelves.shelves[tile.place] else { return currentDockID }
                 switch shelf.step(from: tile.tile, action, screens: homeMemory.screenRows, fresh: fresh) {
-                case .tile(let next): return HomeTileFocus(tile.destination, next).id
+                case .tile(let next): return HomeTileFocus(tile.place, next).id
                 case .above: return focusID
                 case .below: return homeEntry(of: .bar, from: tile.id)
                 case .stay: return focusID
@@ -9339,7 +9431,6 @@ extension FluxScreen {
             guard let focusID, ids.contains(focusID) else { return currentDockID }
             let rows = heroRows(plan).map { $0.entries.map(\.id) }
             if action == .up, rows.first?.contains(focusID) == true {
-                homeMemory.icon = focusID
                 if let tile = homeEntry(of: .shelf, from: focusID) { return tile }
                 return focusID
             }
@@ -9514,23 +9605,65 @@ extension FluxScreen {
     /// held by the keyboard, else the section used last.
     private var homeItem: FluxDockItem { homeDestination ?? FluxDockItem(kind: library.contentKind) }
 
-    /// The home screen describes the destination selected, or that of the
-    /// title selected in its bar.
+    /// What stands in large above the bar.
+    private var shownPlace: HomePlace { homePlace ?? .destination(homeItem) }
+
+    /// The home screen describes the icon selected: a destination, what was
+    /// watched last, or what a folder holds.
     private func followHome(_ id: String?) {
         guard let id else { return }
-        let tile = HomeTileFocus(id)
-        if let tile { homeMemory.tiles[tile.destination] = tile.tile }
-        guard let item = FluxDockItem(focusID: id) ?? tile?.destination ?? homeDestination(ofEntry: id),
-              homeDestination != item else { return }
-        // The shelves seen stay mounted, where they were left.
-        homeVisited.formUnion([homeItem, item])
-        homeDestination = item
-    }
-    private func homeDestination(ofEntry id: String) -> FluxDockItem? {
+        if let tile = HomeTileFocus(id) { homeMemory.tiles[tile.place] = tile.tile; return }
+        if let item = FluxDockItem(focusID: id) { showPlace(.destination(item), over: item); return }
         guard DockEntry.isShelfID(id), !id.hasPrefix(DockEntry.fanPrefix),
-              let entry = dockLayout(hero: true).arrangement.entry(id: id) else { return nil }
-        if case .stack = entry { return .favorites }
-        return entry.shortcut.map { FluxDockItem(kind: $0.kind) }
+              let entry = dockLayout(hero: true).arrangement.entry(id: id) else { return }
+        let place = HomePlace(entry)
+        // Up leads to the title pointed at, or back to the one it was left on.
+        if homeMemory.icon != id, let tile = homeTile(of: entry) { homeMemory.tiles[place] = tile }
+        showPlace(place, over: entry.shortcut.map { FluxDockItem(kind: $0.kind) } ?? .favorites)
+    }
+    /// The tile of the title that an icon stands for, on the shelf above it.
+    private func homeTile(of entry: DockEntry) -> String? {
+        switch entry {
+        case .resume(let shortcut), .recent(let shortcut): dockItem(shortcut)?.id
+        case .shortcut(let shortcut, _): shortcut.id
+        case .destination, .stack, .folder, .more: nil
+        }
+    }
+    /// A shelf that is on the screen already comes at once. Another one is
+    /// made when the remote rests on its icon: along a bar full of titles, an
+    /// Apple TV HD made the covers of each that it only passed over.
+    private func showPlace(_ place: HomePlace, over destination: FluxDockItem) {
+        homeMemory.follow?.cancel(); homeMemory.follow = nil
+        // Until an icon is pointed at, the shelf is that of the destination.
+        if homePlace == nil { homePlace = shownPlace }
+        if homeDestination != destination { homeDestination = destination }
+        guard shownPlace != place else { return }
+        guard !homeVisited.contains(place), place.destination == nil || FluxGraphics.device.modest else { keepHomePlace(place); return }
+        homeMemory.awaited = place
+        homeMemory.follow = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: 140_000_000) } catch { return }
+            settleHomePlace()
+        }
+    }
+    /// The shelf of the icon selected, without waiting any longer for it.
+    private func settleHomePlace() {
+        guard homeMemory.follow != nil else { return }
+        homeMemory.follow?.cancel(); homeMemory.follow = nil
+        if page == .home { keepHomePlace(homeMemory.awaited) }
+    }
+    /// The shelves seen stay mounted, where they were left: those of the
+    /// destinations, and the last three of what the user keeps in the bar.
+    private func keepHomePlace(_ place: HomePlace) {
+        let before = shownPlace
+        for one in [before, place] {
+            homeMemory.recency.removeAll { $0 == one }; homeMemory.recency.append(one)
+        }
+        let kept = Set(homeMemory.recency.filter { $0.destination == nil }.suffix(3))
+        homeMemory.recency.removeAll { $0.destination == nil && !kept.contains($0) }
+        var visited = homeVisited.filter { $0.destination != nil || kept.contains($0) }
+        for one in [before, place] where !visited.contains(one) { visited.append(one) }
+        if visited != homeVisited { homeVisited = visited }
+        if homePlace != place { homePlace = place }
     }
 
     // MARK: The shelf
@@ -9542,14 +9675,19 @@ extension FluxScreen {
     private func homeEntry(of part: HomePart, from origin: String) -> String? {
         switch part {
         case .shelf:
-            guard homeMemory.shown, let shelf = homeShelves.shelves[homeItem] else { return nil }
-            let tile = shelf.tile(id: homeMemory.tiles[homeItem]) ?? shelf.first
-            return tile.map { HomeTileFocus(homeItem, $0.id).id }
+            // Before the shelf of that icon has come: it comes now.
+            settleHomePlace()
+            if homePart(of: origin) == .bar { homeMemory.icon = origin }
+            let place = shownPlace
+            guard homeMemory.shown, let shelf = homeShelves.shelves[place] else { return nil }
+            let tile = shelf.tile(id: homeMemory.tiles[place]) ?? shelf.first
+            return tile.map { HomeTileFocus(place, $0.id).id }
         case .bar:
-            let ids = dockLayout(hero: true).arrangement.entries.map(\.id)
+            let entries = dockLayout(hero: true).arrangement.entries, place = shownPlace
             // The icon that the remote came up from, if its shelf is still that one.
-            if let icon = homeMemory.icon, ids.contains(icon), (FluxDockItem(focusID: icon) ?? homeDestination(ofEntry: icon)) == homeItem { return icon }
-            return ids.contains(homeItem.focusID) ? homeItem.focusID : currentDockID
+            if let icon = homeMemory.icon, let entry = entries.first(where: { $0.id == icon }), HomePlace(entry) == place { return icon }
+            return entries.first { HomePlace($0) == place }?.id
+                ?? (entries.contains { $0.id == homeItem.focusID } ? homeItem.focusID : currentDockID)
         }
     }
     /// Back leads from here to the bar of the home screen.
@@ -9561,7 +9699,7 @@ extension FluxScreen {
         // The keys have the hand over a pointer that rests on another tile.
         if let homeTileHover, !remoteNavigationActive { return homeTileHover }
         guard let focus = HomeTileFocus(focusID) else { return nil }
-        return homeShelves.shelves[focus.destination]?.tile(id: focus.tile)
+        return homeShelves.shelves[focus.place]?.tile(id: focus.tile)
     }
 
     #if os(tvOS)
@@ -9571,7 +9709,7 @@ extension FluxScreen {
         livePreview.stop()
         browse.focusID = tile.id
         browse.handledFocusID = tile.id
-        homeMemory.tiles[tile.destination] = tile.tile
+        homeMemory.tiles[tile.place] = tile.tile
         browse.movedQuietly()
         browse.changed()
         if systemFocus != tile.id { systemFocus = tile.id }
@@ -9587,17 +9725,18 @@ extension FluxScreen {
     private func openHomeTile(_ tile: HomeTile) {
         switch tile.content {
         case .title(let item):
-            let origin = HomeTileFocus(homeItem, tile.id)
+            let origin = HomeTileFocus(shownPlace, tile.id)
+            homeMemory.left = homeItem
             // What its tile was showing goes on in the player: the channel is
             // not asked for twice.
             if item.kind == .live, let playing = livePreview.takePlayingPlayer(for: item.id) { homeMemory.keepPicture(playing, of: item.id) }
             // Where a film begins is asked on the home screen, which stays.
-            if let resume = tile.resume, resume.target == .film, playback.resumeEnabled,
+            if let resume = tile.resume, resume.target == .film, tile.progress != nil, playback.resumeEnabled,
                let film = dockItem(resume), let seconds = playback.resumeSeconds(for: film) {
                 resumeChoice = ResumeChoice(item: film, seconds: seconds, home: origin)
                 return
             }
-            if let resume = tile.resume { openShortcut(resume, resuming: true) }
+            if let resume = tile.resume { openShortcut(resume, resuming: tile.progress != nil) }
             else { openShortcut(DockShortcut(item: item), resuming: item.kind == .live, title: item) }
             homeReturn = origin
         case .query(let text):
@@ -9610,27 +9749,27 @@ extension FluxScreen {
     /// Back from what a tile opened: the home screen, on that tile.
     private func returnsHome() -> Bool {
         guard let tile = homeReturn else { return false }
-        showHome(returningFrom: tile.destination)
-        // A film that is over has left its shelf: the remote stays on the icon.
+        showHome(returningFrom: tile.place.destination ?? homeMemory.left, at: tile.place)
         refreshHomeShelves()
-        homeVisited.formUnion([homeItem, tile.destination])
-        homeDestination = tile.destination
-        restOnHomeTile(tile)
+        // A film that is over has left its shelf, and perhaps its icon the
+        // bar: the remote stays on the icon whose shelf is shown.
+        let there = shownPlace == tile.place && homeShelves.shelves[tile.place]?.tile(id: tile.tile) != nil
+        if let target = there ? tile.id : homeEntry(of: .bar, from: tile.id) { restAtHome(on: target) }
         return true
     }
-    private func restOnHomeTile(_ tile: HomeTileFocus) {
-        guard homeShelves.shelves[tile.destination]?.tile(id: tile.tile) != nil else { return }
-        focusID = tile.id
+    private func restAtHome(on id: String) {
+        focusID = id
         #if os(tvOS)
-        holdRemote(on: tile.id) { page == .home && focusID == tile.id }
+        holdRemote(on: id) { page == .home && focusID == id }
         #else
-        systemFocus = tile.id
+        systemFocus = id
         #endif
     }
 
     private func refreshHomeShelves() {
         homeShelves.refresh(library, history: playback.history,
-                            language: InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system"))
+                            language: InterfaceLanguage.resolve(UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system"),
+                            hidden: dockLayout(hero: true).arrangement.hidden)
     }
     /// What the shelves are made of, beside the list itself.
     private struct HomeContents: Equatable {
@@ -9640,16 +9779,27 @@ extension FluxScreen {
         let recents: [DockShortcut]
         /// The titles of the bar are among the favourites of their kind.
         let dock: [DockSection]
+        let stacks: [String]
         let lists: [FavoritePreset]
         let queries: [String]
         let watched: Int
         let personalRevision: UUID
+        /// The libraries that fill themselves, and where each is shown.
+        let libraries: Int
+        let chosen: AutoShelves
+        /// What the bar has room for: the rest is in « Autres ».
+        let room: Int
+        let recentCount: Int
+        let showsResume: Bool
+        let language: String
     }
     private var homeContents: HomeContents {
         let shelf = library.visibleDockShelf
         return HomeContents(source: library.selectedSourceID, revision: library.browsingRevision, loading: library.isLoading,
-                     recents: shelf.recents, dock: shelf.sections, lists: library.presets.lists, queries: library.recentSearches,
-                     watched: playback.historyRevision, personalRevision: library.personalRevision)
+                     recents: shelf.recents, dock: shelf.sections, stacks: shelf.stacks, lists: library.presets.lists, queries: library.recentSearches,
+                     watched: playback.historyRevision, personalRevision: library.personalRevision,
+                     libraries: library.autoRevision, chosen: library.autoShelves, room: heroLimit(of: .max), recentCount: dockRecentCount,
+                     showsResume: dockShowsResume, language: UserDefaults.standard.string(forKey: InterfaceLanguage.preferenceKey) ?? "system")
     }
 
     /// What the home screen says of the icon being pointed at: a
@@ -9667,7 +9817,10 @@ extension FluxScreen {
             return HomeHeadline(id: tile.id, title: item.name, line: now.map { "\(hours ?? "")  ·  \($0.title)" } ?? item.group, tile: tile, programme: now)
         case .title(let item):
             let name = MediaLanguage.bareTitle(of: item.name)
-            guard tile.resume != nil, let progress = tile.progress else { return HomeHeadline(id: tile.id, title: name, line: "", tile: tile) }
+            guard tile.resume != nil, let progress = tile.progress else {
+                // « ÉP. », the badge of an episode without a number, is a key.
+                return HomeHeadline(id: tile.id, title: name, line: tile.resume?.badge.map(InterfaceLanguage.text) ?? "", tile: tile)
+            }
             let seen = InterfaceLanguage.format("Reprendre · %lld %% vus", Int((progress * 100).rounded()))
             return HomeHeadline(id: tile.id, title: name, line: [tile.resume?.badge, seen].compactMap { $0 }.joined(separator: "  ·  "), tile: tile)
         case .query(let text):
@@ -9983,10 +10136,16 @@ extension FluxScreen {
         .accessibilityIdentifier("desk-home-screen")
     }
 
-    private var homeWantsGuide: Bool { homeItem == .live && !library.isLoading && homeShelves.shelves[.live] != nil }
+    /// The programmes of the channels shown in large; not those of every list
+    /// of favourites at once.
+    private var homeWantsGuide: Bool {
+        let place = shownPlace
+        guard !library.isLoading, place.destination == nil || place == .destination(.live), let shelf = homeShelves.shelves[place] else { return false }
+        return shelf.groups.contains { $0.shape == .screen }
+    }
 
     private var homeLiveGuideChannels: [IPTVItem] {
-        guard let shelf = homeShelves.shelves[.live] else { return [] }
+        guard let shelf = homeShelves.shelves[shownPlace] else { return [] }
         var channels: [IPTVItem] = []
         if let selected = homeSelectedTile?.item, selected.kind == .live {
             channels.append(selected)
@@ -10012,7 +10171,7 @@ extension FluxScreen {
     /// name then stands alone above the bar.
     private func homeShelfPlace(_ layout: HomeLayout, size: CGSize) -> HomeShelfPlace? {
         let unit = Desk.tv(1)
-        let place = library.isLoading || homeShelves.shelves[homeItem] == nil ? nil
+        let place = library.isLoading || homeShelves.shelves[shownPlace] == nil ? nil
             : HomeShelfPlace(size: size, top: Self.homeBarHeight, foot: layout.iconsTop, unit: unit, margin: Desk.tv(42))
         homeMemory.shown = place != nil && dockFan == nil
         if let place { homeMemory.screenRows = place.metrics.screenRows }
@@ -10036,11 +10195,11 @@ extension FluxScreen {
             .padding(.top, place.headlineTop)
             .allowsHitTesting(false)
             ZStack(alignment: .topLeading) {
-                ForEach(FluxDockItem.allCases.filter { $0 == homeItem || homeVisited.contains($0) }) { item in
-                    if let shelf = homeShelves.shelves[item] { homeShelf(item, shelf: shelf, metrics: place.metrics) }
+                ForEach(homeVisited.contains(shownPlace) ? homeVisited : homeVisited + [shownPlace], id: \.self) { one in
+                    if let shelf = homeShelves.shelves[one] { homeShelf(one, shelf: shelf, metrics: place.metrics) }
                 }
             }
-            .animation(stillMotion ? nil : .easeOut(duration: 0.22), value: homeItem)
+            .animation(stillMotion ? nil : .easeOut(duration: 0.22), value: shownPlace)
             .padding(.top, place.shelfTop)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -10073,22 +10232,24 @@ extension FluxScreen {
         let guideRevision: Int
     }
 
-    private func homeShelf(_ item: FluxDockItem, shelf: HomeShelf, metrics: HomeShelfMetrics) -> some View {
+    private func homeShelf(_ place: HomePlace, shelf: HomeShelf, metrics: HomeShelfMetrics) -> some View {
+        let active = place == shownPlace
         #if os(macOS)
-        let selected = remoteNavigationActive ? HomeTileFocus(focusID)?.id : homeTileHover.map { HomeTileFocus(homeItem, $0.id).id }
+        let selected = remoteNavigationActive ? HomeTileFocus(focusID)?.id : homeTileHover.map { HomeTileFocus(shownPlace, $0.id).id }
         #else
         let selected: String? = nil
         #endif
         let favorites = Set(shelf.groups.flatMap(\.tiles).compactMap(\.item).filter { library.isFavorite($0) }.map(\.id))
-        let key = HomeShelfKey(shelf: shelf, metrics: metrics, active: item == homeItem, selected: item == homeItem ? selected : nil,
+        let programmes = active && homeWantsGuide
+        let key = HomeShelfKey(shelf: shelf, metrics: metrics, active: active, selected: active ? selected : nil,
                                favorites: favorites, theme: theme, guide: library.guideStatus,
-                               guideRevision: item == .live ? library.guideRevision : 0)
+                               guideRevision: programmes ? library.guideRevision : 0)
         return FluxStable(key) {
-            HomeShelfView(shelf: shelf, destination: item, metrics: metrics, selected: key.selected, favorites: favorites, accent: themeAccent,
+            HomeShelfView(shelf: shelf, place: place, metrics: metrics, selected: key.selected, favorites: favorites, accent: themeAccent,
                           reduceMotion: reduceMotion, preview: livePreview, focus: nativeFocus, programme: { [library] item, date in library.currentProgramme(for: item, at: date) },
-                          activate: { tile in pointerSelect(HomeTileFocus(item, tile.id).id); openHomeTile(tile) },
+                          activate: { tile in pointerSelect(HomeTileFocus(place, tile.id).id); openHomeTile(tile) },
                           hold: { chooseFavoritesAtHome($0) },
-                          hover: { tile in hoverHomeTile(tile, of: item) })
+                          hover: { tile in hoverHomeTile(tile, of: place) })
                 .opacity(key.active ? 1 : 0)
                 .allowsHitTesting(key.active)
                 .accessibilityHidden(!key.active)
@@ -10098,9 +10259,9 @@ extension FluxScreen {
         }.equatable()
     }
 
-    private func hoverHomeTile(_ tile: HomeTile?, of item: FluxDockItem) {
+    private func hoverHomeTile(_ tile: HomeTile?, of place: HomePlace) {
         #if os(macOS)
-        guard item == homeItem, homeTileHover != tile else { return }
+        guard place == shownPlace, homeTileHover != tile else { return }
         if tile != nil { remoteNavigationActive = false }
         homeTileHover = tile
         #endif
@@ -10294,7 +10455,7 @@ extension FluxScreen {
                         liveGuideButton
                     }
                     ForEach(library.currentPresets) { preset in
-                        liveScopeButton(preset.name, symbol: preset.isDefault ? "star.fill" : "text.badge.star",
+                        liveScopeButton(preset.name, symbol: preset.symbol,
                                         id: "live-preset-\(preset.id)", count: library.favoriteCount(preset),
                                         family: .function, starred: preset.isDefault) {
                             selectLivePreset(preset.id)
@@ -10462,6 +10623,11 @@ extension FluxScreen {
                                             starred: preset.isDefault) { selectFavoriteList(preset) }
                         }
                         newListRow(kind)
+                        // The libraries that fill themselves.
+                        ForEach(library.autoLists.filter { $0.kind == kind }) { list in
+                            liveScopeButton(list.name, symbol: list.symbol, id: "favorite-list-\(list.id)", count: library.favoriteCount(list),
+                                            identified: true) { selectFavoriteList(list) }
+                        }
                         // What the dock keeps of this kind, section by section.
                         // A section may keep titles of several kinds: its
                         // row is named by the kind as well, here and for the focus.
@@ -10617,14 +10783,19 @@ extension FluxScreen {
     /// the arrows of a Mac went from the search past them.
     private var favoriteListKeys: [String] {
         guard favoritesMode, let preset = library.selectedPreset else { return [] }
-        if renamingList { return preset.isDefault ? [] : ["favorite-rename-save", "favorite-rename-cancel"] }
-        if confirmingListDeletion { return preset.isDefault ? [] : ["favorite-delete-cancel", "favorite-delete-confirm"] }
-        return ["favorite-dock"] + (preset.isDefault ? [] : ["favorite-rename", "favorite-delete"])
+        let own = Self.isOwnList(preset)
+        if renamingList { return own ? ["favorite-rename-save", "favorite-rename-cancel"] : [] }
+        if confirmingListDeletion { return own ? ["favorite-delete-cancel", "favorite-delete-confirm"] : [] }
+        return (Self.entersDock(preset) ? ["favorite-dock"] : []) + (own ? ["favorite-rename", "favorite-delete"] : [])
     }
+    /// A list that the user made: it has a name to change, and can go.
+    private static func isOwnList(_ list: FavoritePreset) -> Bool { !list.isDefault && !list.isAutomatic }
+    /// The dock always shows the lists of a rule, which are set with it.
+    private static func entersDock(_ list: FavoritePreset) -> Bool { !list.isAutomatic || AutoShelf(listID: list.id) != nil }
     private func actOnFavoriteList(_ id: String) {
         guard let preset = library.selectedPreset else { return }
         switch id {
-        case "favorite-dock": library.setDockStack(preset.id, shown: !library.visibleDockShelf.showsStack(preset.id))
+        case "favorite-dock": library.setDockStack(preset.id, shown: !library.displayDockShelf.showsStack(preset.id))
         case "favorite-rename":
             listNameInvalid = false; newListName = preset.name; renamingList = true
             Task { @MainActor in
@@ -10646,12 +10817,12 @@ extension FluxScreen {
 
     /// A list created by the user can be renamed or removed from its own screen.
     @ViewBuilder private var favoriteListActions: some View {
-        if favoritesMode, let preset = library.selectedPreset, !renamingList, !confirmingListDeletion {
+        if favoritesMode, let preset = library.selectedPreset, Self.entersDock(preset), !renamingList, !confirmingListDeletion {
             // Any list can stand in the dock as a folder.
-            let shown = library.visibleDockShelf.showsStack(preset.id)
+            let shown = library.displayDockShelf.showsStack(preset.id)
             navButton(shown ? "Retirer du dock" : "Dossier dans le dock", icon: "dock.rectangle", id: "favorite-dock", active: shown) { actOnFavoriteList("favorite-dock") }
         }
-        if favoritesMode, let preset = library.selectedPreset, !preset.isDefault {
+        if favoritesMode, let preset = library.selectedPreset, Self.isOwnList(preset) {
             if renamingList {
                 TextField("Nom de la liste", text: $newListName)
                     .textFieldStyle(.plain).focused($listNameFocus)
@@ -10834,8 +11005,8 @@ extension FluxScreen {
                              kind: library.contentKind,
                              axis: catalogScrollAxis,
                              reloadable: !(library.selectedSourceID == nil || library.isLoading),
-                             presetID: preset?.id, presetName: preset?.name, presetLocked: preset?.isDefault ?? true,
-                             presetDocked: preset.map { library.visibleDockShelf.showsStack($0.id) } ?? false,
+                             presetID: preset?.id, presetName: preset?.name, presetLocked: preset.map { !Self.isOwnList($0) } ?? true,
+                             presetDocked: preset.map { library.displayDockShelf.showsStack($0.id) } ?? false,
                              renaming: renamingList, confirming: confirmingListDeletion, listName: newListName,
                              listInvalid: listNameInvalid, naming: listNameFocus,
                              keyboard: focusShown ? shownFocusID.flatMap { bandIDs.contains($0) ? $0 : nil } : nil,

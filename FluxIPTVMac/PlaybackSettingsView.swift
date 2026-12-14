@@ -168,7 +168,7 @@ struct PlaybackSettingsView: View {
     @AppStorage(FluxDockZoom.storageKey) private var dockZoom: FluxDockZoom = .defaultValue
     @AppStorage(FluxDockSelectionLook.storageKey) private var dockLook: FluxDockSelectionLook = .defaultValue
     @AppStorage(DockShelf.resumeKey) private var dockShowsResume = true
-    @AppStorage(DockShelf.recentsKey) private var dockRecents = true
+    @AppStorage(DockShelf.recentCountKey) private var dockRecentCount = DockShelf.recentCountDefault
     /// The section of the dock whose name is being changed, or that asks
     /// before it leaves with its shortcuts.
     @State private var renamingSection: String?
@@ -192,6 +192,7 @@ struct PlaybackSettingsView: View {
     #if os(tvOS)
     @AppStorage(FluxRemoteMode.storageKey) private var remoteMode: FluxRemoteMode = .defaultValue
     @AppStorage(FluxRemoteMode.toggleKey) private var remoteToggles = FluxRemoteMode.toggleDefault
+    @AppStorage(ZapSlide.storageKey) private var zapSlide: ZapSlide = .defaultValue
     @AppStorage(FluxPointerSpeed.storageKey) private var pointerSpeed: FluxPointerSpeed = .defaultValue
     @AppStorage(FluxPointerSize.storageKey) private var pointerSize: FluxPointerSize = .defaultValue
     @AppStorage(FluxPointerShape.storageKey) private var pointerShape: FluxPointerShape = .defaultValue
@@ -576,6 +577,12 @@ struct PlaybackSettingsView: View {
                 .accessibilityIdentifier("settings-restart")
         }
         .padding(Desk.pt(12)).modifier(SettingsCard())
+    }
+
+    private func chooseLanguage(_ code: String) {
+        interfaceLanguage = code
+        // The application names the libraries that fill themselves.
+        library.rebuildAutoLists()
     }
 
     /// A key of the settings, which the keyboard of a Mac reaches as the pointer does.
@@ -1289,7 +1296,8 @@ struct PlaybackSettingsView: View {
             }
             section("Raccourcis et dossiers", "Une chaîne, un film, une série, une saison ou un épisode se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un appui long sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran.") {
                 DeskToggle(title: "Afficher la vidéo en cours", isOn: $dockShowsResume)
-                DeskToggle(title: "Afficher les récents", isOn: $dockRecents)
+                DeskChoice(title: "Derniers titres regardés", options: DockShelf.recentCounts.map { ($0, $0 == 0 ? "Aucun" : String($0)) },
+                           selection: $dockRecentCount)
                 ForEach(library.visibleDockShelf.tree, id: \.section.id) { node in dockSectionRows(node.section, depth: node.depth) }
                 newDockFolderRow
                 ForEach(library.visibleDockShelf.stacks.compactMap { library.presets.list(id: $0) }) { list in
@@ -1310,6 +1318,24 @@ struct PlaybackSettingsView: View {
                         }
                     }
                 }
+            }
+            section("Bibliothèques automatiques", "Elles se remplissent toutes seules : ce que vous avez regardé en dernier, ce qui reste à finir, ce qui vient d’arriver. Chacune se trouve dans la colonne de son catalogue et dans Favoris. Dans le dock, elle est un dossier de plus, et l’accueil montre ses titres en grand.") {
+                let chosen = library.autoShelves
+                DeskChoice(title: "Titres dans chacune", options: AutoShelves.counts.map { ($0, String($0)) },
+                           selection: Binding(get: { chosen.count }, set: { count in
+                               var next = library.autoShelves
+                               next.count = count
+                               library.setAutoShelves(next)
+                           }))
+                ForEach(AutoShelf.allCases) { shelf in
+                    DeskChoice(title: shelf.title, options: AutoShelves.Place.allCases.map { ($0, $0.title) },
+                               selection: Binding(get: { chosen.place(of: shelf) }, set: { place in
+                                   var next = library.autoShelves
+                                   next.put(shelf, place)
+                                   library.setAutoShelves(next)
+                               }))
+                }
+                settingsKey("Bibliothèques par défaut") { library.setAutoShelves(AutoShelves()) }
             }
         }
     }
@@ -1776,6 +1802,13 @@ struct PlaybackSettingsView: View {
                 Text("Hors de la lecture d’une vidéo, un appui long sur Lecture/Pause passe d’un mode à l’autre, où que vous soyez, et une bulle le confirme. Pendant une vidéo, la télécommande reste classique.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            // "zapper en glissant c danger aussi je trouve, faut un glissage
+            // plus long un mouvement plus engagé" (David, 14/12/2026).
+            section("Changer de chaîne", "Sur l’image d’une chaîne, un appui en haut ou en bas de l’anneau change toujours de chaîne. Un glissement du pouce le fait selon votre choix.") {
+                DeskChoice(title: "En glissant", options: ZapSlide.allCases.map { ($0, $0.title) }, selection: $zapSlide)
+                Text(LocalizedStringKey(Self.zapSlideCaption(zapSlide))).font(Desk.font(.caption)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // "plus de choix de pointeurs, de taille et de vitesse" (David, 27/11).
             section("Pointeur", "Son allure en mode souris. Un appui sur un bord du pavé déplace toujours la sélection, comme une flèche.") {
                 Text("Forme").font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.78))
@@ -1803,7 +1836,7 @@ struct PlaybackSettingsView: View {
                 settingsKey(Self.resetKeysTitle) {
                     backBehavior = .defaultValue
                     #if os(tvOS)
-                    remoteMode = .defaultValue; remoteToggles = FluxRemoteMode.toggleDefault
+                    remoteMode = .defaultValue; remoteToggles = FluxRemoteMode.toggleDefault; zapSlide = .defaultValue
                     pointerSpeed = .defaultValue; pointerSize = .defaultValue; pointerShape = .defaultValue
                     pointerAcceleration = .defaultValue; pointerColor = .defaultValue
                     #endif
@@ -1821,6 +1854,13 @@ struct PlaybackSettingsView: View {
     }
 
     #if os(tvOS)
+    private static func zapSlideCaption(_ slide: ZapSlide) -> String {
+        switch slide {
+        case .off: "Un pouce qui glisse ne change jamais de chaîne : il montre seulement le bandeau de la chaîne."
+        case .long: "Le pouce traverse la moitié du pavé, bien droit vers le haut ou le bas, d’un seul geste : une chaîne par glissement. Plus court, il montre seulement le bandeau de la chaîne."
+        case .short: "Le moindre glissement du pouce change de chaîne."
+        }
+    }
     private func remoteModeTile(_ mode: FluxRemoteMode) -> some View {
         let selected = remoteMode == mode
         let tile = RoundedRectangle(cornerRadius: Desk.pt(14), style: .continuous)
@@ -2019,7 +2059,7 @@ struct PlaybackSettingsView: View {
             DeskFlow(spacing: Desk.pt(6)) {
                 ForEach(choices, id: \.code) { choice in
                     let selected = interfaceLanguage == choice.code
-                    Button { interfaceLanguage = choice.code } label: {
+                    Button { chooseLanguage(choice.code) } label: {
                         HStack(spacing: Desk.pt(5)) {
                             Text(verbatim: choice.label)
                                 .font(Desk.font(.caption, selected ? .semibold : .medium))
@@ -2043,7 +2083,7 @@ struct PlaybackSettingsView: View {
                     .accessibilityValue(selected ? "Sélectionné" : "")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("settings-interface-language-\(choice.code)")
-                    .deskTarget("interface-language-\(choice.code)") { interfaceLanguage = choice.code }
+                    .deskTarget("interface-language-\(choice.code)") { chooseLanguage(choice.code) }
                 }
             }
             .accessibilityElement(children: .contain)

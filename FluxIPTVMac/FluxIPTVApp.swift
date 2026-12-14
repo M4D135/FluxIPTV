@@ -27,6 +27,10 @@ struct FluxIPTVApp: App {
         if defaults.object(forKey: DockShelf.resumeKey) == nil {
             defaults.set(defaults.object(forKey: DockShelf.recentsKey) as? Bool ?? true, forKey: DockShelf.resumeKey)
         }
+        // How many of the titles watched last the bar shows, where it was told to show none.
+        if defaults.object(forKey: DockShelf.recentCountKey) == nil, defaults.object(forKey: DockShelf.recentsKey) as? Bool == false {
+            defaults.set(0, forKey: DockShelf.recentCountKey)
+        }
         // The graphics of this machine, with « Automatique ».
         FluxGraphics.applyAutomatic()
     }

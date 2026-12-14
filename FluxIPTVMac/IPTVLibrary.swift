@@ -173,6 +173,13 @@ final class IPTVLibrary: ObservableObject {
             restoringBrowsing = false
             browsingFilterChanged()
             updateResults(clear: true)
+            // The last titles that came are those of the languages kept: the
+            // list is looked through again once the choice is over.
+            autoNewestDelay?.cancel()
+            autoNewestDelay = Task { [weak self] in
+                do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
+                self?.rebuildAutoLists()
+            }
         }
     }
 
@@ -297,15 +304,38 @@ final class IPTVLibrary: ObservableObject {
         advancedOrder = order; advancedLanguages = languages; advancedQuery = query; search = query.text; updateResults(clear: true)
     }
     @Published var advancedQuery = CatalogQuery() { didSet { if oldValue != advancedQuery { updateResults(clear: true) } } }
-    @Published private(set) var ruleLists: [FavoritePreset] = []
-    private(set) var ruleOrder: [String: [String]] = [:]
+    @Published private(set) var ruleLists: [FavoritePreset] = [] { didSet { favoriteCounts.removeAll() } }
+    private var ruleOrder: [String: [String]] = [:]
+    /// The libraries that fill themselves with what was watched last, what
+    /// was left unfinished and what has just come (`AutoShelf`), each in its
+    /// order. One that holds nothing is not shown.
+    @Published private(set) var autoLists: [FavoritePreset] = [] { didSet { favoriteCounts.removeAll() } }
+    private var autoOrder: [String: [String]] = [:]
+    /// Moves with every change of those libraries, that of an order too.
+    private(set) var autoRevision = 0
+    @Published private(set) var autoShelves = AutoShelves()
+    /// What has come last, of each kind, for the state of the list it was picked from.
+    private var autoNewest: [IPTVMediaKind: (source: HomeSource, ids: [String])] = [:]
+    private var autoNewestTasks: [IPTVMediaKind: (source: HomeSource, task: Task<Void, Never>)] = [:]
+    private var autoNewestDelay: Task<Void, Never>?
     private var rulesTask: Task<Void, Never>?
     @Published private(set) var catalogueChanges: PersonalCatalogueChanges?
     private var followRefresh: Task<Void, Never>?
     private var changesTask: Task<Void, Never>?
     private let observations = CatalogObservationStore()
-    var allDisplayLists: [FavoritePreset] { presets.lists + ruleLists }
-    func displayList(id: String) -> FavoritePreset? { presets.list(id: id) ?? ruleLists.first { $0.id == id } }
+    var allDisplayLists: [FavoritePreset] { presets.lists + autoLists + ruleLists }
+    func displayList(id: String) -> FavoritePreset? {
+        presets.list(id: id) ?? autoLists.first { $0.id == id } ?? ruleLists.first { $0.id == id }
+    }
+    /// The titles of a list that keeps them in an order of its own.
+    func listOrder(_ id: String) -> [String]? { autoOrder[id] ?? ruleOrder[id] }
+    /// The order that the list shown in the grid asks for, before that of
+    /// the catalogue: a rule may leave it to the catalogue.
+    private func gridOrder(_ id: String) -> [String]? {
+        guard id.hasPrefix("smart:") else { return listOrder(id) }
+        let rule = personalProfile.smartShelves.first { "smart:" + $0.id == id }
+        return rule.map { $0.order == .provider } ?? true ? nil : listOrder(id)
+    }
     private var cachedVisibleDock: DockShelf?
     var visibleDockShelf: DockShelf {
         if let cachedVisibleDock { return cachedVisibleDock }
@@ -337,6 +367,7 @@ final class IPTVLibrary: ObservableObject {
     }
     var displayDockShelf: DockShelf {
         var shelf = visibleDockShelf
+        for list in autoLists where AutoShelf(listID: list.id).map(autoShelves.place(of:)) == .dock { shelf.setStack(list.id, shown: true) }
         for list in ruleLists { shelf.setStack(list.id, shown: true) }
         return shelf
     }
@@ -351,7 +382,7 @@ final class IPTVLibrary: ObservableObject {
         rulesTask?.cancel()
         let profile = personalProfile, index = catalogIndex, history = sessionHistory, anchors = historyAnchors
         let source = selectedSourceID
-        guard !profile.smartShelves.isEmpty || !profile.collections.isEmpty else { ruleLists = []; ruleOrder = [:]; return }
+        guard !profile.smartShelves.isEmpty || !profile.collections.isEmpty else { ruleOrder = [:]; ruleLists = []; return }
         let worker = Task.detached(priority: .utility) { () throws -> ([FavoritePreset], [String: [String]]) in
             var lists: [FavoritePreset] = [], order: [String: [String]] = [:]
             for rule in profile.smartShelves where rule.enabled != false && (rule.sourceID == nil || rule.sourceID == source) {
@@ -383,6 +414,75 @@ final class IPTVLibrary: ObservableObject {
             if selectedPresetID != nil { updateResults() }
         }
     }
+
+    // MARK: The libraries that fill themselves
+
+    private static func storedAutoShelves() -> AutoShelves {
+        UserDefaults.standard.string(forKey: AutoShelves.storageKey).flatMap(AutoShelves.init(rawValue:)) ?? AutoShelves()
+    }
+    func setAutoShelves(_ next: AutoShelves) {
+        guard next != autoShelves else { return }
+        autoShelves = next
+        UserDefaults.standard.set(next.rawValue, forKey: AutoShelves.storageKey)
+        // One that is on screen and is hidden now leaves it.
+        for (kind, id) in selectedPresetIDs where AutoShelf(listID: id).map(next.place(of:)) == .off { selectedPresetIDs.removeValue(forKey: kind) }
+        rebuildAutoLists()
+    }
+    /// Makes these libraries again. Nothing is published while they hold the
+    /// same titles: the viewing history moves while a film plays.
+    func rebuildAutoLists() {
+        guard browsingCatalogReady, personalStoreError == nil else { return }
+        let limit = autoShelves.count, shown = AutoShelf.allCases.filter { autoShelves.place(of: $0) != .off && loadedKinds.contains($0.kind) }
+        pickNewest(for: Set(shown.filter { $0.content == .newest }.map(\.kind)))
+        let unfinished = shown.contains { $0.content == .unfinished } ? unfinishedTitles(history: sessionHistory) : []
+        var lists: [FavoritePreset] = [], order: [String: [String]] = [:]
+        for shelf in shown {
+            let ids: [String] = switch shelf.content {
+            case .watched: watchedTitles(shelf.kind, history: sessionHistory, limit: limit).compactMap { $0.item?.id }
+            case .unfinished: unfinished.compactMap(\.item).filter { $0.kind == shelf.kind }.prefix(limit).map(\.id)
+            case .newest: (autoNewest[shelf.kind]?.ids ?? []).lazy.compactMap { self.catalogItem(id: $0)?.id }.prefix(limit).map { $0 }
+            }
+            // The one on screen stays, emptied, until it is left.
+            guard !ids.isEmpty || selectedPresetIDs[shelf.kind] == shelf.listID else { continue }
+            lists.append(FavoritePreset(id: shelf.listID, kind: shelf.kind, name: InterfaceLanguage.text(shelf.title), itemIDs: Set(ids), isDefault: false))
+            order[shelf.listID] = ids
+        }
+        guard order != autoOrder || lists != autoLists else { return }
+        let inFront = selectedPresetID.flatMap { id in AutoShelf(listID: id).map { _ in id } }
+        let moved = inFront.map { autoOrder[$0] != order[$0] } ?? false
+        autoOrder = order
+        autoRevision &+= 1
+        autoLists = lists
+        if moved, !restoringBrowsing { updateResults() }
+    }
+    /// The last titles that came, for those kinds: the whole list is looked
+    /// through apart from the screen, once for each state of it.
+    private func pickNewest(for kinds: Set<IPTVMediaKind>) {
+        for kind in [IPTVMediaKind.movie, .series] {
+            var wanted = kinds.contains(kind) && catalogIndex.isDated(kind) ? homeSource(kind, language: Self.currentGuideLanguage()) : nil
+            wanted?.minutes = 0
+            guard let source = wanted else {
+                autoNewestTasks[kind]?.task.cancel(); autoNewestTasks[kind] = nil; autoNewest[kind] = nil
+                continue
+            }
+            guard autoNewest[kind]?.source != source, autoNewestTasks[kind]?.source != source else { continue }
+            autoNewestTasks[kind]?.task.cancel()
+            autoNewestTasks[kind] = (source, Task { [weak self] in
+                guard let found = await self?.homeTitles(kind, from: source), !Task.isCancelled, let self else { return }
+                self.autoNewest[kind] = (source, found.newest ? found.items.map(\.id) : [])
+                self.autoNewestTasks[kind] = nil
+                self.rebuildAutoLists()
+            })
+        }
+    }
+    private func clearAutoLists() {
+        autoNewestDelay?.cancel()
+        for (_, pending) in autoNewestTasks { pending.task.cancel() }
+        autoNewestTasks = [:]; autoNewest = [:]; homePicks = []
+        autoOrder = [:]; autoRevision &+= 1
+        if !autoLists.isEmpty { autoLists = [] }
+    }
+
     func channel(forReplay item: IPTVItem) -> IPTVItem? {
         guard let permit = replayPermits[item.id], permit.item == item, mayOpen(permit.channel) else { return nil }
         return permit.channel
@@ -493,6 +593,7 @@ final class IPTVLibrary: ObservableObject {
         rememberedKeys = references?.keys ?? defaults.dictionary(forKey: "dockiptv.work.aliases") as? [String: String] ?? [:]
         historyAnchors = references?.anchors ?? defaults.dictionary(forKey: "dockiptv.work.anchors") as? [String: String] ?? [:]
         sessionHistory = defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()
+        autoShelves = Self.storedAutoShelves()
     }
 
     /// Only the adult import preview reads the exact supplier IDs, including hidden titles.
@@ -606,7 +707,10 @@ final class IPTVLibrary: ObservableObject {
         if previous.preferences.hideSpoilers != personalProfile.preferences.hideSpoilers { revealedSeries.removeAll(); spoilerRevision = UUID() }
         if let raw = providerIndex, previous.hiddenIDs != personalProfile.hiddenIDs || previous.overrides != personalProfile.overrides ||
             previous.hiddenGroups != personalProfile.hiddenGroups { installCatalog(raw) }
-        else if previous.smartShelves != personalProfile.smartShelves || previous.collections != personalProfile.collections { rebuildRuleLists() }
+        else {
+            if previous.smartShelves != personalProfile.smartShelves || previous.collections != personalProfile.collections { rebuildRuleLists() }
+            rebuildAutoLists()
+        }
     }
 
     func editProfile(_ body: (inout PersonalProfile) throws -> Void) throws {
@@ -630,6 +734,7 @@ final class IPTVLibrary: ObservableObject {
         projectionTask?.cancel(); filterTask?.cancel(); countTask?.cancel(); infoWarmTask?.cancel()
         loadTask?.cancel(); loadID = UUID(); guideWarmTask?.cancel(); listBefore = nil
         synchronization = nil; isLoading = false; ruleLists = []; ruleOrder = [:]; rulesTask?.cancel(); changesTask?.cancel(); catalogueChanges = nil
+        clearAutoLists()
         restoringBrowsing = true
         browsingSaveTask?.cancel(); browsingDirty = false
         browsingContext = nil; selectedItemID = nil; browseItemID = nil; favoriteDockSectionID = nil; selectedPresetIDs = [:]
@@ -646,6 +751,14 @@ final class IPTVLibrary: ObservableObject {
         else { updateResults(clear: true) }
     }
 
+    /// The series of an episode whose seasons were read since the opening.
+    func seriesID(ofEpisode id: String) -> String? { episodeParents[id] }
+    func cachedEpisode(_ id: String) -> IPTVItem? {
+        guard let parent = episodeParents[id], let seasons = seriesCache[parent],
+              let episode = seasons.lazy.flatMap(\.episodes).first(where: { $0.id == id }) else { return nil }
+        let secret = personalProfile.preferences.hideSpoilers && !revealedSeries.contains(parent) && sessionHistory.entries[id]?.completed != true
+        return secret ? maskedEpisode(episode) : episode
+    }
     func mayOpen(_ item: IPTVItem, seriesID: String? = nil) -> Bool {
         guard personalStoreError == nil, selectedSourceID == item.sourceID else { return false }
         let profile = personalProfile
@@ -793,6 +906,7 @@ final class IPTVLibrary: ObservableObject {
         if changed { spoilerRevision = UUID() }
         if advancedQuery.watched != .any { updateResults() }
         if personalProfile.smartShelves.contains(where: { $0.query.watched != .any }) { rebuildRuleLists() }
+        rebuildAutoLists()
     }
 
     #if FLUX_CATALOG_UI_TESTING
@@ -861,6 +975,8 @@ final class IPTVLibrary: ObservableObject {
         sources[0].recordCounts(catalogIndex.totals())
         loadedCatalogSourceID = source.id
         contentKind = kind
+        autoShelves = Self.storedAutoShelves()
+        rebuildAutoLists()
         restoreBrowsingContext()
         updateResults(clear: true)
     }
@@ -989,7 +1105,11 @@ final class IPTVLibrary: ObservableObject {
         sources.first(where: { $0.id == selectedSourceID })
     }
 
-    var currentPresets: [FavoritePreset] { allDisplayLists.filter { $0.kind == contentKind } }
+    /// The lists of the column: « À reprendre » stands in that of the films
+    /// already, and the library of the same titles is not named twice there.
+    var currentPresets: [FavoritePreset] {
+        allDisplayLists.filter { $0.kind == contentKind && ($0.id != AutoShelf.resumeFilms.listID || $0.id == selectedPresetID) }
+    }
     var liveCountries: [LiveCountry] { catalogIndex.liveCountries }
     /// Languages of the films or of the series; empty for the channels.
     var mediaLanguages: [MediaLanguage] { catalogIndex.languages(for: contentKind) }
@@ -1006,7 +1126,11 @@ final class IPTVLibrary: ObservableObject {
         }
     }
 
-    var activeFavoriteID: String { selectedPresetID ?? FavoritePresets.defaultID(for: contentKind) }
+    /// The list that the star of a title fills: the one on screen, if it can
+    /// be filled by hand.
+    var activeFavoriteID: String {
+        selectedPresetID.flatMap { presets.list(id: $0)?.id } ?? FavoritePresets.defaultID(for: contentKind)
+    }
     var activeFavoriteName: String { presets.list(id: activeFavoriteID)?.name ?? InterfaceLanguage.text("Favoris") }
     var selectedPreset: FavoritePreset? { selectedPresetID.flatMap { displayList(id: $0) } }
 
@@ -1041,21 +1165,32 @@ final class IPTVLibrary: ObservableObject {
     }
     /// The films or the series that the home screen offers, read apart from
     /// the screen: the whole list is looked through.
+    ///
+    /// The libraries of new titles ask for the same: the list is looked
+    /// through once for both. The last ones that came are as many as such a
+    /// library may hold; the home screen shows the first of them.
     func homeTitles(_ kind: IPTVMediaKind, from source: HomeSource) async -> (items: [IPTVItem], newest: Bool) {
+        if let kept = homePicks.first(where: { $0.kind == kind && $0.source == source }) { return await kept.task.value }
         let index = catalogIndex
         let day = Int(Date().timeIntervalSince1970 / 86_400)
-        return await Task.detached(priority: .userInitiated) {
+        let task = Task.detached(priority: .userInitiated) { () -> (items: [IPTVItem], newest: Bool) in
             let all = index.unfiltered(kind).all.items
             if source.minutes > 0 {
                 let fitting = all.filter { item in
                     guard let minutes = CatalogQuery.minutes(item.details.duration) else { return false }
                     return minutes <= source.minutes && (source.codes.isEmpty || index.includes(item, codes: source.codes))
                 }
-                return HomePicks.titles(of: fitting, day: day)
+                return HomePicks.titles(of: fitting, day: day, newest: AutoShelves.largest)
             }
-            return HomePicks.titles(of: all, day: day, accepts: source.codes.isEmpty ? nil : { index.includes($0, codes: source.codes) })
-        }.value
+            return HomePicks.titles(of: all, day: day, newest: AutoShelves.largest,
+                                    accepts: source.codes.isEmpty ? nil : { index.includes($0, codes: source.codes) })
+        }
+        // One for the home screen, and one that no time available shortens.
+        homePicks.removeAll { $0.kind == kind && ($0.source.minutes == 0) == (source.minutes == 0) }
+        homePicks.append((kind, source, task))
+        return await task.value
     }
+    private var homePicks: [(kind: IPTVMediaKind, source: HomeSource, task: Task<(items: [IPTVItem], newest: Bool), Never>)] = []
     /// The channels of the category seen last, or of the first one of the
     /// country of the user; of several where they are small, and then without
     /// the name of any.
@@ -1217,7 +1352,7 @@ final class IPTVLibrary: ObservableObject {
             // A query that 0.9.6 kept with a section is not shown again: the
             // title it remembers is judged on what the section will show.
             if Self.searchHasAScreen { stored.search = "" }
-            let saved = loadedKinds.contains(contentKind) ? stored.validated(kind: contentKind, index: catalogIndex, presets: presets) : stored
+            let saved = loadedKinds.contains(contentKind) ? stored.validated(kind: contentKind, index: catalogIndex, presets: presets, lists: autoLists + ruleLists) : stored
             applyBrowsingState(saved)
             browsingContext = (sourceID, contentKind)
         } else {
@@ -1275,6 +1410,7 @@ final class IPTVLibrary: ObservableObject {
         // A list of favourites, a section of the dock and « À reprendre » show all they hold:
         // the languages kept of a kind sort its catalogue, not what the user kept (David, 10/12).
         let country = searchScreen ? advancedLanguages : (membership != nil || continueOnly ? [] : countryCodes)
+        let sequence = membership == nil || dockMembership != nil ? nil : selectedPresetID.flatMap(gridOrder)
         let query = advancedQuery.hasFilters ? advancedQuery : nil, history = sessionHistory, anchors = historyAnchors
         let order = searchScreen ? (advancedOrder ?? keptOrder(for: kind)) : keptOrder(for: kind)
         let base = catalogIndex.unfiltered(kind)
@@ -1331,7 +1467,7 @@ final class IPTVLibrary: ObservableObject {
             // The search sorts what it keeps when an order is chosen (lot C):
             // on a modest machine the sort owes the remote its cores first
             // (lot C2, as P3), and a cancelled search stops between tranches.
-            let worker = Task.detached(priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) { try index.matching(kind:kind,search:term,membership:membership,countryCodes:country,order:order,query:query,history:history,historyAnchors:anchors) }
+            let worker = Task.detached(priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) { try index.matching(kind:kind,search:term,membership:membership,countryCodes:country,order:order,query:query,history:history,historyAnchors:anchors,sequence:sequence) }
             let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
             guard let self, !Task.isCancelled, self.filterToken == token else { return }
             if let result { self.catalogResults = result }
@@ -1412,6 +1548,8 @@ final class IPTVLibrary: ObservableObject {
         restoreWorkReferences()
         personalRevision = UUID()
         rebuildRuleLists()
+        loadedCatalogSourceID = selectedSourceID
+        rebuildAutoLists()
         if let source = selectedSourceID, !personalProfile.isChild {
             changesTask?.cancel()
             changesTask = Task {
@@ -1420,7 +1558,6 @@ final class IPTVLibrary: ObservableObject {
                 if (catalogueChanges?.observedAt ?? .distantPast) <= (saved?.observedAt ?? .distantPast) { catalogueChanges = saved }
             }
         }
-        loadedCatalogSourceID = selectedSourceID
         detailCache.removeAll(); detailOrder.removeAll(); orderCache.removeAll()
         restoringBrowsing = true
         reconcileCatalog(index.items)
@@ -1502,6 +1639,7 @@ final class IPTVLibrary: ObservableObject {
 
     private func clearCatalog() {
         ruleLists = []; ruleOrder = [:]; rulesTask?.cancel(); changesTask?.cancel(); catalogueChanges = nil
+        clearAutoLists()
         projectionTask?.cancel(); providerIndex = nil; replayPermits.removeAll(); episodeParents.removeAll()
         favoriteCounts.removeAll()
         loadedCatalogSourceID = nil
@@ -2502,6 +2640,12 @@ final class IPTVLibrary: ObservableObject {
 
     /// Shows or hides a list of favourites as a folder of the dock.
     func setDockStack(_ listID: String, shown: Bool) {
+        if let shelf = AutoShelf(listID: listID) {
+            var next = autoShelves
+            next.put(shelf, shown ? .dock : .lists)
+            setAutoShelves(next)
+            return
+        }
         guard dockShelf.showsStack(listID) != shown, !shown || presets.list(id: listID) != nil else { return }
         dockShelf.setStack(listID, shown: shown)
         persistDock()
@@ -2512,6 +2656,7 @@ final class IPTVLibrary: ObservableObject {
         guard dockShelf.recents.first != shortcut else { return }
         dockShelf.visit(shortcut)
         persistDock()
+        rebuildAutoLists()
     }
 
     func removeDockShortcut(_ id: String, from sectionID: String) {
@@ -2522,6 +2667,7 @@ final class IPTVLibrary: ObservableObject {
         guard dockShelf.recents.contains(where: { $0.id == id }) else { return }
         dockShelf.forget(recentID: id)
         persistDock()
+        rebuildAutoLists()
     }
 
     private func persistDock() {

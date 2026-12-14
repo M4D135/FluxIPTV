@@ -112,6 +112,40 @@ final class DockShelfTests: XCTestCase {
         XCTAssertFalse(shelf.recents.contains { $0.id == "r10" })
     }
 
+    func testEachKindKeepsItsOwnMemory() {
+        var shelf = DockShelf()
+        shelf.visit(DockShortcut(item: item("film", .movie)))
+        shelf.visit(DockShortcut(item: item("elsewhere", .live, source: other)))
+        // A long evening of zapping drives out neither the films nor another source.
+        for index in 0..<200 { shelf.visit(DockShortcut(item: item("c\(index)", .live))) }
+        XCTAssertTrue(shelf.recents.contains { $0.id == "film" })
+        XCTAssertTrue(shelf.recents.contains { $0.id == "elsewhere" })
+        XCTAssertEqual(shelf.recents.count, DockShelf.recentLimit + 2)
+        // Nor do the episodes of one series drive out the others.
+        let long = item("long", .series, collection: true), short = item("short", .series, collection: true)
+        shelf.visit(DockShortcut(series: short, episode: item("short-1", .series, season: 1, episode: 1)))
+        for index in 1...60 { shelf.visit(DockShortcut(series: long, episode: item("long-\(index)", .series, season: 1, episode: index))) }
+        XCTAssertEqual(shelf.recents.filter { $0.itemID == "long" }.map(\.id), ["long-60", "long-59", "long-58"])
+        XCTAssertTrue(shelf.recents.contains { $0.id == "short-1" })
+    }
+
+    func testTheBarShowsAsManyRecentsAsAskedAndEachSeriesOnce() {
+        var shelf = DockShelf()
+        let series = item("s", .series, collection: true)
+        for index in 0..<10 { shelf.visit(DockShortcut(item: item("c\(index)", .live))) }
+        for index in 1...3 { shelf.visit(DockShortcut(series: series, episode: item("s-\(index)", .series, season: 1, episode: index))) }
+        func recents(_ count: Int, resume: DockShortcut? = nil) -> [String] {
+            shelf.arrangement(destinations: [.live], sourceID: source, lists: [], recentCount: count, resume: resume).entries
+                .compactMap { if case .recent(let shortcut) = $0 { shortcut.id } else { nil } }
+        }
+        XCTAssertEqual(recents(3), ["s-3", "c9", "c8"])
+        XCTAssertEqual(recents(0), [])
+        for count in DockShelf.recentCounts { XCTAssertEqual(recents(count).count, min(count, 11)) }
+        XCTAssertTrue(DockShelf.recentCounts.contains(DockShelf.recentCountDefault))
+        // The episode to resume stands for its series, and is not counted among them.
+        XCTAssertEqual(recents(3, resume: DockShortcut(series: series, episode: item("s-3", .series, season: 1, episode: 3))), ["c9", "c8", "c7"])
+    }
+
     func testTheBarShowsSectionsThenWhatIsInProgressThenFolders() {
         var shelf = DockShelf()
         let channel = DockShortcut(item: item("c1", .live))

@@ -39,6 +39,13 @@ export function dockSlotCount(length, cell, gap, padding, zoom) {
   return Math.max(1, Math.floor((length - padding - zoomAllowance + gap) / (cell + gap)));
 }
 
+/// How large the icons are drawn for that many of them to find their room, down to two thirds of
+/// their size; `slots`: how many the bar holds at a given size.
+export function dockFit(wanted, slots) {
+  for (let percent = 100; percent > 66; percent -= 4) if (slots(percent / 100) >= wanted) return percent / 100;
+  return .66;
+}
+
 export function dockSide() {
   return document.body.matches(".room-home,.is-welcome") ? "bottom" : document.body.dataset.dockPosition || "bottom";
 }
@@ -115,23 +122,43 @@ export function folderFanActions(section, items, open, manage, openFavorites) {
   return actions;
 }
 
-export function renderSections(dock, roomButtons, sections, items, open, manage, openFolder, magnification) {
+/// What an icon kept in the bar is to the home screen: the place whose titles stand above it, and
+/// those titles where the place is a folder. What was watched last is a place of its kind.
+export function keptEntry(section, key, items) {
+  if (section.folder) return { id: "folder-" + section.id, place: "folder-" + section.id, name: section.name,
+    items: section.items || section.keys.map(key => items.get(key)).filter(Boolean) };
+  const item = items.get(key);
+  if (section.id === "activity") {
+    const resume = section.resume?.key === key;
+    return { id: "activity-" + key, place: resume ? "resume" : "recents-" + item.kind, item, ...(resume ? { progress: section.resume.progress } : {}) };
+  }
+  return { id: section.id + "-" + key, place: "folder-" + section.id, item, section: section.name,
+    items: section.keys.map(key => items.get(key)).filter(Boolean) };
+}
+/// « Autres » : the titles that found no room in the bar, then the folders.
+export function restEntry(hidden) {
+  const kept = hidden.map(entry => entry.kept).filter(Boolean);
+  return { id: "more", place: "more", count: hidden.length, items: kept.filter(entry => entry.item).map(entry => entry.item),
+    inside: kept.filter(entry => !entry.item).map(entry => ({ id: entry.id, name: entry.name, items: entry.items })) };
+}
+
+/// `room`: how many icons the bar may hold where the screen has the place for them. Beyond the
+/// twelve of every bar, more of the titles watched last were asked for: those of the home screen
+/// draw closer before any goes into « Autres », so that the number chosen is the number seen.
+export function renderSections(dock, roomButtons, sections, items, open, manage, openFolder, magnification, room = () => 12) {
   const entries = roomButtons.map(node => ({
     label: node.getAttribute("aria-label"), icon: rooms[node.dataset.room].icon,
     node, run: () => node.click(),
   }));
-  function shortcut(item) {
-    return shortcutAction(item, open, manage);
-  }
   for (const section of sections) {
     if (section.folder) {
-      entries.push({ label: section.name, icon: "folder", run: anchor => {
+      entries.push({ label: section.name, icon: "folder", kept: keptEntry(section, "", items), run: anchor => {
         fan(dock, anchor, section.name, folderFanActions(section, items, open, manage, openFolder));
       } });
     } else {
       for (const key of section.keys) {
         const item = items.get(key);
-        if (item) entries.push(shortcut(item));
+        if (item) entries.push({ ...shortcutAction(item, open, manage), kept: keptEntry(section, key, items) });
       }
     }
   }
@@ -144,6 +171,7 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
     if (artwork) picture.append(image(artwork));
     node.append(picture, el("span", entry.label, "dock-label"));
     node.setAttribute("aria-label", entry.label);
+    if (entry.kept) node.kept = entry.kept;
     if (entry.edit) {
       const edit = e => { e.preventDefault(); entry.edit(); };
       node.oncontextmenu = edit;
@@ -154,10 +182,13 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
   }
   let lastLayout;
   function fit() {
-    const box = dock.getBoundingClientRect();
-    if (!box.width) return;
     const side = dockSide(), vertical = side === "trailing" || side === "leading";
     const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+    const draws = room() > 12 && w > 720 && document.body.matches(".room-home,.is-welcome");
+    dock.style.removeProperty("--dock-fit");
+    dock.classList.toggle("is-full", draws);
+    const box = dock.getBoundingClientRect();
+    if (!box.width) return;
     const css = getComputedStyle(dock), pad = 8;
     let length = vertical ? Math.min(h - 2 * pad, parseFloat(css.maxHeight) || h) : Math.min(w - 2 * pad, parseFloat(css.maxWidth) || w);
     for (const control of document.querySelectorAll("#zones")) {
@@ -178,13 +209,16 @@ export function renderSections(dock, roomButtons, sections, items, open, manage,
       : parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
     const strength = ({off: 0, light: 1, normal: 1.55, strong: 2.1, maximum: 2.7}[magnification()] ?? 1.55)
       * (document.body.matches(".room-home,.is-welcome") ? .36 : .42);
-    const count = Math.min(entries.length, vertical ? 9 : 12, dockSlotCount(length, cell, parseFloat(vertical ? css.rowGap : css.columnGap) || 0, padding + 2, vertical ? 0 : strength));
+    const gap = parseFloat(vertical ? css.rowGap : css.columnGap) || 0, most = Math.min(entries.length, vertical ? 9 : room());
+    const slots = size => dockSlotCount(length, cell * size, gap * size, padding + 2, vertical ? 0 : strength);
+    const size = draws ? dockFit(most, slots) : 1, count = Math.min(most, slots(size));
+    if (size < 1) dock.style.setProperty("--dock-fit", size);
     const signature = side + "-" + count;
     if (signature === lastLayout) return;
     lastLayout = signature;
     const overflow = count < entries.length, limit = overflow ? count - 1 : count;
     const nodes = entries.slice(0, limit).map(tile);
-    if (overflow) nodes.push(tile({ label: t("Autres"), icon: "list",
+    if (overflow) nodes.push(tile({ label: t("Autres"), icon: "list", kept: restEntry(entries.slice(limit)),
       run: anchor => fan(dock, anchor, t("Autres"), entries.slice(limit)) }));
     const focused = document.activeElement;
     const hadFocus = dock.contains(focused);

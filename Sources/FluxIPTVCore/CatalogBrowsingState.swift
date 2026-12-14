@@ -32,7 +32,9 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
 
     /// Call only with the completed source catalogue, never with a temporary
     /// empty/search result. A search with no matches must not forget a category.
-    public func validated(kind: IPTVMediaKind, index: CatalogIndex, presets: FavoritePresets) -> Self {
+    /// - Parameter lists: those that fill themselves, beside the lists of the user.
+    public func validated(kind: IPTVMediaKind, index: CatalogIndex, presets: FavoritePresets, lists: [FavoritePreset] = []) -> Self {
+        func list(_ id: String) -> FavoritePreset? { presets.list(id: id) ?? lists.first { $0.id == id } }
         var result = self
         result.catalogPage = max(0, result.catalogPage)
         let available = kind == .live ? index.liveCountries.map(\.code) : index.languages(for: kind).map(\.code)
@@ -41,7 +43,7 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
         if let group = result.group, index.facetCount(kind, group: group, codes: result.countryCodes) == 0 {
             result.group = nil
         }
-        if let id = result.presetID, presets.list(id: id)?.kind != kind { result.presetID = nil }
+        if let id = result.presetID, list(id)?.kind != kind { result.presetID = nil }
         if kind != .movie || result.presetID != nil { result.continueOnly = false }
         if let id = result.browseItemID {
             let item = complete.all.item(id: id)
@@ -50,7 +52,7 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
                 (result.group == nil || result.group == $0.group)
                     && index.includes($0, codes: result.countryCodes)
                     && (term.isEmpty || CatalogSearch.matches($0.name, term: term) || CatalogSearch.matches($0.group, term: term))
-                    && (result.presetID.flatMap { presets.list(id: $0) }?.itemIDs.contains($0.id) ?? true)
+                    && (result.presetID.flatMap(list)?.itemIDs.contains($0.id) ?? true)
             } ?? false
             if !matches { result.browseItemID = nil; result.catalogPage = 0 }
         }

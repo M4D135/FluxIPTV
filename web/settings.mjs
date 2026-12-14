@@ -368,7 +368,7 @@ export function settings(ctx, section, change) {
     }));
     card(uiText("Raccourcis et dossiers"), uiText("Ajoutez une chaîne, un film ou une série depuis « Favoris, listes et dock ». Un dossier regroupe plusieurs titres sous une seule icône."));
     toggle(uiText("Afficher la vidéo en cours"), "dockResume");
-    toggle(uiText("Afficher les récents"), "dockRecents");
+    choice(uiText("Derniers titres regardés"), "dockRecentCount", [["0", uiText("Aucun")], ...["3", "5", "8", "12"].map(n => [n, n])]);
     for (const folder of readSections().filter(entry => entry.folder)) {
       const row = el("div", null, "setting-row dock-folder-row");
       const name = el("span", folder.name);

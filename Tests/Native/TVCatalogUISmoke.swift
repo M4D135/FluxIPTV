@@ -669,7 +669,7 @@ private enum JournalFixture {
         case "player-tracks": return "track-audio-a1"
         // The desk: the bar of the home screen, the destination of the
         // settings, the channel on screen in the list of the player.
-        case "home", "home-full", "home-full-dock": return "navigation-tab-live"
+        case "home", "home-full", "home-full-dock", "home-kept": return "navigation-tab-live"
         // The list is being asked of its provider: the panel over the home screen.
         case "loading", "loading-guide", "loading-ondemand": return ListLoadingPanel.cancelID
         // Without a catalogue the remote starts on the first control of the column.
@@ -697,7 +697,7 @@ private enum JournalFixture {
         case "home", "home-full": return CGSize(width: 150, height: 150)
         case "loading", "loading-guide", "loading-ondemand": return CGSize(width: 400, height: 60)
         // Its one full bar keeps icons larger than those of the dock.
-        case "dock-home", "home-full-dock": return CGSize(width: 100, height: 100)
+        case "dock-home", "home-full-dock", "home-kept": return CGSize(width: 100, height: 100)
         // A title of the open folder: the size of an icon of the dock.
         case "dock-folder": return CGSize(width: 76, height: 48)
         case "settings", "settings-list", "settings-appearance", "settings-graphics", "settings-graphics-light", "settings-remote", "settings-diagnostic", "player-settings": return CGSize(width: 240, height: 48)
@@ -765,7 +765,9 @@ private enum JournalFixture {
     /// "home-full": the home screen of somebody who uses the application,
     /// with the programmes of its channels, films and series that have
     /// covers, lists, searches, and films left unfinished.
-    static let homeScenarios = ["home-full", "home-full-dock"]
+    /// "home-kept": the same, with a folder in its bar that holds another, a
+    /// library that fills itself, and what was watched last of each kind.
+    static let homeScenarios = ["home-full", "home-full-dock", "home-kept"]
     var furnishesHome: Bool { Self.homeScenarios.contains(scenario) }
 
     var countryCode: String? {
@@ -1672,6 +1674,24 @@ private enum JournalFixture {
                          seasonNumber: number, episodeNumber: episode)
             })
         }, for: series)
+        if ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "home-kept" {
+            guard let evening = library.createDockSection(name: "Soirée", folded: true),
+                  let classics = library.createDockSection(name: "Classiques", folded: true, in: evening) else {
+                throw TVCatalogUIFailure.assertion("The home fixture could not make its folders.")
+            }
+            try require(library.assignDock(DockShortcut(item: try title("home-movie-4")), to: [evening])
+                        && library.assignDock(DockShortcut(series: series, season: 2), to: [evening])
+                        && library.assignDock(DockShortcut(item: try title("fixture-guide-5")), to: [evening])
+                        && library.assignDock(DockShortcut(item: try title("home-movie-13")), to: [classics])
+                        && library.assignDock(DockShortcut(item: try title("home-series-1")), to: [classics]),
+                        "The home fixture could not fill its folders.")
+            let episode = IPTVItem(id: "home-series-0-s1-e2", sourceID: series.sourceID, name: "Chapitre 2", group: series.group, logoURL: nil, kind: .series,
+                                   directURL: nil, xtreamStreamID: nil, fileExtension: nil, seasonNumber: 1, episodeNumber: 2)
+            for shortcut in [DockShortcut(item: try title("home-movie-2")), DockShortcut(item: try title("fixture-guide-2")),
+                             DockShortcut(series: series, episode: episode), DockShortcut(item: try title("fixture-guide-9")),
+                             DockShortcut(item: try title("home-movie-6"))] { library.visitDock(shortcut) }
+            return
+        }
         guard ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "home-full-dock" else { return }
         try require(library.assignDock(DockShortcut(item: try title("fixture-guide-5")), to: [DockShelf.defaultSectionID])
                     && library.assignDock(DockShortcut(item: try title("home-movie-6")), to: [DockShelf.defaultSectionID])
@@ -1782,6 +1802,11 @@ private enum JournalFixture {
         // The player-settings flow changes this switch. Each launch starts
         // from the normal enabled default and can still toggle it.
         UserDefaults.standard.removeObject(forKey: "fluxiptv.resumeEnabled")
+        // So do the flows that choose how many of the titles watched last the
+        // bar shows, and where the libraries that fill themselves stand.
+        UserDefaults.standard.removeObject(forKey: DockShelf.recentCountKey)
+        UserDefaults.standard.set(ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "home-kept" ? "15;newFilms=dock" : nil,
+                                  forKey: AutoShelves.storageKey)
         UserDefaults.standard.removeObject(forKey: RemoteKeyPreferences.storageKey)
         // Exercise saved custom bindings through real XCUIRemote events.
         // This is the isolated fixture bundle, before the production router

@@ -3245,6 +3245,145 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE the home screen showed what its icons lead to, the remote walked it, and what a tile opened came back to it")
     }
 
+    /// "quand on survole les derniers regardé serie film ou tv on affiche en
+    /// grand la liste des derniers vus pas les elements de la categorie […]
+    /// quand on survole un dossier dans le dock on doit voir son contenu en
+    /// grand aussi" (David, 14/12). What the user keeps in the bar shows its
+    /// own titles above it, each icon the remote rests on; the remote walks
+    /// them, and what one of them opened comes back to it.
+    @MainActor
+    func testTheHomeScreenShowsWhatWasWatchedAndWhatAFolderHolds() {
+        let app = launch("home-kept")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let home = element("desk-home-screen", in: app), headline = element("home-headline", in: app)
+        func icon(_ name: String) -> XCUIElement { element("navigation-dock-" + name, in: app) }
+        func tile(_ place: String, _ name: String) -> XCUIElement { element("home-tile-\(place)-\(name)", in: app) }
+        /// The places of a folder are named by its identifier.
+        func kept(_ name: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "home-tile-folder.", "-" + name)).firstMatch
+        }
+        let category = tile("movie", "home-movie-0")
+        assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+
+        // The film left unfinished: what can be taken up again comes first.
+        move(.right, to: icon("resume-home-movie-8"), maximumPresses: 8, in: app)
+        XCTAssertTrue(appears(tile("resume", "home-movie-8")))
+        XCTAssertTrue(tile("resume", "home-movie-3").exists, "Everything left unfinished stands there.")
+        assertCondition("exists == false", on: category, in: app)
+        retainScreenshot("accueil-30-a-reprendre", in: app)
+
+        // A film watched last: the films watched last, not those of the list.
+        remote.press(.right)
+        assertFocus(icon("recent-home-movie-6"), in: app)
+        XCTAssertTrue(appears(tile("recents.movie", "home-movie-6")))
+        for name in ["home-movie-2", "fixture-guide-9", "home-series-0"] {
+            XCTAssertTrue(tile("recents.movie", name).exists, "\(name) was watched too.")
+        }
+        XCTAssertFalse(tile("recents.movie", "home-movie-0").exists, "A film that was never watched does not stand among them.")
+        assertCondition("exists == false", on: category, in: app)
+        retainScreenshot("accueil-31-derniers-films", in: app)
+        remote.press(.up)
+        assertFocus(tile("recents.movie", "home-movie-6"), logical: "home-tile-recents.movie-home-movie-6", in: app)
+        remote.press(.right)
+        assertFocus(tile("recents.movie", "home-movie-2"), logical: "home-tile-recents.movie-home-movie-2", in: app)
+        retainScreenshot("accueil-32-dans-les-derniers", in: app)
+        remote.press(.down)
+        assertFocus(icon("recent-home-movie-6"), in: app)
+
+        // A channel watched last: the channels first.
+        remote.press(.right)
+        assertFocus(icon("recent-fixture-guide-9"), in: app)
+        XCTAssertTrue(appears(tile("recents.live", "fixture-guide-9")))
+        XCTAssertTrue(tile("recents.live", "fixture-guide-2").exists)
+        assertCondition("exists == false", on: tile("recents.movie", "home-movie-6"), in: app)
+        retainScreenshot("accueil-33-dernieres-chaines", in: app)
+
+        // An episode watched last: its series, with the number of the episode.
+        remote.press(.right)
+        assertFocus(icon("recent-home-series-0-s1-e2"), in: app)
+        XCTAssertTrue(appears(tile("recents.series", "home-series-0")))
+        retainScreenshot("accueil-34-dernieres-series", in: app)
+
+        // A folder: what it keeps, by kind, then the folder inside it.
+        move(.right, to: app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "navigation-dock-folder-")).firstMatch, maximumPresses: 3, in: app)
+        XCTAssertTrue(appears(kept("home-movie-4")))
+        for name in ["fixture-guide-5", "home-movie-13", "home-series-1"] { XCTAssertTrue(kept(name).exists, "\(name) is in the folder.") }
+        XCTAssertFalse(kept("home-movie-0").exists)
+        retainScreenshot("accueil-35-dossier", in: app)
+        remote.press(.up)
+        assertFocus(kept("home-movie-4"), in: app)
+        XCTAssertTrue(headline.exists)
+        remote.press(.select)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        remote.press(.menu)
+        assertCondition("exists == true", on: home, in: app)
+        assertFocus(kept("home-movie-4"), in: app)
+        retainScreenshot("accueil-36-retour-au-dossier", in: app)
+        remote.press(.menu)
+        assertFocus(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "navigation-dock-folder-")).firstMatch, in: app)
+
+        // A library that fills itself, in the bar: the films that came last.
+        move(.right, to: icon("stack-auto:newFilms"), maximumPresses: 3, in: app)
+        let newest = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "home-tile-list.", "-home-movie-0")).firstMatch
+        XCTAssertTrue(appears(newest))
+        retainScreenshot("accueil-37-bibliotheque", in: app)
+        remote.press(.up)
+        assertFocus(newest, in: app)
+
+        // The destinations keep their own shelves.
+        remote.press(.down)
+        walkDock(to: element("navigation-tab-movie", in: app), in: app)
+        XCTAssertTrue(appears(category))
+        assertCondition("exists == false", on: newest, in: app)
+        print("PASS: TV_REMOTE above each icon kept in the bar the home screen showed what was watched last, or what its folder held; the remote walked it and came back to it")
+    }
+
+    /// "on doit choisir les combien de n derniers on affiche aussi dans le
+    /// dock" (David, 14/12): the number of titles watched last, and the
+    /// libraries that fill themselves, are chosen in Réglages › Dock, where
+    /// the icon of such a library leads when it is held.
+    @MainActor
+    func testHowManyWatchedTitlesTheDockShowsIsChosenInTheSettings() {
+        let app = launch("home-kept")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        func icon(_ name: String) -> XCUIElement { element("navigation-dock-" + name, in: app) }
+        let library = icon("stack-auto:newFilms")
+        assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+        XCTAssertFalse(icon("recent-fixture-guide-2").exists, "Three of them stand in the bar, as before.")
+        move(.right, to: library, maximumPresses: 14, in: app)
+        remote.press(.select, forDuration: 1.2)
+        assertFocus(element("settings-page-dock", in: app), in: app)
+        remote.press(.right)
+        // Down comes into a row of choices on the one that stands below.
+        func choose(_ choice: String, of row: String) {
+            let held = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND hasFocus == true", row + " : ")).firstMatch
+            for _ in 0..<40 where !held.exists {
+                remote.press(.down)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5 * Self.patience))
+            }
+            let wanted = app.buttons[row + " : " + choice].firstMatch
+            for _ in 0..<5 where !holdsFocus(wanted) { remote.press(.right) }
+            for _ in 0..<5 where !holdsFocus(wanted) { remote.press(.left) }
+            assertFocus(wanted, in: app)
+            remote.press(.select)
+            assertCondition(NSPredicate(format: "value == %@", "Sélectionné"), on: wanted, in: app)
+        }
+        choose("5", of: "Derniers titres regardés")
+        retainScreenshot("accueil-40-combien-de-derniers", in: app)
+        choose("Listes et dock", of: "Derniers films vus")
+        retainScreenshot("accueil-41-bibliotheques-automatiques", in: app)
+        remote.press(.menu)
+        for _ in 0..<3 where !element("desk-home-screen", in: app).exists { remote.press(.menu) }
+        assertCondition("exists == true", on: element("desk-home-screen", in: app), in: app)
+        XCTAssertTrue(appears(icon("recent-fixture-guide-2")), "Five of them stand in the bar now.")
+        XCTAssertTrue(icon("recent-home-movie-2").exists)
+        XCTAssertTrue(icon("stack-auto:watchedFilms").exists || icon("more").exists, "The library stands in the bar, or in Autres.")
+        retainScreenshot("accueil-42-cinq-derniers", in: app)
+        print("PASS: TV_REMOTE the number of titles watched last and the libraries that fill themselves were chosen in the settings, and the bar followed")
+    }
+
     /// A channel of the home screen goes on in the player, and Menu comes
     /// back to its tile.
     @MainActor
@@ -3822,8 +3961,23 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: row(57), in: app)
         assertFocus(channels, in: app)
+        // "guide tv le bouton je le verrai bien dans la barre a coté liste
+        // des chaines" (David, 14/12): the next key opens the guide over the
+        // picture, and Menu returns to it.
+        let guide = element("player-guide-tv", in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(guide, in: app)
+        XCTAssertEqual(guide.label, "Guide TV")
+        retainScreenshot("zap-03-guide-key-beside-the-channels", in: app)
+        XCUIRemote.shared.press(.select)
+        assertCondition("exists == true", on: element("guide-close", in: app), in: app)
+        assertCondition("exists == false", on: guide, in: app)
+        retainScreenshot("zap-03-guide-over-the-picture", in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: element("guide-close", in: app), in: app)
+        assertFocus(guide, in: app)
         // Suivante changes channel and keeps the remote, to go on.
-        move(.right, to: next, maximumPresses: 4, in: app)
+        move(.right, to: next, maximumPresses: 5, in: app)
         XCUIRemote.shared.press(.select)
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         assertFocus(next, in: app)

@@ -874,6 +874,20 @@ public struct CatalogIndex: Sendable {
             return positions
         }
     }
+    /// The positions of a list in the order it names its titles: each version
+    /// of a work at the place of the one it names, what it does not name last.
+    private func sequencedPositions(_ positions: [Int], of kind: IPTVMediaKind, as sequence: [String]) throws -> [Int] {
+        guard let items = kinds[kind]?.all.items else { return positions }
+        var titles: [String: Int] = [:], works: [Int32: Int] = [:]
+        for (rank, id) in sequence.enumerated() {
+            if titles[id] == nil { titles[id] = rank }
+            if let place = all.places[id], let work = versions.work(at: place), works[work] == nil { works[work] = rank }
+        }
+        let ranks = positions.map { position in
+            titles[items[position].id] ?? versions.work(at: items.place(position)).flatMap { works[$0] } ?? sequence.count
+        }
+        return try sortedPositions(Array(positions.indices)) { ranks[$0] != ranks[$1] ? ranks[$0] < ranks[$1] : $0 < $1 }.map { positions[$0] }
+    }
     /// A sort that yields to cancellation between tranches, as the sweep of
     /// the search yields (lot C2, mission 0.9.64): a press of the remote
     /// cancels the sort behind the screen, and an A8 core owes no seconds of
@@ -919,8 +933,11 @@ public struct CatalogIndex: Sendable {
         try matching(kind: kind, search: search, membership: membership, countryCodes: countryCode.map { [$0] } ?? [], order: order)
     }
 
+    /// - Parameter sequence: the titles of a list that keeps an order of its
+    ///   own, as what was watched last: it comes before `order`.
     public func matching(kind: IPTVMediaKind, search: String, membership: Set<String>? = nil, countryCodes: Set<String>, order: CatalogOrder = .provider,
-                         query: CatalogQuery? = nil, history: ViewingHistory = ViewingHistory(), historyAnchors: [String: String] = [:]) throws -> CatalogResults {
+                         query: CatalogQuery? = nil, history: ViewingHistory = ViewingHistory(), historyAnchors: [String: String] = [:],
+                         sequence: [String]? = nil) throws -> CatalogResults {
         guard let base = kinds[kind] else { return CatalogResults(kind: kind) }
         let needle = CatalogSearch.fold(search.trimmingCharacters(in: .whitespacesAndNewlines))
         if needle.isEmpty && membership == nil && countryCodes.isEmpty && query == nil { return try unfiltered(kind, order: order) }
@@ -954,18 +971,19 @@ public struct CatalogIndex: Sendable {
         // the page sorts its rows (web/app.mjs); the list of the provider
         // keeps the places it was built with, without a new table. The
         // sorted list keeps places, not copies of its titles (lot C2).
-        let kept = order == .provider ? found : try orderedPositions(found, of: kind, by: order)
+        let ordered = sequence != nil || order != .provider
+        let kept = try sequence.map { try sequencedPositions(found, of: kind, as: $0) }
+            ?? (ordered ? orderedPositions(found, of: kind, by: order) : found)
         if repeated {
-            if order != .provider {
+            if ordered {
                 let works = Set(zip(found, stands).lazy.filter { $0.1 }.map { $0.0 })
                 stands = kept.map { works.contains($0) }
             }
-            return results(kind, base: base.all.items, positions: kept, stands: stands, ordered: order != .provider,
+            return results(kind, base: base.all.items, positions: kept, stands: stands, ordered: ordered,
                            groups: numbered, places: all.places)
         }
         return CatalogResults(kind: kind,
-                              all: CatalogSlice(items: order == .provider ? base.all.items.picking(found)
-                                                                          : base.all.items.pickingInOrder(kept),
+                              all: CatalogSlice(items: ordered ? base.all.items.pickingInOrder(kept) : base.all.items.picking(found),
                                                 places: all.places),
                               groups: numbered, positions: kept)
     }

@@ -535,13 +535,13 @@ body[data-focus-look="ring"] .dock-item.magnified .dock-tile {
 }
 :is(.room-home, .is-welcome) #dock {
   min-height: calc(101 * var(--s));
-  gap: calc(8 * var(--s));
+  gap: calc(8 * var(--s) * var(--dock-fit, 1));
   padding: calc(10 * var(--s)) calc(18 * var(--s)) calc(17 * var(--s));
   border-radius: calc(25 * var(--s));
 }
 :is(.room-home, .is-welcome) .dock-item {
-  --cell: calc(71 * var(--s));
-  --tile: calc(52 * var(--s));
+  --cell: calc(71 * var(--s) * var(--dock-fit, 1));
+  --tile: calc(52 * var(--s) * var(--dock-fit, 1));
   gap: calc(6 * var(--s));
 }
 :is(.room-home, .is-welcome) .dock-label {
@@ -1966,9 +1966,11 @@ body[data-dock="off"]:not(.room-home) #dock { display: none; }
   white-space: nowrap;
 }
 :is(.room-home, .is-welcome) #dock {
-  height: calc(101 * var(--s));
+  height: calc((49 + 52 * var(--dock-fit, 1)) * var(--s));
   min-height: 0;
 }
+/* More of the titles watched last than the first three: the bar takes the width of the screen (`dockFit`). */
+:is(.room-home, .is-welcome) #dock.is-full { max-width: 96vw; }
 .media-item[aria-selected="true"] .sleeve {
   box-shadow: 0 2px 6px #0005;
 }

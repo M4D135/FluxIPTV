@@ -242,7 +242,9 @@ import UIKit.UIGestureRecognizerSubclass
             preferences.resolution(for: .init("remote." + $0), on: Self.platform) != .native
         }
     }
-    @discardableResult func receiveMove(_ direction: MoveCommandDirection) -> Bool {
+    /// `judged`: the slide that says it has been found long enough (`ZapSlide`).
+    @discardableResult func receiveMove(_ direction: MoveCommandDirection, judged: Bool = false) -> Bool {
+        if !judged, FluxPointerState.shared.judgesSlide(direction) { return true }
         let intent: RemoteKeyAction
         switch direction {
         case .up: intent = .up

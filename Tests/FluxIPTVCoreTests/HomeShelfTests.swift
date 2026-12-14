@@ -81,6 +81,11 @@ final class HomeShelfTests: XCTestCase {
         XCTAssertFalse(plain.newest)
         XCTAssertEqual(plain.items.count, 16)
         XCTAssertEqual(HomePicks.titles(of: (0..<60).map { title("\($0)", name: "Film \($0)", picture: false) }, day: 1).items.count, 16)
+        // A library of new titles asks for more of the last that came, not for more titles of the day.
+        let many = HomePicks.titles(of: panel, day: 1, newest: 30) { $0.group.hasPrefix("FR") }
+        XCTAssertEqual(many.items.map(\.id), (0..<30).reversed().map(String.init))
+        XCTAssertEqual(Array(many.items.prefix(16)), french.items)
+        XCTAssertEqual(HomePicks.titles(of: (0..<60).map { title("\($0)", name: "Film \($0)") }, day: 1, newest: 30).items, plain.items)
         // A few titles only.
         XCTAssertEqual(HomePicks.titles(of: [title("1", name: "Un", number: "1"), title("2", name: "Deux", number: "2")], day: 1).items.map(\.id), ["2", "1"])
         XCTAssertTrue(HomePicks.titles(of: [IPTVItem](), day: 1).items.isEmpty)
