@@ -316,7 +316,7 @@ function savePref(k, v) {
     return;
   }
   applyPrefs();
-  if (k === "dockOrder" || k === "dockRecents" || k === "dockResume") drawDock();
+  if (k === "dockOrder" || k === "dockRecents" || k === "dockResume") drawDock(true);
   if (k === "magnify") highlightDock(dock.querySelector(".magnified"));
   if (route() === "reglages") dress("reglages");
 }
@@ -1252,7 +1252,7 @@ async function openCollection(item) {
     if (history.state?.fluxCollection) history.back();
     if (source !== origin || route() !== path || dialog.open) return;
     if (changed) {
-      drawDock();
+      drawDock(true);
       if (homeShelf) void readHome();
       if (rooms[path]?.kind || path === "favoris" || path === "recherche") await browse(path);
     }
@@ -1486,9 +1486,27 @@ dock.addEventListener("focusout", e => {
 });
 let dockRevision = 0;
 let disposeDockLayout;
-async function drawDock() {
+/** What the remote holds in the dock, by its name. A dock drawn again gives it back: a room at
+    once, a shortcut when the list that names it is read; its room stands in for it meanwhile. */
+let dockHeld = null;
+const dockName = item => item.dataset.room || item.getAttribute("aria-label");
+function holdDock() {
+  const item = document.activeElement?.closest("#dock .dock-item");
+  if (!item || !tvRemote && !item.matches(focusSelector)) dockHeld = null;
+  else if (item !== dockHeld?.stand) dockHeld = { name: dockName(item) };
+}
+function giveDockBack(last) {
+  const active = document.activeElement;
+  if (!dockHeld || active !== document.body && active !== dockHeld.stand) { dockHeld = null; return; }
+  const own = [...dock.children].find(item => dockName(item) === dockHeld.name);
+  (dockHeld.stand = own || preferredDockItem())?.focus({ preventScroll: true });
+  if (own || last) dockHeld = null;
+}
+/** `held`: the same screen draws it again. A screen that opens gives the remote its own place. */
+async function drawDock(held = false) {
   const revision = ++dockRevision;
   const path = route();
+  if (held) holdDock(); else dockHeld = null;
   disposeDockLayout?.();
   dock.replaceChildren();
   for (const k of dockOrder(prefs.dockOrder)) {
@@ -1552,7 +1570,9 @@ async function drawDock() {
   const activity = recent.length && (prefs.dockResume === "on" || prefs.dockRecents === "on");
   const profile = library.activeProfile, disabled = new Set(storeGet("disabledShelves",[]));
   const personal = [...profile.collections,...profile.smartShelves.filter(r=>r.enabled !== false && !disabled.has(r.id) && (!r.sourceID || r.sourceID === sourceScope()))];
-  if (source && (personal.length || activity || sections.some(s => s.folder || s.keys.length))) {
+  const shortcuts = source && (personal.length || activity || sections.some(s => s.folder || s.keys.length));
+  giveDockBack(!shortcuts);
+  if (shortcuts) {
     const token = source;
     const items = activity || sections.some(s => s.keys.length) ? await indexItems() : new Map();
     for (const folder of personal) {
@@ -1578,7 +1598,7 @@ async function drawDock() {
       }
       if (keys.size) sections.push({ id: "activity", folder: false, keys: [...keys] });
     }
-    if (revision === dockRevision && source === token && path === route()) install(sections, items);
+    if (revision === dockRevision && source === token && path === route()) { install(sections, items); giveDockBack(true); }
   }
 }
 function welcome() {
@@ -2259,9 +2279,41 @@ function showProgramme(item, again = 120000) {
 }
 let detailLauncher, playerLauncher;
 function restoreLauncher(node) {
-  if (!tvRemote || !node?.isConnected || !node.getClientRects().length) return;
+  if (!tvRemote) return;
   const opened = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
-  if (!opened || opened.contains(node)) node.focus();
+  // What opened it may have been drawn again meanwhile: its screen then has the place of its title.
+  if (holdsRemote(node) && (!opened || opened.contains(node))) node.focus();
+  else placeRemote();
+}
+/** Whether the remote can be on this key. The one of a window that has just closed still says it is. */
+function holdsRemote(key) {
+  return Boolean(key?.isConnected && key !== document.body && key.getClientRects().length && !key.matches(":disabled"));
+}
+/** Gives the remote a place on what is in front, when it has none. */
+function placeRemote() {
+  if (holdsRemote(document.activeElement)) return false;
+  const opened = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
+  const own = opened?.remoteEntry?.();
+  const place = opened ? holdsRemote(own) ? own : Array.from(opened.querySelectorAll("button,a[href],input,select")).find(holdsRemote)
+    : roomEntry() || preferredDockItem();
+  place?.focus();
+  return holdsRemote(document.activeElement);
+}
+// On a television the remote always has a place. What it was on leaves the screen in many ways: a
+// list drawn again, a window that closes, a key that has nothing left to do. The code that draws
+// gives it another one; where it did not, this does, a moment later.
+if (tvRemote) {
+  let wait = 0, lost = false;
+  const look = () => {
+    wait ||= setTimeout(() => {
+      wait = 0;
+      if (holdsRemote(document.activeElement)) lost = false;
+      else if (lost) { lost = false; placeRemote(); }
+      else { lost = true; look(); }
+    }, 350);
+  };
+  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "disabled", "open"] });
+  document.addEventListener("close", look, true);
 }
 async function openPlayer(i) {
   if (!permitted(i)) return;
@@ -2889,9 +2941,14 @@ async function browse(path) {
   top.append(reveal, titles, searchBox);
   top.append(namedButton(uiText("Filtres de recherche"), () => openFilters(kind, path), "search"));
   if (path === "recherche" && kind === "live") top.append(namedButton(uiText("Rechercher dans le guide"),programmeSearch,"clock"));
-  if (!library.activeProfile.isChild) top.append(namedButton(uiText("Sélection multiple"), () => {
-    if (resultSelection) selectionTools(); else { resultSelection = new Map(); browse(path); }
-  }, "list"));
+  if (!library.activeProfile.isChild) {
+    const several = namedButton(uiText("Sélection multiple"), () => {
+      if (resultSelection) selectionTools();
+      else { resultSelection = new Map(); browse(path).then(() => keepRemote("[data-several]")); }
+    }, "list");
+    several.dataset.several = "";
+    top.append(several);
+  }
   if (scope !== "direct") {
     // The list of the provider, A to Z, then the latest added first when the provider dates its
     // titles (« recupere le max d'informations depuis le flux iptv », David, 10/12).
@@ -3492,6 +3549,7 @@ function roomEntry() {
   return (route() === "accueil" && homeShelf?.entry()) || main.querySelector(".welcome-load") || main.querySelector('.media-item[aria-selected="true"]') ||
     main.querySelector(".media-item") || main.querySelector(".sidebar button.selected") || main.querySelector("button");
 }
+let drawnRoute;
 /** `entry` finds the key the remote was on, when the same screen is drawn again. */
 function render(returnToDock = false, entry = undefined) {
   catalogGrid?.destroy(); catalogGrid = null;
@@ -3512,7 +3570,9 @@ function render(returnToDock = false, entry = undefined) {
   $("#home-bar").hidden = !deskHome;
   $("#zones").hidden = deskHome || initial || p === "reglages";
   dress(initial ? "accueil" : p);
-  drawDock();
+  // A list that has just been read again draws the same screen: the remote stays where it is in the dock.
+  drawDock(p === drawnRoute);
+  drawnRoute = p;
   if (p === "reglages") {
     if (library.activeProfile.isChild) section = "Profils";
     main.replaceChildren(
@@ -3606,7 +3666,7 @@ playDialog.addEventListener("close", () => {
   playerLauncher = null;
   nowPlaying = null;
   showProgramme(null);
-  drawDock();
+  drawDock(true);
   if (homeShelf) void readHome();
 });
 const video = $("#player");
@@ -3734,6 +3794,9 @@ document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.isComposing) return;
   if (e.target.closest(".continuous-grid")?.fluxCatalog?.handleKey(e)) return;
   if (homeShelf?.handleKey(e)) return;
+  // What the remote was on has left the screen: the next press gives it a place, never nothing.
+  if (tvRemote && document.activeElement === document.body &&
+      ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].includes(e.key) && placeRemote()) { e.preventDefault(); return; }
   if (tvRemote && (e.keyCode === 461 || e.key === "BrowserBack" || e.key === "GoBack")) {
     e.preventDefault();
     if (e.repeat) return;

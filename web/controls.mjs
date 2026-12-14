@@ -258,6 +258,8 @@ export function mountControls(
       seated = true;
       playback.focus({ preventScroll: true });
     });
+    // A command that leaves with the remote on it gives it to the same one.
+    dialog.remoteEntry = () => playback;
     dialog.addEventListener("keydown", event => {
       if (!dialog.classList.contains("hide-controls")) return;
       // Visible episode controls still own their first key while the transport bar is hidden.

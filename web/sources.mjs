@@ -572,7 +572,8 @@ export function bindSourceForm(setSource, openLoading) {
       } else if (format === "file") {
         const file = $("#playlist").files[0];
         if (!file) throw new Error(uiText("Choisissez un fichier M3U."));
-        config.text = typeof file.text === "function" ? await file.text() : await new Promise((resolve, reject) => {
+        // A file moved since it was chosen is refused in the words of the browser, in its own language.
+        config.text = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result);
           reader.onerror = () => reject(new Error(uiText("La playlist M3U est illisible.")));
