@@ -258,7 +258,8 @@ public enum HomePicks {
         var best: (items: [IPTVItem], newest: Bool) = ([], false)
         for wanted in accepts.map({ [$0, { _ in true }] }) ?? [{ _ in true }] {
             for pictures in [true, false] {
-                let latest = newest(of: titles, limit: most ?? limit, pictures: pictures, accepts: wanted)
+                let latest = (titles as? CatalogItems).map { newest(ofCatalogue: $0, limit: most ?? limit, pictures: pictures, accepts: wanted) }
+                    ?? newest(of: titles, limit: most ?? limit, pictures: pictures, accepts: wanted)
                 if latest.count >= enough { return (latest, true) }
                 if latest.count > best.items.count { best = (latest, true) }
                 let today = ofTheDay(titles, day: day, limit: limit, pictures: pictures, accepts: wanted)
@@ -322,6 +323,24 @@ public enum HomePicks {
             kept.insert((candidate.number, slot), at: low)
         }
         return distinct(kept.map { pool[$0.slot] }, limit: limit)
+    }
+
+    /// The same of a whole catalogue, which tells its titles from the last
+    /// one that came: those that are not shown are not looked at.
+    static func newest(ofCatalogue titles: CatalogItems, limit: Int, pictures: Bool, accepts: (IPTVItem) -> Bool) -> [IPTVItem] {
+        let capacity = limit * spare
+        guard capacity > 0 else { return [] }
+        var adult: [String: Bool] = [:], pool: [IPTVItem] = []
+        for position in titles.latestFirst() {
+            let item = titles[Int(position)]
+            guard item.hasPicture || !pictures else { continue }
+            let hidden = adult[item.group] ?? AdultCategory.matches(item.group)
+            adult[item.group] = hidden
+            guard !hidden, accepts(item) else { continue }
+            pool.append(item)
+            if pool.count == capacity { break }
+        }
+        return distinct(pool, limit: limit)
     }
 
     /// Titles of the day, spread over a catalogue that does not say when they

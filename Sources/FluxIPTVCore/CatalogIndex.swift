@@ -84,6 +84,33 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
     /// The category of the item at `position`, read without copying the item.
     fileprivate func group(at position: Int) -> String { storage[Int(place(position))].group }
 
+    /// The positions of the titles that say when they came, the last ones
+    /// first, and those of one day in their order; with `undated`, the others
+    /// after them. The titles are looked at where they stand, and put in
+    /// order in one go: there are sixty thousand of them, at each launch.
+    func latestFirst(undated: Bool = false) -> [Int32] {
+        var days = [Int32](repeating: -1, count: count), last: Int32 = -1
+        for position in 0..<count {
+            guard let day = storage[Int(place(position))].addedOn else { continue }
+            days[position] = Int32(day)
+            last = Swift.max(last, Int32(day))
+        }
+        guard last >= 0 || undated else { return [] }
+        // Where the titles of each day begin: the last day at 0, those
+        // without a day at the end.
+        var starts = [Int](repeating: 0, count: Int(last) + 3)
+        for day in days { starts[Int(last - day) + 1] += 1 }
+        for day in 1..<starts.count { starts[day] += starts[day - 1] }
+        var order = [Int32](repeating: 0, count: count)
+        for (position, day) in days.enumerated() {
+            let turn = Int(last - day)
+            order[starts[turn]] = Int32(position)
+            starts[turn] += 1
+        }
+        if !undated { order.removeSubrange(starts[Int(last)]...) }
+        return order
+    }
+
     /// The items from `range`, without copying them.
     fileprivate func window(_ range: Range<Int>) -> CatalogItems {
         CatalogItems(storage: storage, picks: picks, lower: lower + range.lowerBound, count: range.count,
@@ -1116,27 +1143,43 @@ extension CatalogIndex {
         }
         for id in ids { if let place = all.places[id] { take(place) } }
         var adult: [String: Bool] = [:]
-        func places(_ kind: IPTVMediaKind) -> [Int32] {
+        /// The first `limit` of those that are worth it, among the titles of
+        /// `kind` at `positions`.
+        func places(_ kind: IPTVMediaKind, _ positions: some Sequence<Int32>, limit: Int = .max) -> [Int32] {
             let titles = unfiltered(kind).all.items, wanted = codes[kind] ?? []
-            return titles.indices.compactMap { position in
-                let place = titles.place(position), item = items[Int(place)]
-                let hidden = adult[item.group] ?? AdultCategory.matches(item.group)
-                adult[item.group] = hidden
-                return hidden || !includes(item, codes: wanted) ? nil : place
+            var found: [Int32] = []
+            for position in positions {
+                guard found.count < limit else { break }
+                let place = titles.place(Int(position)), group = items[Int(place)].group
+                let hidden = adult[group] ?? AdultCategory.matches(group)
+                adult[group] = hidden
+                guard !hidden else { continue }
+                if !wanted.isEmpty {
+                    let language = languageCodes[Int(languageOfPlace[Int(place)])]
+                    guard kind == .live ? liveCountryByGroup[group].map(wanted.contains) ?? false : !language.isEmpty && wanted.contains(language) else { continue }
+                }
+                found.append(place)
             }
+            return found
         }
-        // Stable: two titles of one day keep the order of the provider.
-        func latestFirst(_ places: [Int32]) -> [Int32] {
-            places.map { (place: $0, day: items[Int($0)].addedOn ?? 0) }.enumerated()
-                .sorted { $0.element.day != $1.element.day ? $0.element.day > $1.element.day : $0.offset < $1.offset }
-                .map(\.element.place)
+        func latest(_ kind: IPTVMediaKind) -> [Int32] {
+            guard everything || isDated(kind) else { return [] }
+            return places(kind, unfiltered(kind).all.items.latestFirst(undated: true), limit: everything ? .max : newest)
         }
-        let films = latestFirst(places(.movie)), series = latestFirst(places(.series))
+        let films = latest(.movie), series = latest(.series)
         if isDated(.movie) { films.prefix(newest).forEach(take) }
         if isDated(.series) { series.prefix(newest).forEach(take) }
         guard everything else { return order }
-        places(.live).forEach(take)
-        latestFirst(series + films).forEach(take)
+        places(.live, 0..<Int32(unfiltered(.live).all.items.count)).forEach(take)
+        // Both are in order already: the last day first, the series before
+        // the films of the same day.
+        func day(_ place: Int32) -> UInt16 { items[Int(place)].addedOn ?? 0 }
+        var film = 0
+        for place in series {
+            while film < films.count, day(films[film]) > day(place) { take(films[film]); film += 1 }
+            take(place)
+        }
+        films[film...].forEach(take)
         return order
     }
 }

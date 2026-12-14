@@ -212,4 +212,50 @@ final class HomeShelfTests: XCTestCase {
         XCTAssertNil(shelf.tile(id: "n3"))
         XCTAssertNil(shelf.tile(id: nil))
     }
+
+    /// A whole catalogue is looked at from its last title, a list from its
+    /// first: both must find the same ones.
+    func testAWholeCatalogueTellsTheSameLastTitles() {
+        var state: UInt64 = 914
+        func dice(_ sides: Int) -> Int { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return Int(state % UInt64(sides)) }
+        for size in [0, 1, 5, 40, 900, 4_000] {
+            for days in [1, 12, 700] {
+                let list = (0..<size).map { n in
+                    IPTVItem(id: "\(n)", sourceID: HomeShelfTests.anySource, name: "Titre \(dice(size * 2 + 1))", group: ["FR Films", "EN Films", "XXX", "ES"][dice(4)],
+                             logoURL: dice(5) == 0 ? nil : URL(string: "https://example.org/\(n).jpg"), kind: dice(3) == 0 ? .series : .movie, directURL: nil,
+                             xtreamStreamID: "\(n)", fileExtension: "mkv", addedOn: dice(9) == 0 ? nil : 20_000 - dice(days))
+                }
+                let index = CatalogIndex(list)
+                for kind in [IPTVMediaKind.movie, .series] {
+                    let titles = index.unfiltered(kind).all.items, plain = Array(titles)
+                    for pictures in [true, false] {
+                        for wanted in [{ _ in true }, { $0.group.hasPrefix("FR") }] as [(IPTVItem) -> Bool] {
+                            XCTAssertEqual(HomePicks.newest(ofCatalogue: titles, limit: 30, pictures: pictures, accepts: wanted).map(\.id),
+                                           HomePicks.newest(of: plain, limit: 30, pictures: pictures, accepts: wanted).map(\.id))
+                        }
+                    }
+                    XCTAssertEqual(HomePicks.titles(of: titles, day: 4, newest: 30).items, HomePicks.titles(of: plain, day: 4, newest: 30).items)
+                    let order = titles.indices.sorted { (titles[$0].addedOn ?? 0, $1) > (titles[$1].addedOn ?? 0, $0) }
+                    XCTAssertEqual(titles.latestFirst(undated: true).map(Int.init), order)
+                    XCTAssertEqual(titles.latestFirst().map(Int.init), order.filter { titles[$0].addedOn != nil })
+                }
+                // What is worth keeping ahead, as it was told before.
+                for newest in [3, 150] {
+                    for everything in [false, true] {
+                        func sorted(_ kinds: [IPTVMediaKind]) -> [IPTVItem] {
+                            let titles = kinds.flatMap { Array(index.unfiltered($0).all.items) }.filter { $0.group != "XXX" }
+                            return titles.enumerated().sorted { ($0.element.addedOn ?? 0, $1.offset) > ($1.element.addedOn ?? 0, $0.offset) }.map(\.element)
+                        }
+                        var wanted = Array(list.prefix(2).map(\.id))
+                        for kind in [IPTVMediaKind.movie, .series] where index.isDated(kind) { wanted += sorted([kind]).prefix(newest).map(\.id) }
+                        if everything { wanted += sorted([.series, .movie]).map(\.id) }
+                        var seen = Set<String>()
+                        XCTAssertEqual(index.preparation(first: list.prefix(2).map(\.id), codes: [:], newest: newest, everything: everything).map { index.items[Int($0)].id },
+                                       wanted.filter { seen.insert($0).inserted })
+                    }
+                }
+            }
+        }
+    }
+    private static let anySource = UUID()
 }
