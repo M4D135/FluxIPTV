@@ -61,6 +61,37 @@ private struct BrowseRestoreFocusRequest {
 }
 #endif
 
+#if os(macOS) || os(tvOS)
+/// The home screen and the catalogue stay in their place, out of sight, under
+/// what was opened from them: Back finds them as they were, where each of them
+/// was made again from nothing. While nobody sees them they are not drawn
+/// again either, whatever moves in the player: their number stands still.
+/// Held, not observed: the desk asks for it as it is drawn.
+@MainActor private final class DeskScreens {
+    private var homeTurn = 0, catalogueTurn = 0
+    /// The catalogue was on the screen, or is still there under something.
+    private(set) var holdsCatalogue = false
+    /// What the shelves of the home screen were last made for, on the way back
+    /// from a title: the screen that returns need not make them again.
+    var shelves: FluxScreen.HomeContents?
+
+    func home(shown: Bool) -> Int {
+        if shown { homeTurn &+= 1 }
+        return homeTurn
+    }
+    func catalogue(shown: Bool) -> Int {
+        if shown { catalogueTurn &+= 1 }
+        return catalogueTurn
+    }
+    /// - Parameter covered: what stands over it lets it wait. One that was not
+    ///   on the screen before is not made for that.
+    func placesCatalogue(shown: Bool, covered: Bool) -> Bool {
+        holdsCatalogue = shown || (covered && holdsCatalogue)
+        return holdsCatalogue
+    }
+}
+#endif
+
 #if FLUX_CATALOG_UI_TESTING
 struct CatalogSearchFocusSnapshot {
     let focusID: String?
@@ -341,6 +372,10 @@ struct FluxScreen: View, Equatable {
     @State private var homeTileHover: HomeTile?
     /// The tile of the home screen whose title is open: Back comes home, on it.
     @State private var homeReturn: HomeTileFocus?
+    /// That title is of another kind than the last section: it opens once its
+    /// section has been chosen, in the next update.
+    @State private var homeOpens = false
+    @State private var screens = DeskScreens()
     @State private var guideWatchItem: IPTVItem?
     #endif
     @State private var showingCountries = false
@@ -459,9 +494,6 @@ struct FluxScreen: View, Equatable {
     @State private var heldInfo: (id: String, info: IPTVTitleInfo)?
     @State private var caseExpanded = false
     @State private var returningToCase = false
-    #if os(macOS) || os(tvOS)
-    @State private var keepFilmCatalogue = false
-    #endif
     /// An Apple TV gives the remote back to the sleeve as soon as its fiche
     /// starts to fade, while the fiche is still there (see `putCaseBack`).
     @State private var caseReleasing = false
@@ -6534,8 +6566,9 @@ struct FluxScreen: View, Equatable {
     private func focusWhenBackOnScreen(_ id: String) {
         deskReturnTarget = id
         library.browseItemID = id
-        // The cell that was on screen before left with its page.
-        mountedBrowseFocusTargets.forget(id)
+        // The cell that was on screen before left with its page, unless the
+        // catalogue waited there: it has been told of nothing, and is there.
+        if !screens.holdsCatalogue { mountedBrowseFocusTargets.forget(id) }
         browserHasEnteredFocus = true
         focusID = id
         restoreBrowsingContext()
@@ -6699,6 +6732,10 @@ struct FluxScreen: View, Equatable {
         // matches. A quick second OK must not open one of those stale items.
         guard page != .catalogue || !library.isFiltering else { return }
         cancelBrowsingRestore()
+        #if os(macOS) || os(tvOS)
+        // Back returns to the catalogue that it was opened from.
+        homeReturn = nil
+        #endif
         // A title opened from the search keeps its query among the last ones.
         library.rememberSearch()
         library.selectedItemID = item.id
@@ -6710,6 +6747,9 @@ struct FluxScreen: View, Equatable {
     /// `wanted` and `episodeID`: a shortcut of the dock leads to a season
     /// or to an episode, which `play` starts at once.
     private func loadSeries(_ item: IPTVItem, season wanted: Int? = nil, episodeID: String? = nil, play: Bool = false) {
+        #if os(macOS)
+        hoveredCatalogItemID = nil
+        #endif
         cancelEntrance();dismissCaseImmediately();livePreview.stop();searchFocus=false
         seriesTask?.cancel()
         let token = UUID(); seriesRequest = token; series = item; page = .series; seasons = []; seasonNumber=nil; episodesFailed = false; episodesLoading = true; focusID = "series-back"
@@ -6760,8 +6800,7 @@ struct FluxScreen: View, Equatable {
     private func answer(_ choice: ResumeChoice, fromBeginning: Bool) {
         #if os(macOS) || os(tvOS)
         if let tile = choice.home {
-            openShortcut(DockShortcut(item: choice.item), resuming: true, fromBeginning: fromBeginning)
-            homeReturn = tile
+            openShortcut(DockShortcut(item: choice.item), resuming: true, fromBeginning: fromBeginning, from: tile)
             return
         }
         #endif
@@ -6780,12 +6819,15 @@ struct FluxScreen: View, Equatable {
             let urls = try library.playbackURLs(for: item)
             #endif
             let entering = page != .player
+            #if os(macOS)
+            // The catalogue waits under the video: no pointer is on it.
+            if entering { hoveredCatalogItemID = nil }
+            #endif
             var preview: AVPlayer?
             var blind: Set<URL> = []
             if entering, item.kind == .live {
                 #if os(macOS)
                 livePlayerOpenedWithKeyboard = remoteNavigationActive
-                hoveredCatalogItemID = nil
                 #endif
                 // The picture of the tile goes on in the player: what it has
                 // opened is not opened again.
@@ -6843,7 +6885,6 @@ struct FluxScreen: View, Equatable {
     }
     private func startPlayback(_ item: IPTVItem, urls: [URL], entering: Bool, fromBeginning: Bool, preview: AVPlayer? = nil, blind: Set<URL> = []) {
         #if os(macOS) || os(tvOS)
-        if entering { keepFilmCatalogue = page == .catalogue && library.contentKind == .movie && item.kind == .movie }
         if heldItem != nil { dismissCaseImmediately() }
         #endif
         page = .player
@@ -7244,9 +7285,6 @@ struct FluxScreen: View, Equatable {
         if cinema { toggleCinema(restoringPreviousWindow: true) }
         let lastItem = playback.playingItem
         playback.stop()
-        #if os(macOS) || os(tvOS)
-        keepFilmCatalogue = false
-        #endif
         page = series == nil ? .catalogue : .series
         if let collection = series {
             // The season of the episode left, which another one may have begun.
@@ -7718,6 +7756,10 @@ extension FluxScreen {
     }
     /// The home screen is the bar itself, in the middle of the window.
     var showsHome: Bool { page == .home && !library.sources.isEmpty }
+    /// A title was opened from a tile of the home screen, which waits under it.
+    private var homeWaits: Bool {
+        homeReturn != nil && !library.sources.isEmpty && (homeOpens || heldItem != nil || page == .player || page == .series)
+    }
     /// The screen in front, whose look is shown: its pictures and the theme
     /// of its dock.
     var currentSpace: FluxSpace {
@@ -7725,7 +7767,7 @@ extension FluxScreen {
                           favorites: favoritesMode, kind: library.contentKind)
     }
     private var dockVisible: Bool {
-        page != .player && !cinema && entranceItem == nil && !showsHome && (dockShown || shortcutDockVisible)
+        page != .player && !cinema && entranceItem == nil && !showsHome && !homeWaits && (dockShown || shortcutDockVisible)
             && (heldItem == nil || caseReleasing)
     }
     /// A fiche, the lists of a title or a message stand above the screen. A
@@ -7806,40 +7848,11 @@ extension FluxScreen {
             SelectionStageProbe(picture: selectionStage.backdrop)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             #endif
-            if showsHome {
-                deskHome
-                    .allowsHitTesting(!deskCovered)
-                    .accessibilityHidden(loadingCovers)
-                    #if os(tvOS)
-                    .disabled(deskCovered)
-                    #else
-                    .disabled(loadingCovers)
-                    #endif
-                    .opacity(loadingCovers ? 0 : 1)
-                    .transition(homeTransition)
-            } else if (page != .player || keepFilmCatalogue) && heldItem?.isSeriesCollection != true {
-                deskPage
-                    .padding(dockInsets)
-                    // The catalogue stays in place, out of focus, behind a fiche.
-                    .blur(radius: livesBlur && (fichePresented || itemOptions != nil || library.alertMessage != nil) ? 22 : 0)
-                    .allowsHitTesting(page != .player && !deskCovered)
-                    .accessibilityHidden(page == .player || deskCovered)
-                    #if os(tvOS)
-                    // An open folder of the dock keeps the remote, as a panel does.
-                    .disabled(page == .player || deskCovered || dockFan != nil)
-                    // When the system itself places the remote, because the
-                    // page under it went away (the seasons of a series), it
-                    // goes to the title that the remote returns to, and not
-                    // through the filter at the top of the column. Anywhere
-                    // else the system chooses as it always did.
-                    .defaultFocus(nativeFocus, deskReturnTarget)
-                    #else
-                    .disabled(page == .player || deskCovered)
-                    #endif
-                    .opacity(page == .player || loadingCovers ? 0 : 1)
-            }
+            if showsHome || homeWaits { deskHomeInPlace }
+            if screens.placesCatalogue(shown: showsCatalogue, covered: catalogueWaits) { deskCatalogueInPlace }
+            if page == .settings || page == .series && heldItem?.isSeriesCollection != true { deskPlaced(deskPage, shown: true) }
             if dockVisible, dockFan != nil, !loadingCovers { dockFanVeil }
-            if deskReservesDock, page != .player, !showsHome, !cinema, entranceItem == nil {
+            if deskReservesDock, page != .player, !showsHome, !homeWaits, !cinema, entranceItem == nil {
                 deskDock
                     // The dock stays where it is under a fiche, so that nothing
                     // moves when the fiche closes, but a fiche that lets its
@@ -7975,17 +7988,83 @@ extension FluxScreen {
         .animation(stillMotion ? nil : .easeOut(duration: 0.18), value: library.alertMessage)
     }
 
-    @ViewBuilder private var deskPage: some View {
-        // Keep the original lazy scroll view alive underneath a film, including its exact offset.
-        switch page == .player && keepFilmCatalogue ? .catalogue : page {
-        case .settings: deskSettings
-        case .player: EmptyView() // Rendered directly in deskPane.
-        case .series:
-            if library.sources.isEmpty { firstSourceWelcome } else { seriesDetail }
-        case .catalogue, .home:
-            // Without a source the home screen has nothing to offer yet.
+    /// The home screen, or what waits of it under a title that one of its
+    /// tiles opened. It is seen through the opening of that title, and under
+    /// the fiche of a film, which covers it whole.
+    private var deskHomeInPlace: some View {
+        let shown = showsHome
+        let seen = shown || homeOpens || (page == .catalogue && heldItem?.isSeriesCollection == false)
+        return FluxStable(screens.home(shown: shown)) { deskHome }.equatable()
+            // What the channels of the shelf broadcast, once the screen is at rest.
+            .task(id: shown ? homeGuideKey : "") {
+                guard showsHome, homeWantsGuide else { return }
+                if library.isGuideOnDemand {
+                    library.wantProgrammes(for: homeLiveGuideChannels)
+                    await library.monitorGuide()
+                } else {
+                    do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                    await library.monitorGuide()
+                }
+            }
+            .blur(radius: livesBlur && !shown && fichePresented ? 22 : 0)
+            .allowsHitTesting(shown && !deskCovered)
+            .accessibilityHidden(!shown || loadingCovers)
+            #if os(tvOS)
+            .disabled(!shown || deskCovered)
+            #else
+            .disabled(!shown || loadingCovers)
+            #endif
+            .opacity(seen && !loadingCovers ? 1 : 0)
+            .transition(homeTransition)
+            .deskBoxed()
+    }
+
+    /// The catalogue is the screen in front, perhaps under the fiche of a
+    /// film. Without a source it welcomes, and the home screen does as well.
+    private var showsCatalogue: Bool {
+        !homeWaits && (page == .catalogue || page == .home && library.sources.isEmpty)
+    }
+    /// A video or the seasons of a series opened from the catalogue leave it
+    /// where it is, to the exact place of its list. The guide that takes its
+    /// place asks for the programmes of what it shows: it does not wait there.
+    private var catalogueWaits: Bool {
+        (page == .player || page == .series) && !showingLiveGuide && !library.sources.isEmpty && !homeWaits
+    }
+    private var deskCatalogueInPlace: some View {
+        let shown = showsCatalogue
+        return deskPlaced(FluxStable(screens.catalogue(shown: shown)) {
             if library.sources.isEmpty { firstSourceWelcome } else { catalogue }
-        }
+        }.equatable(), shown: shown)
+    }
+
+    @ViewBuilder private var deskPage: some View {
+        if page == .settings { deskSettings }
+        else if library.sources.isEmpty { firstSourceWelcome }
+        else { seriesDetail }
+    }
+
+    /// A screen of the desk, beside its dock and under what opens over it.
+    private func deskPlaced<Content: View>(_ content: Content, shown: Bool) -> some View {
+        content
+            .padding(dockInsets)
+            // The catalogue stays in place, out of focus, behind a fiche.
+            .blur(radius: livesBlur && (fichePresented || itemOptions != nil || library.alertMessage != nil) ? 22 : 0)
+            .allowsHitTesting(shown && !deskCovered)
+            .accessibilityHidden(!shown || deskCovered)
+            #if os(tvOS)
+            // An open folder of the dock keeps the remote, as a panel does.
+            .disabled(!shown || deskCovered || dockFan != nil)
+            // When the system itself places the remote, because the
+            // page under it went away (the seasons of a series), it
+            // goes to the title that the remote returns to, and not
+            // through the filter at the top of the column. Anywhere
+            // else the system chooses as it always did.
+            .defaultFocus(nativeFocus, deskReturnTarget)
+            #else
+            .disabled(!shown || deskCovered)
+            #endif
+            .opacity(!shown || loadingCovers ? 0 : 1)
+            .deskBoxed()
     }
 
     private var deskDock: some View {
@@ -8642,7 +8721,10 @@ extension FluxScreen {
     /// - Parameter known: the title itself, where the screen shows it: its
     ///   identifier may have been another title's in an older list, which a
     ///   shortcut of that time still means.
-    func openShortcut(_ shortcut: DockShortcut, resuming: Bool, fromBeginning: Bool? = nil, title known: IPTVItem? = nil) {
+    /// - Parameter tile: the tile of the home screen that stands for it, which
+    ///   waits there for Back.
+    func openShortcut(_ shortcut: DockShortcut, resuming: Bool, fromBeginning: Bool? = nil, title known: IPTVItem? = nil,
+                      from tile: HomeTileFocus? = nil) {
         dockFan = nil
         guard let item = known.flatMap({ library.mayOpen($0) ? $0 : nil }) ?? dockItem(shortcut) else {
             library.alertMessage = library.isLoading || !library.browsingCatalogReady
@@ -8653,7 +8735,10 @@ extension FluxScreen {
         catalogDockReturnID = nil
         let moved = library.contentKind != shortcut.kind
         enterSection(shortcut.kind)
+        homeReturn = tile
+        homeOpens = moved && tile != nil
         let open = {
+            homeOpens = false
             // The section must not take the remote back for what it remembers.
             cancelBrowsingRestore()
             switch shortcut.target {
@@ -9217,6 +9302,7 @@ extension FluxScreen {
     /// - Parameter place: what stood above the bar, where it was not `origin`.
     func showHome(returningFrom origin: FluxDockItem? = nil, at place: HomePlace? = nil) {
         guard !library.sources.isEmpty else { return }
+        let waited = homeWaits || showsHome
         homeReturn = nil
         cancelEntrance()
         if page == .series || page == .player || heldItem != nil { home() }
@@ -9237,6 +9323,9 @@ extension FluxScreen {
         homeMemory.follow?.cancel(); homeMemory.follow = nil
         homeDestination = destination
         keepHomePlace(place ?? .destination(destination))
+        // A home screen that comes anew has one shelf to make: the others come
+        // when their icon is pointed at.
+        if !waited { homeMemory.recency = [shownPlace]; homeVisited = [shownPlace] }
         // What stood above an icon of the user comes back with that icon:
         // the destination, selected, brought its own shelf in its place.
         let icon = place.flatMap { place in
@@ -9891,10 +9980,11 @@ extension FluxScreen {
 
     /// The tile of the shelf under the remote, the keys or the pointer.
     private var homeSelectedTile: HomeTile? {
-        guard showsHome else { return nil }
+        guard showsHome || homeWaits else { return nil }
         // The keys have the hand over a pointer that rests on another tile.
-        if let homeTileHover, !remoteNavigationActive { return homeTileHover }
-        guard let focus = HomeTileFocus(focusID) else { return nil }
+        if showsHome, let homeTileHover, !remoteNavigationActive { return homeTileHover }
+        // Under the title that it opened, the screen still tells of its tile.
+        guard let focus = showsHome ? HomeTileFocus(focusID) : homeReturn else { return nil }
         return homeShelves.shelves[focus.place]?.tile(id: focus.tile)
     }
 
@@ -9932,9 +10022,8 @@ extension FluxScreen {
                 resumeChoice = ResumeChoice(item: film, seconds: seconds, home: origin)
                 return
             }
-            if let resume = tile.resume { openShortcut(resume, resuming: tile.progress != nil) }
-            else { openShortcut(DockShortcut(item: item), resuming: item.kind == .live, title: item) }
-            homeReturn = origin
+            if let resume = tile.resume { openShortcut(resume, resuming: tile.progress != nil, from: origin) }
+            else { openShortcut(DockShortcut(item: item), resuming: item.kind == .live, title: item, from: origin) }
         case .query(let text):
             search(recordingOrigin: false)
             searchAgain(text)
@@ -9947,6 +10036,7 @@ extension FluxScreen {
         guard let tile = homeReturn else { return false }
         showHome(returningFrom: tile.place.destination ?? homeMemory.left, at: tile.place)
         refreshHomeShelves()
+        screens.shelves = homeContents
         // A film that is over has left its shelf, and perhaps its icon the
         // bar: the remote stays on the icon whose shelf is shown.
         let there = shownPlace == tile.place && homeShelves.shelves[tile.place]?.tile(id: tile.tile) != nil
@@ -9963,12 +10053,13 @@ extension FluxScreen {
     }
 
     private func refreshHomeShelves() {
+        screens.shelves = nil
         homeShelves.refresh(library, history: playback.history,
                             language: InterfaceLanguage.current,
                             hidden: dockLayout(hero: true).arrangement.hidden)
     }
     /// What the shelves are made of, beside the list itself.
-    private struct HomeContents: Equatable {
+    fileprivate struct HomeContents: Equatable {
         let source: UUID?
         let revision: UUID
         let loading: Bool
@@ -10316,18 +10407,8 @@ extension FluxScreen {
         .onChange(of: homeItem) { _, item in
             if let kind = item.mediaKind { homeKind = kind }
         }
-        .onChange(of: homeContents, initial: true) { _, _ in refreshHomeShelves() }
-        // What the channels of the shelf broadcast, once the screen is at rest.
-        .task(id: homeGuideKey) {
-            guard homeWantsGuide else { return }
-            if library.isGuideOnDemand {
-                library.wantProgrammes(for: homeLiveGuideChannels)
-                await library.monitorGuide()
-            } else {
-                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
-                await library.monitorGuide()
-            }
-        }
+        // Back from a title, they were made on the way, to know where the remote goes.
+        .onChange(of: homeContents, initial: true) { _, contents in if screens.shelves != contents { refreshHomeShelves() } }
         .accessibilityElement(children: .contain).accessibilityLabel("Accueil")
         .accessibilityIdentifier("desk-home-screen")
     }

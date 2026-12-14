@@ -6181,6 +6181,35 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
     }
 
+    /// The list of the channels over the picture, opened, walked twelve rows
+    /// each way and closed: the video plays under it.
+    @MainActor
+    func testMeasureWalkingTheChannelsOverThePicture() throws {
+        try measureCost("channels over the picture", "player-deep", settle: 9) {
+            XCUIRemote.shared.press(.left)
+            Thread.sleep(forTimeInterval: 1.4)
+            for way in [XCUIRemote.Button.up, .down] {
+                for _ in 0..<12 { XCUIRemote.shared.press(way); Thread.sleep(forTimeInterval: 0.35) }
+            }
+            XCUIRemote.shared.press(.menu)
+            Thread.sleep(forTimeInterval: 1.4)
+        }
+    }
+
+    /// The column of the categories, entered, walked ten rows each way and left.
+    @MainActor
+    func testMeasureWalkingTheColumnOfTheCategories() throws {
+        try measureCost("column of the categories", "live-many") {
+            XCUIRemote.shared.press(.left)
+            Thread.sleep(forTimeInterval: 1)
+            for way in [XCUIRemote.Button.down, .up] {
+                for _ in 0..<10 { XCUIRemote.shared.press(way); Thread.sleep(forTimeInterval: 0.35) }
+            }
+            XCUIRemote.shared.press(.right)
+            Thread.sleep(forTimeInterval: 1)
+        }
+    }
+
     /// Down and up a page of 58 093 films, ten rows each way.
     @MainActor
     func testMeasureTheRemoteThroughALargeCatalogue() throws {
@@ -6227,6 +6256,51 @@ final class TVRemoteNavigationTests: XCTestCase {
             XCUIRemote.shared.press(.menu)
             let closed = Date().addingTimeInterval(20 * Self.patience)
             while title.exists && Date() < closed { Thread.sleep(forTimeInterval: 0.05) }
+        }
+    }
+
+    /// A title opened with OK, and left with Menu, as one looks for
+    /// something to watch: a channel, a film and a series of the home screen.
+    @MainActor
+    func testMeasureOpeningTitlesOfTheHomeScreenAndComingBack() throws {
+        try measureCost("titles of the home screen, opened and left", "home-full") {
+            let remote = XCUIRemote.shared
+            func open() {
+                remote.press(.select); Thread.sleep(forTimeInterval: 2)
+                remote.press(.menu); Thread.sleep(forTimeInterval: 1.5)
+            }
+            remote.press(.up); Thread.sleep(forTimeInterval: 0.5); open()
+            remote.press(.down); remote.press(.right); Thread.sleep(forTimeInterval: 0.5)
+            remote.press(.up); remote.press(.right); remote.press(.right); Thread.sleep(forTimeInterval: 0.5); open()
+            remote.press(.down); remote.press(.right); Thread.sleep(forTimeInterval: 0.5)
+            remote.press(.up); Thread.sleep(forTimeInterval: 0.5); open()
+            remote.press(.down); remote.press(.left); remote.press(.left); Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
+    /// Three channels of a list of 24 665, watched one after the other.
+    @MainActor
+    func testMeasureOpeningChannelsAndComingBack() throws {
+        try measureCost("channels opened and left", "live-many", environment: ["FLUX_UI_PLAYS": "1"]) {
+            for _ in 0..<3 {
+                XCUIRemote.shared.press(.right); Thread.sleep(forTimeInterval: 0.5)
+                XCUIRemote.shared.press(.select); Thread.sleep(forTimeInterval: 2)
+                XCUIRemote.shared.press(.menu); Thread.sleep(forTimeInterval: 1.5)
+            }
+            for _ in 0..<3 { XCUIRemote.shared.press(.left) }
+        }
+    }
+
+    /// Three series of a long list, opened on their seasons and left.
+    @MainActor
+    func testMeasureOpeningSeriesAndComingBack() throws {
+        try measureCost("series opened and left", "series-many", environment: ["FLUX_UI_PLAYS": "1"]) {
+            for _ in 0..<3 {
+                XCUIRemote.shared.press(.right); Thread.sleep(forTimeInterval: 0.5)
+                XCUIRemote.shared.press(.select); Thread.sleep(forTimeInterval: 2)
+                XCUIRemote.shared.press(.menu); Thread.sleep(forTimeInterval: 1.5)
+            }
+            for _ in 0..<3 { XCUIRemote.shared.press(.left) }
         }
     }
 

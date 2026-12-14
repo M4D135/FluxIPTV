@@ -392,6 +392,12 @@ private enum JournalFixture {
             }
             // « Actualiser » asks nothing of anybody: its load stays where it starts.
             library.fixtureHoldsLoading = ProcessInfo.processInfo.environment["FLUX_UI_HOLD_LOADING"] == "1"
+            // The series of a long list open on seasons, as a provider gives them.
+            if fixture.scenario == "series-many", ProcessInfo.processInfo.environment["FLUX_UI_PLAYS"] == "1" {
+                for id in (0..<12).map({ "fixture-show-\($0)" }) {
+                    if let series = library.catalogItem(id: id) { library.cacheFixtureSeasons(fixture.dockSeasons, for: series) }
+                }
+            }
             library.fixtureLoadMessage = ProcessInfo.processInfo.environment["FLUX_UI_LOAD_MESSAGE"]
             if ProcessInfo.processInfo.environment["FLUX_UI_CREDITS"] == "1",
                let film = library.catalogItem(id: "fixture-movie-1") {
@@ -431,7 +437,9 @@ private enum JournalFixture {
                 playback.recordFixtureProgress(id: "home-movie-8", seconds: 1_450, duration: 7_200)
             }
             // The click of the pointer watches the channel under it, as above.
-            if fixture.scenario == "pointer" || fixture.scenario == "pointer-list" { playback.simulateFixturePlayback() }
+            if fixture.scenario == "pointer" || fixture.scenario == "pointer-list" || ProcessInfo.processInfo.environment["FLUX_UI_PLAYS"] == "1" {
+                playback.simulateFixturePlayback()
+            }
             if fixture.showsPlayer, let item = fixture.playerItem ?? fixture.selection {
                 // A media that plays, without any connection: the commands
                 // hide and the remote behaves as during a stream.
@@ -1382,7 +1390,7 @@ private enum JournalFixture {
                                 seasons: scenario == "series" || scenario == "seasons" || scenario == "player-episode" ? seasons : [],
                                 openSeason: scenario == "series" || scenario == "player-episode" ? 12 : nil,
                                 episodeID: scenario == "series" || scenario == "player-episode" ? episodeID : nil,
-                                dockSeasons: dockScenarios.contains(scenario) ? seasons : [])
+                                dockSeasons: dockScenarios.contains(scenario) || scenario == "series-many" ? seasons : [])
     }
 
     /// Explicit local metadata exercises rich credits and the absence of a
