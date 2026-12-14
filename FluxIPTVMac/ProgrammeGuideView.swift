@@ -58,6 +58,13 @@ struct ProgrammeGuideRequest: Identifiable {
     /// The remote travels the column of the programmes: a channel without any
     /// is crossed, and the next one is taken at the same time of the day.
     var followsProgrammes = false
+    /// The days found last in the programmes of the rows that show.
+    var days: (key: DaysKey, found: Set<Int>)?
+    struct DaysKey: Equatable {
+        let channels: [String]
+        let revision: Int
+        let today: Date
+    }
 }
 
 /// Fine-grained selection state for macOS keyboard navigation inside a
@@ -127,6 +134,8 @@ struct ProgrammeGuideView: View {
     @Environment(\.locale) private var locale
     @Environment(\.fluxScreenAccent) private var themeAccent
 
+    /// What the library tells of its programmes.
+    @ObservedObject var progress: GuideProgress
     let channels: CatalogSlice
     let initial: IPTVItem?
     var startsOnChannel = false
@@ -260,17 +269,22 @@ struct ProgrammeGuideView: View {
         if sample.isEmpty {
             sample.append(contentsOf: channels.items.prefix(8))
         }
-        var foundFuture = false
-        for channel in sample {
-            for show in library.programmes(for: channel, from: todayStart, before: horizonEnd, limit: 64) {
-                let offset = calendar.dateComponents([.day], from: todayStart, to: calendar.startOfDay(for: show.start)).day ?? 0
-                if (0...6).contains(offset) {
-                    days.insert(offset)
-                    if offset > 0 { foundFuture = true }
+        // Read again when other rows show, or when programmes came: a press
+        // of the remote went through a thousand of them each time.
+        let key = GuideViewportState.DaysKey(channels: sample.map(\.id), revision: library.guideRevision, today: todayStart)
+        if viewport.days?.key != key {
+            var found: Set<Int> = []
+            for channel in sample {
+                for show in library.programmes(for: channel, from: todayStart, before: horizonEnd, limit: 64) {
+                    let offset = calendar.dateComponents([.day], from: todayStart, to: calendar.startOfDay(for: show.start)).day ?? 0
+                    if (0...6).contains(offset) { found.insert(offset) }
                 }
             }
+            viewport.days = (key, found)
         }
-        if !foundFuture && (library.guideStatus == .ready || library.isGuideOnDemand) {
+        let found = viewport.days?.found ?? []
+        days.formUnion(found)
+        if !found.contains(where: { $0 > 0 }) && (library.guideStatus == .ready || library.isGuideOnDemand) {
             days.insert(1)
         }
         days.formUnion(pastGuideDays)
@@ -504,8 +518,10 @@ struct ProgrammeGuideView: View {
     }
 
     private func updateArchiveDays() async {
-        pastGuideDays = []
-        guard let channel = highlighted?.channel ?? initial ?? channels.items.first, let days = channel.catchup?.days, days > 0 else { return }
+        guard let channel = highlighted?.channel ?? initial ?? channels.items.first, let days = channel.catchup?.days, days > 0 else {
+            if !pastGuideDays.isEmpty { pastGuideDays = [] }
+            return
+        }
         let today = calendar.startOfDay(for: Date())
         var known = Set<Int>()
         for n in 1...min(90, days) {
@@ -514,7 +530,7 @@ struct ProgrammeGuideView: View {
                   let end = calendar.date(byAdding: .day, value: 1, to: start) else { continue }
             if !library.programmes(for: channel, from: start, before: end, limit: 1).isEmpty { known.insert(-n) }
         }
-        if !Task.isCancelled { pastGuideDays = known }
+        if !Task.isCancelled, pastGuideDays != known { pastGuideDays = known }
     }
 
     private var showsGlobalStatus: Bool {
@@ -801,8 +817,28 @@ struct ProgrammeGuideView: View {
         let active: Bool
     }
 
+    /// What a row is drawn from: the answer of a channel draws its own row.
+    private struct RowKey: Equatable {
+        let channel: IPTVItem
+        let programmes: [EPGProgramme]
+        /// What stands for the programmes of a channel that has none.
+        let missing: String?
+        let favorite: Bool
+        let windowStart: Date
+        let minute: Int
+        let accent: Color
+    }
+
+    /// The minute that the rows are drawn for. Far from the hours shown none
+    /// of them goes on nor ends: they are not drawn again for the clock.
+    private func rowMinute(_ now: Date) -> Int {
+        let near = now >= windowStart.addingTimeInterval(-12 * 3600) && now < windowEnd.addingTimeInterval(12 * 3600)
+        return near ? Int(now.timeIntervalSinceReferenceDate / 60) : 0
+    }
+
     private func timetable(now: Date) -> some View {
         let rows = rowWindowRange
+        let minute = rowMinute(now)
         let listKey = TimetableKey(
             sliceToken: sliceToken,
             channelCount: channels.items.count,
@@ -811,7 +847,7 @@ struct ProgrammeGuideView: View {
             windowStart: windowStart,
             guideRevision: library.guideRevision,
             guideStatus: library.guideStatus,
-            minuteBucket: Int(now.timeIntervalSinceReferenceDate / 60),
+            minuteBucket: minute,
             favoriteCount: library.presets.lists(for: .live).compactMap { library.favoriteCount($0) }.reduce(0, +),
             accent: themeAccent,
             active: isActive
@@ -861,7 +897,12 @@ struct ProgrammeGuideView: View {
                         LazyVStack(alignment: .leading, spacing: Desk.tv(5)) {
                             ForEach(rows, id: \.self) { index in
                                 let channel = channels.items[index]
-                                channelRow(channel, now: now)
+                                let programmes = visibleProgrammes(channel)
+                                let row = RowKey(channel: channel, programmes: programmes,
+                                                 missing: programmes.isEmpty ? library.programmesMissing(for: channel) : nil,
+                                                 favorite: library.isFavorite(channel), windowStart: windowStart,
+                                                 minute: minute, accent: themeAccent)
+                                FluxStable(row) { channelRow(row, now: now) }.equatable()
                                     .onAppear { channelRowVisibilityChanged(index, visible: true) }
                                     .onDisappear { channelRowVisibilityChanged(index, visible: false) }
                             }
@@ -1081,10 +1122,10 @@ struct ProgrammeGuideView: View {
         preferCurrent(on: target, now: Date(), claimFocus: isActive)
     }
 
-    private func channelRow(_ channel: IPTVItem, now: Date) -> some View {
-        let programmes = visibleProgrammes(channel)
+    private func channelRow(_ row: RowKey, now: Date) -> some View {
+        let channel = row.channel, programmes = row.programmes
         let channelListing = Listing(channel: channel, programme: nil)
-        let isFav = library.isFavorite(channel)
+        let isFav = row.favorite
         let cellShape = RoundedRectangle(cornerRadius: Desk.tv(10), style: .continuous)
 
         return HStack(spacing: Desk.tv(10)) {
@@ -1127,8 +1168,8 @@ struct ProgrammeGuideView: View {
                 ZStack(alignment: .leading) {
                     cellShape.fill(.white.opacity(0.035))
                         .overlay(cellShape.strokeBorder(.white.opacity(0.06), lineWidth: 0.5).allowsHitTesting(false))
-                    if programmes.isEmpty {
-                        Text(InterfaceLanguage.text(library.programmesMissing(for: channel)))
+                    if let missing = row.missing {
+                        Text(InterfaceLanguage.text(missing))
                             .lineLimit(1)
                             .font(Desk.font(.caption))
                             .foregroundStyle(.secondary)

@@ -89,7 +89,10 @@ public struct MediaLanguage: Identifiable, Equatable, Sendable {
         // Names of up to three words: "ROYAUME UNI", "ETATS UNIS", "PAYS BAS".
         for length in stride(from: min(3, words.count - first), through: 1, by: -1) {
             let phrase = words[first..<(first + length)].map(\.text).joined(separator: " ")
-            if let code = names[phrase] { return code }
+            // No name is that short. The dock asks this of « FR » before the
+            // first picture of the application: the table of all the names of
+            // the world was made there, on the thread that draws.
+            if phrase.count > 3, let code = names[phrase] { return code }
         }
         let word = words[first]
         if word.text.count > 2 { return longAliases[word.text] }
@@ -125,6 +128,11 @@ public struct MediaLanguage: Identifiable, Equatable, Sendable {
 
     /// Playlist usage that differs from the country a code names.
     private static let shortAliases = ["EN": "en", "UK": "en", "AR": "ar", "VO": originalCode, "VF": "fr", "KU": "ku", "FA": "fa", "HI": "hi", "UR": "ur"]
+        .merging(countryTags) { playlist, _ in playlist }
+    /// The tags of countries met most, as `regionLanguages` gives them: the
+    /// table of all the countries is made for the others alone.
+    static let countryTags = ["FR": "fr", "DE": "de", "ES": "es", "IT": "it", "PT": "pt", "NL": "nl", "TR": "tr", "RU": "ru", "PL": "pl", "RO": "ro",
+                              "FI": "fi", "US": "en", "GR": "el", "AL": "sq", "BR": "pt", "DK": "da", "JP": "ja", "KR": "ko", "CN": "zh"]
 
     private static let longAliases: [String: String] = [
         "USA": "en", "ENG": "en", "FRA": "fr", "FRE": "fr", "VFF": "fr", "VFQ": "fr", "TRUEFRENCH": "fr",
@@ -135,7 +143,7 @@ public struct MediaLanguage: Identifiable, Equatable, Sendable {
     ]
 
     /// Likely language of each country, from the system's own locale data.
-    private static let regionLanguages: [String: String] = {
+    static let regionLanguages: [String: String] = {
         var result: [String: String] = [:]
         for region in Locale.Region.isoRegions where region.subRegions.isEmpty {
             let code = region.identifier

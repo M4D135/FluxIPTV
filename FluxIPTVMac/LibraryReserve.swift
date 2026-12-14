@@ -73,7 +73,12 @@ enum FluxKept {
     /// The screen that opens has the device to itself for so long.
     var opening = Duration.seconds(FluxGraphics.device.modest ? 20 : 6)
 
+    /// How long it waits before it looks again: for the remote to rest, and
+    /// for what is told to `wake` when it ends.
+    var looks = (remote: Duration.seconds(2), other: Duration.seconds(30))
+
     private var work: Task<Void, Never>?
+    private var naps: [UUID: Task<Void, Never>] = [:]
     private var heldByUser = false
     private var shownAt = Date.distantPast
     private var progress = 0
@@ -94,7 +99,17 @@ enum FluxKept {
     }
 
     func pause() { heldByUser = true; if isRunning { phase = .paused } }
-    func resume() { heldByUser = false }
+    func resume() { heldByUser = false; wake() }
+    /// What held it may be over: a video that ends, the application in front
+    /// again, « Reprendre ».
+    func wake() { for nap in naps.values { nap.cancel() } }
+
+    private func nap(_ time: Duration) async {
+        let id = UUID(), nap = Task { _ = try? await Task.sleep(for: time) }
+        naps[id] = nap
+        await withTaskCancellationHandler(operation: { await nap.value }, onCancel: { nap.cancel() })
+        naps[id] = nil
+    }
 
     private func waiting() -> Phase? {
         if heldByUser { return .paused }
@@ -110,7 +125,8 @@ enum FluxKept {
     private func rest() async throws {
         while let reason = waiting() {
             if phase != reason { phase = reason }
-            try await Task.sleep(for: .seconds(2))
+            await nap(reason == .waiting(.remote) ? looks.remote : looks.other)
+            try Task.checkCancellation()
         }
         try Task.checkCancellation()
         if phase != .working { phase = .working }

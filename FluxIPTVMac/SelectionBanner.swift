@@ -162,7 +162,9 @@ enum SelectionBackdropComposer {
     /// The pictures composed last, each as large as the screen.
     static let cache: NSCache<NSString, FluxBitmap> = {
         let cache = NSCache<NSString, FluxBitmap>()
-        cache.countLimit = 4
+        // By what they weigh: back on a title seen a moment before, its
+        // picture is there. Those of colours alone weigh little.
+        cache.countLimit = 12
         cache.totalCostLimit = 40 * 1024 * 1024
         return cache
     }()
@@ -192,12 +194,20 @@ enum SelectionBackdropComposer {
         // One made small for a card would be spread over the screen.
         let largest = style == .wide ? width * 17 / 20 : 64
         let decoded = ArtworkLoader.anyCached(url, width: style == .wide ? largest * 4 / 5 : 0)
-        let data = decoded == nil ? await ArtworkLoader.bytes(url) : nil
-        guard !Task.isCancelled, decoded != nil || data != nil else { return nil }
+        // What the device kept serves where it is fine enough: the copy made
+        // for a sleeve holds all the colours of a poster.
+        let came = decoded == nil ? await ArtworkLoader.bytes(url, pixels: style == .wide ? largest : 512) : nil
+        guard !Task.isCancelled, decoded != nil || came != nil else { return nil }
         let worker = Task.detached(priority: .utility) { () -> FluxBitmap? in
             guard !Task.isCancelled else { return nil }
-            guard let source = decoded?.image ?? data.flatMap({ decode($0, maxPixels: largest) }),
-                  !Task.isCancelled, let image = draw(source, style: style, width: width, shade: shade) else { return nil }
+            guard let source = decoded?.image ?? came.flatMap({ decode($0.data, maxPixels: largest) }) else {
+                if let came, !Task.isCancelled { ArtworkLoader.undrawable(url, kept: came.kept) }
+                return nil
+            }
+            // Drawn once, it stays on the device: the fifth title back, and
+            // every title after a launch, asked its provider for it again.
+            if let came, !came.kept { ArtworkLoader.keepDrawn(came.data, for: url, pixels: style == .wide ? largest : 512) }
+            guard !Task.isCancelled, let image = draw(source, style: style, width: width, shade: shade) else { return nil }
             return FluxBitmap(image)
         }
         let bitmap = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })

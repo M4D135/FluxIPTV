@@ -426,19 +426,28 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         vlcWatchTask?.cancel()
         vlcWatchTask = Task { @MainActor [weak self] in
             let deadline = Date().addingTimeInterval(4.5)
-            var shown = false
+            var shown = false, since = Date.distantFuture
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 120_000_000)
+                // Its picture there for five seconds, only its end is left to
+                // see. Before, its sound may still appear, to be held.
+                let settled = shown && Date().timeIntervalSince(since) > 5
+                try? await Task.sleep(nanoseconds: settled ? 1_000_000_000 : 120_000_000)
                 guard let self, self.generation == token, self.attempt == attemptToken, let player = self.vlcPlayer else { return }
                 if player.state == .error { self.advance(after: index, generation: token); return }
                 // The retired decoder is gone before it can be seen stopped;
                 // a stopped decoder here ended by itself.
                 if shown, Self.hasStopped(player.state) { self.advance(after: index, generation: token); return }
                 player.audio?.isMuted = self.isMuted
+                #if os(tvOS)
+                // VLCKit holds the screen saver back as long as it shows a
+                // picture. A preview lets the television rest, as that of the
+                // player of Apple does: left there, it played all night.
+                if shown, UIApplication.shared.isIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = false }
+                #endif
                 if !shown {
                     if player.hasVideoOut, media.statistics.displayedPictures > 0 {
                         if self.phase != .playing { self.phase = .playing }
-                        shown = true
+                        shown = true; since = Date()
                     } else if Date() >= deadline {
                         self.advance(after: index, generation: token)
                         return

@@ -222,13 +222,23 @@ enum ArtworkLoader {
     }
 
     /// The bytes of a picture of the web, within the connections that the
-    /// artwork shares; nothing for an answer that is not a picture's.
-    static func bytes(_ url: URL) async -> Data? {
-        if let kept = await Task.detached(priority: .userInitiated, operation: { reserve.read(url, pixels: 1024) }).value { return kept }
+    /// artwork shares; nothing for an answer that is not a picture's. `kept`:
+    /// the device had them.
+    static func bytes(_ url: URL, pixels: Int) async -> (data: Data, kept: Bool)? {
+        if let kept = await Task.detached(priority: .userInitiated, operation: { reserve.read(url, pixels: pixels) }).value { return (kept, true) }
         guard !misses.holds(url), await gate.acquire() else { return nil }
         let result = await transfer(url)
         await gate.release()
-        return result
+        return result.map { ($0, false) }
+    }
+
+    /// Bytes that gave a picture stay on the device, behind everything else.
+    static func keepDrawn(_ data: Data, for url: URL, pixels: Int) {
+        Task.detached(priority: .background) { _ = keep(data, for: url, pixels: pixels) }
+    }
+    /// Bytes that gave none: cut short as they were written, or no picture.
+    static func undrawable(_ url: URL, kept: Bool) {
+        if kept { reserve.remove(url) } else { misses.record(.failed, for: url) }
     }
 
     /// The bytes of `url`, and what is learnt of an address that has none.

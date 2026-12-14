@@ -196,7 +196,8 @@ final class PlaybackController: ObservableObject {
     private var liveSeekRevision = 0
     var liveSeekRange: ClosedRange<Double>? { seekable ? liveWindow.ranges.first : nil }
     var historyIDForItem: (IPTVItem) -> String = { $0.id }
-    @Published private(set) var history = (PersonalProfileStorage.defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()) {
+    private static let historyKey = "fluxiptv.history.v1"
+    @Published private(set) var history = (PersonalProfileStorage.defaults.data(forKey: PlaybackController.historyKey).flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()) {
         didSet { historyRevision &+= 1 }
     }
     /// One more at every change of the history, for a screen that would
@@ -218,7 +219,7 @@ final class PlaybackController: ObservableObject {
     @Published var nextEpisodeEnabled = PersonalProfileStorage.defaults.object(forKey: "fluxiptv.nextEpisode") as? Bool ?? true
     func setNextEpisodeEnabled(_ value: Bool) { nextEpisodeEnabled = value; PersonalProfileStorage.defaults.set(value, forKey: "fluxiptv.nextEpisode") }
     /// The film or episode that was read to its end, once; cleared when another one opens.
-    @Published private(set) var endedItemID: String?
+    @Published private(set) var endedItemID: String? { didSet { nap?.cancel() } }
     func adoptMigratedHistory(_ migrated: ViewingHistory) {
         history = migrated
     }
@@ -240,14 +241,42 @@ final class PlaybackController: ObservableObject {
         if playingItem.map(historyIDForItem) == id, !watched { pendingResume = nil }
         persistHistory()
     }
-    private func persistHistory() { if let data = try? JSONEncoder().encode(history) { PersonalProfileStorage.defaults.set(data, forKey: "fluxiptv.history.v1") } }
+    /// Where the position of a film is written while it plays.
+    private static let historyWriting = DispatchQueue(label: "flux.history", qos: .utility)
+    private func persistHistory() {
+        guard let data = try? JSONEncoder().encode(history) else { return }
+        // A position still being written there is older than this one.
+        Self.historyWriting.sync {}
+        PersonalProfileStorage.defaults.set(data, forKey: Self.historyKey)
+    }
     private func rewindHistory(_ id: String) {
         if let entry = history.entries[id] { history.record(id: id, seconds: 0, duration: entry.duration) }
     }
-    private func saveProgress() {
-        guard endedItemID == nil, hasPlayed, !opening, pendingResume == nil, let item = playingItem, item.kind != .live, currentSeconds >= 5, durationSeconds > 0 else { return }
-        history.record(id: progressID(for: item), seconds: currentSeconds, duration: durationSeconds)
+    /// Where the film or the episode stands, when that is worth keeping.
+    private var standing: (id: String, seconds: Double, duration: Double)? {
+        guard endedItemID == nil, hasPlayed, !opening, pendingResume == nil, let item = playingItem, item.kind != .live, currentSeconds >= 5, durationSeconds > 0 else { return nil }
+        return (progressID(for: item), currentSeconds, durationSeconds)
+    }
+    /// Tells everyone where it stands: at a pause, at its end, and before a
+    /// list that shows how far each title went.
+    func saveProgress() {
+        guard let standing else { return }
+        history.record(id: standing.id, seconds: standing.seconds, duration: standing.duration)
         persistHistory(); lastHistoryWrite = Date()
+    }
+    /// The same while it plays, for the next launch alone. Told to everyone
+    /// three times a minute, it drew the whole screen again under the film,
+    /// and filled its lists again.
+    private func keepStanding() {
+        guard let standing else { return }
+        lastHistoryWrite = Date()
+        let known = history, defaults = PersonalProfileStorage.defaults, key = Self.historyKey
+        Self.historyWriting.async {
+            var history = known
+            history.record(id: standing.id, seconds: standing.seconds, duration: standing.duration)
+            guard let data = try? JSONEncoder().encode(history) else { return }
+            defaults.set(data, forKey: key)
+        }
     }
     var elapsed: String { progress.elapsed }
     var duration: String { progress.duration }
@@ -267,13 +296,16 @@ final class PlaybackController: ObservableObject {
     private var recentReconnects = 0
     private static let steadyTime: TimeInterval = 60
     private var activeSettings = PlaybackSettings()
-    @Published private var userPaused = false
+    @Published private var userPaused = false { didSet { nap?.cancel() } }
+    /// The long rest of the monitor, while a film stands still: cut short by
+    /// whatever moves it again.
+    private var nap: Task<Void, Never>?
     private var sessionStarted = ProcessInfo.processInfo.systemUptime
     private var sessionOpened = Date()
     /// Every stop of the picture of this stream, its sound going on or not:
     /// two readings of the monitor without a new picture.
     private var stops = Standstill(least: 0.6)
-    private var soughtAt: TimeInterval = 0
+    private var soughtAt: TimeInterval = 0 { didSet { nap?.cancel() } }
     #if !os(macOS)
     /// Pictures a second, as last read: the one in the middle is told.
     private var rates: [Double] = []
@@ -765,6 +797,8 @@ final class PlaybackController: ObservableObject {
     private var thumbnailTask: Task<Void, Never>?
     private var samples: [PlaybackSeekPreview] = []
     private var lastSampleUptime: TimeInterval = 0
+    /// The last time that a place in the film was looked for.
+    private var previewedAt: TimeInterval = 0
     private lazy var previewContext = CIContext(options: [.cacheIntermediates: false])
 
     private var pendingVLCURL: URL?
@@ -1597,6 +1631,7 @@ final class PlaybackController: ObservableObject {
             var alone = SoundAlone(), held = SoundAlone(), seenHere = 0
             var steadySince: Date?
             var vlcEnded = false, nearEnd = false, vlcSince: Date?, clock = DecoderClock()
+            var toldAtRest = false
             var picture = Standstill(), stream = Standstill()
             while !Task.isCancelled {
                 guard let self, self.generation == token else { return }
@@ -1749,7 +1784,7 @@ final class PlaybackController: ObservableObject {
                 }
                 // AVPlayer notifies us about track and media selection changes.
                 // VLC still needs polling as it discovers streams and subtitles.
-                if self.engine == .vlc && (!started || playedRounds < 20 || round % 5 == 0) {
+                if self.engine == .vlc && (!started || (playing && playedRounds < 20) || round % 5 == 0) {
                     self.refreshTracks()
                 }
                 round &+= 1
@@ -1792,12 +1827,16 @@ final class PlaybackController: ObservableObject {
                 if self.firstPictureMS == nil, playing, self.pictureShown {
                     self.firstPictureMS = Int((ProcessInfo.processInfo.systemUptime - self.sessionStarted) * 1000)
                 }
+                // After a minute without a hitch the figures of the Diagnostic
+                // are read once a minute, and the rate of the screen now and then.
+                let calm = steadySince.map { Date().timeIntervalSince($0) >= Self.steadyTime } ?? false
                 #if os(tvOS)
-                if playing, !self.opening { self.matchPlayedDisplay() }
-                if playing, playedRounds % 12 == 10 { self.screenBeat.read() }
+                let matched = self.displayRate != nil && self.displayRate?.hertz == self.rateSeen?.hertz
+                if playing, !self.opening, !(matched || calm) || playedRounds % 5 == 0 { self.matchPlayedDisplay() }
+                if playing, playedRounds % (calm ? 150 : 12) == 10 { self.screenBeat.read() }
                 #endif
                 #if !os(macOS)
-                if playing, playedRounds % 3 == 0, let rate = self.streamRate, rate.isFinite, rate > 0 {
+                if playing, playedRounds % (calm ? 150 : 3) == 0, let rate = self.streamRate, rate.isFinite, rate > 0 {
                     self.rates = self.rates.suffix(14) + [rate]
                 }
                 #endif
@@ -1805,7 +1844,10 @@ final class PlaybackController: ObservableObject {
                     self.handToApple(address)
                     return
                 }
-                if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 20 { self.saveProgress() }
+                if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 60 { self.keepStanding() }
+                let atRest = started && (self.userPaused || rests)
+                if atRest, !toldAtRest { self.saveProgress() }
+                toldAtRest = atRest
                 if !playing || self.opening { steadySince = nil }
                 else if let since = steadySince {
                     if self.recentReconnects > 0, Date().timeIntervalSince(since) >= Self.steadyTime { self.recentReconnects = 0 }
@@ -1817,6 +1859,16 @@ final class PlaybackController: ObservableObject {
                 let patience = live ? self.startPatience : Double(self.refusedFilm && self.engine == .vlc ? min(8, self.activeSettings.timeout) : self.activeSettings.timeout)
                 if !started && Date().timeIntervalSince(startedAt) > patience {
                     self.fail(token: token, reason: "\(self.engine.title) : délai d’ouverture dépassé.", transient: true); return
+                }
+                // A film paused, or read to its end, changes by a press alone,
+                // which wakes this. A channel goes on while it is paused.
+                if !live, started, playedRounds >= 20, !self.opening, self.userPaused || self.endedItemID != nil,
+                   ProcessInfo.processInfo.systemUptime - self.soughtAt > 10 {
+                    let nap = Task { _ = try? await Task.sleep(nanoseconds: 5_000_000_000) }
+                    self.nap = nap
+                    await withTaskCancellationHandler(operation: { await nap.value }, onCancel: { nap.cancel() })
+                    lastPlaying = Date()
+                    continue
                 }
                 // A sound held for its picture is let go as soon as that one shows.
                 try? await Task.sleep(nanoseconds: self.holdsSound ? 100_000_000 : 400_000_000)
@@ -2359,6 +2411,7 @@ final class PlaybackController: ObservableObject {
         previewGenerator = nil
         previewDismiss?.cancel()
         previewGeneration = UUID()
+        previewedAt = ProcessInfo.processInfo.systemUptime
         let request = previewGeneration
         let token = generation
         let sample = samples.min { abs($0.seconds - seconds) < abs($1.seconds - seconds) }
@@ -2407,7 +2460,9 @@ final class PlaybackController: ObservableObject {
     private func samplePlayingFrame(token: UUID) {
         guard let output = previewOutput, thumbnailTask == nil else { return }
         let uptime = ProcessInfo.processInfo.systemUptime
-        guard uptime - lastSampleUptime >= 8 else { return }
+        // Pictures for who goes back and forth: nobody seeks any more after
+        // that, and one was drawn every eight seconds until the end of the film.
+        guard uptime - lastSampleUptime >= 8, uptime - previewedAt < 90 else { return }
         lastSampleUptime = uptime
         let at = player.currentTime()
         var actual = CMTime.invalid

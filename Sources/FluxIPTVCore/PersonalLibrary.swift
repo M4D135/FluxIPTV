@@ -81,6 +81,8 @@ public struct PersonalSeriesFollow: Codable, Equatable, Sendable, Identifiable {
         self.id = id; self.sourceID = sourceID; self.name = name; self.episodeIDs = PersonalCollection.unique(episodeIDs ?? [])
         initialized = episodeIDs != nil; observedAt = episodeIDs == nil ? nil : now
     }
+    /// Whether `observe` would change anything but its date.
+    public func differs(from ids: [String]) -> Bool { !initialized || episodeIDs != PersonalCollection.unique(ids) }
     /// A failed or partial fetch must not create additions or removals. The first successful
     /// fetch establishes a baseline, instead of announcing the complete series as new.
     @discardableResult public mutating func observe(_ ids: [String], successful: Bool, now: Date = Date()) -> [String] {

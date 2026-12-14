@@ -125,6 +125,14 @@ private struct FluxBrowseReader<Content: View>: View {
     var body: some View { content() }
 }
 
+/// What shows programmes: drawn again when they come, alone.
+private struct GuideProgressReader<Content: View>: View {
+    @ObservedObject var progress: GuideProgress
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
 #if os(macOS) || os(tvOS)
 /// The three arrangements of the line above the catalogue, widest first: on
 /// one line with what the screen holds under its name, on one line without
@@ -876,12 +884,6 @@ struct FluxScreen: View, Equatable {
         let channel = allowed ? livePreviewTarget.flatMap { $0.kind == .live ? $0.id : nil } : nil
         return "\(allowed)|\(channel ?? "")|\(automaticLivePreview)|\(livePreviewDelay.rawValue)|\(library.selectedSourceID?.uuidString ?? "")"
     }
-    #if os(macOS) || os(tvOS)
-    private var liveCatalogueGuideKey: String {
-        let shown = page == .catalogue && library.contentKind == .live && !showingLiveGuide && !modalOpen && scenePhase == .active
-        return "\(shown)|\(shown ? previewItem?.id ?? "" : "")|\(library.selectedSourceID?.uuidString ?? "")"
-    }
-    #endif
     private func revealCatalogItem(_ id: String) {
         guard visibleSlice.item(id: id) != nil else { return }
         // Older versions saved a page as well as a stable title ID. The ID
@@ -2678,16 +2680,6 @@ struct FluxScreen: View, Equatable {
                                                  apple: playback.beginsWithApple(item, urls: urls))
                         } catch { livePreview.markUnavailable(id: item.id) }
                     }
-                    #if os(macOS) || os(tvOS)
-                    .task(id: liveCatalogueGuideKey) {
-                        guard page == .catalogue, library.contentKind == .live, !showingLiveGuide, !modalOpen, scenePhase == .active,
-                              let item = previewItem, item.kind == .live else { return }
-                        // Short pause so fast remote scrolling skips intermediate channels.
-                        do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return }
-                        guard !Task.isCancelled else { return }
-                        library.wantProgrammes(for: [item])
-                    }
-                    #endif
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -2700,6 +2692,7 @@ struct FluxScreen: View, Equatable {
             // source on screen. A video on screen waits for its end.
             if phase == .active {
                 library.listRefreshCheck(playing: playback.playingItem != nil)
+                library.preparation.wake()
             }
             #if !os(macOS)
             if phase == .active { playback.appCameBack() } else { playback.appLeft() }
@@ -2771,7 +2764,9 @@ struct FluxScreen: View, Equatable {
                 #if os(macOS) || os(tvOS)
                 // The picture of the selected film or series, composed with
                 // its own shade: it stands over the theme and its veil.
-                SelectionBackdrop(picture: selectionStage.backdrop, fade: reduceMotion ? 0 : SelectionStage.fade)
+                // « Fluide » changes it at once: a fade of the whole screen is
+                // drawn again at each of its pictures.
+                SelectionBackdrop(picture: selectionStage.backdrop, fade: stillMotion ? 0 : SelectionStage.fade)
                     .blur(radius: livesBlur ? backdropBlur : 0)
                     .opacity(loadingCovers ? 0 : 1)
                 #endif
@@ -3241,7 +3236,8 @@ struct FluxScreen: View, Equatable {
         if showingLiveGuide {
             showingLiveGuide = false
             guideController.leave()
-            library.wantProgrammes(for: previewItem.map { [$0] } ?? [])
+            // The tiles show no programme: nothing is asked for them.
+            library.wantProgrammes(for: [])
             focusID = "live-guide"
         } else {
             livePreview.stop()
@@ -3274,7 +3270,7 @@ struct FluxScreen: View, Equatable {
         guideController.leave()
         cancelBrowsingRestore()
         showingLiveGuide = false
-        library.wantProgrammes(for: previewItem.map { [$0] } ?? [])
+        library.wantProgrammes(for: [])
         focusID = "live-guide"
         #if os(tvOS)
         systemFocus = "live-guide"
@@ -3291,7 +3287,7 @@ struct FluxScreen: View, Equatable {
                 #if os(macOS)
                 .onTapGesture { programmeGuide = nil }
                 #endif
-            ProgrammeGuideView(channels: request.channels, initial: request.initial,
+            ProgrammeGuideView(progress: library.guideProgress, channels: request.channels, initial: request.initial,
                                startsOnChannel: request.startsOnChannel, mode: .playerOverlay,
                                controller: guideController,
                                watch: { item in
@@ -4833,6 +4829,7 @@ struct FluxScreen: View, Equatable {
             scrubbing = false; revealPlayerControls()
             // The video ended: the list check that waited for it runs (David, 7/12).
             library.listRefreshCheck(playing: item != nil)
+            if item == nil { library.preparation.wake() }
             // A video started: what was warming in the background is let go
             // (« arrêt si l'utilisateur lance une lecture », chantier 3, David 7/12).
             if item != nil { library.cancelGuideWarmUp() }
@@ -4931,6 +4928,8 @@ struct FluxScreen: View, Equatable {
         zapOpenedFromKey = fromKey
         zapBannerLastFocus = nil
         if zapEpisodes {
+            // The bar of the episode on screen says where it stands now.
+            playback.saveProgress()
             zapSeason = playingSeasonNumber
             zapFocusID = playback.playingItem?.id
             zapTabFocus = nil
@@ -5434,7 +5433,7 @@ struct FluxScreen: View, Equatable {
         // lights itself, and stays where it stands.
         .buttonStyle(FluxBareButtonStyle())
         .focusEffectDisabled()
-        .fluxPointerTarget(id, nativeFocus)
+        .fluxPointerTarget(id, nativeFocus, quiet: true)
         .focused(nativeFocus, equals: id)
         .id(id)
         .accessibilityIdentifier(id)
@@ -5486,7 +5485,7 @@ struct FluxScreen: View, Equatable {
         .background(DeskFocusReport { zapRowFocused(episode.id, $0) })
         .focused(nativeFocus, equals: id)
         .focusEffectDisabled()
-        .fluxPointerTarget(id, nativeFocus)
+        .fluxPointerTarget(id, nativeFocus, quiet: true)
         .id(id)
         .zIndex(focused ? 1 : 0)
         .onAppear { if zapFocusRequest == episode.id { Task { @MainActor in await claimZapFocus(episode.id) } } }
@@ -6997,10 +6996,12 @@ struct FluxScreen: View, Equatable {
     @ViewBuilder private var programmeBrowser: some View {
         if let item = playback.playingItem {
             TimelineView(.periodic(from: .now, by: 30)) { tick in
-                PlayerProgrammeBrowser(channel: item.name, logoURL: item.logoURL, schedule: programmeSchedule(for: item, at: tick.date),
-                                       status: library.guideStatus, details: programmeDetails, summaryPage: programmeSummaryPage,
-                                       availableWidth: programmeAvailableWidth, compact: narrowPlayer, accent: themeAccent, focus: nativeFocus, focusedID: playerFocusedID,
-                                       activate: activateProgrammeControl, move: moveInProgrammes)
+                GuideProgressReader(progress: library.guideProgress) {
+                    PlayerProgrammeBrowser(channel: item.name, logoURL: item.logoURL, schedule: programmeSchedule(for: item, at: tick.date),
+                                           status: library.guideStatus, details: programmeDetails, summaryPage: programmeSummaryPage,
+                                           availableWidth: programmeAvailableWidth, compact: narrowPlayer, accent: themeAccent, focus: nativeFocus, focusedID: playerFocusedID,
+                                           activate: activateProgrammeControl, move: moveInProgrammes)
+                }
             }
         }
     }
@@ -7012,11 +7013,13 @@ struct FluxScreen: View, Equatable {
             Group {
                 #if os(macOS) || os(tvOS)
                 TimelineView(.periodic(from: Calendar.current.startOfDay(for: .now), by: 30)) { tick in
-                    PlayerChannelBanner(number: visibleSlice.index(of: item.id).map { $0 + 1 },
-                                        name: item.name, group: item.group, logoURL: item.logoURL,
-                                        favorite: library.isFavorite(item), status: liveBannerStatus,
-                                        accent: themeAccent, hints: liveBannerHints, compact: narrowPlayer,
-                                        schedule: programmeSchedule(for: item, at: tick.date), guideStatus: library.guideStatus)
+                    GuideProgressReader(progress: library.guideProgress) {
+                        PlayerChannelBanner(number: visibleSlice.index(of: item.id).map { $0 + 1 },
+                                            name: item.name, group: item.group, logoURL: item.logoURL,
+                                            favorite: library.isFavorite(item), status: liveBannerStatus,
+                                            accent: themeAccent, hints: liveBannerHints, compact: narrowPlayer,
+                                            schedule: programmeSchedule(for: item, at: tick.date), guideStatus: library.guideStatus)
+                    }
                 }
                 #else
                 PlayerChannelBanner(number: visibleSlice.index(of: item.id).map { $0 + 1 },
@@ -10377,11 +10380,13 @@ extension FluxScreen {
         ZStack(alignment: .topLeading) {
             homeShade
             FluxBrowseReader(selection: browse) {
-                let headline = homeHeadline(plan)
-                HomeHeadlineView(headline: headline, stage: selectionStage, unit: place.metrics.unit, loading: library.isLoading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(headline.id).transition(.opacity)
-                    .animation(stillMotion ? nil : .easeOut(duration: 0.2), value: headline.id)
+                GuideProgressReader(progress: library.guideProgress) {
+                    let headline = homeHeadline(plan)
+                    HomeHeadlineView(headline: headline, stage: selectionStage, unit: place.metrics.unit, loading: library.isLoading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(headline.id).transition(.opacity)
+                        .animation(stillMotion ? nil : .easeOut(duration: 0.2), value: headline.id)
+                }
             }
             .padding(.horizontal, place.metrics.margin)
             .frame(height: place.headlineHeight, alignment: .bottomLeading)
@@ -10389,7 +10394,9 @@ extension FluxScreen {
             .allowsHitTesting(false)
             ZStack(alignment: .topLeading) {
                 ForEach(homeVisited.contains(shownPlace) ? homeVisited : homeVisited + [shownPlace], id: \.self) { one in
-                    if let shelf = homeShelves.shelves[one] { homeShelf(one, shelf: shelf, metrics: place.metrics) }
+                    if let shelf = homeShelves.shelves[one] {
+                        GuideProgressReader(progress: library.guideProgress) { homeShelf(one, shelf: shelf, metrics: place.metrics) }
+                    }
                 }
             }
             .animation(stillMotion ? nil : .easeOut(duration: 0.22), value: shownPlace)
@@ -10421,7 +10428,6 @@ extension FluxScreen {
         let selected: String?
         let favorites: Set<String>
         let theme: VideoClubTheme
-        let guide: EPGGuideStatus
         let guideRevision: Int
     }
 
@@ -10435,7 +10441,7 @@ extension FluxScreen {
         let favorites = Set(shelf.groups.flatMap(\.tiles).compactMap(\.item).filter { library.isFavorite($0) }.map(\.id))
         let programmes = active && homeWantsGuide
         let key = HomeShelfKey(shelf: shelf, metrics: metrics, active: active, selected: active ? selected : nil,
-                               favorites: favorites, theme: theme, guide: library.guideStatus,
+                               favorites: favorites, theme: theme,
                                guideRevision: programmes ? library.guideRevision : 0)
         return FluxStable(key) {
             HomeShelfView(shelf: shelf, place: place, metrics: metrics, selected: key.selected, favorites: favorites, accent: themeAccent,
@@ -11311,6 +11317,7 @@ extension FluxScreen {
                     .deskLayoutProbe("catalog-sidebar")
                 if showsGuide {
                     ProgrammeGuideView(
+                        progress: library.guideProgress,
                         channels: visibleSlice,
                         initial: previewItem ?? visible.first,
                         startsOnChannel: false,

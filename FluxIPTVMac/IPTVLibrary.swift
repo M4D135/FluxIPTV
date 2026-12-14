@@ -30,13 +30,29 @@ final class ListLoadingState: ObservableObject {
     func restart(_ loading: ListLoading) { if loading != value { value = loading } }
 }
 
+/// Where the programmes stand. Apart from the library, as its loading is: a
+/// provider answers channel by channel, and each answer drew the whole screen
+/// again for one line of text.
+@MainActor
+final class GuideProgress: ObservableObject {
+    @Published fileprivate(set) var status: EPGGuideStatus = .unavailable
+    /// Incremented whenever cached programmes change (on-demand channel arrival,
+    /// whole XMLTV load, or reset), so equatable views know to re-read programmes.
+    @Published fileprivate(set) var revision = 0
+}
+
 @MainActor
 final class IPTVLibrary: ObservableObject {
     @Published private(set) var sources: [IPTVSource] = []
-    @Published private(set) var guideStatus: EPGGuideStatus = .unavailable
-    /// Incremented whenever cached programmes change (on-demand channel arrival,
-    /// whole XMLTV load, or reset), so equatable views know to re-read programmes.
-    @Published private(set) var guideRevision = 0
+    let guideProgress = GuideProgress()
+    private(set) var guideStatus: EPGGuideStatus {
+        get { guideProgress.status }
+        set { if guideProgress.status != newValue { guideProgress.status = newValue } }
+    }
+    private(set) var guideRevision: Int {
+        get { guideProgress.revision }
+        set { if guideProgress.revision != newValue { guideProgress.revision = newValue } }
+    }
     var guideChannels: CatalogSlice { catalogIndex.unfiltered(.live).all }
     private var guideStore = ProgrammeGuideStore()
     private enum GuideMode: Equatable { case none, onDemand, xmltv(URL) }
@@ -97,7 +113,10 @@ final class IPTVLibrary: ObservableObject {
     /// installed. What the kept result holds are the places of its titles,
     /// not copies of them (lot C2): a sorted list of 120 000 titles cost a
     /// copy of 47 MB beside the index, it keeps a table of places now.
-    private var orderCache: [IPTVMediaKind: [CatalogOrder: CatalogResults]] = [:]
+    private var orderCache: [IPTVMediaKind: [CatalogOrder: CatalogResults]] = [:] { didSet { if orderCache.isEmpty { languageCache.removeAll() } } }
+    /// What each kind showed last in the languages chosen: come back to, it is
+    /// there, and is not looked for again among all its titles.
+    private var languageCache: [IPTVMediaKind: (order: CatalogOrder, codes: Set<String>, results: CatalogResults)] = [:]
     private var detailCache: [String: IPTVTitleInfo] = [:]
     private var detailOrder: [String] = []
     /// The details of the neighbours of the selection, asked in the background
@@ -410,7 +429,7 @@ final class IPTVLibrary: ObservableObject {
         }
         rulesTask = Task {
             let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
-            guard !Task.isCancelled, let result else { return }
+            guard !Task.isCancelled, let result, result.1 != ruleOrder || result.0 != ruleLists else { return }
             ruleOrder = result.1
             ruleLists = result.0
             personalRevision = UUID()
@@ -744,7 +763,7 @@ final class IPTVLibrary: ObservableObject {
         synchronization = nil; isLoading = false; ruleLists = []; ruleOrder = [:]; rulesTask?.cancel(); changesTask?.cancel(); catalogueChanges = nil
         clearAutoLists()
         restoringBrowsing = true
-        browsingSaveTask?.cancel(); browsingDirty = false
+        browsingSaveTask?.cancel(); browsingSaveTask = nil; browsingDirty = false
         browsingContext = nil; selectedItemID = nil; browseItemID = nil; favoriteDockSectionID = nil; selectedPresetIDs = [:]
         forgetSeasons(); episodeParents.removeAll(); replayPermits.removeAll(); revealedSeries.removeAll()
         detailCache.removeAll(); detailOrder.removeAll()
@@ -1301,11 +1320,13 @@ final class IPTVLibrary: ObservableObject {
         rememberBrowsingChange()
     }
 
+    /// The place of the remote is written every ten seconds at most, and when
+    /// the screen, the section or the application is left. Written at each
+    /// rest, it rewrote all the preferences as the next press came.
     private func scheduleBrowsingSave() {
-        guard browsingDefaults != nil, browsingDirty else { return }
-        browsingSaveTask?.cancel()
+        guard browsingDefaults != nil, browsingDirty, browsingSaveTask == nil else { return }
         browsingSaveTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(nanoseconds: 350_000_000) }
+            do { try await Task.sleep(nanoseconds: 10_000_000_000) }
             catch { return }
             guard !Task.isCancelled else { return }
             self?.writeBrowsingPreferences()
@@ -1466,6 +1487,12 @@ final class IPTVLibrary: ObservableObject {
             }
             return
         }
+        let onlyLanguages = term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && membership == nil && query == nil
+        if onlyLanguages, let kept = languageCache[kind], kept.order == order, kept.codes == Set(country) {
+            catalogResults = kept.results; isFiltering = false
+            reconcileVisibleBrowsingSelection()
+            return
+        }
         if clear || catalogResults.kind != kind { catalogResults = CatalogResults(kind:kind) }
         isFiltering = true
         let index = catalogIndex
@@ -1478,7 +1505,10 @@ final class IPTVLibrary: ObservableObject {
             let worker = Task.detached(priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) { try index.matching(kind:kind,search:term,membership:membership,countryCodes:country,order:order,query:query,history:history,historyAnchors:anchors,sequence:sequence) }
             let result = await withTaskCancellationHandler(operation: { try? await worker.value }, onCancel: { worker.cancel() })
             guard let self, !Task.isCancelled, self.filterToken == token else { return }
-            if let result { self.catalogResults = result }
+            if let result {
+                if onlyLanguages { self.languageCache[kind] = (order, Set(country), result) }
+                self.catalogResults = result
+            }
             self.isFiltering = false
             self.reconcileVisibleBrowsingSelection()
         }
@@ -2606,8 +2636,10 @@ final class IPTVLibrary: ObservableObject {
         if let old = seriesCache[id] { for season in old { for episode in season.episodes { episodeParents.removeValue(forKey: episode.id) } } }
         for season in seasons { for episode in season.episodes { episodeParents[episode.id] = id } }
         if let follow = personalProfile.followedSeries.firstIndex(where: { $0.id == id }), !seasons.isEmpty {
-            try? editProfile { profile in
-                profile.followedSeries[follow].observe(seasons.flatMap { $0.episodes.map(\.id) }, successful: true)
+            let episodes = seasons.flatMap { $0.episodes.map(\.id) }
+            // The same episodes as last time: nothing is written, nor drawn again.
+            if personalProfile.followedSeries[follow].differs(from: episodes) {
+                try? editProfile { profile in profile.followedSeries[follow].observe(episodes, successful: true) }
             }
         }
         if seriesCache[id] == nil { seriesOrder.append(id) }

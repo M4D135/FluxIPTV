@@ -104,6 +104,15 @@ final class MediaLanguageTests: XCTestCase {
 
     /// Under an icon a name has little room: the label of its language
     /// goes, and nothing else of the title does.
+    /// The tags that the dock reads before anything else are written down:
+    /// they must say what the table of the system says.
+    func testTheTagsOfCountriesSayWhatTheSystemSays() {
+        for (tag, language) in MediaLanguage.countryTags {
+            XCTAssertEqual(MediaLanguage.regionLanguages[tag], language, tag)
+            XCTAssertEqual(MediaLanguage.detectCode(in: tag + " - Titre"), language, tag)
+        }
+    }
+
     func testBareTitleDropsTheLabelOfALanguageOnly() {
         XCTAssertEqual(MediaLanguage.bareTitle(of: "FR - Primetime (2026)"), "Primetime (2026)")
         XCTAssertEqual(MediaLanguage.bareTitle(of: "4K-FR - Dune"), "Dune")

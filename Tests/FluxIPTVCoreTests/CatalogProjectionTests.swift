@@ -354,5 +354,36 @@ final class CatalogProjectionTests: XCTestCase {
         let report = try await reopened.record(index: CatalogIndex([b,other]), source: source)
         XCTAssertEqual(report?.addedIDs.count,1)
         XCTAssertEqual(report?.removedIDs.count,0)
+
+        // A launch reads the report alone, hundreds of times lighter than the
+        // inventory; read, it does not come back with the next list.
+        let inventory = root.appendingPathComponent(source.uuidString + ".json")
+        let kept = try Data(contentsOf: inventory)
+        try FileManager.default.removeItem(at: inventory)
+        let launched = CatalogObservationStore(directory: root)
+        let told = try await launched.changes(for: source)
+        XCTAssertEqual(told, report)
+        try kept.write(to: inventory)
+        try await launched.acknowledge(source, observedAt: report?.observedAt)
+        let read = try await launched.changes(for: source)
+        XCTAssertNil(read)
+        let same = try await launched.record(index: CatalogIndex([b,other]), source: source, at: Date().addingTimeInterval(1))
+        XCTAssertNil(same)
+    }
+
+    /// 0.9.70 kept the report among the identifiers: it is found there, once.
+    func testAReportOfAnEarlierVersionIsStillTold() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        struct Before: Codable { var ids: Set<String>, date: Date, changes: PersonalCatalogueChanges? }
+        let changes = PersonalCatalogueChanges.compare(sourceID: source.uuidString, previous: ["a"], current: ["a", "b"], now: Date(timeIntervalSince1970: 1_000))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent(source.uuidString + ".json")
+        try JSONEncoder().encode(Before(ids: ["a", "b"], date: Date(timeIntervalSince1970: 1_000), changes: changes)).write(to: file)
+        let first = try await CatalogObservationStore(directory: root).changes(for: source)
+        XCTAssertEqual(first, changes)
+        try FileManager.default.removeItem(at: file)
+        let second = try await CatalogObservationStore(directory: root).changes(for: source)
+        XCTAssertEqual(second, changes)
     }
 }

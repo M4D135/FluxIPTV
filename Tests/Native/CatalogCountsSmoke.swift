@@ -318,12 +318,16 @@ enum ListLoadingSmoke {
         await shown.selectSource(source.id)
         try await until("the wait for the end of a video") { shown.preparation.phase == .waiting(.playing) }
         try require(asked("get_vod_info") == 0 && asked("cover") == 0, "something was asked during a video")
+        // Left to itself it would look again thirty seconds later.
         shown.preparation.isPlaying = { false }
+        shown.preparation.wake()
         try await until("the end of the preparation") { shown.preparation.phase == .done }
         let film = try title(shown, ":movie:3"), series = try title(shown, ":series:9")
         try require(asked("get_vod_info") == 1 && asked("get_series_info") == 1 && asked("cover") == 1
                     && shown.preparation.done == 3 && shown.preparation.wanted == 3,
                     "prepared once each: \(asked("get_vod_info")), \(asked("get_series_info")), \(asked("cover")), \(shown.preparation.done) of \(shown.preparation.wanted)")
+        // Counted once it is done.
+        try await until("what is kept to be counted") { shown.preparation.kept != nil }
         try require(shown.preparation.kept?.fiches == 2 && shown.preparation.kept?.pictures == 1, "what is kept: \(String(describing: shown.preparation.kept))")
         let episodes = try await shown.seasons(for: series)
         try require(episodes.flatMap(\.episodes).count == 2, "the episodes of the provider")
@@ -350,6 +354,7 @@ enum ListLoadingSmoke {
         await later.selectSource(source.id, refresh: true)
         try await untilKept("the reserve in step with the list") { await later.titleReserve.count() == 1 }
         later.preparation.isPlaying = { false }
+        later.preparation.wake()
         try await until("the new film") { later.preparation.phase == .done }
         let count = await later.titleReserve.count()
         try require(count == 2 && asked("get_vod_info") == 2, "the new film was not prepared: \(count)")

@@ -1719,7 +1719,7 @@ extension MediaDetailPresentation {
     /// provider writes a full date; its year otherwise.
     private var releaseText: String? {
         let code = InterfaceLanguage.current
-        return TitleFacts.printedDay(info?.released, language: code) ?? yearText(details.year)
+        return PrintedDays.text(info?.released, language: code) ?? yearText(details.year)
     }
     /// What the provider says of the picture and the sound of the stream
     /// ("4K", "Dolby Vision", "5.1"): outlined, apart from the facts of the title.
@@ -2159,7 +2159,7 @@ extension MediaDetailPresentation {
         .focused($nativeFocus, equals: id)
         .focusEffectDisabled()
         #if os(tvOS)
-        .fluxPointerTarget(id, $nativeFocus)
+        .fluxPointerTarget(id, $nativeFocus, quiet: true)
         #endif
         .id(id)
         .accessibilityIdentifier("media-detail-season-\(season.number)")
@@ -2284,7 +2284,7 @@ extension MediaDetailPresentation {
         .focused($nativeFocus, equals: id)
         .focusEffectDisabled()
         #if os(tvOS)
-        .fluxPointerTarget(id, $nativeFocus)
+        .fluxPointerTarget(id, $nativeFocus, quiet: true)
         #endif
         .id(id)
         .zIndex(focused ? 1 : 0)
@@ -2447,5 +2447,21 @@ private actor FilmCastDirectory {
         if cache.count >= 2048 { cache.removeAll(keepingCapacity: true) }
         cache[key] = safe.map { [$0] } ?? []
         return safe
+    }
+}
+
+/// The days already printed: each takes a formatter of its own, and a fiche is
+/// drawn again at every press.
+@MainActor private enum PrintedDays {
+    private static var kept: [String: String?] = [:]
+
+    static func text(_ value: String?, language: String) -> String? {
+        guard let value else { return nil }
+        let key = language + "|" + value
+        if let known = kept[key] { return known }
+        if kept.count >= 64 { kept.removeAll() }
+        let text = TitleFacts.printedDay(value, language: language)
+        kept.updateValue(text, forKey: key)
+        return text
     }
 }
