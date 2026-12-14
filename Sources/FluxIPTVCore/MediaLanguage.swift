@@ -36,6 +36,51 @@ public struct MediaLanguage: Identifiable, Equatable, Sendable {
     /// The short label in front of a title: "4K-FR" for "4K-FR - Dune".
     /// A title without such a label, or with a long first part, has none.
     public static func titleLabel(of name: String) -> String? {
+        var text = name
+        let quick = text.withUTF8 { bytes -> (sure: Bool, label: String?) in
+            switch titleLabel(in: bytes, 0..<bytes.count) {
+            case .unsure: (false, nil)
+            case .none: (true, nil)
+            case .some(let label): (true, String(decoding: UnsafeBufferPointer(rebasing: bytes[label]), as: UTF8.self))
+            }
+        }
+        return quick.sure ? quick.label : slowTitleLabel(of: name)
+    }
+    enum TitleLabel { case none, some(Range<Int>), unsure }
+    /// Where this label stands among the bytes of a title, when they are
+    /// plain enough to be read one by one.
+    static func titleLabel(in bytes: UnsafeBufferPointer<UInt8>, _ range: Range<Int>) -> TitleLabel {
+        var place = range.lowerBound, scanned = 0, spaced = false
+        while place < range.upperBound, scanned <= 16 {
+            let byte = bytes[place]
+            var size = 1, dash = false
+            if byte < 0x80 {
+                guard byte >= 0x20 || byte == 9 else { return .unsure }
+                dash = byte == 45 || byte == 124 || byte == 58
+            } else {
+                guard let found = PlainText.letter(bytes, place) else { return .unsure }
+                size = found.size
+                dash = size == 3 && (bytes[place + 2] == 0x93 || bytes[place + 2] == 0x94)
+            }
+            let next = place + size
+            if spaced, dash, next < range.upperBound, bytes[next] == 0x20 {
+                // A sign that joins the space would make another character of it.
+                if next + 1 < range.upperBound, bytes[next + 1] >= 0x80, PlainText.letter(bytes, next + 1) == nil { return .unsure }
+                var low = range.lowerBound, high = place
+                while low < high, bytes[low] == 0x20 || bytes[low] == 9 { low += 1 }
+                while high > low, bytes[high - 1] == 0x20 || bytes[high - 1] == 9 { high -= 1 }
+                guard low < high else { return .none }
+                // As many characters as bytes that begin one.
+                guard bytes[low..<high].reduce(0, { $0 + ($1 & 0xC0 == 0x80 ? 0 : 1) }) <= 14 else { return .none }
+                return .some(low..<high)
+            }
+            // What follows may join what was just read.
+            if next < range.upperBound, bytes[next] >= 0x80, PlainText.letter(bytes, next) == nil { return .unsure }
+            spaced = byte == 0x20; place = next; scanned += 1
+        }
+        return .none
+    }
+    static func slowTitleLabel(of name: String) -> String? {
         // Only the first characters can hold a label; a catalogue has tens of
         // thousands of titles, so nothing beyond them is read.
         var previous: Character?, index = name.startIndex, scanned = 0

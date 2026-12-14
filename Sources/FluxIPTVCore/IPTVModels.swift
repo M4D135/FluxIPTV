@@ -127,6 +127,97 @@ public struct IPTVDetails: Hashable, Codable, Sendable {
     }
 }
 
+/// How a title is kept on the device (`PackedCatalog`): what it has, told in
+/// one or two figures, then each of these fields in this order. Another order
+/// or another field is another way of writing, and takes another number there.
+extension IPTVItem {
+    func write(to writer: inout PackedWriter) {
+        var held = IPTVMediaKind.allCases.firstIndex(of: kind) ?? 0
+        func hold(_ place: Int, _ present: Bool) { if present { held |= 1 << place } }
+        hold(2, isSeriesCollection); hold(3, logo != nil); hold(4, xtreamStreamID != nil); hold(5, fileExtension != nil); hold(6, addedOn != nil)
+        hold(7, details != IPTVDetails()); hold(8, epgChannelID != nil); hold(9, channelNumber != nil); hold(10, catchupDays != nil)
+        hold(11, catchup != nil); hold(12, direct != nil); hold(13, backdrop != nil); hold(14, seasonNumber != nil); hold(15, episodeNumber != nil)
+        writer.add(count: held)
+        writer.add(sourceID.uuidString, .source); writer.add(id, .id); writer.add(name, .name); writer.add(shared: group)
+        if let logo { writer.add(logo, .logo) }
+        if let xtreamStreamID { writer.add(xtreamStreamID, .stream) }
+        if let fileExtension { writer.add(shared: fileExtension) }
+        if let addedOn { writer.add(count: Int(addedOn)) }
+        if details != IPTVDetails() { details.write(to: &writer) }
+        if let epgChannelID { writer.add(epgChannelID, .guide) }
+        if let channelNumber { writer.add(number: Int(channelNumber)) }
+        if let catchupDays { writer.add(count: Int(catchupDays)) }
+        // Few lists say how their past programmes are asked for, and those
+        // that do say the same for each channel.
+        if let catchup { writer.add(shared: (try? JSONEncoder().encode(catchup)).map { String(decoding: $0, as: UTF8.self) } ?? "") }
+        if let direct { writer.add(direct, .direct) }
+        if let backdrop { writer.add(backdrop, .backdrop) }
+        if let seasonNumber { writer.add(number: seasonNumber) }
+        if let episodeNumber { writer.add(number: episodeNumber) }
+    }
+
+    init?(from reader: inout PackedReader) {
+        guard let held = reader.count(), held & 3 < IPTVMediaKind.allCases.count, held < 1 << 16,
+              let source = reader.source(), let id = reader.text(.id), let name = reader.text(.name), let group = reader.sharedText() else { return nil }
+        func has(_ place: Int) -> Bool { held & 1 << place != 0 }
+        self.id = id; self.name = name; self.group = group; sourceID = source
+        kind = IPTVMediaKind.allCases[held & 3]
+        isSeriesCollection = has(2)
+        // A field that is said to be there and is not makes the file void.
+        var whole = true
+        func read<Value>(_ place: Int, _ value: () -> Value?) -> Value? {
+            guard has(place) else { return nil }
+            let value = value()
+            if value == nil { whole = false }
+            return value
+        }
+        logo = read(3) { reader.text(.logo) }
+        xtreamStreamID = read(4) { reader.text(.stream) }
+        fileExtension = read(5) { reader.sharedText() }
+        addedOn = read(6) { reader.count().flatMap(UInt16.init(exactly:)) }
+        details = read(7) { IPTVDetails(from: &reader) } ?? IPTVDetails()
+        epgChannelID = read(8) { reader.text(.guide) }
+        channelNumber = read(9) { reader.number().flatMap(Int32.init(exactly:)) }
+        catchupDays = read(10) { reader.count().flatMap(UInt8.init(exactly:)) }
+        catchup = read(11) { reader.catchup() }
+        direct = read(12) { reader.text(.direct) }
+        backdrop = read(13) { reader.text(.backdrop) }
+        seasonNumber = read(14) { reader.number() }
+        episodeNumber = read(15) { reader.number() }
+        guard whole else { return nil }
+    }
+}
+
+extension IPTVDetails {
+    fileprivate func write(to writer: inout PackedWriter) {
+        let own: [(String?, PackedField)] = [(synopsis, .synopsis), (duration, .duration), (cast, .cast), (director, .director),
+                                             (originalTitle, .original), (tmdbID, .tmdb), (trailer, .trailer)]
+        // Alike from one title to another.
+        let common = [year, rating, genre]
+        var held = 0
+        for (place, field) in own.enumerated() where field.0 != nil { held |= 1 << place }
+        for (place, field) in common.enumerated() where field != nil { held |= 1 << (place + own.count) }
+        writer.add(count: held)
+        for case let (text?, field) in own { writer.add(text, field) }
+        for case let text? in common { writer.add(shared: text) }
+    }
+    fileprivate init?(from reader: inout PackedReader) {
+        guard let held = reader.count(), held < 1 << 10 else { return nil }
+        var whole = true
+        func read(_ place: Int, _ value: () -> String?) -> String? {
+            guard held & 1 << place != 0 else { return nil }
+            let value = value()
+            if value == nil { whole = false }
+            return value
+        }
+        synopsis = read(0) { reader.text(.synopsis) }; duration = read(1) { reader.text(.duration) }; cast = read(2) { reader.text(.cast) }
+        director = read(3) { reader.text(.director) }; originalTitle = read(4) { reader.text(.original) }; tmdbID = read(5) { reader.text(.tmdb) }
+        trailer = read(6) { reader.text(.trailer) }
+        year = read(7) { reader.sharedText() }; rating = read(8) { reader.sharedText() }; genre = read(9) { reader.sharedText() }
+        guard whole else { return nil }
+    }
+}
+
 /// One credit explicitly supplied by the source. A missing character, job,
 /// or portrait stays absent; the app never infers a person from a film title.
 public struct IPTVPersonCredit: Identifiable, Hashable, Codable, Sendable {

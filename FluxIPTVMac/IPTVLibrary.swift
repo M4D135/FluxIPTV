@@ -1951,18 +1951,12 @@ final class IPTVLibrary: ObservableObject {
         await work.value
     }
 
-    /// Whether opening this source asks its provider for the list: its user
-    /// wants it again, nothing of it is kept on the device, or what is kept is
-    /// older than its user chose. A file has no provider.
+    /// Whether opening this source waits for its provider: its user wants the
+    /// list again, or nothing of it is kept on the device. One that is kept
+    /// opens at once however old it is, and its provider is asked behind it.
+    /// A file has no provider.
     private func asksProvider(for source: IPTVSource, refresh: Bool) -> Bool {
-        if refresh { return true }
-        guard source.kind != .m3uFile else { return false }
-        guard let kept = catalogStore.keptDate(source.id) else { return true }
-        let choice = UserDefaults.standard.string(forKey: CatalogStore.refreshKey)
-        // « À chaque démarrage » (David, 7/12) : the kept list opens at once, and its provider is
-        // asked after it, in the background — never a panel at a launch.
-        if CatalogStore.choice(choice) == "launch" { return false }
-        return CatalogStore.isDue(kept, choice: choice)
+        refresh || source.kind != .m3uFile && !catalogStore.holds(source.id)
     }
 
     private func beginSynchronization(of sourceID: UUID, id: UUID, inForm: Bool = false, guideOnDemand: Bool? = nil) {
@@ -2040,17 +2034,18 @@ final class IPTVLibrary: ObservableObject {
             // "mise à jour playlist on doit pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12):
             // the list kept on the device opens at once, and its provider is asked again when it
             // is older than its user chose. A provider that does not answer leaves it in place.
+            // It is asked behind the list, never in front of it: a television that had waited a
+            // day hid its home screen for 24 seconds, the list it could show being there.
             let seal = seal(secret)
             let asked = synchronization?.id == token
             var kept: CatalogStore.Kept?
             if !asked, let seal { kept = await catalogStore.read(id, secret: seal) }
             guard loadID == token else { return }
             let choice = UserDefaults.standard.string(forKey: CatalogStore.refreshKey)
-            // « À chaque démarrage » (David, 7/12) : the kept list opens at once, and its provider
-            // is asked after it, in the background — never a panel at a launch.
-            let silentLaunch = !asked && !refresh && kept != nil && source.kind != .m3uFile
-                && CatalogStore.choice(choice) == "launch"
-            let due = asked || (!silentLaunch && (kept.map { CatalogStore.isDue($0.fetched, choice: choice) } ?? true))
+            let old = kept.map { CatalogStore.isDue(catalogStore.keptDate(id) ?? $0.fetched, choice: choice) } ?? true
+            // A file is read again where it is: it has no provider to wait for.
+            let due = asked || (source.kind == .m3uFile ? old : kept == nil)
+            let askedBehind = !due && old && source.kind != .m3uFile
             var read: IndexedLoad?
             var missed: Error?
             if due {
@@ -2095,7 +2090,15 @@ final class IPTVLibrary: ObservableObject {
             }
             // A list of which a part failed is asked for again the next time.
             if fromProvider { keep(loaded, of: id, secret: secret) }
-            if silentLaunch { askProviderBehindList(source, secret: secret, id: id, token: token) }
+            if askedBehind { askProviderBehindList(source, secret: secret, id: id, token: token) }
+            // Its provider would have it written anew, but may not be asked for days.
+            else if !fromProvider, let kept, kept.isFormer, let seal {
+                let store = catalogStore
+                Task.detached(priority: .background) {
+                    try? await Task.sleep(for: .seconds(20))
+                    await store.renew(kept, id: id, secret: seal)
+                }
+            }
             if synchronization?.id == token { await loadGuideStep(token, force: refresh) }
         } catch {
             guard loadID == token else { return }
@@ -2202,16 +2205,30 @@ final class IPTVLibrary: ObservableObject {
     /// The provider asked again behind the list that `token` opened. Another
     /// list takes its place: a source chosen meanwhile waited behind the one
     /// that was left, and never had its turn.
-    private var listRefresh: (token: UUID, task: Task<Void, Never>)?
+    private var listRefresh: (id: UUID, token: UUID, task: Task<Void, Never>)?
+    /// The list that a launch opened and whose provider was not asked yet: a
+    /// video came first. "À chaque démarrage" has no date to find it again by.
+    private var listRefreshOwed: UUID?
+    private var videoOnScreen = false
+
+    /// The list whose provider refused the account, told once.
+    private var refusalTold: UUID?
 
     /// Called when the application comes back to the front and every hour while it is open.
     /// `playing`: a video is on screen — it is never interrupted, the check waits for its end
     /// ("attendre la fin ou la mettre en file", David, 7/12).
     func listRefreshCheck(playing: Bool = false) {
-        guard listRefresh == nil || listRefresh?.token != loadID else { return }
+        videoOnScreen = playing
+        if let current = listRefresh, current.token == loadID {
+            // A video that starts has the device for itself: the list is asked again at its end.
+            guard playing else { return }
+            current.task.cancel()
+            listRefresh = nil
+            listRefreshOwed = loadID
+        }
         guard !playing, !isLoading, synchronization == nil else { listRefreshQueued = true; return }
         listRefreshQueued = false
-        guard listIsDue() else { return }
+        guard listRefreshOwed == loadID || listIsDue() else { return }
         guard let id = selectedSourceID, let source = sources.first(where: { $0.id == id }),
               let secret = try? unlockSource(id) else { return }
         askProviderBehindList(source, secret: secret, id: id, token: loadID)
@@ -2231,9 +2248,12 @@ final class IPTVLibrary: ObservableObject {
     private func askProviderBehindList(_ source: IPTVSource, secret: IPTVSecret?, id: UUID, token: UUID) {
         guard listRefresh?.token != token else { return }
         listRefresh?.task.cancel()
-        listRefresh = (token, Task { [weak self] in
+        listRefreshOwed = nil
+        if videoOnScreen { listRefreshOwed = token; listRefreshQueued = true; return }
+        let refresh = UUID()
+        listRefresh = (refresh, token, Task { [weak self] in
             guard let self else { return }
-            defer { if self.listRefresh?.token == token { self.listRefresh = nil } }
+            defer { if self.listRefresh?.id == refresh { self.listRefresh = nil } }
             // Lot P3 (mission 0.9.64): on a modest machine the remote is served
             // first — a background list refresh waits for a real rest, twenty
             // seconds without the remote serving, and never while it serves.
@@ -2242,14 +2262,29 @@ final class IPTVLibrary: ObservableObject {
                     guard self.loadID == token, self.selectedSourceID == id else { return }
                     let rested = Duration.seconds(self.remoteRested)
                     if BackgroundWork.refreshOwed(modest: true, remoteRested: rested) { break }
-                    try? await Task.sleep(for: .seconds(5))
+                    try? await Task.sleep(for: max(.seconds(1), BackgroundWork.refreshRest - rested))
                 }
                 guard !Task.isCancelled, self.loadID == token, self.selectedSourceID == id else { return }
             }
-            let previous = self.shownTitles(of: id)
-            guard let loaded = try? await Self.indexedLoad(source: source, secret: secret, previous: previous,
-                                                           priority: BackgroundWork.priority(modest: FluxGraphics.device.modest)) else { return }
-            guard self.loadID == token, self.selectedSourceID == id, !self.isLoading, self.synchronization == nil,
+            let previous = self.shownTitles(of: id), loaded: IndexedLoad
+            do {
+                loaded = try await Self.indexedLoad(source: source, secret: secret, previous: previous,
+                                                    priority: BackgroundWork.priority(modest: FluxGraphics.device.modest))
+            } catch {
+                // A provider that is silent leaves the list in place, with its date in Réglages.
+                // One that refuses the account is told, once for this list: nothing plays any more.
+                guard !Task.isCancelled, self.loadID == token, self.refusalTold != token, let refusal = error as? IPTVError,
+                      let fetched = self.listFetched else { return }
+                switch refusal {
+                case .authenticationFailed, .subscriptionExpired:
+                    self.refusalTold = token
+                    self.alertMessage = InterfaceLanguage.format("La liste n’a pas pu être mise à jour : %@ Dock IPTV montre celle du %@.",
+                                                                 Self.safeSourceError(error), Self.listDay(fetched))
+                default: break
+                }
+                return
+            }
+            guard !Task.isCancelled, self.loadID == token, self.selectedSourceID == id, !self.isLoading, self.synchronization == nil,
                   loaded.unavailable.isEmpty else { return }
             // A list may name another guide than the one it replaces.
             self.configureGuide(loaded.guideURL, for: id)

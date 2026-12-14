@@ -78,6 +78,9 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
         return nil
     }
 
+    /// The name of the item at `position`, read without copying the item.
+    fileprivate func name(at position: Int) -> String { storage[Int(place(position))].name }
+
     /// The category of the item at `position`, read without copying the item.
     fileprivate func group(at position: Int) -> String { storage[Int(place(position))].group }
 
@@ -334,15 +337,12 @@ public enum CatalogSearch {
     }
 
     static func append(_ text: String, to bytes: inout [UInt8]) {
-        var ascii = true
-        for byte in text.utf8 where byte >= 0x80 { ascii = false; break }
-        if ascii {
-            // Most titles: their capitals become small letters, nothing else changes.
-            for byte in text.utf8 { bytes.append(byte &- 0x41 < 26 ? byte | 0x20 : byte) }
-        } else {
-            let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            bytes.append(contentsOf: folded.precomposedStringWithCanonicalMapping.utf8)
-        }
+        var plain = text
+        if plain.withUTF8({ PlainText.append(searched: $0, to: &bytes) }) { return }
+        bytes.append(contentsOf: systemFold(text).utf8)
+    }
+    static func systemFold(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).precomposedStringWithCanonicalMapping
     }
 
     static func contains(_ haystack: [UInt8], _ needle: [UInt8]) -> Bool {
@@ -371,8 +371,8 @@ struct CatalogSearchKeys: Sendable {
         names.reserveCapacity(items.count * 32)
         var ends: [Int32] = []
         ends.reserveCapacity(items.count)
-        for item in items {
-            CatalogSearch.append(item.name, to: &names)
+        for position in 0..<items.count {
+            CatalogSearch.append(items.name(at: position), to: &names)
             ends.append(Int32(names.count))
         }
         var orderBytes: [UInt8] = [], boundaries: [Int32] = []
@@ -592,8 +592,12 @@ public struct CatalogIndex: Sendable {
         var places: [String: Int32] = [:]
         places.reserveCapacity(items.count)
         var duplicates = false
-        for (place, item) in items.enumerated() {
-            if places[item.id] == nil { places[item.id] = Int32(place) } else { duplicates = true }
+        items.withUnsafeBufferPointer { items in
+            for place in items.indices {
+                let id = items[place].id
+                // The first of them keeps the place.
+                if let first = places.updateValue(Int32(place), forKey: id) { places[id] = first; duplicates = true }
+            }
         }
         // Without duplicates, as a provider gives most of them, the titles
         // are kept as they came: a copy of 92 000 of them is 29 MB more
@@ -610,7 +614,17 @@ public struct CatalogIndex: Sendable {
             unique = kept
         } else { unique = items }
         var picksOfKind: [IPTVMediaKind: [Int32]] = [:]
-        for (place, item) in unique.enumerated() { picksOfKind[item.kind, default: []].append(Int32(place)) }
+        unique.withUnsafeBufferPointer { items in
+            // A list gives its channels, then its films, then its series.
+            var start = 0
+            while start < items.count {
+                let kind = items[start].kind
+                var end = start + 1
+                while end < items.count, items[end].kind == kind { end += 1 }
+                picksOfKind[kind, default: []].append(contentsOf: Int32(start)..<Int32(end))
+                start = end
+            }
+        }
         versions = CatalogVersions(unique, places: places, sourceVersions: sourceVersions)
         self.items = unique
         let all = CatalogSlice(items: CatalogItems(unique), places: places)
@@ -663,7 +677,8 @@ public struct CatalogIndex: Sendable {
         var labels: [IPTVMediaKind: [String?]] = [:]
         var labelUse: [String: Int] = [:]
         for kind in mediaKinds {
-            let found = (slices[kind] ?? []).map { MediaLanguage.titleLabel(of: $0.name) }
+            let titles = slices[kind] ?? []
+            let found = (0..<titles.count).map { MediaLanguage.titleLabel(of: titles.name(at: $0)) }
             for label in found { if let label { labelUse[label, default: 0] += 1 } }
             labels[kind] = found
         }

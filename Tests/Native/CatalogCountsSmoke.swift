@@ -568,28 +568,55 @@ enum ListLoadingSmoke {
         try require(updated.catalogCount(.live) == 2 && !updated.isLoading && buildPanels == 0
                     && provider.asked("get_live_streams") == buildLists, "the list of the build before opens at once")
 
-        // Due, its provider is asked behind the panel; Annuler opens what was kept. While the
-        // panel is up, nothing else asks the provider: one request per section (David, 7/12).
-        settings.set(Date(timeIntervalSinceNow: -2 * 86400), forKey: CatalogStore.fetchedKey(first))
+        // Due, it opens at once all the same, and its provider is asked behind it: the home screen
+        // does not wait a provider for a list that the device can show (David, 14/12).
+        func grow(old id: UUID) { settings.set(Date(timeIntervalSinceNow: -2 * 86400), forKey: CatalogStore.fetchedKey(id)) }
+        grow(old: first)
         let due = library([a, b], in: directory)
+        var duePanels = 0
+        let dueWatch = due.$synchronization.sink { if $0 != nil { duePanels += 1 } }
+        let dueLists = provider.asked("get_live_streams")
         provider.hold("get_live_streams")
-        Task { await due.selectSource(first) }
-        try await until("the list that is due") { due.synchronization != nil && due.listLoading.value[.movie] == .received(1) }
-        try require(due.synchronization?.hasList == true && due.catalogCount(.live) == nil, "what is kept stands behind the panel")
-        let duringPanel = provider.asked("get_live_streams")
+        await due.selectSource(first)
+        try require(due.catalogCount(.live) == 2 && !due.isLoading && duePanels == 0, "a list that is due opens at once, without a panel")
+        let dueFetched = due.listFetched
+        try await until("its provider asked behind it") { provider.asked("get_live_streams") == dueLists + 1 }
         due.listRefreshCheck()
-        try require(provider.asked("get_live_streams") == duringPanel && due.listRefreshQueued,
-                    "a list being read asks nothing behind its panel")
-        due.cancelLoading()
-        try await until("the kept list") { due.synchronization == nil && !due.isLoading && due.catalogCount(.live) == 2 }
-        try require(due.alertMessage == nil && due.listFetched != nil, "the kept list is back with its date")
-        // Its provider does not answer: the kept list opens and the message says it, once the panel has gone.
+        try await Task.sleep(nanoseconds: 100_000_000)
+        try require(provider.asked("get_live_streams") == dueLists + 1, "a list being asked for is asked once")
+        // A video starts: it has the device for itself, and the list is asked again at its end.
+        due.listRefreshCheck(playing: true)
         provider.release("get_live_streams")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try require(due.listFetched == dueFetched && due.listRefreshQueued, "nothing is installed under a video")
+        due.listRefreshCheck()
+        try await until("the list asked at the end of the video") { due.listFetched != dueFetched }
+        try require(provider.asked("get_live_streams") == dueLists + 2 && duePanels == 0 && due.catalogCount(.live) == 2 && due.alertMessage == nil,
+                    "one more request per section, at the end of the video")
+        dueWatch.cancel()
+        try await until("the date of the list that came") { store.keptDate(first).map { $0.timeIntervalSinceNow > -60 } ?? false }
+        // Its provider refuses the account: the list stays, and the message says it, once.
+        grow(old: first)
         provider.refuses = true
         let refused = library([a, b], in: directory)
         await refused.selectSource(first)
-        try require(refused.synchronization == nil && refused.catalogCount(.live) == 2 && refused.alertMessage != nil, "a refused update keeps the kept list")
+        try require(refused.synchronization == nil && refused.catalogCount(.live) == 2, "a refused update keeps the kept list")
+        try await until("the refusal told") { refused.alertMessage != nil }
+        refused.alertMessage = nil
+        refused.listRefreshCheck()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try require(refused.alertMessage == nil && refused.catalogCount(.live) == 2, "a refusal is told once")
         provider.refuses = false
+        // What the system took from Caches leaves its date behind: its provider is asked, on its panel.
+        let purged = source("Purged"), purgedRoot = directory.appendingPathComponent("purged")
+        settings.set(Date(), forKey: CatalogStore.fetchedKey(purged.0.id))
+        defer { settings.removeObject(forKey: CatalogStore.fetchedKey(purged.0.id)) }
+        let emptied = library([purged], in: purgedRoot)
+        var emptiedPanels = 0
+        let emptiedWatch = emptied.$synchronization.sink { if $0 != nil { emptiedPanels += 1 } }
+        await emptied.selectSource(purged.0.id)
+        emptiedWatch.cancel()
+        try require(emptiedPanels > 0 && emptied.catalogCount(.live) == 2, "a list whose file is gone is asked for")
 
         // A first load given up: no list, no message, and nothing on its way. Its own source, in
         // its own folder: nothing of another folder's kept list is known here.

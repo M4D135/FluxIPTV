@@ -13,8 +13,12 @@ actor CatalogStore {
         let fetched: Date
         let items: [IPTVItem]
         let guideURL: URL?
+        /// Written as the versions before 0.9.71 wrote it: it is worth
+        /// writing again, the next launch then reads it ten times faster.
+        var isFormer = false
     }
 
+    /// The list as it was written before 0.9.71.
     private struct Stored: Codable {
         let version: Int
         let build: String
@@ -50,9 +54,10 @@ actor CatalogStore {
     static func isDueWhileOpen(_ fetched: Date, choice stored: String?, now: Date = Date()) -> Bool {
         choice(stored) == "launch" ? false : isDue(fetched, choice: stored, now: now)
     }
-    /// The format of a kept list: a list of another format is read again at its provider, and the
-    /// file of the format before is let go (David, 7/12).
-    static let formatVersion = 1
+    /// The format of the lists kept as a text, which are still read. `PackedCatalog` writes the
+    /// others, and says which way it wrote them; a list of any other format is read again at its
+    /// provider, and the file of the format before is let go (David, 7/12).
+    static let formerVersion = 1
     /// When the list of a source was last kept. The date lives in UserDefaults and not only in the
     /// file: a television purges its Caches, and its due date stays true (David, 7/12).
     nonisolated static func fetchedKey(_ id: UUID) -> String { "fluxiptv.list.fetched." + id.uuidString }
@@ -109,25 +114,32 @@ actor CatalogStore {
             .max()
     }
 
+    /// Whether a list of this source is there to be opened. Its date alone does
+    /// not say it: a television purges its Caches, and the date stays.
+    nonisolated func holds(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: file(id).path) }
+
     func read(_ id: UUID, secret: String) -> Kept? {
         let path = file(id)
         guard !Task.isCancelled,
               let info = try? path.resourceValues(forKeys: [.fileSizeKey]), let size = info.fileSize, size <= maxStoredBytes,
               let sealed = try? Data(contentsOf: path, options: .mappedIfSafe),
               let box = try? AES.GCM.SealedBox(combined: sealed),
-              let data = try? AES.GCM.open(box, using: key(id, secret)),
-              let stored = try? JSONDecoder().decode(Stored.self, from: data),
-              stored.version == Self.formatVersion, !stored.items.isEmpty else { return nil }
-        return Kept(fetched: stored.fetched, items: stored.items, guideURL: stored.guide.flatMap(URL.init(string:)))
+              let data = try? AES.GCM.open(box, using: key(id, secret)) else { return nil }
+        if let list = PackedCatalog(data) {
+            return list.items.isEmpty ? nil : Kept(fetched: list.fetched, items: list.items, guideURL: list.guide.flatMap(URL.init(string:)))
+        }
+        guard let stored = try? JSONDecoder().decode(Stored.self, from: data),
+              stored.version == Self.formerVersion, !stored.items.isEmpty else { return nil }
+        return Kept(fetched: stored.fetched, items: stored.items, guideURL: stored.guide.flatMap(URL.init(string:)), isFormer: true)
     }
 
     /// When the list was sealed, or nil when the device could not keep it: the list in memory stays usable.
+    /// `fetched`: when its provider gave it, for a list that is only written again.
     @discardableResult
-    func write(_ items: [IPTVItem], guideURL: URL?, id: UUID, secret: String) -> Date? {
+    func write(_ items: [IPTVItem], guideURL: URL?, id: UUID, secret: String, fetched: Date = Date()) -> Date? {
         guard !Task.isCancelled, !items.isEmpty else { return nil }
-        let fetched = Date()
-        let stored = Stored(version: Self.formatVersion, build: build, fetched: fetched, guide: guideURL?.absoluteString, items: items)
-        guard let data = try? JSONEncoder().encode(stored), !Task.isCancelled,
+        let data = PackedCatalog(build: build, fetched: fetched, guide: guideURL?.absoluteString, items: items).packed()
+        guard !Task.isCancelled,
               let sealed = try? AES.GCM.seal(data, using: key(id, secret)).combined, sealed.count <= maxStoredBytes else { return nil }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -146,6 +158,14 @@ actor CatalogStore {
             UserDefaults.standard.set(fetched, forKey: Self.fetchedKey(id))
             return fetched
         } catch { return nil }
+    }
+
+    /// Writes again a list of a former version, with the date that its provider gave it. Not over
+    /// one that came since.
+    func renew(_ kept: Kept, id: UUID, secret: String) {
+        guard kept.isFormer, (UserDefaults.standard.object(forKey: Self.fetchedKey(id)) as? Date).map({ $0 <= kept.fetched }) ?? true,
+              FileManager.default.fileExists(atPath: file(id).path) else { return }
+        write(kept.items, guideURL: kept.guideURL, id: id, secret: secret, fetched: kept.fetched)
     }
 
     func remove(_ id: UUID) {

@@ -64,13 +64,35 @@ struct CatalogStoreSmoke {
 
         // A list of another format is read again at its provider; the file of the format before is
         // let go with the first list of this one.
-        guard let probe = try? JSONEncoder().encode(OtherFormat(version: 2, build: "93", fetched: Date(), guide: nil, items: items)) else {
-            fatalError("the probe of another format was not written")
+        func put(version: Int, fetched: Date) {
+            guard let probe = try? JSONEncoder().encode(OtherFormat(version: version, build: "93", fetched: fetched, guide: guide.absoluteString, items: items)) else {
+                fatalError("the probe of another format was not written")
+            }
+            let probeKey = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(secret.utf8)),
+                                                  salt: Data(source.uuidString.utf8), info: Data("flux catalogue 1".utf8), outputByteCount: 32)
+            if let sealed = try? AES.GCM.seal(probe, using: probeKey).combined { try? sealed.write(to: file) }
         }
-        let probeKey = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(secret.utf8)),
-                                              salt: Data(source.uuidString.utf8), info: Data("flux catalogue 1".utf8), outputByteCount: 32)
-        if let sealed = try? AES.GCM.seal(probe, using: probeKey).combined { try? sealed.write(to: file) }
+        put(version: 2, fetched: Date())
         check(await newer.read(source, secret: secret) == nil, "a list of another format is read again at its provider")
+
+        // The text that the versions before 0.9.71 wrote still opens, and is written again without
+        // its provider, which is asked when it was to be: the date stays.
+        let old = Date(timeIntervalSince1970: 1_700_000_000.5)
+        put(version: 1, fetched: old)
+        UserDefaults.standard.set(old, forKey: CatalogStore.fetchedKey(source))
+        guard let former = await newer.read(source, secret: secret) else { fatalError("the list of a former version is not read") }
+        check(former.isFormer && former.items == items && former.guideURL == guide && former.fetched == old, "the list of a former version is the list that was read")
+        let heavy = (try? Data(contentsOf: file).count) ?? 0
+        await newer.renew(former, id: source, secret: secret)
+        guard let renewed = await newer.read(source, secret: secret) else { fatalError("the list written again is not read") }
+        check(!renewed.isFormer && renewed.items == items && renewed.guideURL == guide && renewed.fetched == old && newer.keptDate(source) == old,
+              "the list written again is the same, with its date")
+        let light = (try? Data(contentsOf: file).count) ?? 0
+        check(light > 1000 && light * 3 < heavy, "the list written again is not lighter: \(light) for \(heavy)")
+        // A list that came since is not written over.
+        await newer.write(Array(items.prefix(5)), guideURL: nil, id: source, secret: secret)
+        await newer.renew(former, id: source, secret: secret)
+        check(await newer.read(source, secret: secret)?.items.count == 5, "a former list took the place of the last one")
         await newer.write(items, guideURL: guide, id: source, secret: secret)
         check(await newer.read(source, secret: secret)?.items == items, "the list of this format is kept again")
         let legacy = directory.appendingPathComponent(source.uuidString + ".92.flux")
