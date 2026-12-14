@@ -395,4 +395,35 @@ final class OnDemandChannelGuideTests: XCTestCase {
         XCTAssertFalse(guide.hasInFlight)
         XCTAssertLessThanOrEqual(asked, 15)
     }
+
+    /// Read from the device at each launch, the programmes of a channel are
+    /// as old as they are: asked for again when they would have been.
+    func testProgrammesThatTheDeviceKeptDoNotGrowYounger() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var clock = base, asked = base.addingTimeInterval(-3 * 3600), turns = 0
+        let guide = OnDemandChannelGuide.answered(by: { item in
+            turns += 1
+            return .init([EPGProgramme(channelID: "epg.1", title: "Tour \(turns)", start: base.addingTimeInterval(-600), end: base.addingTimeInterval(40 * 3600))],
+                         asked: asked)
+        }, now: { clock })
+        let one = channel(1)
+        guide.want([one])
+        try await waitUntil("kept") { !guide.hasInFlight && guide.currentProgramme(for: one, at: base) != nil }
+        guide.want([one])
+        XCTAssertFalse(guide.hasInFlight); XCTAssertEqual(turns, 1)
+        // Four hours after its provider gave them, not four hours after the launch.
+        clock = base.addingTimeInterval(3590)
+        guide.want([one]); XCTAssertFalse(guide.hasInFlight)
+        clock = base.addingTimeInterval(3610); asked = clock
+        guide.want([one])
+        try await waitUntil("asked again") { !guide.hasInFlight && turns == 2 }
+        XCTAssertEqual(guide.currentProgramme(for: one, at: base)?.title, "Tour 2")
+    }
+
+    func testHowLongProgrammesAreWorthKeeping() {
+        let policy = OnDemandChannelGuide.Policy(), asked = Date(timeIntervalSince1970: 1_800_000_000)
+        func hours(_ end: Double?) -> Double { policy.freshUntil(asked: asked, latestEnd: end.map { asked.addingTimeInterval($0 * 3600) }).timeIntervalSince(asked) / 3600 }
+        XCTAssertEqual(hours(nil), 0.5); XCTAssertEqual(hours(40), 4); XCTAssertEqual(hours(2), 1.5)
+        XCTAssertEqual(hours(0.2), 5.0 / 60, accuracy: 0.0001); XCTAssertEqual(hours(-3), 5.0 / 60, accuracy: 0.0001)
+    }
 }

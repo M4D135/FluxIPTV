@@ -53,6 +53,21 @@ public final class OnDemandChannelGuide {
             self.maxWishedChannels = max(1, maxWishedChannels)
             self.maxWarmConcurrent = max(1, maxWarmConcurrent)
         }
+
+        /// Until when the programmes asked for at `asked` need not be asked
+        /// for again; `latestEnd`: when the last one of them ends.
+        public func freshUntil(asked: Date, latestEnd: Date?) -> Date {
+            guard let latestEnd else { return asked.addingTimeInterval(emptyFreshness) }
+            return min(asked.addingTimeInterval(maxFreshness), max(asked.addingTimeInterval(minFreshness), latestEnd.addingTimeInterval(-leadBeforeEnd)))
+        }
+    }
+
+    /// The programmes of a channel, and when its provider gave them: earlier
+    /// than now for those that the device had kept.
+    public struct Answer: Sendable {
+        public let programmes: [EPGProgramme]
+        public let asked: Date?
+        public init(_ programmes: [EPGProgramme], asked: Date? = nil) { self.programmes = programmes; self.asked = asked }
     }
 
     public struct ChannelKey: Hashable, Sendable {
@@ -92,7 +107,7 @@ public final class OnDemandChannelGuide {
 
     public let policy: Policy
     private let now: @MainActor () -> Date
-    private let fetch: @MainActor (IPTVItem) async throws -> [EPGProgramme]
+    private let fetch: @MainActor (IPTVItem) async throws -> Answer
 
     /// Called when cached schedules change or when in-flight loading state transitions.
     public var onChange: ((_ scheduleChanged: Bool, _ isLoading: Bool) -> Void)?
@@ -121,14 +136,22 @@ public final class OnDemandChannelGuide {
     private var rests = 0
     private static let restsBeforeGivingUp = 4
 
-    public init(
+    public convenience init(
         policy: Policy = Policy(),
         now: @escaping @MainActor () -> Date = { Date() },
         fetch: @escaping @MainActor (IPTVItem) async throws -> [EPGProgramme]
     ) {
+        self.init(policy, now) { Answer(try await fetch($0)) }
+    }
+    /// With answers that the device may have kept.
+    public static func answered(by answer: @escaping @MainActor (IPTVItem) async throws -> Answer, policy: Policy = Policy(),
+                                now: @escaping @MainActor () -> Date = { Date() }) -> OnDemandChannelGuide {
+        OnDemandChannelGuide(policy, now, answer)
+    }
+    private init(_ policy: Policy, _ now: @escaping @MainActor () -> Date, _ answer: @escaping @MainActor (IPTVItem) async throws -> Answer) {
         self.policy = policy
         self.now = now
-        self.fetch = fetch
+        fetch = answer
     }
 
     public func currentProgramme(for item: IPTVItem, at date: Date) -> EPGProgramme? {
@@ -338,7 +361,7 @@ public final class OnDemandChannelGuide {
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let programmes = try await self.fetch(item)
+                let answer = try await self.fetch(item)
                 guard self.epoch == runEpoch, self.inFlight[key]?.id == taskID else { return }
                 self.inFlight.removeValue(forKey: key)
                 self.warmKeys.remove(key)
@@ -347,7 +370,7 @@ public final class OnDemandChannelGuide {
                     return
                 }
                 self.rests = 0
-                let changed = self.recordSuccess(programmes, for: key, at: self.now())
+                let changed = self.recordSuccess(answer, for: key, at: self.now())
                 self.pump()
                 self.onChange?(changed, self.hasInFlight)
             } catch {
@@ -391,20 +414,13 @@ public final class OnDemandChannelGuide {
         }
     }
 
-    private func recordSuccess(_ programmes: [EPGProgramme], for key: ChannelKey, at currentNow: Date) -> Bool {
-        let normalized = XtreamGuide.normalize(programmes)
-        let schedule = EPGSchedule(normalized)
-        let freshUntil: Date
-        if let latestEnd = schedule.latestEnd {
-            let beforeEnd = latestEnd.addingTimeInterval(-policy.leadBeforeEnd)
-            let minDate = currentNow.addingTimeInterval(policy.minFreshness)
-            let maxDate = currentNow.addingTimeInterval(policy.maxFreshness)
-            freshUntil = min(maxDate, max(minDate, beforeEnd))
-        } else {
-            freshUntil = currentNow.addingTimeInterval(policy.emptyFreshness)
-        }
+    private func recordSuccess(_ answer: Answer, for key: ChannelKey, at currentNow: Date) -> Bool {
+        let schedule = EPGSchedule(XtreamGuide.normalize(answer.programmes))
+        // Those that were kept are as old as they are: read from the device
+        // at each launch, they would never be asked for again.
+        let asked = min(answer.asked ?? currentNow, currentNow)
         let previous = cache[key]?.schedule
-        cache[key] = Entry(schedule: schedule, fetched: currentNow, freshUntil: freshUntil, retryAfter: nil)
+        cache[key] = Entry(schedule: schedule, fetched: asked, freshUntil: policy.freshUntil(asked: asked, latestEnd: schedule.latestEnd), retryAfter: nil)
         touch(key)
         evictIfNeeded()
         return previous != schedule

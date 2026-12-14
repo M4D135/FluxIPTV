@@ -197,7 +197,7 @@ final class PlaybackController: ObservableObject {
     var liveSeekRange: ClosedRange<Double>? { seekable ? liveWindow.ranges.first : nil }
     var historyIDForItem: (IPTVItem) -> String = { $0.id }
     private static let historyKey = "fluxiptv.history.v1"
-    @Published private(set) var history = (PersonalProfileStorage.defaults.data(forKey: PlaybackController.historyKey).flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()) {
+    @Published private(set) var history = (PersonalProfileStorage.defaults.data(forKey: PlaybackController.historyKey).flatMap(ViewingHistory.written(as:)) ?? ViewingHistory()) {
         didSet { historyRevision &+= 1 }
     }
     /// One more at every change of the history, for a screen that would
@@ -464,7 +464,7 @@ final class PlaybackController: ObservableObject {
     /// Called after stopping in the old profile and selecting the new defaults.
     func reloadPersonalProfile() {
         let defaults = PersonalProfileStorage.defaults
-        history = defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()
+        history = defaults.data(forKey: "fluxiptv.history.v1").flatMap(ViewingHistory.written(as:)) ?? ViewingHistory()
         trackMemory = defaults.data(forKey: TrackMemory.storageKey).flatMap { try? JSONDecoder().decode(TrackMemory.self, from: $0) } ?? TrackMemory()
         settings = defaults.data(forKey: "fluxiptv.playback.settings.v1").flatMap { try? JSONDecoder().decode(PlaybackSettings.self, from: $0) }?.normalized ?? PlaybackSettings()
         resumeEnabled = defaults.object(forKey: "fluxiptv.resumeEnabled") as? Bool ?? true

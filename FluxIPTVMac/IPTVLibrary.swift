@@ -82,6 +82,11 @@ final class IPTVLibrary: ObservableObject {
     private var guideRequestedFor: UUID?
     private var guideLanguage: String?
     private var guideFetched: Date?
+    /// A guide that did not come is not asked for at each screen that opens.
+    private var guideRest = Date.distantPast
+    /// When the user last asked for programmes that the device had: what was
+    /// kept before does not answer.
+    private var programmesForced = Date.distantPast
     private var guideToken = UUID()
     private var guideTask: Task<Void, Never>?
     private var guideWaiters = Set<UUID>()
@@ -525,11 +530,18 @@ final class IPTVLibrary: ObservableObject {
         followRefresh?.cancel()
         let session = personalSession
         let followed = personalProfile.followedSeries.filter { $0.sourceID == source.uuidString }
-        followRefresh = Task(priority: .utility) {
-            for follow in followed {
-                guard !Task.isCancelled, personalSession == session, selectedSourceID == source else { return }
-                if let item = index.item(id: follow.id), mayOpen(item) { _ = try? await seasons(for: item, force: true) }
-                await Task.yield()
+        if !followed.isEmpty {
+            followRefresh = Task(priority: .utility) {
+                var found: [String: [String]] = [:]
+                for follow in followed {
+                    guard !Task.isCancelled, personalSession == session, selectedSourceID == source else { break }
+                    if let item = index.item(id: follow.id), mayOpen(item), (try? await seasons(for: item, force: true, observing: false)) != nil,
+                       let seasons = seriesCache[item.id], !seasons.isEmpty { found[item.id] = seasons.flatMap { $0.episodes.map(\.id) } }
+                    await Task.yield()
+                }
+                // Told once for all of them: the profile is written, and what
+                // shows it is drawn again, at each.
+                if personalSession == session { observeEpisodes(found) }
             }
         }
         Task {
@@ -561,9 +573,9 @@ final class IPTVLibrary: ObservableObject {
             try profileStore.captureLegacy(.standard, keys: [favoritesKey, presetsKey, DockShelf.storageKey, CatalogBrowsingPreferences.storageKey,
                 Self.recentSearchesKey, "fluxiptv.history.v1", TrackMemory.storageKey, "fluxiptv.playback.settings.v1", "fluxiptv.resumeEnabled", "fluxiptv.nextEpisode"])
             personalDocument = try profileStore.load()
-            try validateProfileDomain(personalDocument.activeProfileID)
+            let domain = try profileDomain(personalDocument.activeProfileID)
             PersonalProfileStorage.activate(personalDocument.activeProfileID)
-            readProfileDefaults()
+            openProfile(domain)
         } catch {
             // The cause stands under the sentence: on a television nothing
             // else would tell it (0.9.66 on an Apple TV, David, 13/12).
@@ -577,7 +589,13 @@ final class IPTVLibrary: ObservableObject {
             sources = saved
         }
         browsingPreferences.retainSources(Set(sources.map(\.id)))
-        Task.detached(priority: .background) { FluxKept.forgetFormerFiches() }
+        Task.detached(priority: .background) { [titleReserve] in
+            FluxKept.forgetFormerFiches()
+            // The screen that opens has the device to itself.
+            try? await Task.sleep(for: .seconds(45))
+            ViewingHistory.forgetWritten()
+            await titleReserve.forget(.programmes, before: Date().addingTimeInterval(-86_400))
+        }
         if let first = sources.first(where: { $0.id == browsingPreferences.lastSourceID }) ?? sources.first {
             // Known before the first picture: a window that showed its bar
             // would take it back at once for the loading panel.
@@ -589,37 +607,41 @@ final class IPTVLibrary: ObservableObject {
         }
     }
 
-    private func validateProfileDomain(_ id: String) throws {
+    /// What a profile keeps among the preferences, read once: what makes sure
+    /// that it can be opened hands it to what opens it.
+    private struct ProfileDomain {
+        var presets: FavoritePresets?, dock: DockShelf?, history: ViewingHistory?, references: PersonalLibraryStore.WorkReferences?
+    }
+    private func profileDomain(_ id: String) throws -> ProfileDomain {
         let defaults = profileDefaults(id)
-        func validate<T: Decodable>(_ type: T.Type, _ key: String) throws {
-            guard defaults.object(forKey: key) != nil else { return }
-            guard let data = defaults.data(forKey: key), (try? JSONDecoder().decode(type, from: data)) != nil else {
+        func read<T>(_ key: String, _ decode: (Data) -> T?) throws -> T? {
+            guard defaults.object(forKey: key) != nil else { return nil }
+            guard let value = defaults.data(forKey: key).flatMap(decode) else {
                 throw PersonalLibraryError.invalid("Les données existantes de ce profil sont illisibles.")
             }
+            return value
         }
-        try validate(FavoritePresets.self, presetsKey)
-        try validate(DockShelf.self, DockShelf.storageKey)
-        try validate(ViewingHistory.self, "fluxiptv.history.v1")
-        _ = try profileStore.workReferences(for: id)
+        return ProfileDomain(presets: try read(presetsKey) { try? JSONDecoder().decode(FavoritePresets.self, from: $0) },
+                             dock: try read(DockShelf.storageKey) { try? JSONDecoder().decode(DockShelf.self, from: $0) },
+                             history: try read("fluxiptv.history.v1", ViewingHistory.written(as:)),
+                             references: try profileStore.workReferences(for: id))
     }
 
-    private func readProfileDefaults() {
+    private func openProfile(_ domain: ProfileDomain) {
         let defaults = profileDefaults(personalDocument.activeProfileID)
         browsingDefaults = defaults
         browsingPreferences = CatalogBrowsingPreferences.decoded(defaults.data(forKey: CatalogBrowsingPreferences.storageKey))
-        if let data = defaults.data(forKey: presetsKey), let saved = try? JSONDecoder().decode(FavoritePresets.self, from: data) {
-            presets = saved
-        } else {
+        if let saved = domain.presets { presets = saved } else {
             presets = FavoritePresets(legacyIDs: Set(defaults.stringArray(forKey: favoritesKey) ?? []))
             if defaults.data(forKey: presetsKey) == nil { persistPresets() }
         }
-        dockShelf = defaults.data(forKey: DockShelf.storageKey).flatMap { try? JSONDecoder().decode(DockShelf.self, from: $0) } ?? DockShelf()
+        dockShelf = domain.dock ?? DockShelf()
         recentSearches = defaults.stringArray(forKey: Self.recentSearchesKey) ?? []
         versionChoices = CatalogVersionPreferences.decoded(defaults.data(forKey: CatalogVersionPreferences.storageKey))
-        let references = try? profileStore.workReferences(for: personalDocument.activeProfileID)
+        let references = domain.references
         rememberedKeys = references?.keys ?? defaults.dictionary(forKey: "dockiptv.work.aliases") as? [String: String] ?? [:]
         historyAnchors = references?.anchors ?? defaults.dictionary(forKey: "dockiptv.work.anchors") as? [String: String] ?? [:]
-        sessionHistory = defaults.data(forKey: "fluxiptv.history.v1").flatMap { try? JSONDecoder().decode(ViewingHistory.self, from: $0) } ?? ViewingHistory()
+        sessionHistory = domain.history ?? ViewingHistory()
         autoShelves = Self.storedAutoShelves(defaults)
     }
 
@@ -751,7 +773,7 @@ final class IPTVLibrary: ObservableObject {
         guard personalStoreError == nil, let next = personalDocument.profiles.first(where: { $0.id == id }), next.id != personalDocument.activeProfileID else { return }
         guard !next.isChild || hasParentLock else { throw PersonalLibraryError.invalid("Configurez le verrou parental sur cet appareil.") }
         if personalProfile.isChild { try profileStore.verify(pin: pin) }
-        try validateProfileDomain(id)
+        let domain = try profileDomain(id)
         flushBrowsingPreferences()
         var draft = personalDocument
         draft.activeProfileID = id
@@ -770,7 +792,7 @@ final class IPTVLibrary: ObservableObject {
         search = ""; advancedOrder = nil; advancedLanguages = []; advancedQuery = CatalogQuery(); personalDestination = nil; searchScreen = false; group = nil; continueOnly = false
         personalDocument = draft
         PersonalProfileStorage.activate(id)
-        readProfileDefaults()
+        openProfile(domain)
         restoringBrowsing = false
         personalSession = UUID()
         if let raw = providerIndex { installCatalog(raw) }
@@ -942,7 +964,7 @@ final class IPTVLibrary: ObservableObject {
         profileStore = store; profileDefaults = defaults
         personalDocument = try store.load()
         PersonalProfileStorage.activate(personalDocument.activeProfileID)
-        readProfileDefaults()
+        openProfile((try? profileDomain(personalDocument.activeProfileID)) ?? ProfileDomain())
         if let source = selectedSourceID {
             let index = providerIndex ?? catalogIndex
             loadedCatalogSourceID = source; installCatalog(index)
@@ -1538,9 +1560,14 @@ final class IPTVLibrary: ObservableObject {
         let mustProject = profile.isChild || !profile.hiddenIDs.isEmpty || !profile.hiddenGroups.isEmpty || !profile.overrides.isEmpty
         if mustProject {
             projectionPending = true
-            filterTask?.cancel(); countTask?.cancel(); infoWarmTask?.cancel()
-            catalogIndex = CatalogIndex(); catalogResults = CatalogResults(kind: contentKind)
-            orderCache.removeAll(); favoriteCounts.removeAll(); searchCounts = [:]; scopeGroups = []
+            // An adult who hides a title, or whose list comes again, keeps the
+            // one on screen until the next is ready. A child sees nothing of
+            // a list before it is sorted.
+            if profile.isChild || loadedCatalogSourceID != selectedSourceID || catalogIndex.items.isEmpty {
+                filterTask?.cancel(); countTask?.cancel(); infoWarmTask?.cancel()
+                catalogIndex = CatalogIndex(); catalogResults = CatalogResults(kind: contentKind)
+                orderCache.removeAll(); favoriteCounts.removeAll(); searchCounts = [:]; scopeGroups = []
+            }
             let aliases = rememberedKeys
             let worker = Task.detached(priority: .userInitiated) { () throws -> CatalogIndex in
                 let overrides = Dictionary(uniqueKeysWithValues: profile.overrides.map { ($0.id, $0) })
@@ -1577,6 +1604,7 @@ final class IPTVLibrary: ObservableObject {
         projectionPending = false
         favoriteCounts.removeAll()
         storeActiveBrowsingState()
+        let isAnother = loadedCatalogSourceID != selectedSourceID || personalProfile.isChild
         if loadedCatalogSourceID != selectedSourceID { loadedKinds = [] }
         loadedKinds.formUnion(Set(IPTVMediaKind.allCases).subtracting(unavailable))
         if let position = sources.firstIndex(where: { $0.id == selectedSourceID }) {
@@ -1603,7 +1631,8 @@ final class IPTVLibrary: ObservableObject {
         reconcileCatalog(index.items)
         restoringBrowsing = false
         restoreBrowsingContext()
-        updateResults(clear: true)
+        // The same list come again: what it shows stays until it is sorted.
+        updateResults(clear: isAnother)
         updateSearchCounts()
         prepareReserve()
     }
@@ -2630,7 +2659,8 @@ final class IPTVLibrary: ObservableObject {
         }
     }
 
-    func seasons(for series: IPTVItem, force: Bool = false) async throws -> [IPTVSeason] {
+    /// - Parameter observing: whether a series that is followed is told of its episodes.
+    func seasons(for series: IPTVItem, force: Bool = false, observing: Bool = true) async throws -> [IPTVSeason] {
         guard mayOpen(series), series.isSeriesCollection else { throw IPTVError.invalidResponse }
         if !force, let cached = seriesCache[series.id] {
             if let followed = personalProfile.followedSeries.first(where: { $0.id == series.id }), !followed.initialized { keepSeasons(cached, for: series.id) }
@@ -2662,25 +2692,31 @@ final class IPTVLibrary: ObservableObject {
         }
         try Task.checkCancellation()
         guard token == loadID else { throw CancellationError() }
-        keepSeasons(seasons, for: series.id)
+        keepSeasons(seasons, for: series.id, observing: observing)
         return presentedSeasons(seasons, of: series)
     }
 
     /// The seasons of the last 24 series opened stay at hand.
-    private func keepSeasons(_ seasons: [IPTVSeason], for id: String) {
+    private func keepSeasons(_ seasons: [IPTVSeason], for id: String, observing: Bool = true) {
         if let old = seriesCache[id] { for season in old { for episode in season.episodes { episodeParents.removeValue(forKey: episode.id) } } }
         for season in seasons { for episode in season.episodes { episodeParents[episode.id] = id } }
-        if let follow = personalProfile.followedSeries.firstIndex(where: { $0.id == id }), !seasons.isEmpty {
-            let episodes = seasons.flatMap { $0.episodes.map(\.id) }
-            // The same episodes as last time: nothing is written, nor drawn again.
-            if personalProfile.followedSeries[follow].differs(from: episodes) {
-                try? editProfile { profile in profile.followedSeries[follow].observe(episodes, successful: true) }
-            }
-        }
+        if observing, !seasons.isEmpty { observeEpisodes([id: seasons.flatMap { $0.episodes.map(\.id) }]) }
         if seriesCache[id] == nil { seriesOrder.append(id) }
         seriesCache[id] = seasons
         if seriesOrder.count > 24, let evicted = seriesCache.removeValue(forKey: seriesOrder.removeFirst()) {
             for season in evicted { for episode in season.episodes { episodeParents.removeValue(forKey: episode.id) } }
+        }
+    }
+
+    /// Tells the series that are followed which episodes they have. The same
+    /// ones as last time: nothing is written, nor drawn again.
+    private func observeEpisodes(_ found: [String: [String]]) {
+        let news = found.filter { id, episodes in personalProfile.followedSeries.contains { $0.id == id && $0.differs(from: episodes) } }
+        guard !news.isEmpty else { return }
+        try? editProfile { profile in
+            for place in profile.followedSeries.indices {
+                if let episodes = news[profile.followedSeries[place].id] { profile.followedSeries[place].observe(episodes, successful: true) }
+            }
         }
     }
 
@@ -2972,10 +3008,10 @@ extension IPTVLibrary {
     }
 
     private func makeChannelGuide() -> OnDemandChannelGuide {
-        let guide = OnDemandChannelGuide { [weak self] item in
+        let guide = OnDemandChannelGuide.answered(by: { [weak self] item in
             guard let self else { throw CancellationError() }
             return try await self.fetchOnDemandChannelProgrammes(for: item)
-        }
+        }, policy: Self.channelGuidePolicy)
         guide.onChange = { [weak self] scheduleChanged, isLoading in
             guard let self else { return }
             if scheduleChanged { self.publishChannelProgrammes() }
@@ -2994,22 +3030,36 @@ extension IPTVLibrary {
         return guide
     }
 
-    private func fetchOnDemandChannelProgrammes(for item: IPTVItem) async throws -> [EPGProgramme] {
-        guard item.kind == .live else { return [] }
+    private static let channelGuidePolicy = OnDemandChannelGuide.Policy()
+
+    /// The programmes of a channel, as the device kept them while they are
+    /// worth it, else as its provider gives them: each launch asked again for
+    /// those of every channel that it shows.
+    private func fetchOnDemandChannelProgrammes(for item: IPTVItem) async throws -> OnDemandChannelGuide.Answer {
+        guard item.kind == .live else { return .init([]) }
         #if FLUX_CATALOG_UI_TESTING
         if let fixtureFetch = fixtureChannelGuideFetch {
-            return try await fixtureFetch(item)
+            return .init(try await fixtureFetch(item))
         }
         #endif
-        guard let streamID = item.xtreamStreamID, !streamID.isEmpty else { return [] }
+        guard let streamID = item.xtreamStreamID, !streamID.isEmpty else { return .init([]) }
         let secret = try unlockedSecret(for: item.sourceID)
         let server = try IPTVURL.validated(secret.endpoint)
         let channelID = item.epgChannelID ?? streamID
         let username = secret.username, password = secret.password
-        return try await XtreamClient().fetchChannelProgrammes(
+        let key = reserveKey(item), seal = Self.reserveSeal(secret), reserve = titleReserve
+        if let kept = await reserve.read(.programmes, as: [EPGProgramme].self, of: key, secret: seal) {
+            let age = Date().timeIntervalSince(kept.kept), until = Self.channelGuidePolicy.freshUntil(asked: kept.kept, latestEnd: kept.value.map(\.end).max())
+            if age >= 0, kept.kept > programmesForced, Date() < until { return .init(kept.value, asked: kept.kept) }
+        }
+        try Task.checkCancellation()
+        let asked = Date()
+        let programmes = try await XtreamClient().fetchChannelProgrammes(
             server: server, username: username, password: password,
             streamID: streamID, channelID: channelID, timeZoneID: item.catchup?.timeZoneID
         )
+        Task.detached(priority: .background) { await reserve.write(programmes, .programmes, of: key, secret: seal, at: asked) }
+        return .init(programmes, asked: asked)
     }
 
     /// Channels answer one by one, often close together: the first shows at
@@ -3099,10 +3149,7 @@ extension IPTVLibrary {
             add(preset.itemIDs.compactMap { catalogIndex.item(id: $0) })
         }
         // …ce que l'accueil propose de reprendre : les dernières chaînes vues…
-        if let data = browsingDefaults?.data(forKey: "fluxiptv.history.v1"),
-           let history = try? JSONDecoder().decode(ViewingHistory.self, from: data) {
-            add(history.entries.values.sorted { $0.updated > $1.updated }.prefix(64).compactMap { catalogIndex.item(id: $0.id) })
-        }
+        add(sessionHistory.entries.values.sorted { $0.updated > $1.updated }.prefix(64).compactMap { catalogIndex.item(id: $0.id) })
         // …et les 2 premières rangées de la télévision, dans l'ordre où la
         // liste les montre (une rangée tient une dizaine de vignettes).
         add(catalogIndex.items.filter { $0.kind == .live }.prefix(24))
@@ -3202,6 +3249,7 @@ extension IPTVLibrary {
         guideTask = nil
         guideWaiters.removeAll()
         guideFetched = nil
+        guideRest = .distantPast
         guideLanguage = nil
         guideIndex = .empty
         _channelGuide?.clear()
@@ -3261,7 +3309,7 @@ extension IPTVLibrary {
         if isOnDemandSource(id) {
             channelGuide.setEnabled(true)
             syncGuideLanguageIfNeeded()
-            if force { _channelGuide?.clear() }
+            if force { programmesForced = Date(); _channelGuide?.clear() }
             if !wantedGuideChannels.isEmpty && (synchronization?.sourceID != id || listLoading.value.listInstalled) {
                 channelGuide.want(wantedGuideChannels)
             }
@@ -3281,6 +3329,7 @@ extension IPTVLibrary {
         let language = Self.currentGuideLanguage()
         if guideLanguage != language { resetGuide(); guideLanguage = language }
         if let task = guideTask, !force { await waitForGuide(task, token: guideToken); return }
+        if !force, guideStatus == .failed, Date() < guideRest { return }
         if let fetched = guideFetched {
             let age = Date().timeIntervalSince(fetched)
             if !force, guideStatus == .ready, (0..<ProgrammeGuideStore.freshness).contains(age) { return }
@@ -3299,7 +3348,8 @@ extension IPTVLibrary {
         let task = Task { [weak self] in
             guard let self else { return }
             defer { if guideToken == token { guideTask = nil } }
-            if let cached = await store.read(id, url: url, language: language), validGuideRequest(id, token) {
+            // The one in memory is that of the device, or a later one.
+            if guideFetched == nil, let cached = await store.read(id, url: url, language: language), validGuideRequest(id, token) {
                 guideIndex = cached.index
                 guideFetched = cached.fetched
                 guideRevision &+= 1
@@ -3315,7 +3365,10 @@ extension IPTVLibrary {
                 guideRevision &+= 1
                 await store.write(index, id: id, url: url, language: language)
             } catch {
-                if validGuideRequest(id, token) { guideStatus = .failed }
+                guard validGuideRequest(id, token) else { return }
+                // One that is too heavy will be tomorrow as well.
+                guideRest = Date().addingTimeInterval(error as? EPGError == .limitExceeded ? 86_400 : 14 * 60)
+                guideStatus = .failed
             }
         }
         guideTask = task

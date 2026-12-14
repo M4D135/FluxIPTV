@@ -14,7 +14,7 @@ import SQLite3
 /// the source, as its list is, and the file names no title.
 public actor TitleReserve {
     /// What is kept of a title.
-    public enum Leaf: String, Sendable { case info = "fiche", seasons = "saisons" }
+    public enum Leaf: String, Sendable { case info = "fiche", seasons = "saisons", programmes = "programmes" }
 
     /// A provider gives a number again to another title: what is kept is that
     /// of the number and of the name.
@@ -81,12 +81,23 @@ public actor TitleReserve {
         return found
     }
 
+    /// What is kept under a leaf since longer than that goes: the programmes
+    /// of a channel are worth nothing the day after.
+    public func forget(_ leaf: Leaf, before date: Date) {
+        guard let statement = prepared("DELETE FROM feuille WHERE leaf = ?1 AND kept < ?2") else { return }
+        bind([leaf.rawValue], to: statement)
+        sqlite3_bind_double(statement, 2, date.timeIntervalSince1970)
+        sqlite3_step(statement); sqlite3_finalize(statement)
+        if sqlite3_changes(database) > 0 { run("PRAGMA incremental_vacuum") }
+    }
+
     /// The list of a source was read again: what it no longer holds, or holds
     /// under another name, goes. `name` says how the list calls a title.
     /// - Returns: how many titles went.
     @discardableResult
     public func reconcile(source: UUID, name: @Sendable (String) -> String?) -> Int {
-        guard let kept = prepared("SELECT DISTINCT title, name FROM feuille WHERE source = ?1") else { return 0 }
+        // The marks tell it, without going through what is kept.
+        guard let kept = prepared("SELECT DISTINCT title, name FROM feuille INDEXED BY reperes WHERE source = ?1") else { return 0 }
         bind([source.uuidString], to: kept)
         var gone: [(title: String, name: String)] = []
         while sqlite3_step(kept) == SQLITE_ROW {
@@ -175,7 +186,8 @@ public actor TitleReserve {
                sqlite3_exec(opened, """
                    PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -512;
                    CREATE TABLE IF NOT EXISTS feuille (source TEXT NOT NULL, title TEXT NOT NULL, leaf TEXT NOT NULL, name TEXT NOT NULL,
-                       bytes BLOB NOT NULL, kept REAL NOT NULL, PRIMARY KEY (source, title, leaf));
+                       kept REAL NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (source, title, leaf));
+                   CREATE INDEX IF NOT EXISTS reperes ON feuille (leaf, source, kept, title, name);
                    """, nil, nil, nil) == SQLITE_OK {
                 sqlite3_busy_timeout(opened, 2_000)
                 #if !os(tvOS)

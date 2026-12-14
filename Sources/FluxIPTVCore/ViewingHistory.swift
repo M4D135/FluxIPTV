@@ -26,6 +26,24 @@ public struct ViewingHistory: Codable, Sendable {
     }
     public private(set) var entries: [String: Entry] = [:]
     public init() {}
+
+    private final class LastRead: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: (data: Data, history: ViewingHistory)?
+        func history(_ data: Data) -> ViewingHistory? {
+            lock.lock(); defer { lock.unlock() }
+            if let kept, kept.data == data { return kept.history }
+            kept = (try? JSONDecoder().decode(ViewingHistory.self, from: data)).map { (data, $0) }
+            return kept?.history
+        }
+        func forget() { lock.lock(); kept = nil; lock.unlock() }
+    }
+    private static let lastRead = LastRead()
+    /// The history that `data` tells. The library and the player ask for the
+    /// same one as the application opens: a thousand titles are read once.
+    public static func written(as data: Data) -> ViewingHistory? { lastRead.history(data) }
+    /// It is open: each of them has its own.
+    public static func forgetWritten() { lastRead.forget() }
     public init(portable progress: [PersonalProgress]) {
         for p in progress {
             entries[p.id] = Entry(id: p.id, seconds: p.seconds, duration: p.duration, updated: p.updated,

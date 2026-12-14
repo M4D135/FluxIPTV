@@ -67,6 +67,26 @@ final class ReserveTests: XCTestCase {
         XCTAssertGreaterThan(reserve.bytes, 0)
     }
 
+    func testTheProgrammesOfAChannelLastADay() async {
+        let reserve = TitleReserve(directory: directory), now = Date()
+        func programmes(_ n: Int) -> [EPGProgramme] {
+            (0..<n).map { EPGProgramme(channelID: "c", title: "Journal \($0)", start: now.addingTimeInterval(Double($0) * 1800), end: now.addingTimeInterval(Double($0 + 1) * 1800), summary: "Les titres.") }
+        }
+        await reserve.write(programmes(40), .programmes, of: key(1), secret: "clé", at: now.addingTimeInterval(-3600))
+        await reserve.write(programmes(3), .programmes, of: key(2), secret: "clé", at: now.addingTimeInterval(-90_000))
+        // A channel without any is known as such.
+        await reserve.write([EPGProgramme](), .programmes, of: key(3), secret: "clé", at: now)
+        await reserve.write(fiche("Reste"), .info, of: key(2), secret: "clé", at: now.addingTimeInterval(-90_000))
+        await reserve.forget(.programmes, before: now.addingTimeInterval(-86_400))
+        let one = await reserve.read(.programmes, as: [EPGProgramme].self, of: key(1), secret: "clé"), two = await reserve.read(.programmes, as: [EPGProgramme].self, of: key(2), secret: "clé")
+        let three = await reserve.read(.programmes, as: [EPGProgramme].self, of: key(3), secret: "clé"), told = await story(reserve, key(2)), count = await reserve.count()
+        XCTAssertEqual(one?.value, programmes(40)); XCTAssertEqual(one?.kept.timeIntervalSince(now) ?? 0, -3600, accuracy: 0.01)
+        XCTAssertNil(two); XCTAssertEqual(three?.value, []); XCTAssertEqual(told, "Reste"); XCTAssertEqual(count, 1)
+        // Gone with its channel.
+        let gone = await reserve.reconcile(source: source) { $0 == "movie-1" ? "Film 1" : nil }
+        XCTAssertEqual(gone, 2)
+    }
+
     func testTheReserveFollowsTheList() async {
         let reserve = TitleReserve(directory: directory)
         for n in 1...5 { await reserve.write(fiche("Histoire \(n)"), .info, of: key(n), secret: "clé") }
