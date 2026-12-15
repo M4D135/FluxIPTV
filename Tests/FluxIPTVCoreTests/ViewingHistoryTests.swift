@@ -29,6 +29,24 @@ final class ViewingHistoryTests: XCTestCase {
         XCTAssertNil(history.resumeSeconds(for: "episode"))
     }
 
+    func testOverflowOnlyEvictsTheOldestBookmarkEvenForAnImportedHistory() {
+        let start = Date(timeIntervalSince1970: 1_798_000_000)
+        let rows = (0..<1050).map {
+            PersonalProgress(id: "film-\($0)", seconds: 42, duration: 640, completed: false,
+                             updated: start.addingTimeInterval(Double($0)))
+        }
+        var history = ViewingHistory(portable: rows)
+        history.record(id: "film-0", seconds: 93, duration: 640, now: start.addingTimeInterval(1050))
+        history.record(id: "new", seconds: 66, duration: 640, now: start.addingTimeInterval(1051))
+        XCTAssertEqual(history.entries.count, 1050)
+        XCTAssertEqual(history.resumeSeconds(for: "film-0"), 93)
+        XCTAssertNil(history.entries["film-1"])
+        XCTAssertEqual(history.resumeSeconds(for: "new"), 66)
+        history.record(id: "older", seconds: 80, duration: 640, now: start)
+        XCTAssertNil(history.entries["older"])
+        XCTAssertEqual(history.entries.count, 1050)
+    }
+
     func testATitleBelongsToTheSourceItsIdentityNames() {
         let one = UUID().uuidString, two = UUID().uuidString
         var history = ViewingHistory()

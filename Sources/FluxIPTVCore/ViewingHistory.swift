@@ -59,14 +59,15 @@ public struct ViewingHistory: Codable, Sendable {
         guard !id.isEmpty, seconds.isFinite, duration.isFinite, seconds >= 0 else { return }
         // Allow an explicit rewind of such a bookmark, never a new zero-length recording.
         guard duration > 0 || (duration == 0 && seconds == 0 && entries[id]?.duration == 0) else { return }
-        let capacity = max(1000, entries.count)
-        let completed = entries[id]?.completed == true
-        entries[id] = Entry(id: id, seconds: min(seconds, duration), duration: duration, updated: now,
-                            previouslyCompleted: completed ? true : nil)
-        if entries.count > capacity {
-            let keep = entries.values.sorted { $0.updated > $1.updated }.prefix(capacity)
-            entries = Dictionary(uniqueKeysWithValues: keep.map { ($0.id, $0) })
+        let existing = entries[id]
+        // A single write can displace at most one bookmark, even after a large import.
+        if existing == nil, entries.count >= 1000,
+           let oldest = entries.min(by: { $0.value.updated < $1.value.updated }) {
+            guard now >= oldest.value.updated else { return }
+            entries.removeValue(forKey: oldest.key)
         }
+        entries[id] = Entry(id: id, seconds: min(seconds, duration), duration: duration, updated: now,
+                            previouslyCompleted: existing?.completed == true ? true : nil)
     }
     public func resumeSeconds(for id: String) -> Double? {
         guard let entry = entries[id], entry.resumable else { return nil }; return entry.seconds
