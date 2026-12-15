@@ -329,14 +329,34 @@ public struct PersonalBackup: Codable, Equatable, Sendable {
         let encoder = Self.encoder(); let data = try encoder.encode(self); _ = try Self.preview(data); return data
     }
     public static func encoder() -> JSONEncoder { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.prettyPrinted, .sortedKeys]; return e }
+    // Foundation accepts a valid prefix and rolls impossible dates into the next month.
+    // Check the whole web timestamp before parsing it with a reusable value type.
+    private static let timestamp = try! NSRegularExpression(
+        pattern: #"\A[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]+)?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])\z"#
+    )
+    private static let wholeSeconds = Date.ISO8601FormatStyle()
+    private static let fractionalSeconds = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+
+    private static func backupDate(_ value: String) throws -> Date {
+        let invalid = PersonalLibraryError.invalid("Date de sauvegarde invalide.")
+        guard value.utf8.count <= 40,
+              let match = timestamp.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+              let year = Int(value.prefix(4)), let month = Int(value.dropFirst(5).prefix(2)),
+              let day = Int(value.dropFirst(8).prefix(2)) else { throw invalid }
+        let leap = year.isMultiple(of: 4) && (!year.isMultiple(of: 100) || year.isMultiple(of: 400))
+        let days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        guard day <= days[month - 1] else { throw invalid }
+        var stamp = value
+        if match.range(at: 1).location == NSNotFound { stamp.insert(contentsOf: ":00", at: stamp.index(stamp.startIndex, offsetBy: 16)) }
+        let style = match.range(at: 2).location == NSNotFound ? wholeSeconds : fractionalSeconds
+        guard let date = try? style.parse(stamp) else { throw invalid }
+        return date
+    }
+
     public static func decoder() -> JSONDecoder {
-        let d = JSONDecoder(); d.dateDecodingStrategy = .custom { decoder in
-            let value = try decoder.singleValueContainer().decode(String.self)
-            let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = formatter.date(from: value) { return date }
-            formatter.formatOptions = [.withInternetDateTime]
-            guard let date = formatter.date(from: value) else { throw PersonalLibraryError.invalid("Date de sauvegarde invalide.") }; return date
-        }; return d
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { try backupDate($0.singleValueContainer().decode(String.self)) }
+        return decoder
     }
     public static func preview(_ data: Data) throws -> Self {
         guard data.count <= maximumBytes else { throw PersonalLibraryError.invalid("La sauvegarde dépasse 2 Mio.") }

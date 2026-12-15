@@ -29,6 +29,20 @@ final class PersonalLibraryTests: XCTestCase {
         XCTAssertEqual(follow.newEpisodeIDs, ["three"])
     }
 
+    func testBackupDatesAcceptWebTimeZonesAndRejectNormalizedOrTrailingInput() throws {
+        func decoded(_ stamp: String) throws -> Date {
+            try PersonalBackup.decoder().decode(Date.self, from: JSONEncoder().encode(stamp))
+        }
+        let base = try decoded("2024-02-29T22:30:15Z")
+        XCTAssertEqual(try decoded("2024-03-01T00:30:15.625+02:00"), base.addingTimeInterval(0.625))
+        XCTAssertEqual(try decoded("2024-02-29T17:30:15-05:00"), base)
+        XCTAssertEqual(try decoded("2024-02-29T22:30Z"), base.addingTimeInterval(-15))
+        for value in ["2025-02-29T00:00:00Z", "2024-04-31T12:00:00Z", "2026-03-01T24:00:00Z",
+                      "2026-03-01T02:03:04+00:60", "2026-03-01T02:03:04Zabc", "2026-03-01T02:03:04Z\n"] {
+            XCTAssertThrowsError(try decoded(value), value)
+        }
+    }
+
     func testBackupRoundTripsOrderedCollectionsAndProgress() throws {
         var profile = PersonalProfile(id: "principal", name: "Principal")
         profile.collections = [PersonalCollection(id: "saga", name: "Saga", itemIDs: ["two", "one"])]
