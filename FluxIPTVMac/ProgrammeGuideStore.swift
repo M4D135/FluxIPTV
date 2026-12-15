@@ -33,19 +33,19 @@ actor ProgrammeGuideStore {
         guard !Task.isCancelled,
               let info = try? path.resourceValues(forKeys: [.fileSizeKey]), let size = info.fileSize, size <= maxStoredBytes,
               let bytes = try? Data(contentsOf: path, options: .mappedIfSafe), bytes.count <= maxStoredBytes,
-              !Task.isCancelled else { return nil }
-        do {
-            let cache = try JSONDecoder().decode(Cached.self, from: bytes, configuration: (language, fingerprint(url)))
-            return Task.isCancelled || cache.index.isEmpty ? nil : cache
-        } catch Cached.Miss.expired {
+              let cache = try? JSONDecoder().decode(Cached.self, from: bytes),
+              cache.version == 1 else { return nil }
+        guard (0...Self.maximumAge).contains(Date().timeIntervalSince(cache.fetched)) else {
             remove(id)
             return nil
-        } catch { return nil }
+        }
+        guard cache.language == language, cache.endpointFingerprint == fingerprint(url) else { return nil }
+        return cache
     }
 
-    func write(_ index: EPGIndex, id: UUID, url: URL, language: String, fetched: Date = Date()) {
-        guard !Task.isCancelled, !index.isEmpty else { return }
-        let cache = Cached(version: 1, language: language, endpointFingerprint: fingerprint(url), fetched: fetched, index: index)
+    func write(_ index: EPGIndex, id: UUID, url: URL, language: String) {
+        guard !Task.isCancelled else { return }
+        let cache = Cached(version: 1, language: language, endpointFingerprint: fingerprint(url), fetched: Date(), index: index)
         guard let data = try? JSONEncoder().encode(cache), !Task.isCancelled, data.count <= maxStoredBytes else { return }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -71,66 +71,31 @@ actor ProgrammeGuideStore {
 
     nonisolated static func fetch(_ url: URL, preferredLanguages: [String],
                                   configuration: URLSessionConfiguration = .ephemeral) async throws -> EPGIndex {
-        configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = 90
-        configuration.httpCookieStorage = nil
-        let bytes: Data
-        do {
-            bytes = try await LibraryDownload.data(from: url, limit: XMLTVGuide.maximumInputBytes, configuration: configuration).0
-        } catch is CancellationError { throw CancellationError() }
-        catch URLError.dataLengthExceedsMaximum { throw EPGError.limitExceeded }
-        catch { throw EPGError.invalidDocument }
-        let index = try XMLTVGuide.parse(bytes, preferredLanguages: preferredLanguages)
-        // A valid but empty document must not replace a usable schedule.
-        guard !index.isEmpty else { throw EPGError.invalidDocument }
-        return index
-    }
-}
-
-// Check the small fields before allocating the schedules of a discarded guide.
-extension ProgrammeGuideStore.Cached: DecodableWithConfiguration {
-    typealias DecodingConfiguration = (language: String, fingerprint: String)
-    enum Miss: Error { case expired, changed }
-
-    init(from decoder: Decoder, configuration: DecodingConfiguration) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        version = try fields.decode(Int.self, forKey: .version)
-        guard version == 1 else { throw Miss.changed }
-        fetched = try fields.decode(Date.self, forKey: .fetched)
-        guard (0...ProgrammeGuideStore.maximumAge).contains(Date().timeIntervalSince(fetched)) else { throw Miss.expired }
-        language = try fields.decode(String.self, forKey: .language)
-        endpointFingerprint = try fields.decode(String.self, forKey: .endpointFingerprint)
-        guard language == configuration.language, endpointFingerprint == configuration.fingerprint else { throw Miss.changed }
-        try Task.checkCancellation()
-        index = try fields.decode(EPGIndex.self, forKey: .index)
+        let bytes = try await ProgrammeGuideDownload().data(from: url, configuration: configuration)
+        return try XMLTVGuide.parse(bytes, preferredLanguages: preferredLanguages)
     }
 }
 
 /// Enforce the transfer limit as bytes arrive, including chunked responses and HTTP content decoding.
-final class LibraryDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let limit: Int
-    private init(limit: Int) { self.limit = limit }
-
-    static func data(from url: URL, limit: Int, configuration: URLSessionConfiguration) async throws -> (Data, HTTPURLResponse) {
-        try await LibraryDownload(limit: limit).receive(url, configuration: configuration)
-    }
-
+private final class ProgrammeGuideDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
     private var task: URLSessionDataTask?
-    private var completion: CheckedContinuation<(Data, HTTPURLResponse), Error>?
+    private var completion: CheckedContinuation<Data, Error>?
     // URLSession delivers response/data/completion on its serial delegate queue.
     private var body = Data()
-    private var failure: Error?
-    private var response: HTTPURLResponse?
+    private var failure: EPGError?
 
-    private func receive(_ url: URL, configuration config: URLSessionConfiguration) async throws -> (Data, HTTPURLResponse) {
+    func data(from url: URL, configuration config: URLSessionConfiguration) async throws -> Data {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 lock.lock()
                 guard !stopped else { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
+                config.timeoutIntervalForRequest = 30
+                config.timeoutIntervalForResource = 90
                 config.urlCache = nil
                 config.urlCredentialStorage = nil
+                config.httpCookieStorage = nil
                 config.requestCachePolicy = .reloadIgnoringLocalCacheData
                 let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
                 let task = session.dataTask(with: url)
@@ -150,23 +115,19 @@ final class LibraryDownload: NSObject, URLSessionDataDelegate, @unchecked Sendab
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let http = response as? HTTPURLResponse else {
-            failure = URLError(.badServerResponse); completionHandler(.cancel); return
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            failure = .invalidDocument; completionHandler(.cancel); return
         }
-        guard (200...299).contains(http.statusCode), http.statusCode != 206 else {
-            failure = IPTVError.serverError(http.statusCode); completionHandler(.cancel); return
+        guard response.expectedContentLength <= Int64(XMLTVGuide.maximumInputBytes) else {
+            failure = .limitExceeded; completionHandler(.cancel); return
         }
-        guard response.expectedContentLength <= Int64(limit) else {
-            failure = URLError(.dataLengthExceedsMaximum); completionHandler(.cancel); return
-        }
-        self.response = http
         completionHandler(.allow)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard failure == nil else { return }
-        guard data.count <= limit - body.count else {
-            failure = URLError(.dataLengthExceedsMaximum); dataTask.cancel(); return
+        guard data.count <= XMLTVGuide.maximumInputBytes - body.count else {
+            failure = .limitExceeded; dataTask.cancel(); return
         }
         body.append(data)
     }
@@ -179,17 +140,9 @@ final class LibraryDownload: NSObject, URLSessionDataDelegate, @unchecked Sendab
         let cancelled = stopped
         lock.unlock()
         session.finishTasksAndInvalidate()
-        defer { body = Data() }
         if cancelled { continuation?.resume(throwing: CancellationError()) }
         else if let failure { continuation?.resume(throwing: failure) }
-        else if let error { continuation?.resume(throwing: error) }
-        // Content-Length describes the wire bytes. URLSession may have decompressed them.
-        else if let response, response.value(forHTTPHeaderField: "Transfer-Encoding") == nil,
-                (response.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",
-                response.expectedContentLength >= 0, Int64(body.count) != response.expectedContentLength {
-            continuation?.resume(throwing: URLError(.badServerResponse))
-        }
-        else if let response { continuation?.resume(returning: (body, response)) }
-        else { continuation?.resume(throwing: URLError(.badServerResponse)) }
+        else if error != nil { continuation?.resume(throwing: EPGError.invalidDocument) }
+        else { continuation?.resume(returning: body) }
     }
 }

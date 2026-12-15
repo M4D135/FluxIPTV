@@ -1,32 +1,6 @@
 import Foundation
 import CryptoKit
 
-/// tvOS enforces its limit on the entire domain, including the principal profile.
-enum LibraryPreferences {
-    static func fits(_ value: Any, key: String, in defaults: UserDefaults, profile: String = "principal") -> Bool {
-        #if os(tvOS)
-        let name = Bundle.main.bundleIdentifier.map { profile == "principal" ? $0 : $0 + ".profile." + profile }
-        var domain = name.map { defaults.persistentDomain(forName: $0) ?? [:] } ?? defaults.dictionaryRepresentation()
-        let previous = domain.updateValue(value, forKey: key)
-        guard let bytes = try? PropertyListSerialization.data(fromPropertyList: domain, format: .binary, options: 0) else { return false }
-        if bytes.count <= PersonalLibraryStore.preferencesBudget { return true }
-        // Let older, larger domains shrink when a source or a list is removed.
-        guard let previous, bytes.count < 1024 * 1024 else { return false }
-        domain[key] = previous
-        return bytes.count < ((try? PropertyListSerialization.data(fromPropertyList: domain, format: .binary, options: 0).count) ?? 0)
-        #else
-        return true
-        #endif
-    }
-
-    @discardableResult
-    static func store(_ value: Any, key: String, in defaults: UserDefaults, profile: String = "principal") -> Bool {
-        guard fits(value, key: key, in: defaults, profile: profile) else { return false }
-        defaults.set(value, forKey: key)
-        return true
-    }
-}
-
 /// The list of a source, kept on the device between two updates: "mise à jour playlist on doit
 /// pouvoir choisir fréquence, 1j 3j manuel" (David, 2/12) and "la liste doit se lancer une fois
 /// par jour ou une fois tous les 3 jours ou à chaque demarage, on doit pouvoir choisir ça et ça
@@ -74,8 +48,7 @@ actor CatalogStore {
         // A clock set back since the list was read says nothing of its age.
         guard age >= -60 else { return true }
         guard let limit = maximumAge(stored) else { return false }
-        // A launch is due even within the clock-skew tolerance.
-        return limit == 0 || age >= limit
+        return age >= limit
     }
     /// Whether an application left open asks its provider again: when it comes back to the front
     /// and every hour. "À chaque démarrage" (David, 7/12) is asked of a launch, not of a return to
@@ -151,9 +124,9 @@ actor CatalogStore {
         let path = file(id)
         guard !Task.isCancelled,
               let info = try? path.resourceValues(forKeys: [.fileSizeKey]), let size = info.fileSize, size <= maxStoredBytes,
-              let sealed = try? Data(contentsOf: path, options: .mappedIfSafe), sealed.count <= maxStoredBytes, !Task.isCancelled,
+              let sealed = try? Data(contentsOf: path, options: .mappedIfSafe),
               let box = try? AES.GCM.SealedBox(combined: sealed),
-              let data = try? AES.GCM.open(box, using: key(id, secret)), !Task.isCancelled else { return nil }
+              let data = try? AES.GCM.open(box, using: key(id, secret)) else { return nil }
         if let list = PackedCatalog(data) {
             return list.items.isEmpty ? nil : Kept(fetched: list.fetched, items: list.items, guideURL: list.guide.flatMap(URL.init(string:)))
         }
@@ -176,9 +149,8 @@ actor CatalogStore {
     func write(_ items: [IPTVItem], guideURL: URL?, id: UUID, secret: String, fetched: Date = Date()) -> Date? {
         guard !Task.isCancelled, !items.isEmpty else { return nil }
         let data = PackedCatalog(build: build, fetched: fetched, guide: guideURL?.absoluteString, items: items).packed()
-        guard !Task.isCancelled, data.count <= maxStoredBytes - 28,
-              let sealed = try? AES.GCM.seal(data, using: key(id, secret)).combined, sealed.count <= maxStoredBytes,
-              !Task.isCancelled else { return nil }
+        guard !Task.isCancelled,
+              let sealed = try? AES.GCM.seal(data, using: key(id, secret)).combined, sealed.count <= maxStoredBytes else { return nil }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try sealed.write(to: file(id), options: .atomic)
@@ -193,7 +165,7 @@ actor CatalogStore {
             for old in files(id) where old.lastPathComponent != current {
                 try? FileManager.default.removeItem(at: old)
             }
-            LibraryPreferences.store(fetched, key: Self.fetchedKey(id), in: .standard)
+            UserDefaults.standard.set(fetched, forKey: Self.fetchedKey(id))
             return fetched
         } catch { return nil }
     }
@@ -206,7 +178,6 @@ actor CatalogStore {
     }
 
     func remove(_ id: UUID) {
-        guard !Task.isCancelled else { return }
         for kept in files(id) { try? FileManager.default.removeItem(at: kept) }
         UserDefaults.standard.removeObject(forKey: Self.fetchedKey(id))
     }

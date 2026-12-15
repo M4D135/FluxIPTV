@@ -14,16 +14,6 @@ struct IPTVSource: Codable, Identifiable, Hashable, Sendable {
     /// read: its end, its screens, a trial. Never a name nor a password.
     var subscription: IPTVSubscription? = nil
 
-    static func saved(in defaults: UserDefaults, key: String) throws -> [IPTVSource] {
-        guard defaults.object(forKey: key) != nil else { return [] }
-        guard let data = defaults.data(forKey: key),
-              let records = try? JSONDecoder().decode([IPTVSource].self, from: data),
-              Set(records.map(\.id)).count == records.count else {
-            throw PersonalLibraryError.invalid("Les données existantes de ce profil sont illisibles.")
-        }
-        return records
-    }
-
     mutating func recordCounts(_ counts: [String: Int]) {
         guard !counts.isEmpty else { return }
         catalogTotals = (catalogTotals ?? [:]).merging(counts) { _, latest in latest }
@@ -164,8 +154,6 @@ struct KeychainError: LocalizedError {
 }
 
 enum LocalPlaylistFiles {
-    static let maximumBytes = 128 * 1024 * 1024
-
     static func root() throws -> URL {
         let base = try FileManager.default.url(for: .applicationSupportDirectory,
                                                in: .userDomainMask, appropriateFor: nil, create: true)
@@ -178,37 +166,12 @@ enum LocalPlaylistFiles {
         try root().appendingPathComponent("\(id.uuidString).m3u")
     }
 
-    static func read(_ url: URL) throws -> Data {
-        try Task.checkCancellation()
-        guard url.isFileURL else { throw IPTVError.invalidPlaylist }
-        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-        guard info.isRegularFile == true, let size = info.fileSize, (1...maximumBytes).contains(size) else {
-            throw IPTVError.invalidPlaylist
-        }
-        let input = try FileHandle(forReadingFrom: url)
-        defer { try? input.close() }
-        var bytes = Data()
-        bytes.reserveCapacity(size)
-        while let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty {
-            try Task.checkCancellation()
-            guard chunk.count <= maximumBytes - bytes.count else { throw IPTVError.invalidPlaylist }
-            bytes.append(chunk)
-        }
-        guard bytes.count == size else { throw IPTVError.invalidPlaylist }
-        return bytes
-    }
-
-    static func importFile(_ selectedURL: URL, id: UUID) throws -> Data {
+    static func importFile(_ selectedURL: URL, id: UUID) throws {
         let permission = selectedURL.startAccessingSecurityScopedResource()
         defer { if permission { selectedURL.stopAccessingSecurityScopedResource() } }
-        let bytes = try read(selectedURL)
-        try Task.checkCancellation()
+        let bytes = try Data(contentsOf: selectedURL)
+        guard !bytes.isEmpty else { throw IPTVError.invalidPlaylist }
         try bytes.write(to: destination(for: id), options: [.atomic])
-        if Task.isCancelled {
-            remove(for: id)
-            throw CancellationError()
-        }
-        return bytes
     }
 
     static func remove(for id: UUID) {

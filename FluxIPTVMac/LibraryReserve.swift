@@ -98,9 +98,8 @@ enum FluxKept {
     /// Begins again with another plan, or stops with none.
     func begin(_ plan: Plan?) {
         work?.cancel(); work = nil
-        done = 0; progress = 0; wanted = 0; phase = .idle
+        done = 0; progress = 0; wanted = 0; phase = heldByUser ? .paused : .idle
         guard let plan, plan.depth != .seen, plan.ask != nil || plan.pictures else { return }
-        if heldByUser { phase = .paused }
         work = Task(priority: .utility) { [weak self] in await self?.run(plan) }
     }
 
@@ -129,7 +128,6 @@ enum FluxKept {
     }
     /// Returns when the device has nothing better to do.
     private func rest() async throws {
-        try Task.checkCancellation()
         while let reason = waiting() {
             if phase != reason { phase = reason }
             await nap(reason == .waiting(.remote) ? looks.remote : looks.other)
@@ -255,7 +253,6 @@ enum FluxKept {
             let item = plan.index.items[Int(place)]
             do {
                 let date = Date(), info = try await ask(item)
-                try Task.checkCancellation()
                 unkept = await plan.keep(info, item, date) ? 0 : unkept + 1
                 failures = 0; blanks = 0
             } catch {
@@ -287,31 +284,9 @@ enum FluxKept {
 
     // MARK: What is kept
 
-    private var resize: Task<Void, Never>?
-    private var measurement = UUID()
-
-    func setRoom(_ megabytes: Int, for library: IPTVLibrary) {
-        let previous = resize
-        previous?.cancel()
-        resize = Task { [weak self, weak library] in
-            // A slower change (especially emptying the folder) must finish first.
-            await previous?.value
-            guard !Task.isCancelled else { return }
-            await Task.detached(priority: .userInitiated) { ArtworkLoader.reserve.give(megabytes: megabytes) }.value
-            guard !Task.isCancelled, let self, let library else { return }
-            self.resize = nil
-            library.prepareReserve()
-            await self.measure(library.titleReserve)
-        }
-    }
-
     func measure(_ reserve: TitleReserve) async {
-        let token = UUID()
-        measurement = token
         let fiches = await reserve.count()
-        guard measurement == token else { return }
         let (bytes, pictures) = await Task.detached(priority: .utility) { (reserve.bytes, ArtworkLoader.reserve.census()) }.value
-        guard measurement == token else { return }
         let now = Kept(fiches: fiches, pictures: pictures.count, bytes: bytes + pictures.bytes)
         if kept != now { kept = now }
     }
@@ -338,7 +313,11 @@ struct ReserveSettings: View {
         DeskChoice(title: "Place pour les jaquettes", options: ArtworkReserve.rooms.map { ($0, Self.title(ofRoom: $0)) },
                    selection: Binding(get: { ArtworkReserve.room(room) }, set: { megabytes in
                        room = megabytes
-                       preparation.setRoom(megabytes, for: library)
+                       Task {
+                           await Task.detached(priority: .userInitiated) { ArtworkLoader.reserve.give(megabytes: megabytes) }.value
+                           library.prepareReserve()
+                           await preparation.measure(library.titleReserve)
+                       }
                    }))
         DeskChoice(title: "Préparer à l’avance", options: ReserveDepth.allCases.map { ($0, $0.title) },
                    selection: Binding(get: { depth }, set: { depth = $0; preparation.resume(); library.prepareReserve() }))
@@ -365,7 +344,7 @@ struct ReserveSettings: View {
             if depth != .seen {
                 if preparation.isRunning { key("Mettre en pause", "reserve-pause") { preparation.pause() } }
                 else if preparation.phase == .paused { key("Reprendre", "reserve-resume") { preparation.resume() } }
-                else { key("Préparer maintenant", "reserve-begin") { preparation.resume(); library.prepareReserve() } }
+                else { key("Préparer maintenant", "reserve-begin") { library.prepareReserve() } }
             }
             key("Vider", "reserve-empty", role: .destructive) { emptying = true }
                 .disabled(preparation.kept.map { $0.bytes == 0 } ?? true)
