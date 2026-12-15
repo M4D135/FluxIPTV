@@ -712,6 +712,16 @@ final class IPTVLibrary: ObservableObject {
         guard data.starts(with: packedChoice) else { return data }
         return try? (Data(data.dropFirst(packedChoice.count)) as NSData).decompressed(using: .lzfse) as Data
     }
+    /// What the 0.9.74 had to pack stays packed: written plainly, the profile
+    /// may no longer fit in what tvOS allows.
+    private static func storeChoice(_ data: Data, key: String, in defaults: UserDefaults) {
+        if defaults.data(forKey: key)?.starts(with: packedChoice) == true,
+           let packed = try? (data as NSData).compressed(using: .lzfse) as Data {
+            defaults.set(packedChoice + packed, forKey: key)
+        } else {
+            defaults.set(data, forKey: key)
+        }
+    }
 
     private func openProfile(_ domain: ProfileDomain) {
         let defaults = profileDefaults(personalDocument.activeProfileID)
@@ -955,7 +965,9 @@ final class IPTVLibrary: ObservableObject {
     func chooseVersion(_ id: String?, for item: IPTVItem) {
         guard id == nil || variants(for: item).contains(where: { $0.id == id }),
               versionChoices.choose(id, for: item, in: catalogIndex.versions) else { return }
-        if let data = try? JSONEncoder().encode(versionChoices) { browsingDefaults?.set(data, forKey: CatalogVersionPreferences.storageKey) }
+        if let data = try? JSONEncoder().encode(versionChoices), let defaults = browsingDefaults {
+            Self.storeChoice(data, key: CatalogVersionPreferences.storageKey, in: defaults)
+        }
         objectWillChange.send()
     }
     func historyID(for item: IPTVItem) -> String {
@@ -1006,8 +1018,9 @@ final class IPTVLibrary: ObservableObject {
         // For a child, what the former key of a version in no list said of it is kept with it.
         rememberedKeys = references.keys; historyAnchors = references.anchors; allowedFacts = references.facts
         persistIdentities()
-        if versionChoices.follow(followed.renamed, in: versions), let data = try? JSONEncoder().encode(versionChoices) {
-            browsingDefaults?.set(data, forKey: CatalogVersionPreferences.storageKey)
+        if versionChoices.follow(followed.renamed, in: versions), let data = try? JSONEncoder().encode(versionChoices),
+           let defaults = browsingDefaults {
+            Self.storeChoice(data, key: CatalogVersionPreferences.storageKey, in: defaults)
         }
     }
     /// A child is allowed a title, not a number: one that the provider gives
@@ -1492,7 +1505,7 @@ final class IPTVLibrary: ObservableObject {
         browsingSaveTask = nil
         guard browsingDirty, let defaults = browsingDefaults,
               let data = try? JSONEncoder().encode(browsingPreferences) else { return }
-        defaults.set(data, forKey: CatalogBrowsingPreferences.storageKey)
+        Self.storeChoice(data, key: CatalogBrowsingPreferences.storageKey, in: defaults)
         browsingDirty = false
     }
 
