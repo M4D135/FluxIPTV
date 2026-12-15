@@ -89,7 +89,8 @@ struct DeskEdgeStrips: View {
     let focus: FocusState<String?>.Binding
 
     var body: some View {
-        let armed = edges.armed
+        // Never while an icon of the bar moves: the arrows are its own.
+        let armed = edges.armed && FluxDockMove.shared.id == nil
         ZStack {
             ForEach(sides, id: \.self) { side in
                 Button {} label: { Color.clear.contentShape(Rectangle()) }
@@ -106,6 +107,8 @@ struct DeskEdgeStrips: View {
         .ignoresSafeArea()
         // A screen that has just come keeps the remote where it puts it.
         .onAppear { edges.rest() }
+        // So does an icon of the bar that has just been placed.
+        .onChange(of: FluxDockMove.shared.id) { _, moving in if moving == nil { edges.rest() } }
     }
 
     private static let thickness: CGFloat = 8

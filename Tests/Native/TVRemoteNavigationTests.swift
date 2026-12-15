@@ -6166,6 +6166,23 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(live, in: app)
         XCTAssertGreaterThan(live.frame.midX, movies.frame.midX)
         retainScreenshot("dock-deplacement", in: app)
+        // Across the bar and past its first slot the moved icon keeps the
+        // remote: the shelves above and the edges of the screen stay out of
+        // reach until it is placed (15/12, an edge sent it to Films).
+        remote.press(.up)
+        remote.press(.left)
+        remote.press(.left)
+        XCTAssertTrue(moving.exists)
+        assertFocus(live, in: app)
+        XCTAssertLessThan(live.frame.midX, movies.frame.midX)
+        remote.press(.right)
+        assertFocus(live, in: app)
+        XCTAssertGreaterThan(live.frame.midX, movies.frame.midX)
+        // Held, an arrow keeps moving the icon, and Back still restores it.
+        remote.press(.right, forDuration: 1.5)
+        XCTAssertTrue(moving.exists)
+        assertFocus(live, in: app)
+        XCTAssertGreaterThan(live.frame.midX, settings.frame.midX, "A held arrow keeps moving the icon.")
         remote.press(.menu)
         assertCondition("exists == false", on: moving, in: app)
         assertFocus(live, in: app)
@@ -6195,6 +6212,52 @@ final class TVRemoteNavigationTests: XCTestCase {
         let newMovies = element("navigation-tab-movie", in: app)
         XCTAssertLessThan(newMovies.frame.midX, element("navigation-tab-live", in: app).frame.midX)
         XCTAssertLessThan(restored.frame.midX, element("navigation-dock-resume-fixture-movie-2", in: app).frame.midX)
+    }
+
+    /// A move follows the axis of a bar on the side of the screen and the
+    /// keys as the user mapped them: an arrow across the bar leaves the icon
+    /// where it is, under the remote; Play/Pause mapped to Back gives the
+    /// move up, and mapped to OK keeps it (15/12).
+    @MainActor
+    func testDockMoveFollowsAVerticalBarAndRemappedKeys() {
+        let remote = XCUIRemote.shared
+        for key in ["FLUX_UI_BACK_KEY", "FLUX_UI_SELECT_KEY"] {
+            let app = launch("dock", environment: ["FLUX_UI_DOCK_POSITION": "leading", key: "playPause"])
+            let card = element("catalog-card-fixture-movie-1", in: app)
+            let live = element("navigation-tab-live", in: app)
+            let movies = element("navigation-tab-movie", in: app)
+            let series = element("navigation-tab-series", in: app)
+            let moving = element("dock-moving", in: app)
+            assertFocus(card, logical: "fixture-movie-1", in: app)
+            XCTAssertLessThan(abs(movies.frame.midX - series.frame.midX), 2, "The bar stands on the side of the screen.")
+            for _ in 0..<4 where ![live, movies, series].contains(where: { holdsFocus($0) }) { remote.press(.left) }
+            for _ in 0..<6 where !holdsFocus(movies) {
+                remote.press([live, movies].contains(where: { holdsFocus($0) }) ? .down : .up)
+            }
+            assertFocus(movies, in: app)
+            XCTAssertLessThan(movies.frame.midY, series.frame.midY)
+            // OK held, on the button of the remote or on the key it was mapped to.
+            remote.press(key == "FLUX_UI_SELECT_KEY" ? .playPause : .select, forDuration: 1.1)
+            XCTAssertTrue(appears(moving))
+            remote.press(.down)
+            remote.press(.right)
+            XCTAssertTrue(moving.exists)
+            assertFocus(movies, in: app)
+            XCTAssertGreaterThan(movies.frame.midY, series.frame.midY)
+            retainScreenshot(key == "FLUX_UI_BACK_KEY" ? "dock-vertical-deplacement" : "dock-vertical-ok-reaffecte", in: app)
+            remote.press(.playPause)
+            assertCondition("exists == false", on: moving, in: app)
+            assertFocus(movies, in: app)
+            if key == "FLUX_UI_BACK_KEY" {
+                XCTAssertLessThan(movies.frame.midY, series.frame.midY, "Back, as mapped, gives the move up.")
+            } else {
+                XCTAssertGreaterThan(movies.frame.midY, series.frame.midY, "OK, as mapped, keeps the new place.")
+            }
+            // The keys are the screen's again once the icon is placed.
+            remote.press(.down)
+            assertCondition("hasFocus == false", on: movies, in: app)
+            app.terminate()
+        }
     }
 
     @MainActor

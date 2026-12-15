@@ -1523,6 +1523,19 @@ struct FluxScreen: View, Equatable {
         if id != nil, windowHoldsKeys { windowHoldsKeys = false }
         #endif
         #if os(tvOS)
+        // An icon of the bar is being moved: wherever a swipe lets the system
+        // rest, the remote stays on that icon, and the screen does not follow.
+        if let moving = FluxDockMove.shared.id, !modalOpen {
+            // The pointer goes where it is taken: pointing elsewhere gives the
+            // move up, and the screen follows the pointer.
+            if FluxPointerState.shared.active, id != moving { FluxDockMove.shared.cancel() }
+            else {
+                // Once placed, the icon is where the remote leaves from.
+                deskEdges.moved(to: moving)
+                if id != moving { systemFocus = moving } else if focusID != moving { focusID = moving }
+                return
+            }
+        }
         // Every move the screen sees counts: the quiet beat of the channel
         // list only lands while no newer move has come (0.9.58, the gate).
         focusMovesSeen = focusMovesSeen &+ 1
@@ -2235,6 +2248,9 @@ struct FluxScreen: View, Equatable {
             if heldItem != nil { dispatch(.back) } else { back() }
         }
         #if os(tvOS)
+        // A notice, a panel or a loading over the screen gives a move of the
+        // bar up: the keys are theirs.
+        .onChange(of: modalOpen) { _, blocked in if blocked { FluxDockMove.shared.cancel() } }
         // The settings pane restores its own control after a notice. A second request
         // here would hand the remote to the Settings icon in the Dock instead.
         .onChange(of: panelCovers && (page != .settings || library.alertMessage == nil)) { _, covered in
@@ -2406,6 +2422,9 @@ struct FluxScreen: View, Equatable {
         }
         #endif
         #if os(tvOS)
+        // An icon of the bar is being moved: every key is the bar's, and the
+        // arrows never reach the focus of the system (`FluxDockMove`).
+        if FluxDockMove.shared.id != nil, !modalOpen { return FluxDockMove.shared.handle(action, phase: phase) }
         if programmeGuide != nil {
             guard !suspendRemoteMapping, phase == .press || phase == .repeatPress else { return false }
             if action == .zones || action == .playPause { return overGuide.handle(.playPause) }
@@ -2458,7 +2477,15 @@ struct FluxScreen: View, Equatable {
             dispatch(direction, held: phase == .repeatPress)
             return true
         }
-        if action == .select, phase == .hold { dispatch(.options); return true }
+        if action == .select, phase == .hold {
+            #if os(tvOS)
+            // OK held through the key it was mapped to acts on an icon of the
+            // bar as holding the button of the remote does: it moves it.
+            if FluxDockMove.shared.holdFocusedIcon() { return true }
+            #endif
+            dispatch(.options)
+            return true
+        }
         guard phase == .press else { return false }
         switch action {
         case .up, .down, .left, .right: return false

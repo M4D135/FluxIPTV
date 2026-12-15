@@ -279,6 +279,101 @@ struct DockFan: Equatable {
     var ids: [String] { rows.map(\.id) + [DockEntry.fanAllID] }
 }
 
+#if os(tvOS)
+/// The icon of the bar that the remote is moving. While one moves, the bar
+/// owns the remote: the screen hands it every key instead of letting the
+/// focus of the system look for a neighbour, and nothing else of the screen
+/// takes the remote. The edges of the screen did (15/12): with the
+/// neighbours out of reach, an arrow found the edge, the screen sent the
+/// remote on to the next icon of the saved order, and that icon took it as
+/// soon as the move ended.
+@MainActor @Observable final class FluxDockMove {
+    static let shared = FluxDockMove()
+    /// The icon being moved.
+    private(set) var id: String?
+    @ObservationIgnored private var step: ((MoveCommandDirection) -> Void)?
+    @ObservationIgnored private var end: ((Bool) -> Void)?
+    /// The icon of a bar that has the remote, and what holding OK on it does.
+    @ObservationIgnored private var holder: (id: String, hold: () -> Void)?
+    @ObservationIgnored private var repeating: Task<Void, Never>?
+
+    func begin(_ id: String, step: @escaping (MoveCommandDirection) -> Void, end: @escaping (Bool) -> Void) {
+        self.step = step
+        self.end = end
+        if self.id != id { self.id = id }
+    }
+    /// The move of that icon is over, whichever way.
+    func ended(_ id: String) {
+        guard self.id == id else { return }
+        clear()
+    }
+    /// Something covers the screen, or the pointer went elsewhere: the move
+    /// is given up.
+    func cancel() { finish(save: false) }
+    /// A key of the remote, as the user mapped it, while an icon moves: the
+    /// arrows move it, OK, pressed or held, keeps its new place, Back and Home
+    /// give it up, and every other key waits for the end of the move.
+    func handle(_ action: RemoteKeyAction, phase: RemoteKeyPhase) -> Bool {
+        switch action {
+        case .up, .down, .left, .right:
+            let direction: MoveCommandDirection = action == .up ? .up : action == .down ? .down
+                : action == .left ? .left : .right
+            switch phase {
+            // Held, an arrow keeps moving the icon. The router repeats an
+            // arrow the user mapped, unless its hold is taken here.
+            case .hold: return false
+            case .repeatPress: step?(direction)
+            case .press, .nativePress:
+                repeating?.cancel()
+                step?(direction)
+                // An arrow of the remote itself has no repeat of its own.
+                if phase == .nativePress { repeatWhileHeld(direction) }
+            }
+        case .select: finish(save: true)
+        case .back, .home: finish(save: false)
+        default: break
+        }
+        return true
+    }
+    /// The bar learns the end first: whatever the bar does then, no key
+    /// stays with a move that is over.
+    private func finish(save: Bool) {
+        let end = self.end
+        clear()
+        end?(save)
+    }
+    private func clear() {
+        if id != nil { id = nil }
+        step = nil
+        end = nil
+        repeating?.cancel()
+        repeating = nil
+    }
+    /// A held arrow of the remote moves the icon at the pace of a held
+    /// arrow the user mapped (`FluxRemoteKeys`), until it rises.
+    private func repeatWhileHeld(_ direction: MoveCommandDirection) {
+        repeating = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(FluxRemoteKeys.repeatDelay))
+            while !Task.isCancelled, FluxRemoteKeys.shared.holdsDirection, let step = self?.step {
+                step(direction)
+                try? await Task.sleep(nanoseconds: FluxRemoteKeys.repeatInterval)
+            }
+        }
+    }
+    /// An icon of a bar has the remote, or let it go.
+    func offer(_ id: String, focused: Bool, hold: (() -> Void)?) {
+        if focused, let hold { holder = (id, hold) } else if holder?.id == id { holder = nil }
+    }
+    /// OK held through the key the user mapped to it: the icon of the bar
+    /// that has the remote does what holding the button of the remote does.
+    func holdFocusedIcon() -> Bool {
+        guard let holder, holder.id == FluxFocusLedger.shared.real else { return false }
+        holder.hold()
+        return true
+    }
+}
+#endif
+
 /// Destination bar in the manner of the system Dock: a plate on one edge of
 /// the window, icons that grow under the pointer, an order chosen by
 /// dragging; then what the user keeps there, between dividers: shortcuts to
@@ -374,7 +469,6 @@ struct FluxDock: View {
     @State private var remote: String?
     @FluxSetting(DockArrangement.tvOrderKey) private var storedSlots = ""
     @State private var moveTarget = 0
-    @State private var placing: String?
     @State private var choosing: DockTile?
     #endif
     #if FLUX_CATALOG_UI_TESTING && !os(tvOS)
@@ -425,6 +519,7 @@ struct FluxDock: View {
     /// An icon or a title of the folder has taken the remote, or let it go.
     private func heard(_ id: String, focused: Bool) {
         if focused { if remote != id { remote = id } } else if remote == id { remote = nil }
+        FluxDockMove.shared.offer(id, focused: focused, hold: tiles.first { $0.id == id }.flatMap { hold(on: $0) })
     }
     #endif
     /// A remote has no pointer: the icon it selects is the one that grows.
@@ -507,26 +602,9 @@ struct FluxDock: View {
             .animation(still ? nil : .spring(response: 0.3, dampingFraction: 0.82), value: fan?.anchorID)
             #if os(tvOS)
             .fluxDecision(dockChoice) { _ in choosing = nil }
-            .onChange(of: self.tiles.map(\.id)) { _, _ in dragged = nil; choosing = nil }
-            .onChange(of: interactive) { _, enabled in if !enabled { dragged = nil; placing = nil } }
-            .onDisappear { dragged = nil; choosing = nil; placing = nil }
-            .task(id: placing) {
-                guard let id = placing else { return }
-                // tvOS prefers the button under the old screen coordinate.
-                // Keep its neighbours disabled until the restored layout has
-                // given the remote back to the same icon, even after Cancel.
-                // A yield alone can run before UIKit commits the new frames.
-                for _ in 0..<4 {
-                    try? await Task.sleep(nanoseconds: 80_000_000)
-                    guard !Task.isCancelled, placing == id else { return }
-                    if FluxFocusLedger.shared.real == id { break }
-                    systemFocus.wrappedValue = nil
-                    await Task.yield()
-                    guard !Task.isCancelled, placing == id else { return }
-                    systemFocus.wrappedValue = id
-                }
-                if placing == id { placing = nil }
-            }
+            .onChange(of: self.tiles.map(\.id)) { _, _ in dropMove(); choosing = nil }
+            .onChange(of: interactive) { _, enabled in if !enabled { dropMove() } }
+            .onDisappear { dropMove(); choosing = nil }
             .animation(still ? nil : .easeOut(duration: 0.16), value: moveTarget)
             // The icons slide as the selection moves along the bar.
             .animation(still ? nil : .spring(response: 0.28, dampingFraction: 0.82), value: focusIndex)
@@ -641,7 +719,7 @@ struct FluxDock: View {
         // The tile owns the visual feedback.
         .focusEffectDisabled()
         .focused(systemFocus, equals: id)
-        .disabled((dragged ?? placing).map { $0 != id } ?? false)
+        .disabled(dragged.map { $0 != id } ?? false)
         .onMoveCommand(perform: dragged == id ? moveIcon : nil)
         .onExitCommand(perform: dragged == id ? { finishMoving(save: false) } : nil)
         .fluxPointerTarget(id, systemFocus)
@@ -677,6 +755,8 @@ struct FluxDock: View {
         // opens. Replacing the button while closing its fan loses tvOS focus.
         guard tiles.count > 1 || tile.holdTitle != nil else { return nil }
         return {
+            // OK held again on the icon that moves keeps its new place.
+            if dragged == tile.id { finishMoving(save: true); return }
             guard interactive, fan == nil, dragged == nil else { return }
             if tile.holdTitle != nil, manage != nil { choosing = tile }
             else { startMoving(tile) }
@@ -711,6 +791,7 @@ struct FluxDock: View {
         guard let index = tiles.firstIndex(where: { $0.id == tile.id }), fan == nil else { return }
         moveTarget = index
         dragged = tile.id
+        FluxDockMove.shared.begin(tile.id, step: { moveIcon($0) }, end: { finishMoving(save: $0) })
         systemFocus.wrappedValue = tile.id
     }
 
@@ -727,13 +808,19 @@ struct FluxDock: View {
     private func finishMoving(save: Bool) {
         guard let id = dragged else { return }
         let preview = movingTiles
-        placing = id
         dragged = nil
+        FluxDockMove.shared.ended(id)
         if save, preview.map(\.id) != tiles.map(\.id) {
             storedSlots = DockArrangement.tvSlots(preview.map(\.entry), original: tiles.map(\.entry), preserving: storedSlots)
             storedOrder = FluxDockItem.stored(preview.compactMap(\.destination))
         }
-        systemFocus.wrappedValue = id
+        // The icon kept the remote throughout (`FluxDockMove`). A notice
+        // that ends the move keeps the remote it took.
+    }
+    /// The move ends without a choice: the bar changed, or went away.
+    private func dropMove() {
+        if let dragged { FluxDockMove.shared.ended(dragged) }
+        dragged = nil
     }
     #endif
 

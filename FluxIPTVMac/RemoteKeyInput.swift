@@ -37,7 +37,9 @@ import UIKit.UIGestureRecognizerSubclass
     private var timeout: Task<Void, Never>?
     private let defaults: UserDefaults
     private static let directionHoldDelay = 0.6
-    private static let repeatDelay = 0.3
+    /// A held arrow repeats after this delay, then at `repeatInterval`.
+    static let repeatDelay = 0.3
+    static let repeatInterval: UInt64 = 150_000_000
     private struct Press {
         let action: RemoteKeyAction
         let native: Bool
@@ -173,7 +175,7 @@ import UIKit.UIGestureRecognizerSubclass
                     guard let self, let current = down[stroke], !current.held else { return }
                     down[stroke]?.repeatDelivered = true
                     _ = action?(intent, .repeatPress)
-                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    try? await Task.sleep(nanoseconds: Self.repeatInterval)
                 }
             }
         }

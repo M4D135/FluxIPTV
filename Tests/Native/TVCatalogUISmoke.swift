@@ -1848,6 +1848,7 @@ private enum JournalFixture {
         // is created; no focus or activation is injected by this preference.
         let environment = ProcessInfo.processInfo.environment
         let mappedAction: RemoteKeyAction? = environment["FLUX_UI_SELECT_KEY"] == "playPause" ? .select
+            : environment["FLUX_UI_BACK_KEY"] == "playPause" ? .back
             : environment["FLUX_UI_RIGHT_KEY"] == "playPause" ? .right : nil
         if let mappedAction {
             var preferences = RemoteKeyPreferences(profile: .appleClickpad)
