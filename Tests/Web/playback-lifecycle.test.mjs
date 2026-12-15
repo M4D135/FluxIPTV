@@ -1,0 +1,68 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import { movieResumeKey, versionRecovery } from "../../web/playback-experience.mjs";
+
+// Exercise the application handlers without launching a player or making any requests.
+const source = await readFile(new URL("../../web/app.mjs", import.meta.url), "utf8");
+function handlers(state, ...names) {
+  for (const name of names) {
+    const body = source.match(new RegExp("^function " + name + "\\([^]*?^}", "m"));
+    assert.ok(body, name);
+    runInNewContext('"use strict";\n' + body[0], state);
+  }
+  return state;
+}
+const nothing = () => {};
+
+test("switching cuts uses the destination key and ignores an obsolete choice", async () => {
+  for (const mode of ["equal", "separate", "unknown", "changed", "closed"]) {
+    const other = {id:"b", kind:"movie", title:"Other"};
+    const panel = {box:{open:true}, body:{prepend:nothing}};
+    let choose, play;
+    const state = handlers({
+      movieResumeKey, versionRecovery, remainingVersions:()=>[other], physicalRef:i=>i.id, separateRef:i=>"v:"+i.id,
+      nowPlaying:{id:"a", kind:"movie"}, playRequest:1, playbackSerial:1, source:{}, playDialog:{open:true},
+      player:{lastPosition:123}, projection:{versions:{key:()=>1}, workIDs:new Set(["b"])},
+      prefs:{resume:"on"}, triedVersions:new Set(), viewed:{}, resumeKey:"v:a",
+      measuredDurations:{a:800, b:mode==="unknown" ? undefined : 800}, keyFor:async()=>"work",
+      storeGet:()=>mode==="separate" ? {"v:b":201} : {}, uiText:x=>x, playbackTime:String, el:nothing,
+      openItem:nothing, permitted:()=>true,
+      openPersonalList:(_title, _list, _open, actions)=>{ choose=actions[0][1]; return panel; },
+      startPlayer:(item, key, time)=>{ play=[item.id, key, time]; },
+    }, "playableKey", "offerVersion");
+    state.offerVersion();
+    const waiting = choose();
+    if (mode === "changed") state.playRequest++;
+    if (mode === "closed") panel.box.open = false;
+    await waiting;
+    const expected = {equal:["b","work",123], separate:["b","v:b",201], unknown:["b","v:b",0]};
+    assert.deepEqual(play, expected[mode], mode);
+  }
+});
+
+test("only an uninterrupted end or an explicit action can advance to the next episode", () => {
+  for (const mode of ["normal", "replay", "seeking", "stale", "exit", "manual"]) {
+    const elements = {}, video = {ended:true, seeking:false};
+    let active, plays = 0, timers = 0;
+    const state = handlers({
+      video, playbackSerial:1, openPlayer(){ plays++; }, nextEpisode:()=>({id:"next"}),
+      prefs:{nextEpisode:"on"}, tvRemote:false, playDialog:{open:true}, nextEpisodeTimer:0,
+      setInterval(run){ active=run; return ++timers; }, clearInterval(){ active=null; },
+      itemHistoryKeys:new Map(), cleanEpisode:x=>x, nowPlaying:{id:"old"}, uiText:x=>x, button:(_,run)=>run,
+      $:id=>elements[id] ??= {replaceChildren(play){ this.play=play; }},
+    }, "offerNextEpisode", "cancelNextEpisode");
+    state.offerNextEpisode();
+    state.offerNextEpisode();
+    assert.equal(timers, 1);
+    if (mode === "replay") video.ended = false;
+    if (mode === "seeking") video.seeking = true;
+    if (mode === "stale") state.playbackSerial++;
+    if (mode === "exit") state.playDialog.open = false;
+    if (mode === "manual") elements["#next-episode-actions"].play();
+    for (let n=0; n<11; n++) active?.();
+    assert.equal(plays, ["normal", "manual"].includes(mode) ? 1 : 0, mode);
+    assert.equal(active, null);
+  }
+});
