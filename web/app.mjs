@@ -36,7 +36,7 @@ import { isDue, isDueWhileOpen, listAge as frequencyAge } from "./list-frequency
 import { observeCastPortrait, ownSeasonName } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
-import { episodeCode, keptMarks, trimHistory, unwatchedEntry, watchedEntry } from "./watched.mjs";
+import { episodeCode, importedReferences, keptMarks, rememberEpisodes, trimHistory, unwatchedEntry, watchedEntry } from "./watched.mjs";
 import { READING, resumeCandidates, resumeSaid } from "./resume.mjs";
 import { logoAddress, rememberMiss } from "./channel-logo.mjs";
 import { episodeOf, followFacts } from "./fiche-facts.mjs";
@@ -754,7 +754,7 @@ async function switchUser(id,pin) {
       if (!item) absent[kept] = ref;
       return kept;
     });
-    snapshot.episodeRefs = Object.fromEntries(Object.entries(absent).slice(0,1000));
+    snapshot.episodeRefs = importedReferences(absent, snapshot.viewed);
     localStorage.setItem(key,JSON.stringify(snapshot));
   }});
   // Stop every producer before changing its namespace. Reuse the in-memory source so
@@ -2222,7 +2222,10 @@ const viewed = storeGet("viewed", {});
 // Two windows share one storage, and each writes its lists whole: what the other one marks is
 // taken here too, or the next mark of this one would erase it.
 addEventListener("storage", event => {
-  if (event.key === profileStorageKey("viewed")) {
+  if (event.key === profileStorageKey("episodeRefs")) {
+    episodeRefs.clear();
+    for (const [key, ref] of Object.entries(storeGet("episodeRefs", {}))) episodeRefs.set(key, ref);
+  } else if (event.key === profileStorageKey("viewed")) {
     for (const key of Object.keys(viewed)) delete viewed[key];
     Object.assign(viewed, storeGet("viewed", {}));
     shelfCache = new Map();
@@ -2260,6 +2263,11 @@ function writeWatchMaps(next, positions) {
   for(const node of document.querySelectorAll("[data-watch-key]")) watchMarker(node,node.dataset.watchKey);
   return true;
 }
+function keepEpisodeReferences(items, keys) {
+  if (rememberEpisodes(episodeRefs, sourceScope(), items, keys)) {
+    keptOrTold(storePut("episodeRefs", Object.fromEntries(episodeRefs)));
+  }
+}
 async function changeWatched(items, watched) {
   const origin=source,active=library.activeProfileID;
   const keys=await Promise.all(items.map(keyFor));
@@ -2275,6 +2283,7 @@ async function changeWatched(items, watched) {
   const previousSize = Object.keys(before).length;
   trimHistory(next, positions, previousSize);
   if (!writeWatchMaps(next,positions)) throw Error(uiText("Stockage plein"));
+  if (watched) keepEpisodeReferences(items, keys);
   // Undo the rows that still contain this action's result, including an oldest
   // row evicted by the limit. Keep more recent playback and unrelated edits.
   return ()=>{
@@ -2445,11 +2454,7 @@ function startPlayer(i, key, seconds, fallback=false) {
   lastProgressWrite = Date.now();
   stopPreview();
   if (i.kind === "episode") i = cleanEpisode(i, key);
-  if (i.kind === "episode") {
-    episodeRefs.set(key, itemReference(sourceScope(),i.id));
-    if (episodeRefs.size > 1000) episodeRefs.delete(episodeRefs.keys().next().value);
-    storePut("episodeRefs",Object.fromEntries(episodeRefs));
-  }
+  if (i.kind === "episode") keepEpisodeReferences([i], [key]);
   nowPlaying = i;
   $("#play-title").textContent = i.title;
   $("#play-status").textContent = "";

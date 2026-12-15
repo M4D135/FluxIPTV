@@ -60,3 +60,34 @@ export function trimHistory(viewed, progress, previousSize) {
   const positions = Object.keys(progress);
   for (let i = 0; i < positions.length - limit; i++) delete progress[positions[i]];
 }
+
+// The catalogue contains series only. Keep the provider reference even for an
+// episode marked by hand before it was ever played.
+export function rememberEpisodes(refs, scope, items, keys) {
+  const capacity = Math.min(10000, Math.max(1000, refs.size));
+  let changed = false;
+  items.forEach((item, index) => {
+    if (!item.seriesKey || !/^episode-[a-z0-9_-]+$/i.test(item.id)) return;
+    const key = keys[index], ref = scope + ":" + item.id;
+    if (ref.length > 256 || refs.get(key) === ref) return;
+    refs.set(key, ref);
+    changed = true;
+  });
+  if (changed) {
+    const oldest = refs.keys();
+    while (refs.size > capacity) refs.delete(oldest.next().value);
+  }
+  return changed;
+}
+
+export function importedReferences(absent, viewed) {
+  const marks = Object.keys(viewed), capacity = Math.min(10000, Math.max(1000, marks.length));
+  const refs = new Map();
+  // Missing favourites are visited first by the importer. Reserve room for history.
+  for (const key of marks) if (absent[key]) refs.set(key, absent[key]);
+  for (const key of Object.keys(absent)) {
+    if (refs.size >= capacity) break;
+    refs.set(key, absent[key]);
+  }
+  return Object.fromEntries(refs);
+}
