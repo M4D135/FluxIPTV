@@ -155,22 +155,68 @@ const something = result => Boolean(result?.synopsis || result?.art || result?.b
 const running = new Map();
 /** Ce que la fiche d'un titre peut combler de l'extérieur : le résumé de la langue de
     l'interface, les épisodes d'une série, les faits TMDB avec la clé. Jamais pour une tuile. */
-export async function followFacts(item, language, key) {
+export async function followFacts(item, language, key, signal) {
+  if (signal?.aborted) return null;
   const film = filmOf(item), name = readableName(film.name);
   if (!name) return null;
   const titles = [...new Set([name, film.originalTitle].filter(Boolean))];
   const asked = [comparable(name), film.year || "", film.tmdb || "", language, film.series ? "série" : "", tmdbKey(key) ? "tmdb" : ""].join("|");
-  const known = kept()[asked];
-  if (known && Date.now() - known.asked < (something(known.result) ? 30 : 3) * day) return known.result;
-  if (!running.has(asked)) running.set(asked, ficheFacts().fill(film, titles, name, language, key).finally(() => running.delete(asked)));
-  const result = await running.get(asked).catch(() => null);
-  if (result) keep(asked, { asked: Date.now(), result });
-  return result;
+  if (running.has(asked)) return readFacts(running.get(asked), signal);
+  const known = kept()[asked], age = Date.now() - known?.asked;
+  if (known?.result && age >= 0 && age < (something(known.result) ? 30 : 3) * day) return known.result;
+  const job = {asked, controller: new AbortController(), readers: 0};
+  let failed = false;
+  const lookup = ficheFacts(async address => {
+    const reply = await fetchJSON(address, job.controller.signal);
+    if (!reply || (reply.status !== 200 && reply.status !== 404)) failed = true;
+    return reply;
+  });
+  job.result = lookup.fill(film, titles, name, language, key).then(facts => {
+    if (!failed && !job.controller.signal.aborted) keep(asked, { asked: Date.now(), result: facts });
+    return facts;
+  }).catch(() => null).finally(() => {
+    if (running.get(asked) === job) running.delete(asked);
+  });
+  running.set(asked, job);
+  return readFacts(job, signal);
 }
-async function fetchJSON(address) {
-  const job = new AbortController(), timer = setTimeout(() => job.abort(), 8000);
+
+// Each sheet can leave independently. Drop the last request before aborting it so
+// opening the same title immediately cannot join a cancelled lookup.
+function readFacts(job, signal) {
+  job.readers++;
+  return new Promise(resolve => {
+    let settled = false;
+    function finish(value) {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", cancel);
+      job.readers--;
+      resolve(value);
+    }
+    function cancel() {
+      finish(null);
+      if (!job.readers && running.get(job.asked) === job) {
+        running.delete(job.asked);
+        job.controller.abort();
+      }
+    }
+    if (signal?.aborted) { cancel(); return; }
+    signal?.addEventListener("abort", cancel, {once: true});
+    job.result.then(finish);
+  });
+}
+
+async function fetchJSON(address, signal) {
+  if (signal?.aborted) return null;
+  const job = new AbortController(), abort = () => job.abort(), timer = setTimeout(abort, 8000);
+  signal?.addEventListener("abort", abort, {once: true});
   try {
     const response = await fetch(address, { credentials: "omit", referrerPolicy: "no-referrer", signal: job.signal });
     return { status: response.status, data: response.ok ? await response.json() : null };
-  } catch { return null; } finally { clearTimeout(timer); }
+  } catch { return null; }
+  finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
 }

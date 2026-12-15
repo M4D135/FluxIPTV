@@ -2785,7 +2785,7 @@ function filmSheet(i) {
     });
   }
   if (prefs.ficheFacts !== "off" && sourceKey !== "demo") {
-    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")))
+    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")), job.signal)
       .then(facts => {
         if (!facts || job.signal.aborted || !detail.open || shownItem !== i) return;
         fill = { synopsis: facts.synopsis, art: facts.art, backdrop: facts.backdrop, year: facts.year, genre: facts.genre, rating: facts.rating };
@@ -2989,7 +2989,7 @@ async function seriesScreen(i) {
   // les images d'épisodes servent dans toutes les langues, leurs résumés en anglais seulement,
   // et ce que le fournisseur donne prime toujours (MISSION.md, 10/12).
   if (prefs.ficheFacts !== "off" && sourceKey !== "demo") {
-    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")))
+    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")), job.signal)
       .then(facts => {
         if (!facts || job.signal.aborted || !detail.open || shownItem !== i) return;
         let changed = false;
