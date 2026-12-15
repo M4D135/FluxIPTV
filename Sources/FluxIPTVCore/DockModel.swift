@@ -235,7 +235,12 @@ public enum FluxDockItem: String, CaseIterable, Identifiable, Sendable {
                   !result.contains(item) else { continue }
             result.append(item)
         }
-        for item in allCases where !result.contains(item) { result.append(item) }
+        #if os(tvOS)
+        let defaults: [FluxDockItem] = [.live, .movie, .series, .search, .settings, .favorites]
+        #else
+        let defaults = allCases
+        #endif
+        for item in defaults where !result.contains(item) { result.append(item) }
         return result
     }
     public static func stored(_ order: [FluxDockItem]) -> String {

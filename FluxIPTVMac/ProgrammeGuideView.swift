@@ -26,6 +26,9 @@ struct ProgrammeGuideRequest: Identifiable {
 /// the single `ProgrammeGuideView` component.
 @MainActor @Observable final class ProgrammeGuideController {
     var active = false
+    #if os(tvOS)
+    var searching = false
+    #endif
     var enterNonce = 0
     /// The channel asked for, which goes before the one that the guide was on.
     @ObservationIgnored private var asked: String?
@@ -153,6 +156,7 @@ struct ProgrammeGuideView: View {
     /// The list that these channels come from: it may come again behind the guide.
     var listRevision: UUID? = nil
     var controller: ProgrammeGuideController? = nil
+    var deskMap: DeskMapModel? = nil
     var onExitToColumn: (() -> Void)? = nil
     #if os(macOS) && FLUX_CATALOG_UI_TESTING
     @Environment(\.guideKeyTrace) private var fixtureKeyTrace
@@ -301,6 +305,11 @@ struct ProgrammeGuideView: View {
         if (-90...6).contains(selectedDayOffset) {
             days.insert(selectedDayOffset)
         }
+        #if os(tvOS)
+        // The visible EPG sample may change while the user is comparing dates.
+        // Keep the focused pill alive until the remote leaves it.
+        if case let .day(offset) = focus { days.insert(offset) }
+        #endif
         return days.sorted()
     }
 
@@ -393,11 +402,11 @@ struct ProgrammeGuideView: View {
         .onExitCommand(perform: controller == nil ? {
             if detail != nil { leaveDetail() } else { close() }
         } : nil)
-        .onPlayPauseCommand {
-            if let channel = detail?.channel ?? activeListing?.channel {
-                watch(channel)
-            }
-        }
+        // FluxScreen owns the physical key (including long presses) when embedded
+        // or over the player. A standalone guide has no parent to dispatch it.
+        .onPlayPauseCommand(perform: controller == nil ? {
+            FluxPointerState.shared.playPause { _ = handleAction(.playPause) }
+        } : nil)
         #endif
         .onAppear {
             syncSelectionKey()
@@ -417,10 +426,16 @@ struct ProgrammeGuideView: View {
             viewport.fetchTask?.cancel()
             viewport.fetchTask = nil
             controller?.actionHandler = nil
+            #if os(tvOS)
+            controller?.searching = false
+            #endif
             #if os(macOS)
             controller?.returningDirection = nil
             #endif
         }
+        #if os(tvOS)
+        .onChange(of: searchingGuide) { _, active in controller?.searching = active }
+        #endif
         .onChange(of: focus) { old, target in
             #if os(macOS) && FLUX_CATALOG_UI_TESTING
             fixtureKeyTrace?("focus \(focusLabel(old)) → \(focusLabel(target))")
@@ -437,6 +452,15 @@ struct ProgrammeGuideView: View {
                     guard value == returning else { return }
                     returnToListing = nil
                 }
+                #if os(tvOS)
+                // UIKit can move directly from the horizontal day strip to
+                // the nearest *visible* row before onMoveCommand is called.
+                if let old, isToolbarTarget(old), let held = highlighted, held != value,
+                   isActive, !UIAccessibility.isVoiceOverRunning {
+                    claimFocus(.listing(held))
+                    return
+                }
+                #endif
                 highlighted = value
             }
         }
@@ -598,9 +622,58 @@ struct ProgrammeGuideView: View {
                     .foregroundStyle(themeAccent)
                     .lineLimit(1)
             }
+            #if os(tvOS)
+            guideZoneMap
+            #endif
         }
+        #if os(tvOS)
+        .padding(.leading, Desk.pt(DeskTopBandFit.edge))
+        #else
         .padding(.horizontal, Desk.pt(DeskTopBandFit.edge))
+        #endif
     }
+
+    #if os(tvOS)
+    private var guideZoneMap: some View {
+        let inDays = navigationFocus.map(isToolbarTarget) ?? false
+        let map = DeskMapModel(parts: deskMap?.parts ?? [.top, .content],
+                               active: isActive ? (inDays ? .top : .content) : deskMap?.active,
+                               dock: deskMap?.dock ?? .bottom)
+        return DeskMiniMap(model: map, canChangeZone: !channels.items.isEmpty)
+            .equatable()
+            .accessibilityValue(InterfaceLanguage.text(inDays ? "Jours" : "Grille"))
+            .padding(.leading, Desk.pt(8))
+            .allowsHitTesting(false)
+    }
+
+    private var selectedDayTarget: Target {
+        .day(dayOffsets.contains(selectedDayOffset) ? selectedDayOffset : 0)
+    }
+
+    private func changeZone() {
+        guard isActive, !channels.items.isEmpty else { return }
+        viewport.remoteMoved = true
+        if detail != nil {
+            leaveDetail()
+        } else if let target = navigationFocus, isToolbarTarget(target) {
+            returnToGrid()
+        } else {
+            returnToListing = nil
+            claimFocus(selectedDayTarget)
+        }
+    }
+
+    private func returnToGrid() {
+        viewport.remoteMoved = true
+        guard let channel = heldChannel ?? channels.items.first,
+              let index = channels.index(of: channel.id) else { return }
+        ensureRowWindowCovers(index)
+        let follow = highlighted?.programme != nil || viewport.followsProgrammes
+        let listing = Listing(channel: channel, programme: follow ? programme(on: channel, at: cursorTime) : nil)
+        highlighted = listing
+        claimFocus(.listing(listing))
+    }
+    #endif
 
     private func startProgrammeSearch() {
         searchSelection = nil
@@ -703,13 +776,13 @@ struct ProgrammeGuideView: View {
                 .guideFocus($focus, equals: .now)
                 .guideMove { moveInToolbar(from: .now, key: $0) }
                 .accessibilityIdentifier("guide-now")
-                #if os(macOS)
                 Button { shiftWindow(by: -Self.span) } label: {
                     GuideIconPill(symbol: "chevron.left", focused: isActive && focus == .earlier)
                 }
                 .buttonStyle(FluxBareButtonStyle())
                 .focusEffectDisabled()
                 .guideFocus($focus, equals: .earlier)
+                .guideMove { moveInToolbar(from: .earlier, key: $0) }
                 .accessibilityLabel("Plus tôt")
                 .accessibilityIdentifier("guide-earlier")
 
@@ -719,9 +792,9 @@ struct ProgrammeGuideView: View {
                 .buttonStyle(FluxBareButtonStyle())
                 .focusEffectDisabled()
                 .guideFocus($focus, equals: .later)
+                .guideMove { moveInToolbar(from: .later, key: $0) }
                 .accessibilityLabel("Plus tard")
                 .accessibilityIdentifier("guide-later")
-                #endif
             }
         }
     }
@@ -736,10 +809,13 @@ struct ProgrammeGuideView: View {
         if mode == .playerOverlay { items.append(.close) }
         items.append(contentsOf: dayOffsets.map { .day($0) })
         items.append(.now)
-        items.append(.search)
         #if os(macOS)
+        items.append(.search)
+        #endif
         items.append(.earlier)
         items.append(.later)
+        #if os(tvOS)
+        items.append(.search)
         #endif
         if library.guideStatus == .failed { items.append(.retry) }
         return items
@@ -759,6 +835,19 @@ struct ProgrammeGuideView: View {
     }
 
     private func chooseDayOffset(_ offset: Int) {
+        #if os(tvOS)
+        viewport.remoteMoved = true
+        let delta = offset - selectedDayOffset
+        if delta != 0, let start = calendar.date(byAdding: .day, value: delta, to: windowStart) {
+            // Keep the selected time of day, including when a day has 23 or 25 hours.
+            let position = max(0, min(cursorTime.timeIntervalSince(windowStart), Self.span - 1))
+            windowEdgePreferLast = false
+            windowStart = start
+            anchorWindowStart = calendar.startOfDay(for: start)
+            cursorTime = start.addingTimeInterval(position)
+        }
+        returnToGrid()
+        #else
         let now = Date()
         if offset == 0 {
             let base = Self.halfHour(containing: now, calendar: calendar)
@@ -776,6 +865,7 @@ struct ProgrammeGuideView: View {
         windowEdgePreferLast = false
         windowStart = targetStart
         cursorTime = targetStart
+        #endif
     }
 
     private func shiftWindow(by delta: TimeInterval, preferLast: Bool = false) {
@@ -970,7 +1060,15 @@ struct ProgrammeGuideView: View {
                         chosen = programme(on: channel, at: cursorTime)
                     }
                     windowEdgePreferLast = false
+                    #if os(tvOS)
+                    // A long show on another day must not pull the vertical time
+                    // cursor back to the start of the show when switching back.
+                    if let chosen, cursorTime < chosen.start || cursorTime >= chosen.end {
+                        cursorTime = max(windowStart, chosen.start)
+                    }
+                    #else
                     if let chosen { cursorTime = max(windowStart, chosen.start) }
+                    #endif
                     highlighted = Listing(channel: channel, programme: chosen)
                     if case .listing = navigationFocus {
                         #if os(macOS)
@@ -1522,6 +1620,12 @@ struct ProgrammeGuideView: View {
         #if os(macOS) && FLUX_CATALOG_UI_TESTING
         fixtureKeyTrace?("handle \(action) from \(focusLabel(navigationFocus)), native \(focusLabel(focus))")
         #endif
+        #if os(tvOS)
+        if action == .playPause {
+            if !searchingGuide { changeZone() }
+            return true
+        }
+        #endif
         if searchingGuide { return false }
         if action == .back {
             if detail != nil { leaveDetail() } else { focus = nil; close() }
@@ -1538,9 +1642,11 @@ struct ProgrammeGuideView: View {
             case .select:
                 if focus == .detailBack { leaveDetail() } else if focus == .detailReplay { watchReplay(detail) } else { watch(detail.channel) }
                 return true
+            #if os(macOS)
             case .playPause:
                 watch(detail.channel)
                 return true
+            #endif
             default:
                 return true
             }
@@ -1551,10 +1657,12 @@ struct ProgrammeGuideView: View {
         let returning = returnToListing
         if returning != nil { returnToListing = nil }
         let selected = returning ?? activeListing
+        #if os(macOS)
         if action == .playPause, let channel = selected?.channel {
             watch(channel)
             return true
         }
+        #endif
         if returning == nil, let current = navigationFocus, isToolbarTarget(current) {
             switch action {
             case .left: moveInToolbar(from: current, key: .leftArrow); return true
@@ -1607,11 +1715,15 @@ struct ProgrammeGuideView: View {
         viewport.remoteMoved = true
         let targets = toolbarTargets
         if key == .downArrow {
+            #if os(tvOS)
+            returnToGrid()
+            #else
             if let listing = highlighted {
                 moveKeyboardFocus(to: .listing(listing))
             } else if let first = channels.items.first {
                 preferCurrent(on: first, now: Date(), claimFocus: true)
             }
+            #endif
             return
         }
         guard let index = targets.firstIndex(of: target) else { return }
@@ -1671,10 +1783,13 @@ struct ProgrammeGuideView: View {
                 cursorTime = max(windowStart, next.start)
                 destination = Listing(channel: listing.channel, programme: next)
             } else if key == .leftArrow {
+                #if os(macOS)
                 if windowStart > anchorWindowStart || listing.channel.catchup != nil && windowStart > calendar.startOfDay(for: windowStart) {
                     shiftWindow(by: -Self.span, preferLast: true)
                     return
                 }
+                #endif
+                // On TV, earlier time windows have a dedicated toolbar button.
                 viewport.followsProgrammes = false
                 destination = Listing(channel: listing.channel, programme: nil)
             } else {
@@ -1691,7 +1806,11 @@ struct ProgrammeGuideView: View {
             let nextIndex = index + (key == .upArrow ? -1 : 1)
             guard channels.items.indices.contains(nextIndex) else {
                 if nextIndex < 0 {
+                    #if os(tvOS)
+                    claimFocus(selectedDayTarget)
+                    #else
                     moveKeyboardFocus(to: .day(dayOffsets.contains(selectedDayOffset) ? selectedDayOffset : (dayOffsets.first ?? 0)))
+                    #endif
                 }
                 return
             }
@@ -1843,7 +1962,6 @@ private struct GuidePillLabel: View {
     }
 }
 
-#if os(macOS)
 private struct GuideIconPill: View {
     let symbol: String
     let focused: Bool
@@ -1862,7 +1980,6 @@ private struct GuideIconPill: View {
             .contentShape(Circle())
     }
 }
-#endif
 
 private struct GuideActionPill: View {
     let title: String

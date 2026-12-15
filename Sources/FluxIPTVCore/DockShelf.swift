@@ -333,6 +333,67 @@ public struct DockArrangement: Equatable, Sendable {
 }
 
 extension DockArrangement {
+    public static let tvOrderKey = "fluxiptv.dock.tv.slots.v1"
+
+    /// Destinations keep using the order edited in Settings. Remember only the
+    /// slots they share with shortcuts, folders and the optional activity strip.
+    /// Leave an unchanged trailing history dynamic as new channels are watched.
+    public static func tvSlots(_ entries: [DockEntry], original: [DockEntry], preserving saved: String = "") -> String {
+        guard Set(entries.map(\.id)) == Set(original.map(\.id)), entries.count == original.count else { return saved }
+        func slot(_ entry: DockEntry) -> String {
+            if case .destination = entry { return "" }
+            return entry.id
+        }
+        // Swapping just destinations also works with no source, or with a
+        // narrow bar. Keep any folders and shortcuts not visible right now.
+        if entries.map(slot) == original.map(slot) { return saved }
+        var placed = entries
+        let history = original.filter(\.isActivity)
+        if placed.suffix(history.count).elementsEqual(history) { placed.removeLast(history.count) }
+        let slots = placed.map(slot)
+        guard slots.contains(where: { !$0.isEmpty }), let data = try? JSONEncoder().encode(slots) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Fit first so a different screen size cannot lose, resurrect or duplicate
+    /// a tile. The same arrangement feeds the drawing, the fan and the remote.
+    public func televisionOrder(_ stored: String) -> Self {
+        var kept: [[DockEntry]] = [], activity: [DockEntry] = []
+        for group in groups {
+            kept.append(group.filter { !$0.isActivity })
+            activity += group.filter(\.isActivity)
+        }
+        kept.append(activity)
+        let base = Self(groups: kept, hidden: hidden)
+        guard !stored.isEmpty, let slots = try? JSONDecoder().decode([String].self, from: Data(stored.utf8)) else { return base }
+        let entries = base.entries
+        var destinations = entries.filter { if case .destination = $0 { return true }; return false }.makeIterator()
+        var available = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard available.count == entries.count else { return base }
+        var order: [DockEntry] = []
+        for slot in slots {
+            let id = slot.isEmpty ? destinations.next()?.id : slot
+            if let id, let entry = available.removeValue(forKey: id) { order.append(entry) }
+        }
+        // Unknown/new tiles keep their natural slots. Missing saved items have
+        // no slot until they reappear (source changes or a smaller dock).
+        var cursor = order.makeIterator()
+        return Self(groups: base.groups.map { group in
+            group.map { available[$0.id] == nil ? (cursor.next() ?? $0) : $0 }
+        }, hidden: hidden)
+    }
+}
+
+private extension DockEntry {
+    var isActivity: Bool {
+        switch self {
+        case .recent, .resume: true
+        default: false
+        }
+    }
+}
+
+extension DockArrangement {
     /// What a group of the bar holds: its destinations, shortcuts, or what
     /// is in progress and the folders.
     private enum Part { case places, shortcuts, rest }

@@ -165,6 +165,9 @@ struct PlaybackSettingsView: View {
     @State private var calibratingScreen = false
     #endif
     @FluxSetting(FluxDockItem.orderKey) private var dockOrder = ""
+    #if os(tvOS)
+    @FluxSetting(DockArrangement.tvOrderKey) private var dockSlots = ""
+    #endif
     @FluxSetting(FluxDockZoom.storageKey) private var dockZoom: FluxDockZoom = .defaultValue
     @FluxSetting(FluxDockSelectionLook.storageKey) private var dockLook: FluxDockSelectionLook = .defaultValue
     @FluxSetting(DockShelf.resumeKey) private var dockShowsResume = true
@@ -1245,7 +1248,12 @@ struct PlaybackSettingsView: View {
                 Text(LocalizedStringKey(lookCaption(dockLook))).font(Desk.font(.caption)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            section("Icônes", "Glissez une icône dans le dock pour la déplacer, ou utilisez les flèches.") {
+            #if os(tvOS)
+            let instruction = "Maintenez OK sur une icône du dock, puis déplacez-la avec les flèches. OK enregistre sa position et Retour annule le déplacement."
+            #else
+            let instruction = "Glissez une icône dans le dock pour la déplacer, ou utilisez les flèches."
+            #endif
+            section("Icônes", instruction) {
                 let order = FluxDockItem.order(from: dockOrder)
                 ForEach(Array(order.enumerated()), id: \.element) { index, item in
                     HStack(spacing: Desk.pt(14)) {
@@ -1268,6 +1276,9 @@ struct PlaybackSettingsView: View {
                 settingsKey("Dock par défaut") {
                     dockPosition = .defaultValue; dockShown = FluxDockVisibility.defaultValue; catalogAxisChoice = nil
                     dockOrder = ""; dockZoom = .defaultValue; dockLook = .defaultValue
+                    #if os(tvOS)
+                    dockSlots = ""
+                    #endif
                 }
             }
             section("Raccourcis et dossiers", "Une chaîne, un film, une série, une saison ou un épisode se gardent dans le dock depuis « Favoris, listes et dock » : l’étoile d’un titre, ou un appui long sur lui. Une section s’y tient à part, entre deux séparateurs. Un dossier y est une seule icône, qui s’ouvre en éventail ; il peut en contenir d’autres, et porter l’icône de votre choix. Une liste de favoris y devient aussi un dossier, depuis son écran.") {
@@ -1779,8 +1790,8 @@ struct PlaybackSettingsView: View {
                     ForEach(FluxRemoteMode.allCases) { mode in remoteModeTile(mode) }
                 }
                 DeskToggle(title: "Maintenir Lecture/Pause pour changer de mode", isOn: $remoteToggles)
-                Text("Hors de la lecture d’une vidéo, un appui long sur Lecture/Pause passe d’un mode à l’autre, où que vous soyez, et une bulle le confirme. Pendant une vidéo, la télécommande reste classique.")
-                    .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("remote-play-hold")
+                RemoteHoldHint(enabled: remoteToggles)
             }
             // "zapper en glissant c danger aussi je trouve, faut un glissage
             // plus long un mouvement plus engagé" (David, 14/12/2026).

@@ -3,6 +3,26 @@ import XCTest
 
 final class RemoteKeyMappingTests: XCTestCase {
     private func defaults() -> UserDefaults { UserDefaults(suiteName: isolatedPreferences())! }
+    func testTVPlayPauseShortAndHeldActionsRespectRemapping() {
+        let physical = RemoteKeyStroke("remote.playPause")
+        for profile in [RemoteKeyProfile.appleClickpad, .appleTouch, .multimedia] {
+            var keys = RemoteKeyPreferences(profile: profile)
+            XCTAssertTrue(keys.nativeTVPlayPause)
+            XCTAssertEqual(keys.tvShortcut(for: .zones), physical)
+            XCTAssertNil(keys.tvShortcut(for: .pointer))
+            XCTAssertEqual(keys.assign(.init("key.f4"), to: .pointer, on: .tvOS), .assigned)
+            XCTAssertTrue(keys.nativeTVPlayPause)
+            XCTAssertEqual(keys.assign(.init("key.f5"), to: .zones, on: .tvOS), .assigned)
+            XCTAssertEqual(keys.tvShortcut(for: .zones)?.code, "key.f5")
+            XCTAssertEqual(keys.assign(physical, to: .select, on: .tvOS, replacingConflict: true), .assigned)
+            XCTAssertFalse(keys.nativeTVPlayPause)
+            XCTAssertNil(keys.tvShortcut(for: .playPause))
+            XCTAssertEqual(keys.tvShortcut(for: .select), physical)
+            keys.resetActiveProfile()
+            XCTAssertTrue(keys.nativeTVPlayPause)
+        }
+    }
+
     func testStableProfilesHaveUniqueBindingsAndBasicRemoteRequiresNoPlayKey() {
         XCTAssertEqual(RemoteKeyProfile.allCases.map(\.rawValue), ["apple-touch", "apple-clickpad", "android-basic", "multimedia", "keyboard"])
         for profile in RemoteKeyProfile.allCases {

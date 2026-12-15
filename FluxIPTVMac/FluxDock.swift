@@ -208,9 +208,7 @@ struct DockTile: Identifiable, Equatable {
         case .folder: FluxDockItem.favorites.tint
         }
     }
-    /// What OK held on the icon opens: the lists of a title, or the page of
-    /// the settings where a folder and a list are kept. Nil where a held
-    /// press is a press: the destinations, and « Autres ».
+    /// The second action beside Move, when the icon has its own settings.
     var holdTitle: String? {
         switch entry {
         case .destination, .more: nil
@@ -219,10 +217,7 @@ struct DockTile: Identifiable, Equatable {
         }
     }
     var holdHint: String {
-        switch entry {
-        case .folder, .stack: "Maintenir pour ouvrir les réglages du dock."
-        default: "Maintenir pour choisir les favoris et les listes."
-        }
+        holdTitle == nil ? "Maintenir pour déplacer dans le dock." : "Maintenir pour déplacer ou gérer cette icône."
     }
 }
 
@@ -377,6 +372,10 @@ struct FluxDock: View {
     /// focus binding read here: on an Apple TV the bar stayed drawn on the
     /// icon of the screen, not magnified, wherever the remote went.
     @State private var remote: String?
+    @FluxSetting(DockArrangement.tvOrderKey) private var storedSlots = ""
+    @State private var moveTarget = 0
+    @State private var placing: String?
+    @State private var choosing: DockTile?
     #endif
     #if FLUX_CATALOG_UI_TESTING && !os(tvOS)
     /// A capture has no pointer: the icon that one is placed on.
@@ -437,7 +436,7 @@ struct FluxDock: View {
     }
     private var magnification: Double {
         #if os(tvOS)
-        return focusIndex != nil && magnifies && !reduceMotion ? 1 : 0
+        return dragged == nil && focusIndex != nil && magnifies && !reduceMotion ? 1 : 0
         #else
         guard magnifies, dragged == nil, !reduceMotion else { return 0 }
         return hovering || keyboardIndex != nil ? 1 : 0
@@ -476,7 +475,11 @@ struct FluxDock: View {
     }
 
     var body: some View {
+        #if os(tvOS)
+        let tiles = movingTiles
+        #else
         let tiles = tiles
+        #endif
         let named = namedID
         // Read once: the closures below run for every icon at every picture
         // of the wave, and the theme is written in a preference to be parsed.
@@ -503,6 +506,28 @@ struct FluxDock: View {
             .animation(still ? nil : .spring(response: 0.24, dampingFraction: 0.8), value: magnification)
             .animation(still ? nil : .spring(response: 0.3, dampingFraction: 0.82), value: fan?.anchorID)
             #if os(tvOS)
+            .fluxDecision(dockChoice) { _ in choosing = nil }
+            .onChange(of: self.tiles.map(\.id)) { _, _ in dragged = nil; choosing = nil }
+            .onChange(of: interactive) { _, enabled in if !enabled { dragged = nil; placing = nil } }
+            .onDisappear { dragged = nil; choosing = nil; placing = nil }
+            .task(id: placing) {
+                guard let id = placing else { return }
+                // tvOS prefers the button under the old screen coordinate.
+                // Keep its neighbours disabled until the restored layout has
+                // given the remote back to the same icon, even after Cancel.
+                // A yield alone can run before UIKit commits the new frames.
+                for _ in 0..<4 {
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    guard !Task.isCancelled, placing == id else { return }
+                    if FluxFocusLedger.shared.real == id { break }
+                    systemFocus.wrappedValue = nil
+                    await Task.yield()
+                    guard !Task.isCancelled, placing == id else { return }
+                    systemFocus.wrappedValue = id
+                }
+                if placing == id { placing = nil }
+            }
+            .animation(still ? nil : .easeOut(duration: 0.16), value: moveTarget)
             // The icons slide as the selection moves along the bar.
             .animation(still ? nil : .spring(response: 0.28, dampingFraction: 0.82), value: focusIndex)
             .padding(growthInsets)
@@ -588,9 +613,15 @@ struct FluxDock: View {
         let focused = showsFocus && shownID == id
         let open = fan?.anchorID == id
         return FluxHoldButton(hold: hold(on: tile), action: {
+            #if os(tvOS)
+            if let dragged {
+                if dragged == id { finishMoving(save: true) }
+                return
+            }
+            #endif
             guard !suppressActivation else { return }
             activate(tile.entry)
-        }, holdLabel: tile.holdTitle ?? "", holdHint: tile.holdHint) {
+        }, holdLabel: tile.holdTitle == nil ? "Déplacer dans le dock" : "Déplacer ou gérer", holdHint: tile.holdHint) {
             FluxDockCell(tile: tile, selected: tile.destination.map(selection.contains) ?? open, focused: focused,
                          theme: theme, position: placement, metrics: metrics, look: look)
                 #if os(tvOS)
@@ -610,6 +641,9 @@ struct FluxDock: View {
         // The tile owns the visual feedback.
         .focusEffectDisabled()
         .focused(systemFocus, equals: id)
+        .disabled((dragged ?? placing).map { $0 != id } ?? false)
+        .onMoveCommand(perform: dragged == id ? moveIcon : nil)
+        .onExitCommand(perform: dragged == id ? { finishMoving(save: false) } : nil)
         .fluxPointerTarget(id, systemFocus)
         #else
         .focusable().focused(systemFocus, equals: id).focusEffectDisabled()
@@ -635,22 +669,96 @@ struct FluxDock: View {
         #endif
     }
 
-    /// Held, OK opens the lists of a title, where it leaves the bar, or the
-    /// settings of a folder or of a list. The release that follows opens
-    /// nothing: a held folder opened its titles over the settings (14/12).
+    /// Destinations move directly. Keep title and folder actions alongside
+    /// Move in the same menu. Releasing OK must never open the item.
     private func hold(on tile: DockTile) -> (() -> Void)? {
         #if os(tvOS)
-        guard let manage, tile.holdTitle != nil else { return nil }
-        return { manage(tile.entry) }
+        // Keep the hold recognizer on the very same button when a folder
+        // opens. Replacing the button while closing its fan loses tvOS focus.
+        guard tiles.count > 1 || tile.holdTitle != nil else { return nil }
+        return {
+            guard interactive, fan == nil, dragged == nil else { return }
+            if tile.holdTitle != nil, manage != nil { choosing = tile }
+            else { startMoving(tile) }
+        }
         #else
         return nil
         #endif
     }
 
+    #if os(tvOS)
+    private var dockChoice: FluxDecision? {
+        guard let tile = choosing, let action = tile.holdTitle else { return nil }
+        return FluxDecision(id: "dock-icon", title: tile.full, choices: [
+            .init("move", InterfaceLanguage.text("Déplacer dans le dock")) { startMoving(tile) },
+            .init("manage", InterfaceLanguage.text(action)) { manage?(tile.entry) },
+            .init("cancel", InterfaceLanguage.text("Annuler"), role: .cancel)
+        ])
+    }
+
+    /// The focus stays on the same button throughout the move. Preview only
+    /// its new slot, leaving the saved order and the actual lists unchanged.
+    private var movingTiles: [DockTile] {
+        guard let dragged, let start = tiles.firstIndex(where: { $0.id == dragged }),
+              tiles.indices.contains(moveTarget), start != moveTarget else { return tiles }
+        var preview = tiles
+        let tile = preview.remove(at: start)
+        preview.insert(tile, at: moveTarget)
+        return preview
+    }
+
+    private func startMoving(_ tile: DockTile) {
+        guard let index = tiles.firstIndex(where: { $0.id == tile.id }), fan == nil else { return }
+        moveTarget = index
+        dragged = tile.id
+        systemFocus.wrappedValue = tile.id
+    }
+
+    private func moveIcon(_ direction: MoveCommandDirection) {
+        guard let dragged, !tiles.isEmpty else { return }
+        switch (vertical, direction) {
+        case (false, .left), (true, .up): moveTarget = max(0, moveTarget - 1)
+        case (false, .right), (true, .down): moveTarget = min(tiles.count - 1, moveTarget + 1)
+        default: return
+        }
+        systemFocus.wrappedValue = dragged
+    }
+
+    private func finishMoving(save: Bool) {
+        guard let id = dragged else { return }
+        let preview = movingTiles
+        placing = id
+        dragged = nil
+        if save, preview.map(\.id) != tiles.map(\.id) {
+            storedSlots = DockArrangement.tvSlots(preview.map(\.entry), original: tiles.map(\.entry), preserving: storedSlots)
+            storedOrder = FluxDockItem.stored(preview.compactMap(\.destination))
+        }
+        systemFocus.wrappedValue = id
+    }
+    #endif
+
     /// What stands above the icons: the name of the one being pointed at,
     /// or the titles of the open folder.
     @ViewBuilder private func above(centers: [CGFloat], scales: [Double], named: String?) -> some View {
         let size = metrics.cell
+        #if os(tvOS)
+        if dragged != nil, let first = centers.first, let last = centers.last {
+            HStack(spacing: Desk.tv(12)) {
+                Image(systemName: vertical ? "arrow.up.arrow.down" : "arrow.left.arrow.right")
+                Text(verbatim: "\(moveTarget + 1) / \(tiles.count)").monospacedDigit()
+                Text("OK pour enregistrer · Retour pour annuler")
+            }
+            .font(Desk.font(.caption, .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, Desk.tv(20)).padding(.vertical, Desk.tv(10))
+            .background(Color.black.opacity(0.94), in: Capsule())
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("dock-moving")
+            .modifier(FluxDockAnchored(placement: placement, along: (first + last) / 2, rise: Desk.tv(24), metrics: metrics, centred: true))
+            .allowsHitTesting(false)
+        }
+        #endif
         if let named, let index = tiles.firstIndex(where: { $0.id == named }), centers.indices.contains(index) {
             let rise = (vertical ? size.width : size.height) * CGFloat(scales[index] - 1) + metrics.label * 1.1
             FluxDockBubble(text: tiles[index].full, metrics: metrics)

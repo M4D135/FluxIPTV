@@ -1414,7 +1414,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         let sources = element("settings-page-sources", in: app)
         assertFocus(sources, in: app)
         let dock = ["navigation-tab-live", "navigation-tab-movie", "navigation-tab-series",
-                    "navigation-search", "navigation-tab-favorites", "navigation-settings"].map { element($0, in: app) }
+                    "navigation-search", "navigation-settings", "navigation-tab-favorites"].map { element($0, in: app) }
         for _ in 0..<14 where !dock.contains(where: holdsFocus) { XCUIRemote.shared.press(.down) }
         XCTAssertTrue(dock.contains(where: holdsFocus), "Down did not reach the real dock from Settings.")
         let television = element("navigation-tab-live", in: app)
@@ -1446,7 +1446,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(sources, in: app)
 
         let dock = ["navigation-tab-live", "navigation-tab-movie", "navigation-tab-series",
-                    "navigation-search", "navigation-tab-favorites", "navigation-settings",
+                    "navigation-search", "navigation-settings", "navigation-tab-favorites",
                     "navigation-dock-item-shortcuts-fixture-live-0", "navigation-dock-item-shortcuts-fixture-movie-1",
                     "navigation-dock-resume-fixture-movie-2", "navigation-dock-stack-default-movie"].map { element($0, in: app) }
         for _ in 0..<14 where !dock.contains(where: holdsFocus) { XCUIRemote.shared.press(.down) }
@@ -3215,6 +3215,8 @@ final class TVRemoteNavigationTests: XCTestCase {
         reach("search-query-orbite", "another")
         remote.press(.down)
         remote.press(.right)
+        assertFocus(element("navigation-settings", in: app), in: app)
+        remote.press(.right)
         assertFocus(element("navigation-tab-favorites", in: app), in: app)
         // Each kind has its list of favourites, with the titles of that kind.
         XCTAssertTrue(appears(tile("favorites-fixture-guide-2")))
@@ -3231,7 +3233,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         }
         retainScreenshot("accueil-13-favoris-films", in: app)
         remote.press(.down)
-        remote.press(.right)
+        remote.press(.left)
         assertFocus(element("navigation-settings", in: app), in: app)
         XCTAssertTrue(appears(tile("settings-page-sources")))
         retainScreenshot("accueil-14-reglages", in: app)
@@ -3267,7 +3269,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
 
         // The film left unfinished: what can be taken up again comes first.
-        move(.right, to: icon("resume-home-movie-8"), maximumPresses: 8, in: app)
+        move(.right, to: icon("resume-home-movie-8"), maximumPresses: 14, in: app)
         XCTAssertTrue(appears(tile("resume", "home-movie-8")))
         XCTAssertTrue(tile("resume", "home-movie-3").exists, "Everything left unfinished stands there.")
         assertCondition("exists == false", on: category, in: app)
@@ -3306,7 +3308,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("accueil-34-dernieres-series", in: app)
 
         // A folder: what it keeps, by kind, then the folder inside it.
-        move(.right, to: app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "navigation-dock-folder-")).firstMatch, maximumPresses: 3, in: app)
+        move(.left, to: app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "navigation-dock-folder-")).firstMatch, maximumPresses: 8, in: app)
         XCTAssertTrue(appears(kept("home-movie-4")))
         for name in ["fixture-guide-5", "home-movie-13", "home-series-1"] { XCTAssertTrue(kept(name).exists, "\(name) is in the folder.") }
         XCTAssertFalse(kept("home-movie-0").exists)
@@ -3354,6 +3356,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertFalse(icon("recent-fixture-guide-2").exists, "Three of them stand in the bar, as before.")
         move(.right, to: library, maximumPresses: 14, in: app)
         remote.press(.select, forDuration: 1.2)
+        assertFocus(element("decision-dock-icon-move", in: app), in: app)
+        remote.press(.down)
+        assertFocus(element("decision-dock-icon-manage", in: app), in: app)
+        remote.press(.select)
         let page = element("settings-page-dock", in: app)
         assertFocus(page, in: app)
         // The page is there before Right goes into it, and Right leaves the column: what goes
@@ -3477,6 +3483,13 @@ final class TVRemoteNavigationTests: XCTestCase {
         XCTAssertTrue(appears(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide-' AND hasFocus == true")).firstMatch), "The guide has no remote.")
         Thread.sleep(forTimeInterval: 0.6)
         retainScreenshot("tenue-01-guide-sur-accueil", in: app)
+        let gridButton = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide-' AND hasFocus == true")).firstMatch
+        let originalID = gridButton.identifier
+        remote.press(.playPause)
+        assertFocus(element("guide-day-0", in: app), in: app)
+        remote.press(.playPause)
+        assertFocus(element(originalID, in: app), in: app)
+        XCTAssertFalse(catcher.exists)
         remote.press(.menu)
         assertCondition("exists == false", on: guide, in: app)
         assertFocus(channel, logical: logical, in: app)
@@ -3590,6 +3603,18 @@ final class TVRemoteNavigationTests: XCTestCase {
             retainScreenshot("guide-" + picture + "-retour", in: app)
         }
         let found = element("live-channel-fixture-live-0", in: app)
+        // A prefilled search can open on its dock icon before results arrive.
+        XCTAssertTrue(appears(found))
+        if holdsFocus(element("navigation-search", in: app)) {
+            let leading = found.frame.midX
+            remote.press(.up)
+            let channel = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'live-channel-' AND hasFocus == true")).firstMatch
+            for _ in 0..<6 {
+                guard let current = seen(channel), current.frame.midX > leading + 20 else { break }
+                remote.press(.left)
+            }
+            move(.up, to: found, maximumPresses: 6, in: app)
+        }
         assertFocus(found, logical: "fixture-live-0", in: app)
         try walk("recherche", from: found, logical: "fixture-live-0", kept: element("search-kind-live", in: app))
         assertFocus(found, logical: "fixture-live-0", in: app)
@@ -3657,7 +3682,7 @@ final class TVRemoteNavigationTests: XCTestCase {
 
     @MainActor
     func testGuideGridKeepsTheTimeSlotAcrossChannels() throws {
-        let app = launch("live-guide")
+        let app = launch("live-guide", environment: ["FLUX_UI_GUIDE_DAYS": "1"])
         defer { app.terminate() }
         let remote = XCUIRemote.shared
         let sidebar = element("desk-sidebar", in: app)
@@ -3701,6 +3726,43 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.up)
         assertFocus(next, in: app)
         retainScreenshot("apres-tv-guide-default", in: app)
+
+        // The date strip is one Play press away even hundreds of rows down.
+        let today = element("guide-day-0", in: app)
+        let tomorrow = element("guide-day-1", in: app)
+        let after = element("guide-day-2", in: app)
+        remote.press(.playPause)
+        assertFocus(today, in: app)
+        let map = element("desk-zone-hint", in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Jours"), on: map, in: app)
+        let mapFrame = map.frame
+        let mode = element("flux-pointer-state", in: app)
+        remote.press(.playPause, forDuration: 1.2)
+        assertCondition(NSPredicate(format: "value BEGINSWITH 'active toasts:1'"), on: mode, in: app)
+        remote.press(.playPause, forDuration: 1.2)
+        assertCondition(NSPredicate(format: "value BEGINSWITH 'classic toasts:2'"), on: mode, in: app)
+        assertFocus(today, in: app)
+        remote.press(.right)
+        assertFocus(tomorrow, in: app)
+        remote.press(.right)
+        assertFocus(after, in: app)
+        retainScreenshot("guide-jours", in: app)
+        remote.press(.playPause)
+        assertFocus(next, in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Grille"), on: map, in: app)
+        XCTAssertEqual(map.frame, mapFrame)
+        remote.press(.playPause)
+        assertFocus(today, in: app)
+        remote.press(.right)
+        assertFocus(tomorrow, in: app)
+        remote.press(.select)
+        assertFocus(listing("Traversée du lendemain"), in: app)
+        remote.press(.playPause)
+        assertFocus(tomorrow, in: app)
+        remote.press(.left)
+        assertFocus(today, in: app)
+        remote.press(.select)
+        assertFocus(next, in: app)
 
         // OK on a programme opens its detail IN the same panel; Back returns to the exact cell.
         remote.press(.select)
@@ -3782,6 +3844,16 @@ final class TVRemoteNavigationTests: XCTestCase {
         let elapsed = Date().timeIntervalSince(started)
         print("TV_GUIDE_24665 12 downs elapsed=\(String(format: "%.2f", elapsed))s")
         XCTAssertLessThan(elapsed, 12.0, "Scrolling 12 rows in a 24 665-channel guide must remain fluid.")
+        remote.press(.playPause)
+        assertFocus(element("guide-day-0", in: app), in: app)
+        remote.press(.down)
+        assertFocus(twelfth, in: app)
+        remote.press(.up)
+        assertFocus(element("guide-channel-fixture-live-11", in: app), in: app)
+        remote.press(.playPause)
+        assertFocus(element("guide-day-0", in: app), in: app)
+        remote.press(.playPause)
+        assertFocus(element("guide-channel-fixture-live-11", in: app), in: app)
         remote.press(.menu)
         assertCondition("exists == false", on: guideContainer, in: app)
         assertFocus(app.buttons["live-guide"].firstMatch, in: app)
@@ -4995,7 +5067,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.down, forDuration: 0.8)
         assertFocus(films, logical: "tab-movie", in: app)
         remote.press(.right, forDuration: 3)
-        assertFocus(element("navigation-settings", in: app), in: app)
+        assertFocus(element("navigation-tab-favorites", in: app), in: app)
         retainScreenshot("fleche-tenue-au-bout-du-dock", in: app)
         Thread.sleep(forTimeInterval: 0.8)
         remote.press(.right)
@@ -5038,7 +5110,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         remote.press(.select)
         assertFocus(element("settings-page-sources", in: app), in: app)
         let dock = ["navigation-tab-live", "navigation-tab-movie", "navigation-tab-series",
-                    "navigation-search", "navigation-tab-favorites", "navigation-settings"].map { element($0, in: app) }
+                    "navigation-search", "navigation-settings", "navigation-tab-favorites"].map { element($0, in: app) }
         for _ in 0..<14 where !dock.contains(where: holdsFocus) { remote.press(.down) }
         XCTAssertTrue(dock.contains(where: holdsFocus), "Down did not reach the bar from the settings.")
         remote.press(.up)
@@ -5113,6 +5185,42 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("TV_REMOTE selection frame of \(control.identifier): chosen=\(chosen) default=\(former) in \(around)")
         XCTAssertGreaterThan(chosen, 300, "The frame of \(control.identifier) is not in the chosen colour.", file: file, line: line)
         XCTAssertLessThan(former, max(60, chosen / 8), "The frame of \(control.identifier) keeps the default red.", file: file, line: line)
+    }
+
+    @MainActor
+    func testSettingsDistinguishPlayPauseShortAndHeld() {
+        let app = launch("settings-remote")
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        assertFocus(element("settings-page-remote", in: app), in: app)
+        let pointer = element("remote-binding-pointer", in: app)
+        XCTAssertTrue(appears(pointer))
+        for (id, value) in [("pointer", "Lecture / Pause · appui long"), ("zones", "Lecture / Pause · appui bref"), ("playPause", "Lecture / Pause · en lecture")] {
+            assertCondition(NSPredicate(format: "value == %@", value), on: element("remote-binding-" + id, in: app), in: app)
+        }
+        remote.press(.right)
+        // A right press from the sidebar lands at the same height in the
+        // scroll view. On a tall card the first row can already be above it.
+        let focus = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        let below = ["playPause", "live", "movies", "series", "favorites", "search", "settings", "home", "dock"]
+        for _ in 0..<12 {
+            let id = seen(focus)?.identifier ?? ""
+            if id == "remote-binding-pointer" { break }
+            remote.press(below.contains(where: { id == "remote-binding-" + $0 }) ? .up : .down)
+        }
+        assertFocus(pointer, in: app)
+        retainScreenshot("reglages-appuis", in: app)
+    }
+
+    @MainActor
+    func testSettingsShowWhenPlayPauseHoldIsDisabled() {
+        let app = launch("settings-remote", environment: ["FLUX_UI_NO_POINTER_HOLD":"1"])
+        defer { app.terminate() }
+        assertFocus(element("settings-page-remote", in: app), in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Appui long désactivé"),
+                        on: element("remote-binding-pointer", in: app), in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Lecture / Pause · appui bref"),
+                        on: element("remote-binding-zones", in: app), in: app)
     }
 
     /// While a key is being detected the arrows and OK are what is listened
@@ -6034,13 +6142,73 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testDockMoveCanBeCancelledSavedAndRestored() {
+        var app = launch("dock-home", environment: ["FLUX_UI_RECENT_CHANNEL":"1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let live = element("navigation-tab-live", in: app)
+        let movies = element("navigation-tab-movie", in: app)
+        let settings = element("navigation-settings", in: app)
+        let favorites = element("navigation-tab-favorites", in: app)
+        let recent = element("navigation-dock-recent-fixture-live-0", in: app)
+        let moving = element("dock-moving", in: app)
+        let resume = element("navigation-dock-resume-fixture-movie-2", in: app)
+        assertFocus(movies, in: app)
+        remote.press(.left)
+        assertFocus(live, in: app)
+        XCTAssertLessThan(settings.frame.midX, favorites.frame.midX)
+        XCTAssertLessThan(favorites.frame.midX, resume.frame.midX)
+        XCTAssertLessThan(resume.frame.midX, recent.frame.midX)
+        retainScreenshot("dock-ordre", in: app)
+        remote.press(.select, forDuration: 1.1)
+        XCTAssertTrue(appears(moving))
+        remote.press(.right)
+        assertFocus(live, in: app)
+        XCTAssertGreaterThan(live.frame.midX, movies.frame.midX)
+        retainScreenshot("dock-deplacement", in: app)
+        remote.press(.menu)
+        assertCondition("exists == false", on: moving, in: app)
+        assertFocus(live, in: app)
+        XCTAssertLessThan(live.frame.midX, movies.frame.midX)
+        remote.press(.select, forDuration: 1.1)
+        XCTAssertTrue(appears(moving))
+        remote.press(.right)
+        remote.press(.select)
+        assertCondition("exists == false", on: moving, in: app)
+        assertFocus(live, in: app)
+        remote.press(.left)
+        assertFocus(movies, in: app)
+        move(.right, to: recent, maximumPresses: 14, in: app)
+        remote.press(.select, forDuration: 1.1)
+        assertFocus(element("decision-dock-icon-move", in: app), in: app)
+        remote.press(.select)
+        XCTAssertTrue(appears(moving))
+        remote.press(.left)
+        remote.press(.select)
+        assertCondition("exists == false", on: moving, in: app)
+        assertFocus(recent, in: app)
+        XCTAssertLessThan(recent.frame.midX, resume.frame.midX)
+        app.terminate()
+        app = launch("dock-home", environment: ["FLUX_UI_RECENT_CHANNEL":"1", "FLUX_UI_KEEP_DOCK_ORDER":"1"])
+        let restored = element("navigation-dock-recent-fixture-live-0", in: app)
+        XCTAssertTrue(appears(restored))
+        let newMovies = element("navigation-tab-movie", in: app)
+        XCTAssertLessThan(newMovies.frame.midX, element("navigation-tab-live", in: app).frame.midX)
+        XCTAssertLessThan(restored.frame.midX, element("navigation-dock-resume-fixture-movie-2", in: app).frame.midX)
+    }
+
+    @MainActor
     func testRemoveARecentChannelFromTheHomeDock() {
         let app = launch("dock-home", environment: ["FLUX_UI_RECENT_CHANNEL":"1"])
         defer { app.terminate() }
         let recent = element("navigation-dock-recent-fixture-live-0", in: app)
         XCTAssertTrue(appears(recent))
-        move(.right, to: recent, maximumPresses: 8, in: app)
+        move(.right, to: recent, maximumPresses: 14, in: app)
         XCUIRemote.shared.press(.select, forDuration: 1.2)
+        assertFocus(element("decision-dock-icon-move", in: app), in: app)
+        XCUIRemote.shared.press(.down)
+        assertFocus(element("decision-dock-icon-manage", in: app), in: app)
+        XCUIRemote.shared.press(.select)
         let firstList = element("favorite-list-0", in: app)
         assertFocus(firstList, in: app)
         let remove = element("favorite-dock-forget-recent", in: app)
@@ -6339,7 +6507,8 @@ final class TVRemoteNavigationTests: XCTestCase {
                       "The dock must show the shortcuts, the film in progress and the folder that the fixture keeps.")
         XCTAssertEqual(resume.label, "Reprendre « Les lumières du port »")
 
-        // Down: the dock, under the films. Right walks it to its last icon.
+        XCTAssertLessThan(folder.frame.midX, resume.frame.midX)
+        // Down enters the dock. Right reaches the folder before the recent titles.
         XCUIRemote.shared.press(.down)
         assertCondition("hasFocus == false", on: card, in: app)
         move(.right, to: folder, maximumPresses: 16, in: app)
@@ -6400,7 +6569,7 @@ final class TVRemoteNavigationTests: XCTestCase {
         // Play/Pause moves from the catalogue to its dock zone.
         XCUIRemote.shared.press(.playPause)
         assertFocus(live, logical: "tab-live", in: app)
-        walkDock(to: film, in: app)
+        move(.right, to: film, maximumPresses: 14, in: app)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(play.waitForExistence(timeout: 10 * Self.patience))
         assertCondition("hasFocus == true", on: play, in: app)
@@ -6428,12 +6597,16 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(channelRow, logical: "fixture-live-0", in: app)
         print("PASS: TV_REMOTE dock shortcut of a channel opened from the films played it, and Menu returned to its row")
 
-        // Held, OK opens the lists of the title, where the dock keeps it.
+        // The second choice after holding OK still manages a title’s lists.
         XCUIRemote.shared.press(.playPause)
         assertFocus(live, logical: "tab-live", in: app)
-        walkDock(to: film, in: app)
+        move(.right, to: film, maximumPresses: 14, in: app)
         assertFocus(film, logical: "dock-item-shortcuts-fixture-movie-1", in: app)
         XCUIRemote.shared.press(.select, forDuration: 1.2)
+        assertFocus(element("decision-dock-icon-move", in: app), in: app)
+        XCUIRemote.shared.press(.down)
+        assertFocus(element("decision-dock-icon-manage", in: app), in: app)
+        XCUIRemote.shared.press(.select)
         let list = element("favorite-list-0", in: app)
         let kept = element("favorite-dock-0", in: app)
         XCTAssertTrue(list.waitForExistence(timeout: 10 * Self.patience))
@@ -6454,7 +6627,7 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     private static let dockKeys = ["navigation-tab-live", "navigation-tab-movie", "navigation-tab-series",
-                                   "navigation-search", "navigation-tab-favorites", "navigation-settings"]
+                                   "navigation-search", "navigation-settings", "navigation-tab-favorites"]
 
     /// A move of the remote rebuilds what it concerns, and nothing else.
     /// The screen keeps its state in one place, and any change of that

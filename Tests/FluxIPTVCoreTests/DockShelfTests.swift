@@ -205,6 +205,38 @@ final class DockShelfTests: XCTestCase {
         XCTAssertFalse(shelf.retainStacks(["list-a"]))
     }
 
+    func testTelevisionOrderKeepsFoldersBeforeHistoryAndRestoresMovedIcons() {
+        let resume = DockEntry.resume(DockShortcut(item: item("film", .movie)))
+        let recent = DockEntry.recent(DockShortcut(item: item("live", .live)))
+        let folder = DockEntry.folder(sectionID: "one")
+        let list = DockEntry.stack(listID: "list")
+        let places: [DockEntry] = [.destination(.settings), .destination(.favorites)]
+        let original = DockArrangement(groups: [places, [resume, recent], [folder, list]], hidden: [.more])
+        let bar = original.televisionOrder("")
+        XCTAssertEqual(bar.entries, places + [folder, list, resume, recent])
+        XCTAssertEqual(bar.breaks, [2, 4])
+        XCTAssertEqual(original.televisionOrder("invalid"), bar)
+        let moved = [folder] + places + [list, resume, recent]
+        let saved = DockArrangement.tvSlots(moved, original: bar.entries)
+        XCTAssertEqual(original.televisionOrder(saved).entries, moved)
+        let changed = DockArrangement(groups: [places, [recent], [folder, list]])
+        XCTAssertEqual(changed.televisionOrder(saved).entries, [folder] + places + [list, recent])
+        let historyFirst = [recent] + places + [folder, list, resume]
+        let reordered = original.televisionOrder(DockArrangement.tvSlots(historyFirst, original: bar.entries))
+        XCTAssertEqual(reordered.entries, historyFirst)
+        XCTAssertEqual(reordered.hidden, original.hidden)
+        let small = DockArrangement(groups: [places, [list]])
+        XCTAssertEqual(small.televisionOrder(saved), small)
+        // Moving a destination without a loaded source must leave the saved
+        // position of the folder intact when the source comes back.
+        let swapped = Array(places.reversed())
+        let retained = DockArrangement.tvSlots(swapped, original: places, preserving: saved)
+        XCTAssertEqual(retained, saved)
+        XCTAssertEqual(DockArrangement(groups: [swapped, [folder, list], [recent]]).televisionOrder(retained).entries,
+                       [folder] + swapped + [list, recent])
+        XCTAssertEqual(original.televisionOrder(saved).televisionOrder(saved), original.televisionOrder(saved))
+    }
+
     func testABarThatIsTooLongLosesItsRecentsThenFoldsItsLastShortcuts() {
         var shelf = DockShelf()
         for id in ["a", "b", "c"] { shelf.assign(DockShortcut(item: item(id, .live)), to: [DockShelf.defaultSectionID]) }

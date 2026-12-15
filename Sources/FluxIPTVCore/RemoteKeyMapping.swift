@@ -213,6 +213,20 @@ public struct RemoteKeyPreferences: Codable, Equatable, Sendable {
         if Self.preset(activeProfile).values.contains(stroke) { return .suppressed }
         return .native
     }
+    /// The tvOS hold recognizer listens to the physical button only. Reassigning
+    /// that button takes it away from both the short and the long native gesture.
+    public var nativeTVPlayPause: Bool {
+        resolution(for: .init("remote.playPause"), on: .tvOS) == .native
+    }
+
+    /// The short press also navigates the guide outside video playback.
+    public func tvShortcut(for action: RemoteKeyAction) -> RemoteKeyStroke? {
+        let map = bindings()
+        if let key = map[action] { return key }
+        if action == .zones { return map[.playPause] }
+        return nil
+    }
+
     @discardableResult public mutating func assign(_ stroke: RemoteKeyStroke, to action: RemoteKeyAction,
                                                    on platform: RemoteKeyPlatform, replacingConflict: Bool = false,
                                                    swappingConflict: Bool = false) -> RemoteKeyAssignment {

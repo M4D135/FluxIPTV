@@ -689,6 +689,278 @@
     }
    }
   },
+  "Jours": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Jours"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Days"
+     }
+    }
+   }
+  },
+  "Grille": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Grille"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Grid"
+     }
+    }
+   }
+  },
+  "Lecture / Pause · appui long": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecture / Pause · appui long"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play / Pause · hold"
+     }
+    }
+   }
+  },
+  "Lecture / Pause · appui bref": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecture / Pause · appui bref"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play / Pause · short press"
+     }
+    }
+   }
+  },
+  "Lecture / Pause · en lecture": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecture / Pause · en lecture"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play / Pause · during playback"
+     }
+    }
+   }
+  },
+  "Lecture / Pause réaffectée": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecture / Pause réaffectée"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play / Pause reassigned"
+     }
+    }
+   }
+  },
+  "Appui long désactivé": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Appui long désactivé"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Long press disabled"
+     }
+    }
+   }
+  },
+  "Lecture / Pause a été réaffectée. Rétablissez cette touche pour utiliser l’appui long.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Lecture / Pause a été réaffectée. Rétablissez cette touche pour utiliser l’appui long."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Play / Pause was reassigned. Restore the button to use the long press."
+     }
+    }
+   }
+  },
+  "Hors lecture, maintenez Lecture / Pause pendant 0,7 s pour basculer le pointeur. Dans le guide, un appui bref passe des programmes aux jours et inversement.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hors lecture, maintenez Lecture / Pause pendant 0,7 s pour basculer le pointeur. Dans le guide, un appui bref passe des programmes aux jours et inversement."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Outside playback, hold Play / Pause for 0.7 seconds to toggle the pointer. In the guide, press briefly to switch between listings and days."
+     }
+    }
+   }
+  },
+  "Le changement de mode par appui long est désactivé. Choisissez Classique ou Souris ci-dessus.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Le changement de mode par appui long est désactivé. Choisissez Classique ou Souris ci-dessus."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Long press is disabled. Choose Classic or Mouse above."
+     }
+    }
+   }
+  },
+  "Déplacer": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Déplacer"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Move"
+     }
+    }
+   }
+  },
+  "Maintenez OK sur une icône du dock, puis déplacez-la avec les flèches. OK enregistre sa position et Retour annule le déplacement.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Maintenez OK sur une icône du dock, puis déplacez-la avec les flèches. OK enregistre sa position et Retour annule le déplacement."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hold OK on a Dock icon, then use the arrows to move it. Press OK to save its position or Back to cancel."
+     }
+    }
+   }
+  },
+  "Déplacer ou gérer": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Déplacer ou gérer"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Move or manage"
+     }
+    }
+   }
+  },
+  "Maintenir pour déplacer ou gérer cette icône.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Maintenir pour déplacer ou gérer cette icône."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hold to move or manage this icon."
+     }
+    }
+   }
+  },
+  "Déplacer dans le dock": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Déplacer dans le dock"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Move in Dock"
+     }
+    }
+   }
+  },
+  "Maintenir pour déplacer dans le dock.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Maintenir pour déplacer dans le dock."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hold to move in the Dock."
+     }
+    }
+   }
+  },
+  "OK pour enregistrer · Retour pour annuler": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "OK pour enregistrer · Retour pour annuler"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "OK to save · Back to cancel"
+     }
+    }
+   }
+  },
   "Guide des programmes": {
    "localizations": {
     "fr": {

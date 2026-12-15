@@ -6,15 +6,30 @@ struct RemoteKeySettings: View {
     @ObservedObject private var keys = FluxRemoteKeys.shared
     @State private var resetting = false
 
-    /// The key that does the action. On a television, Play/Pause goes from
-    /// one zone to the next outside the player as long as no key has that
-    /// action: the line said « Non affectée » (David, 13/12).
+    #if os(tvOS)
+    @FluxSetting(FluxRemoteMode.toggleKey) private var pointerHold = FluxRemoteMode.toggleDefault
+    #endif
+
     private func rowValue(_ action: RemoteKeyAction) -> String {
-        var stroke = keys.key(for: action)
         #if os(tvOS)
-        if stroke == nil, action == .zones { stroke = keys.key(for: .playPause) }
+        let preferences = keys.preferences
+        let key = preferences.tvShortcut(for: action)
+        let title = key.map { InterfaceLanguage.text($0.title) }
+        if action == .pointer {
+            if pointerHold && preferences.nativeTVPlayPause {
+                let held = InterfaceLanguage.text("Lecture / Pause · appui long")
+                return title.map { $0 + "  +  " + held } ?? held
+            }
+            return title ?? InterfaceLanguage.text(pointerHold ? "Lecture / Pause réaffectée" : "Appui long désactivé")
+        }
+        if key?.code == "remote.playPause" {
+            if action == .zones { return InterfaceLanguage.text("Lecture / Pause · appui bref") }
+            if action == .playPause { return InterfaceLanguage.text("Lecture / Pause · en lecture") }
+        }
+        return title ?? InterfaceLanguage.text("Non affectée")
+        #else
+        return InterfaceLanguage.text(keys.key(for: action)?.title ?? "Non affectée")
         #endif
-        return InterfaceLanguage.text(stroke?.title ?? "Non affectée")
     }
 
     var body: some View {
@@ -39,7 +54,9 @@ struct RemoteKeySettings: View {
                     .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Desk.pt(12)))
                     .contentShape(RoundedRectangle(cornerRadius: Desk.pt(12)))
                 }
-                .buttonStyle(DeskFocusStyle(radius: Desk.pt(12)))
+                // The row spans the whole card. Lifting it on tvOS clips both
+                // the start of the action and the key at its trailing edge.
+                .buttonStyle(DeskFocusStyle(radius: Desk.pt(12), stationary: true))
                 .accessibilityIdentifier("remote-binding-" + action.rawValue)
                 .accessibilityLabel(InterfaceLanguage.text(action.title))
                 .accessibilityValue(rowValue(action))
@@ -79,6 +96,26 @@ struct RemoteKeySettings: View {
             ]) : nil) { _ in resetting = false }
     }
 }
+
+#if os(tvOS)
+struct RemoteHoldHint: View {
+    @ObservedObject private var keys = FluxRemoteKeys.shared
+    let enabled: Bool
+
+    var body: some View {
+        Group {
+            if !keys.preferences.nativeTVPlayPause {
+                Text("Lecture / Pause a été réaffectée. Rétablissez cette touche pour utiliser l’appui long.")
+            } else if enabled {
+                Text("Hors lecture, maintenez Lecture / Pause pendant 0,7 s pour basculer le pointeur. Dans le guide, un appui bref passe des programmes aux jours et inversement.")
+            } else {
+                Text("Le changement de mode par appui long est désactivé. Choisissez Classique ou Souris ci-dessus.")
+            }
+        }
+        .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+#endif
 
 private struct RemoteKeyCaptureView: View {
     @ObservedObject private var keys = FluxRemoteKeys.shared

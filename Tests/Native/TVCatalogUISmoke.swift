@@ -902,6 +902,14 @@ private enum JournalFixture {
                 start = end
             }
         }
+        if ProcessInfo.processInfo.environment["FLUX_UI_GUIDE_DAYS"] == "1" {
+            for day in 1...2 {
+                guard let date = Calendar.current.date(byAdding: .day, value: day, to: now) else { continue }
+                let offset = Int(date.timeIntervalSince(now) / 60)
+                shows.append(("guide.horizon", offset - 30, offset + 90,
+                              day == 1 ? "Traversée du lendemain" : "Escales", "Guide de la semaine."))
+            }
+        }
         let programmes = shows.map { channel, start, end, title, summary in
             let from = clock.string(from: now.addingTimeInterval(Double(start * 60)))
             let until = clock.string(from: now.addingTimeInterval(Double(end * 60)))
@@ -1816,6 +1824,11 @@ private enum JournalFixture {
         UserDefaults.standard.removeObject(forKey: "fluxiptv.resumeEnabled")
         // So do the flows that choose how many of the titles watched last the
         // bar shows, and where the libraries that fill themselves stand.
+        if ProcessInfo.processInfo.environment["FLUX_UI_KEEP_DOCK_ORDER"] != "1" {
+            UserDefaults.standard.removeObject(forKey: DockArrangement.tvOrderKey)
+            UserDefaults.standard.removeObject(forKey: FluxDockItem.orderKey)
+        }
+        UserDefaults.standard.set(ProcessInfo.processInfo.environment["FLUX_UI_NO_POINTER_HOLD"] != "1", forKey: FluxRemoteMode.toggleKey)
         UserDefaults.standard.removeObject(forKey: DockShelf.recentCountKey)
         UserDefaults.standard.set(ProcessInfo.processInfo.environment["FLUX_UI_SCENARIO"] == "home-kept" ? "15;newFilms=dock" : nil,
                                   forKey: AutoShelves.storageKey)

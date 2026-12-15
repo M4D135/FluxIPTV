@@ -643,6 +643,9 @@ struct FluxScreen: View, Equatable {
     /// The loupe of the dock: the name above the home bar clears its largest icon.
     @FluxSetting(FluxDockZoom.storageKey) private var dockZoom: FluxDockZoom = .defaultValue
     @FluxSetting(FluxDockItem.orderKey) private var dockOrder = ""
+    #if os(tvOS)
+    @FluxSetting(DockArrangement.tvOrderKey) private var dockSlots = ""
+    #endif
     /// The pictures behind each screen, `FluxBackdropChoices`.
     @FluxSetting(FluxBackdropChoices.storageKey) private var backdropChoices = ""
     @State private var favoritesMode = false
@@ -2378,7 +2381,14 @@ struct FluxScreen: View, Equatable {
         }
         .onDisappear { remoteInput.disconnect() }
         #endif
-        .fluxRemoteKeyInput(suspended: modalOpen || searchFocus || liveGroupSearchFocus, action: mappedRemoteKey)
+        .fluxRemoteKeyInput(suspended: suspendRemoteMapping, action: mappedRemoteKey)
+    }
+
+    private var suspendRemoteMapping: Bool {
+        #if os(tvOS)
+        if programmeGuide != nil { return loadingCovers || library.alertMessage != nil || overGuide.searching }
+        #endif
+        return modalOpen || searchFocus || liveGroupSearchFocus
     }
 
     /// The mapper translates physical keys once; existing product actions own
@@ -2393,6 +2403,15 @@ struct FluxScreen: View, Equatable {
                 && showingLiveGuide && !library.searchScreen && !favoritesMode && guideController.active
             guard guideAbove || catalogueGuide else { return false }
             return (guideAbove ? overGuide : guideController).returningDirection?(direction) ?? false
+        }
+        #endif
+        #if os(tvOS)
+        if programmeGuide != nil {
+            guard !suspendRemoteMapping, phase == .press || phase == .repeatPress else { return false }
+            if action == .zones || action == .playPause { return overGuide.handle(.playPause) }
+            if action.isDirection || action == .select || action == .back,
+               let key = RemoteAction(rawValue: action.rawValue) { return overGuide.handle(key) }
+            return false
         }
         #endif
         guard !modalOpen else { return false }
@@ -2488,6 +2507,9 @@ struct FluxScreen: View, Equatable {
             changeKind(kind)
             #endif
         case .zones:
+            #if os(tvOS)
+            if showingLiveGuide, guideController.active { return guideController.handle(.playPause) }
+            #endif
             #if os(macOS) || os(tvOS)
             return cycleZone(forward: true)
             #else
@@ -8137,7 +8159,7 @@ extension FluxScreen {
         #if os(tvOS)
         // The picture takes the thumb itself: no pointer over it, unless a
         // panel stands over it, the settings or the languages.
-        .onChange(of: page == .player && !playerPanelOpen, initial: true) { _, picture in
+        .onChange(of: page == .player && !playerPanelOpen && programmeGuide == nil, initial: true) { _, picture in
             FluxPointerState.shared.suspended = picture
         }
         #endif
@@ -8321,10 +8343,13 @@ extension FluxScreen {
 
     /// Every catalogue has a search and a navigation column. Drawing their outline
     /// does not require resolving the focus target or enumerating its categories.
-    private var catalogueZoneMap: some View {
+    private var catalogueMapModel: DeskMapModel {
         let parts: [DeskZone] = [.top, .column] + (visibleSlice.items.isEmpty ? [] : [.content]) + (deskReservesDock ? [.dock] : [])
-        let model = DeskMapModel(parts: parts, active: zoneMode ? zoneFocus : focusShown ? litPart : nil, dock: dockPosition)
-        return DeskMiniMap(model: model, canChangeZone: true).equatable().allowsHitTesting(false)
+        return DeskMapModel(parts: parts, active: zoneMode ? zoneFocus : focusShown ? litPart : nil, dock: dockPosition)
+    }
+
+    private var catalogueZoneMap: some View {
+        DeskMiniMap(model: catalogueMapModel, canChangeZone: true).equatable().allowsHitTesting(false)
     }
 
     /// The parts of the settings: their column, their page, and the bar.
@@ -8600,6 +8625,9 @@ extension FluxScreen {
             let capacity = min(position.isVertical ? 9 : 12, FluxDockMetrics.capacity(position, room: room, breaks: arrangement.breaks.count))
             if arrangement.entries.count > capacity { arrangement = arrangement.fitted(to: max(capacity, destinations.count + 1)) }
         }
+        #if os(tvOS)
+        arrangement = arrangement.televisionOrder(dockSlots)
+        #endif
         return DockLayout(arrangement: arrangement, position: position, room: room, resume: resume)
     }
 
@@ -11588,6 +11616,7 @@ extension FluxScreen {
                         sliceToken: liveGuideSliceToken,
                         listRevision: library.catalogResults.revision,
                         controller: guideController,
+                        deskMap: catalogueMapModel,
                         onExitToColumn: { exitLiveGuideToColumn() },
                         watch: { item in playItem(item) },
                         close: { closeLiveGuide() }

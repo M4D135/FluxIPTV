@@ -198,11 +198,22 @@ import UIKit.UIGestureRecognizerSubclass
         playPauseHeld = false
     }
 
-    fileprivate func stopWatchingPlayPause() {
-        watchesPlayPause = false
+    fileprivate func cancelPlayPause() {
+        pendingFallback?.cancel()
+        pendingFallback = nil
+        pendingPlayPause = nil
+        if playPauseDown {
+            playPauseRose = ProcessInfo.processInfo.systemUptime
+            playPauseRoseHeld = true
+        }
         playPauseDown = false
         playPauseHeld = false
-        flushPlayPause()
+    }
+
+    fileprivate func stopWatchingPlayPause() {
+        // An interrupted gesture must not perform its short action in the next screen.
+        cancelPlayPause()
+        watchesPlayPause = false
     }
 }
 
@@ -1512,7 +1523,9 @@ private struct FluxPointerHost<Content: View>: UIViewControllerRepresentable {
     }
 
     @objc private func held(_ hold: UILongPressGestureRecognizer) {
-        guard hold.state == .began, !FluxRemoteKeys.shared.ownsNativePress("remote.playPause") else { return }
+        guard hold.state == .began, settings.toggles, !FluxPointerState.shared.suspended,
+              FluxRemoteKeys.shared.preferences.nativeTVPlayPause,
+              !FluxRemoteKeys.shared.ownsNativePress("remote.playPause") else { return }
         // Held, the key changes the mode only: its press is dropped. The
         // settings follow, and the pointer says the new mode (`announce`).
         FluxPointerState.shared.playPauseWasHeld()
