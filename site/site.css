@@ -3,23 +3,27 @@
 body {margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 20% 0%, #1d3442, transparent 60%), linear-gradient(160deg, #0c0e14, #10121b);}
 main {max-width: 60rem; padding: 5vw; padding: clamp(1rem, 5vw, 4rem); margin: auto; overflow-wrap: break-word;}
 a {color: #97e8ff; text-underline-offset: .22em;}
-header, li {display: flex; align-items: center; gap: 1.35rem;}
-header div {min-width: 0;}
-header {margin: 2rem 0;} header img {border-radius: 1rem;}
+/* Older TV engines ignore gap on flex containers. */
+header, li {display: flex; align-items: center;}
+header div, li > div:first-child {min-width: 0; max-width: 100%;}
+header {margin: 2rem 0;} header img {margin-right: 1.35rem; border-radius: 1rem;}
 h1, h2, p {margin: 0;} h1 {font-size: clamp(1.65rem, 5vw, 2.7rem); letter-spacing: -.04em;} h2 {font-size: 1.22rem;}
 p {color: #d3d6df;}
 ul {list-style: none; padding: 0; border: 1px solid #ffffff30; border-radius: 1.3rem; background: #191b23b8;}
 li {padding: 1.2rem; justify-content: space-between;} li + li {border-top: 1px solid #ffffff25;}
 li p {font-size: .94rem; max-width: 36rem;}
-.actions {display: grid; justify-items: center; gap: .4rem;}
+.actions {display: grid; justify-items: center; margin-left: 1.35rem; grid-gap: .4rem;}
 .action {display: inline-block; white-space: nowrap; font-weight: 650; background: #203d4e; border: 1px solid #87deff77; border-radius: .7rem; padding: .55rem .9rem; text-decoration: none;}
 a:focus-visible {outline: 2px solid #ff3338; outline-offset: 3px;}
 /* A page seen from a television: large, one action after the other. */
 .courte {max-width: 46rem; padding: 8vh 5vw;}
 .courte header img {margin-right: 1rem;}
-.courte header {gap: 0;}
 .courte .action {font-size: 1.25rem; white-space: normal;}
 .courte .action:focus {outline: 3px solid #ff3338; outline-offset: 4px;}
 .courte h2 {margin: 2rem 0 .5rem;}
 .courte p + p {margin-top: .75rem;}
-@media(max-width: 600px) {li {align-items: start; flex-direction: column; gap: .65rem;} .actions {justify-items: start;}}
+@media(max-width: 600px) {
+  li {align-items: flex-start; flex-direction: column;}
+  .actions {max-width: 100%; margin: .65rem 0 0; justify-items: start;}
+  .action {white-space: normal;}
+}
