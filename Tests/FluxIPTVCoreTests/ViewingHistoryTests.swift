@@ -1,6 +1,34 @@
 import XCTest
 @testable import FluxIPTVCore
 final class ViewingHistoryTests: XCTestCase {
+    func testPortableResumeWithoutDurationSurvivesRewatchAndManualMarks() throws {
+        var history = ViewingHistory(portable: [
+            PersonalProgress(id: "film", seconds: 95, duration: 0, completed: true),
+            PersonalProgress(id: "episode", seconds: 30, duration: 0, completed: false),
+            PersonalProgress(id: "intro", seconds: 29, duration: 0, completed: false),
+            PersonalProgress(id: "marked", seconds: 0, duration: 0, completed: true, resumeAt: 75)
+        ])
+        XCTAssertEqual(history.resumeSeconds(for: "film"), 95)
+        XCTAssertEqual(history.entries["film"]?.completed, true)
+        XCTAssertEqual(history.resumeSeconds(for: "episode"), 30)
+        XCTAssertNil(history.resumeSeconds(for: "intro"))
+        history.record(id: "film", seconds: 0, duration: 0)
+        XCTAssertNil(history.resumeSeconds(for: "film"))
+        XCTAssertEqual(history.entries["film"]?.completed, true)
+        history.record(id: "new", seconds: 0, duration: 0)
+        XCTAssertNil(history.entries["new"])
+        history.markWatched(id: "episode")
+        XCTAssertNil(history.resumeSeconds(for: "episode"))
+        XCTAssertEqual(history.entries["episode"]?.duration, 0)
+        history = try JSONDecoder().decode(ViewingHistory.self, from: JSONEncoder().encode(history))
+        history.markUnwatched(id: "episode")
+        history.markUnwatched(id: "marked")
+        XCTAssertEqual(history.resumeSeconds(for: "episode"), 30)
+        XCTAssertEqual(history.resumeSeconds(for: "marked"), 75)
+        history.record(id: "episode", seconds: 60, duration: 75)
+        XCTAssertNil(history.resumeSeconds(for: "episode"))
+    }
+
     func testATitleBelongsToTheSourceItsIdentityNames() {
         let one = UUID().uuidString, two = UUID().uuidString
         var history = ViewingHistory()
