@@ -1,4 +1,4 @@
-// The package and the LG browser load the same URL. Select the build by engine capabilities.
+// Select the build by engine capabilities: an old Android TV WebView gets the compatible one.
 (function () {
   var status = document.getElementById("boot-status");
   var retry = document.getElementById("boot-retry");

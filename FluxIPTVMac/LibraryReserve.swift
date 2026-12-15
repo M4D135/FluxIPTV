@@ -1,6 +1,6 @@
 import Foundation
 import SwiftUI
-#if os(iOS) || os(tvOS)
+#if os(tvOS)
 import UIKit
 #endif
 
@@ -119,7 +119,7 @@ enum FluxKept {
     private func waiting() -> Phase? {
         if heldByUser { return .paused }
         if isPlaying() { return .waiting(.playing) }
-        #if os(iOS) || os(tvOS)
+        #if os(tvOS)
         if UIApplication.shared.applicationState != .active { return .waiting(.away) }
         #endif
         if ProcessInfo.processInfo.isLowPowerModeEnabled { return .waiting(.power) }

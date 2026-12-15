@@ -8,7 +8,6 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.content.res.Configuration;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.*;
@@ -27,7 +26,7 @@ public final class FluxActivity extends Activity {
     private View fullscreen;
     private WebChromeClient.CustomViewCallback exitFullscreen;
     private ValueCallback<Uri[]> files;
-    private boolean television, shown;
+    private boolean shown;
     private HttpSourceAccess httpSources;
     private MediaAccess media;
     private UpdateAccess updates;
@@ -56,13 +55,12 @@ public final class FluxActivity extends Activity {
         nativePlayer = new NativePlayer(this, stage, web, httpSources);
         web.setBackgroundColor(Color.TRANSPARENT);
         frame.addView(web);
-        television = getPackageManager().hasSystemFeature("android.software.leanback")
-            || (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
-        if (television) {
-            web.setFocusable(true);
-            web.setFocusableInTouchMode(true);
-            web.requestFocus();
-        }
+        // Android TV only since the 0.9.73: « on garde macosx, appletv, androidtv, windows, linux […]
+        // android, vire ça » (David, 15/12/2026). Every device is taken for a television: a box that
+        // does not say it is one, with an ordinary launcher, gets the remote and its focus as well.
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        web.requestFocus();
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -164,7 +162,7 @@ public final class FluxActivity extends Activity {
             }
             @Override public void onHideCustomView() { leaveFullscreen(); }
         });
-        web.loadUrl(television ? START + "?platform=androidtv" : START);
+        web.loadUrl(START + "?platform=androidtv");
     }
     private static boolean localIndex(String address) {
         if (address == null) return false;
@@ -219,7 +217,7 @@ public final class FluxActivity extends Activity {
             return true;
         }
         // WebView consumes DPAD_CENTER on text fields before the page can open the TV keyboard.
-        if (television && fullscreen == null && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER)
+        if (fullscreen == null && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER)
             return super.dispatchKeyEvent(new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(),
                 KeyEvent.KEYCODE_ENTER, event.getRepeatCount(), event.getMetaState(), event.getDeviceId(),
                 event.getScanCode(), event.getFlags(), event.getSource()));

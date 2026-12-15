@@ -364,19 +364,6 @@ func squircle(_ rect: CGRect) -> CGPath {
     return path
 }
 
-/// The icon of an iPhone and an iPad: the night to the edges, without
-/// transparency; the system rounds its corners.
-func phone(_ size: Int) -> CGContext {
-    let c = canvas(size, size, opaque: true)
-    let rect = CGRect(x: 0, y: 0, width: size, height: size)
-    sky(c, rect)
-    floor(c, rect, horizon: rect.height * 0.78, strength: 0.8)
-    let center = CGPoint(x: rect.midX, y: rect.midY + rect.height * 0.06)
-    television(c, center: center, unit: rect.height * 0.6)
-    play(c, center: center, unit: rect.height * 0.6)
-    return c
-}
-
 /// The three layers of the icon of an Apple TV, which tvOS moves apart
 /// under the thumb: the night and its floor, the television, what plays.
 func tvLayer(_ layer: String, _ width: Int, _ height: Int) -> CGContext {
@@ -405,11 +392,9 @@ for catalog in [shared, television] {
     json(["info": xcode], catalog.appendingPathComponent("Contents.json"))
 }
 
-// Mac and iPhone.
+// The Mac.
 let appIcon = shared.appendingPathComponent("AppIcon.appiconset")
 var images: [[String: Any]] = []
-save(phone(1024), appIcon.appendingPathComponent("ios-1024.png"))
-images.append(["filename": "ios-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"])
 for points in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
         let name = "mac-\(points)@\(scale)x.png"

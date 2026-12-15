@@ -29,11 +29,11 @@ public enum RemoteKeyAction: String, CaseIterable, Codable, Identifiable, Sendab
         }
     }
     public static func available(on platform: RemoteKeyPlatform) -> [Self] {
-        allCases.filter { ($0 != .pointer || platform == .tvOS) && ($0 != .zones || platform != .iOS) }
+        allCases.filter { $0 != .pointer || platform == .tvOS }
     }
 }
 
-public enum RemoteKeyPlatform: Sendable { case macOS, tvOS, iOS }
+public enum RemoteKeyPlatform: Sendable { case macOS, tvOS }
 public enum RemoteKeyPhase: Sendable {
     case press, repeatPress, hold, nativePress
     #if os(macOS)

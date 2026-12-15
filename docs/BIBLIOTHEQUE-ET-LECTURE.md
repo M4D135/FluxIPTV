@@ -14,7 +14,7 @@
 
 **Lecteur.** Dans les commandes ou réglages de lecture, ouvrez Minuterie et choisissez une durée ou un nombre d’épisodes pour une série. Une minuterie en minutes continue en pause. Le panneau des langues présente les pistes annoncées par le moteur. Pendant une recherche temporelle, une image s’affiche quand le moteur a une vignette pour cet instant. Dans la liste des épisodes, le cadre suit le focus et le symbole de lecture indique l’épisode à l’écran.
 
-**Sauvegarde.** Dans le profil adulte, ouvrez Sauvegarde et restauration. Sur Mac, iPhone, iPad ou le web, exportez le fichier JSON. Sur Apple TV, le panneau propose une copie locale dans le cache et accepte une sauvegarde JSON collée avec le clavier. Conservez une copie extérieure pour un changement d’appareil. À l’import, vérifiez l’aperçu et associez les sources correspondantes avant de confirmer. L’opération ajoute des profils distincts. Les références non reconnues sont signalées. Les identifiants de connexion IPTV et le code parental restent sur leur appareil.
+**Sauvegarde.** Dans le profil adulte, ouvrez Sauvegarde et restauration. Sur Mac, Windows ou Linux, exportez le fichier JSON. Sur Apple TV, le panneau propose une copie locale dans le cache et accepte une sauvegarde JSON collée avec le clavier. Conservez une copie extérieure pour un changement d’appareil. À l’import, vérifiez l’aperçu et associez les sources correspondantes avant de confirmer. L’opération ajoute des profils distincts. Les références non reconnues sont signalées. Les identifiants de connexion IPTV et le code parental restent sur leur appareil.
 
 ## English
 
@@ -30,4 +30,4 @@
 
 **Player.** Open Sleep timer in the playback controls or settings and choose a duration or an episode count for a series. A timer set in minutes keeps counting while playback is paused. The language panel shows tracks reported by the player. Scrubbing shows a thumbnail when the player has an image for that time. In the episode list, the outline follows focus and the playback icon marks the episode on screen.
 
-**Backup.** From an adult profile, open Backup and restore. Export JSON on Mac, iPhone, iPad or the web. Apple TV offers a local cache copy and accepts pasted JSON through the keyboard. Keep an external copy for device replacement. On import, review the summary and pair sources before confirming. Imported profiles are added separately. The preview identifies unresolved items. IPTV credentials and the parent PIN stay on their device.
+**Backup.** From an adult profile, open Backup and restore. Export JSON on Mac, Windows or Linux. Apple TV offers a local cache copy and accepts pasted JSON through the keyboard. Keep an external copy for device replacement. On import, review the summary and pair sources before confirming. Imported profiles are added separately. The preview identifies unresolved items. IPTV credentials and the parent PIN stay on their device.

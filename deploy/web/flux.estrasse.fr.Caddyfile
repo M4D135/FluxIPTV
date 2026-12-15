@@ -1,23 +1,12 @@
 flux.estrasse.fr {
+    # The site of the downloads only, since the 0.9.73: « web juste le site de telechargement ça ira »
+    # (David, 15/12/2026). No application in the browser any more, neither for an iPhone nor for an LG
+    # television. What the installed applications read stays: version.json, the Mac feed, the packages.
     route {
         header >Referrer-Policy "no-referrer"
         import security_headers
-        @tvEntry path /applications.html /tv /tv/
-        header @tvEntry +Vary "User-Agent"
-        @lgBrowser {
-            path /applications.html /tv /tv/
-            header_regexp User-Agent (?i)\bweb[o0]s\b
-        }
-        redir @lgBrowser /lg.html 302
-        @lgPackagePage {
-            path /telechargements/*/FLUX-LG-webOS.ipk
-            header_regexp lgAccept Accept (?i)text/html
-            header_regexp lgAgent User-Agent (?i)\bweb[o0]s\b
-        }
-        header @lgPackagePage Cache-Control "private, no-store"
-        redir @lgPackagePage /lg.html 302
-        @lgShortcut path /lg /lg/
-        redir @lgShortcut /lg.html 302
+        # The applications send there to download a new version (FluxPlatformUpdate, platform-update.mjs).
+        rewrite /applications.html /index.html
         @macUpdate path_regexp macUpdate ^/mises-a-jour/([0-9]+\.[0-9]+\.[0-9]+)/FLUX-macOS\.zip$
         redir @macUpdate /telechargements/{re.macUpdate.1}/FLUX-macOS.zip 302
         @androidTV path /tv /tv/
@@ -25,8 +14,9 @@ flux.estrasse.fr {
         # An address typed with a remote: what is close to /tv leads to it.
         @androidNear path_regexp (?i)^/(tv[\s.,;:!_-]+|tv\.apk|apk|android|androidtv|android-tv|box)/?$
         redir @androidNear /tv 302
-        @iphone path /iphone /iphone/
-        redir @iphone /?installer=ios 302
+        # The addresses of the versions gone, kept on a television or a phone, lead to the downloads.
+        @gone path /lg /lg/ /lg.html /iphone /iphone/
+        redir @gone / 302
     }
     root * /home/ddd/apps/fluxiptv-web/current
     @downloads path /telechargements/*
@@ -43,16 +33,10 @@ flux.estrasse.fr {
     encode zstd gzip
     header {
         Cache-Control "no-cache"
-        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; img-src 'self' https: http: data:; media-src 'self' https: http: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; form-action 'none'"
+        Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
     }
     @releaseManifest path /version.json
     header @releaseManifest Access-Control-Allow-Origin "*"
-    @modules path *.mjs
-    header @modules Content-Type text/javascript
-    @segments path *.ts
-    header @segments Content-Type video/mp2t
-    @playlist path *.m3u8
-    header @playlist Content-Type application/vnd.apple.mpegurl
     file_server
     # A missing page says where the application is: on a television box an empty 404
     # reads « ERR_HTTP_RESPONSE_CODE_FAILURE », with no way out (David, 9/12).
@@ -62,42 +46,5 @@ flux.estrasse.fr {
         rewrite * /introuvable.html
         header Cache-Control "no-store"
         file_server
-    }
-}
-
-# The same static app inside the existing WireGuard tunnel. A phone can
-# reach its own HTTP Xtream provider without mixed content or an IPTV proxy.
-http://10.66.66.1 {
-    @privateFlux {
-        path /flux /flux/*
-        remote_ip 10.66.66.0/24
-        expression `{http.request.local.host} == "10.66.66.1"`
-        method GET HEAD
-    }
-    handle @privateFlux {
-        redir /flux /flux/ 308
-        uri strip_prefix /flux
-        root * /home/ddd/apps/fluxiptv-web/current
-        header {
-            Referrer-Policy "no-referrer"
-            Cache-Control "no-cache"
-            X-Content-Type-Options "nosniff"
-            X-Frame-Options "DENY"
-            Permissions-Policy "camera=(), microphone=(), geolocation=()"
-            Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; img-src 'self' https: http: data:; media-src 'self' https: http: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; form-action 'none'"
-        }
-        @js path *.mjs
-        header @js Content-Type text/javascript
-        @ts path *.ts
-        header @ts Content-Type video/mp2t
-        @hls path *.m3u8
-        header @hls Content-Type application/vnd.apple.mpegurl
-        file_server
-    }
-    handle /flux* {
-        respond 404
-    }
-    handle {
-        redir https://{host}{uri} permanent
     }
 }

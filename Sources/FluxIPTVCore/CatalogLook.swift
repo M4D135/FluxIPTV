@@ -187,11 +187,7 @@ public enum CatalogSleeveNames: String, CaseIterable, Identifiable, Sendable {
     case shown, hidden
 
     public static let storageKey = "fluxiptv.catalog.sleeve-names.v1"
-    #if os(iOS)
-    public static let defaultValue = Self.shown
-    #else
     public static let defaultValue = Self.hidden
-    #endif
     public var id: String { rawValue }
     public var title: String {
         switch self {

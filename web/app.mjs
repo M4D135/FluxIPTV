@@ -70,9 +70,7 @@ if (androidTV) {
   document.body.classList.add("android-tv");
   keepKeyboardForOK();
 }
-const webOSApp = platform === "webos";
-const webOSTV = webOSApp || /\bweb[o0]s\b/i.test(navigator.userAgent);
-const tvRemote = androidTV || webOSTV || /Android TV|Google[ -]?TV|Smart[ -]?TV|BRAVIA|SHIELD Android TV|\bAFT[A-Z0-9]+\b|HbbTV|\bCrKey\b|\bMiTV/i.test(navigator.userAgent);
+const tvRemote = androidTV || /Android TV|Google[ -]?TV|Smart[ -]?TV|BRAVIA|SHIELD Android TV|\bAFT[A-Z0-9]+\b|HbbTV|\bCrKey\b|\bMiTV/i.test(navigator.userAgent);
 document.body.classList.toggle("tv-remote", tvRemote);
 const focusSelector = CSS.supports("selector(:focus-visible)") ? ":focus-visible" : ":focus";
 
@@ -149,7 +147,7 @@ if (prefs.guide !== undefined) { delete prefs.guide; storePut("preferences", pre
 const makeRemoteControls = () => installRemoteControls({
   read: () => storeGet("remote-controls", null),
   write: state => storePut("remote-controls", state),
-  profile: androidTV ? "android-basic" : webOSTV ? "multimedia" : "keyboard",
+  profile: androidTV ? "android-basic" : "keyboard",
   execute: executeRemoteAction,
 });
 let remoteControls=makeRemoteControls(), remoteDockOrigin;
@@ -3870,10 +3868,7 @@ document.addEventListener("keydown", (e) => {
   if (tvRemote && (e.keyCode === 461 || e.key === "BrowserBack" || e.key === "GoBack")) {
     e.preventDefault();
     if (e.repeat) return;
-    if (!document.querySelector("dialog[open]") && route() === "accueil") {
-      if (webOSApp) window.close();
-      else history.back();
-    }
+    if (!document.querySelector("dialog[open]") && route() === "accueil") history.back();
     else goBack();
     return;
   }
@@ -4013,37 +4008,6 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   a[Math.max(0, Math.min(a.length - 1, at + step))]?.focus();
 });
-// A Magic Remote also generates directional presses before anything has keyboard focus.
-if (webOSTV) {
-  document.addEventListener("keydown", e => {
-    if (e.defaultPrevented || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) ||
-        e.target.closest("input,textarea,select")) return;
-    const scope = [...document.querySelectorAll("dialog[open]")].at(-1) || document;
-    const buttons = [...scope.querySelectorAll("button:not(:disabled),a[href],input,select")].filter(n => n.getClientRects().length);
-    const current = document.activeElement;
-    if (!buttons.includes(current)) {
-      const first = scope.querySelector(".welcome-load,.media-item,[aria-current=page]") || buttons[0];
-      if (first) { e.preventDefault(); first.focus(); }
-      return;
-    }
-    const center = n => {
-      const b = n.getBoundingClientRect();
-      return [b.left + b.width / 2, b.top + b.height / 2];
-    };
-    const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight";
-    const sign = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
-    const [x, y] = center(current);
-    let nearest, score = Infinity;
-    for (const button of buttons) {
-      const [bx, by] = center(button);
-      const ahead = sign * (horizontal ? bx - x : by - y);
-      if (ahead <= 1) continue;
-      const distance = ahead + 3 * Math.abs(horizontal ? by - y : bx - x);
-      if (distance < score) { score = distance; nearest = button; }
-    }
-    if (nearest) { e.preventDefault(); nearest.focus(); }
-  });
-}
 applyPrefs();
 clock();
 setInterval(clock, 15000);
@@ -4077,18 +4041,4 @@ else {
     }
     if (hadSourceOnce()) recordRestoreCause("aucune-liste");
   })();
-}
-const installURL = new URL(location.href);
-if (installURL.searchParams.get("installer") === "ios") {
-  installURL.searchParams.delete("installer");
-  history.replaceState(history.state, "", installURL);
-  if (!matchMedia("(display-mode: standalone)").matches && !navigator.standalone) {
-    const dialog = $("#message-dialog");
-    $("#message-body").replaceChildren(
-      el("h2", uiText("Installer Dock IPTV sur iPhone ou iPad")),
-      el("p", uiText("Dans Safari, ouvrez le menu Partager, choisissez « Sur l’écran d’accueil », puis « Ajouter ».")),
-      button(uiText("Continuer dans Dock IPTV"), () => dialog.close(), "check"),
-    );
-    showDialog(dialog);
-  }
 }

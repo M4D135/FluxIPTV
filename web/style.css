@@ -2455,7 +2455,7 @@ body:is([data-theme="neon"], [data-theme="neon90"]) :is(.catalog-top .catalog-se
   display: flex; align-items: center; justify-content: center;
 }
 .preview-screen { position: relative; width: 100%; max-width: 108vh; overflow: hidden; border-radius: .65em; background: #000; }
-/* A percentage padding uses the frame's width on WebOS engines before aspect-ratio. */
+/* A percentage padding uses the frame's width on old engines before aspect-ratio. */
 .preview-screen::before { content: ""; display: block; padding-top: 56.25%; }
 .preview-screen > video, .preview-screen > iframe {
   position: absolute; top: 0; left: 0; display: block; border: 0; width: 100%; height: 100%; object-fit: contain;

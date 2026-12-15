@@ -271,7 +271,7 @@ private struct FluxFocusChange: Equatable {
     let quietMoves: Int
 }
 
-/// One living-room UI for Mac, iPhone, iPad and Apple TV. All actual tvOS navigation
+/// One living-room UI for Mac and Apple TV. All actual tvOS navigation
 /// uses the OS focus engine; the Mac simulator and gamepad use the shared focus grid.
 ///
 /// The focus of the system is owned by `ContentView`, the window above this
@@ -291,11 +291,6 @@ struct FluxScreen: View, Equatable {
     nonisolated static func == (left: FluxScreen, right: FluxScreen) -> Bool { true }
     @EnvironmentObject private var library: IPTVLibrary
     @EnvironmentObject private var playback: PlaybackController
-    #if os(iOS)
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @FluxSetting(FluxDockSelectionLook.storageKey) private var touchDockLook: FluxDockSelectionLook = .defaultValue
-    #endif
     #if !FLUX_CATALOG_UI_TESTING
     @State private var page: FluxPage = .home
     #else
@@ -418,10 +413,6 @@ struct FluxScreen: View, Equatable {
     @State private var guideWatchItem: IPTVItem?
     #endif
     @State private var showingCountries = false
-    #if os(iOS)
-    /// The channel whose programmes were asked for from the player.
-    @State private var mobileGuideChannel: IPTVItem?
-    #endif
     @State private var showingNavigationMenu = false
     private var groupSearch: String {
         get { library.groupSearch }
@@ -433,11 +424,7 @@ struct FluxScreen: View, Equatable {
     /// one of the dock (`CatalogScrollAxis.standard`).
     @FluxSetting(CatalogScrollAxis.storageKey) private var catalogAxisChoice: CatalogScrollAxis?
     private var catalogScrollAxis: CatalogScrollAxis {
-        #if os(iOS)
-        catalogAxisChoice ?? .standard(dockShown: false, touch: true)
-        #else
         catalogAxisChoice ?? .standard(dockShown: dockShown)
-        #endif
     }
     @FluxSetting(CatalogOrder.storageKey) private var catalogOrder: CatalogOrder = .provider
     @FluxSetting(CatalogGrouping.storageKey) private var catalogGrouping = CatalogGrouping.defaultValue
@@ -628,8 +615,6 @@ struct FluxScreen: View, Equatable {
     @State private var cinemaControls = true
     @State private var playerControlsTask: Task<Void, Never>?
     @State private var hoveredPlayerControls: Set<String> = []
-    /// A finger is on a key of the player (iPhone, iPad).
-    @State private var playerPressing = false
     /// Key of the bar under the pointer.
     @State private var hoveredPlayerButton: String?
     /// Languages of the media on screen, shown in place of the bar.
@@ -1233,19 +1218,11 @@ struct FluxScreen: View, Equatable {
     /// The width that a cell of the catalogue aims at, before its frame says
     /// how many stand whole.
     private var cardWidth: CGFloat {
-        #if os(iOS)
-        if library.contentKind == .live, sizeClass != .compact { return 174 }
-        return CGFloat((library.contentKind == .live ? .sleeves : catalogLook).touchAim(narrow: sizeClass == .compact))
-        #else
         return Desk.tv(CGFloat(catalogLook.aim(compact: density == "compact")))
-        #endif
     }
     /// The measures of the films and the series in their catalogue.
     private var catalogCells: CatalogCells {
-        #if os(iOS)
-        CatalogCells(look: catalogLook, spacing: catalogSpacing, compact: false, scale: Double(Desk.tv(1)), lean: false,
-                     caption: sleeveNames == .shown ? 100 : 0, touch: true, scrollsDown: catalogScrollAxis == .vertical)
-        #elseif os(tvOS)
+        #if os(tvOS)
         CatalogCells(look: catalogLook, spacing: catalogSpacing, compact: density == "compact", scale: Double(Desk.tv(1)), lean: true, caption: deskNameRoom)
         #else
         CatalogCells(look: catalogLook, spacing: catalogSpacing, compact: density == "compact", scale: Double(Desk.tv(1)), lean: false, caption: deskNameRoom)
@@ -1413,64 +1390,6 @@ struct FluxScreen: View, Equatable {
         .onChange(of: loadingCovers) { _, covers in loadingMoved(covers: covers) }
     }
 
-    #if os(iOS)
-    private func touchPane(reader: ScrollViewProxy) -> some View {
-        ZStack {
-            if library.sources.isEmpty {
-                VStack(spacing: 0) {
-                    firstSourceWelcome
-                    #if os(iOS)
-                    Button { presentSettings() } label: { Label("Réglages", systemImage: "gearshape") }
-                        .buttonStyle(.bordered).padding(.bottom, 12)
-                    #endif
-                }
-            } else if page == .home {
-                VStack {
-                    HStack {
-                        Label("Dock IPTV", systemImage: "play.tv.fill").font(.headline)
-                        if let name = library.selectedSource?.name { Text(name).foregroundStyle(.secondary) }
-                        Spacer()
-                        Text(Date.now, style: .time).monospacedDigit()
-                    }.padding()
-                    Spacer()
-                    Text("Télévision").font(.largeTitle.bold())
-                    if let count = library.catalogCount(.live) { Text("\(count.formatted()) chaînes en direct").foregroundStyle(.secondary) }
-                    Spacer()
-                    touchDock
-                }
-            } else if let heldItem {
-                heldOverlay(heldItem, reader: reader)
-            } else {
-                VStack(spacing: 0) {
-                    if page != .player && !cinema {
-                        if library.contentKind == .live && page == .catalogue { liveHeader }
-                        else { header }
-                    }
-                    switch page {
-                    case .catalogue, .settings, .home: catalogue
-                    case .series: seriesDetail
-                    case .player: playerPage
-                    }
-                }
-                #if os(iOS)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if touchDockVisible && dockPosition == .bottom { touchDock }
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if touchDockVisible && dockPosition == .top { touchDock }
-                }
-                .safeAreaInset(edge: .leading, spacing: 0) {
-                    if touchDockVisible && dockPosition == .leading { touchDock }
-                }
-                .safeAreaInset(edge: .trailing, spacing: 0) {
-                    if touchDockVisible && dockPosition == .trailing { touchDock }
-                }
-                #endif
-                .opacity(entranceItem == nil ? 1 : 0)
-            }
-        }
-    }
-    #endif
 
     private func focusedBrowserPane(reader: ScrollViewProxy) -> some View {
         scrolls.pane = reader
@@ -2260,11 +2179,6 @@ struct FluxScreen: View, Equatable {
         // The height under the line of the search: two rows of sleeves fit it.
         .onChange(of: catalogueAreaHeight) { _, _ in updateColumns(geometry.size.width) }
         #if !os(tvOS)
-        #if os(iOS)
-        .fluxSheet(isPresented: Binding(get: { showRemote && page != .player && !loadingCovers && geometry.size.width < 800 }, set: { if !$0 { showRemote = false } })) {
-            remotePanel.padding(18).fluxWindow(radius: Desk.pt(26)).presentationDetents([.large])
-        }
-        #endif
         #endif
     }
 
@@ -2297,10 +2211,6 @@ struct FluxScreen: View, Equatable {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notice in
             if hostWindow.holds(notice), page == .player { playback.stop() }
         }
-        #endif
-        #if os(iOS)
-        .statusBar(hidden: page == .player && cinema)
-        .persistentSystemOverlays(page == .player && cinema ? .hidden : .automatic)
         #endif
     }
 
@@ -2353,9 +2263,6 @@ struct FluxScreen: View, Equatable {
         .onPlayPauseCommand { FluxPointerState.shared.playPause { dispatch(.playPause) } }
         #else
         .onKeyPress(phases: [.down, .repeat, .up]) { press in
-            #if os(iOS)
-            if FluxRemoteKeys.shared.receive(press) { return .handled }
-            #endif
             #if os(macOS)
             if press.phase != .repeat { library.listLoading.dropsRepeats = false }
             else if library.listLoading.dropsRepeats { return .handled }
@@ -2696,18 +2603,6 @@ struct FluxScreen: View, Equatable {
         .fluxSheet(item: $personalItem) { PersonalLibraryPanel(library: library, playback: playback, item: $0, chosenMark: personalMark) }
         // The list may come again while the panel of a title stands: what it was is told from here.
         .onChange(of: itemOptions) { _, item in itemOptionsMark = item.flatMap { library.titleMark(of: $0) } }
-        #if os(iOS)
-        .popover(item: $itemOptions, attachmentAnchor: .point(.center)) { item in
-            itemPanel(item)
-                .frame(idealWidth: 360, idealHeight: 420)
-                .presentationCompactAdaptation(.popover)
-                .presentationBackground(.clear)
-                .accessibilityAction(.escape) { itemOptions = nil }
-        }
-        .fluxSheet(isPresented: $displayPanel) {
-            CatalogDisplayPanel(axis: shownAxis, ordered: library.followsChosenOrder, gathers: library.contentKind != .live) { displayPanel = false }.presentationDetents([.medium, .large])
-        }
-        #endif
     }
 
     private var catalogueDialogs: some View {
@@ -2759,13 +2654,6 @@ struct FluxScreen: View, Equatable {
                 }, cancel
             ])
         }
-        #if os(iOS)
-        if let message = library.alertMessage {
-            return FluxDecision(id: "notice", title: "Dock IPTV", message: InterfaceLanguage.text(message), choices: [
-                .init("ok", InterfaceLanguage.text("OK"), role: .cancel)
-            ])
-        }
-        #endif
         return nil
     }
 
@@ -3333,11 +3221,7 @@ struct FluxScreen: View, Equatable {
     }
 
     private var compactNavigation: Bool {
-        #if os(iOS)
-        sizeClass == .compact
-        #else
         false
-        #endif
     }
     private var televisionLayout: Bool {
         #if os(tvOS)
@@ -3383,11 +3267,7 @@ struct FluxScreen: View, Equatable {
     }
     /// Back and Home lead the header in both column layouts.
     private var deskHeaderIDs: [String] {
-        #if os(iOS)
-        return []
-        #else
         return [DeskZone.backID, DeskZone.homeID] + (page == .catalogue && columnFoldable && !columnFolded ? [DeskPanel.column.foldID] : [])
-        #endif
     }
     /// A remote always shows what it selects; a keyboard only once it is used.
     private var focusShown: Bool {
@@ -3683,13 +3563,8 @@ struct FluxScreen: View, Equatable {
         #else
         // The drawn wall of the home is gone (David, 10/12): the welcome is laid out over a picture.
         let wall = false
-        #if os(iOS)
-        let short = verticalSizeClass == .compact
-        let portraitWall = wall && !short && compactNavigation
-        #else
         let portraitWall = false
         let short = false
-        #endif
         let compactWall = wall && !televisionLayout
         return VStack(spacing: televisionLayout ? 30 : short || compactWall ? 8 : 22) {
             Image(systemName: "play.tv.fill")
@@ -3697,10 +3572,6 @@ struct FluxScreen: View, Equatable {
                 .foregroundStyle(.cyan)
             Text("Bienvenue dans Dock IPTV")
                 .font(.system(size: televisionLayout ? 48 : 32, weight: .bold))
-                #if os(iOS)
-                .lineLimit(portraitWall ? 1 : nil)
-                .minimumScaleFactor(portraitWall ? 0.72 : 1)
-                #endif
                 .multilineTextAlignment(.center)
             let instructions = Text("Chargez votre liste pour retrouver vos chaînes, films et séries.")
                 .font(.system(size: televisionLayout ? 28 : 18))
@@ -3738,9 +3609,6 @@ struct FluxScreen: View, Equatable {
                 #endif
                 .padding(.top, short || portraitWall ? 2 : 10)
         }
-        #if os(iOS)
-        .padding(.bottom, portraitWall ? 32 : 0)
-        #endif
         .padding(short ? 10 : portraitWall ? 20 : 36).frame(maxWidth: .infinity, maxHeight: .infinity)
         .deskBoxed()
         #endif
@@ -3748,81 +3616,13 @@ struct FluxScreen: View, Equatable {
 
     private var liveHeader: some View { header }
     private var touchDockReplacesHeader: Bool {
-        #if os(iOS)
-        dockShown
-        #else
         false
-        #endif
     }
 
-    #if os(iOS)
-    private var touchDockVisible: Bool { (dockShown || shortcutDockVisible) && page != .player && !cinema }
-
-    private var touchDock: some View {
-        let items = FluxDockItem.order(from: dockOrder)
-        let current: FluxDockItem = showingEngines ? .settings : showingLists ? .favorites :
-            (showingSearch || searchFocus ? .search : FluxDockItem(kind: library.contentKind))
-        let space = FluxSpace(kind: library.contentKind)
-        let theme = themeScope.dockTheme(FluxDockThemeChoices.theme(for: space, all: allScreensTheme, stored: spaceThemes))
-        let placement: FluxDockPosition = page == .home ? .bottom : dockPosition
-        let vertical = placement.isVertical
-        let metrics = page == .home ? FluxDockMetrics(hero: 1) : FluxDockMetrics(placement)
-        let index = items.firstIndex(of: current) ?? 0
-        let magnifier = FluxDockMagnifier(count: items.count, cell: vertical ? metrics.cell.height : metrics.cell.width, spacing: metrics.spacing,
-                                           maximumScale: dockZoom.maximumScale(base: metrics.maximumScale),
-                                           radius: (metrics.cell.width + metrics.spacing) * 2.2)
-        let layout = magnifier.layout(pointer: magnifier.center(index))
-        return GeometryReader { geometry in
-            let length = magnifier.length + layout.trailing - layout.leading
-            let available = vertical ? geometry.size.height : geometry.size.width
-            let cross = vertical ? geometry.size.width : geometry.size.height
-            let thickness = vertical ? metrics.cell.width : metrics.cell.height
-            let fit = min(1, max(1, available - 12) / (length + 2 * metrics.platePadding),
-                          max(1, cross - 4) / (thickness * (layout.scales.max() ?? 1)))
-            let stack = vertical ? AnyLayout(VStackLayout(spacing: metrics.spacing * fit))
-                                 : AnyLayout(HStackLayout(alignment: .bottom, spacing: metrics.spacing * fit))
-            stack {
-                ForEach(Array(items.enumerated()), id: \.element) { i, item in
-                    let scale = layout.scales[i] * fit
-                    Button {
-                        if let kind = item.mediaKind {
-                            changeKind(kind)
-                            if library.sources.isEmpty { showingSources = true }
-                        }
-                        else if item == .favorites { presentLists() }
-                        else if item == .search { page = .catalogue; search() }
-                        else { presentSettings() }
-                    } label: {
-                        FluxDockCell(tile: DockTile(entry: .destination(item), name: InterfaceLanguage.text(item.title), full: InterfaceLanguage.text(item.title), face: .destination(item)),
-                                     selected: current == item, focused: remoteNavigationActive ? focusID == item.focusID : current == item,
-                                     theme: theme, position: placement,
-                                     metrics: metrics, look: touchDockLook)
-                            .frame(width: metrics.cell.width, height: metrics.cell.height)
-                            .scaleEffect(scale, anchor: .bottom)
-                            .frame(width: metrics.cell.width * scale, height: max(44, metrics.cell.height * scale), alignment: .bottom)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).fluxFocus(nativeFocus, id: item.focusID).id(item.focusID)
-                    .accessibilityLabel(LocalizedStringKey(item.title))
-                    .accessibilityAddTraits(current == item ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, metrics.platePadding * fit)
-            .padding(.vertical, 2)
-            .background { FluxDockPlate(theme: theme, accent: themeAccent, second: .purple, radius: 16) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .frame(width: vertical ? 75 : nil, height: vertical ? nil : (page == .home ? 96 : compactChrome ? 74 : 82))
-    }
-    #endif
 
     private var header: some View {
         FluxGlassGroup {
             HStack(spacing: compactNavigation ? 8 : 18) {
-                #if os(iOS)
-                Button { page = .home } label: { Image(systemName: "house") }
-                    .accessibilityLabel("Accueil").buttonStyle(.bordered)
-                #endif
                 if !compactNavigation { HStack(spacing: 8) {
                     Image(systemName: "waveform.path").font(.title2.weight(.semibold)).foregroundStyle(themeAccent)
                         VStack(alignment: .leading, spacing: 2) {
@@ -3922,9 +3722,7 @@ struct FluxScreen: View, Equatable {
             FluxFocused(id: id, logical: selectedByKeyboard(id)) { focused in
                 HStack(spacing: Desk.tv(6)) {
                     Image(systemName: icon)
-                    #if os(iOS)
-                    if !iconOnly && sizeClass != .compact { label.lineLimit(1) }
-                    #elseif os(macOS)
+                    #if os(macOS)
                     if !iconOnly && (!compactChrome || id.hasPrefix("tab-") || id == "categories") { label.lineLimit(1) }
                     #else
                     if !iconOnly { label.lineLimit(1) }
@@ -3944,15 +3742,11 @@ struct FluxScreen: View, Equatable {
 
     /// The navigation column of the desk, on every screen that shows it.
     private var liveSidebarWidth: CGFloat {
-        #if os(iOS)
-        254
-        #else
         // Wide enough for « Toutes les chaînes » and its count on one line,
         // in the finer rows of the 0.9.18 (`LiveTVScopeLabel`): 330 points
         // of a television instead of 410, which leaves the rest to the
         // sleeves, the tiles and the picture behind them.
         Desk.tv(330)
-        #endif
     }
     private var liveGroups: [String] {
         let term = groupSearch.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4584,9 +4378,6 @@ struct FluxScreen: View, Equatable {
                 navButton("Actualiser", icon: "arrow.clockwise", id: "reload") { library.reloadSelected() }.disabled(library.selectedSourceID == nil || library.isLoading)
             }.padding(.horizontal, 30)
             HStack(spacing: 10) {
-                #if os(iOS)
-                if facetAvailable { liveCountryButton }
-                #endif
                 navButton("Toutes", icon: "square.grid.2x2", id: "group-all", active: showingAllCatalog) { showAllCatalog() }
                 navButton(group.map { library.groupTitle($0) } ?? "Catégories", icon: "line.3.horizontal.decrease", id: "categories", active: group != nil,
                           verbatim: group != nil) { showingGroups = true }
@@ -4741,9 +4532,6 @@ struct FluxScreen: View, Equatable {
                           desk: usesDesk, television: televisionLayout, reduceMotion: reduceMotion,
                           caption: !usesDesk && sleeveNames == .shown, nameRoom: usesDesk && sleeveNames == .shown ? CGFloat(deskNameRoom) : 0)
         return FluxStable(key) { cardBody(item, key: key) }.equatable()
-            #if os(iOS)
-            .zIndex(key.selected ? 1 : 0)
-            #endif
     }
 
     /// Rebuilt only when `key` changes: a move of the remote leaves every
@@ -5142,11 +4930,7 @@ struct FluxScreen: View, Equatable {
     /// picture through, and the name of the channel and the keys of the
     /// player showed behind its own title (14/12).
     private var guideOverPicture: Bool {
-        #if os(iOS)
-        false
-        #else
         programmeGuide != nil
-        #endif
     }
     /// A panel above the picture: the settings or the languages. Nothing
     /// hides the commands under it, and nothing takes the remote from it.
@@ -6013,12 +5797,8 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     private var playerChromeInset: CGFloat {
-        #if os(iOS)
-        return narrowPlayer ? 10 : 20
-        #else
         // What is written over the picture keeps the margin of a television.
         return narrowPlayer ? 10 : Desk.tv(34)
-        #endif
     }
     /// Keys of the bar, by group: the channels, the transport, the options.
     private var playerBarGroups: [[String]] {
@@ -6157,11 +5937,7 @@ struct FluxScreen: View, Equatable {
                 .animation(stillMotion ? nil : .easeOut(duration: 0.14), value: lit)
             }
         }
-        #if os(iOS)
-        .buttonStyle(PlayerPressStyle { playerPressing = $0 })
-        #else
         .buttonStyle(FluxBareButtonStyle())
-        #endif
         .fluxFocus(nativeFocus, id: id).id(id)
         .accessibilityLabel(label.title).fluxHelp(label.title)
         .accessibilityAddTraits(playerButtonTraits(id))
@@ -6282,11 +6058,7 @@ struct FluxScreen: View, Equatable {
                                   compact: compactBar)
             }
         }
-        #if os(iOS)
-        .buttonStyle(PlayerPressStyle { playerPressing = $0 })
-        #else
         .buttonStyle(FluxBareButtonStyle())
-        #endif
         .fluxFocus(nativeFocus, id: id).id(id)
         .accessibilityLabel(label.title).fluxHelp(label.title)
         .accessibilityAddTraits(playerButtonTraits(id))
@@ -6434,8 +6206,7 @@ struct FluxScreen: View, Equatable {
         guard playback.isPlaying, !playback.opening, playback.playbackError == nil, !playerCovered, !playerControlsHeld,
               hoveredPlayerControls.isEmpty, !scrubbing, !modalOpen, !voiceOverEnabled else { return }
         playerControlsTask = Task { @MainActor in
-            // Never from under the finger: the key it presses would do nothing.
-            repeat { try? await Task.sleep(nanoseconds: patient(playerControlsDelay)) } while playerPressing && !Task.isCancelled
+            try? await Task.sleep(nanoseconds: patient(playerControlsDelay))
             guard !Task.isCancelled, page == .player, playback.isPlaying,
                   !playback.opening, playback.playbackError == nil, !playerCovered,
                   hoveredPlayerControls.isEmpty, !scrubbing, !modalOpen, !voiceOverEnabled else { return }
@@ -6639,12 +6410,8 @@ struct FluxScreen: View, Equatable {
             let id = library.historyID(for: item)
             playback.setWatched(id, playback.history.entries[id]?.completed != true)
         case .guide:
-            #if os(iOS)
-            replaceItemPanel { mobileGuideChannel = item }
-            #else
             let tile = itemHomeTile
             replaceItemPanel { presentProgrammeGuide(for: item, from: tile.map { HomeTileFocus(shownPlace, $0.id) }) }
-            #endif
         case .follow:
             do { try library.follow(item, !library.follows(item)) } catch { library.alertMessage = error.localizedDescription }
         case .hide:
@@ -6672,14 +6439,7 @@ struct FluxScreen: View, Equatable {
     /// the title to be gone. On a desk both stand in the window.
     private func replaceItemPanel(with show: @escaping () -> Void) {
         itemOptions = nil
-        #if os(iOS)
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            show()
-        }
-        #else
         show()
-        #endif
     }
     /// The way the catalogue runs, as the panel of its display shows it.
     private var shownAxis: Binding<CatalogScrollAxis> {
@@ -8008,11 +7768,7 @@ struct FluxScreen: View, Equatable {
             }
         case "zap-list": if zapListVisible { closeZapList() } else { openZapList(keyboard: remoteNavigationActive, fromKey: true) }
         case "guide-tv":
-            #if os(iOS)
-            mobileGuideChannel = playback.playingItem
-            #else
             presentProgrammeGuide(for: playback.playingItem)
-            #endif
         case "live-watch": if let item = previewItem { playItem(item) }
         case "live-favorite": if let item = previewItem { chooseFavorites(item) }
         case "live-preview-mute": livePreview.toggleMuted()

@@ -76,7 +76,6 @@ final class RemoteKeyMappingTests: XCTestCase {
     func testOnlySupportedFunctionsCanBeOfferedOrAssigned() {
         XCTAssertTrue(RemoteKeyAction.available(on: .tvOS).contains(.pointer))
         XCTAssertFalse(RemoteKeyAction.available(on: .macOS).contains(.pointer))
-        XCTAssertFalse(RemoteKeyAction.available(on: .iOS).contains(.zones))
         var keys = RemoteKeyPreferences()
         XCTAssertEqual(keys.assign(.init("key.f9"), to: .pointer, on: .macOS), .unavailable)
         XCTAssertEqual(keys.assign(.init("key.f9"), to: .pointer, on: .tvOS), .assigned)

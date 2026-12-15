@@ -327,7 +327,7 @@ async function listLoadingSmoke(page, provider, { platform, tv }) {
 
 const browser = await fixtureBrowser(), server = await localFixtureServer(), provider = await fakeProvider();
 try {
-  for (const platform of (process.env.FLUX_TEST_PLATFORMS || "web,androidtv,webos,webos-compat").split(",")) {
+  for (const platform of (process.env.FLUX_TEST_PLATFORMS || "web,androidtv,androidtv-compat").split(",")) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: "fr-FR" });
     const page = await context.newPage();
     if (platform.endsWith("-compat")) await page.addInitScript(() => { Object.hasOwn = undefined; });

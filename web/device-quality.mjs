@@ -5,17 +5,16 @@
 // and a computer starts in Qualité.
 export const qualityPresets = ["fluid", "balanced", "quality"];
 
-const televisions = new Set(["androidtv", "webos", "tv"]);
+const televisions = new Set(["androidtv", "tv"]);
 export const isTelevision = platform => televisions.has(platform);
 
 /** The kind of machine: from the page address the applications open (`?platform=`), else from the
-    name the browser gives. */
+    name the browser gives. Neither a phone nor an LG television since the 0.9.73 (David, 15/12): the
+    page goes only in the applications of Windows, Linux and Android TV. */
 export function machinePlatform(search = "", agent = "") {
   const asked = new URLSearchParams(search).get("platform");
   if (asked === "androidtv" || /Android TV|Google[ -]?TV|BRAVIA|SHIELD Android TV|\bAFT[A-Z0-9]+\b|\bMiTV/i.test(agent)) return "androidtv";
-  if (asked === "webos" || /\bweb[o0]s\b/i.test(agent)) return "webos";
-  if (/Smart[ -]?TV|HbbTV|Tizen|\bCrKey\b/i.test(agent)) return "tv";
-  if (/iPhone|iPad|Android|Mobile/i.test(agent)) return "mobile";
+  if (/Smart[ -]?TV|HbbTV|Tizen|\bweb[o0]s\b|\bCrKey\b/i.test(agent)) return "tv";
   return "desktop";
 }
 
@@ -34,8 +33,6 @@ export function automaticPreset({ platform = "desktop", memory, cores, speed } =
     if (measured && speed <= speedLimits.balanced && memory >= 2 && cores >= 4) return "balanced";
     return "fluid";
   }
-  // An iPhone or a tablet with less than 4 GB goes as on the Apple application (mobileModest).
-  if (platform === "mobile") return Number.isFinite(memory) && memory < 4 ? "balanced" : "quality";
   return "quality";
 }
 

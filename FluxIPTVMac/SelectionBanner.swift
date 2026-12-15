@@ -543,8 +543,6 @@ struct SelectionBanner: View {
     @MainActor private static func pages(_ text: String, width: CGFloat, lines: Int) -> [String] {
         #if os(macOS)
         let font = NSFont.systemFont(ofSize: Desk.tv(22))
-        #elseif os(iOS)
-        let font = UIFont.preferredFont(forTextStyle: .callout)
         #else
         let font = UIFont.systemFont(ofSize: Desk.tv(22))
         #endif

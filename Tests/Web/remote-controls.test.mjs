@@ -54,7 +54,7 @@ test("le reset d’un profil préserve les quatre autres profils et leurs touche
   assert.deepEqual(result.profiles.keyboard.movies, ["Letter:m"]);
 });
 
-test("les vrais codes webOS et les événements médias normalisés désignent la même touche", () => {
+test("les codes des télécommandes de télévision (HbbTV) et les événements médias normalisés désignent la même touche", () => {
   for (const [keyCode, key] of [[461,"BrowserBack"],[403,"ColorF0Red"],[415,"MediaPlay"],[19,"MediaPause"],[413,"MediaStop"],[417,"MediaFastForward"]]) {
     assert.equal(keyToken({key:"Unidentified",keyCode}), key);
     assert.equal(keyToken({key}), key);

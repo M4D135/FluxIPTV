@@ -14,7 +14,7 @@ Dock IPTV (anciennement FLUX IPTV) - Installation sur votre Mac
 
 La compilation Mac télécharge le décodeur stable auprès de VideoLAN et vérifie son empreinte. AVPlayer et VLC intégré lisent les médias dans Dock IPTV.
 
-Prérequis : macOS 14+, Xcode complet déjà installé, Internet si Xcode résout les dépendances iOS/tvOS du projet partagé. Aucune utilisation de sudo ni suppression
+Prérequis : macOS 14+, Xcode complet déjà installé, Internet si Xcode résout les dépendances tvOS du projet partagé. Aucune utilisation de sudo ni suppression
 volontaire des données utilisateur ou des entrées du Trousseau.
 
 Signature : un certificat Apple existant est utilisé si possible. Sans certificat,

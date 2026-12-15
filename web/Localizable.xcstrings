@@ -145,38 +145,6 @@
     }
    }
   },
-  "iPhone ou iPad (moins de 4 Go)": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "iPhone ou iPad (moins de 4 Go)"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "iPhone or iPad (less than 4 GB)"
-     }
-    }
-   }
-  },
-  "iPhone ou iPad": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "iPhone ou iPad"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "iPhone or iPad"
-     }
-    }
-   }
-  },
   "Verre ambré": {
    "localizations": {
     "fr": {
@@ -5137,22 +5105,6 @@
     }
    }
   },
-  "Continuer dans Dock IPTV": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Continuer dans Dock IPTV"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Continue in Dock IPTV"
-     }
-    }
-   }
-  },
   "Contour": {
    "localizations": {
     "fr": {
@@ -5421,22 +5373,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "CAST"
-     }
-    }
-   }
-  },
-  "Dans Safari, ouvrez le menu Partager, choisissez « Sur l’écran d’accueil », puis « Ajouter ».": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Dans Safari, ouvrez le menu Partager, choisissez « Sur l’écran d’accueil », puis « Ajouter »."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "In Safari, open the Share menu, choose \"Add to Home Screen\", then \"Add\"."
      }
     }
    }
@@ -8157,22 +8093,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Information"
-     }
-    }
-   }
-  },
-  "Installer Dock IPTV sur iPhone ou iPad": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Installer Dock IPTV sur iPhone ou iPad"
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Install Dock IPTV on iPhone or iPad"
      }
     }
    }
@@ -11997,22 +11917,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "Opening stream…"
-     }
-    }
-   }
-  },
-  "Ouvrez Dock IPTV dans Safari, touchez Partager puis Sur l’écran d’accueil pour installer la version web. L’IPA native pour iOS 17 et ultérieur nécessite une signature Apple et un profil adapté.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Ouvrez Dock IPTV dans Safari, touchez Partager puis Sur l’écran d’accueil pour installer la version web. L’IPA native pour iOS 17 et ultérieur nécessite une signature Apple et un profil adapté."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Open Dock IPTV in Safari, tap Share then Add to Home Screen to install the web version. The native IPA for iOS 17+ requires Apple signature and a suitable profile."
      }
     }
    }

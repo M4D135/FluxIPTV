@@ -14,17 +14,6 @@ struct FluxBareButtonStyle: ButtonStyle {
     }
 }
 
-#if os(iOS)
-/// A bare key that says when a finger is on it.
-struct PlayerPressStyle: ButtonStyle {
-    let pressing: (Bool) -> Void
-    func makeBody(configuration: Configuration) -> some View {
-        FluxBareButtonStyle().makeBody(configuration: configuration)
-            .onChange(of: configuration.isPressed) { _, pressed in pressing(pressed) }
-            .onDisappear { pressing(false) }
-    }
-}
-#endif
 
 private struct DeskTargetedKey: EnvironmentKey { static let defaultValue = false }
 private struct FluxAwayKey: EnvironmentKey { static let defaultValue = false }
@@ -744,11 +733,7 @@ enum Desk {
     }
     /// Factor of the lengths: paddings, frames, radii.
     static var unit: CGFloat {
-        #if os(iOS)
-        1
-        #else
         1.35 * scale
-        #endif
     }
     static func pt(_ value: CGFloat) -> CGFloat { value * unit }
     /// A length stated in the points of a television, where it is not
@@ -783,7 +768,6 @@ enum Desk {
     #endif
 
     static func font(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
-        #if !os(iOS)
         let size: CGFloat
         switch style {
         case .largeTitle: size = 42
@@ -798,19 +782,11 @@ enum Desk {
         @unknown default: size = 23
         }
         return .system(size: size * scale * DeskTextScale.shared.value, weight: weight ?? (style == .headline ? .semibold : .regular))
-        #else
-        let font = Font.system(style)
-        return weight.map { font.weight($0) } ?? font
-        #endif
     }
 
     /// A text size stated for a phone, as a television needs it.
     static func size(_ value: CGFloat) -> CGFloat {
-        #if os(iOS)
-        value * DeskTextScale.shared.value
-        #else
         max(17, value * 1.6) * scale * DeskTextScale.shared.value
-        #endif
     }
 
     /// A size stated for a phone.
@@ -1089,9 +1065,6 @@ private struct FluxDecisionPresenter: ViewModifier {
     let request: FluxDecision?
     let dismiss: (String) -> Void
     @State private var afterDismiss: (() -> Void)?
-    #if os(iOS)
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    #endif
 
     func body(content: Content) -> some View {
         content.sheet(item: Binding(get: { request }, set: { updated in
@@ -1109,9 +1082,6 @@ private struct FluxDecisionPresenter: ViewModifier {
                 dismiss(current.id)
             }
             .presentationBackground(.clear)
-            #if os(iOS)
-            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-            #endif
         }
     }
 }
@@ -1153,34 +1123,9 @@ private struct FluxDecisionCard: View {
             }
             ForEach(request.choices) { choice in
                 let button = Button(role: choice.role) { choose(choice) } label: {
-                    #if os(iOS)
-                    HStack(spacing: 12) {
-                        if choice.role == .destructive {
-                            Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-                        }
-                        Text(verbatim: choice.title)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        if request.id == "navigation" && choice.role == nil {
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary).accessibilityHidden(true)
-                        }
-                    }
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(choice.role == .destructive ? Color.red : Color.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .contentShape(Rectangle())
-                    #else
                     Text(verbatim: choice.title).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    #endif
                 }
-                #if os(iOS)
-                .buttonStyle(FluxDecisionRowStyle())
-                #endif
                 .focused($focus, equals: choice.id)
                 .accessibilityIdentifier("decision-" + request.id + "-" + choice.id)
                 #if os(tvOS)
@@ -1197,12 +1142,3 @@ private struct FluxDecisionCard: View {
     }
 }
 
-#if os(iOS)
-private struct FluxDecisionRowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(.primary.opacity(configuration.isPressed ? 0.20 : 0.09),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-#endif

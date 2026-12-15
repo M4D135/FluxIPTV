@@ -8,9 +8,7 @@ struct CatalogLookChoices: View {
     @FluxSetting(CatalogLook.storageKey) private var look = CatalogLook.defaultValue
     @FluxSetting(CatalogSpacing.storageKey) private var spacing = CatalogSpacing.defaultValue
     @FluxSetting(CatalogSleeveNames.storageKey) private var names = CatalogSleeveNames.defaultValue
-    #if !os(iOS)
     @FluxSetting(FluxAppearance.densityKey) private var density = "cinema"
-    #endif
 
     var body: some View {
         DeskChoice(title: Self.first, options: CatalogLook.allCases.map { ($0, $0.title) }, selection: $look)
@@ -18,9 +16,7 @@ struct CatalogLookChoices: View {
         if look.isSleeve {
             DeskChoice(title: "Noms sous les jaquettes", options: CatalogSleeveNames.allCases.map { ($0, $0.title) }, selection: $names)
         }
-        #if !os(iOS)
         DeskChoice(title: "Taille des cartes", options: [("cinema", "Grand écran"), ("compact", "Compacte")], selection: $density)
-        #endif
         DeskChoice(title: "Espace entre les titres", options: CatalogSpacing.allCases.map { ($0, $0.title) }, selection: $spacing)
     }
 }
@@ -125,9 +121,6 @@ struct CatalogDisplayPanel: View {
         .padding(Desk.pt(22))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("catalog-display")
-        #if os(iOS)
-        ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }.fluxWindow(radius: Desk.pt(26))
-        #else
         // Taller than the screen with all its choices, it runs under the
         // remote, and under the arrows of a Mac; it keeps its own height
         // where they all stand.
@@ -155,7 +148,6 @@ struct CatalogDisplayPanel: View {
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space, .escape]) { press in key(press) }
             .onAppear { Task { @MainActor in await Task.yield(); hasKeys = true } }
             #endif
-        #endif
     }
 
     #if os(macOS)

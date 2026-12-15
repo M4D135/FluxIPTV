@@ -5,7 +5,6 @@ import argparse
 import hashlib
 import os
 import plistlib
-import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,8 +13,8 @@ MAC = sorted((ROOT / 'FluxIPTVMac').glob('*.swift'))
 COMPAT = sorted((ROOT / 'FluxIPTVMac' / 'Compatibility').glob('*.[ch]'))
 assert CORE and MAC and len(COMPAT) == 2
 # The Apple TV has the pictures behind the screens at the size it decodes
-# them, 1920 pixels (scripts/make-tv-backdrops.swift); the Mac, the iPhone
-# and the iPad use the Full HD or 4K originals.
+# them, 1920 pixels (scripts/make-tv-backdrops.swift); the Mac uses the
+# Full HD or 4K originals.
 BACKDROPS = sorted(p.name for p in (ROOT / 'FluxIPTVMac' / 'Backdrops').glob('*.jpg'))
 TV_BACKDROPS = sorted(p.name for p in (ROOT / 'FluxIPTVMac' / 'BackdropsTV' / 'Backdrops').glob('*.jpg'))
 if not BACKDROPS or BACKDROPS != TV_BACKDROPS:
@@ -43,14 +42,15 @@ def fref(p):
     return uid('file ' + str(p.relative_to(ROOT)))
 
 # Shared sources, distinct application targets and bundle IDs; the macOS ID is unchanged.
+# No iPhone nor iPad since the 0.9.73: « iphone aussi, on garde macosx, appletv, androidtv,
+# windows, linux » (David, 15/12/2026).
 PLATFORMS = [
     dict(name='FluxIPTV', suffix='mac', sdk='macosx', supported='macosx', deployment='MACOSX_DEPLOYMENT_TARGET = 14.0;', bundle='com.m4d135.FluxIPTV', plist='Info.plist', family='', extra='CODE_SIGN_ENTITLEMENTS = FluxIPTVMac/FluxIPTV.entitlements; ENABLE_APP_SANDBOX = YES; SWIFT_OBJC_BRIDGING_HEADER = FluxIPTVMac/Compatibility/LegacyKeychainInteraction.h;'),
-    dict(name='FluxIPTViOS', suffix='ios', sdk='iphoneos', supported='"iphoneos iphonesimulator"', deployment='IPHONEOS_DEPLOYMENT_TARGET = 17.0;', bundle='com.m4d135.FluxIPTV.ios', plist='Info-iOS.plist', family='TARGETED_DEVICE_FAMILY = "1,2";', extra='SUPPORTS_MACCATALYST = NO;'),
     dict(name='FluxIPTVTV', suffix='tv', sdk='appletvos', supported='"appletvos appletvsimulator"', deployment='TVOS_DEPLOYMENT_TARGET = 17.0;', bundle='com.m4d135.FluxIPTV.tv', plist='Info-tvOS.plist', family='TARGETED_DEVICE_FAMILY = 3;', extra='SWIFT_OBJC_BRIDGING_HEADER = FluxIPTVMac/Compatibility/LegacyKeychainInteraction.h;'),
 ]
-META = ['Info.plist', 'Info-iOS.plist', 'Info-tvOS.plist', 'FluxIPTV.entitlements']
+META = ['Info.plist', 'Info-tvOS.plist', 'FluxIPTV.entitlements']
 # Catalog of each platform and the name of its icon in it.
-ASSETS = {'mac': ('assets', 'AppIcon'), 'ios': ('assets', 'AppIcon'), 'tv': ('assets-tv', '"App Icon & Top Shelf Image"')}
+ASSETS = {'mac': ('assets', 'AppIcon'), 'tv': ('assets-tv', '"App Icon & Top Shelf Image"')}
 CATALOG_PATHS = {'assets': 'Assets.xcassets', 'assets-tv': 'AssetsTV.xcassets'}
 
 def k(p, key):
@@ -99,8 +99,8 @@ def generate(platforms, project_name):
     objects.append(item('privacy-policy', 'PBXFileReference', 'lastKnownFileType = text; path = ../docs/CONFIDENTIALITE.md; sourceTree = "<group>"'))
     objects.append(item('vlc-license', 'PBXFileReference', 'lastKnownFileType = text; path = ../docs/VLCKit-LGPL-2.1.txt; sourceTree = "<group>"'))
     objects.append(item('privacy-resource', 'PBXFileReference', 'lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"'))
-    # The icons, drawn by scripts/make-icons.swift: one catalog for the Mac
-    # and the iPhone, one for the layered icon and the Top Shelf of tvOS.
+    # The icons, drawn by scripts/make-icons.swift: one catalog for the Mac,
+    # one for the layered icon and the Top Shelf of tvOS.
     catalogs = sorted({ASSETS[p['suffix']][0] for p in platforms})
     for catalog in catalogs:
         objects.append(item(catalog, 'PBXFileReference', f'lastKnownFileType = folder.assetcatalog; path = {CATALOG_PATHS[catalog]}; sourceTree = "<group>"'))
@@ -116,7 +116,7 @@ def generate(platforms, project_name):
     objects.append(item('mac-parent', 'PBXGroup', 'children = (' + ' '.join(f'{fref(p)},' for p in MAC) + ' ' + ref_list(['meta '+s for s in META] + backdrops + ['dockpack-resources', 'privacy-resource', 'privacy-policy', 'vlc-license', 'strings-catalog'] + catalogs + (['compat'] if compat else []) + (['name-catalog'] if names else [])) + '); path = FluxIPTVMac; name = FluxIPTVShared; sourceTree = "<group>"'))
     objects.append(item('products', 'PBXGroup', f'children = ({ref_list([k(p, "product") for p in platforms])}); name = Products; sourceTree = "<group>"'))
     package_keys = []
-    if any(p['suffix'] == 'ios' or (p['suffix'] == 'tv' and not APP_STORE) for p in platforms):
+    if any(p['suffix'] == 'tv' and not APP_STORE for p in platforms):
         objects.append(item('vlc-package', 'XCRemoteSwiftPackageReference', 'repositoryURL = "https://github.com/videolan/vlckit.git"; requirement = {kind = revision; revision = 7f98c70f9f0c11fbdf828220890bd6280361ae99; }'))
         package_keys.append('vlc-package')
     if not APP_STORE and any(p['suffix'] == 'tv' for p in platforms):
@@ -250,8 +250,10 @@ def generate(platforms, project_name):
 
 
 parser = argparse.ArgumentParser(description='Generate the FLUX Xcode projects.')
+# Kept for the scripts that still pass it: the Store project has had the Mac and
+# the Apple TV only since the iPhone left (0.9.73).
 parser.add_argument('--mac-tv-only', action='store_true',
-                    help='Generate the Mac and Apple TV Store schemes without resolving the iOS SDK.')
+                    help='Without effect: the Store project holds the Mac and the Apple TV only.')
 args = parser.parse_args()
 if args.mac_tv_only and not APP_STORE:
     parser.error('--mac-tv-only requires FLUX_APP_STORE=1')
@@ -260,7 +262,7 @@ if APP_STORE:
     project_name = 'FluxIPTV-AppStore.xcodeproj'
     store = ROOT / project_name
     store.mkdir(exist_ok=True)
-    mac, ios, tv = PLATFORMS
+    mac, tv = PLATFORMS
     # The direct Mac channel uses Sparkle helpers. Exclude its feed, keys and
     # sandbox exceptions from the Store app as well as excluding the SDK itself.
     inputs = ROOT / 'FluxIPTVMac'
@@ -272,15 +274,10 @@ if APP_STORE:
     (store / 'Mac.entitlements').write_bytes(plistlib.dumps(entitlements))
     mac = dict(mac, info_path=f'{project_name}/Info-Mac.plist',
                extra=mac['extra'].replace('FluxIPTVMac/FluxIPTV.entitlements', f'{project_name}/Mac.entitlements'))
-    generate([mac, tv] if args.mac_tv_only else [mac, ios, tv], project_name)
-    lock = Path('project.xcworkspace/xcshareddata/swiftpm/Package.resolved')
-    if args.mac_tv_only:
-        (store / lock).unlink(missing_ok=True)
-        (store / 'xcshareddata/xcschemes/FluxIPTViOS.xcscheme').unlink(missing_ok=True)
-    else:
-        # The iOS Store target uses the same package as the direct TV project.
-        (store / lock.parent).mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / 'FluxIPTV-AppleTV.xcodeproj' / lock, store / lock)
+    generate([mac, tv], project_name)
+    # The Store decoder of the Apple TV is a local framework: no package to resolve.
+    (store / 'project.xcworkspace/xcshareddata/swiftpm/Package.resolved').unlink(missing_ok=True)
+    (store / 'xcshareddata/xcschemes/FluxIPTViOS.xcscheme').unlink(missing_ok=True)
 else:
     generate(PLATFORMS, 'FluxIPTV.xcodeproj')
     generate([p for p in PLATFORMS if p['suffix'] == 'tv'], 'FluxIPTV-AppleTV.xcodeproj')

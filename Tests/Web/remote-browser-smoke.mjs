@@ -12,7 +12,8 @@ export async function localFixtureServer() {
     if (!file.startsWith(root)) { response.writeHead(403).end(); return; }
     try {
       const type = {".mjs":"text/javascript", ".js":"text/javascript", ".css":"text/css", ".html":"text/html", ".xcstrings":"application/json", ".json":"application/json", ".png":"image/png", ".svg":"image/svg+xml"}[path.extname(file)] || "application/octet-stream";
-      response.writeHead(200, {"Content-Type":type}); response.end(await readFile(file));
+      const body = await readFile(file);
+      response.writeHead(200, {"Content-Type":type}); response.end(body);
     } catch { response.writeHead(404).end(); }
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -173,7 +174,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const browser = await fixtureBrowser();
   const server = process.argv[2] ? null : await localFixtureServer();
   try {
-    for (const platform of (process.env.FLUX_TEST_PLATFORMS || "web,androidtv,webos,webos-compat").split(",")) {
+    for (const platform of (process.env.FLUX_TEST_PLATFORMS || "web,androidtv,androidtv-compat").split(",")) {
       const context = await browser.newContext({viewport:{width:1920,height:1080}, locale:"fr-FR"});
       const page = await context.newPage();
       if (platform.endsWith("-compat")) await page.addInitScript(() => { Object.hasOwn = undefined; });

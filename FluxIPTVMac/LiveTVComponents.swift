@@ -103,10 +103,6 @@ struct LiveTVChannelLabel: View {
             .frame(width: logoSize, height: logoSize)
             .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
             .clipped()
-            #if os(iOS)
-            .scaleEffect(highlighted ? Desk.catalogSelectionScale : 1, anchor: .center)
-            .zIndex(highlighted ? 1 : 0)
-            #endif
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.name)
                     .font(.headline).lineLimit(2)
@@ -132,10 +128,8 @@ struct LiveTVChannelLabel: View {
                 .allowsHitTesting(false)
         }
         .contentShape(RoundedRectangle(cornerRadius: 19))
-        #if !os(iOS)
         .scaleEffect(highlighted && !reduceMotion ? 1.018 : 1)
         .offset(y: highlighted && !reduceMotion ? -2 : 0)
-        #endif
         .shadow(color: .black.opacity(highlighted ? 0.32 : 0), radius: highlighted ? 12 : 0, x: 0, y: highlighted ? 9 : 0)
         #endif
     }
@@ -229,22 +223,14 @@ struct LiveTVChannelRow: View {
     /// the size of its window.
     private var k: CGFloat { Self.k }
     private static var k: CGFloat {
-        #if os(iOS)
-        1
-        #else
         1.3 * Desk.scale
-        #endif
     }
     /// The height of a row whose name stands on one line: a list shows whole
     /// rows by it.
     static var height: CGFloat { 64 * k }
     /// Secondary text keeps a size that is read from a sofa.
     private var small: CGFloat {
-        #if os(iOS)
-        12.5
-        #else
         Desk.tv(18)
-        #endif
     }
 
     var body: some View {
@@ -763,10 +749,6 @@ struct LiveTVScopeLabel: View {
     /// then, the least a control of the settings keeps on the bench. A phone
     /// keeps the styles of its text.
     static func font(_ size: CGFloat, _ style: Font.TextStyle, _ weight: Font.Weight = .regular) -> Font {
-        #if os(iOS)
-        Desk.font(style, weight)
-        #else
         .system(size: Desk.tv(size) * DeskTextScale.shared.value, weight: weight)
-        #endif
     }
 }

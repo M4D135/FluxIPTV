@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <!-- /direct-update -->
+    <!-- Android TV only since the 0.9.73 (David, 15/12/2026). Neither feature is required: a box that does not
+         declare itself a television, with an ordinary launcher, must still install and show the application. -->
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application android:banner="@drawable/flux_tv_banner" android:label="Dock IPTV" android:icon="@mipmap/flux_launcher" android:allowBackup="false"

@@ -1,6 +1,6 @@
 # Politique de confidentialité de Dock IPTV sur Apple
 
-Mise à jour le 14 décembre 2026. Dock IPTV, anciennement FLUX IPTV, lit les sources que vous ajoutez sur Mac, iPhone, iPad et Apple TV. Vous pouvez l’utiliser sans compte Dock IPTV. L’application ne contient ni publicité ni outil de mesure d’audience.
+Mise à jour le 15 décembre 2026. Dock IPTV, anciennement FLUX IPTV, lit les sources que vous ajoutez sur Mac et Apple TV. Vous pouvez l’utiliser sans compte Dock IPTV. L’application ne contient ni publicité ni outil de mesure d’audience.
 
 ## Sources et stockage
 

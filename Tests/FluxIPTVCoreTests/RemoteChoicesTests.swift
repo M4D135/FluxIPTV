@@ -20,15 +20,12 @@ final class RemoteChoicesTests: XCTestCase {
         XCTAssertEqual(FluxDeviceClass.appleTV4KFirst.recommended, .quality)
         XCTAssertEqual(FluxDeviceClass.appleTV4K.recommended, .quality)
         XCTAssertEqual(FluxDeviceClass.macIntel.recommended, .quality)
-        XCTAssertEqual(FluxDeviceClass.mobileModest.recommended, .balanced)
         XCTAssertEqual(FluxDeviceClass.appleTVHD.pictureWidth, 1280)
         XCTAssertEqual(FluxDeviceClass.appleTV4KFirst.pictureWidth, 1600)
         XCTAssertEqual(FluxDeviceClass.appleTV4K.pictureWidth, 1920)
         XCTAssertTrue(FluxDeviceClass.appleTVHD.modest && !FluxDeviceClass.appleTV4KFirst.modest)
         XCTAssertEqual(FluxDeviceClass.classify(machine: "Mac14,2", memory: 0, platform: .macOS, appleSilicon: false), .macIntel)
         XCTAssertEqual(FluxDeviceClass.classify(machine: "Mac14,2", memory: 0, platform: .macOS), .macAppleSilicon)
-        XCTAssertEqual(FluxDeviceClass.classify(machine: "iPhone10,1", memory: 2_000_000_000, platform: .iOS), .mobileModest)
-        XCTAssertEqual(FluxDeviceClass.classify(machine: "iPad13,1", memory: 4_000_000_000, platform: .iOS), .mobile)
         XCTAssertTrue(FluxDeviceClass.allCases.allSatisfy { !$0.title.isEmpty })
     }
 

@@ -44,8 +44,11 @@ test("une télévision a la version 1920 de chaque grand fond, et seulement d'eu
 test("le paquet Android et le bureau laissent dehors les fichiers du site", () => {
   const unused = readFileSync(new URL("../../ports/hors-paquet.txt", import.meta.url), "utf8").split("\n")
     .map(line => line.trim()).filter(line => line && !line.startsWith("#"));
-  for (const name of ["Localizable.xcstrings", "mac-appcast.xml", "applications.html", "introuvable.html", "lg.html"])
+  for (const name of ["Localizable.xcstrings", "mac-appcast.xml"])
     assert.ok(unused.includes(name), name);
+  // The pages of the site have their own folder since the 0.9.73: none goes into a package.
+  for (const name of ["applications.html", "applications.css", "introuvable.html", "lg.html", "manifest.webmanifest"])
+    assert.ok(!existsSync(new URL("../../web/" + name, import.meta.url)), name);
   // What the application opens itself stays in.
   for (const kept of ["index.html", "tv-compat.js", "tv-compat.css", "langues/en.json", "version.json"])
     assert.ok(!unused.some(name => kept === name || kept.startsWith(name + "/")), kept);

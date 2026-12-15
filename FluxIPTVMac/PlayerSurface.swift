@@ -197,11 +197,6 @@ struct PlayerSurface: View {
                 }
                 else { VLCVideoSurface(playback: playback) }
             }
-            #if os(iOS)
-            // Only the image extends under device cutouts. Transient commands
-            // remain in the safe area in ContentView.
-            .ignoresSafeArea(.container, edges: immersive ? .all : [])
-            #endif
             #endif
             if playback.opening && !quiet {
                 VStack(spacing: Desk.pt(10)) {

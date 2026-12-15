@@ -300,9 +300,6 @@ struct MediaDetailPresentation: View {
     private func sheetPresentation<Content: View>(_ content: Content) -> some View {
         content
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        #if os(iOS)
-        .background(Color(red: 0.025, green: 0.035, blue: 0.055))
-        #endif
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .animation(reduceMotion || !richMotion ? nil : .easeOut(duration: 0.18), value: expandedDescription)
@@ -638,11 +635,7 @@ struct MediaDetailPresentation: View {
     private func episodeButton(_ episode: IPTVItem, metrics: MediaDetailMetrics) -> some View {
         let id = "episode:\(episode.id)"
         let selected = episode.id == selectedEpisodeID
-        #if os(iOS)
-        let highlighted = nativeFocus.map { $0 == id } ?? selected
-        #else
         let highlighted = focusedID == id
-        #endif
         let number = episode.episodeNumber ?? ((episodes.firstIndex(where: { $0.id == episode.id }) ?? 0) + 1)
         return Button {
             selectedEpisodeID = episode.id; setFocus(id); startPlayback()
@@ -703,13 +696,8 @@ struct MediaDetailPresentation: View {
 
     private var controlsHint: some View {
         Text("Directions : choisir  ·  Valider : ouvrir  ·  Lecture : regarder  ·  Retour : fermer")
-            #if os(iOS)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(.white.opacity(0.5))
-            #else
             .font(.system(size: Desk.tv(20), weight: .medium))
             .foregroundStyle(.white.opacity(0.62))
-            #endif
             .frame(maxWidth: .infinity, alignment: .center)
             .accessibilityIdentifier("media-detail-keys")
     }
@@ -780,18 +768,11 @@ struct MediaDetailPresentation: View {
         GeometryReader { geometry in
             // The summary of the title, then what its provider says of the season on screen.
             let synopsis = fullDescription
-            #if os(iOS)
-            let titleSize: CGFloat = geometry.size.width > 1000 ? 42 : 28
-            let textSize: CGFloat = geometry.size.width > 1000 ? 28 : 22
-            let contentWidth: CGFloat = 1360
-            let wide = geometry.size.width > 1000
-            #else
             // What a television shows, at the size of the window of a Mac.
             let titleSize = Desk.tv(44)
             let textSize = Desk.tv(30)
             let contentWidth = Desk.tv(1500)
             let wide = true
-            #endif
             let padding = wide ? Desk.tv(60) : 24
             let inset = Desk.pt(12)
             let lineSpacing = Desk.tv(10)
@@ -810,21 +791,11 @@ struct MediaDetailPresentation: View {
                 Text(item.name).font(.system(size: titleSize, weight: .bold)).lineLimit(2)
                 Group {
                     if fitted.scrollable {
-                        #if os(iOS)
-                        ScrollView {
-                            Text(synopsis)
-                                .font(.system(size: fitted.size)).lineSpacing(lineSpacing)
-                                .foregroundStyle(.white.opacity(0.94))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityIdentifier("media-detail-description-text")
-                        }
-                        #else
                         Text(chunks[chunk])
                             .font(.system(size: fitted.size)).lineSpacing(lineSpacing)
                             .foregroundStyle(.white.opacity(0.94))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("media-detail-description-text")
-                        #endif
                     } else {
                         Text(synopsis)
                             .font(.system(size: fitted.size)).lineSpacing(lineSpacing)
@@ -851,9 +822,6 @@ struct MediaDetailPresentation: View {
                 descriptionChunk = min(descriptionChunk, value - 1)
             }
         }
-        #if os(iOS)
-        .background(Color(red: 0.025, green: 0.035, blue: 0.055))
-        #endif
         #if os(tvOS)
         .onMoveCommand { direction in
             switch direction {
@@ -1625,31 +1593,19 @@ private struct MediaDetailControlStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.tv(16), style: .continuous)
         let lit = highlighted && isEnabled
-        #if os(iOS)
-        // A phone shows what was touched last by its frame only.
-        let ink = AnyShapeStyle(Color.white.opacity(isEnabled ? 1 : 0.5))
-        let fill = AnyShapeStyle(primary ? Color.cyan.opacity(highlighted ? 0.4 : 0.28) : Color.white.opacity(highlighted ? 0.16 : 0.05))
-        #else
         // One key alone is filled, the selected one. The main key was white
         // whether it was selected or not, next to a yellow one: "on confond
         // avec ce qui est selectionné" (David, 3/12).
         let ink = FluxSelection.ink(lit, otherwise: Color.white.opacity(isEnabled ? 1 : 0.5))
         let fill = FluxSelection.fill(lit, otherwise: primary ? Color.white.opacity(0.24) : Color.black.opacity(0.33))
-        #endif
         configuration.label
             .minimumScaleFactor(roomy ? 0.8 : 1)
-            #if os(iOS)
-            .font(.system(size: 16, weight: .semibold))
-            .padding(.horizontal, compact ? 12 : 19).padding(.vertical, compact ? 12 : 14)
-            .frame(minWidth: roomy ? 120 : nil, minHeight: 44)
-            #else
             // The keys of a television, at the size of the window of a Mac.
             .font(.system(size: Desk.tv(22), weight: primary ? .bold : .semibold))
             .padding(.horizontal, Desk.tv(compact ? 8 : 18)).padding(.vertical, Desk.tv(12))
             .frame(minWidth: roomy ? Desk.tv(150) : compact ? Desk.tv(48) : nil, minHeight: Desk.tv(66))
             #if os(macOS)
             .frame(minWidth: primary || roomy ? 100 : nil, minHeight: primary || roomy ? 44 : nil)
-            #endif
             #endif
             .foregroundStyle(ink)
             .background(fill, in: shape)

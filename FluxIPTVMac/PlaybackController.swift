@@ -1972,17 +1972,6 @@ final class PlaybackController: ObservableObject {
                 }
             }
             .store(in: &soundObservations)
-        #if os(iOS)
-        // The switch that silences a phone silences a film too, unless it says what it is.
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main)
-            .sink { [weak self] note in
-                guard let self, note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
-                      self.engine == .vlc, self.isPlaying, !self.userPaused, !self.opening else { return }
-                self.togglePause()
-            }
-            .store(in: &soundObservations)
-        #endif
     }
     #endif
 

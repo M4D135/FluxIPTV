@@ -124,9 +124,6 @@ struct PlaybackSettingsView: View {
     #if os(tvOS)
     @State private var sharedReportCode: CGImage?
     #endif
-    #if os(iOS)
-    @State private var mobileProgrammeChannel: IPTVItem?
-    #endif
     @State private var sleepMinutes = 30
     @State private var sleepEpisodes = 1
     @State private var page: Page = .appearance
@@ -154,11 +151,7 @@ struct PlaybackSettingsView: View {
     @FluxSetting(CatalogScrollAxis.storageKey) private var catalogAxisChoice: CatalogScrollAxis?
     /// The axis in use, chosen or not.
     private var shownScrollAxis: Binding<CatalogScrollAxis> {
-        #if os(iOS)
-        Binding(get: { catalogAxisChoice ?? .standard(dockShown: false, touch: true) }, set: { catalogAxisChoice = $0 })
-        #else
         Binding(get: { catalogAxisChoice ?? .standard(dockShown: dockShown) }, set: { catalogAxisChoice = $0 })
-        #endif
     }
     @FluxSetting(FluxDockTheme.storageKey) private var dockTheme: FluxDockTheme = .defaultValue
     @FluxSetting(FluxDockThemeChoices.storageKey) private var spaceThemes = ""
@@ -233,12 +226,7 @@ struct PlaybackSettingsView: View {
             }
         }
     }
-    #if os(iOS)
-    private static let walked = false
-    private static let deviceSymbol = "iphone"
-    private static let resetKeysTitle = "Par défaut"
-    private static let glintCaption = "Le panneau actif s’éclaire d’un liseré discret ; avec le reflet, une lueur le traverse quand on y entre."
-    #elseif os(tvOS)
+    #if os(tvOS)
     private static let walked = true
     private static let deviceSymbol = "appletv.fill"
     private static let resetKeysTitle = "Télécommande par défaut"
@@ -325,16 +313,6 @@ struct PlaybackSettingsView: View {
         .fullScreenCover(isPresented: $calibratingScreen) { ScreenCalibrationView { calibratingScreen = false } }
         .fullScreenCover(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy().presentationBackground(.clear) }
         #else
-        #if os(iOS)
-        .fluxSheet(item: $mobileProgrammeChannel) { channel in
-            MobileProgrammeSearch(progress: library.guideProgress, channel: channel) { replay in
-                guard library.mayOpen(replay), let urls = try? library.playbackURLs(for: replay), !urls.isEmpty else { return }
-                mobileProgrammeChannel = nil
-                playback.play(replay, urls: urls)
-                close()
-            }
-        }
-        #endif
         .fluxSheet(isPresented: $showingPrivacyPolicy) { FluxPrivacyPolicy() }
         #endif
         .fluxDecision(confirmingClear ? FluxDecision(id: "clear-history", title: InterfaceLanguage.text("Effacer les positions de reprise ?"), choices: [
@@ -629,16 +607,11 @@ struct PlaybackSettingsView: View {
 
     private func section<V: View>(_ name: String, _ detail: String, @ViewBuilder content: () -> V) -> some View {
         let card = VStack(alignment: .leading, spacing: Desk.pt(Self.walked ? 13 : 16)) {
-            #if os(iOS)
-            Text(LocalizedStringKey(name)).font(Desk.font(.title2, .bold))
-            Text(LocalizedStringKey(detail)).font(Desk.font(.callout)).foregroundStyle(.secondary)
-            #else
             VStack(alignment: .leading, spacing: Desk.pt(4)) {
                 Text(LocalizedStringKey(name)).font(Desk.font(.title2, .bold)).accessibilityAddTraits(.isHeader)
                 Text(LocalizedStringKey(detail)).font(Desk.font(.callout)).foregroundStyle(.white.opacity(0.80))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            #endif
             Divider()
             content()
         }.font(Desk.font(.body)).padding(Desk.pt(18)).frame(maxWidth: .infinity, alignment: .leading)
@@ -689,11 +662,6 @@ struct PlaybackSettingsView: View {
             case .remote:
                 remoteSettings
             case .video:
-                #if os(iOS)
-                if let channel = playback.playingItem, channel.kind == .live {
-                    settingsKey("Guide TV") { mobileProgrammeChannel = channel }
-                }
-                #endif
                 if playback.playingItem != nil { sleepSection }
                 section("Lecture et décodage", "Choisissez le moteur, le décodage et les déplacements dans la vidéo.") {
                     #if os(macOS) && !FLUX_MAC_VLC
@@ -808,7 +776,7 @@ struct PlaybackSettingsView: View {
             case .diagnostic:
                 #if os(macOS) && canImport(Sparkle) && !FLUX_APP_STORE
                 FluxMacUpdateButton()
-                #elseif (os(iOS) || os(tvOS)) && !FLUX_APP_STORE
+                #elseif os(tvOS) && !FLUX_APP_STORE
                 FluxManualUpdateButton()
                 #endif
                 section("État du lecteur", "Aucune adresse de flux ni aucun mot de passe ne sont affichés ici.") {
@@ -1086,11 +1054,7 @@ struct PlaybackSettingsView: View {
     /// The same width as the navigation column of the catalogue: 330 points
     /// of a television since the 0.9.18, 410 before.
     private var navigationWidth: CGFloat {
-        #if os(iOS)
-        254
-        #else
         Desk.tv(330)
-        #endif
     }
     /// On a television the form of a source is a screen of its own.
     private var sourceFormCovers: Bool {
@@ -2339,11 +2303,7 @@ struct PlaybackSettingsView: View {
 private struct SettingsCard: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.pt(20), style: .continuous)
-        #if os(iOS)
-        let fill = 0.24, border = 0.09
-        #else
         let fill = 0.33, border = 0.13
-        #endif
         content
             .background(.black.opacity(fill), in: shape)
             .overlay(shape.strokeBorder(.white.opacity(border), lineWidth: 1).allowsHitTesting(false))

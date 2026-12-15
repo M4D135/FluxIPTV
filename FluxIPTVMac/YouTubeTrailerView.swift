@@ -102,19 +102,12 @@ private struct YouTubeTrailerSurface: UIViewRepresentable {
         // Autoplay can still be refused by the service/browser. That is
         // reported through onAutoplayBlocked instead of pretending to play.
         configuration.mediaTypesRequiringUserActionForPlayback = []
-        #if os(iOS)
-        configuration.allowsInlineMediaPlayback = true
-        #endif
         configuration.userContentController.add(WeakTrailerScriptHandler(owner: self), name: Self.handlerName)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = false
         view.underPageBackgroundColor = .black
-        #if os(iOS)
-        view.isOpaque = true
-        view.scrollView.isScrollEnabled = false
-        #endif
         webView = view
         active = true
         update(trailer: trailer, command: command, event: event)

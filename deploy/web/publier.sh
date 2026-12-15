@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Dépose l'arbre web suivi par Git sur le VPS et applique le vhost Caddy partagé.
+# Dépose le site des téléchargements sur le VPS et applique le vhost Caddy partagé.
+# Depuis la 0.9.73, le site n'est plus l'application : la page des téléchargements (site/), puis ce que les
+# applications installées lisent dans web/ (manifeste de version, annonce du Mac) et deux images de la page.
 set -euo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 revision=$(git -C "$repo" rev-parse HEAD)
-git -C "$repo" diff --quiet HEAD -- web deploy/web
+git -C "$repo" diff --quiet HEAD -- site web deploy/web
 hote=amiga
 racine=/home/ddd/apps/fluxiptv-web
 stage=$(ssh -o BatchMode=yes "$hote" "umask 022; mkdir -p '$racine/releases' && mktemp -d '$racine/releases/.arrivee.XXXXXXXX'")
 trap 'ssh -o BatchMode=yes "$hote" "rmdir -- \"$stage\" 2>/dev/null || true" >/dev/null 2>&1 || true' EXIT
-git -C "$repo" archive "$revision:web" | ssh -o BatchMode=yes "$hote" "tar -xf - -C '$stage'"
+git -C "$repo" archive "$revision:site" | ssh -o BatchMode=yes "$hote" "tar -xf - -C '$stage'"
+git -C "$repo" archive "$revision:web" version.json mac-appcast.xml assets/flux.png | ssh -o BatchMode=yes "$hote" "tar -xf - -C '$stage'"
 git -C "$repo" show "$revision:deploy/web/flux.estrasse.fr.Caddyfile" | ssh -o BatchMode=yes "$hote" "cat > '$stage/.vhost'"
 ssh -o BatchMode=yes "$hote" bash -s -- "$racine" "$revision" "$stage" <<'REMOTE'
 set -euo pipefail
@@ -17,7 +20,7 @@ exec 9>"$root/.publication.lock"
 flock 9
 hostfile="$HOME/apps/caddy-shared/vhosts.d/flux.estrasse.fr.Caddyfile"
 release="$root/releases/$rev"
-for file in index.html catalogue.mjs app.mjs assets/direct.m3u8 assets/direct-0.ts; do test -s "$tmp/$file"; done
+for file in index.html introuvable.html site.css version.json mac-appcast.xml assets/flux.png assets/app-192.png; do test -s "$tmp/$file"; done
 mv -- "$tmp/.vhost" "$tmp.config"
 if [[ -e "$release" ]]; then
   diff -qr "$tmp" "$release" >/dev/null

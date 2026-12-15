@@ -16,15 +16,11 @@ struct SeriesSeasonShelf: View {
     var heroExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    #if os(iOS)
-    private static let topRoom: CGFloat = 32, topFade: CGFloat = 0
-    #else
     // A remote scrolls one row at a time and leaves the foot of the row above
     // at the top of the shelf: it fades there, clear of the lifted sleeve.
     // A Mac shows the same shelf at the size of its window.
     private static var topRoom: CGFloat { Desk.tv(48) }
     private static let topFade: CGFloat = 0.035
-    #endif
 
     static func focusID(_ season: IPTVSeason) -> String { "season-\(season.number)" }
     static func title(_ season: IPTVSeason) -> String {

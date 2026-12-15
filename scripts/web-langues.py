@@ -1,6 +1,6 @@
 """Écrit web/langues/<code>.json (texte français → texte traduit) depuis web/Localizable.xcstrings.
 
-Le web, Android TV, LG et le bureau ne lisent que le fichier de la langue affichée.
+Android TV et le bureau (Windows, Linux) ne lisent que le fichier de la langue affichée.
 À relancer après chaque changement du catalogue ; Tests/Web/interface-language.test.mjs vérifie qu'ils concordent.
 """
 import json

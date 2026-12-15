@@ -89,10 +89,6 @@ jobs:
             app: FluxIPTV
             products: Debug
             artifact: macOS-unsigned
-          - platform: iOS
-            app: FluxIPTViOS
-            products: Debug-iphonesimulator
-            artifact: iOS-simulator-unsigned
           - platform: tvOS
             app: FluxIPTVTV
             products: Debug-appletvsimulator
@@ -109,7 +105,7 @@ jobs:
           xcodebuild -version 2>&1 | tee build/logs/xcode-version.log
           xcodebuild -showsdks 2>&1 | tee build/logs/xcode-sdks.log
           xcrun swiftc --version 2>&1 | tee build/logs/swift-version.log
-          for sdk in macosx iphonesimulator appletvsimulator appletvos; do
+          for sdk in macosx appletvsimulator appletvos; do
             version=$(xcrun --sdk "$sdk" --show-sdk-version)
             if (( ${version%%.*} < 26 )); then
               printf 'SDK %s must be 26 or later to compile Liquid Glass (found %s).\n' "$sdk" "$version" >&2

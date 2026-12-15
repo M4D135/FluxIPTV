@@ -14,8 +14,6 @@ import UIKit.UIGestureRecognizerSubclass
     static var platform: RemoteKeyPlatform {
         #if os(tvOS)
         .tvOS
-        #elseif os(iOS)
-        .iOS
         #else
         .macOS
         #endif

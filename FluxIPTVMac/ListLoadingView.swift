@@ -78,10 +78,6 @@ struct ListLoadingPanel: View {
     @Environment(\.fluxWindowLook) private var look
     @Environment(\.fluxScreenAccent) private var screenAccent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var width
-    @Environment(\.verticalSizeClass) private var height
-    #endif
     #if os(tvOS)
     @FocusState private var focus: String?
     #elseif os(macOS)
@@ -148,11 +144,7 @@ struct ListLoadingPanel: View {
 
     /// The four steps stand in a row, and one under the other on a phone held upright.
     private var listed: Bool {
-        #if os(iOS)
-        width == .compact && height != .compact
-        #else
         false
-        #endif
     }
     private var unit: CGFloat {
         #if os(tvOS)

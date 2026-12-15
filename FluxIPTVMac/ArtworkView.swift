@@ -1,7 +1,7 @@
 import SwiftUI
 import ImageIO
 import Foundation
-#if os(iOS) || os(tvOS)
+#if os(tvOS)
 import UIKit
 #endif
 
@@ -157,24 +157,15 @@ enum ArtworkLoader {
     /// The system empties it when memory runs short.
     static let cache: NSCache<NSString, FluxBitmap> = {
         let cache = NSCache<NSString, FluxBitmap>()
-        #if os(iOS)
-        cache.countLimit = 400
-        cache.totalCostLimit = 72 * 1024 * 1024
-        #else
         cache.countLimit = 800
         cache.totalCostLimit = 144 * 1024 * 1024
-        #endif
         return cache
     }()
     /// Those that are drawn large: a screen of them, and what comes next.
     static let largeCache: NSCache<NSString, FluxBitmap> = {
         let cache = NSCache<NSString, FluxBitmap>()
         cache.countLimit = 60
-        #if os(iOS)
-        cache.totalCostLimit = 48 * 1024 * 1024
-        #else
         cache.totalCostLimit = 96 * 1024 * 1024
-        #endif
         return cache
     }()
     /// The logos of the channels, apart: a larger frame would show blurred one
@@ -182,11 +173,7 @@ enum ArtworkLoader {
     static let logoCache: NSCache<NSString, FluxBitmap> = {
         let cache = NSCache<NSString, FluxBitmap>()
         cache.countLimit = 800
-        #if os(iOS)
-        cache.totalCostLimit = 32 * 1024 * 1024
-        #else
         cache.totalCostLimit = 64 * 1024 * 1024
-        #endif
         return cache
     }()
     /// What a picture is decoded for.
@@ -410,7 +397,7 @@ enum ArtworkLoader {
 
     private static func decode(_ data: Data, pixels: Int) -> FluxBitmap? {
         guard !Task.isCancelled, let thumb = thumbnail(data, pixels: pixels), !Task.isCancelled else { return nil }
-        #if os(iOS) || os(tvOS)
+        #if os(tvOS)
         // In the form the screen draws, made here: it was otherwise made
         // on the thread that moves the selection, as the row arrived.
         return FluxBitmap(UIImage(cgImage: thumb).preparingForDisplay()?.cgImage ?? thumb)

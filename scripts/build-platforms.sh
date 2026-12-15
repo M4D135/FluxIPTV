@@ -2,25 +2,24 @@
 set -euo pipefail
 
 if [[ $# -gt 1 ]]; then
-  printf 'Usage: %s [macOS|iOS|tvOS|tvOS-device]\n' "$0" >&2
+  printf 'Usage: %s [macOS|tvOS|tvOS-device]\n' "$0" >&2
   exit 64
 fi
 if [[ $# -eq 1 ]]; then
   case "$1" in
-    macOS|iOS|tvOS|tvOS-device) ;;
-    *) printf 'Plateforme inconnue : %s. Choisir macOS, iOS, tvOS ou tvOS-device.\n' "$1" >&2; exit 64;;
+    macOS|tvOS|tvOS-device) ;;
+    *) printf 'Plateforme inconnue : %s. Choisir macOS, tvOS ou tvOS-device.\n' "$1" >&2; exit 64;;
   esac
 fi
 
 cd "$(dirname "$0")/.."
 mkdir -p build/logs build/results
 build_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-for target in macOS iOS tvOS tvOS-device; do
+for target in macOS tvOS tvOS-device; do
   project=FluxIPTV.xcodeproj
   configuration=Debug
   case "$target" in
     macOS) scheme=FluxIPTV; destination='platform=macOS';;
-    iOS) scheme=FluxIPTViOS; destination='generic/platform=iOS Simulator';;
     tvOS) project=FluxIPTV-AppleTV.xcodeproj; scheme=FluxIPTVTV; destination='generic/platform=tvOS Simulator';;
     tvOS-device) project=FluxIPTV-AppleTV.xcodeproj; scheme=FluxIPTVTV; destination='generic/platform=tvOS'; configuration=Release;;
   esac

@@ -15,10 +15,6 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
     case macAppleSilicon
     /// A Mac with an Intel processor.
     case macIntel
-    /// An iPhone or an iPad with less than 4 GB.
-    case mobileModest
-    /// An iPhone or an iPad with 4 GB or more.
-    case mobile
     /// A machine this version does not know: drawn as the most demanding
     /// known one of its kind would be.
     case unknown
@@ -37,12 +33,10 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
             return .appleTV4K
         case .macOS:
             return appleSilicon ? .macAppleSilicon : .macIntel
-        case .iOS:
-            return memory >= 3_800_000_000 ? .mobile : .mobileModest
         }
     }
 
-    public enum Platform: Sendable { case tvOS, macOS, iOS }
+    public enum Platform: Sendable { case tvOS, macOS }
 
     /// The model identifier, `AppleTV5,3` or `Mac14,2`; a simulator names
     /// the one it stands for.
@@ -58,12 +52,11 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
 
     /// The machine the application runs on.
     public static let current: FluxDeviceClass = {
+        #if os(tvOS) || os(macOS)
         #if os(tvOS)
         let platform = Platform.tvOS
-        #elseif os(macOS)
-        let platform = Platform.macOS
         #else
-        let platform = Platform.iOS
+        let platform = Platform.macOS
         #endif
         #if arch(arm64)
         let silicon = true
@@ -72,6 +65,10 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
         #endif
         return classify(machine: machine, memory: ProcessInfo.processInfo.physicalMemory,
                         platform: platform, appleSilicon: silicon)
+        #else
+        // The core alone, on Linux for its tests: no screen to draw.
+        return .unknown
+        #endif
     }()
 
     /// The number before the comma of a model identifier.
@@ -92,8 +89,7 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
     public var recommended: FluxQualityPreset {
         switch self {
         case .appleTVHD: .fluid
-        case .mobileModest: .balanced
-        case .appleTV4KFirst, .appleTV4K, .macAppleSilicon, .macIntel, .mobile, .unknown: .quality
+        case .appleTV4KFirst, .appleTV4K, .macAppleSilicon, .macIntel, .unknown: .quality
         }
     }
 
@@ -102,16 +98,16 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
     /// 1600 on the first Apple TV 4K and an Intel Mac, 1920 elsewhere.
     public var pictureWidth: Int {
         switch self {
-        case .appleTVHD, .mobileModest: 1280
+        case .appleTVHD: 1280
         case .appleTV4KFirst, .macIntel: 1600
-        case .appleTV4K, .macAppleSilicon, .mobile, .unknown: 1920
+        case .appleTV4K, .macAppleSilicon, .unknown: 1920
         }
     }
 
     /// The slowest machines that take the app: the selection rests a little
     /// longer on them before the picture of its title is composed, so that
     /// a run through a list does not decode pictures nobody stops on.
-    public var modest: Bool { self == .appleTVHD || self == .mobileModest }
+    public var modest: Bool { self == .appleTVHD }
 
     public var title: String {
         switch self {
@@ -120,8 +116,6 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
         case .appleTV4K: "Apple TV 4K"
         case .macAppleSilicon: "Mac à puce Apple"
         case .macIntel: "Mac Intel"
-        case .mobileModest: "iPhone ou iPad (moins de 4 Go)"
-        case .mobile: "iPhone ou iPad"
         case .unknown: "Appareil récent"
         }
     }

@@ -26,10 +26,6 @@ struct RemoteKeySettings: View {
                        selection: Binding(get: { keys.activeProfile }, set: { keys.activeProfile = $0 }))
             Text("Les affectations sont conservées séparément pour chaque profil. Seules les touches transmises par le système peuvent être détectées.")
                 .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            #if os(iOS)
-            Text("Connectez un clavier matériel pour détecter et utiliser ses touches.")
-                .font(Desk.font(.caption)).foregroundStyle(.secondary)
-            #endif
             ForEach(keys.availableActions) { action in
                 Button { keys.learn(action) } label: {
                     HStack(spacing: Desk.pt(16)) {

@@ -25,7 +25,7 @@ struct FluxPlatformRelease: Codable, Equatable {
     }
 }
 
-#if (os(iOS) || os(tvOS)) && !FLUX_APP_STORE
+#if os(tvOS) && !FLUX_APP_STORE
 import SwiftUI
 
 @MainActor
@@ -79,9 +79,6 @@ private enum FluxReleaseCheck {
 
 private struct FluxUpdatePrompt: ViewModifier {
     @Binding var offer: FluxPlatformRelease?
-    #if os(iOS)
-    @Environment(\.openURL) private var openURL
-    #endif
 
     func body(content: Content) -> some View {
         content.fluxDecision(updateDecision) { _ in offer = nil }
@@ -91,11 +88,7 @@ private struct FluxUpdatePrompt: ViewModifier {
         guard let release = offer else { return nil }
         var message = "Dock IPTV " + release.version + " (" + String(release.build) + ")"
         var choices: [FluxDecision.Choice] = []
-        #if os(iOS)
-        choices.append(.init("download", InterfaceLanguage.text("Télécharger la mise à jour")) {
-            openURL(URL(string: "https://flux.estrasse.fr/applications.html")!)
-        })
-        #elseif os(tvOS)
+        #if os(tvOS)
         message += "\n" + InterfaceLanguage.text("Pour mettre à jour Dock IPTV sur votre Apple TV, ouvrez flux.estrasse.fr/applications.html sur votre ordinateur.")
         #endif
         choices.append(.init("later", InterfaceLanguage.text("Plus tard"), role: .cancel))

@@ -20,8 +20,9 @@ args = parser.parse_args()
 web = Path(__file__).resolve().parents[2] / "web"
 release = json.loads((web / "version.json").read_text())
 version = release["version"]
+# Five packages since the 0.9.73: no LG television any more (David, 15/12/2026).
 files = ["FLUX-macOS.zip", "FLUX-Windows-x64.zip", f"flux-iptv_{version}_amd64.deb",
-         "FLUX-Android.apk", "FLUX-tvOS-non-signe.ipa", "FLUX-LG-webOS.ipk"]
+         "FLUX-Android.apk", "FLUX-tvOS-non-signe.ipa"]
 paths = [args.packages / name for name in files]
 if any(not path.is_file() for path in (paths[:1] if args.appcast_only else paths)):
     parser.error("Un fichier de distribution manque.")

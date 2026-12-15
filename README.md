@@ -1,12 +1,8 @@
 # Dock IPTV (anciennement FLUX IPTV)
 
-[Ouvrir Dock IPTV dans le navigateur](https://flux.estrasse.fr/). Chacun ajoute sa source dans **Réglages › Sources**. Les identifiants restent dans l’onglet. La lecture et le chargement du catalogue se font directement auprès du fournisseur en HTTP ou HTTPS. Si vous saisissez une adresse Xtream HTTP sur le site public, Dock IPTV vérifie d’abord si le fournisseur accepte HTTPS, puis se connecte en HTTPS quand cet accès est disponible. Le catalogue de démonstration s’ouvre depuis les mêmes réglages.
+Dock IPTV s’installe sur **macOS, Apple TV, Android TV, Windows et Linux**, depuis [flux.estrasse.fr](https://flux.estrasse.fr/), le site des téléchargements. Chacun ajoute sa source dans **Réglages › Sources** ; la lecture et le chargement du catalogue se font directement auprès du fournisseur. Depuis la 0.9.73, il n’y a plus de version pour iPhone et iPad, ni pour les télévisions LG, ni d’application dans le navigateur : « on garde macosx, appletv, androidtv, windows, linux […] web juste le site de telechargement » (David, 15/12/2026).
 
-**Fournisseur accessible uniquement en HTTP sur téléphone** — Activez le profil WireGuard qui donne accès au VPS puis ouvrez [Dock IPTV sur le VPN](http://10.66.66.1/flux/). Dans **Charger une liste › Xtream Codes**, saisissez l’adresse du serveur, l’identifiant et le mot de passe. Le tunnel protège la page et le navigateur joint directement le fournisseur. Une source qui ne propose que HTTP transmet les identifiants en clair sur cette dernière liaison. Le fournisseur doit autoriser la lecture depuis le navigateur (CORS).
-
-
-
-Application native SwiftUI pour macOS, iOS et tvOS.
+Application native SwiftUI pour macOS et tvOS. Android TV, Windows et Linux embarquent la page de `web/` dans leur application.
 
 **La 0.9.18 montre la télévision en vignettes, comme Canal+.** Chaque chaîne a sa vignette : son image en 16:9, son numéro, puis son nom et son groupe dessous, plus petits et plus fins que les lignes de la liste. L’aperçu démarre dans la vignette sélectionnée, après une seconde, avec « EN DIRECT » : le panneau d’aperçu de droite disparaît, et la colonne de gauche reste. La vignette sélectionnée grandit de 8 %, comme les icônes du dock. Le cadre ne tient que des rangées entières, sur toute sa hauteur : sur un téléviseur, cinq vignettes par rangée sur quatre rangées sans le dock, six la colonne repliée, quatre sur trois avec le dock. OK regarde la chaîne, un appui long ouvre les favoris et les listes, et « Droite » au bout d’une rangée passe à la suivante. Sur l’Apple TV, toutes les touches grandissent, s’inclinent et brillent sous la télécommande, comme les jaquettes : celles du bureau, du haut des écrans, de la fiche d’un film ou d’une série, et du lecteur. **L’interface s’affine, au profit du fond et des jaquettes**, sur les films, les séries, la télévision, les favoris, la recherche et les Réglages : la colonne de gauche passe de 410 à 340 points de large et ses lignes de 56 à 50 points de haut ; la recherche de 83 à 52 points de haut, et 600 points de large au plus ; les touches du haut et du pied d’une page de 62 à 44 points ; le nom de l’écran de 30 à 27 points.
 
@@ -206,39 +202,6 @@ Ce qui a le focus grossit et **suit le pouce posé sur la télécommande** : la 
 
 Une demande de focus faite avant que le contrôle puisse la recevoir est refusée par le système, d’autant plus souvent que l’appareil est lent, et se lit pourtant comme accordée. Les contrôles du lecteur, l’image nue et les titres du catalogue disent eux-mêmes quand ils ont la télécommande : la demande est répétée jusque-là, au retour d’une fiche, d’une série, d’un message ou d’un flux.
 
-## iPhone et iPad
-
-La disposition de la 0.8.9 est conservée : bandeau TV, Films, Séries et Recherche, fiches plein écran, feuilles pour les catégories, les pays, les listes et les sources. Le tableau ci-dessous décrit cette disposition.
-
-| Écran | Commande | Résultat |
-|---|---|---|
-| Catalogue | Directions | Déplacer la sélection |
-| Film | Valider | Ouvrir sa fiche plein écran |
-| Série | Valider | Ouvrir le rayon de ses saisons |
-| Saison | Valider | Afficher la fiche et les épisodes |
-| Fiche | Directions, puis Valider | Lecture, description complète, favoris ou retour |
-| Fiche | Lecture/Pause | Lire le film ou l’épisode sélectionné |
-| Épisodes | Gauche / Droite, puis Valider | Choisir et lire l’épisode |
-| Fiche | Retour / Menu | Retrouver la sélection dans le catalogue ou le rayon |
-| Chaînes TV | Rester sur une vignette | Démarrer l’aperçu après le délai choisi |
-| Chaînes TV | Droite, vers Regarder, Favoris ou le son | Garder l’aperçu de la chaîne |
-| Chaînes TV | Valider | Regarder la chaîne en plein écran |
-| Catalogue | Appui long | Ouvrir les favoris et listes |
-
-Sur Apple TV comme sur le Mac, **Réglages → Graphismes** règle l’affichage comme dans un jeu. En tête, l’appareil détecté et le préréglage conseillé pour lui. Quatre tuiles :
-- **Automatique** suit l’appareil : Fluide pour une Apple TV HD, Équilibré pour la première Apple TV 4K et un Mac Intel, Qualité pour les autres. C’est le réglage d’une nouvelle installation. À la mise à jour depuis la 0.9.3, il ne s’applique que si rien n’avait été coupé à la main : un verre, des mouvements, des fonds ou un aperçu coupés restent tels quels ;
-- **Fluide** coupe le verre, les mouvements et l’aperçu automatique ; depuis la 0.9.11, il garde les fonds, des images fixes décodées une fois à la taille de l’écran ;
-- **Équilibré** garde le verre, les fonds et les aperçus, sans les mouvements ni le reflet du panneau ;
-- **Qualité** garde tout.
-
-Chaque réglage reste modifiable plus bas : Liquid Glass, Mouvements de la sélection (Apple TV), **Repère du panneau actif** (Aucun, Liseré, ou Liseré et reflet), Afficher les fonds, puis l’aperçu des chaînes et son délai. En changer un quitte Automatique. Quand ils ne suivent plus aucun préréglage, la page l’écrit (« Personnalisé… »).
-
-Sur Apple TV, le verre et les mouvements sont actifs au départ sur tous les modèles. **Liquid Glass** : les panneaux en verre, comme sur le Mac. tvOS réserve son propre verre à l’Apple TV 4K de 2ᵉ génération et aux suivantes ; sur l’Apple TV HD et sur la première Apple TV 4K, les panneaux sont dessinés avec le flou du système, sous une teinte légère et un liseré clair, et ce qui est derrière une fiche est assombri au lieu d’être flouté. Coupé, les panneaux sont des surfaces sombres. Le modèle est lu sur l’appareil.
-
-**Mouvements de la sélection** : ce qui est sélectionné grandit, et les icônes du dock glissent ; coupés, la sélection s’affiche d’un coup. Depuis la 0.9.20, l’inclinaison et le reflet sous le pouce utilisent [l’effet de survol natif de tvOS](https://developer.apple.com/documentation/swiftui/hovereffect/highlight), disponible depuis tvOS 17. L’application conserve la navigation native de la télécommande. L’effet respecte aussi **Réduire les animations** et s’arrête lorsque la scène devient inactive. Le ressenti du pavé tactile doit être vérifié avec une vraie Siri Remote ; une capture du simulateur ne le mesure pas. Depuis la 0.9.10, le calcul de l’application est mesuré sur une Apple TV 4K de 1re génération ; le dessin des couches reste à mesurer sur l’appareil.
-
-Le délai de l’aperçu des chaînes se règle sur 1, 3, 5 ou 10 secondes : une seconde par défaut partout, Apple TV comprise. Les trois secondes que la 0.9.3 enregistrait sur Apple TV deviennent une seconde ; un autre délai choisi reste.
-
 ## Lecture et commandes flottantes
 
 L’image occupe tout l’écran — sur Apple TV jusqu’aux bords du téléviseur —, sans dock ni navigation. Ce qui s’écrit par-dessus tient en deux endroits. En haut : **Retour**, le titre, et dessous « En direct », le numéro et la catégorie d’une chaîne, ou l’année, la durée et le genre d’un film ; à droite, l’heure. En bas : une barre de verre, sur le modèle du dock, dont chaque touche porte son nom.
@@ -261,7 +224,7 @@ Une chaîne s’ouvre comme sur un téléviseur : son image, nue, et au pied de 
 
 ### Zapper sans quitter l’image
 
-Pendant une chaîne en direct, la liste des chaînes vient se poser à gauche de l’image, en verre, sans arrêter la lecture : bord gauche de la fenêtre au pointeur, touche **Chaînes** des commandes, ou **←** quand les commandes sont masquées — sur Mac, iPad et Apple TV. Elle prend la place des commandes. **↑ ↓** choisissent, sans limite : la liste tourne sa page toutes les soixante chaînes. **Entrée** ou **OK** change de chaîne, la liste restant ouverte pour continuer ; sur Apple TV, **Lecture/Pause** fait de même. **← →** passent à la catégorie voisine, **Échap**, **Menu** ou un clic à côté referme : les commandes reviennent sur la touche Chaînes si elle avait ouvert la liste, sinon l’image reste nue. La liste s’ouvre sur la chaîne regardée et se retire seule après douze secondes sans geste, deux secondes après que le pointeur l’a quittée. Sans la liste, **↑** et **↓** zappent toujours directement, sous le bandeau de la chaîne, et **Suivante** garde la sélection pour continuer. Les noms longs d’une liste de lecture y tiennent entiers : la liste est plus large, et un nom rétrécit avant d’être coupé.
+Pendant une chaîne en direct, la liste des chaînes vient se poser à gauche de l’image, en verre, sans arrêter la lecture : bord gauche de la fenêtre au pointeur, touche **Chaînes** des commandes, ou **←** quand les commandes sont masquées — sur Mac et Apple TV. Elle prend la place des commandes. **↑ ↓** choisissent, sans limite : la liste tourne sa page toutes les soixante chaînes. **Entrée** ou **OK** change de chaîne, la liste restant ouverte pour continuer ; sur Apple TV, **Lecture/Pause** fait de même. **← →** passent à la catégorie voisine, **Échap**, **Menu** ou un clic à côté referme : les commandes reviennent sur la touche Chaînes si elle avait ouvert la liste, sinon l’image reste nue. La liste s’ouvre sur la chaîne regardée et se retire seule après douze secondes sans geste, deux secondes après que le pointeur l’a quittée. Sans la liste, **↑** et **↓** zappent toujours directement, sous le bandeau de la chaîne, et **Suivante** garde la sélection pour continuer. Les noms longs d’une liste de lecture y tiennent entiers : la liste est plus large, et un nom rétrécit avant d’être coupé.
 
 ### Réglages pendant la lecture
 
@@ -283,7 +246,7 @@ L’archive contient les sources et l’installateur Mac, pas un binaire Apple p
 2. Décompresser, puis ouvrir **Installer Dock IPTV.command**. L’installateur compile sur ce Mac et vérifie le démarrage ; cette vérification ne remplace pas un essai de lecture.
 3. Vérifier **Dock IPTV** et sa version en bas de la colonne de Réglages.
 
-Prérequis de déploiement : macOS 14, iOS 17 ou tvOS 17. Installer Xcode complet pour compiler ; le verre natif demande la version 26 des systèmes, les versions antérieures reçoivent un matériau translucide. Sur iPhone/iPad ou Apple TV, ouvrir `FluxIPTV.xcodeproj`, choisir **FluxIPTViOS** ou **FluxIPTVTV**, puis renseigner l’équipe de signature pour un appareil physique.
+Prérequis de déploiement : macOS 14 ou tvOS 17. Installer Xcode complet pour compiler ; le verre natif demande la version 26 des systèmes, les versions antérieures reçoivent un matériau translucide. Pour une Apple TV, ouvrir `FluxIPTV-AppleTV.xcodeproj`, choisir **FluxIPTVTV**, puis renseigner l’équipe de signature pour un appareil physique.
 
 Sur Mac, le mode automatique emploie AVPlayer pour HLS et le décodeur intégré VLCKit 3.7.3 pour MKV et MPEG-TS. VLC externe reste disponible. Les identifiants d’application et les préférences existantes sont conservés. Lire `LISEZ-MOI INSTALLATION.txt` pour les détails de signature et de Trousseau.
 
@@ -305,7 +268,7 @@ Ce que demandent la revue d’Apple et App Store Connect, ce que la 0.9.4 a corr
 
 Le dépôt complet est [M4D135/FluxIPTV](https://github.com/M4D135/FluxIPTV). Le workflow [Swift / Apple platforms](https://github.com/M4D135/FluxIPTV/actions/workflows/ci.yml) se lance à chaque push sur `main`, sur les branches `work/three-rooms-*`, lors des pull requests ou à la demande.
 
-Actions exécute les tests du cœur, vérifie les deux projets générés, puis compile séparément macOS, iOS Simulator, tvOS Simulator et tvOS ARM64 pour appareil. Un job indépendant prépare le pack complet des sources du commit exécuté, avec son empreinte SHA-256. Voir [docs/CI.md](docs/CI.md).
+Actions exécute les tests du cœur, vérifie les deux projets générés, puis compile séparément macOS, tvOS Simulator et tvOS ARM64 pour appareil. Un job indépendant prépare le pack complet des sources du commit exécuté, avec son empreinte SHA-256. Voir [docs/CI.md](docs/CI.md).
 
 ### Vérifications locales
 
@@ -317,10 +280,8 @@ bash scripts/test-programme-guide-store.sh
 bash scripts/test-tvos-catalog-ui.sh
 bash scripts/test-keychain-interaction.sh
 bash scripts/check-keychain-platform.sh tvOS
-bash scripts/check-keychain-platform.sh iOS
 bash scripts/test-catalog-ui.sh
 bash scripts/build-platforms.sh macOS
-bash scripts/build-platforms.sh iOS
 bash scripts/build-platforms.sh tvOS
 bash scripts/build-platforms.sh tvOS-device
 ```

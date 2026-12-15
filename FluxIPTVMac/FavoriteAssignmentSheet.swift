@@ -20,7 +20,6 @@ struct FavoriteAssignmentSheet: View {
     /// What takes the title away waits for a second press.
     @State private var confirming = false
     @FocusState private var nameFocused: Bool
-    #if !os(iOS)
     /// Control under the remote or the keys: each one draws its own highlight.
     @FocusState private var focus: String?
     @FocusState private var sectionFocused: Bool
@@ -31,7 +30,6 @@ struct FavoriteAssignmentSheet: View {
     /// the folder it is made in, nil for the bar itself.
     @State private var creatingFolder = false
     @State private var folderParent: String?
-    #endif
     #if os(macOS)
     @State private var hovered: String?
     /// The ring of the keys shows once a key has been used.
@@ -41,11 +39,7 @@ struct FavoriteAssignmentSheet: View {
     private var lists: [FavoritePreset] { library.presets.lists(for: item.kind) }
 
     var body: some View {
-        #if os(iOS)
-        standard.onChange(of: item.id) { _, _ in initialize() }
-        #else
         desk.onChange(of: item.id) { _, _ in initialize() }
-        #endif
     }
 
     private func press(_ action: TitleAction) {
@@ -70,9 +64,7 @@ struct FavoriteAssignmentSheet: View {
         creating = false
         newName = ""
         validationError = nil
-        #if !os(iOS)
         focus = "create"
-        #endif
     }
 
     private func initialize() {
@@ -80,16 +72,13 @@ struct FavoriteAssignmentSheet: View {
         newName = ""
         validationError = nil
         confirming = false
-        #if !os(iOS)
         dockChoice = dockChoices.firstIndex { $0.id == dockPreferred } ?? 0
         creatingSection = false
         newSection = ""
         creatingFolder = false
         folderParent = nil
-        #endif
     }
 
-    #if !os(iOS)
     // MARK: Desk: the same panel on a television and on a Mac
 
     /// The sections of the bar, then its folders, each followed by those
@@ -486,64 +475,11 @@ struct FavoriteAssignmentSheet: View {
         else if id == "dock-parent" { cycleFolderParent() }
     }
     #endif
-    #endif
 
-    #if os(iOS)
-    private var standard: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Favoris et listes").font(.title2.bold())
-            Text(item.name).font(.headline).lineLimit(3)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if !actions.isEmpty {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
-                            ForEach(actions) { action in
-                                Button { press(action) } label: {
-                                    TitleActionLabel(title: label(of: action), symbol: action.symbol, asks: action.kind == .hide && confirming, focused: false)
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("favorite-action-\(action.id)")
-                            }
-                        }
-                        .padding(.bottom, 8)
-                    }
-                    ForEach(lists) { preset in
-                        Button { toggle(preset) } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: library.isFavorite(item, in: preset.id) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(library.isFavorite(item, in: preset.id) ? Color.cyan : Color.secondary)
-                                Text(LocalizedStringKey(preset.name)).frame(maxWidth: .infinity, alignment: .leading)
-                                if preset.isDefault { Image(systemName: "star.fill").foregroundStyle(.yellow) }
-                            }.padding(12)
-                        }.buttonStyle(.bordered)
-                            .accessibilityValue(library.isFavorite(item, in: preset.id) ? "Sélectionnée" : "Non sélectionnée")
-                    }
-                    Button {
-                        creating.toggle(); validationError = nil
-                        nameFocused = creating
-                    } label: {
-                        Label(creating ? "Annuler la nouvelle liste" : "Créer une nouvelle liste", systemImage: creating ? "minus.circle" : "plus.circle")
-                    }.buttonStyle(.bordered)
-                    if creating {
-                        TextField("Nom de la nouvelle liste", text: $newName)
-                            .fluxFieldStyle().focused($nameFocused).submitLabel(.done).onSubmit(createList)
-                        Button("Créer", action: createList).buttonStyle(.bordered)
-                        Text("Le contenu sera également ajouté à cette nouvelle liste.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }.padding(.vertical, 4)
-            }
-            if let validationError { Text(LocalizedStringKey(validationError)).font(.callout).foregroundStyle(.orange) }
-        }.padding(20)
-            .onAppear { initialize() }
-    }
-    #endif
 
 
 }
 
-#if !os(iOS)
 /// A control of the panel takes the remote of a television, and on a Mac
 /// the keys that walk the panel.
 private struct PanelFocus: ViewModifier {
@@ -559,4 +495,3 @@ private struct PanelFocus: ViewModifier {
     }
 }
 
-#endif

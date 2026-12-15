@@ -11,16 +11,15 @@ Pour les éditions payantes macOS et tvOS, la génération du projet de distribu
 | Tests du cœur | Swift 6.2 sur Linux, garde syntaxique et déclarations SwiftUI, présence des fonds dessinés et cohérence des projets Xcode partagé et Apple TV générés | Journal des tests et vérifications |
 | Reprise et récupération vidéo | Banc macOS indépendant sur le moteur AVPlayer (`--engine native`), avec vérification des images et de l’audio après reprise, interruption et changement de média | Versions d'outils et journal `playback-resume-native.log` |
 | macOS | Compilation Xcode de `FluxIPTV`, signature désactivée | Journal, résultat `.xcresult` |
-| iOS | Compilation Xcode de `FluxIPTViOS` pour simulateur | Journal, résultat `.xcresult` |
 | tvOS | Compilation de `FluxIPTV-AppleTV.xcodeproj`, schéma `FluxIPTVTV`, pour simulateur | Journal, résultat `.xcresult` |
 | tvOS pour appareil | Compilation ARM64 Release optimisée du même projet Apple TV, en module entier et sans symboles, signature désactivée | Journal, résultat `.xcresult` |
 | Pack des sources | Archive de tous les fichiers suivis par Git dans le commit exécuté | ZIP complet, SHA-256 et identifiant du commit |
 
 Les étapes de conditionnement et de conservation des applications exigent un dépôt privé et la réussite des étapes précédentes du job. Sur le dépôt public, les artefacts disponibles sont les diagnostics et le pack de sources. Le workflow Desktop construit ses paquets pour les essais Windows et Linux sans les téléverser.
 
-Les quatre compilations Apple sont indépendantes : l’échec de l’une n’annule pas les autres. Le job du pack des sources est lui aussi indépendant. Un pack disponible ne signifie donc pas que tous les tests ou toutes les compilations sont réussis.
+Les trois compilations Apple sont indépendantes : l’échec de l’une n’annule pas les autres. Le job du pack des sources est lui aussi indépendant. Un pack disponible ne signifie donc pas que tous les tests ou toutes les compilations sont réussis.
 
-Les jobs Apple utilisent l’image `macos-26-intel` et Xcode **26.3** explicitement sélectionné. Une garde refuse un SDK macOS, iOS Simulator, tvOS Simulator ou tvOS pour appareil antérieur à 26. Cela empêche une compilation apparemment réussie avec l’ancien Xcode 16 de retirer silencieusement le code Liquid Glass. La version de Swift, de Xcode et des SDK est jointe aux diagnostics.
+Les jobs Apple utilisent l’image `macos-26-intel` et Xcode **26.3** explicitement sélectionné. Une garde refuse un SDK macOS, tvOS Simulator ou tvOS pour appareil antérieur à 26. Cela empêche une compilation apparemment réussie avec l’ancien Xcode 16 de retirer silencieusement le code Liquid Glass. La version de Swift, de Xcode et des SDK est jointe aux diagnostics.
 
 Le job indépendant `AVPlayer resume and recovery` exécute
 `scripts/test-playback-resume.sh --engine native` avec les mêmes sources du
@@ -57,7 +56,7 @@ Jusqu’à la 0.9.9, le job macOS exécutait aussi deux bancs du lecteur des ban
 
 `scripts/test-tvos-catalog-ui.sh` utilise un simulateur isolé, des données locales et les vues du produit. Le job de compilation tvOS passe `FLUX_TVOS_CAPTURES=all` et conserve toutes les captures, dont les trois démarrages à froid du catalogue restauré. Chaque lancement écrit son propre rapport. Le contrôleur attend jusqu’à 30 s que l’application prépare ses données et commence ses observations, puis jusqu’à 30 s pour le résultat. La fixture conserve ses 80 observations maximales avec vérifications d’identité, recouvrement, visibilité et stabilité du focus natif. Un simple signal de démarrage ne valide aucune capture. Sans sélection de captures ni de tests, le script local enchaîne les deux suites.
 
-`scripts/test-keychain-interaction.sh` vérifie le pont de compatibilité Mac sans accéder aux identifiants. `scripts/check-keychain-platform.sh` type-vérifie le code réel avec les SDK iOS/tvOS et les avertissements traités comme erreurs. tvOS utilise le petit pont C vers la constante publique de refus d’interaction ; iOS utilise LAContext. La dépréciation est isolée à la fonction de compatibilité, jamais masquée sur tout le projet.
+`scripts/test-keychain-interaction.sh` vérifie le pont de compatibilité Mac sans accéder aux identifiants. `scripts/check-keychain-platform.sh` type-vérifie le code réel avec les SDK tvOS et les avertissements traités comme erreurs. tvOS utilise le petit pont C vers la constante publique de refus d’interaction ; iOS utilise LAContext. La dépréciation est isolée à la fonction de compatibilité, jamais masquée sur tout le projet.
 
 Les tests du cœur couvrent aussi le dock (ordre enregistré, agrandissement sans chevauchement et sans saut, séparateurs qui gardent leur place sans grossir, navigation selon le bord), ce que le dock garde (raccourcis, sections nommées une seule fois, récents bornés, dossiers, barre trop longue qui perd ses récents puis range ses derniers raccourcis dans un dossier, source retirée, rien d’autre que des identifiants et des noms dans ce qui est enregistré), l’historique que parcourt Retour jusqu’à l’accueil, les zones de l’écran (chacune atteignable depuis chaque autre, pour chaque bord du dock), la navigation du bureau entre colonne, grille et actions, et la détection de la langue des films et des séries dans les étiquettes de titre et de catégorie.
 
@@ -191,7 +190,7 @@ Le job de captures de la CI complète garde les journaux et JSON dans `apple-tex
 3. Dans **Artifacts**, télécharger le pack des sources ou les diagnostics de la plateforme voulue.
 4. Pour le pack des sources, comparer l’empreinte du ZIP au fichier SHA-256 fourni et consulter le fichier indiquant le commit.
 
-Les archives d’applications conservent leur structure et leurs permissions. Le build macOS n’est pas une distribution signée ou notariée. Les builds iOS et tvOS Simulator ciblent les simulateurs. Le build tvOS pour appareil est non signé ; ouvrir `FluxIPTV-AppleTV.xcodeproj` et sélectionner une équipe de signature pour l’installation sur une vraie Apple TV.
+Les archives d’applications conservent leur structure et leurs permissions. Le build macOS n’est pas une distribution signée ou notariée. Le build tvOS Simulator cible le simulateur. Le build tvOS pour appareil est non signé ; ouvrir `FluxIPTV-AppleTV.xcodeproj` et sélectionner une équipe de signature pour l’installation sur une vraie Apple TV.
 
 ## Relancer
 
@@ -201,7 +200,6 @@ Pour lancer localement les mêmes compilations Apple depuis un Mac disposant de 
 
 ```bash
 bash scripts/build-platforms.sh macOS
-bash scripts/build-platforms.sh iOS
 bash scripts/build-platforms.sh tvOS
 bash scripts/build-platforms.sh tvOS-device
 ```
