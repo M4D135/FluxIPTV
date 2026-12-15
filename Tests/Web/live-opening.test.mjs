@@ -180,33 +180,3 @@ test("a channel whose server hangs up is asked for again, and the end of a film 
   assert.equal(film.said.includes("Reconnexion…"), false);
   film.player.stop();
 });
-
-test("une mémoire de zapping partielle ne bloque pas le démarrage et reste bornée dès la lecture", () => {
-  const a = { source:"fixture", id:"1", group:"A" }, b = { ...a, id:"2", group:"B" };
-  const key = item => digest(item.source + "\n" + item.id);
-  const memory = liveMemory(() => ({ channels: [null, [key(a),"ts/native/"], [key(b),"hls/hls/"]], groups: {} }), undefined, 1);
-  assert.equal(memory.choice(a), null);
-  assert.equal(memory.choice(b), "hls/hls/");
-  assert.ok(memory.remember(a, "ts/ts/"));
-  assert.equal(memory.choice(b), null);
-  assert.equal(liveMemory(() => ({ channels: "illisible", groups:[null] })).choice(a), null);
-});
-
-test("une radio lue par la page se reconnecte après une coupure et retient son lecteur", t=>{
-  t.mock.timers.enable({apis:["setTimeout","setInterval"]});
-  const v=new Video(), memory=liveMemory(), channel={source:"demo",id:"fm",group:"Radio"};
-  const p=createPlayer(v,()=>{},()=>5,()=>15,()=>[],memory);
-  t.after(()=>p.stop());
-  const address="https://media.invalid/radio.mp3";
-  p.play(address,true,[],0,true,channel);
-  Object.assign(v,{readyState:4,paused:false,videoWidth:0,currentTime:1,duration:Infinity});
-  v.onloadeddata();
-  v.dispatchEvent(new Event("playing"));
-  v.ended=true;
-  v.dispatchEvent(new Event("ended"));
-  t.mock.timers.tick(1);
-  assert.equal(p.report().reconnections,1);
-  assert.equal(v.dataset.failed,undefined);
-  assert.equal(v.src,address);
-  assert.equal(memory.choice(channel),"other/native/");
-});

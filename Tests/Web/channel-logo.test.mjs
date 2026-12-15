@@ -141,30 +141,3 @@ test("une liste M3U garde l’identifiant de guide de ses chaînes", () => {
   assert.equal(rows[2].guide, undefined, "un film n’a pas de guide");
   assert.equal(rows[0].art, "https://x.invalid/tf1.png");
 });
-test("une adresse fournie comme nom ou identifiant de chaîne ne devient jamais un nom de logo", () => {
-  for (const title of ["https://tv.invalid/1","FR: https://tv.invalid/live", "//tv.invalid/media", "FR: https%3A%2F%2Ftv.invalid"]) {
-    assert.equal(logoAddress({kind:"live",title},()=>"fr"),null);
-  }
-  assert.equal(logoAddress({kind:"live",guide:"https://site.fr",title:"Inconnue"},()=>"fr"),null);
-});
-
-test("deux tuiles en échec pour le même logo ne chassent pas une autre chaîne du cache", () => {
-  const a=BASE+"france/a-fr.png", b=BASE+"france/b-fr.png";
-  assert.deepEqual(rememberMiss([a,b],b,2),[a,b]);
-  assert.deepEqual(rememberMiss([a,b,b],a,2),[b,a]);
-});
-
-test("le code pays apparent d’une adresse de chaîne ne rend pas son chemin public",()=>{
-  for (const title of ["//fr.invalid/live/demo/5", "/live/demo/2.ts", "FR: /series/demo/7",
-      "https%253A%252F%252Ftv.invalid/2", "http:\\\\tv.invalid\\4", "https:/tv.invalid/4"]) {
-    assert.equal(logoAddress({kind:"live",title},()=>"fr"),null);
-  }
-  assert.equal(logoAddress({kind:"live",title:"//fr.invalid/live/demo/5",guide:"M6.fr"}),BASE+"france/m6-fr.png");
-});
-
-test("les chemins relatifs après un pays et les requêtes Xtream ne servent pas de logo",()=>{
-  for (const title of ["FR: live/demo/4.ts","|FR| series/demo/1", "FR: get.php?username=demo"]) {
-    assert.equal(logoAddress({kind:"live",title},()=>"fr"),null);
-  }
-  assert.ok(logoAddress({kind:"live",title:"FR: Live / Paris"},()=>"fr"));
-});

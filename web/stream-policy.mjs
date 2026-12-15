@@ -6,13 +6,6 @@
 // When a stream is asked for again after its provider hung up, froze or ended too early: at once,
 // then ever more spaced, one connection at a time for a provider that counts them.
 const steps = [0, 1500, 3000, 6000, 12000, 20000, 30000];
-
-// Inspect the whole provider label before a country prefix or punctuation is removed.
-export function namesStream(value) {
-  const text = String(value ?? "").replace(/\\|%(?:25)*(?:2f|5c)/gi, "/");
-  return /\/\/|https?:\/|\b(?:live|movie|series|timeshift)\/[^\s/]+\//i.test(text) ||
-    /(?:^|[?&]|%(?:25)*(?:3f|26))(?:username|password)(?:=|%(?:25)*3d)/i.test(text);
-}
 /** The wait before the attempt `attempt` (0 for the first), in milliseconds. A channel is asked for
     again as long as its viewer stays on it, every 30 s at most; a film gives up after six tries, its
     place kept. Null: give up and say so. */
@@ -54,30 +47,19 @@ export function hlsSettings(live, buffer) {
 const formats = [[/truehd|mlp/, 6], [/e-?ac-?3|ec-?3|eac3|dolby digital plus|dd\+/, 5], [/dts/, 4], [/\bac-?3\b|dolby digital/, 3],
   [/aac|mp4a|opus|flac/, 2], [/mp3|mp2|mpga/, 1]];
 const richness = text => formats.find(([pattern]) => pattern.test(text))?.[1] ?? 0;
-// Android and HLS also report ISO 639-2 codes for the languages of the profile.
-const aliases = { fra:"fr", fre:"fr", eng:"en", deu:"de", ger:"de", spa:"es", ita:"it", por:"pt" };
-export function trackLanguage(value) {
-  const code = String(value || "").trim().toLowerCase().split(/[-_]/)[0];
-  return Object.hasOwn(aliases, code) ? aliases[code] : code;
-}
-export function specialAudio(track) {
-  return track?.description || track?.commentary ||
-    /commentar|commentaire|audio.?descr|description audio|descriptive audio|visually impaired|\bad\b/i.test(track?.label || track?.name || "");
-}
-
 /** The track to start with, by its place in `tracks`: the language wanted first (in the order of
     `languages`; none known keeps the first track's language), then the most channels, then the
     richest format, Atmos above the rest; the order of the stream between equals. Each track:
     `{language, channels, codec, name}`, any of them may be missing. */
 export function bestAudio(tracks, languages = []) {
   if (!Array.isArray(tracks) || !tracks.length) return -1;
-  const wanted = languages.map(trackLanguage).filter(code => code && !["auto","original","off"].includes(code));
-  const own = trackLanguage(tracks[0]?.language);
+  const code = value => String(value || "").toLowerCase().split(/[-_]/)[0];
+  const wanted = languages.map(code).filter(Boolean);
+  const own = code(tracks[0]?.language);
   const place = track => {
-    const language = trackLanguage(track?.language);
+    const language = code(track?.language);
     const at = wanted.indexOf(language);
-    const rank = at >= 0 ? at : language && language === own ? wanted.length : wanted.length + 1;
-    return specialAudio(track) ? rank + wanted.length + 2 : rank;
+    return at >= 0 ? at : language && language === own ? wanted.length : wanted.length + 1;
   };
   const channels = track => {
     const count = Number(track?.channels ?? /(\d)\.(\d)/.exec(String(track?.name || ""))?.slice(1).reduce((a, b) => Number(a) + Number(b), 0));

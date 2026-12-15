@@ -1,18 +1,15 @@
 import { t as uiText } from "./interface-language.mjs";
 import { button, el, namedButton } from "./desktop.mjs";
 import { createPlayer } from "./player.mjs";
-import { filmOf, followTrailers, trailerFilter } from "./trailers.mjs";
-import { trailerRoute } from "./metadata.mjs";
+import { followTrailers } from "./trailers.mjs";
 
 /** The trailer of a film inside its sheet, never the film itself: "extrait du film tu démarres le
     film c nase, on avait dit bande annonce youtube, fallback autre site" (David, 3/12). */
 export function filmPreview(item, dialog, signal, { online = () => true, language = () => "fr", tmdb = () => null, hideWhenNone = false } = {}) {
   // Five seconds, as on the Apple TV: "mets pas 3s extrait film serie, plutot 5s" (David, 2/12).
   const delay = 5000;
-  let timer, frame, cancelled = false, overlay, player, mediaSlot, host, routes = [], search, details, searched = false;
-  const visible = () => !signal.aborted && dialog.open && !document.hidden &&
-    !document.querySelector("dialog[open]:not(#detail-dialog)");
-  let releaseEmbed, active;
+  let timer, frame, cancelled = false, overlay, player, mediaSlot, host, routes = [], followed = false, searched = false;
+  let releaseEmbed;
   // A trailer that does not answer is not tried again in this sheet.
   const failed = new Set(), keyOf = route => route.dailymotion || route.youtube || route.url;
   const left = () => routes.filter(route => !failed.has(keyOf(route)));
@@ -65,14 +62,12 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
   function cancel() {
     cancelled = true;
     clearTimeout(timer);
-    clearTimeout(frame);
-    timer = undefined;
+    cancelAnimationFrame(frame);
     if (!overlay) progress("");
   }
   function close(restore) {
     const current = overlay;
     overlay = null;
-    active = null;
     releaseEmbed?.();
     releaseEmbed = null;
     player?.stop();
@@ -82,22 +77,21 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     progress("");
     nav.replaceChildren();
     setName();
-    if (restore && visible() && trigger.isConnected) trigger.focus();
+    if (restore && dialog.open && trigger.isConnected) trigger.focus();
   }
   function start(automatic, retry = false) {
     cancel();
-    if (!visible() || overlay) return;
+    if (signal.aborted || !dialog.open || overlay || document.querySelector("dialog[open]:not(#detail-dialog)")) return;
     // Asked for by hand, what did not answer is tried once more.
     if (!automatic && !retry && !left().length) failed.clear();
     const trailer = left()[0];
     if (!trailer) return;
-    active = trailer;
     const current = overlay = el("section", null, "film-preview");
     current.setAttribute("aria-label", uiText("Bande-annonce"));
     const next = () => {
       if (overlay !== current) return;
       failed.add(keyOf(trailer));
-      if (left().length) { close(nav.contains(document.activeElement)); start(automatic, true); return true; }
+      if (left().length) { close(false); start(automatic, true); return true; }
       return false;
     };
     const screen = el("div", null, "preview-screen");
@@ -114,7 +108,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       embed.allowFullscreen = true;
       embed.referrerPolicy = "origin";
       const origin = "https://www.youtube-nocookie.com";
-      let playing, listening = false, muted = automatic;
+      let playing = false, muted = automatic;
       const play = button(uiText("Lecture"), () => send({event:"command",func:playing ? "pauseVideo" : "playVideo"}));
       const sound = namedButton(muted ? uiText("Activer le son") : uiText("Couper le son"), () => {
         muted = !muted;
@@ -124,7 +118,8 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       }, "audio");
       const fallback = () => {
         if (overlay !== current || next()) return;
-        close(nav.contains(document.activeElement));
+        releaseEmbed?.();
+        if (automatic) close(false);
         progress(uiText("Bande-annonce indisponible."));
       };
       function send(message) { embed.contentWindow?.postMessage(JSON.stringify(message), origin); }
@@ -134,14 +129,12 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
         try { data = typeof event.data === "string" ? JSON.parse(event.data) : event.data; }
         catch { return; }
         if (data?.event === "onError") { fallback(); return; }
-        const state = data?.event === "onStateChange" ? data.info : data?.info?.playerState;
-        if (!listening && (data?.event === "onReady" || state === 1 || state === 2)) {
-          listening = true;
+        if (data?.event === "onReady") {
           clearInterval(handshake);
           for (const name of ["onError", "onStateChange"]) send({event:"command",func:"addEventListener",args:[name]});
         }
-        if (state === 0 && playing) { close(nav.contains(document.activeElement)); return; }
-        if ((state === 1 || state === 2) && playing !== (state === 1)) {
+        const state = data?.event === "onStateChange" ? data.info : data?.info?.playerState;
+        if (state === 1 || state === 2) {
           playing = state === 1;
           play.textContent = playing ? uiText("Pause") : uiText("Lecture");
           clearTimeout(deadline);
@@ -150,7 +143,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       }
       const deadline = setTimeout(fallback, 15000);
       const handshake = setInterval(() => send({event:"listening",id:"flux-preview"}), 500);
-      releaseEmbed = () => { embed.onerror = null; clearTimeout(deadline); clearInterval(handshake); window.removeEventListener("message",receive); };
+      releaseEmbed = () => { clearTimeout(deadline); clearInterval(handshake); window.removeEventListener("message",receive); };
       window.addEventListener("message", receive);
       embed.onerror = fallback;
       embed.src = "https://www.youtube-nocookie.com/embed/" + trailer.youtube +
@@ -172,11 +165,12 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       embed.referrerPolicy = "origin";
       const fail = () => {
         if (overlay !== current || next()) return;
-        close(false);
+        releaseEmbed?.();
+        if (automatic) close(false);
         progress(uiText("Bande-annonce indisponible."));
       };
       const deadline = setTimeout(fail, 15000);
-      releaseEmbed = () => { clearTimeout(deadline); embed.onerror = embed.onload = null; };
+      releaseEmbed = () => clearTimeout(deadline);
       embed.onload = () => {
         if (overlay !== current) return;
         clearTimeout(deadline);
@@ -212,7 +206,6 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     video.onplaying = () => { play.textContent = uiText("Pause"); progress(""); status.textContent = ""; };
     video.onpause = () => { if (!video.dataset.failed) play.textContent = uiText("Lecture"); };
     video.onended = finish;
-    releaseEmbed = () => { video.onended = video.onplaying = video.onpause = null; };
     nav.append(play, sound);
     screen.append(video);
     current.append(status);
@@ -221,7 +214,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       if (overlay !== current) return;
       if (video.dataset.failed) {
         if (next()) return;
-        if (automatic) { close(nav.contains(document.activeElement)); return; }
+        if (automatic) { close(false); return; }
         play.textContent = uiText("Réessayer");
       }
       if (message) progress("");
@@ -230,40 +223,22 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
     load();
   }
   function update(info, controlHost, slot, ready) {
-    if (signal.aborted) return;
     mediaSlot = slot;
     host = controlHost;
     if (controls.parentNode !== host) host.append(controls);
     setName();
-    if (!ready) return;
-    // The provider may identify the film after the first search has started.
-    const film = filmOf(info), previous = details && filmOf(details);
-    const changed = previous && Object.keys(film).some(key => film[key] !== previous[key]);
-    const provider = trailerRoute(info.trailer), allowed = trailerFilter(info);
-    if (details && ((info.trailer || "") !== (details.trailer || "") ||
-        (changed && !(provider?.url && allowed(provider))) || !routes.every(allowed) || (active && !allowed(active)))) {
-      search?.abort();
-      search = null;
-      searched = false;
-      if (active && (!provider || keyOf(active) !== keyOf(provider) || !allowed(active))) close(nav.contains(document.activeElement));
-      routes = [];
-    }
-    details = info;
-    visibility();
-  }
-  function follow() {
-    if (!details || search || searched) return;
-    const job = search = new AbortController(), allowed = online();
-    void followTrailers(details, language(), job.signal, found => {
-      if (job.signal.aborted) return;
-      routes = found.filter(trailerFilter(details));
+    // What the provider names is known once its details are: nothing is asked elsewhere before.
+    if (!ready || followed) return;
+    followed = true;
+    void followTrailers(info, language(), signal, found => {
+      if (signal.aborted) return;
+      routes = found;
       // What was promised is gone: the countdown stops with it, and the key says so.
-      if (!left().length && timer) { clearTimeout(timer); clearTimeout(frame); timer = undefined; progress(""); }
+      if (!left().length && timer) { clearTimeout(timer); cancelAnimationFrame(frame); timer = undefined; progress(""); }
       setName();
       countDown();
-    }, allowed ? undefined : null, allowed ? tmdb() : null).catch(() => {}).then(() => {
-      if (job.signal.aborted) return;
-      search = null;
+    }, online() ? undefined : async () => null, online() ? tmdb() : null).then(() => {
+      if (signal.aborted) return;
       searched = true;
       setName();
     });
@@ -275,7 +250,7 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
       const elapsed = Math.min(delay, performance.now() - startTime);
       const remaining = Math.ceil((delay - elapsed) / 1000);
       progress(remaining + " s", elapsed);
-      if (elapsed < delay) frame = setTimeout(tick, 100);
+      if (elapsed < delay) frame = requestAnimationFrame(tick);
     }
     tick();
     timer = setTimeout(() => start(true), delay);
@@ -286,25 +261,20 @@ export function filmPreview(item, dialog, signal, { online = () => true, languag
   }
   const gestures = ["pointerdown","keydown","wheel","touchstart"];
   for (const type of gestures) dialog.addEventListener(type, interaction, true);
-  function stop() {
-    search?.abort();
-    search = null;
-    cancel();
-    close(false);
-  }
   function visibility() {
-    if (!visible()) stop();
-    else follow();
+    if (document.hidden) { cancel(); close(false); }
+  }
+  function otherDialog(event) {
+    if (event.target instanceof HTMLDialogElement && event.target !== dialog && event.target.open) { cancel(); close(false); }
   }
   document.addEventListener("visibilitychange", visibility);
-  // Older TV WebViews do not dispatch dialog toggle events.
-  const observer = new MutationObserver(visibility);
-  observer.observe(document.body, {subtree:true, attributes:true, attributeFilter:["open"]});
+  document.addEventListener("toggle", otherDialog, true);
   signal.addEventListener("abort", () => {
     for (const type of gestures) dialog.removeEventListener(type, interaction, true);
     document.removeEventListener("visibilitychange", visibility);
-    observer.disconnect();
-    stop();
+    document.removeEventListener("toggle", otherDialog, true);
+    cancel();
+    close(false);
   }, {once:true});
-  return { update, stop };
+  return { update, stop() { cancel(); close(false); } };
 }
