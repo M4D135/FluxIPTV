@@ -41,3 +41,22 @@ export function keptMarks(marks, limit) {
   for (const key of keys.slice(keys.length - limit)) kept[key] = source[key];
   return kept;
 }
+
+// Portable history can exceed the normal 1,000 marks. Keep the existing capacity of
+// this profile (up to the backup limit), without growing it on each new playback.
+export function trimHistory(viewed, progress, previousSize) {
+  const limit = Math.min(10000, Math.max(1000, previousSize));
+  const keys = Object.keys(viewed);
+  if (keys.length > limit) {
+    // An imported history may be ordered by title ID instead of viewing date.
+    const time = id => Number(viewed[id]?.time) || 0;
+    keys.sort((a, b) => time(a) - time(b));
+    for (let i = 0; i < keys.length - limit; i++) {
+      delete viewed[keys[i]];
+      delete progress[keys[i]];
+    }
+  }
+  // Older clients also saved positions without a viewing mark.
+  const positions = Object.keys(progress);
+  for (let i = 0; i < positions.length - limit; i++) delete progress[positions[i]];
+}

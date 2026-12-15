@@ -36,7 +36,7 @@ import { isDue, isDueWhileOpen, listAge as frequencyAge } from "./list-frequency
 import { observeCastPortrait, ownSeasonName } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
-import { episodeCode, keptMarks, unwatchedEntry, watchedEntry } from "./watched.mjs";
+import { episodeCode, keptMarks, trimHistory, unwatchedEntry, watchedEntry } from "./watched.mjs";
 import { READING, resumeCandidates, resumeSaid } from "./resume.mjs";
 import { logoAddress, rememberMiss } from "./channel-logo.mjs";
 import { episodeOf, followFacts } from "./fiche-facts.mjs";
@@ -2235,7 +2235,7 @@ addEventListener("storage", event => {
 // The marks are bounded on the device (audit of 0.9.61, finding 7): a series of a hundred
 // seasons added an entry per season watched, and a box that runs out of storage stops keeping
 // marks without saying so. The answers about earlier episodes are per season: far fewer.
-const MARKS_KEPT = 1000, ANSWERS_KEPT = 200;
+const ANSWERS_KEPT = 200;
 let storageTold = false;
 /** A write refused by the storage is said once per session: the user believes the marks kept. */
 function keptOrTold(kept) {
@@ -2243,11 +2243,6 @@ function keptOrTold(kept) {
   storageTold = true;
   notice(uiText("Stockage plein"), uiText("Les marques de lecture n’ont pas pu être gardées : le stockage de l’appareil est plein."));
   return kept;
-}
-function keepViewed() {
-  const kept = keptMarks(viewed, MARKS_KEPT);
-  if (kept === viewed) return;
-  for (const key of Object.keys(viewed)) if (!Object.prototype.hasOwnProperty.call(kept, key)) delete viewed[key];
 }
 function watchMarker(node, key) {
   node.dataset.watchKey = key;
@@ -2277,18 +2272,20 @@ async function changeWatched(items, watched) {
     if(entry) next[key]={...entry,time:Date.now()};
     if(!watched && entry?.resumable && Number(old?.kept?.time)>=30) positions[key]=Number(old.kept.time);
   });
-  const retained=keptMarks(next,MARKS_KEPT), remaining=keptMarks(positions,MARKS_KEPT);
-  if (!writeWatchMaps(retained,remaining)) throw Error(uiText("Stockage plein"));
+  const previousSize = Object.keys(before).length;
+  trimHistory(next, positions, previousSize);
+  if (!writeWatchMaps(next,positions)) throw Error(uiText("Stockage plein"));
   // Undo the rows that still contain this action's result, including an oldest
   // row evicted by the limit. Keep more recent playback and unrelated edits.
   return ()=>{
     const current={...viewed}, times=storeGet("progress",{}), reverted={...current}, restored={...times};
     for (const key of new Set([...Object.keys(before),...keys,...Object.keys(progress)])) {
-      if (JSON.stringify(current[key])!==JSON.stringify(retained[key]) || times[key]!==remaining[key]) continue;
+      if (JSON.stringify(current[key])!==JSON.stringify(next[key]) || times[key]!==positions[key]) continue;
       if (before[key]===undefined) delete reverted[key]; else reverted[key]=before[key];
       if (progress[key]===undefined) delete restored[key]; else restored[key]=progress[key];
     }
-    if (!writeWatchMaps(keptMarks(reverted,MARKS_KEPT),keptMarks(restored,MARKS_KEPT))) throw Error(uiText("Stockage plein"));
+    trimHistory(reverted, restored, Math.max(previousSize, Object.keys(current).length));
+    if (!writeWatchMaps(reverted,restored)) throw Error(uiText("Stockage plein"));
   };
 }
 async function setWatched(item, watched) {
@@ -2326,13 +2323,13 @@ function recordPosition() {
   // Written last comes last: the bound lets the oldest marks go, never the recent ones.
   delete saved[resumeKey];
   if (!complete) saved[resumeKey] = Math.floor(media.currentTime);
-  const before = viewed[resumeKey];
+  const before = viewed[resumeKey], previousSize = Object.keys(viewed).length;
   if ((!before?.completed && complete) || !!before?.resumable!==resumable) shelfCache=new Map();
   const code = (nowPlaying?.kind === "episode" && episodeCode(nowPlaying)) || before?.code;
   delete viewed[resumeKey];
   viewed[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: media.currentTime / media.duration, duration: media.duration, time: Date.now() };
-  keepViewed();
-  keptOrTold(storePut("progress", keptMarks(saved, MARKS_KEPT)));
+  trimHistory(viewed, saved, previousSize);
+  keptOrTold(storePut("progress", saved));
   keptOrTold(storePut("viewed", viewed));
   for (const marker of document.querySelectorAll("[data-watch-key]")) {
     if (marker.dataset.watchKey === resumeKey) watchMarker(marker, resumeKey);
