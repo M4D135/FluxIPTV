@@ -5,6 +5,32 @@ final class PersonalBackupTransferTests: XCTestCase {
     let source = UUID(uuidString: "00112233-4455-6677-8899-AABBCCDDEEFF")!
     let target = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
 
+    func testColdSeriesTransfersHistoryAndFollowsWithoutGrantingPlayback() throws {
+        let local = source.uuidString + ":series:7", remote = target.uuidString + ":series:7"
+        let episode = local + ":episode:19", restored = remote + ":episode:19"
+        var p = PersonalProfile(id: "principal", name: "Profil")
+        p.allowedIDs = [episode]
+        p.followedSeries = [PersonalSeriesFollow(id: local, sourceID: source.uuidString, name: "Série", episodeIDs: [episode])]
+        p.followedSeries[0].newEpisodeIDs = [episode]
+        p.portableState.history = [PersonalProgress(id: episode, seconds: 91, duration: 720, completed: false)]
+        let data = try PersonalBackupTransfer.exporting([p])
+        let exported = try PersonalBackup.preview(data)
+        XCTAssertEqual(exported.profiles[0].portableState.history.first?.seriesID, source.uuidString.lowercased() + ":series-7")
+        let mapping = [source.uuidString.lowercased(): target]
+        let preview = try PersonalBackupTransfer.preview(data, pairing: mapping) { $0 == remote }
+        let profile = preview.profiles[0]
+        XCTAssertFalse(profile.allowedIDs.contains(restored))
+        let history = ViewingHistory(portable: profile.portableState.history)
+        XCTAssertEqual(history.resumeSeconds(for: restored), 91)
+        var follow = try XCTUnwrap(profile.followedSeries.first)
+        XCTAssertEqual(follow.newEpisodeIDs, [restored])
+        XCTAssertEqual(follow.observe([restored, remote + ":episode:20"], successful: true), [remote + ":episode:20"])
+        let missing = try PersonalBackupTransfer.preview(data, pairing: mapping) { _ in false }
+        XCTAssertTrue(missing.profiles[0].portableState.history[0].id.hasPrefix("unresolved:"))
+        let declined = try PersonalBackupTransfer.preview(data, pairing: [:]) { _ in true }
+        XCTAssertTrue(declined.profiles[0].followedSeries[0].episodeIDs[0].hasPrefix("unresolved:"))
+    }
+
     func testLibraryIsPairedExplicitlyAndKindAndSeriesArePreserved() throws {
         let local = source.uuidString
         var p = PersonalProfile(id: "principal", name: "Principal")
