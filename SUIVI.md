@@ -1,5 +1,75 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 15 décembre, après-midi · 0.9.75 (119), publiée — retour au code éprouvé de la 0.9.73
+
+David, 15/12 vers 15 h : « ok » (pousser, publier la 0.9.75, l'installer sur Chambre et Séjour sans la lancer).
+
+**Pourquoi.** La 0.9.74 (117), publiée à 10 h 30 depuis `a410654c` par une autre session, réunissait l'instantané
+des dix lots Codex pris vers 10 h, avant toute relecture, et 25 commits d'une autre session. Les relectures croisées
+(Codex jusqu'à sa coupure à 14 h 01, puis le Spark ; chaque remarque vérifiée dans le code) y ont trouvé :
+- deux P0 dans le cœur Swift : `781b9d1d` (deux épisodes pouvaient recevoir la même identité, et l'historique de l'un
+  effaçait celui de l'autre) et `cfac5e76` (reprises importées sans durée connue) ;
+- des P1 dans la lecture (différé perdu quand la piste vidéo change, émission terminée relue sans fin), la navigation
+  (Menu pendant le décompte de l'épisode suivant, OK dans les réglages du lecteur) et la bibliothèque (préférences
+  plus écrites au-delà de 768 Kio : un favori pouvait désigner un autre film).
+
+**Ce que garde la 0.9.75.**
+- Mac et Apple TV : le code de la 0.9.73, plus 28 lignes. Elles relisent les préférences que la 0.9.74 a pu
+  compresser (`LZFSE1`, navigation et versions) et les gardent compressées quand elles changent ; en clair, le profil
+  pourrait dépasser 1 Mio, la limite au-delà de laquelle tvOS arrête l'appli.
+- Cœur Swift : 31 des 33 commits Codex (sans `781b9d1d` ni `1afc32c7`), 6 des 8 commits de l'autre session (sans
+  `cfac5e76` ni `5f8aeaa2`).
+- Android TV, Windows, Linux : le code web de la 0.9.73, plus l'ouverture du direct (relue deux fois) ; deux
+  correctifs HLS d'Android (`ab83817a`, `e7d41b7b`).
+- Site : `site.css` (pages de téléchargement lisibles sur les vieux téléviseurs). Scripts et CI de la 0.9.74.
+- Retirés : les 22 fichiers d'essai web des lots (ils visaient le code retiré ; 61 de leurs 62 essais échouaient).
+- Les lots restent sur leurs branches `codex/<lot>`, pour être repris un par un, relus et essayés sur appareil.
+
+**Vérifié** sur la branche `work/claude-0975`, avant publication :
+- compilations macOS et tvOS (dossier neuf) ;
+- `swift test` : 719 essais, 0 échec ;
+- `check-state-declarations` ; projet Xcode régénéré identique ;
+- essais web 246/246 ; 9 bancs Chrome ;
+- sauvegardes Apple ↔ web dans les deux sens ;
+- essais Java Android 7/7.
+
+Le Spark a relu ce que la 0.9.74 écrit sur les appareils (Swift et web) : tout se relit en 0.9.75.
+
+**Publiée** vers 15 h 35 depuis `e73f7a01` (paquets construits sur ce Mac) :
+- paquets déposés : 11 fichiers, empreintes contrôlées sur le serveur ;
+- site en ligne : `releases/e73f7a01…` ;
+- `verifier.sh` conforme : `version.json` 0.9.75 (119), `/tv` vers l'APK 0.9.75, 5 paquets sur 5 (taille et
+  empreinte), `SHA256SUMS`, annonce Mac, 6 fichiers du site sur 6.
+
+Porte de premier démarrage de l'Apple TV, Application Support verrouillé : OK. Mac signé du même certificat que les
+versions publiées ; APK signé du certificat de `release-cert.sha256`.
+
+**Après publication.** `e1471168` découpe en trois parties l'heure d'image du direct (`TransportTables.swift:61`).
+Les compilateurs de la CI (Xcode 26.3, Swift sous Linux) renonçaient à typer l'expression : c'est pour cela que la CI
+Apple et les essais du cœur de la 0.9.74 avaient échoué. Le calcul est inchangé (2 000 002 entrées au hasard, aucun
+écart ; 719 essais).
+
+**Apple TV** : 0.9.75 construite pour les deux. À 15 h 40, aucune n'était libre :
+- Chambre : appli fermée, mais écran allumé ;
+- Séjour : appli en arrière-plan.
+
+Un guetteur installe la 0.9.75 dès que l'appareil est libre (appli fermée, écran éteint), seulement par-dessus la
+0.9.74 (117), et sans jamais lancer l'appli.
+
+**Reste.**
+- Web : une correction, un masquage ou une autorisation faits sous la 0.9.74 sur un titre dont le fournisseur a
+  réattribué le numéro ne sont plus retrouvés (références `revision-` et `grant:` de `71c76857`).
+- Défauts anciens relevés par les relectures, à reprendre un par un :
+  - une liste de sources illisible est remplacée par une liste vide ;
+  - un guide vide remplace un guide valable ;
+  - un instantané d'historique en retard peut être écrit ;
+  - sur le web, deux fenêtres peuvent réécrire `LOCAL_KEY` l'une sur l'autre ;
+  - `3f3edf91` (apple-vues).
+- Le plafond de 768 Kio à l'import d'un profil n'est plus là (comme en 0.9.73).
+- La branche tvOS `codex/guide-tv-zones` part de la 0.9.74 : à reprendre sur ce code.
+- **Ne jamais réinstaller la 0.9.73 seule sur une Apple TV qui a eu la 0.9.74** : elle lirait les préférences
+  compressées comme vides, puis les écraserait.
+
 ## 15 décembre, matin · 0.9.73 (116), installée sur « Chambre », non publiée — plus d'iPhone, de LG ni d'application dans le navigateur
 
 David, 15/12 : « version lg ne fait plus vire la c inutile faut le store, iphone aussi, on garde macosx, appletv,
