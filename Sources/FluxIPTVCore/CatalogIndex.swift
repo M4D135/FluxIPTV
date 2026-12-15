@@ -376,7 +376,7 @@ public struct CatalogGroupingTable: Sendable {
     fileprivate let ofPlace: [UInt16]
     fileprivate static let none = UInt16.max
     /// More groups than that are not told apart: their titles join the unknown group.
-    fileprivate static let most = 60_000
+    static let most = 60_000
 }
 
 extension CatalogResults {
@@ -1065,7 +1065,8 @@ public struct CatalogIndex: Sendable {
                         if let same = spellings[folded] {
                             found = same
                             let named = names[Int(same)]
-                            if named != first, CatalogGrouping.prefers(first, over: named) {
+                            // Past the most groups, a genre waits among the unknown: that group keeps its name.
+                            if named != CatalogGrouping.unknownKey, named != first, CatalogGrouping.prefers(first, over: named) {
                                 numbers[named] = nil; numbers[first] = same; names[Int(same)] = first
                             }
                         } else { found = number(first); spellings[folded] = found }

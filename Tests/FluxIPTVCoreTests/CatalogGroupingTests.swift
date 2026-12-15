@@ -253,6 +253,22 @@ final class CatalogGroupingTests: XCTestCase {
                                                                        grouping: .genre, table: genres).group)
     }
 
+    /// Past the most groups a table numbers, a genre waits among the
+    /// unknown, whatever way it is written: that group keeps its name, and
+    /// no number runs past two bytes.
+    func testPastTheMostGroupsAGenreWaitsAmongTheUnknown() throws {
+        let most = CatalogGroupingTable.most
+        var items = (0..<most).map { item($0, "T\($0)", genre: "G\($0)") }
+        items += [item(most, "A", genre: "EXTRA"), item(most + 1, "B", genre: "Extra"), item(most + 2, "C", genre: "OTHER"), item(most + 3, "D", genre: "Other")]
+        let index = CatalogIndex(items)
+        let table = try XCTUnwrap(index.groupingTable(.genre, kind: .movie))
+        XCTAssertEqual(table.names.count, most + 1)
+        XCTAssertEqual(table.names.last, CatalogGrouping.unknownKey)
+        XCTAssertFalse(table.names.contains("Extra"))
+        let results = try index.regrouped(index.unfiltered(.movie), by: table)
+        XCTAssertEqual(results.slice(group: CatalogGrouping.unknownKey).items.map(\.name), ["A", "B", "C", "D"])
+    }
+
     func testTheWayOfGatheringIsKeptWithTheSection() throws {
         let state = CatalogBrowsingState(group: "2002", gathering: .year)
         let copy = try JSONDecoder().decode(CatalogBrowsingState.self, from: JSONEncoder().encode(state))

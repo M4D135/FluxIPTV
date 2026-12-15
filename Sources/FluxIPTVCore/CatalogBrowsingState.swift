@@ -99,7 +99,8 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
         }
         group = try values.decodeIfPresent(String.self, forKey: .group)
         // Read leniently: a way of gathering of a later version is none.
-        gathering = (try? values.decodeIfPresent(String.self, forKey: .gathering)).flatMap { $0.flatMap(CatalogGrouping.init(rawValue:)) } ?? .provider
+        let way: String? = (try? values.decodeIfPresent(String.self, forKey: .gathering)) ?? nil
+        gathering = way.flatMap(CatalogGrouping.init(rawValue:)) ?? .provider
         search = try values.decodeIfPresent(String.self, forKey: .search) ?? ""
         groupSearch = try values.decodeIfPresent(String.self, forKey: .groupSearch) ?? ""
         presetID = try values.decodeIfPresent(String.self, forKey: .presetID)
