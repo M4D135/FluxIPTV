@@ -30,6 +30,20 @@ public struct CatalogVersions: Sendable {
 
     init(_ items: [IPTVItem], places: [String: Int32], previous: CatalogVersions? = nil, sourceVersions: CatalogVersions? = nil) {
         self.items = items; self.places = places
+        // A corrected title keeps the work assigned by its provider. If
+        // every ID is still at its own place, all the reverse tables remain
+        // valid. Never expose a hidden or reordered title through these maps.
+        if let sourceVersions, previous == nil, sourceVersions.formerKeys.isEmpty,
+           items.count == sourceVersions.items.count,
+           items.indices.allSatisfy({ items[$0].id == sourceVersions.items[$0].id }) {
+            members = sourceVersions.members
+            aliases = sourceVersions.aliases
+            workOfPlace = sourceVersions.workOfPlace
+            keyOfPlace = sourceVersions.keyOfPlace
+            formerKeys = [:]
+            representativeByKey = sourceVersions.representativeByKey
+            return
+        }
         let partitions: [Partition]
         if let sourceVersions {
             var kept: [String: [Int32]] = [:]

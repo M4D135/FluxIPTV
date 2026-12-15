@@ -10,6 +10,44 @@ final class CatalogProjectionTests: XCTestCase {
                  details: IPTVDetails(year: year, duration: "1h28", genre: "Comédie", director: director, tmdbID: tmdb))
     }
 
+    func testProfileCorrectionsKeepProviderIdentitiesWithoutLeakingHiddenTitles() {
+        let hd = movie("b","Film HD"), uhd = movie("a","Film 4K"), other = movie("c","Other",tmdb:"9")
+        let provider = CatalogIndex([hd, uhd, other]).versions
+        let changed = movie("b","New title",tmdb:"19")
+        let corrected = CatalogIndex([changed, uhd, other], sourceVersions: provider)
+        XCTAssertEqual(corrected.versions.rawItem(id: "b")?.name, "New title")
+        XCTAssertEqual(corrected.versions.key(for: "b"), provider.key(for: "b"))
+        XCTAssertEqual(corrected.versions.representativeID(for: "b"), "a")
+        XCTAssertEqual(corrected.unfiltered(.movie).all.items.map(\.id), ["a","c"])
+        let reordered = CatalogIndex([other, uhd, changed], sourceVersions: provider)
+        XCTAssertEqual(reordered.unfiltered(.movie).all.items.map(\.id), ["c","a"])
+        let replaced = CatalogIndex([changed, movie("x","New"), other], sourceVersions: provider)
+        XCTAssertNil(replaced.versions.rawItem(id: "a"))
+        XCTAssertNil(replaced.versions.key(for: "x"))
+        XCTAssertEqual(replaced.versions.representativeID(for: "b"), "b")
+        XCTAssertFalse(replaced.versions.hasGroups)
+    }
+
+    func testVariantKeysSurviveProfileProjectionWithContradictoryEvidence() {
+        let titles = [movie("z","Film HD",director:"Jean"), movie("a","Film 4K",director:"Jean"),
+                      movie("b","Film HD",year:"1980",director:"Jean"), movie("d","Film",director:"Margot"),
+                      movie("x","Film",year:""), movie("q","Film",year:""), movie("solo","Autre",tmdb:"12")]
+        let provider = CatalogIndex(titles).versions
+        XCTAssertEqual(provider.aliases, ["z":"a"])
+        XCTAssertEqual(provider.key(for: "z"), provider.key(for: "a"))
+        XCTAssertNotEqual(provider.key(for: "x"), provider.key(for: "q"))
+        XCTAssertNotEqual(provider.key(for: "d"), provider.key(for: "a"))
+        let visible = [titles[0], titles[2], titles[4], titles[6]]
+        let filtered = CatalogIndex(visible, sourceVersions: provider).versions
+        XCTAssertFalse(filtered.hasGroups)
+        for title in visible {
+            let key = provider.key(for: title.id)
+            XCTAssertNotNil(key)
+            XCTAssertEqual(filtered.key(for: title.id), key)
+            XCTAssertEqual(key.flatMap { filtered.representativeID(forKey: $0) }, title.id)
+        }
+    }
+
     func testVisibleWorksKeepAllRawVersionsSearchable() throws {
         let hd = movie("a", "Film HD"), uhd = movie("b", "Film 4K"), unrelated = movie("c", "Film 2", tmdb: "42")
         let index = CatalogIndex([hd, uhd, unrelated])
