@@ -2364,23 +2364,35 @@ function markItem(container, key) {
 let pendingChannel;
 let resumeKey = "", lastProgressWrite = 0, requestedStart = 0, playRequest = 0;
 const resumeDialog = $("#resume-dialog");
+let lastSavedPosition;
 function recordPosition() {
   const media = $("#player");
-  if (!resumeKey || media.seeking || media.dataset.positioning === "true" || !Number.isFinite(media.duration) || media.currentTime < 1) return;
+  if (!resumeKey || media.seeking || media.dataset.positioning === "true") return;
+  const duration = media.duration, seconds = media.currentTime;
+  // A native player may briefly report no timeline when closing a stream.
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(seconds) || seconds < 1) return;
+  const complete = media.ended || seconds / duration >= 0.95;
+  const resumable = !complete && seconds >= 30 && duration - seconds >= 30;
+  // End, close and pagehide may report the same position. An unsuccessful
+  // write or a manual change to the mark must always allow the next save.
+  const prior = lastSavedPosition;
+  if (prior && prior.key === resumeKey && prior.mark === viewed[resumeKey] &&
+      prior.seconds === seconds && prior.duration === duration && prior.complete === complete) return;
   const saved = storeGet("progress", {});
-  const complete = media.ended || media.currentTime / media.duration >= 0.95;
-  const resumable = !complete && media.currentTime >= 30 && media.duration - media.currentTime >= 30;
   // Written last comes last: the bound lets the oldest marks go, never the recent ones.
   delete saved[resumeKey];
-  if (!complete) saved[resumeKey] = Math.floor(media.currentTime);
+  if (!complete) saved[resumeKey] = Math.floor(seconds);
   const before = viewed[resumeKey], previousSize = Object.keys(viewed).length;
   if ((!before?.completed && complete) || !!before?.resumable!==resumable) shelfCache=new Map();
   const code = (nowPlaying?.kind === "episode" && episodeCode(nowPlaying)) || before?.code;
   delete viewed[resumeKey];
-  viewed[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: media.currentTime / media.duration, duration: media.duration, time: Date.now() };
+  viewed[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: Math.min(1, seconds / duration), duration, time: Date.now() };
   trimHistory(viewed, saved, previousSize);
-  keptOrTold(storePut("progress", saved));
-  keptOrTold(storePut("viewed", viewed));
+  const positionsKept = storePut("progress", saved), marksKept = storePut("viewed", viewed);
+  keptOrTold(positionsKept);
+  keptOrTold(marksKept);
+  lastSavedPosition = positionsKept && marksKept
+    ? {key:resumeKey, mark:viewed[resumeKey], seconds, duration, complete} : null;
   for (const marker of document.querySelectorAll("[data-watch-key]")) {
     if (marker.dataset.watchKey === resumeKey) watchMarker(marker, resumeKey);
   }
@@ -2496,6 +2508,7 @@ function startPlayer(i, key, seconds, fallback=false) {
   sleepTimer.enter(i.kind==="episode" ? i.seriesKey : "");syncSleep();
   closeEpisodePanel();
   recordPosition();
+  lastSavedPosition = null;
   resumeKey = i.kind === "live" ? "" : key;
   requestedStart = seconds;
   lastProgressWrite = Date.now();
@@ -3815,6 +3828,7 @@ playDialog.addEventListener("close", () => {
   closeEpisodePanel();
   closeEpisodeOffer();
   recordPosition();
+  lastSavedPosition = null;
   resumeKey = "";
   // The page comes back from under the picture of the device before the remote is given its place.
   player.stop();

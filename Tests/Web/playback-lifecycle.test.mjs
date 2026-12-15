@@ -97,3 +97,33 @@ test("rapid channel presses advance from the pending channel without reading fil
   assert.deepEqual(plays,[["0","key-0",0],["3","key-3",0]]);
   assert.equal(reads,0);
 });
+
+test("invalid native positions preserve a mark, repeat events skip storage and failed saves retry", () => {
+  const video={currentTime:60,duration:600,dataset:{}};
+  const old={fraction:0.1,duration:600,resumable:true}, saved={film:60};
+  let reads=0, writes=0, full=false;
+  const state=handlers({
+    nowPlaying:null,resumeKey:"film",viewed:{film:old},lastSavedPosition:null,
+    $:()=>video,document:{querySelectorAll:()=>[]},shelfCache:new Map(),
+    storeGet:()=>{reads++;return saved;},storePut:()=>{writes++;return !full;},
+    trimHistory:nothing,keptOrTold:nothing,
+  },"recordPosition");
+  for(const [seconds,duration] of [[60,0],[60,-1],[NaN,600],[Infinity,600],[60,NaN]]) {
+    video.currentTime=seconds; video.duration=duration;
+    state.recordPosition();
+  }
+  assert.equal(state.viewed.film,old);
+  assert.equal(reads,0);
+  video.currentTime=91; video.duration=600;
+  state.recordPosition(); state.recordPosition();
+  assert.equal(saved.film,91);
+  assert.deepEqual([reads,writes],[1,2]);
+  full=true; video.currentTime=105; state.recordPosition();
+  full=false; state.recordPosition(); state.recordPosition();
+  assert.deepEqual([reads,writes],[3,6]);
+  video.ended=true;
+  state.recordPosition(); state.recordPosition();
+  assert.equal(saved.film,undefined);
+  assert.equal(state.viewed.film.completed,true);
+  assert.deepEqual([reads,writes],[4,8]);
+});
