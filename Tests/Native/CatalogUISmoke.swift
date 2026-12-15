@@ -407,8 +407,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     "The requested S12/E15 restoration fixture is missing or has an unexpected identifier.")
         defer { ArtworkLoader.cache.removeAllObjects(); ArtworkLoader.largeCache.removeAllObjects(); ArtworkLoader.logoCache.removeAllObjects() }
         // The first Right enters the language row. At the reference window
-        // size, the 23rd Down reaches the last control of Appearance.
-        let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 23)
+        // size, the 25th Down reaches the last control of Appearance (since the
+        // 0.9.71, the presentation and the spacing of the catalogue are two
+        // rows more).
+        let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 25)
         var scenarios = [
             Scenario(kind: .live, filename: "home.png", home: true),
             Scenario(kind: .live, filename: "catalog-tv.png"),
