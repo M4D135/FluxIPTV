@@ -67,3 +67,30 @@ test("deux anciennes reprises de montages différents restent consultables aprè
   const equal=reconcileKeys({...initial,viewed:{a:initial.viewed.a,b:{duration:900,time:1}}},new Map([["a","b"]]),physical);
   assert.equal(equal.progress.b,95);
 });
+
+test("la grille réutilise les versions d’une liste stable et abandonne une recherche interrompue",async()=>{
+  const lib=createPersonalLibrary({storage:storage()});
+  const channels=Array.from({length:2500},(_,i)=>({id:"live-"+i,kind:"live",title:"Chaîne "+i,group:"TV"}));
+  const catalog=await projectCatalogue([...rows,...channels],scope,lib,[],pause,signal);
+  let pauses=0, active=true;
+  const list=catalog.byKind.live, current=()=>active;
+  const stale=await catalog.collapseAsync(list,async()=>{pauses++;active=false;},current);
+  assert.deepEqual(stale,[]);
+  assert.equal(pauses,1);
+  active=true;
+  assert.equal(await catalog.collapseAsync(list,pause,current),list);
+  const movies=catalog.byKind.movie;
+  const once=await catalog.collapseAsync(movies,pause,current);
+  assert.deepEqual(once,[movies[0]]);
+  assert.equal(await catalog.collapseAsync(movies,pause,current),once);
+  const sorted=await catalog.sortedKind("movie","az",pause,current);
+  const ordered=await catalog.collapseAsync(sorted,pause,current);
+  assert.deepEqual(ordered,[sorted[0]]);
+  assert.equal(await catalog.collapseAsync(sorted,pause,current),ordered);
+  const mutable=[...movies];
+  assert.deepEqual(await catalog.collapseAsync(mutable,pause,current),[movies[0]]);
+  mutable.reverse();
+  assert.deepEqual(await catalog.collapseAsync(mutable,pause,current),[movies[1]]);
+  active=false;
+  assert.deepEqual(await catalog.collapseAsync(movies,pause,current),[]);
+});

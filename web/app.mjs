@@ -3582,7 +3582,8 @@ async function browse(path) {
     }
     if (!current()) return;
     previousSearch={needle,results:matches};
-    let ordered=catalog?.collapse(matches) || [];
+    let ordered = catalog ? await catalog.collapseAsync(matches,pause,current) : [];
+    if (!current()) return;
     if (!preordered && (sortOrder==="az" || sortOrder==="recent")) {
       const compare=sortOrder==="az" ? catalog.compare : (a,b)=>(b.added || 0)-(a.added || 0);
       ordered=await sortedCatalogRows(ordered,compare,pause,current);

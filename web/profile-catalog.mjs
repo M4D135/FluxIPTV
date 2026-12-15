@@ -48,15 +48,45 @@ export async function projectCatalogue(raw, scope, library, ledger, pause, signa
     if (!key) { key=naturalKey(item.title); sortKeys.set(item,key); }
     return key;
   }
+  function stableID(id) { return workIDs.get(id) || personalIDs.get(id) || id; }
   function collapse(list) {
     if (!workIDs.size) return list;
     const used = new Set();
-    return list.filter(item => { const key = workIDs.get(item.id) || item.id; if (used.has(key)) return false; used.add(key); return true; });
+    return list.filter(item => {
+      const key = stableID(item.id);
+      if (used.has(key)) return false;
+      used.add(key);
+      return true;
+    });
+  }
+  // Only the projection's own lists are immutable. Never retain filtered
+  // results or assume a caller's list still has the same order next time.
+  const permanent = new WeakSet(Object.values(byKind)), collapsed = new WeakMap();
+  async function collapseAsync(list, yieldInput, current) {
+    if (!current()) return [];
+    if (!workIDs.size) return list;
+    if (collapsed.has(list)) return collapsed.get(list);
+    const used = new Set();
+    let result;
+    for (let at=0; at<list.length; at++) {
+      if (at && at % 1024 === 0) { await yieldInput(); if (!current()) return []; }
+      const item = list[at], key = stableID(item.id);
+      if (used.has(key)) {
+        // Until the first duplicate the input is already the right answer.
+        if (!result) result = list.slice(0,at);
+      } else {
+        used.add(key);
+        if (result) result.push(item);
+      }
+    }
+    const answer = result || list;
+    if (permanent.has(list)) collapsed.set(list,answer);
+    return answer;
   }
   return {
-    scope, versions, rows, byKind, byID, ledger: [...retained], workIDs, currentWorks, collapse,
+    scope, versions, rows, byKind, byID, ledger: [...retained], workIDs, currentWorks, collapse, collapseAsync,
     resolve(id) { return byPersonalID.get(id) || currentWorks.get(id) || currentWorks.get(byWork.get(retained.get(id))); },
-    stableID(id) { return workIDs.get(id) || personalIDs.get(id) || id; },
+    stableID,
     exactID(id) { return personalIDs.get(id) || id; },
     choose(item, prefs) { const choice = chooseVersion(item, versions, prefs); return byID.get(choice?.id) || item; },
     searchKey(item) { if (!searchKeys.has(item)) searchKeys.set(item, normalized(item.title + " " + (item.group || ""))); return searchKeys.get(item); },
@@ -65,7 +95,7 @@ export async function projectCatalogue(raw, scope, library, ledger, pause, signa
       if (sortedKinds.has(key)) return sortedKinds.get(key);
       const cmp=order==="az" ? (a,b)=>compareNaturalKeys(sortKey(a),sortKey(b)) : (a,b)=>(b.added || 0)-(a.added || 0);
       const result=await sortedCatalogRows(byKind[kind],cmp,pause,current);
-      if (current()) sortedKinds.set(key,result);
+      if (current()) { permanent.add(result); sortedKinds.set(key,result); }
       return result;
     },
     compare(a,b) { return compareNaturalKeys(sortKey(a),sortKey(b)); },
