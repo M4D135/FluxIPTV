@@ -130,10 +130,3 @@ export function framePreviews() {
     },
   };
 }
-
-// A failed player offers a position, never the key that belongs to the failed cut.
-export function versionRecovery({from, to, position, saved, resumable}) {
-  const compatible = sameCut(from, to) && finite(position) && position >= 1 && position < Math.min(from, to) - 2;
-  const own = resumable && finite(saved) && saved >= 30 && (!finite(to) || (saved < to * 0.95 && to - saved >= 30));
-  return { compatible, seconds: own ? saved : compatible ? position : 0 };
-}

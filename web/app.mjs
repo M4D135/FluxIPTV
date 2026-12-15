@@ -36,10 +36,7 @@ import { isDue, isDueWhileOpen, listAge as frequencyAge } from "./list-frequency
 import { observeCastPortrait, ownSeasonName } from "./metadata.mjs";
 import { filmPreview } from "./film-preview.mjs";
 import { tmdbKey } from "./tmdb.mjs";
-import {
-  episodeCode, firstEpisode, historyKeys, importedReferences, keptMarks,
-  rememberEpisodes, trimHistory, unwatchedEntry, watchedEntry,
-} from "./watched.mjs";
+import { episodeCode, keptMarks, unwatchedEntry, watchedEntry } from "./watched.mjs";
 import { READING, resumeCandidates, resumeSaid } from "./resume.mjs";
 import { logoAddress, rememberMiss } from "./channel-logo.mjs";
 import { episodeOf, followFacts } from "./fiche-facts.mjs";
@@ -50,14 +47,14 @@ import { liveMemory } from "./live-opening.mjs";
 import { createPlayer, devicePlayers, devicePlayerGuarded, trustDevicePlayer, warmDevicePlayers } from "./player.mjs";
 import { pages as settingsPages, settings } from "./settings.mjs";
 import * as homeShelves from "./home-shelf.mjs";
-import { adjacentChannel, mountControls, playbackTime } from "./controls.mjs";
+import { mountControls, playbackTime } from "./controls.mjs";
 import { installRemoteControls } from "./remote-controls.mjs";
 import { mountContinuousGrid } from "./continuous-grid.mjs";
 import { automaticPreset, effectivePreset, followsPreset, isTelevision, machinePlatform, measureSpeed, migratedChoice,
   presetSettings } from "./device-quality.mjs";
 
 import { portableScope, capturePortable, restorePortable, inspectReferences } from "./personal-backup.mjs";
-import { createSleepTimer,archiveItem,framePreviews,movieResumeKey,versionRecovery } from "./playback-experience.mjs";
+import { createSleepTimer,archiveItem,framePreviews,movieResumeKey,sameCut } from "./playback-experience.mjs";
 import { timerPanel,diagnosticPanel,audioPanel } from "./playback-panels.mjs";
 import { personalLibrary as library } from "./profile-session.mjs";
 import { reconcileKeys } from "./profile-aliases.mjs";
@@ -474,34 +471,19 @@ function remainingVersions() {
   return projection.versions.variants(nowPlaying.id).filter(i=>permitted(i) && !triedVersions.has(i.id) && i.id!==nowPlaying.id);
 }
 function offerVersion() {
-  const alternatives = remainingVersions();
-  if (!alternatives.length) return;
-  const from = measuredDurations[physicalRef(nowPlaying)], position = player.lastPosition;
-  const serial = playbackSerial, origin = source, catalog = projection, request = playRequest;
-  const progress = storeGet("progress", {});
-  const current = () => playDialog.open && serial === playbackSerial && source === origin &&
-    catalog === projection && request === playRequest;
-  const actions = alternatives.map(i => {
-    const separate = separateRef(i);
-    const plan = saved => versionRecovery({
-      from, to: measuredDurations[physicalRef(i)], position, saved: Number(saved[separate]),
-      resumable: prefs.resume === "on" && (viewed[separate]?.resumable ?? true)
-    });
-    const {seconds} = plan(progress);
-    const label = seconds ? uiText("Reprendre à %@", playbackTime(seconds)) : uiText("Lire depuis le début");
-    return [i.title + " · " + label, async () => {
-      if (!current() || !permitted(i)) return;
-      const shared = await keyFor(i);
-      if (!current() || !panel.box.open || !permitted(i)) return;
-      const saved = storeGet("progress", {}), recovery = plan(saved);
-      const key = recovery.compatible ? playableKey(i, shared, saved) : separate;
-      triedVersions.add(nowPlaying.id);
-      triedVersions.add(i.id);
-      startPlayer(i, key, recovery.seconds, true);
-    }];
-  });
-  const panel = openPersonalList(uiText("Autre version"), [], openItem, actions);
-  panel.body.prepend(el("p", uiText("Ce choix s’applique à cette lecture.")));
+  const alternatives=remainingVersions(); if(!alternatives.length) return;
+  const exact=physicalRef;
+  const duration=measuredDurations[exact(nowPlaying)], position=player.lastPosition;
+  const compatible=i=>sameCut(duration,measuredDurations[exact(i)]) && position>=1 && position<duration-2;
+  const actions=alternatives.map(i=>[i.title+" · "+(compatible(i) ? uiText("Reprendre à %@",playbackTime(position)) : uiText("Lire depuis le début")),()=>{
+    if(!permitted(i)) return;
+    triedVersions.add(nowPlaying.id);triedVersions.add(i.id);
+    const sharing=compatible(i);
+    startPlayer(i,sharing ? resumeKey : separateRef(i),sharing ? position : 0,true);
+  }]);
+  const panel=openPersonalList(uiText("Autre version"),[],openItem,actions);
+  panel.body.prepend(el("p",uiText("Ce choix s’applique à cette lecture.")));
+
 }
 async function archiveGuide() {
   const item=nowPlaying;
@@ -552,16 +534,7 @@ async function rebuildProjection(observe = false) {
     projection = made; visibleItems = made.rows; indexed = null;
     if (made.ledger.length) void saveAliases(aliasKey, made.ledger).catch(() => keptOrTold(false));
     if (observe && !origin.partial && made.rows.length) {
-      // The inventory already groups duplicate IDs. Give input a chance
-      // between batches and abandon a refresh whose owner has changed.
-      const ids = [];
-      for (let at=0; at<made.rows.length; at++) {
-        if (at && at % 1024 === 0) { await pause(); if (job.signal.aborted || source !== origin) return; }
-        ids.push(made.stableID(made.rows[at].id));
-      }
-      const changes = await recordObservation(watchKey,ids);
-      if (job.signal.aborted || source !== origin) return;
-      observation = changes;
+      observation = await recordObservation(watchKey, made.collapse(made.rows).map(i => made.stableID(i.id)));
     } else observation = await readObservation(watchKey);
     if (job.signal.aborted || source !== origin) return;
     if (observe) void observeFollowed(origin,scope);
@@ -781,7 +754,7 @@ async function switchUser(id,pin) {
       if (!item) absent[kept] = ref;
       return kept;
     });
-    snapshot.episodeRefs = importedReferences(absent, snapshot.viewed);
+    snapshot.episodeRefs = Object.fromEntries(Object.entries(absent).slice(0,1000));
     localStorage.setItem(key,JSON.stringify(snapshot));
   }});
   // Stop every producer before changing its namespace. Reuse the in-memory source so
@@ -1963,40 +1936,28 @@ function offerNextEpisode() {
   const next = nextEpisode();
   // The end may be told twice (the device player, then the page): one countdown is enough.
   if (!next || prefs.nextEpisode !== "on" || !playDialog.open || nextEpisodeTimer) return;
-  const serial = playbackSerial, item = nowPlaying;
-  const current = () => playDialog.open && serial === playbackSerial && item === nowPlaying &&
-    video.ended && !video.seeking && prefs.nextEpisode === "on";
-  const advance = () => {
-    if (nextEpisodeTimer !== timer) return;
-    cancelNextEpisode();
-    if (current()) openPlayer(next);
-  };
   let left = 10;
   const card = $("#next-episode"), time = $("#next-episode-time");
   const tell = () => { time.textContent = uiText("Épisode suivant dans %@ s", left); };
   $("#next-episode-title").textContent = cleanEpisode(next, itemHistoryKeys.get(next.id)).title;
-  const play = button(uiText("Lire maintenant"), advance, "play", "accent");
+  const play = button(uiText("Lire maintenant"), () => { cancelNextEpisode(); openPlayer(next); }, "play", "accent");
   $("#next-episode-actions").replaceChildren(play, button(uiText("Annuler"), cancelNextEpisode, "close", "action-cancel"));
   tell();
   card.hidden = false;
   if (tvRemote) play.focus();
-  const timer = setInterval(() => {
-    if (nextEpisodeTimer !== timer) return;
-    if (!current()) { cancelNextEpisode(); return; }
+  nextEpisodeTimer = setInterval(() => {
     left -= 1;
-    if (left > 0) tell();
-    else advance();
+    if (left > 0) { tell(); return; }
+    cancelNextEpisode();
+    if (playDialog.open && nowPlaying?.id !== next.id) openPlayer(next);
   }, 1000);
-  nextEpisodeTimer = timer;
 }
 // The episodes of the series on screen, beside the picture, as the channels of the television
 // (David, 9/12): a season at a time, the one playing first; OK plays, Back closes.
-let episodePanelLauncher, pendingEpisodePanel;
+let episodePanelLauncher;
 function closeEpisodePanel() {
   const panel = $("#episode-panel");
-  const pending = !!pendingEpisodePanel;
-  pendingEpisodePanel = null;
-  if (panel.hidden) { episodePanelLauncher = null; return pending; }
+  if (panel.hidden) return false;
   const held = panel.contains(document.activeElement), launcher = episodePanelLauncher;
   panel.hidden = true;
   panel.replaceChildren();
@@ -2013,15 +1974,8 @@ async function openEpisodePanel(season, markIndex) {
   const seasons = [...new Set(item.sequence.map(ep => String(ep.season ?? 1)))];
   const shown = season ?? String(item.season ?? seasons[0]);
   const list = item.sequence.filter(ep => String(ep.season ?? 1) === shown);
-  const request = pendingEpisodePanel = {};
-  const stillOpen = () => pendingEpisodePanel === request && nowPlaying === item && playDialog.open;
-  let keys;
-  try {
-    keys = await historyKeys(list, keyFor, stillOpen, pause);
-    if (!keys || !stillOpen()) return;
-  } finally {
-    if (pendingEpisodePanel === request) pendingEpisodePanel = null;
-  }
+  const keys = await Promise.all(list.map(ep => keyFor(ep)));
+  if (nowPlaying !== item || !playDialog.open) return;
   const at = seasons.indexOf(shown);
   const head = el("div", null, "episode-panel-head");
   const step = delta => button("", () => openEpisodePanel(seasons[(at + delta + seasons.length) % seasons.length]), delta < 0 ? "back" : "next");
@@ -2103,8 +2057,7 @@ async function offerEarlierEpisodes(item) {
   const index = item.sequence.findIndex(ep => ep.id === item.id);
   const earlier = item.sequence.slice(0, Math.max(0, index)).filter(ep => String(ep.season ?? 1) === season);
   if (!earlier.length) return;
-  const keys = await historyKeys(earlier, keyFor, () => nowPlaying === item && playDialog.open, pause);
-  if (!keys) return;
+  const keys = await Promise.all(earlier.map(ep => keyFor(ep)));
   const unseen = earlier.filter((ep, n) => !viewed[keys[n]]?.completed);
   if (!unseen.length || nowPlaying !== item || !playDialog.open) return;
   // The answer is written last and bounded like the marks (audit of 0.9.61, finding 7).
@@ -2269,10 +2222,7 @@ const viewed = storeGet("viewed", {});
 // Two windows share one storage, and each writes its lists whole: what the other one marks is
 // taken here too, or the next mark of this one would erase it.
 addEventListener("storage", event => {
-  if (event.key === profileStorageKey("episodeRefs")) {
-    episodeRefs.clear();
-    for (const [key, ref] of Object.entries(storeGet("episodeRefs", {}))) episodeRefs.set(key, ref);
-  } else if (event.key === profileStorageKey("viewed")) {
+  if (event.key === profileStorageKey("viewed")) {
     for (const key of Object.keys(viewed)) delete viewed[key];
     Object.assign(viewed, storeGet("viewed", {}));
     shelfCache = new Map();
@@ -2285,7 +2235,7 @@ addEventListener("storage", event => {
 // The marks are bounded on the device (audit of 0.9.61, finding 7): a series of a hundred
 // seasons added an entry per season watched, and a box that runs out of storage stops keeping
 // marks without saying so. The answers about earlier episodes are per season: far fewer.
-const ANSWERS_KEPT = 200;
+const MARKS_KEPT = 1000, ANSWERS_KEPT = 200;
 let storageTold = false;
 /** A write refused by the storage is said once per session: the user believes the marks kept. */
 function keptOrTold(kept) {
@@ -2294,6 +2244,11 @@ function keptOrTold(kept) {
   notice(uiText("Stockage plein"), uiText("Les marques de lecture n’ont pas pu être gardées : le stockage de l’appareil est plein."));
   return kept;
 }
+function keepViewed() {
+  const kept = keptMarks(viewed, MARKS_KEPT);
+  if (kept === viewed) return;
+  for (const key of Object.keys(viewed)) if (!Object.prototype.hasOwnProperty.call(kept, key)) delete viewed[key];
+}
 function watchMarker(node, key) {
   node.dataset.watchKey = key;
   const entry = viewed[key];
@@ -2301,29 +2256,19 @@ function watchMarker(node, key) {
   node.hidden = !node.textContent;
 }
 /** An episode or a film marked by hand (David, 9/12): watched, or neither watched nor to resume. */
-function saveWatchMaps(next, positions, prior) {
+function writeWatchMaps(next, positions) {
+  const prior=storeGet("progress",{});
   if (!storePut("progress",positions)) return false;
   if (!storePut("viewed",next)) { storePut("progress",prior);return false; }
-  return true;
-}
-function writeWatchMaps(next, positions) {
-  if (!saveWatchMaps(next, positions, storeGet("progress",{}))) return false;
   for(const key of Object.keys(viewed)) delete viewed[key];
   Object.assign(viewed,next);shelfCache=new Map();
   for(const node of document.querySelectorAll("[data-watch-key]")) watchMarker(node,node.dataset.watchKey);
   return true;
 }
-function keepEpisodeReferences(items, keys) {
-  if (rememberEpisodes(episodeRefs, sourceScope(), items, keys)) {
-    keptOrTold(storePut("episodeRefs", Object.fromEntries(episodeRefs)));
-  }
-}
 async function changeWatched(items, watched) {
   const origin=source,active=library.activeProfileID;
-  const catalog = projection;
-  const currentProfile = () => source === origin && projection === catalog && library.activeProfileID === active;
-  const keys = await historyKeys(items, keyFor, currentProfile, pause);
-  if (!keys || !currentProfile()) return;
+  const keys=await Promise.all(items.map(keyFor));
+  if (source!==origin || library.activeProfileID!==active) return;
   const before={...viewed}, progress=storeGet("progress",{}), next={...before}, positions={...progress};
   items.forEach((item,index)=>{
     const key=keys[index], old=before[key];
@@ -2332,21 +2277,18 @@ async function changeWatched(items, watched) {
     if(entry) next[key]={...entry,time:Date.now()};
     if(!watched && entry?.resumable && Number(old?.kept?.time)>=30) positions[key]=Number(old.kept.time);
   });
-  const previousSize = Object.keys(before).length;
-  trimHistory(next, positions, previousSize);
-  if (!writeWatchMaps(next,positions)) throw Error(uiText("Stockage plein"));
-  if (watched) keepEpisodeReferences(items, keys);
+  const retained=keptMarks(next,MARKS_KEPT), remaining=keptMarks(positions,MARKS_KEPT);
+  if (!writeWatchMaps(retained,remaining)) throw Error(uiText("Stockage plein"));
   // Undo the rows that still contain this action's result, including an oldest
   // row evicted by the limit. Keep more recent playback and unrelated edits.
   return ()=>{
     const current={...viewed}, times=storeGet("progress",{}), reverted={...current}, restored={...times};
     for (const key of new Set([...Object.keys(before),...keys,...Object.keys(progress)])) {
-      if (JSON.stringify(current[key])!==JSON.stringify(next[key]) || times[key]!==positions[key]) continue;
+      if (JSON.stringify(current[key])!==JSON.stringify(retained[key]) || times[key]!==remaining[key]) continue;
       if (before[key]===undefined) delete reverted[key]; else reverted[key]=before[key];
       if (progress[key]===undefined) delete restored[key]; else restored[key]=progress[key];
     }
-    trimHistory(reverted, restored, Math.max(previousSize, Object.keys(current).length));
-    if (!writeWatchMaps(reverted,restored)) throw Error(uiText("Stockage plein"));
+    if (!writeWatchMaps(keptMarks(reverted,MARKS_KEPT),keptMarks(restored,MARKS_KEPT))) throw Error(uiText("Stockage plein"));
   };
 }
 async function setWatched(item, watched) {
@@ -2373,43 +2315,27 @@ function markItem(container, key) {
   watchMarker(marker, key);
   container.append(marker);
 }
-let pendingChannel;
 let resumeKey = "", lastProgressWrite = 0, requestedStart = 0, playRequest = 0;
 const resumeDialog = $("#resume-dialog");
-let lastSavedPosition;
 function recordPosition() {
   const media = $("#player");
-  if (!resumeKey || media.seeking || media.dataset.positioning === "true") return;
-  const duration = media.duration, seconds = media.currentTime;
-  // A native player may briefly report no timeline when closing a stream.
-  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(seconds) || seconds < 1) return;
-  const complete = media.ended || seconds / duration >= 0.95;
-  const resumable = !complete && seconds >= 30 && duration - seconds >= 30;
-  // End, close and pagehide may report the same position. An unsuccessful
-  // write or a manual change to the mark must always allow the next save.
-  const prior = lastSavedPosition;
-  if (prior && prior.key === resumeKey && prior.mark === viewed[resumeKey] &&
-      prior.seconds === seconds && prior.duration === duration && prior.complete === complete) return;
-  const positions = storeGet("progress", {}), saved = {...positions};
+  if (!resumeKey || media.seeking || media.dataset.positioning === "true" || !Number.isFinite(media.duration) || media.currentTime < 1) return;
+  const saved = storeGet("progress", {});
+  const complete = media.ended || media.currentTime / media.duration >= 0.95;
+  const resumable = !complete && media.currentTime >= 30 && media.duration - media.currentTime >= 30;
+  // Written last comes last: the bound lets the oldest marks go, never the recent ones.
   delete saved[resumeKey];
-  if (!complete) saved[resumeKey] = Math.floor(seconds);
+  if (!complete) saved[resumeKey] = Math.floor(media.currentTime);
   const before = viewed[resumeKey];
+  if ((!before?.completed && complete) || !!before?.resumable!==resumable) shelfCache=new Map();
   const code = (nowPlaying?.kind === "episode" && episodeCode(nowPlaying)) || before?.code;
-  const next = {...viewed};
-  delete next[resumeKey];
-  next[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: Math.min(1, seconds / duration), duration, time: Date.now() };
-  const removed = trimHistory(next, saved, Object.keys(viewed).length);
-  lastSavedPosition = null;
-  if (!keptOrTold(saveWatchMaps(next, saved, positions))) return;
-  if (removed.length || (!before?.completed && complete) || !!before?.resumable!==resumable) shelfCache=new Map();
-  for (const id of removed) delete viewed[id];
   delete viewed[resumeKey];
-  if (next[resumeKey]) {
-    viewed[resumeKey] = next[resumeKey];
-    lastSavedPosition = {key:resumeKey, mark:viewed[resumeKey], seconds, duration, complete};
-  }
+  viewed[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: media.currentTime / media.duration, duration: media.duration, time: Date.now() };
+  keepViewed();
+  keptOrTold(storePut("progress", keptMarks(saved, MARKS_KEPT)));
+  keptOrTold(storePut("viewed", viewed));
   for (const marker of document.querySelectorAll("[data-watch-key]")) {
-    if (removed.length || marker.dataset.watchKey === resumeKey) watchMarker(marker, marker.dataset.watchKey);
+    if (marker.dataset.watchKey === resumeKey) watchMarker(marker, resumeKey);
   }
 }
 // The programme of the channel on screen, and what follows it. It is asked of the provider when
@@ -2486,17 +2412,11 @@ async function openPlayer(i) {
   if (!playDialog.open) playerLauncher = document.activeElement;
   const request = ++playRequest;
   const origin = source, generation = viewGeneration;
-  // The key may still be hashing when the next remote press arrives.
-  // Keep the requested channel independent of the stream still playing.
-  pendingChannel = i.kind === "live" ? {id:i.id, request, origin, generation} : null;
-  let shared;
-  try { shared = await keyFor(i); }
-  finally { if (pendingChannel?.request === request) pendingChannel = null; }
+  const shared = await keyFor(i);
   if (request !== playRequest || source !== origin || generation !== viewGeneration) return;
-  if (i.kind === "live") { startPlayer(i, shared, 0); return; }
   const progress=storeGet("progress",{}), key=playableKey(i,shared,progress);
   const position = Number(progress[key]);
-  if (prefs.resume === "on" && Number.isFinite(position) &&
+  if (i.kind !== "live" && prefs.resume === "on" && Number.isFinite(position) &&
       position >= 30 && (viewed[key]?.resumable ?? true)) {
     $("#resume-title").textContent = i.title;
     const choose = seconds => {
@@ -2523,13 +2443,16 @@ function startPlayer(i, key, seconds, fallback=false) {
   sleepTimer.enter(i.kind==="episode" ? i.seriesKey : "");syncSleep();
   closeEpisodePanel();
   recordPosition();
-  lastSavedPosition = null;
   resumeKey = i.kind === "live" ? "" : key;
   requestedStart = seconds;
   lastProgressWrite = Date.now();
   stopPreview();
   if (i.kind === "episode") i = cleanEpisode(i, key);
-  if (i.kind === "episode") keepEpisodeReferences([i], [key]);
+  if (i.kind === "episode") {
+    episodeRefs.set(key, itemReference(sourceScope(),i.id));
+    if (episodeRefs.size > 1000) episodeRefs.delete(episodeRefs.keys().next().value);
+    storePut("episodeRefs",Object.fromEntries(episodeRefs));
+  }
   nowPlaying = i;
   $("#play-title").textContent = i.title;
   $("#play-status").textContent = "";
@@ -2604,9 +2527,7 @@ function channelLogoFallback(cover, item, broken = false) {
     }
     cover.append(picture);
   };
-  // A new sleeve is attached by its caller. A recycled tile may already have left by then.
-  if (cover.isConnected) ask();
-  else requestAnimationFrame(ask);
+  ask();
 }
 function sleeve(i, cls = "") {
   const cover = el("span", null, "sleeve " + cls);
@@ -2820,7 +2741,7 @@ function filmSheet(i) {
     });
   }
   if (prefs.ficheFacts !== "off" && sourceKey !== "demo") {
-    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")), job.signal)
+    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")))
       .then(facts => {
         if (!facts || job.signal.aborted || !detail.open || shownItem !== i) return;
         fill = { synopsis: facts.synopsis, art: facts.art, backdrop: facts.backdrop, year: facts.year, genre: facts.genre, rating: facts.rating };
@@ -2861,28 +2782,18 @@ async function seriesScreen(i) {
     seasons.get(n).push(ep);
   }
   const numbers = [...seasons.keys()].sort((a,b) => Number(a) - Number(b));
-  const catalog = projection;
-  const stillOpen = () => !job.signal.aborted && detail.open && projection === catalog;
   const seriesKey = await keyFor(i);
-  const resolved = await historyKeys(entries, keyFor, stillOpen, pause);
-  if (!resolved || !stillOpen()) return;
-  const keys = new Map();
-  entries.forEach((ep, index) => keys.set(ep.id, resolved[index]));
+  const keys = new Map(await Promise.all(entries.map(async ep => [ep.id, await keyFor(ep)])));
+  if (job.signal.aborted || !detail.open) return;
   if (entries.length && library.activeProfile.followedSeries.some(s => s.id === reference(i))) {
-    // A failed follow update must not leave the episode picker on its loading screen.
-    const scope = sourceScope();
-    try {
-      library.observeEpisodes(reference(i), entries.map(ep => itemReference(scope, ep.id)));
-    } catch (error) {
-      if (error?.name === "QuotaExceededError") keptOrTold(false);
-      else notice(uiText("Bibliothèque"), uiText("Impossible de garder les modifications."));
-    }
+    library.observeEpisodes(reference(i), entries.map(ep => itemReference(sourceScope(), ep.id)));
   }
   const legacy = storeGet("progress", {});
   const state = ep => viewed[keys.get(ep.id)] || { resumable: Number(legacy[keys.get(ep.id)]) >= 30 };
   const ordered = numbers.flatMap(number => seasons.get(number));
   const episodeItem = ep => ({ ...cleanEpisode(ep, keys.get(ep.id)), kind: "episode", seriesKey, sequence: ordered });
-  const first = firstEpisode(ordered, state);
+  const resume = ordered.filter(ep => state(ep).resumable).sort((a,b) => (state(b).time || 0) - (state(a).time || 0))[0];
+  const first = resume || ordered.find(ep => !state(ep).completed) || ordered[0];
   box.replaceChildren();
   const art = safeImage(series.backdrop || series.art);
   if (art) box.append(image(art, "detail-bg season-bg"));
@@ -3024,7 +2935,7 @@ async function seriesScreen(i) {
   // les images d'épisodes servent dans toutes les langues, leurs résumés en anglais seulement,
   // et ce que le fournisseur donne prime toujours (MISSION.md, 10/12).
   if (prefs.ficheFacts !== "off" && sourceKey !== "demo") {
-    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")), job.signal)
+    followFacts(i, interfaceLocale.slice(0, 2), tmdbKey(storeGet("tmdb-key", "")))
       .then(facts => {
         if (!facts || job.signal.aborted || !detail.open || shownItem !== i) return;
         let changed = false;
@@ -3610,8 +3521,7 @@ async function browse(path) {
     }
     if (!current()) return;
     previousSearch={needle,results:matches};
-    let ordered = catalog ? await catalog.collapseAsync(matches,pause,current) : [];
-    if (!current()) return;
+    let ordered=catalog?.collapse(matches) || [];
     if (!preordered && (sortOrder==="az" || sortOrder==="recent")) {
       const compare=sortOrder==="az" ? catalog.compare : (a,b)=>(b.added || 0)-(a.added || 0);
       ordered=await sortedCatalogRows(ordered,compare,pause,current);
@@ -3843,7 +3753,6 @@ playDialog.addEventListener("close", () => {
   closeEpisodePanel();
   closeEpisodeOffer();
   recordPosition();
-  lastSavedPosition = null;
   resumeKey = "";
   // The page comes back from under the picture of the device before the remote is given its place.
   player.stop();
@@ -3856,10 +3765,6 @@ playDialog.addEventListener("close", () => {
   if (homeShelf) void readHome();
 });
 const video = $("#player");
-// Do not let a pending countdown interrupt a replay or a manual seek.
-for (const event of ["play", "seeking", "seeked"]) {
-  video.addEventListener(event, () => { if (nextEpisodeTimer) cancelNextEpisode(); });
-}
 video.addEventListener("ended", recordPosition);
 video.addEventListener("ended",()=>{
   if (!playDialog.open || !nowPlaying || !video.ended) return;
@@ -3918,11 +3823,10 @@ mountControls(
     remote: tvRemote,
     channels: () => { playDialog.close(); if (route() !== "direct") location.hash = "direct"; },
     changeChannel(step) {
-      const cursor = pendingChannel;
-      const id = cursor && cursor.request === playRequest && cursor.origin === source && cursor.generation === viewGeneration
-        ? cursor.id : nowPlaying?.id;
-      const channel = adjacentChannel(currentRows, projection?.byKind.live, id, step);
-      if (channel) openPlayer(channel);
+      const pool = currentRows.some(i => i.kind === "live" && i.id === nowPlaying?.id)
+        ? currentRows.filter(i => i.kind === "live") : projection?.byKind.live || [];
+      const index = pool.findIndex(i => i.id === nowPlaying?.id);
+      if (index >= 0 && pool.length > 1) openPlayer(pool[(index + step + pool.length) % pool.length]);
     },
     quickFavorite: () => addGeneralFavorite(nowPlaying),
     episodes: () => { if ($("#episode-panel").hidden) void openEpisodePanel(); else closeEpisodePanel(); },

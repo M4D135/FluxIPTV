@@ -8,23 +8,6 @@ export function playbackTime(n) {
   return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
 }
 
-// A catalogue contains one kind. Keep a single position per live list.
-const channelCursor = new WeakMap();
-export function adjacentChannel(visible, all, id, step) {
-  function position(list) {
-    if (list?.[0]?.kind !== "live") return -1;
-    const hint = channelCursor.get(list);
-    return list[hint]?.id === id ? hint : list.findIndex(item => item.id === id);
-  }
-  if (id == null) return;
-  let list = visible, index = position(list);
-  if (index < 0 && list !== all) { list = all; index = position(list); }
-  if (index < 0 || list.length < 2) return;
-  const next = (index + step + list.length) % list.length;
-  channelCursor.set(list, next);
-  return list[next];
-}
-
 export function mountControls(
   dialog,
   video,
