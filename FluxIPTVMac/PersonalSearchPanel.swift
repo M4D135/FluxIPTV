@@ -46,7 +46,7 @@ struct PersonalSearchPanel: View {
                 TextField(personalText("Durée minimum (min)", "Minimum duration (min)"), text: $minutes[0])
                 TextField(personalText("Durée maximum (min)", "Maximum duration (min)"), text: $minutes[1])
                 Picker(personalText("Tri", "Sort order"), selection: $order) {
-                    ForEach(CatalogOrder.allCases) { choice in Text(InterfaceLanguage.text(choice.title)).tag(choice) }
+                    ForEach(CatalogOrder.shelfOrders) { choice in Text(InterfaceLanguage.text(choice.title)).tag(choice) }
                 }
                 Picker(personalText("Historique", "Viewing history"), selection: $query.watched) {
                     Text(personalText("Tous", "All")).tag(CatalogWatchFilter.any)

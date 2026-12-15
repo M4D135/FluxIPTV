@@ -112,7 +112,10 @@ final class CatalogOrderTests: XCTestCase {
     }
 
     func testTheOrderKeptAndItsWords() {
-        XCTAssertEqual(CatalogOrder.allCases, [.provider, .name, .recent])
+        // The page offers the first three; the applications add the years
+        // and the ratings (15/12/2026), which the lists that fill
+        // themselves do not keep (`CatalogOrder.shelfOrders`).
+        XCTAssertEqual(CatalogOrder.allCases, [.provider, .name, .recent, .year, .rating])
         XCTAssertEqual(CatalogOrder(rawValue: "recent"), .recent)
         XCTAssertNil(CatalogOrder(rawValue: "az"))
         XCTAssertEqual(CatalogOrder.provider.title, "Liste du fournisseur")

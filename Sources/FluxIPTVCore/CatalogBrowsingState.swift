@@ -33,26 +33,41 @@ public struct CatalogBrowsingState: Codable, Equatable, Sendable {
     /// Call only with the completed source catalogue, never with a temporary
     /// empty/search result. A search with no matches must not forget a category.
     /// - Parameter lists: those that fill themselves, beside the lists of the user.
-    public func validated(kind: IPTVMediaKind, index: CatalogIndex, presets: FavoritePresets, lists: [FavoritePreset] = []) -> Self {
+    /// - Parameter grouping: how the column gathers the titles (`CatalogGrouping`),
+    ///   and `table`, its groups once they are read: a group gathered by a fact
+    ///   is judged on them, and kept as it is until they are read.
+    public func validated(kind: IPTVMediaKind, index: CatalogIndex, presets: FavoritePresets, lists: [FavoritePreset] = [],
+                          grouping: CatalogGrouping = .provider, table: CatalogGroupingTable? = nil) -> Self {
         func list(_ id: String) -> FavoritePreset? { presets.list(id: id) ?? lists.first { $0.id == id } }
         var result = self
         result.catalogPage = max(0, result.catalogPage)
         let available = kind == .live ? index.liveCountries.map(\.code) : index.languages(for: kind).map(\.code)
         result.countryCodes.formIntersection(available)
         let complete = index.unfiltered(kind)
-        if let group = result.group, index.facetCount(kind, group: group, codes: result.countryCodes) == 0 {
-            result.group = nil
+        let gathered = grouping != .provider && kind != .live
+        if let group = result.group {
+            if !gathered {
+                if index.facetCount(kind, group: group, codes: result.countryCodes) == 0 { result.group = nil }
+            } else if let table, table.grouping == grouping, !table.names.contains(group) {
+                result.group = nil
+            }
+        }
+        /// Whether `item` stands in the group kept.
+        func holds(_ item: IPTVItem, _ group: String) -> Bool {
+            guard gathered else { return item.group == group }
+            guard let table, table.grouping == grouping else { return true }
+            return index.group(of: item.id, in: table) == group
         }
         if let id = result.presetID, list(id)?.kind != kind { result.presetID = nil }
         if kind != .movie || result.presetID != nil { result.continueOnly = false }
         if let id = result.browseItemID {
             let item = complete.all.item(id: id)
             let term = result.search.trimmingCharacters(in: .whitespacesAndNewlines)
-            let matches = item.map {
-                (result.group == nil || result.group == $0.group)
-                    && index.includes($0, codes: result.countryCodes)
-                    && (term.isEmpty || CatalogSearch.matches($0.name, term: term) || CatalogSearch.matches($0.group, term: term))
-                    && (result.presetID.flatMap(list)?.itemIDs.contains($0.id) ?? true)
+            let matches = item.map { item in
+                (result.group.map { group in holds(item, group) } ?? true)
+                    && index.includes(item, codes: result.countryCodes)
+                    && (term.isEmpty || CatalogSearch.matches(item.name, term: term) || CatalogSearch.matches(item.group, term: term))
+                    && (result.presetID.flatMap(list)?.itemIDs.contains(item.id) ?? true)
             } ?? false
             if !matches { result.browseItemID = nil; result.catalogPage = 0 }
         }

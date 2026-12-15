@@ -318,6 +318,9 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         var loading: ListLoading? = nil
         var liveGuide = false
         var gallery = false
+        /// How the column gathers the films, chosen once the list is in
+        /// (Réglages › Bibliothèque, 15/12/2026), and its first group then.
+        var grouping: (way: CatalogGrouping, first: String?)? = nil
 
         var measuredDockEdge: FluxDockPosition? {
             guard let raw = defaults[FluxDockPosition.storageKey] as? String, let edge = FluxDockPosition(rawValue: raw),
@@ -407,10 +410,10 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                     "The requested S12/E15 restoration fixture is missing or has an unexpected identifier.")
         defer { ArtworkLoader.cache.removeAllObjects(); ArtworkLoader.largeCache.removeAllObjects(); ArtworkLoader.logoCache.removeAllObjects() }
         // The first Right enters the language row. At the reference window
-        // size, the 25th Down reaches the last control of Appearance (since the
+        // size, the 26th Down reaches the last control of Appearance (since the
         // 0.9.71, the presentation and the spacing of the catalogue are two
-        // rows more).
-        let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 25)
+        // rows more, and since the 0.9.72 the names under the sleeves one).
+        let appearanceToReset: [RemoteAction] = [.up, .right] + Array(repeating: .down, count: 26)
         var scenarios = [
             Scenario(kind: .live, filename: "home.png", home: true),
             Scenario(kind: .live, filename: "catalog-tv.png"),
@@ -432,6 +435,13 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
             Scenario(kind: .movie, filename: "catalog-look-list-compact.png", manyFilms: true,
                      defaults: [CatalogLook.storageKey: CatalogLook.list.rawValue, FluxAppearance.densityKey: "compact"]),
             Scenario(kind: .movie, filename: "catalog-look-airy.png", manyFilms: true, defaults: [CatalogSpacing.storageKey: CatalogSpacing.airy.rawValue]),
+            // The column gathers the films by their year, the most recent
+            // first, or by the first letter of their name without the label
+            // of its language; the names under the sleeves when asked for.
+            Scenario(kind: .movie, filename: "catalog-grouping-year.png", manyFilms: true, grouping: (.year, "2026")),
+            Scenario(kind: .movie, filename: "catalog-grouping-letter.png", manyFilms: true, grouping: (.letter, nil)),
+            Scenario(kind: .movie, filename: "catalog-sleeve-names.png", manyFilms: true,
+                     defaults: [CatalogSleeveNames.storageKey: CatalogSleeveNames.shown.rawValue]),
             Scenario(kind: .movie, filename: "catalog-look-spaced.png", manyFilms: true, defaults: [CatalogSpacing.storageKey: CatalogSpacing.wide.rawValue]),
             Scenario(kind: .movie, filename: "movie-detail.png", detail: true),
             Scenario(kind: .series, filename: "series-seasons.png"),
@@ -795,6 +805,20 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
                 for _ in 0..<100 where library.isFiltering { try await Task.sleep(nanoseconds: 20_000_000) }
                 try require(library.catalogResults.all.items.allSatisfy { $0.name.hasPrefix("FR - ") } && !library.catalogResults.all.items.isEmpty,
                             "The language filter did not keep the French titles only.")
+            }
+            if let grouping = scenario.grouping {
+                let before = library.catalogResults.all.items.count
+                UserDefaults.standard.set(grouping.way.rawValue, forKey: CatalogGrouping.storageKey)
+                library.regroupCatalog()
+                for _ in 0..<500 where library.isFiltering || library.scopeGrouping != grouping.way || library.scopeGroups.isEmpty {
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                try require(library.scopeGrouping == grouping.way && !library.scopeGroups.isEmpty && !library.isFiltering,
+                            "The column did not gather the films by \(grouping.way): \(library.scopeGroups.prefix(5)).")
+                if let first = grouping.first {
+                    try require(library.scopeGroups.first == first, "The first group is \(library.scopeGroups.first ?? "none"), not \(first).")
+                }
+                try require(library.catalogResults.all.items.count == before, "Gathered, the films are no longer all there.")
             }
             if scenario.favorites {
                 // A favourites list with content, through the production model.

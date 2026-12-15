@@ -5280,6 +5280,141 @@ final class TVRemoteNavigationTests: XCTestCase {
         print("PASS: TV_REMOTE a held cover was marked, changed the look of the catalogue behind its panel, and left the catalogue when asked twice")
     }
 
+    /// The column gathers the films by a fact of each (David, 15/12/2026):
+    /// chosen in the panel of a held cover, which runs under the remote, the
+    /// years stand in the column, the most recent first, and a year chosen
+    /// shows its films alone.
+    @MainActor
+    func testTheColumnGathersTheFilmsByTheirYear() {
+        let app = launch("movies-many")
+        defer { app.terminate() }
+        let id = "fixture-movie-1", card = element("catalog-card-" + id, in: app), list = element("favorite-list-0", in: app)
+        assertFocus(card, logical: id, in: app)
+        let look = element("favorite-action-look", in: app)
+        let question = "Regroupement"
+        let provider = choice(question, "Catégories du fournisseur", in: app), years = choice(question, "Année de sortie", in: app)
+        func focused() -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch }
+        /// The remote, a key at a time, to the line of `target`, then along it.
+        func walk(to target: XCUIElement, presses: Int) {
+            for _ in 0..<presses where !target.hasFocus {
+                let at = focused().frame, to = target.frame
+                let level = at.maxY > to.minY + 2 && at.minY < to.maxY - 2
+                XCUIRemote.shared.press(level ? (to.minX > at.minX ? .right : .left) : (to.minY >= at.maxY - 2 ? .down : .up))
+            }
+        }
+        /// The panel of the held cover, the remote down to the way of
+        /// gathering in use, then on `wanted`, on its line or another.
+        func gather(from used: XCUIElement, to wanted: XCUIElement) {
+            XCUIRemote.shared.press(.select, forDuration: 0.9)
+            assertFocus(list, in: app)
+            XCUIRemote.shared.press(.up)
+            for _ in 0..<6 where !holdsFocus(look) { XCUIRemote.shared.press(.right) }
+            for _ in 0..<6 where !holdsFocus(look) { XCUIRemote.shared.press(.left) }
+            XCUIRemote.shared.press(.select)
+            assertCondition("exists == false", on: list, in: app)
+            XCTAssertTrue(appears(used), "The panel does not offer to gather the titles.")
+            walk(to: used, presses: 16)
+            assertCondition("hasFocus == true", on: used, in: app)
+            XCTAssertEqual(used.value as? String, "Sélectionné")
+            XCTAssertTrue(app.frame.contains(used.frame), "The panel did not run under the remote: \(used.frame)")
+            walk(to: wanted, presses: 8)
+            assertCondition("hasFocus == true", on: wanted, in: app)
+            XCUIRemote.shared.press(.select)
+        }
+        gather(from: provider, to: years)
+        assertCondition("value == 'Sélectionné'", on: years, in: app)
+        // The categories of the provider have no order of their own to offer then.
+        assertCondition("exists == false", on: choice("Ordre des catégories", "A à Z", in: app), in: app)
+        retainScreenshot("regroupement-01-panneau", in: app)
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: years, in: app)
+        assertFocus(card, logical: id, in: app)
+
+        // The column names the years, the most recent first.
+        let recent = app.buttons["2026"].firstMatch, next = app.buttons["2025"].firstMatch, chosen = app.buttons["2024"].firstMatch
+        XCTAssertTrue(appears(recent), "The column does not name the years.")
+        XCTAssertTrue(app.staticTexts["PAR ANNÉE"].firstMatch.exists, "The column does not say how it gathers the films.")
+        XCTAssertLessThan(recent.frame.minY, next.frame.minY, "The years do not stand the most recent first.")
+        XCTAssertLessThan(next.frame.minY, chosen.frame.minY, "The years do not stand the most recent first.")
+        XCTAssertFalse(app.buttons["FR - DRAME"].exists, "The categories of the provider stayed in the column.")
+        move(.left, to: element("catalog-card-fixture-movie-0", in: app), maximumPresses: 2, in: app)
+        XCUIRemote.shared.press(.left)
+        assertFocus(app.buttons["Tous les films"].firstMatch, logical: "group-all", in: app)
+        move(.down, to: chosen, maximumPresses: 12, in: app)
+        assertFocus(chosen, logical: "live-category-2024", in: app)
+        retainScreenshot("regroupement-02-colonne", in: app)
+
+        // OK shows the films of that year alone: the first three, then the
+        // 35th, and not the fourth, of 1993.
+        XCUIRemote.shared.press(.select)
+        assertFocus(element("catalog-card-fixture-movie-0", in: app), logical: "fixture-movie-0", in: app)
+        XCTAssertTrue(appears(element("catalog-card-fixture-movie-34", in: app)), "A film of 2024 is missing from its year.")
+        assertCondition("exists == false", on: element("catalog-card-fixture-movie-3", in: app), in: app)
+        XCUIRemote.shared.press(.left)
+        assertFocus(chosen, logical: "live-category-2024", in: app)
+        assertCondition(NSPredicate(format: "value == %@", "Sélectionné"), on: chosen, in: app)
+        retainScreenshot("regroupement-03-annee", in: app)
+
+        // Back to the categories of the provider: a year is none of them,
+        // and every film comes back, the remote on the one it rested on.
+        let film = element("catalog-card-fixture-movie-0", in: app)
+        XCUIRemote.shared.press(.right)
+        assertFocus(film, logical: "fixture-movie-0", in: app)
+        gather(from: years, to: provider)
+        assertCondition("value == 'Sélectionné'", on: provider, in: app)
+        XCTAssertTrue(appears(choice("Ordre des catégories", "A à Z", in: app)), "The categories of the provider offer no order.")
+        XCUIRemote.shared.press(.menu)
+        assertCondition("exists == false", on: provider, in: app)
+        assertFocus(film, logical: "fixture-movie-0", in: app)
+        assertCondition("exists == false", on: recent, in: app)
+        XCTAssertTrue(app.staticTexts["CATÉGORIES"].firstMatch.exists, "The column does not name the categories again.")
+        XCTAssertTrue(appears(element("catalog-card-fixture-movie-3", in: app)), "The films of the other years did not come back.")
+        // The banner still tells the film the remote rests on.
+        assertCondition("exists == true", on: app.staticTexts["Au-delà des dunes"].firstMatch, in: app)
+        XCTAssertFalse(app.staticTexts["Choisissez un film : son résumé et son image s’affichent ici."].exists,
+                       "The banner forgot the film the remote rests on.")
+        retainScreenshot("regroupement-04-retour", in: app)
+        print("PASS: TV_REMOTE the column gathered the films by their year from the panel of a held cover, the most recent first, showed a year alone, and gave the categories back")
+    }
+
+    /// « Noms sous les jaquettes » (David, 15/12/2026): the name of each
+    /// title under its sleeve, the rows still whole, and the remote walks
+    /// them as it walks the bare sleeves.
+    @MainActor
+    func testTheNamesStandUnderTheSleevesWhenAskedFor() {
+        // The catalogue that says where its grid stands (FLUX_UI_SIDEBAR_FIXTURE), 120 films.
+        let app = launch("movies", environment: ["FLUX_UI_SIDEBAR_FIXTURE": "1", "FLUX_UI_SLEEVE_NAMES": "shown"])
+        defer { app.terminate() }
+        let card = element("catalog-card-fixture-movie-1", in: app)
+        assertFocus(card, logical: "fixture-movie-1", in: app)
+        let size = card.frame.size
+        XCTAssertGreaterThan(size.height, size.width * 1.5 + 40, "No room for the name under the sleeve: \(size).")
+        let row = perRow("catalog-card-fixture-movie-", stride: 1, in: app)
+        _ = assertTwoWholeRows("catalog-card-fixture-movie-", columns: row, stride: 1, in: app)
+        /// Each row in sight stands whole in the frame: none peeks above or under.
+        func wholeRowsOnly(_ moment: String) {
+            guard let geometry = catalogGridGeometry(in: app) else { return XCTFail("The grid does not say where it stands.") }
+            let view = geometry.viewportRect
+            for first in stride(from: 0, to: 6 * row, by: row) {
+                let card = element("catalog-card-fixture-movie-\(first)", in: app)
+                guard card.exists else { continue }
+                let frame = card.frame
+                guard frame.maxY > view.minY + 2, frame.minY < view.maxY - 2 else { continue }
+                XCTAssertTrue(view.insetBy(dx: -2, dy: -2).contains(frame), "\(moment): a row stands half in the frame: \(frame) in \(view).")
+            }
+        }
+        wholeRowsOnly("At first")
+        retainScreenshot("noms-01-jaquettes", in: app)
+        XCUIRemote.shared.press(.down)
+        assertFocus(element("catalog-card-fixture-movie-\(row + 1)", in: app), logical: "fixture-movie-\(row + 1)", in: app)
+        XCUIRemote.shared.press(.down)
+        assertFocus(element("catalog-card-fixture-movie-\(2 * row + 1)", in: app), logical: "fixture-movie-\(2 * row + 1)", in: app)
+        Thread.sleep(forTimeInterval: 0.6)
+        wholeRowsOnly("Two rows down")
+        retainScreenshot("noms-02-rangs-suivants", in: app)
+        print("PASS: TV_REMOTE the names stood under the sleeves, in whole rows, \(row) a row")
+    }
+
     /// With the dock on every screen the catalogue goes from left to right:
     /// each look is walked that way, down to the dock and back.
     @MainActor

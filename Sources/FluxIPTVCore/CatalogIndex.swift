@@ -84,6 +84,18 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
     /// The category of the item at `position`, read without copying the item.
     fileprivate func group(at position: Int) -> String { storage[Int(place(position))].group }
 
+    /// The facts of the item at `position` that the groups of the column and
+    /// the orders read (`CatalogGrouping`), without copying the item.
+    fileprivate func releaseYear(at position: Int) -> Int? {
+        let item = Int(place(position))
+        return CatalogGrouping.year(of: storage[item].details.year, name: storage[item].name)
+    }
+    fileprivate func ratingTenths(at position: Int) -> Int? {
+        CatalogGrouping.ratingTenths(storage[Int(place(position))].details.rating)
+    }
+    fileprivate func genre(at position: Int) -> String? { storage[Int(place(position))].details.genre }
+    fileprivate func addedOn(at position: Int) -> UInt16? { storage[Int(place(position))].addedOn }
+
     /// The positions of the titles that say when they came, the last ones
     /// first, and those of one day in their order; with `undated`, the others
     /// too, as if they had come on the very first day. The titles are looked
@@ -342,6 +354,60 @@ public struct CatalogResults: Sendable {
     }
 
     public func slice(group: String?) -> CatalogSlice { group.map { sections[$0] ?? CatalogSlice() } ?? all }
+}
+
+/// The titles of a kind gathered by one of their facts (`CatalogGrouping`):
+/// the number of the group of each place of the catalogue, and the groups in
+/// the order of the column. It is built once for a list and a way of
+/// gathering, away from the screen, then each result is sorted into it in a
+/// single pass: no text of a title is read again.
+public struct CatalogGroupingTable: Sendable {
+    public let grouping: CatalogGrouping
+    public let kind: IPTVMediaKind
+    /// Each group once, in the order of the column.
+    public let names: [String]
+    /// The titles of the kind it was built from (`CatalogResults.revision`).
+    fileprivate let source: UUID
+    /// The number in `names` of the group of each place of the catalogue;
+    /// `none` for a place of another kind. Two bytes a title.
+    fileprivate let ofPlace: [UInt16]
+    fileprivate static let none = UInt16.max
+    /// More groups than that are not told apart: their titles join the unknown group.
+    fileprivate static let most = 60_000
+}
+
+extension CatalogResults {
+    /// The titles of `all`, in their order, gathered by `table` instead of
+    /// the categories of the provider; each one once, in the group of the
+    /// version that stands for its work.
+    fileprivate init(kind: IPTVMediaKind, all: CatalogSlice, table: CatalogGroupingTable) throws {
+        self.kind = kind
+        self.all = all
+        let items = all.items
+        var buckets = [[Int32]](repeating: [], count: table.names.count)
+        for local in 0..<items.count {
+            if local.isMultiple(of: 4096) { try Task.checkCancellation() }
+            let place = items.place(local)
+            let number = table.ofPlace[Int(place)]
+            if number != CatalogGroupingTable.none { buckets[Int(number)].append(place) }
+        }
+        var inverse: [Int32]?
+        if items.ordered {
+            var places = [Int32](repeating: -1, count: items.placeCount)
+            for bucket in buckets {
+                for (position, place) in bucket.enumerated() { places[Int(place)] = Int32(position) }
+            }
+            inverse = places
+        }
+        var sections: [String: CatalogSlice] = [:]
+        var present: [String] = []
+        for (number, places) in buckets.enumerated() where !places.isEmpty {
+            present.append(table.names[number])
+            sections[table.names[number]] = CatalogSlice(items: items.sharing(places, inverse: inverse), places: all.places)
+        }
+        self.groups = present
+        self.sections = sections
+    }
 }
 
 /// The search of the catalogue: a title and its category are compared
@@ -914,9 +980,118 @@ public struct CatalogIndex: Sendable {
                 if right != nil { return false }
                 return a < b
             }
+        case .year, .rating:
+            // The fact of each title read once, then compared as numbers:
+            // the latest years or the best ratings first, those without one
+            // last, and the ties in the order of the list.
+            var facts = [Int16](repeating: -1, count: items.count)
+            for (n, position) in positions.enumerated() {
+                if n.isMultiple(of: 4096) { try Task.checkCancellation() }
+                if let fact = order == .year ? items.releaseYear(at: position) : items.ratingTenths(at: position) {
+                    facts[position] = Int16(fact)
+                }
+            }
+            return try sortedPositions(positions) { a, b in
+                let left = facts[a], right = facts[b]
+                return left != right ? left > right : a < b
+            }
         case .provider:
             return positions
         }
+    }
+
+    /// The categories of `kind` in the order its list first gives them.
+    public func listedGroups(_ kind: IPTVMediaKind) -> [String] { groups[kind]?.names ?? [] }
+
+    /// The titles of `kind` gathered by `grouping`, read once (`regrouped`);
+    /// nil for the categories of the provider and for the channels, which
+    /// keep theirs. The reading yields to cancellation, as the sorts do.
+    public func groupingTable(_ grouping: CatalogGrouping, kind: IPTVMediaKind) throws -> CatalogGroupingTable? {
+        guard grouping != .provider, kind != .live, let base = kinds[kind] else { return nil }
+        let items = base.all.items
+        var numbers: [String: UInt16] = [:]
+        var names: [String] = []
+        var ofPlace = [UInt16](repeating: CatalogGroupingTable.none, count: items.placeCount)
+        func number(_ key: String) -> UInt16 {
+            if let known = numbers[key] { return known }
+            if names.count >= CatalogGroupingTable.most, key != CatalogGrouping.unknownKey { return number(CatalogGrouping.unknownKey) }
+            let fresh = UInt16(names.count)
+            numbers[key] = fresh
+            names.append(key)
+            return fresh
+        }
+        // A text that many titles share is read once: the genres of a list
+        // are few, and so are the labels of their languages.
+        var genres: [String: UInt16] = [:]
+        var spellings: [[UInt8]: UInt16] = [:]
+        var labels: [String: Bool] = [:]
+        func isLanguage(_ label: String) -> Bool {
+            if let known = labels[label] { return known }
+            let found = MediaLanguage.detectCode(in: label) != nil
+            labels[label] = found
+            return found
+        }
+        for position in 0..<items.count {
+            if position.isMultiple(of: 2048) { try Task.checkCancellation() }
+            let group: UInt16
+            switch grouping {
+            case .provider:
+                return nil
+            case .letter:
+                var name = items.name(at: position)
+                group = number(name.withUTF8 { bytes in
+                    CatalogGrouping.letter(in: bytes, from: CatalogGrouping.afterArticle(
+                        in: bytes, from: CatalogGrouping.bareStart(of: bytes, isLanguage: isLanguage) ?? 0))
+                })
+            case .year:
+                group = number(items.releaseYear(at: position).map { String($0) } ?? CatalogGrouping.unknownKey)
+            case .rating:
+                group = number(items.ratingTenths(at: position).map(CatalogGrouping.ratingKey) ?? CatalogGrouping.unknownKey)
+            case .added:
+                group = number(items.addedOn(at: position).map { CatalogGrouping.monthKey(ofDay: Int($0)) } ?? CatalogGrouping.unknownKey)
+            case .genre:
+                let raw = items.genre(at: position) ?? ""
+                if let known = genres[raw] {
+                    group = known
+                } else {
+                    // « Action », « ACTION » and « action » are one genre,
+                    // named as the list first writes it.
+                    let found: UInt16
+                    if let first = CatalogGrouping.firstGenre(raw) {
+                        let folded = CatalogSearch.fold(first)
+                        if let same = spellings[folded] { found = same } else { found = number(first); spellings[folded] = found }
+                    } else {
+                        found = number(CatalogGrouping.unknownKey)
+                    }
+                    genres[raw] = found
+                    group = found
+                }
+            }
+            ofPlace[Int(items.place(position))] = group
+        }
+        // The groups in the order of the column, numbered in it.
+        let order = names.indices.sorted { grouping.precedes(names[$0], names[$1]) }
+        var rank = [UInt16](repeating: 0, count: names.count)
+        for (place, number) in order.enumerated() { rank[number] = UInt16(place) }
+        for place in ofPlace.indices where ofPlace[place] != CatalogGroupingTable.none {
+            ofPlace[place] = rank[Int(ofPlace[place])]
+        }
+        return CatalogGroupingTable(grouping: grouping, kind: kind, names: order.map { names[$0] },
+                                    source: base.revision, ofPlace: ofPlace)
+    }
+
+    /// The titles of `results`, in their order, gathered by `table`: one
+    /// pass over them. A table of another list leaves them as they are.
+    public func regrouped(_ results: CatalogResults, by table: CatalogGroupingTable) throws -> CatalogResults {
+        guard results.kind == table.kind, kinds[table.kind]?.revision == table.source else { return results }
+        return try CatalogResults(kind: results.kind, all: results.all, table: table)
+    }
+
+    /// The group of `table` that holds the title `id`.
+    public func group(of id: String, in table: CatalogGroupingTable) -> String? {
+        guard kinds[table.kind]?.revision == table.source, let place = all.places[id] else { return nil }
+        let number = table.ofPlace[Int(place)]
+        return number == CatalogGroupingTable.none ? nil : table.names[Int(number)]
     }
     /// The positions of a list in the order it names its titles: each version
     /// of a work at the place of the one it names, what it does not name last.

@@ -179,3 +179,24 @@ public struct CatalogCells: Equatable, Sendable {
         return (max(floor, height - self.height(rows: rows, columns: columns, width: width) - gap), rows)
     }
 }
+
+/// Whether the name of each title stands under its sleeve (David, 15/12/2026,
+/// from the film settings of another application): a television and a Mac
+/// name the selected title in their banner, a touched screen under each one.
+public enum CatalogSleeveNames: String, CaseIterable, Identifiable, Sendable {
+    case shown, hidden
+
+    public static let storageKey = "fluxiptv.catalog.sleeve-names.v1"
+    #if os(iOS)
+    public static let defaultValue = Self.shown
+    #else
+    public static let defaultValue = Self.hidden
+    #endif
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .shown: "Affichés"
+        case .hidden: "Masqués"
+        }
+    }
+}

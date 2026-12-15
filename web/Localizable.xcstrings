@@ -23697,22 +23697,6 @@
     }
    }
   },
-  "La liste du fournisseur, les titres de A à Z, ou les plus récents d’abord quand le fournisseur les date.": {
-   "localizations": {
-    "fr": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "La liste du fournisseur, les titres de A à Z, ou les plus récents d’abord quand le fournisseur les date."
-     }
-    },
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "The provider's list, the titles from A to Z, or the most recent first when the provider dates them."
-     }
-    }
-   }
-  },
   "Absent de cette source": {
    "localizations": {
     "fr": {
@@ -28333,6 +28317,358 @@
      "stringUnit": {
       "state": "translated",
       "value": "Title hidden. Settings › Library › My library brings it back."
+     }
+    }
+   }
+  },
+  "Catégories du fournisseur": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Catégories du fournisseur"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Provider categories"
+     }
+    }
+   }
+  },
+  "Première lettre": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Première lettre"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "First letter"
+     }
+    }
+   }
+  },
+  "Année de sortie": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Année de sortie"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Release year"
+     }
+    }
+   }
+  },
+  "Note": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Note"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Rating"
+     }
+    }
+   }
+  },
+  "Date d’ajout": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Date d’ajout"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Date added"
+     }
+    }
+   }
+  },
+  "DE A À Z": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "DE A À Z"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A TO Z"
+     }
+    }
+   }
+  },
+  "PAR ANNÉE": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "PAR ANNÉE"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "BY YEAR"
+     }
+    }
+   }
+  },
+  "PAR GENRE": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "PAR GENRE"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "BY GENRE"
+     }
+    }
+   }
+  },
+  "PAR NOTE": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "PAR NOTE"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "BY RATING"
+     }
+    }
+   }
+  },
+  "PAR DATE D’AJOUT": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "PAR DATE D’AJOUT"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "BY DATE ADDED"
+     }
+    }
+   }
+  },
+  "Année inconnue": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Année inconnue"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unknown year"
+     }
+    }
+   }
+  },
+  "Genre inconnu": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Genre inconnu"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unknown genre"
+     }
+    }
+   }
+  },
+  "Sans note": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sans note"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Not rated"
+     }
+    }
+   }
+  },
+  "Date inconnue": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Date inconnue"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unknown date"
+     }
+    }
+   }
+  },
+  "Ordre de la liste": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ordre de la liste"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "List order"
+     }
+    }
+   }
+  },
+  "Mieux notés": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Mieux notés"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Top rated"
+     }
+    }
+   }
+  },
+  "Noms sous les jaquettes": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Noms sous les jaquettes"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Names under covers"
+     }
+    }
+   }
+  },
+  "Regroupement": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Regroupement"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Grouping"
+     }
+    }
+   }
+  },
+  "Ordre des catégories": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ordre des catégories"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Category order"
+     }
+    }
+   }
+  },
+  "Catégories de la colonne": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Catégories de la colonne"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Column categories"
+     }
+    }
+   }
+  },
+  "Celles du fournisseur, ou les films et les séries rassemblés par lettre, année, genre, note ou date d’ajout. Un titre sans cette information attend dans un groupe à part.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Celles du fournisseur, ou les films et les séries rassemblés par lettre, année, genre, note ou date d’ajout. Un titre sans cette information attend dans un groupe à part."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The provider’s own, or films and series gathered by letter, year, genre, rating or date added. A title without that information waits in a group of its own."
+     }
+    }
+   }
+  },
+  "La liste du fournisseur, les titres de A à Z, les plus récents d’abord quand le fournisseur les date, les dernières années ou les mieux notés d’abord.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "La liste du fournisseur, les titres de A à Z, les plus récents d’abord quand le fournisseur les date, les dernières années ou les mieux notés d’abord."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The provider’s list, titles from A to Z, the most recent first when the provider dates them, the latest years or the top rated first."
      }
     }
    }

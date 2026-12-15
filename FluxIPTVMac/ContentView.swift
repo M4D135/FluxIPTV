@@ -440,6 +440,9 @@ struct FluxScreen: View, Equatable {
         #endif
     }
     @FluxSetting(CatalogOrder.storageKey) private var catalogOrder: CatalogOrder = .provider
+    @FluxSetting(CatalogGrouping.storageKey) private var catalogGrouping = CatalogGrouping.defaultValue
+    @FluxSetting(CatalogSleeveNames.storageKey) private var sleeveNames = CatalogSleeveNames.defaultValue
+    @FluxSetting(CatalogGroupOrder.storageKey) private var catalogGroupOrder = CatalogGroupOrder.defaultValue
     @State private var catalogHorizontalRows = 2
     /// The toggle keeps focus until Down returns to this exact title.
     @State private var catalogAxisReturnID: String?
@@ -1240,13 +1243,19 @@ struct FluxScreen: View, Equatable {
     /// The measures of the films and the series in their catalogue.
     private var catalogCells: CatalogCells {
         #if os(iOS)
-        CatalogCells(look: catalogLook, spacing: catalogSpacing, compact: false, scale: Double(Desk.tv(1)), lean: false, caption: 100, touch: true,
-                     scrollsDown: catalogScrollAxis == .vertical)
+        CatalogCells(look: catalogLook, spacing: catalogSpacing, compact: false, scale: Double(Desk.tv(1)), lean: false,
+                     caption: sleeveNames == .shown ? 100 : 0, touch: true, scrollsDown: catalogScrollAxis == .vertical)
         #elseif os(tvOS)
-        CatalogCells(look: catalogLook, spacing: catalogSpacing, compact: density == "compact", scale: Double(Desk.tv(1)), lean: true, caption: usesDesk ? 0 : 100)
+        CatalogCells(look: catalogLook, spacing: catalogSpacing, compact: density == "compact", scale: Double(Desk.tv(1)), lean: true, caption: deskNameRoom)
         #else
-        CatalogCells(look: catalogLook, spacing: catalogSpacing, compact: density == "compact", scale: Double(Desk.tv(1)), lean: false, caption: usesDesk ? 0 : 100)
+        CatalogCells(look: catalogLook, spacing: catalogSpacing, compact: density == "compact", scale: Double(Desk.tv(1)), lean: false, caption: deskNameRoom)
         #endif
+    }
+    /// The room of the name under a sleeve of the desk, when it is asked for
+    /// there: two lines of it, at the size the settings give the texts, and
+    /// the space above them.
+    private var deskNameRoom: Double {
+        sleeveNames == .shown ? Double(Desk.tv(70) * DeskTextScale.shared.value) : 0
     }
     private var showingAllCatalog: Bool {
         CatalogScope.isAll(group:group,search:library.search,presetID:library.selectedPresetID,resumeOnly:continueOnly)
@@ -1537,6 +1546,8 @@ struct FluxScreen: View, Equatable {
         }
         .onChange(of: catalogScrollAxis) { _, _ in recenterCatalogSelection() }
         .onChange(of: catalogOrder) { _, _ in library.reorderCatalog() }
+        .onChange(of: catalogGrouping) { _, _ in library.regroupCatalog() }
+        .onChange(of: catalogGroupOrder) { _, _ in library.regroupCatalog() }
         .onChange(of: catalogHorizontalRows) { _, _ in recenterCatalogSelection() }
         #if os(tvOS)
         .onChange(of: searchFocus) { _, focused in
@@ -2692,7 +2703,7 @@ struct FluxScreen: View, Equatable {
                 .accessibilityAction(.escape) { itemOptions = nil }
         }
         .fluxSheet(isPresented: $displayPanel) {
-            CatalogDisplayPanel(axis: shownAxis, ordered: library.followsChosenOrder) { displayPanel = false }.presentationDetents([.medium, .large])
+            CatalogDisplayPanel(axis: shownAxis, ordered: library.followsChosenOrder, gathers: library.contentKind != .live) { displayPanel = false }.presentationDetents([.medium, .large])
         }
         #endif
     }
@@ -2820,7 +2831,12 @@ struct FluxScreen: View, Equatable {
 
     private var resultsObservedCatalogue: some View {
         sourceObservedCatalogue
-        .onChange(of: group) { _, _ in clearPreview(); rebuildResumeSlice() }
+        .onChange(of: group) { _, _ in
+            clearPreview(); rebuildResumeSlice()
+            // Left for all the titles without the remote moving (another way
+            // of gathering them): the title it rests on keeps its banner.
+            if let id = focusID, let item = visibleSlice.item(id: id) { setPreview(item) }
+        }
         .onChange(of: library.countryCodes) { _, _ in clearPreview() }
         .onChange(of: library.catalogResults.revision) { _, _ in
             rebuildResumeSlice()
@@ -3935,7 +3951,7 @@ struct FluxScreen: View, Equatable {
     }
     private var liveGroups: [String] {
         let term = groupSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        return term.isEmpty ? groups : groups.filter { $0.localizedStandardContains(term) }
+        return term.isEmpty ? groups : groups.filter { library.groupTitle($0).localizedStandardContains(term) }
     }
     /// Countries of the channels, or languages of the films and series.
     private var facetEntries: [(code: String, name: String, count: Int)] {
@@ -4238,7 +4254,7 @@ struct FluxScreen: View, Equatable {
             Button { pointerSelect("categories"); showingGroups = true } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "line.3.horizontal.decrease")
-                    (group.map { Text(verbatim: $0) } ?? Text("Catégories")).font(.callout.weight(.semibold)).lineLimit(1)
+                    (group.map { Text(verbatim: library.groupTitle($0)) } ?? Text("Catégories")).font(.callout.weight(.semibold)).lineLimit(1)
                     Image(systemName: "chevron.down").font(.caption2)
                 }.padding(.horizontal, 13).padding(.vertical, 10)
             }.buttonStyle(FluxBareButtonStyle()).fluxFocus(nativeFocus, id: "categories").id("categories")
@@ -4296,7 +4312,7 @@ struct FluxScreen: View, Equatable {
                         }
                         televisionCategory("Toutes les chaînes", id: "group-all", selected: showingAllCatalog) { showAllCatalog() }
                         ForEach(groups, id: \.self) { name in
-                            televisionCategory(name, id: "live-category-\(name)", selected: group == name) { selectLiveGroup(name) }
+                            televisionCategory(library.groupTitle(name), id: "live-category-\(name)", selected: group == name) { selectLiveGroup(name) }
                         }
                         televisionCategory("Toutes les catégories", id: "categories", selected: false) {
                             showingGroups = true
@@ -4567,7 +4583,7 @@ struct FluxScreen: View, Equatable {
                 if facetAvailable { liveCountryButton }
                 #endif
                 navButton("Toutes", icon: "square.grid.2x2", id: "group-all", active: showingAllCatalog) { showAllCatalog() }
-                navButton(group ?? "Catégories", icon: "line.3.horizontal.decrease", id: "categories", active: group != nil) { showingGroups = true }
+                navButton(group.map { library.groupTitle($0) } ?? "Catégories", icon: "line.3.horizontal.decrease", id: "categories", active: group != nil) { showingGroups = true }
                 if group != nil { Button { self.group = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Effacer le filtre") }
                 Spacer(minLength: 0)
                 if library.contentKind == .movie { navButton("À reprendre", icon: "clock.arrow.circlepath", id: "continue-only", active: continueOnly) { toggleResumeFilter() } }
@@ -4697,6 +4713,11 @@ struct FluxScreen: View, Equatable {
         /// The name and the year under the sleeve. The screens of the desk
         /// name the selected title in their banner instead, as Plex does.
         let caption: Bool
+        /// The room of its name alone under the sleeve of a screen of the
+        /// desk, when the settings ask for it (« Noms sous les jaquettes »,
+        /// 15/12); 0 without. The cells stand at the height they are counted:
+        /// the strips of the grid follow each other at that pitch.
+        let nameRoom: CGFloat
     }
 
     private func card(_ item: IPTVItem, height: CGFloat? = nil) -> some View {
@@ -4711,7 +4732,8 @@ struct FluxScreen: View, Equatable {
         let key = CardKey(item: item, look: catalogLook, height: height, rich: focusMotion, selected: selected,
                           favorite: library.isFavorite(item), progress: entry.flatMap { $0.resumable ? $0.fraction : nil },
                           watched: entry?.completed == true, held: held, expanded: held && caseExpanded, theme: theme,
-                          desk: usesDesk, television: televisionLayout, reduceMotion: reduceMotion, caption: !usesDesk)
+                          desk: usesDesk, television: televisionLayout, reduceMotion: reduceMotion,
+                          caption: !usesDesk && sleeveNames == .shown, nameRoom: usesDesk && sleeveNames == .shown ? CGFloat(deskNameRoom) : 0)
         return FluxStable(key) { cardBody(item, key: key) }.equatable()
             #if os(iOS)
             .zIndex(key.selected ? 1 : 0)
@@ -4729,7 +4751,7 @@ struct FluxScreen: View, Equatable {
                 FluxFocused(id: item.id, logical: key.selected) { focused in
                     if !key.look.isSleeve { titleCard(item, key: key, focused: focused) } else {
                     VStack(alignment: .leading, spacing: Desk.tv(8)) {
-                        CatalogSleeveArtwork(item: item, titled: !key.caption, fillsCell: key.desk, size: key.look == .large ? .finest : .sleeve)
+                        CatalogSleeveArtwork(item: item, titled: !key.caption && key.nameRoom == 0, fillsCell: key.desk, size: key.look == .large ? .finest : .sleeve)
                         .aspectRatio(2.0/3.0, contentMode: .fit)
                         // Only the selected title says where it is drawn again above its neighbours.
                         .background {
@@ -4759,6 +4781,16 @@ struct FluxScreen: View, Equatable {
                         #endif
                         .overlay { if focused && !key.desk { FluxSelectionFrame(radius: CatalogSleeveArtwork.radius) } }
                         .frame(maxWidth: .infinity)
+                        if key.nameRoom > 0 {
+                            Text(TitleFacts.printed(name: item.name, year: item.details.year).title)
+                                .font(Desk.font(.callout, .semibold)).foregroundStyle(.white.opacity(0.9))
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                                .padding(.horizontal, Desk.tv(2))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .frame(height: max(0, key.nameRoom - Desk.tv(8)))
+                                .clipped()
+                                .accessibilityHidden(true)
+                        }
                         if key.caption {
                             Text(item.name).font(Desk.font(.callout, .semibold)).lineLimit(2, reservesSpace: true).frame(maxWidth: .infinity, alignment: .leading)
                             #if os(tvOS)
@@ -6474,12 +6506,12 @@ struct FluxScreen: View, Equatable {
     #endif
 
     private var groupsPanel: some View {
-        panel("\(InterfaceLanguage.text("Catégories")) · \(InterfaceLanguage.text(library.contentKind.frenchTitle))") {
+        panel("\(InterfaceLanguage.text(library.scopeGrouping == .provider ? "Catégories" : library.scopeGrouping.title)) · \(InterfaceLanguage.text(library.contentKind.frenchTitle))") {
             TextField("Filtrer les catégories", text: $library.groupSearch).fluxFieldStyle()
             Button("Toutes les catégories") { group = nil; showingGroups = false }
             LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(groups.filter { groupSearch.isEmpty || $0.localizedStandardContains(groupSearch) }, id: \.self) { name in
-                    Button { library.selectedPresetID = nil; group = name; showingGroups = false } label: { HStack { Text(name).lineLimit(2); Spacer(); if group == name { Image(systemName: "checkmark") } }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12)) }.buttonStyle(.plain)
+                ForEach(groups.filter { groupSearch.isEmpty || library.groupTitle($0).localizedStandardContains(groupSearch) }, id: \.self) { name in
+                    Button { library.selectedPresetID = nil; group = name; showingGroups = false } label: { HStack { Text(library.groupTitle(name)).lineLimit(2); Spacer(); if group == name { Image(systemName: "checkmark") } }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12)) }.buttonStyle(.plain)
                 }
             }
             Button("Fermer") { showingGroups = false }
@@ -8614,7 +8646,7 @@ extension FluxScreen {
     private var deskDisplayPanel: some View {
         ZStack(alignment: .trailing) {
             Color.clear.ignoresSafeArea().contentShape(Rectangle()).onTapGesture { displayPanel = false }
-            CatalogDisplayPanel(axis: shownAxis, ordered: library.followsChosenOrder) { displayPanel = false }
+            CatalogDisplayPanel(axis: shownAxis, ordered: library.followsChosenOrder, gathers: library.contentKind != .live) { displayPanel = false }
                 .background { Color.clear.contentShape(Rectangle()).onTapGesture {} }
                 .accessibilityAction(.escape) { displayPanel = false }
                 .shadow(color: .black.opacity(0.5), radius: Desk.pt(30), y: 10)
@@ -9986,7 +10018,7 @@ extension FluxScreen {
         guard id.hasPrefix("live-category-") else { return false }
         let name = id.dropFirst("live-category-".count)
         let term = groupSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        return groups.contains { $0 == name } && (term.isEmpty || String(name).localizedStandardContains(term))
+        return groups.contains { $0 == name } && (term.isEmpty || library.groupTitle(String(name)).localizedStandardContains(term))
     }
     /// Row of the navigation column that stands for the current selection.
     private var deskScopeID: String {
@@ -11127,9 +11159,11 @@ extension FluxScreen {
                         liveScopeButton("À reprendre", symbol: "clock.arrow.circlepath", id: "continue-only", family: .function) { toggleResumeFilter() }
                     }
                     liveScopeButton("Gérer les listes", symbol: "slider.horizontal.3", id: "live-manage-lists", family: .function) { presentLists() }
-                    sidebarSectionTitle("CATÉGORIES")
+                    // The categories of the provider, or the groups of a fact
+                    // of the titles (Réglages › Bibliothèque, 15/12).
+                    sidebarSectionTitle(library.scopeGrouping.heading)
                     ForEach(liveGroups, id: \.self) { name in
-                        liveScopeButton(name, symbol: "folder", id: "live-category-\(name)",
+                        liveScopeButton(library.groupTitle(name), symbol: library.scopeGrouping.symbol, id: "live-category-\(name)",
                                         count: library.scopeCount(group: name)) { toggleCategory(name) }
                     }
                     if liveGroups.isEmpty {
@@ -11523,7 +11557,7 @@ extension FluxScreen {
             return InterfaceLanguage.format("Dock · %@", library.visibleDockShelf.path(to: shown).map(\.name).joined(separator: " › "))
         }
         if let preset = library.selectedPreset { return favoritesMode ? InterfaceLanguage.format("%@ · %@", preset.name, InterfaceLanguage.text(preset.kind.frenchTitle)) : preset.name }
-        if let group { return group }
+        if let group { return library.groupTitle(group) }
         return library.contentKind == .live ? InterfaceLanguage.text("Télévision") : InterfaceLanguage.text(environment.title)
     }
     private var deskSubtitle: String {

@@ -787,7 +787,10 @@ struct PlaybackSettingsView: View {
                     DeskChoice(title: InterfaceLanguage.text("Défilement du catalogue"), options: CatalogScrollAxis.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
                                selection: shownScrollAxis)
                 }
-                section("Ordre des titres", "La liste du fournisseur, les titres de A à Z, ou les plus récents d’abord quand le fournisseur les date.") {
+                section("Catégories de la colonne", "Celles du fournisseur, ou les films et les séries rassemblés par lettre, année, genre, note ou date d’ajout. Un titre sans cette information attend dans un groupe à part.") {
+                    CatalogGroupingChoices()
+                }
+                section("Ordre des titres", "La liste du fournisseur, les titres de A à Z, les plus récents d’abord quand le fournisseur les date, les dernières années ou les mieux notés d’abord.") {
                     DeskChoice(title: InterfaceLanguage.text("Ordre des titres"), options: CatalogOrder.allCases.map { ($0, InterfaceLanguage.text($0.title)) },
                                selection: $catalogueOrder)
                 }
