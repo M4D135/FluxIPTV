@@ -38,13 +38,11 @@ enum NativeYouTubeTrailerResolver {
     /// 1080; the Apple TV HD asks 720). A successful address is answered once,
     /// here; the cache below keeps it a short time, in memory only.
     static func resolve(_ trailer: YouTubeTrailer, maximumResolution: Int = 1080) async throws -> URL {
-        try Task.checkCancellation()
         let identifier = trailer.videoID
         // The parser and its optional JavaScript work stay off MainActor.
         let work = Task.detached(priority: .utility) {
             try await withThrowingTaskGroup(of: URL.self) { group in
                 group.addTask {
-                    try Task.checkCancellation()
                     var asked = 0
                     while true {
                         asked += 1
@@ -120,13 +118,8 @@ enum NativeYouTubeTrailerResolver {
 
     @MainActor static func cachedResolution(_ trailer: YouTubeTrailer, maximumResolution: Int) -> URL? {
         guard let entry = resolved[cacheKey(trailer.videoID, maximumResolution)],
-              (0..<resolutionLifetime).contains(Date().timeIntervalSince(entry.asked)) else { return nil }
+              Date().timeIntervalSince(entry.asked) < resolutionLifetime else { return nil }
         return entry.url
-    }
-
-    @MainActor static func forgetResolution(_ url: URL) {
-        // A newer resolution of the same video may already be in use.
-        resolved = resolved.filter { $0.value.url != url }
     }
 
     @MainActor static func rememberResolution(_ url: URL, of trailer: YouTubeTrailer, maximumResolution: Int) {

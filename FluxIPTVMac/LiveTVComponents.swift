@@ -417,9 +417,7 @@ private struct LiveTVTilePreviewPicture: View {
             }
             #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
             if mine, preview.engine == .vlc {
-                LiveTVPreviewVLCRepresentable(controller: preview, attempt: preview.attempt)
-                    .id(preview.attempt)
-                    .opacity(playing ? 1 : 0)
+                LiveTVPreviewVLCRepresentable(controller: preview).opacity(playing ? 1 : 0)
             }
             #endif
             if mine && preview.phase == .loading {
@@ -507,8 +505,7 @@ struct LiveTVPreviewScreen: View {
             }
             #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
             if preview.previewedItemID == item.id, preview.engine == .vlc {
-                LiveTVPreviewVLCRepresentable(controller: preview, attempt: preview.attempt)
-                    .id(preview.attempt)
+                LiveTVPreviewVLCRepresentable(controller: preview)
                     .opacity(displayedPhase == .playing ? 1 : 0)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: displayedPhase == .playing)
             }
@@ -597,7 +594,6 @@ import VLCKit
 /// the preview controller when it is on screen and large enough.
 @MainActor private final class LiveTVPreviewVLCHost: NSView {
     weak var controller: LiveTVPreviewController?
-    var attempt: UUID?
     private var output: VLCVideoView?
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -621,17 +617,15 @@ import VLCKit
         connect()
     }
     func connect() {
-        guard let output, let attempt, window != nil, bounds.width >= 32, bounds.height >= 32 else { return }
-        DispatchQueue.main.async { [weak self] in self?.controller?.attachVLCSurface(output, for: attempt) }
+        guard let output, window != nil, bounds.width >= 32, bounds.height >= 32 else { return }
+        DispatchQueue.main.async { [weak self] in self?.controller?.attachVLCSurface(output) }
     }
 }
 private struct LiveTVPreviewVLCRepresentable: NSViewRepresentable {
     let controller: LiveTVPreviewController
-    let attempt: UUID
     func makeNSView(context: Context) -> LiveTVPreviewVLCHost {
         let view = LiveTVPreviewVLCHost(frame: .zero)
         view.controller = controller
-        view.attempt = attempt
         return view
     }
     func updateNSView(_ view: LiveTVPreviewVLCHost, context: Context) {
@@ -645,7 +639,6 @@ private struct LiveTVPreviewVLCRepresentable: NSViewRepresentable {
 /// the view tells the preview controller when it is on screen and large enough.
 @MainActor private final class LiveTVPreviewVLCHost: UIView {
     weak var controller: LiveTVPreviewController?
-    var attempt: UUID?
     private var output: UIView?
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -668,17 +661,15 @@ private struct LiveTVPreviewVLCRepresentable: NSViewRepresentable {
         connect()
     }
     func connect() {
-        guard let output, let attempt, window != nil, bounds.width >= 32, bounds.height >= 32 else { return }
-        DispatchQueue.main.async { [weak self] in self?.controller?.attachVLCSurface(output, for: attempt) }
+        guard let output, window != nil, bounds.width >= 32, bounds.height >= 32 else { return }
+        DispatchQueue.main.async { [weak self] in self?.controller?.attachVLCSurface(output) }
     }
 }
 private struct LiveTVPreviewVLCRepresentable: UIViewRepresentable {
     let controller: LiveTVPreviewController
-    let attempt: UUID
     func makeUIView(context: Context) -> LiveTVPreviewVLCHost {
         let view = LiveTVPreviewVLCHost(frame: .zero)
         view.controller = controller
-        view.attempt = attempt
         return view
     }
     func updateUIView(_ view: LiveTVPreviewVLCHost, context: Context) {

@@ -61,7 +61,6 @@ import Foundation
     }
 
     func schedule(_ route: TrailerPreviewRoute) {
-        guard !Task.isCancelled else { return }
         guard Self.supports(route) else { stop(); return }
         schedule { [route] }
     }
@@ -69,8 +68,6 @@ import Foundation
     /// The countdown, then what `current` names when it ends: a trailer
     /// found on line during the countdown is the one that plays.
     func schedule(_ current: @escaping @MainActor () -> [TrailerPreviewRoute]) {
-        // A cancelled view task can arrive after the next fiche is visible.
-        guard !Task.isCancelled else { return }
         stop()
         let token = generation
         countdownStartedAt = Date()
@@ -97,7 +94,6 @@ import Foundation
     /// The first of these this device plays; the others, in their order, when
     /// it does not answer.
     func start(_ routes: [TrailerPreviewRoute], automatic: Bool = false) {
-        guard !Task.isCancelled else { return }
         stop()
         let playable = routes.filter(Self.supports)
         guard let route = playable.first else { return }
@@ -126,7 +122,6 @@ import Foundation
             _ = video
             fail("Cette bande-annonce ne se lit pas sur cette Apple TV.", token: token)
             #else
-            webCommand = TrailerWebCommand(action: .play, generation: token)
             youtube = video
             armTimeout(token)
             #endif
@@ -159,7 +154,6 @@ import Foundation
         phase = .loading
         resolutionTask = Task { [weak self] in
             do {
-                try Task.checkCancellation()
                 let url = try await NativeYouTubeTrailerResolver.resolve(video, maximumResolution: maximum)
                 try Task.checkCancellation()
                 guard let self, self.generation == token else { return }
@@ -167,10 +161,7 @@ import Foundation
                 NativeYouTubeTrailerResolver.rememberResolution(url, of: video, maximumResolution: maximum)
                 self.startNative(url, token: token)
             } catch is CancellationError {
-                // Only a cancellation by this fiche retires the route silently.
-                guard !Task.isCancelled, let self, self.generation == token else { return }
-                self.resolutionTask = nil
-                self.fail(NativeYouTubeTrailerResolver.Failure.network.message, token: token)
+                // The fiche closed or the route changed: nothing to say.
             } catch let failure as NativeYouTubeTrailerResolver.Failure {
                 guard let self, self.generation == token else { return }
                 self.resolutionTask = nil
@@ -202,11 +193,11 @@ import Foundation
             if phase == .playing || phase == .loading {
                 timeoutTask?.cancel(); timeoutTask = nil
                 phase = .paused
-                webCommand = TrailerWebCommand(action: .pause, generation: generation)
+                webCommand = TrailerWebCommand(action: .pause)
             } else if phase == .paused {
                 phase = .loading
                 armTimeout(generation)
-                webCommand = TrailerWebCommand(action: .play, generation: generation)
+                webCommand = TrailerWebCommand(action: .play)
             }
         }
     }
@@ -325,11 +316,6 @@ import Foundation
     private func fail(_ message: String, token: UUID) {
         guard generation == token else { return }
         timeoutTask?.cancel(); timeoutTask = nil
-        #if os(tvOS) && !FLUX_APP_STORE
-        if let asset = player?.currentItem?.asset as? AVURLAsset {
-            NativeYouTubeTrailerResolver.forgetResolution(asset.url)
-        }
-        #endif
         releaseNativePlayer()
         if youtube != nil { youtube = nil }
         if webCommand != nil { webCommand = nil }

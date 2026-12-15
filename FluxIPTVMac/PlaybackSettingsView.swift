@@ -122,7 +122,7 @@ struct PlaybackSettingsView: View {
     @EnvironmentObject private var library: IPTVLibrary
     @State private var draft = PlaybackSettings()
     #if os(tvOS)
-    @State private var sharedReportCode: (openedAt: Date?, image: CGImage)?
+    @State private var sharedReportCode: CGImage?
     #endif
     @State private var sleepMinutes = 30
     @State private var sleepEpisodes = 1
@@ -251,6 +251,8 @@ struct PlaybackSettingsView: View {
         }
         .onAppear {
             draft = playback.settings
+            // The key is never shown back: only whether one is kept.
+            tmdbKeyStored = TMDBKeyStore.read() != nil
             tmdbKeyDraft = ""
             if startAtDiagnostic { page = .diagnostic }
             else if let initialPage, pages.contains(initialPage) { page = initialPage }
@@ -568,11 +570,11 @@ struct PlaybackSettingsView: View {
     }
 
     /// A key of the settings, which the keyboard of a Mac reaches as the pointer does.
-    private func settingsKey(_ title: String, id: String? = nil, role: ButtonRole? = nil, prominent: Bool = false,
+    private func settingsKey(_ title: String, role: ButtonRole? = nil, prominent: Bool = false,
                              action: @escaping () -> Void) -> some View {
         Button(LocalizedStringKey(title), role: role, action: action)
             .deskKey(prominent: prominent)
-            .deskTarget("key-\(id ?? title)", perform: action)
+            .deskTarget("key-\(title)", perform: action)
     }
 
     private var saveBar: some View {
@@ -799,7 +801,7 @@ struct PlaybackSettingsView: View {
                         reachable(Label("Mode normal", systemImage: "checkmark.circle"))
                     }
                     ForEach(playback.availableFallbacks) { option in
-                    settingsKey(InterfaceLanguage.format("Essayer %@", option.name), id: "fallback-\(option.id)") { playback.playFallback(option.id); close() }
+                        settingsKey(InterfaceLanguage.format("Essayer %@", option.name)) { playback.playFallback(option.id); close() }
                     }
                     if playback.playingItem != nil {
                         settingsKey("Réessayer le flux") { playback.retry(); close() }
@@ -868,29 +870,46 @@ struct PlaybackSettingsView: View {
     /// What the stream in course does, or the last one, then the ones before it:
     /// enough to tell a server that cuts from a device or a screen that does not follow.
     @ViewBuilder private var reportSection: some View {
-        let shown = playback.diagnosticOpenedAt
         section("Mesures de lecture", "La lecture en cours, ou la dernière.") {
-            if playback.playingItem != nil {
-                TimelineView(.periodic(from: .now, by: 2)) { _ in reportRows(playback.diagnosticReport()) }
-            } else {
-                reportRows(playback.diagnosticReport())
+            // They go on while the page is read.
+            TimelineView(.periodic(from: .now, by: 2)) { _ in
+                let report = playback.diagnosticReport()
+                VStack(alignment: .leading, spacing: Desk.pt(Self.walked ? 13 : 16)) {
+                    if report.openedAt == nil {
+                        reachable(Text("Lisez une chaîne ou un film : ses mesures s’affichent ici.").foregroundStyle(.secondary))
+                    } else {
+                        ForEach(report.findings, id: \.self) { finding in
+                            reachable(Label { Text(verbatim: advice(finding, report)).fixedSize(horizontal: false, vertical: true) }
+                                      icon: { Image(systemName: finding.settled ? "checkmark.circle" : "exclamationmark.triangle") }
+                                .foregroundStyle(finding.settled ? .white : .orange))
+                                .accessibilityIdentifier("settings-diagnostic-" + finding.rawValue)
+                        }
+                        if report.findings.isEmpty, report.tells, report.state != .failed {
+                            reachable(Label("Lecture régulière.", systemImage: "checkmark.circle"))
+                        }
+                        ForEach(measures(report), id: \.0) { row in
+                            reachable(Text(verbatim: InterfaceLanguage.text(row.0) + " · " + row.1))
+                        }
+                    }
+                }
             }
             #if os(tvOS)
             settingsKey("Exporter le diagnostic") {
-                if sharedReportCode != nil, sharedReportCode?.openedAt == shown { sharedReportCode = nil }
-                else if let filter = CIFilter(name: "CIQRCodeGenerator") {
-                    let report = playback.diagnosticReport()
-                    sharedReportCode = reportCode(report, filter: filter).map { (report.openedAt, $0) }
-                }
+                if sharedReportCode != nil { sharedReportCode = nil }
+                else if let filter = CIFilter(name: "CIQRCodeGenerator") { sharedReportCode = reportCode(playback.diagnosticReport(), filter: filter) }
             }
             .accessibilityIdentifier("settings-diagnostic-export")
-            if let code = sharedReportCode, code.openedAt == shown {
-                Image(decorative: code.image, scale: 1).interpolation(.none).resizable()
+            if let code = sharedReportCode {
+                Image(decorative: code, scale: 1).interpolation(.none).resizable()
                     .frame(width: 350, height: 350).padding(24).background(.white)
                     .accessibilityLabel("Code QR du diagnostic")
             }
+            #else
+            ShareLink(item: playback.diagnosticReport().json()) { Label("Exporter le diagnostic", systemImage: "square.and.arrow.up") }
+                .deskKey()
             #endif
         }
+        let shown = playback.diagnosticReport().openedAt
         let before = playback.journal.reports.filter { $0.openedAt != shown }
         if !before.isEmpty {
             section("Lectures précédentes", "Les dernières sur cet appareil, sans titre ni adresse.") {
@@ -903,32 +922,6 @@ struct PlaybackSettingsView: View {
                     .accessibilityIdentifier("settings-diagnostic-earlier-\(index)")
                 }
             }
-        }
-    }
-
-    private func reportRows(_ report: PlaybackReport) -> some View {
-        VStack(alignment: .leading, spacing: Desk.pt(Self.walked ? 13 : 16)) {
-            if report.openedAt == nil {
-                reachable(Text("Lisez une chaîne ou un film : ses mesures s’affichent ici.").foregroundStyle(.secondary))
-            } else {
-                let findings = report.findings
-                ForEach(findings, id: \.self) { finding in
-                    reachable(Label { Text(verbatim: advice(finding, report)).fixedSize(horizontal: false, vertical: true) }
-                              icon: { Image(systemName: finding.settled ? "checkmark.circle" : "exclamationmark.triangle") }
-                        .foregroundStyle(finding.settled ? .white : .orange))
-                        .accessibilityIdentifier("settings-diagnostic-" + finding.rawValue)
-                }
-                if findings.isEmpty, report.tells, report.state != .failed {
-                    reachable(Label("Lecture régulière.", systemImage: "checkmark.circle"))
-                }
-                ForEach(measures(report), id: \.0) { row in
-                    reachable(Text(verbatim: InterfaceLanguage.text(row.0) + " · " + row.1))
-                }
-            }
-            #if os(macOS)
-            ShareLink(item: report.json()) { Label("Exporter le diagnostic", systemImage: "square.and.arrow.up") }
-                .deskKey()
-            #endif
         }
     }
 
@@ -2000,7 +1993,6 @@ struct PlaybackSettingsView: View {
                 Text("Les bandes-annonces sont cherchées dans la langue de l’application, sinon dans celle du film. Le nom et l’année du film sont envoyés à Wikidata et à Internet Archive, l’identifiant d’une vidéo à YouTube, et le numéro du film à The Movie Database quand sa clé est enregistrée ci-dessous. Le film lui-même n’est jamais lu à leur place.")
                     .font(Desk.font(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 tmdbKeyRow
-                    .onAppear { tmdbKeyStored = TMDBKeyStore.read() != nil }
                 CatalogLookChoices()
             }
             #if !os(tvOS)
@@ -2281,13 +2273,13 @@ struct PlaybackSettingsView: View {
             if tracks.isEmpty {
                 reachable(Text(LocalizedStringKey(empty)).font(Desk.font(.body)).foregroundStyle(.secondary))
             } else {
-                if off { trackRow("Désactivés", id: nil, list: title, selected: !tracks.contains(where: \.selected)) { select(nil) } }
-                ForEach(tracks) { track in trackRow(track.title, id: track.id, list: title, selected: track.selected) { select(track.id) } }
+                if off { trackRow("Désactivés", list: title, selected: !tracks.contains(where: \.selected)) { select(nil) } }
+                ForEach(tracks) { track in trackRow(track.title, list: title, selected: track.selected) { select(track.id) } }
             }
         }
     }
 
-    private func trackRow(_ title: String, id: String?, list: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func trackRow(_ title: String, list: String, selected: Bool, action: @escaping () -> Void) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.pt(12), style: .continuous)
         return Button(action: action) {
             HStack(spacing: Desk.pt(10)) {
@@ -2303,8 +2295,7 @@ struct PlaybackSettingsView: View {
         }
         .buttonStyle(DeskFocusStyle(radius: Desk.pt(12)))
         .accessibilityLabel(LocalizedStringKey(title)).accessibilityValue(selected ? "Sélectionnée" : "")
-        // Two tracks can share a language label but have different audio.
-        .deskTarget("track-\(list)-\(id.map { "id-" + $0 } ?? "off")", perform: action)
+        .deskTarget("track-\(list)-\(title)", perform: action)
     }
 }
 

@@ -10,7 +10,6 @@ struct TrailerWebCommand: Equatable {
     enum Action: Equatable { case play, pause }
     let action: Action
     let token = UUID()
-    var generation: UUID? = nil
 }
 
 /// The official YouTube player, created only once the inline trailer
@@ -72,7 +71,6 @@ private struct YouTubeTrailerSurface: UIViewRepresentable {
     private static let handlerName = "fluxTrailer"
     private weak var webView: WKWebView?
     private var currentVideoID: String?
-    private var currentGeneration: UUID?
     private var sessionID = UUID().uuidString
     private var currentNavigation: WKNavigation?
     private var active = false
@@ -120,13 +118,11 @@ private struct YouTubeTrailerSurface: UIViewRepresentable {
                 event: @escaping (TrailerWebEvent) -> Void) {
         guard active, let view = webView else { return }
         self.event = event
-        // SwiftUI can coalesce a stop and a restart of the same video.
-        if currentVideoID != trailer.videoID || currentGeneration != command?.generation {
+        if currentVideoID != trailer.videoID {
             view.pauseAllMediaPlayback(completionHandler: nil)
             view.stopLoading()
             sessionID = UUID().uuidString
             currentVideoID = trailer.videoID
-            currentGeneration = command?.generation
             currentNavigation = nil
             ready = false
             lastCommandToken = nil
@@ -153,7 +149,6 @@ private struct YouTubeTrailerSurface: UIViewRepresentable {
         active = false
         ready = false
         currentVideoID = nil
-        currentGeneration = nil
         sessionID = UUID().uuidString
         currentNavigation = nil
         lastCommandToken = nil

@@ -30,11 +30,8 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
 
     @MainActor func releaseWhenStopped() {
         Task { @MainActor in
-            var looks = 0
-            repeat {
-                looks += 1
-                try? await Task.sleep(nanoseconds: looks < 50 ? 100_000_000 : 1_000_000_000)
-            } while decoder?.state != .stopped || decoder?.hasVideoOut == true
+            repeat { try? await Task.sleep(nanoseconds: 100_000_000) }
+            while decoder?.state != .stopped || decoder?.hasVideoOut == true
             // VLC 3 reports stopped before its input worker finishes. The last
             // release waits for that worker; it must not block the UI thread.
             DispatchQueue.global(qos: .utility).async { [self] in
@@ -77,7 +74,7 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     }
     private var request: Request?
     private var generation = UUID()
-    private(set) var attempt = UUID()
+    private var attempt = UUID()
     private var delayTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
     private var itemObservation: NSKeyValueObservation?
@@ -95,10 +92,9 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     /// decoder is VLCKit. Weak: the view outlives neither the preview nor the
     /// decoder that was asked to draw into it.
     private weak var vlcSurface: PreviewVideoView?
-    private var vlcSurfaceAttempt: UUID?
     /// The media of a decoder that waits for its picture's view: no surface,
     /// no video output, and a preview would wait in the dark.
-    private var vlcPending: URL?
+    private var vlcPending: VLCMedia?
     private var vlcPendingIndex = 0
     private var vlcPendingTask: Task<Void, Never>?
     private var vlcWatchTask: Task<Void, Never>?
@@ -122,13 +118,14 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         let next = Request(id: id, urls: Array((readable.isEmpty ? urls : readable).prefix(3)), delay: delay, enabled: enabled, apple: true)
         #endif
         guard request != next else { return }
-        // Moving to another tile during the delay never goes through idle.
-        reset(for: id)
+        stop()
         request = next
-        let nextPhase: Phase = !enabled ? .idle : next.urls.isEmpty ? .failed : .waiting
-        if phase != nextPhase { phase = nextPhase }
-        guard nextPhase == .waiting else { return }
+        previewedItemID = id
+        blind = []
+        guard enabled else { return }
+        guard !next.urls.isEmpty else { phase = .failed; return }
         let token = generation
+        phase = .waiting
         delayTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(delay.rawValue) * 1_000_000_000) }
             catch { return }
@@ -141,18 +138,13 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     /// A published value written again tells every view that watches this
     /// preview to rebuild: a preview already stopped is left as it is.
     func stop() {
-        reset(for: nil)
-        if phase != .idle { phase = .idle }
-    }
-
-    private func reset(for id: String?) {
         generation = UUID()
         request = nil
-        blind = []
+        if previewedItemID != nil { previewedItemID = nil }
         delayTask?.cancel(); delayTask = nil
-        if hasActiveDecoder { releasePlayer() }
-        if previewedItemID != id { previewedItemID = id }
+        releasePlayer()
         if !isMuted { isMuted = true }
+        if phase != .idle { phase = .idle }
     }
 
     /// The mute command belongs to the preview while any decoder reads it,
@@ -185,8 +177,9 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
 
     func markUnavailable(id: String) {
         guard !Task.isCancelled else { return }
-        reset(for: id)
-        if phase != .failed { phase = .failed }
+        stop()
+        previewedItemID = id
+        phase = .failed
     }
 
     func toggleMuted() {
@@ -251,9 +244,10 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
                 guard let self, let candidate, self.generation == token, self.attempt == attemptToken,
                       self.player === candidate else { return }
                 if candidate.timeControlStatus == .playing {
+                    self.timeoutTask?.cancel(); self.timeoutTask = nil
                     self.settlePicture(index: index, generation: token, attempt: attemptToken)
                 } else if candidate.timeControlStatus == .waitingToPlayAtSpecifiedRate {
-                    if self.phase != .loading { self.phase = .loading }
+                    self.phase = .loading
                     self.armTimeout(index: index, generation: token, attempt: attemptToken)
                 }
             }
@@ -300,13 +294,13 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         let anotherEngine = false
         #endif
         timeoutTask = Task { @MainActor [weak self] in
-            let started = ProcessInfo.processInfo.systemUptime
+            let started = Date()
             while true {
                 do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
                 guard let self, !Task.isCancelled, self.generation == token, self.attempt == attemptToken,
                       self.phase == .loading else { return }
                 let patience = LivePatience.tile(hears: self.hearsStream, anotherEngine: anotherEngine, modest: FluxDeviceClass.current.modest)
-                guard ProcessInfo.processInfo.systemUptime - started >= patience else { continue }
+                guard Date().timeIntervalSince(started) >= patience else { continue }
                 self.nativeFailed(after: index, generation: token, attempt: attemptToken, late: anotherEngine)
                 return
             }
@@ -325,15 +319,10 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     private func settlePicture(index: Int, generation token: UUID, attempt attemptToken: UUID) {
         guard let item = player?.currentItem else { return }
         if item.presentationSize.width > 0 {
-            timeoutTask?.cancel(); timeoutTask = nil
             pictureTask?.cancel(); pictureTask = nil
             if phase != .playing { phase = .playing }
             return
         }
-        // The player can report playing with neither a picture nor a
-        // moving clock. Keep a deadline independent of the media clock.
-        if phase != .loading { phase = .loading }
-        armTimeout(index: index, generation: token, attempt: attemptToken)
         guard pictureTask == nil else { return }
         // The same rule as the full player: its clock does not start before
         // the first picture of a stream it can show.
@@ -359,7 +348,7 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     /// seconds: the channel, then its whole category, opened with VLC from
     /// there on (David, 13/12: « le flux est saccadé sur toutes les chaines »).
     private func nativeFailed(after index: Int, generation token: UUID, attempt attemptToken: UUID, late: Bool = false) {
-        guard generation == token, attempt == attemptToken, let request, request.urls.indices.contains(index) else { return }
+        guard generation == token, let request, request.urls.indices.contains(index) else { return }
         let url = request.urls[index]
         // The address was read without a picture by the native reader: the
         // main player will avoid the native reader for it too.
@@ -390,7 +379,13 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         let vlcAttempt = attempt
         engine = .vlc
         phase = .loading
-        vlcPending = url
+        // VLCKit 3 creates the media object without failing; a refused address
+        // surfaces as the decoder's error state, which the watch reads.
+        let media = VLCMedia(url: url)
+        let candidate = VLCMediaPlayer()
+        vlcPlayer = candidate
+        candidate.audio?.isMuted = isMuted
+        vlcPending = media
         vlcPendingIndex = index
         vlcPendingTask?.cancel()
         vlcPendingTask = Task { @MainActor [weak self] in
@@ -404,19 +399,10 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     }
 
     private func openPendingVLC() {
-        guard engine == .vlc, let url = vlcPending, let surface = vlcSurface,
-              vlcSurfaceAttempt == nil || vlcSurfaceAttempt == attempt,
+        guard engine == .vlc, let media = vlcPending, let player = vlcPlayer, let surface = vlcSurface,
               surface.window != nil, surface.bounds.width >= 32, surface.bounds.height >= 32 else { return }
         vlcPending = nil
         vlcPendingTask?.cancel(); vlcPendingTask = nil
-        let candidate: VLCMedia? = VLCMedia(url: url)
-        guard let media = candidate else {
-            advance(after: vlcPendingIndex, generation: generation)
-            return
-        }
-        let player = VLCMediaPlayer()
-        vlcPlayer = player
-        player.audio?.isMuted = isMuted
         player.drawable = surface
         player.media = media
         player.play()
@@ -424,11 +410,7 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     }
 
     /// The view the tile or the column offers for the picture of VLCKit.
-    func attachVLCSurface(_ view: PreviewVideoView, for token: UUID? = nil) {
-        // A queued layout can arrive after this tile left the window.
-        if let token, token != attempt { return }
-        guard view.window != nil, view.bounds.width >= 32, view.bounds.height >= 32 else { return }
-        vlcSurfaceAttempt = token
+    func attachVLCSurface(_ view: PreviewVideoView) {
         guard vlcSurface !== view else { openPendingVLC(); return }
         vlcSurface = view
         guard engine == .vlc else { return }
@@ -445,9 +427,9 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         vlcWatchTask = Task { @MainActor [weak self] in
             let deadline = Date().addingTimeInterval(4.5)
             var shown = false, since = Date.distantFuture
-            var frozen = Standstill()
             while !Task.isCancelled {
-                // While opening, its sound may still appear and need muting.
+                // Its picture there for five seconds, only its end is left to
+                // see. Before, its sound may still appear, to be held.
                 let settled = shown && Date().timeIntervalSince(since) > 5
                 try? await Task.sleep(nanoseconds: settled ? 1_000_000_000 : 120_000_000)
                 guard let self, self.generation == token, self.attempt == attemptToken, let player = self.vlcPlayer else { return }
@@ -455,26 +437,14 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
                 // The retired decoder is gone before it can be seen stopped;
                 // a stopped decoder here ended by itself.
                 if shown, Self.hasStopped(player.state) { self.advance(after: index, generation: token); return }
-                if let audio = player.audio, audio.isMuted != self.isMuted { audio.isMuted = self.isMuted }
+                player.audio?.isMuted = self.isMuted
                 #if os(tvOS)
                 // VLCKit holds the screen saver back as long as it shows a
                 // picture. A preview lets the television rest, as that of the
                 // player of Apple does: left there, it played all night.
                 if shown, UIApplication.shared.isIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = false }
                 #endif
-                if settled {
-                    // VLC can keep reporting playback over the last frozen frame.
-                    #if os(macOS)
-                    let visible = self.vlcSurface?.window?.occlusionState.contains(.visible) == true
-                    #else
-                    let visible = self.vlcSurface?.window != nil && UIApplication.shared.applicationState == .active
-                    #endif
-                    let frames = Int(media.statistics.displayedPictures)
-                    if frozen.read([frames], expected: visible && player.state != .paused, at: ProcessInfo.processInfo.systemUptime) >= 12 {
-                        self.advance(after: index, generation: token)
-                        return
-                    }
-                } else if !shown {
+                if !shown {
                     if player.hasVideoOut, media.statistics.displayedPictures > 0 {
                         if self.phase != .playing { self.phase = .playing }
                         shown = true; since = Date()
@@ -498,15 +468,11 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     /// the selection that replaced it: the decoder is stopped at once and
     /// released only when its input worker has finished, off the UI thread.
     private func retireVLC() {
+        guard let retiring = vlcPlayer else { return }
+        vlcPlayer = nil
         vlcPending = nil
         vlcPendingTask?.cancel(); vlcPendingTask = nil
         vlcWatchTask?.cancel(); vlcWatchTask = nil
-        guard let retiring = vlcPlayer else { return }
-        vlcPlayer = nil
-        Self.stopDecoder(retiring)
-    }
-
-    private static func stopDecoder(_ retiring: VLCMediaPlayer) {
         let output = retiring.drawable as? PreviewVideoView
         // VLCKit 3 queues play(). The drawable setter synchronizes that queue,
         // so a queued play cannot run after this stop request.
@@ -525,8 +491,6 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
     /// Closes the native reader completely: pause, item released, every
     /// observation and notification removed. Zero double connection.
     private func closeNativePlayer() {
-        timeoutTask?.cancel(); timeoutTask = nil
-        pictureTask?.cancel(); pictureTask = nil
         itemObservation?.invalidate(); itemObservation = nil
         sizeObservation?.invalidate(); sizeObservation = nil
         transportObservation?.invalidate(); transportObservation = nil
@@ -542,12 +506,15 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
 
     private func releasePlayer() {
         attempt = UUID()
+        timeoutTask?.cancel(); timeoutTask = nil
+        pictureTask?.cancel(); pictureTask = nil
         closeNativePlayer()
         #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
         retireVLC()
         if engine != .none { engine = .none }
-        // Standalone hosts can span attempts. SwiftUI supplies a fresh
-        // surface per attempt while VLC still owns the retiring one.
+        // The surface belongs to the view, not to the session: it is weak, and
+        // a view that goes away clears itself. Clearing it here would leave a
+        // decoder waiting for a view that never re-attaches.
         #endif
     }
 
@@ -559,7 +526,10 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         #if os(tvOS) || (os(macOS) && FLUX_MAC_VLC)
         vlcPendingTask?.cancel(); vlcWatchTask?.cancel()
         if let decoder = vlcPlayer {
-            Task { @MainActor [decoder] in Self.stopDecoder(decoder) }
+            Task { @MainActor [decoder] in
+                decoder.stop()
+                RetiredPreviewVLCSession(decoder, output: decoder.drawable as? PreviewVideoView).releaseWhenStopped()
+            }
         }
         #endif
         if let cleanup = playerCleanup { Task { @MainActor [cleanup] in cleanup() } }
