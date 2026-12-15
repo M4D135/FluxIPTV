@@ -5,6 +5,19 @@ from pathlib import Path
 import sys
 
 
+def empty_output(target):
+    # Xcode creates the parents of the declared Versions/A/VLCKit output.
+    # Accept only that empty scaffold, never a link or an unrelated entry.
+    for name in ("Versions", "A"):
+        children = list(target.iterdir())
+        if not children:
+            return True
+        target = target / name
+        if children != [target] or target.is_symlink() or not target.is_dir():
+            return False
+    return not any(target.iterdir())
+
+
 def install(source, target):
     for path in (source, target):
         if path.is_symlink() or (path.exists() and not path.is_dir()):
@@ -13,7 +26,7 @@ def install(source, target):
         item = source / name
         if not item.is_file() or not item.stat().st_size:
             raise ValueError(f"Missing framework file: {item}")
-    if target.exists() and not (target / "Versions/A/VLCKit").is_file() and any(target.iterdir()):
+    if target.exists() and not (target / "Versions/A/VLCKit").is_file() and not empty_output(target):
         raise ValueError(f"Unrecognized previous framework: {target}")
     # Darwin sys/stdio.h. The previous framework moves into the staging area.
     swap, exclusive = 0x02, 0x04

@@ -42,3 +42,33 @@ class FrameworkTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 install(candidate, other)
             self.assertTrue(other.is_symlink())
+
+    @unittest.skipUnless(sys.platform == "darwin", "Requires macOS renamex_np")
+    def test_xcode_creates_empty_output_parents_before_the_decoder_phase(self):
+        install = runpy.run_path(str(SCRIPTS / "replace_mac_framework.py"))["install"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, target = root / "incoming", root / "VLCKit.framework"
+            (source / "Versions/A").mkdir(parents=True)
+            (source / "Versions/A/VLCKit").write_text("new")
+            (source / "Resources").mkdir()
+            (source / "Resources/COPYING.txt").write_text("notice")
+            leaf = target / "Versions/A"
+            leaf.mkdir(parents=True)
+            for directory in (target, leaf.parent, leaf):
+                extra = directory / "unknown"
+                extra.write_text("keep")
+                with self.assertRaises(ValueError):
+                    install(source, target)
+                self.assertEqual(extra.read_text(), "keep")
+                extra.unlink()
+            leaf.rmdir()
+            empty = root / "outside"
+            empty.mkdir()
+            leaf.symlink_to(empty)
+            with self.assertRaises(ValueError):
+                install(source, target)
+            leaf.unlink()
+            leaf.mkdir()
+            install(source, target)
+            self.assertEqual((leaf / "VLCKit").read_text(), "new")
