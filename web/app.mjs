@@ -554,15 +554,20 @@ function sameKey() {
   const at = document.activeElement;
   if (!at || !main.contains(at)) return undefined;
   const tile = at.closest(".media-item")?.dataset.favoriteKey;
-  // The page of the Réglages is drawn again the same: its keys keep their order.
-  const keys = "button, input, select, a[href], [tabindex]";
-  const place = route() === "reglages" ? [...main.querySelectorAll(keys)].indexOf(at) : -1;
+  const keys = () => [...main.querySelectorAll("button, input, select, a[href], [tabindex]")];
+  // The page of the Réglages is drawn again the same: its keys keep their order. Elsewhere a key
+  // is known by its name — the axis of the catalogue, the filters, the order.
+  const place = route() === "reglages" ? keys().indexOf(at) : -1;
+  const name = key => key.getAttribute("aria-label") || key.textContent.trim();
+  const named = name(at);
   const again = tile ? () => main.querySelector('.media-item[data-favorite-key="' + CSS.escape(tile) + '"]')
     : at.dataset.refresh !== undefined ? () => main.querySelector("[data-refresh]")
       : at.id ? () => document.getElementById(at.id)
-        : place >= 0 ? () => main.querySelectorAll(keys)[place] : undefined;
-  // A key the new drawing kept — the field of the search — is left as it is.
-  return again && (() => (at.isConnected ? undefined : again()));
+        : place >= 0 ? () => keys()[place]
+          : named ? () => keys().find(key => key.tagName === at.tagName && name(key) === named) : undefined;
+  // A key the new drawing kept — the field of the search —, or one the remote went to meanwhile,
+  // is left as it is: only a remote left on nothing is given its key back.
+  return again && (() => (at.isConnected || document.activeElement !== document.body ? undefined : again()));
 }
 function spoiler(ep, key) {
   return profileSettings().hideSpoilers && !viewed[key]?.completed && !revealedEpisodes.has(key);
@@ -1139,8 +1144,8 @@ async function refresh() {
   }
   refreshJob?.abort();
   const job = (refreshJob = new AbortController());
-  const again = () => main.querySelector("[data-refresh]");
-  const asked = document.activeElement === again();
+  // « Actualiser », « Mettre à jour maintenant » or « Actualiser la source »: back on that key.
+  const asked = sameKey();
   const sync = openLoading(() => { job.abort(); sync.end(); });
   try {
     const data = await old.refresh(job.signal, sync.report, old.items);
@@ -1159,7 +1164,7 @@ async function refresh() {
     if (!data.partial) listDate = Date.now();
     void keepList(old);
     prepareIndex();
-    render(false, asked ? again : undefined);
+    render(false, asked);
   } catch {
     sync.end();
     if (!job.signal.aborted)
