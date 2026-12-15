@@ -49,3 +49,18 @@ test("the last reader aborts the request and a late reply cannot erase the next 
   assert.ok(result[2]);
   assert.equal(writes.length, 1);
 });
+
+test("a malformed search cannot suppress the next lookup for the same film", async t => {
+  let writes = 0, data;
+  globalThis.localStorage = {getItem:()=>null,setItem:()=>writes++};
+  t.after(()=>{delete globalThis.localStorage;});
+  t.mock.method(globalThis,"fetch",async()=>Response.json(data));
+  const item = {kind:"movie",title:"Retry invalid results",year:2022};
+  for (data of [{search:[null]}, {search:[false]}, {search:["invalid"]}, {search:[[]]}]) {
+    await followFacts(item,"fr");
+    assert.equal(writes,0);
+  }
+  data={search:[]};
+  await followFacts(item,"fr");
+  assert.equal(writes,1);
+});

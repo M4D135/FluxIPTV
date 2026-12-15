@@ -169,6 +169,18 @@ export async function followFacts(item, language, key, signal) {
   const lookup = ficheFacts(async address => {
     const reply = await fetchJSON(address, job.controller.signal);
     if (!reply || (reply.status !== 200 && reply.status !== 404)) failed = true;
+    if (reply?.status === 200) {
+      const data = reply.data;
+      // Readers can skip malformed hits, but an unreadable list is not
+      // evidence that the film is absent for the next three days.
+      if (Array.isArray(data?.search) &&
+          data.search.some(hit => !hit || typeof hit !== "object" || Array.isArray(hit))) failed = true;
+      if (!data || typeof data !== "object" || data.error || data.success === false ||
+          (!Array.isArray(data) && !Object.keys(data).length)) {
+        failed = true;
+        return null;
+      }
+    }
     return reply;
   });
   job.result = lookup.fill(film, titles, name, language, key).then(facts => {
