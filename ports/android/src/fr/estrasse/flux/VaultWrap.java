@@ -16,7 +16,6 @@ import javax.crypto.spec.SecretKeySpec;
  * only. Plain Java so that the tests of the repository run it on a JVM.
  */
 final class VaultWrap {
-    static final int SEAL_BYTES = 2048 / 8;
     static final String TRANSFORMATION = "RSA/ECB/PKCS1Padding";
 
     private VaultWrap() {}
@@ -34,13 +33,10 @@ final class VaultWrap {
 
     /** The AES key given back by the secure storage, from what it sealed. */
     static SecretKey open(byte[] sealed, PrivateKey open) throws IOException {
-        if (sealed.length != SEAL_BYTES) throw new IOException("Invalid vault seal size.");
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
             cipher.init(Cipher.DECRYPT_MODE, open);
-            byte[] key = cipher.doFinal(sealed);
-            if (key.length != 32) throw new IOException("Invalid vault key size.");
-            return new SecretKeySpec(key, "AES");
+            return new SecretKeySpec(cipher.doFinal(sealed), "AES");
         } catch (GeneralSecurityException e) {
             throw new IOException("The vault key cannot be opened.", e);
         }

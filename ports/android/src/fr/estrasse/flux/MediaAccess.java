@@ -19,7 +19,6 @@ final class MediaAccess {
 
     private static final class Decision {
         final CountDownLatch finished = new CountDownLatch(1);
-        int waiters;
         boolean allowed;
         AlertDialog dialog;
         Runnable show;
@@ -70,7 +69,6 @@ final class MediaAccess {
                 decision.show = () -> ask(key, decision, origin, downgrade);
                 activity.runOnUiThread(this::showNext);
             }
-            pending.waiters++;
         }
         try {
             if (!pending.finished.await(45, TimeUnit.SECONDS)) {
@@ -78,25 +76,8 @@ final class MediaAccess {
                 activity.runOnUiThread(() -> finish(key, expired, false));
                 return false;
             }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            return false;
-        } finally {
-            synchronized (this) {
-                if (--pending.waiters == 0 && waiting.get(key) == pending) {
-                    Decision abandoned = pending;
-                    activity.runOnUiThread(() -> dismissUnused(key, abandoned));
-                }
-            }
-        }
+        } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return false; }
         return pending.allowed;
-    }
-
-    private synchronized void dismissUnused(String key, Decision pending) {
-        if (pending.waiters == 0 && waiting.remove(key, pending)) {
-            if (pending.dialog != null) pending.dialog.dismiss();
-            showNext();
-        }
     }
 
     private synchronized void showNext() {
@@ -110,15 +91,11 @@ final class MediaAccess {
         }
         String reason = downgrade ? "Le média HTTPS demande de continuer en HTTP sur le réseau local." :
             "Ce média demande une connexion au réseau local.";
-        try {
-            pending.dialog = new AlertDialog.Builder(activity).setTitle("Autoriser la lecture sur cet hôte ?")
-                .setMessage(origin + "\n\n" + reason)
-                .setPositiveButton(android.R.string.ok, (d, b) -> finish(key, pending, true))
-                .setNegativeButton(android.R.string.cancel, (d, b) -> finish(key, pending, false))
-                .setOnCancelListener(d -> finish(key, pending, false)).show();
-        } catch (android.view.WindowManager.BadTokenException gone) {
-            finish(key, pending, false);
-        }
+        pending.dialog = new AlertDialog.Builder(activity).setTitle("Autoriser la lecture sur cet hôte ?")
+            .setMessage(origin + "\n\n" + reason)
+            .setPositiveButton(android.R.string.ok, (d, b) -> finish(key, pending, true))
+            .setNegativeButton(android.R.string.cancel, (d, b) -> finish(key, pending, false))
+            .setOnCancelListener(d -> finish(key, pending, false)).show();
     }
 
     private synchronized void finish(String key, Decision pending, boolean allowed) {
@@ -142,7 +119,7 @@ final class MediaAccess {
     }
 
     WebResourceResponse intercept(WebResourceRequest request) {
-        HttpSource.Response response = null;
+        HttpSource.Response response = new HttpSource.Response(403, "text/plain");
         try {
             URI url = URI.create(request.getUrl().toString());
             String host = url.getHost();
@@ -152,7 +129,6 @@ final class MediaAccess {
                 if (source != null) response = source.fetch(url, request.getMethod(), request.getRequestHeaders());
             }
         } catch (IllegalArgumentException ignored) {}
-        if (response == null) response = new HttpSource.Response(403, "text/plain");
         return new WebResourceResponse(response.type, null, response.code, "Media response", response.headers, response.webViewBody());
     }
 

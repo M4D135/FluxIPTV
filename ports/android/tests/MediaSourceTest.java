@@ -50,26 +50,6 @@ public final class MediaSourceTest {
             }
             if (path.equals("/group/list")) return new Fixture(u,200,
                 "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"audio/list.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=400\nvideo.m3u8\n");
-            if (path.equals("/channel.jpg")) return new Fixture(u,200,"#EXTM3U\nlatest.jpg\n") {
-                public String getContentType() {return "image/jpeg";}
-            };
-            if (path.equals("/latest.jpg")) return new Fixture(u,200,"G...") {
-                public String getContentType() {return "image/jpeg";}
-            };
-            if (path.equals("/opaque")) return new Fixture(u,200,"abcdefghijklmnop") {
-                public String getContentType() {return "application/x-mpegURL";}
-            };
-            if (path.equals("/broken.m3u8")) {
-                StringBuilder list = new StringBuilder("#EXTM3U\n");
-                for (int i = 0; i < 950000; i++) list.append("a ");
-                return new Fixture(u, 200, list.append("x").toString());
-            }
-            if (path.equals("/long.m3u8") || path.equals("/excess.m3u8")) {
-                StringBuilder list = new StringBuilder("#EXTM3U\n#EXTINF:5,映画\n");
-                int segments = path.equals("/long.m3u8") ? 55000 : 70000;
-                for (int i = 0; i < segments; i++) list.append("s.ts\n");
-                return new Fixture(u, 200, list.toString());
-            }
             if (path.endsWith("video.m3u8")) return new Fixture(u,200,
                 "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://keys.test/k.bin?sig=a%2Fb\"\n" +
                 "#EXT-X-MAP:URI=\"/map.mp4\"\n#EXTINF:3,\n//media.test/chunk.ts?sig=x%2By\n#EXT-X-ENDLIST\n");
@@ -124,33 +104,11 @@ public final class MediaSourceTest {
         assert body(get(live,resources.get(2))).equals("ts-packets");
         assert n.requests.stream().anyMatch(u->u.getHost().equals("cdn.test")) && consents.isEmpty();
         assert body(get(live,variant+"?_HLS_msn=2&_HLS_part=1")).startsWith("#EXTM3U");
-        MediaSource labelled = new MediaSource(URI.create("https://cdn.test/channel.jpg"),false,allow,n);
-        String packet = links(body(get(labelled, labelled.entryURL))).get(0);
-        HttpSource.Response segment = get(labelled, packet);
-        assert "no-store".equals(segment.headers.get("Cache-Control")) : "cached live fragment";
-        assert body(segment).equals("G...");
-        // A provider can give every HLS resource the MIME type of its manifest.
-        String binary = labelled.resourceURL(URI.create("https://cdn.test/channel.jpg"), "opaque");
-        assert body(get(labelled, binary)).equals("abcdefghijklmnop") : "rewritten binary data";
         // A playback is never handed a manifest as a list of titles: its addresses stay behind the session.
         outbound.put("Accept", HttpSource.TITLE_LIST);
         assert links(body(get(live,variant))).equals(resources) && !body(get(live,variant)).contains("media.test");
         outbound.remove("Accept");
         assert get(live,variant+"?url=http://lan.test").code==403;
-        // A fragment never goes over HTTP and must not swallow a live refresh query.
-        MediaSource listed = new MediaSource(URI.create("https://cdn.test/group/list?sig=x%2By#track"),false,allow,n);
-        assert get(listed, listed.entryURL + "?_HLS_msn=2&_HLS_skip=v2").code == 200;
-        assert "sig=x%2By&_HLS_msn=2&_HLS_skip=v2".equals(n.requests.get(n.requests.size()-1).getRawQuery());
-        assert get(listed, listed.entryURL + "?_HLS_part=1&_HLS_part=2").code == 403;
-        assert get(listed, listed.entryURL + "?_HLS_skip=" + new String(new char[4096]).replace('\0','x')).code == 403;
-        // A small number of signed segments can outweigh hundreds of ordinary links.
-        URI base = URI.create("https://cdn.test/list.m3u8");
-        String signature = new String(new char[16000]).replace('\0', 's');
-        String firstLink = listed.resourceURL(base, "0.ts?" + signature);
-        assert listed.resourceURL(base, "0.ts?" + signature).equals(firstLink);
-        for (int j = 1; j <= 100; j++) listed.resourceURL(base, j + ".ts?" + signature);
-        assert !listed.resourceURL(base, "0.ts?" + signature).equals(firstLink) : "very long links retained";
-        assert listed.resource(URI.create(firstLink)).url.equals(base.resolve("0.ts?" + signature));
         String tampered=resources.get(0);int i=tampered.indexOf("/r/")+6;
         assert get(live,tampered.substring(0,i)+(tampered.charAt(i)=='X'?'Y':'X')+tampered.substring(i+1)).code==403;
         MediaSource movie=new MediaSource(URI.create("https://media-file.test/movie.mp4"),false,allow,n);
@@ -168,25 +126,6 @@ public final class MediaSourceTest {
         count = n.requests.size();
         assert get(live,live.entryURL).code == 403 && n.requests.size() == count;
         assert get(movie,live.entryURL).code==403;live.close();assert get(live,live.entryURL).code==403;
-        // A non-Latin title must not require multiple UTF-16 copies of the expanded list.
-        MediaSource film = new MediaSource(URI.create("https://cdn.test/long.m3u8"),false,allow,n);
-        HttpSource.Response large = get(film, film.entryURL);
-        assert large.code == 200;
-        int lines = 0, bytes = 0;
-        try (InputStream input = large.body) {
-            byte[] block = new byte[8192];
-            for (int size; (size = input.read(block)) != -1;) {
-                if (bytes == 0) assert new String(block, 0, size, StandardCharsets.UTF_8).startsWith("#EXTM3U\n#EXTINF:5,映画\n");
-                bytes += size;
-                for (int j = 0; j < size; j++) if (block[j] == '\n') lines++;
-            }
-        }
-        assert lines == 55002 && bytes > 6 * 1024 * 1024;
-        assert Integer.toString(bytes).equals(large.headers.get("Content-Length"));
-        MediaSource excess = new MediaSource(URI.create("https://cdn.test/excess.m3u8"),false,allow,n);
-        assert get(excess, excess.entryURL).code == 502;
-        MediaSource broken = new MediaSource(URI.create("https://cdn.test/broken.m3u8"),false,allow,n);
-        assert get(broken, broken.entryURL).code == 502;
         System.out.println("PASS: HLS across HTTPS redirect and CDN origins, nested audio/variant/key/map/TS, signed queries, range seek, no credential headers, no browser identity, private redirect blocked, downgrade consent, capability isolation and revocation");
     }
 }

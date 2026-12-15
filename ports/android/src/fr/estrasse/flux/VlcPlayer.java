@@ -47,7 +47,6 @@ import org.videolan.libvlc.interfaces.IVLCVout;
  */
 final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.EventListener {
     private static final String TAG = "FluxVlc";
-    private static final int SEEK_WAIT_MS = 4000;
     private final Activity activity;
     private final FrameLayout stage;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -55,42 +54,17 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     private final SharedPreferences guard;
     private Handler worker;
     private LibVLC library;
-    private boolean broken, distrusted, destroyed;
+    private boolean broken, distrusted;
     private MediaPlayer player;
-    private boolean stopping;
-    private Runnable nextPlayer;
     private SurfaceView picture, captions;
     private AudioFocusRequest focus;
     private String address, state = "idle";
-    private String pendingState;
-    private long commandAt;
-    private boolean wanted, muted, buffering, rendered, seekable, seeking, suspended, hasPicture, received, steady;
-    private final VideoOutput output = new VideoOutput();
-    private boolean lostPicture;
+    private boolean wanted, muted, buffering, rendered, seekable, seeking, suspended, hasOutput, hasPicture, received, steady;
     /** The buffer of the network for the stream being played, in milliseconds (the page grows it after cuts). */
     private int caching = 1500;
     private int videoWidth, videoHeight, visibleWidth, visibleHeight, sarNum, sarDen;
-    private int fittedWidth, fittedHeight;
     private long duration, position, seekTarget, seekAt, resumeAt, serial, shownAt;
     private float rate = 1;
-
-    // VLC may replace its output between renditions. Allow the same 12 s as picturePatience.
-    static final class VideoOutput {
-        private boolean present;
-        private long missingSince = -1;
-
-        void reset() { present = false; missingSince = -1; }
-        boolean present() { return present; }
-        void count(int count) {
-            present = count > 0;
-            if (present) missingSince = -1;
-        }
-        boolean lost(boolean watching, long now) {
-            if (!watching || present) { missingSince = -1; return false; }
-            if (missingSince < 0) missingSince = now;
-            return now - missingSince >= 12000;
-        }
-    }
 
     VlcPlayer(Activity activity, FrameLayout stage) {
         this.activity = activity; this.stage = stage;
@@ -138,7 +112,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
      * atmos etc tout exploiter à fond », David, 10/12). Otherwise libVLC decodes every channel itself.
      */
     void warm(boolean passthrough) {
-        if (worker != null || broken || distrusted || destroyed) return;
+        if (worker != null || broken || distrusted) return;
         final boolean digital = passthrough && digitalOutput(activity);
         risk("starting");
         HandlerThread thread = new HandlerThread("flux-vlc");
@@ -159,7 +133,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
                 options.add("RV32");
                 if (digital) options.add("--spdif");
                 // It writes the address of a stream that fails, with the account in it.
-                options.add("--verbose=-1");
+                options.add(Log.isLoggable(TAG, Log.DEBUG) ? "-vv" : "--verbose=-1");
                 made = new LibVLC(context, options);
                 // The provider is told the same identity as for its list, the one Android gives an application.
                 String agent = System.getProperty("http.agent");
@@ -169,9 +143,9 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
             }
             final LibVLC result = made;
             main.post(() -> {
-                library = result; broken = destroyed || result == null;
+                library = result; broken = result == null;
                 safe("starting");
-                if (result != null && !destroyed) fonts(result);
+                if (result != null) fonts(result);
             });
         });
     }
@@ -223,7 +197,6 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     /** Starts the stream once whatever played before has let go of its provider, which may count its connections. */
     private void begin(final int from) {
         final long opened = ++serial;
-        position = from;
         worker.post(() -> main.post(() -> { if (opened == serial) start(from); }));
     }
 
@@ -243,28 +216,24 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
             stage.addView(captions, new FrameLayout.LayoutParams(whole));
             stage.addOnLayoutChangeListener(resized);
             player = new MediaPlayer(library);
-            final MediaPlayer opened = player;
-            player.setEventListener(event -> { if (player == opened) onEvent(event); });
+            player.setEventListener(this);
             IVLCVout output = player.getVLCVout();
             output.setVideoView(picture);
             output.setSubtitlesView(captions);
             if (stage.getWidth() > 0 && stage.getHeight() > 0) output.setWindowSize(stage.getWidth(), stage.getHeight());
             output.attachViews(this);
             Media media = new Media(library, Uri.parse(address));
-            try {
-                media.setHWDecoderEnabled(true, false);
-                media.addOption(":network-caching=" + caching);
-                if (from > 0) media.addOption(String.format(Locale.ROOT, ":start-time=%.3f", from / 1000.0));
-                player.setMedia(media);
-            } finally { media.release(); }
+            media.setHWDecoderEnabled(true, false);
+            media.addOption(":network-caching=" + caching);
+            if (from > 0) media.addOption(String.format(Locale.ROOT, ":start-time=%.3f", from / 1000.0));
+            player.setMedia(media);
+            media.release();
             volume();
             position = from;
             listen();
             player.play();
         } catch (RuntimeException failed) {
-            Log.w(TAG, "libVLC cannot open the stream");
-            if (player == null) safe("playing");
-            close();
+            Log.w(TAG, "libVLC cannot open the stream", failed);
             state = "failed";
         }
     }
@@ -300,21 +269,12 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
             case MediaPlayer.Event.EndReached:
                 state = "ended"; seeking = false;
                 break;
-            case MediaPlayer.Event.Stopped:
-                // Our own stop runs with the listener detached. A live stream may
-                // stop instead of pausing, or the decoder may stop without an error.
-                if (state.equals("ended") || state.equals("failed")) break;
-                if (!wanted) { leave(); return; }
-                state = "failed"; seeking = false;
-                break;
             case MediaPlayer.Event.EncounteredError:
                 state = "failed"; seeking = false;
                 break;
             case MediaPlayer.Event.TimeChanged:
                 // A place said just before a move is not the place of that move.
-                if (event.getTimeChanged() < 0) break;
-                if (seeking && Math.abs(event.getTimeChanged() - seekTarget) > 15000 &&
-                    SystemClock.elapsedRealtime() - seekAt < SEEK_WAIT_MS) break;
+                if (seeking && Math.abs(event.getTimeChanged() - seekTarget) > 15000 && SystemClock.elapsedRealtime() - seekAt < 4000) break;
                 seeking = false;
                 position = event.getTimeChanged();
                 break;
@@ -326,26 +286,15 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
                 break;
             case MediaPlayer.Event.Vout:
                 // A place to draw is not yet a picture: report() waits for the first one that is shown.
-                output.count(event.getVoutCount());
-                if (output.present()) hasPicture = true;
-                else fittedWidth = 0;
+                if (event.getVoutCount() > 0) hasOutput = true;
                 break;
             default:
                 break;
         }
-        if (state.equals(pendingState)) {
-            pendingState = null;
-            requestPlayback();
-        }
-        if (state.equals("ended") || state.equals("failed")) pendingState = null;
         stage.setKeepScreenOn(state.equals("playing"));
     }
 
     @Override public void onNewVideoLayout(IVLCVout output, int width, int height, int visibleWidth, int visibleHeight, int sarNum, int sarDen) {
-        if (player == null || output != player.getVLCVout()) return;
-        if (width != videoWidth || height != videoHeight || visibleWidth != this.visibleWidth ||
-            visibleHeight != this.visibleHeight || sarNum != this.sarNum || sarDen != this.sarDen)
-            fittedWidth = 0;
         videoWidth = width; videoHeight = height;
         this.visibleWidth = visibleWidth; this.visibleHeight = visibleHeight;
         this.sarNum = sarNum; this.sarDen = sarDen;
@@ -356,11 +305,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     private void fit() {
         if (player == null || picture == null) return;
         int width = stage.getWidth(), height = stage.getHeight();
-        if (width <= 0 || height <= 0) { fittedWidth = 0; return; }
-        // Changing child layout parameters can trigger another layout of the same stage.
-        if (width == fittedWidth && height == fittedHeight) return;
-        fittedWidth = width;
-        fittedHeight = height;
+        if (width <= 0 || height <= 0) return;
         player.getVLCVout().setWindowSize(width, height);
         FrameLayout.LayoutParams place;
         if (videoWidth <= 0 || videoHeight <= 0 || visibleWidth <= 0 || visibleHeight <= 0) {
@@ -386,27 +331,17 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         if (address == null || state.equals("failed")) return;
         // A stream that was left, or that has ended, is asked for again: VLC keeps nothing of it.
         if (suspended || state.equals("ended")) { reopen(state.equals("ended") ? 0 : (int) resumeAt); return; }
-        requestPlayback();
+        if (player != null && !state.equals("preparing")) player.play();
     }
 
     void pause() {
         wanted = false;
-        if (state.equals("preparing")) { leave(); return; }
-        requestPlayback();
-    }
-
-    // VLC acknowledges commands asynchronously. Coalesce remote presses until
-    // the previous change arrives, then apply only the last requested state.
-    private void requestPlayback() {
-        if (player == null || pendingState != null || !state.equals(wanted ? "paused" : "playing")) return;
-        pendingState = wanted ? "playing" : "paused";
-        commandAt = SystemClock.elapsedRealtime();
-        if (wanted) player.play(); else player.pause();
+        if (player != null && state.equals("playing")) player.pause();
     }
 
     void seek(int milliseconds) {
         if (address == null || state.equals("failed")) return;
-        if (suspended) { resumeAt = position = milliseconds; state = "paused"; return; }
+        if (suspended) { resumeAt = position = milliseconds; return; }
         if (state.equals("ended")) { reopen(milliseconds); return; }
         if (player == null || state.equals("preparing") || !seekable) return;
         seeking = true; seekTarget = milliseconds; seekAt = SystemClock.elapsedRealtime();
@@ -423,7 +358,6 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         address = url; wanted = again; muted = silent; rate = speed;
         // The page keeps reading a film where it will start again, and as long as it was.
         duration = length; position = from;
-        if (!wanted) { suspended = true; resumeAt = from; state = "paused"; return; }
         state = "preparing";
         begin(from);
     }
@@ -449,13 +383,8 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
      * where it is, by whoever comes back.
      */
     void leave() {
-        if (address == null || suspended) return;
-        // Keep the terminal report for the page, without keeping the decoder or audio focus.
-        String after = state.equals("failed") || state.equals("ended") ? state : "paused";
-        boolean lost = lostPicture;
-        long length = duration;
-        long at = !after.equals("paused") || state.equals("preparing") || seeking ? position :
-            length > 0 && player != null ? Math.max(position, player.getTime()) : 0;
+        if (player == null || state.equals("failed") || state.equals("ended")) return;
+        long at = duration > 0 ? Math.max(position, player.getTime()) : 0, length = duration;
         boolean silent = muted;
         float speed = rate;
         String url = address;
@@ -463,8 +392,7 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         address = url; muted = silent; rate = speed;
         duration = length; position = resumeAt = at;
         suspended = true;
-        state = after;
-        lostPicture = lost;
+        state = "paused";
     }
 
     /**
@@ -472,8 +400,6 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
      * after the last stream. Each return to the application left another one behind.
      */
     void destroy() {
-        if (destroyed) return;
-        destroyed = true;
         close();
         final Handler last = worker;
         if (last == null) return;
@@ -487,33 +413,18 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         }));
     }
 
-    // The next player may be Android's. Keep only the most recent request while VLC stops.
-    void afterStop(Runnable start) {
-        if (stopping) nextPlayer = start;
-        else start.run();
-    }
-
     void close() {
         serial++;
-        nextPlayer = null;
         final MediaPlayer old = player;
         player = null;
         if (old != null) {
             old.setEventListener(null);
             try { old.getVLCVout().detachViews(); } catch (RuntimeException ignored) {}
             // The end of a stream waits for its network: not on the thread that draws.
-            stopping = true;
             worker.post(() -> {
-                try { old.stop(); } catch (RuntimeException ignored) {}
-                try { old.release(); } catch (RuntimeException ignored) {}
+                try { old.stop(); old.release(); } catch (RuntimeException ignored) {}
                 // The stream ended without ending the application.
-                main.post(() -> {
-                    stopping = false;
-                    if (player == null) safe("playing");
-                    Runnable next = nextPlayer;
-                    nextPlayer = null;
-                    if (next != null) next.run();
-                });
+                main.post(() -> { if (player == null) safe("playing"); });
             });
         }
         stage.removeOnLayoutChangeListener(resized);
@@ -528,11 +439,8 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
         }
         address = null;
         state = "idle";
-        pendingState = null;
-        output.reset();
-        wanted = muted = buffering = rendered = seekable = seeking = suspended = lostPicture = hasPicture = received = steady = false;
+        wanted = muted = buffering = rendered = seekable = seeking = suspended = hasOutput = hasPicture = received = steady = false;
         videoWidth = videoHeight = visibleWidth = visibleHeight = sarNum = sarDen = 0;
-        fittedWidth = fittedHeight = 0;
         duration = position = seekTarget = seekAt = resumeAt = shownAt = 0;
         rate = 1;
     }
@@ -545,48 +453,28 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
     private void look() {
         if (player == null) return;
         if (rendered) {
-            long now = SystemClock.elapsedRealtime();
-            if (output.lost(state.equals("playing") && !buffering && !seeking, now)) {
-                lostPicture = true;
-                state = "failed";
-                return;
-            }
             // A picture that has held for a while: what ends the application later is something else.
-            if (!steady && output.present() && state.equals("playing") && now - shownAt > 15000) { steady = true; safe("playing"); }
+            if (!steady && state.equals("playing") && SystemClock.elapsedRealtime() - shownAt > 15000) { steady = true; safe("playing"); }
             return;
         }
         try {
             if (!hasPicture) hasPicture = player.getVideoTracksCount() > 0;
             IMedia media = player.getMedia();
             if (media == null) return;
-            IMedia.Stats shown;
-            try { shown = media.getStats(); } finally { media.release(); }
+            IMedia.Stats shown = media.getStats();
             if (shown != null && (shown.readBytes > 0 || shown.demuxReadBytes > 0)) received = true;
-            if (output.present() && (shown == null || shown.displayedPictures > 0)) { rendered = true; shownAt = SystemClock.elapsedRealtime(); }
+            if (hasOutput && (shown == null || shown.displayedPictures > 0)) { rendered = true; shownAt = SystemClock.elapsedRealtime(); }
+            media.release();
         } catch (RuntimeException unknown) { /* The player may be between two states: the next report says. */ }
     }
 
     void report(JSONObject report, boolean tracks) throws JSONException {
         look();
-        // A paused decoder may never emit TimeChanged. Finish the seek on the existing poll.
-        if (seeking && player != null && SystemClock.elapsedRealtime() - seekAt >= SEEK_WAIT_MS) {
-            long actual = player.getTime();
-            if (actual >= 0) position = actual;
-            seeking = false;
-        }
         int shownWidth = sarNum > 0 && sarDen > 0 ? (int) Math.round((double) visibleWidth * sarNum / sarDen) : visibleWidth;
-        // A missing event must not keep the controls locked.
-        if (pendingState != null && (state.equals("failed") || SystemClock.elapsedRealtime() - commandAt >= 4000))
-            pendingState = null;
-        String reported = pendingState == null ? state : wanted ? "playing" : "paused";
-        report.put("state", reported).put("buffering", buffering).put("rendered", rendered).put("seekable", seekable)
+        report.put("state", state).put("buffering", buffering).put("rendered", rendered).put("seekable", seekable)
             .put("seeking", seeking).put("width", shownWidth).put("height", visibleHeight).put("muted", muted)
             .put("picture", hasPicture).put("received", received);
-        if (state.equals("failed")) {
-            // Let the page try the next decoder without three more attempts with sound alone.
-            report.put("what", 0).put("extra", lostPicture ? android.media.MediaPlayer.MEDIA_ERROR_UNSUPPORTED : 0).put("refused", false);
-            return;
-        }
+        if (state.equals("failed")) { report.put("what", 0).put("extra", 0).put("refused", false); return; }
         if (address == null) return;
         long at = position;
         if (player != null && !seeking && state.equals("playing")) {
@@ -600,19 +488,17 @@ final class VlcPlayer implements IVLCVout.OnNewVideoLayoutListener, MediaPlayer.
             Map<Integer,String> languages = new HashMap<>();
             IMedia media = player.getMedia();
             if (media != null) {
-                try {
-                    int count = media.getTrackCount();
-                    for (int index = 0; index < count; index++) {
-                        IMedia.Track track = media.getTrack(index);
-                        if (track != null && track.language != null) languages.put(track.id, track.language);
-                    }
-                } finally { media.release(); }
+                for (int index = 0; index < media.getTrackCount(); index++) {
+                    IMedia.Track track = media.getTrack(index);
+                    if (track != null && track.language != null) languages.put(track.id, track.language);
+                }
+                media.release();
             }
             report.put("audio", list(player.getAudioTracks(), player.getAudioTrack(), languages));
             report.put("subtitles", list(player.getSpuTracks(), player.getSpuTrack(), languages));
         } catch (RuntimeException unknown) {
             // The player may be between two states: the next report says.
-            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "tracks unavailable");
+            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "tracks", unknown);
         }
     }
 

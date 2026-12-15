@@ -49,10 +49,6 @@ final class UpdateFailure extends IOException {
         return packageBytes <= 0 ? 0 : 2 * packageBytes + 32L * 1024 * 1024;
     }
 
-    static long room(long packageBytes, long saved) {
-        return packageBytes <= 0 ? 0 : room(packageBytes) - Math.min(packageBytes, Math.max(0, saved));
-    }
-
     /** Whether a message says that the device is full. */
     static boolean noRoom(String message) {
         if (message == null) return false;

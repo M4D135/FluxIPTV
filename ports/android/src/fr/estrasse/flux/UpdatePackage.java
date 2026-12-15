@@ -9,8 +9,6 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * The package of an update: where it is, what proves it, and the copy that
@@ -52,10 +50,6 @@ final class UpdatePackage {
         return new URL("https", HOST, "/telechargements/" + version + "/" + NAME);
     }
 
-    boolean matches(String archiveVersion, long archiveBuild, long installedBuild) {
-        return version.equals(archiveVersion) && archiveBuild == build && archiveBuild > installedBuild;
-    }
-
     /** The file that the publication writes next to the package: `sha256sum` wrote it. */
     URL proof() throws MalformedURLException {
         return new URL("https", HOST, "/telechargements/" + version + "/" + NAME + ".sha256");
@@ -75,21 +69,6 @@ final class UpdatePackage {
     /** Reports how far the copy is; a listener may be null. */
     interface Progress { void received(long bytes); }
 
-    // A resumed response must start exactly where the file stopped.
-    private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)", Pattern.CASE_INSENSITIVE);
-    static long resumedSize(String range, long held, long length) {
-        if (range == null) return -1;
-        Matcher match = RANGE.matcher(range.trim());
-        if (!match.matches()) return -1;
-        try {
-            long first = Long.parseLong(match.group(1)), end = Long.parseLong(match.group(2));
-            long total = Long.parseLong(match.group(3));
-            if (first != held || end < first || end >= total || total > LARGEST ||
-                (length >= 0 && length != end - first + 1)) return -1;
-            return total;
-        } catch (NumberFormatException invalid) { return -1; }
-    }
-
     /**
      * Copies the package from `source` to `target` and tells whether it is the
      * one that `sha256` names. A source that sends more than the largest
@@ -108,10 +87,6 @@ final class UpdatePackage {
      * starts over.
      */
     static boolean copy(InputStream held, InputStream source, OutputStream target, String sha256, Progress progress) throws IOException {
-        return copy(held, source, target, sha256, progress, 0);
-    }
-
-    static boolean copy(InputStream held, InputStream source, OutputStream target, String sha256, Progress progress, long expected) throws IOException {
         MessageDigest digest;
         try { digest = MessageDigest.getInstance("SHA-256"); }
         catch (NoSuchAlgorithmException impossible) { throw new IOException(impossible); }
@@ -121,17 +96,16 @@ final class UpdatePackage {
             total += read;
             if (total > LARGEST) return false;
             digest.update(buffer, 0, read);
+            if (progress != null) progress.received(total);
         }
-        if (progress != null && total > 0) progress.received(total);
         for (int read; (read = source.read(buffer)) != -1;) {
             total += read;
-            if (total > LARGEST || (expected > 0 && total > expected)) return false;
+            if (total > LARGEST) return false;
             digest.update(buffer, 0, read);
             target.write(buffer, 0, read);
             if (progress != null) progress.received(total);
         }
         target.flush();
-        if (total < expected) throw new java.io.EOFException("Incomplete package");
         if (total == 0) return false;
         StringBuilder hex = new StringBuilder(64);
         for (byte value : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", value));

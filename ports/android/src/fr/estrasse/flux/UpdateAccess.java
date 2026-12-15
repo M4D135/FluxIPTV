@@ -12,14 +12,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
-import java.nio.channels.Channels;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.StandardOpenOption;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONObject;
 
@@ -49,7 +47,7 @@ final class UpdateAccess {
     static final boolean DIRECT = true;
     /** Where the application notes that it is replacing itself, so that it comes back afterwards. */
     private static final String NOTES = "flux-update";
-    private static final String STARTED = "started", SESSION = "session", BUILD = "build";
+    private static final String STARTED = "started";
 
     /** idle, downloading, installing, confirming or failed: read by the page while it waits. */
     private static volatile String state = "idle";
@@ -61,13 +59,13 @@ final class UpdateAccess {
     private static volatile long free = -1;
     private static volatile long needed = -1;
 
-    private final Context context;
+    private final Activity activity;
     // One download at a time for the whole application: an activity made again (little memory,
     // « Ne pas conserver les activités ») finds the one already running (audit of 0.9.61, finding 2).
     private static Thread worker;
     private static long workingBuild;
 
-    UpdateAccess(Activity activity) { context = activity.getApplicationContext(); }
+    UpdateAccess(Activity activity) { this.activity = activity; }
 
     static void report(String now) { state = now; }
 
@@ -85,20 +83,9 @@ final class UpdateAccess {
     static boolean wasReplacingItself(Context context) {
         android.content.SharedPreferences notes = context.getSharedPreferences(NOTES, Context.MODE_PRIVATE);
         long started = notes.getLong(STARTED, 0);
-        notes.edit().remove(STARTED).remove(SESSION).remove(BUILD).apply();
+        notes.edit().remove(STARTED).apply();
         long age = System.currentTimeMillis() - started;
         return started > 0 && age >= 0 && age < 15 * 60 * 1000L;
-    }
-
-    static boolean currentSession(Context context, int id) {
-        return id >= 0 && context.getSharedPreferences(NOTES, Context.MODE_PRIVATE).getInt(SESSION, -1) == id;
-    }
-
-    static void cancelConfirmation(Context context, int id, String why, String said) {
-        wasReplacingItself(context);
-        try { context.getPackageManager().getPackageInstaller().abandonSession(id); }
-        catch (RuntimeException gone) { /* Already closed. */ }
-        fail(why, said);
     }
 
     void command(String payload, JsPromptResult result) {
@@ -129,34 +116,13 @@ final class UpdateAccess {
     }
 
     @SuppressWarnings("deprecation")
-    private static long buildOf(PackageInfo info) {
-        return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
-    }
-
-    private long installedBuild() throws Exception {
-        return buildOf(context.getPackageManager().getPackageInfo(context.getPackageName(), 0));
+    private int installedBuild() throws Exception {
+        return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
     }
 
     private boolean start(UpdatePackage update) {
         synchronized (UpdateAccess.class) {
             if (worker != null && worker.isAlive()) return update.build == workingBuild;
-            // A committed session can outlive the download thread and even the process.
-            android.content.SharedPreferences notes = context.getSharedPreferences(NOTES, Context.MODE_PRIVATE);
-            int id = notes.getInt(SESSION, -1);
-            if (id >= 0) {
-                PackageInstaller installer = context.getPackageManager().getPackageInstaller();
-                PackageInstaller.SessionInfo info = installer.getSessionInfo(id);
-                if (info != null && info.isSealed()) {
-                    if (update.build != notes.getInt(BUILD, -1)) return false;
-                    if (!"confirming".equals(state)) state = "installing";
-                    return true;
-                }
-                // No worker and no commit: the process died while staging this copy.
-                if (info != null) {
-                    try { installer.abandonSession(id); } catch (IllegalStateException gone) { /* Already closed. */ }
-                }
-                wasReplacingItself(context);
-            }
             workingBuild = update.build;
             launch(update);
             return true;
@@ -176,21 +142,20 @@ final class UpdateAccess {
             // and a download stopped there was lost with a « réseau » reason that was not true
             // (audit of 0.9.61, finding 1). One file per build, so a download picked up again can
             // never mix two packages.
-            File folder = new File(context.getFilesDir(), "update");
+            File folder = new File(activity.getFilesDir(), "update");
             File file = new File(folder, UpdatePackage.NAME + "-" + update.build);
             boolean fetched = false;
-            String sha256 = null;
             try {
                 if (!folder.isDirectory() && !folder.mkdirs()) throw new UpdateFailure(UpdateFailure.STORAGE, "no folder for the package");
                 File[] old = folder.listFiles();
                 if (old != null) for (File stale : old) if (!stale.getName().equals(file.getName())) stale.delete();
-                sha256 = UpdatePackage.digest(new String(read(update.proof()), StandardCharsets.US_ASCII));
+                String sha256 = UpdatePackage.digest(new String(read(update.proof()), StandardCharsets.US_ASCII));
                 if (sha256 == null) throw new UpdateFailure(UpdateFailure.PROOF, "no proof of the package");
                 fetch(update, sha256, file, folder);
                 fetched = true;
                 check(update, file);
                 state = "installing";
-                install(file, update.build);
+                install(file);
             } catch (Exception failed) {
                 String why = UpdateFailure.of(failed, fetched);
                 if (UpdateFailure.STORAGE.equals(why) && free < 0) free = folder.getUsableSpace();
@@ -201,7 +166,7 @@ final class UpdateAccess {
                 // A download that stopped short stays where it stopped (audit of 0.9.61, finding
                 // 1) and the next press picks it up with a Range — unless its bytes proved not to
                 // be the published ones, which are then removed.
-                if (fetched || (sha256 != null && UpdateFailure.PROOF.equals(reason))) file.delete();
+                if (fetched || UpdateFailure.PROOF.equals(reason)) { if (!file.delete()) file.deleteOnExit(); }
             }
         }, "flux-update");
         worker.setDaemon(true);
@@ -221,15 +186,12 @@ final class UpdateAccess {
         connection.setUseCaches(false);
         connection.setRequestProperty("Accept-Encoding", "identity");
         if (from > 0) connection.setRequestProperty("Range", "bytes=" + from + "-");
-        try {
-            int answer = connection.getResponseCode();
-            if (answer == HttpsURLConnection.HTTP_OK || (from > 0 && answer == HttpsURLConnection.HTTP_PARTIAL))
-                return connection;
-            throw new UpdateFailure(UpdateFailure.NETWORK, "HTTP " + answer);
-        } catch (IOException | RuntimeException failed) {
+        int answer = connection.getResponseCode();
+        if (answer != HttpsURLConnection.HTTP_OK && !(from > 0 && answer == HttpsURLConnection.HTTP_PARTIAL)) {
             connection.disconnect();
-            throw failed;
+            throw new UpdateFailure(UpdateFailure.NETWORK, "HTTP " + answer);
         }
+        return connection;
     }
 
     private static byte[] read(URL proof) throws IOException {
@@ -245,64 +207,40 @@ final class UpdateAccess {
         } finally { connection.disconnect(); }
     }
 
-    static void fetch(UpdatePackage update, String sha256, File file, File folder) throws IOException {
-        long saved = file.length();
-        long held = saved > UpdatePackage.LARGEST ? 0 : saved;
+    private static void fetch(UpdatePackage update, String sha256, File file, File folder) throws IOException {
+        long held = Math.max(0, file.length());
         HttpsURLConnection connection;
         try {
             connection = open(update.address(), held);
         } catch (UpdateFailure refused) {
-            // The process may have stopped after the last byte, before checking the proof.
+            // A file already whole says its Range has nothing left to give: it is removed and the
+            // download starts over from zero (a process killed at the end of a download leaves it).
             if (held == 0 || !"HTTP 416".equals(refused.getMessage())) throw refused;
-            try (InputStream kept = new FileInputStream(file)) {
-                if (UpdatePackage.copy(kept, new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream(), sha256, null)) {
-                    received = expected = held;
-                    return;
-                }
-            }
+            file.delete();
             held = 0;
             connection = open(update.address(), 0);
         }
         try {
-            long size = 0;
-            if (connection.getResponseCode() == HttpsURLConnection.HTTP_PARTIAL) {
-                size = UpdatePackage.resumedSize(connection.getHeaderField("Content-Range"), held, connection.getContentLengthLong());
-                if (size < 0) {
-                    connection.disconnect();
-                    connection = open(update.address(), 0);
-                }
-            }
-            if (size <= 0) {
-                held = 0;
-                size = Math.max(0, connection.getContentLengthLong());
-                if (size > UpdatePackage.LARGEST) throw new UpdateFailure(UpdateFailure.PACKAGE, "too large a package");
-            }
-            final long retained = size > 0 && saved <= size ? saved : held;
-            received = retained;
-            expected = size;
+            long length = connection.getContentLengthLong();
+            if (length > UpdatePackage.LARGEST) throw new UpdateFailure(UpdateFailure.PACKAGE, "too large a package");
+            // The server answering the whole package to a Range: the file is truncated and nothing is resumed.
+            if (connection.getResponseCode() != HttpsURLConnection.HTTP_PARTIAL) held = 0;
+            received = held;
+            expected = length > 0 ? held + length : 0;
             // A device that is nearly full is told so before a long download, with what it lacks:
             // Android only answers « Application non installée » at the end of it (David, 9/12).
-            long left = folder.getUsableSpace(), room = UpdateFailure.room(size, saved);
+            long size = held + Math.max(0, length);
+            long left = folder.getUsableSpace(), room = UpdateFailure.room(size);
             if (left > 0 && room > 0 && left < room) {
                 free = left;
                 needed = room;
                 throw new UpdateFailure(UpdateFailure.STORAGE, "");
             }
-            // A 200 instead of 206 starts at zero. Keep the saved suffix until the
-            // replacement has passed its digest, in case this transfer also stops.
             try (InputStream kept = held > 0 ? new FileInputStream(file) : new ByteArrayInputStream(new byte[0]);
                  InputStream source = connection.getInputStream();
-                 FileChannel output = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
-                output.position(held);
-                if (!UpdatePackage.copy(kept, source, Channels.newOutputStream(output), sha256,
-                        bytes -> received = Math.max(retained, bytes), size)) {
-                    // A shorter 200 without a length may itself have been interrupted.
-                    if (output.position() == 0 || (size == 0 && saved <= UpdatePackage.LARGEST && output.position() < saved))
-                        throw new java.io.EOFException("Incomplete package");
+                 OutputStream target = new FileOutputStream(file, held > 0)) {
+                if (!UpdatePackage.copy(kept, source, target, sha256, bytes -> received = bytes))
                     throw new UpdateFailure(UpdateFailure.PROOF, "not the published package");
-                }
-                output.truncate(output.position());
-                received = output.position();
             }
         } finally { connection.disconnect(); }
     }
@@ -310,40 +248,35 @@ final class UpdateAccess {
     /** The package must be the announced build of this application; Android checks its signature when it installs it. */
     @SuppressWarnings("deprecation")
     private void check(UpdatePackage update, File file) throws Exception {
-        PackageInfo archive = context.getPackageManager().getPackageArchiveInfo(file.getPath(), 0);
-        if (archive == null || !context.getPackageName().equals(archive.packageName)
-            || !update.matches(archive.versionName, buildOf(archive), installedBuild()))
+        PackageInfo archive = activity.getPackageManager().getPackageArchiveInfo(file.getPath(), 0);
+        if (archive == null || !activity.getPackageName().equals(archive.packageName)
+            || archive.versionCode != update.build || archive.versionCode <= installedBuild())
             throw new UpdateFailure(UpdateFailure.PACKAGE, "not the announced build of this application");
     }
 
-    private void install(File file, int build) throws IOException {
-        PackageInstaller installer = context.getPackageManager().getPackageInstaller();
+    private void install(File file) throws IOException {
+        PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-        params.setAppPackageName(context.getPackageName());
+        params.setAppPackageName(activity.getPackageName());
         params.setSize(file.length());
         // From Android 12, an application that its owner lets install packages
         // updates itself without a confirmation.
         if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         int id = installer.createSession(params);
         try (PackageInstaller.Session session = installer.openSession(id)) {
-            android.content.SharedPreferences notes = context.getSharedPreferences(NOTES, Context.MODE_PRIVATE);
-            if (!notes.edit().putInt(SESSION, id).putInt(BUILD, build).commit())
-                throw new UpdateFailure(UpdateFailure.STORAGE, "");
             try (InputStream source = new FileInputStream(file); OutputStream target = session.openWrite("flux", 0, file.length())) {
                 byte[] buffer = new byte[64 * 1024];
                 for (int read; (read = source.read(buffer)) != -1;) target.write(buffer, 0, read);
                 session.fsync(target);
             }
-            Intent status = new Intent(context, UpdateReceiver.class).setAction(STATUS)
-                .putExtra(PackageInstaller.EXTRA_SESSION_ID, id);
+            Intent status = new Intent(activity, UpdateReceiver.class).setAction(STATUS);
             // The system adds what it has to say to this intent: it must stay mutable from Android 12.
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             // Written before the installer closes the application, read by the build that replaces it.
-            if (!notes.edit().putLong(STARTED, System.currentTimeMillis()).commit())
-                throw new UpdateFailure(UpdateFailure.STORAGE, "");
-            session.commit(PendingIntent.getBroadcast(context, id, status, flags).getIntentSender());
+            activity.getSharedPreferences(NOTES, Context.MODE_PRIVATE).edit().putLong(STARTED, System.currentTimeMillis()).commit();
+            session.commit(PendingIntent.getBroadcast(activity, id, status, flags).getIntentSender());
         } catch (IOException | RuntimeException failed) {
-            wasReplacingItself(context);
+            activity.getSharedPreferences(NOTES, Context.MODE_PRIVATE).edit().remove(STARTED).apply();
             try { installer.abandonSession(id); } catch (RuntimeException gone) { /* already closed */ }
             throw failed;
         }
