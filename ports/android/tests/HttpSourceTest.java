@@ -37,6 +37,7 @@ public final class HttpSourceTest {
             else if (path.equals("/loop")) { responseCode = 302; headers.put("Location", "loop"); }
             else if (path.equals("/nested/list")) {
                 data = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key?k=1\"\n#EXT-X-MAP:URI=\"/init\"\n" +
+                    "#EXTINF:8.0,URI=\"Bonus\"\n" +
                     "../variant/main.m3u8\n" + PROVIDER + "/media/s.ts?q=a%2Fb\n";
             } else if (path.equals("/bad.m3u8")) data = "#EXTM3U\nhttp://foreign.invalid/segment\n";
             else if (path.equals("/range")) {
@@ -89,6 +90,7 @@ public final class HttpSourceTest {
         String text = new String(read(list.body), StandardCharsets.UTF_8);
         for (String resource : new String[]{"/nested/key?k=1", "/init", "/variant/main.m3u8", "/media/s.ts?q=a%2Fb"})
             assert text.contains(source.proxy + resource) : resource;
+        assert text.contains("#EXTINF:8.0,URI=\"Bonus\"\n") : "segment title treated as a resource";
         assert !text.contains(PROVIDER);
         assert get(source, "/foreign").code == 403 && get(source, "/other-port").code == 403;
         assert get(source, "/bad.m3u8").code == 421;

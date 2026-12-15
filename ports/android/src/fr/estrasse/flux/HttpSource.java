@@ -401,14 +401,18 @@ class HttpSource implements Closeable {
         String text = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
         StringBuilder out = new StringBuilder(text.length());
         for (String line : text.split("\\r?\\n")) {
-            if (line.startsWith("#")) {
+            // EXTINF text is a title, even when it contains URI="...".
+            // Most tags do not carry a quoted attribute at all.
+            if (line.startsWith("#") && !line.startsWith("#EXTINF:") && line.indexOf("=\"") >= 0) {
                 Matcher match = HLS_URI.matcher(line);
-                StringBuffer replaced = new StringBuffer();
-                while (match.find()) match.appendReplacement(replaced, Matcher.quoteReplacement(
-                    match.group(1) + resourceURL(base, match.group(2)) + match.group(3)));
-                match.appendTail(replaced);
-                line = replaced.toString();
-            } else if (!line.trim().isEmpty()) line = resourceURL(base, line.trim());
+                int start = 0;
+                while (match.find()) {
+                    out.append(line, start, match.start(2)).append(resourceURL(base, match.group(2)));
+                    if (out.length() > MAX_PLAYLIST * 4) throw new IOException("Expanded playlist too large");
+                    start = match.end(2);
+                }
+                line = line.substring(start);
+            } else if (!line.startsWith("#") && !line.trim().isEmpty()) line = resourceURL(base, line.trim());
             out.append(line).append('\n');
             if (out.length() > MAX_PLAYLIST * 4) throw new IOException("Expanded playlist too large");
         }
