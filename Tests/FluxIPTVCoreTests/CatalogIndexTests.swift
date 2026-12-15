@@ -6,6 +6,18 @@ final class CatalogIndexTests: XCTestCase {
     private func item(_ i: Int, kind: IPTVMediaKind = .movie, group: String = "France", name: String? = nil) -> IPTVItem {
         IPTVItem(id:"\(kind.rawValue)-\(i)",sourceID:source,name:name ?? "Film \(i)",group:group,logoURL:nil,kind:kind,directURL:nil,xtreamStreamID:String(i),fileExtension:"mp4")
     }
+    func testMissingKindsCanBeSearchedAndSortedWithoutAnIndex() throws {
+        for index in [CatalogIndex(), CatalogIndex([item(1,kind:.live)])] {
+            for term in ["", "e", "paris"] {
+                XCTAssertEqual(try index.count(kind:.movie, search:term),0)
+                let empty = try index.matching(kind:.movie,search:term,order:.name)
+                XCTAssertTrue(empty.all.items.isEmpty)
+                XCTAssertTrue(empty.groups.isEmpty)
+                XCTAssertTrue(try index.matching(kind:.series,search:term,countryCodes:["fr"]).all.items.isEmpty)
+            }
+        }
+    }
+
     func testBroadSearchSharesTheProviderListButRespectsSubsetsAndOrdering() throws {
         let movies = (0..<300).map { item($0, group: "Cinéma \($0 % 7)", name: "Jour \($0)") }
         let index = CatalogIndex(movies + [item(301, kind: .live)])

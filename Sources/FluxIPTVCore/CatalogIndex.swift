@@ -757,7 +757,9 @@ public struct CatalogIndex: Sendable {
             let numbered = CatalogGroups(titles)
             slices[kind] = titles
             groups[kind] = numbered
-            keys[kind] = CatalogSearchKeys(titles, groups: numbered)
+            // An absent kind has nothing to search. In particular an empty
+            // library needs none of the three 65,536-entry pair tables.
+            if !titles.isEmpty { keys[kind] = CatalogSearchKeys(titles, groups: numbered) }
             kinds[kind] = CatalogResults(kind: kind, all: CatalogSlice(items: titles, places: places),
                                          groups: numbered, positions: nil)
         }
