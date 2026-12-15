@@ -3657,7 +3657,7 @@ final class TVRemoteNavigationTests: XCTestCase {
     }
 
     /// A newly booted tvOS can reserve Menu while its temporary system hint is
-    /// visible. Let that hint expire before testing the player's single Menu press.
+    /// visible. Let it expire before testing a single Menu press in the app.
     @MainActor
     private func waitForTheControlCenterHint() throws {
         func showsControlCenterHint() throws -> Bool {
@@ -6054,7 +6054,7 @@ final class TVRemoteNavigationTests: XCTestCase {
     /// star when opened from the catalogue, and its checked folder must be
     /// removable from the same menu. Reopening catches stale draft state.
     @MainActor
-    func testAFilmRecognizesAndRemovesItsNestedDockFavorite() {
+    func testAFilmRecognizesAndRemovesItsNestedDockFavorite() throws {
         let app = launch("dock-folders", environment: ["FLUX_UI_FOLDER_ONLY_FAVORITE": "1"])
         defer { app.terminate() }
         let card = element("catalog-card-fixture-movie-1", in: app)
@@ -6077,6 +6077,10 @@ final class TVRemoteNavigationTests: XCTestCase {
         retainScreenshot("favorite-folder-01-recognized", in: app)
         XCUIRemote.shared.press(.select)
         assertCondition(NSPredicate(format: "value == %@", "Non sélectionnée"), on: nested, in: app)
+        // This is the first flow on a fresh simulator. While the Control
+        // Center hint is visible, tvOS consumes Menu instead of dismissing
+        // the sheet. Keep the single press and all the return assertions.
+        try waitForTheControlCenterHint()
         XCUIRemote.shared.press(.menu)
         assertCondition("exists == false", on: list, in: app)
         assertFocus(favorite, in: app)
