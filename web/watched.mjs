@@ -46,12 +46,13 @@ export function keptMarks(marks, limit) {
 // this profile (up to the backup limit), without growing it on each new playback.
 export function trimHistory(viewed, progress, previousSize) {
   const limit = Math.min(10000, Math.max(1000, previousSize));
-  const keys = Object.keys(viewed);
+  const keys = Object.keys(viewed), removed = [];
   if (keys.length > limit) {
     // An imported history may be ordered by title ID instead of viewing date.
     const time = id => Number(viewed[id]?.time) || 0;
     keys.sort((a, b) => time(a) - time(b));
     for (let i = 0; i < keys.length - limit; i++) {
+      removed.push(keys[i]);
       delete viewed[keys[i]];
       delete progress[keys[i]];
     }
@@ -59,6 +60,7 @@ export function trimHistory(viewed, progress, previousSize) {
   // Older clients also saved positions without a viewing mark.
   const positions = Object.keys(progress);
   for (let i = 0; i < positions.length - limit; i++) delete progress[positions[i]];
+  return removed;
 }
 
 // The catalogue contains series only. Keep the provider reference even for an

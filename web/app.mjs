@@ -2301,10 +2301,13 @@ function watchMarker(node, key) {
   node.hidden = !node.textContent;
 }
 /** An episode or a film marked by hand (David, 9/12): watched, or neither watched nor to resume. */
-function writeWatchMaps(next, positions) {
-  const prior=storeGet("progress",{});
+function saveWatchMaps(next, positions, prior) {
   if (!storePut("progress",positions)) return false;
   if (!storePut("viewed",next)) { storePut("progress",prior);return false; }
+  return true;
+}
+function writeWatchMaps(next, positions) {
+  if (!saveWatchMaps(next, positions, storeGet("progress",{}))) return false;
   for(const key of Object.keys(viewed)) delete viewed[key];
   Object.assign(viewed,next);shelfCache=new Map();
   for(const node of document.querySelectorAll("[data-watch-key]")) watchMarker(node,node.dataset.watchKey);
@@ -2387,23 +2390,26 @@ function recordPosition() {
   const prior = lastSavedPosition;
   if (prior && prior.key === resumeKey && prior.mark === viewed[resumeKey] &&
       prior.seconds === seconds && prior.duration === duration && prior.complete === complete) return;
-  const saved = storeGet("progress", {});
-  // Written last comes last: the bound lets the oldest marks go, never the recent ones.
+  const positions = storeGet("progress", {}), saved = {...positions};
   delete saved[resumeKey];
   if (!complete) saved[resumeKey] = Math.floor(seconds);
-  const before = viewed[resumeKey], previousSize = Object.keys(viewed).length;
-  if ((!before?.completed && complete) || !!before?.resumable!==resumable) shelfCache=new Map();
+  const before = viewed[resumeKey];
   const code = (nowPlaying?.kind === "episode" && episodeCode(nowPlaying)) || before?.code;
+  const next = {...viewed};
+  delete next[resumeKey];
+  next[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: Math.min(1, seconds / duration), duration, time: Date.now() };
+  const removed = trimHistory(next, saved, Object.keys(viewed).length);
+  lastSavedPosition = null;
+  if (!keptOrTold(saveWatchMaps(next, saved, positions))) return;
+  if (removed.length || (!before?.completed && complete) || !!before?.resumable!==resumable) shelfCache=new Map();
+  for (const id of removed) delete viewed[id];
   delete viewed[resumeKey];
-  viewed[resumeKey] = { ...(nowPlaying?.kind==="movie" && !nowPlaying.parentalChannel ? {physicalID:physicalRef(nowPlaying)} : {}), seriesKey: nowPlaying?.seriesKey, code, completed: before?.completed || complete, resumable, fraction: Math.min(1, seconds / duration), duration, time: Date.now() };
-  trimHistory(viewed, saved, previousSize);
-  const positionsKept = storePut("progress", saved), marksKept = storePut("viewed", viewed);
-  keptOrTold(positionsKept);
-  keptOrTold(marksKept);
-  lastSavedPosition = positionsKept && marksKept
-    ? {key:resumeKey, mark:viewed[resumeKey], seconds, duration, complete} : null;
+  if (next[resumeKey]) {
+    viewed[resumeKey] = next[resumeKey];
+    lastSavedPosition = {key:resumeKey, mark:viewed[resumeKey], seconds, duration, complete};
+  }
   for (const marker of document.querySelectorAll("[data-watch-key]")) {
-    if (marker.dataset.watchKey === resumeKey) watchMarker(marker, resumeKey);
+    if (removed.length || marker.dataset.watchKey === resumeKey) watchMarker(marker, marker.dataset.watchKey);
   }
 }
 // The programme of the channel on screen, and what follows it. It is asked of the provider when

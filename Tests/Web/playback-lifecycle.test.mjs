@@ -1,3 +1,4 @@
+import { trimHistory } from "../../web/watched.mjs";
 import { adjacentChannel } from "../../web/controls.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -100,14 +101,20 @@ test("rapid channel presses advance from the pending channel without reading fil
 
 test("invalid native positions preserve a mark, repeat events skip storage and failed saves retry", () => {
   const video={currentTime:60,duration:600,dataset:{}};
-  const old={fraction:0.1,duration:600,resumable:true}, saved={film:60};
+  const old={fraction:0.1,duration:600,resumable:true};
+  let saved={film:60};
   let reads=0, writes=0, full=false;
   const state=handlers({
     nowPlaying:null,resumeKey:"film",viewed:{film:old},lastSavedPosition:null,
     $:()=>video,document:{querySelectorAll:()=>[]},shelfCache:new Map(),
-    storeGet:()=>{reads++;return saved;},storePut:()=>{writes++;return !full;},
-    trimHistory:nothing,keptOrTold:nothing,
-  },"recordPosition");
+    storeGet:()=>{reads++;return {...saved};},
+    storePut:(key,value)=>{
+      writes++;
+      if (key === "progress") saved=value;
+      return !(full && key === "viewed");
+    },
+    trimHistory,keptOrTold:ok=>ok,
+  },"recordPosition","saveWatchMaps");
   for(const [seconds,duration] of [[60,0],[60,-1],[NaN,600],[Infinity,600],[60,NaN]]) {
     video.currentTime=seconds; video.duration=duration;
     state.recordPosition();
@@ -118,12 +125,17 @@ test("invalid native positions preserve a mark, repeat events skip storage and f
   state.recordPosition(); state.recordPosition();
   assert.equal(saved.film,91);
   assert.deepEqual([reads,writes],[1,2]);
+  const previous=state.viewed.film;
   full=true; video.currentTime=105; state.recordPosition();
+  assert.equal(saved.film,91);
+  assert.equal(state.viewed.film,previous);
+  assert.equal(writes,5); // progress, failed mark and rollback after the first two writes
   full=false; state.recordPosition(); state.recordPosition();
-  assert.deepEqual([reads,writes],[3,6]);
+  assert.equal(saved.film,105);
+  assert.deepEqual([reads,writes],[3,7]);
   video.ended=true;
   state.recordPosition(); state.recordPosition();
   assert.equal(saved.film,undefined);
   assert.equal(state.viewed.film.completed,true);
-  assert.deepEqual([reads,writes],[4,8]);
+  assert.deepEqual([reads,writes],[4,9]);
 });
