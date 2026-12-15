@@ -68,30 +68,182 @@ public struct PersonalLibraryStore {
             return initial
         }
     }
-    public struct WorkReferences: Codable {
+    /// What a title allowed to a child is known by: the name that its provider
+    /// gave it, and its year and its number of TMDB once a list said them. A
+    /// list that gives another year or another number under its number gives
+    /// another title, whatever its key says; another name too, unless its key
+    /// still says the same work (labels that change: « FR - », « 4K-FR - »).
+    public struct TitleFacts: Codable, Equatable, Sendable {
+        public var name: String
+        public var year: Int?
+        public var tmdb: String?
+        /// The other names that its key gave it since: « The Lion King » for « Le Roi Lion ».
+        public var also: [String]?
+        public init(name: String, year: Int? = nil, tmdb: String? = nil, also: [String]? = nil) {
+            self.name = name; self.year = year; self.tmdb = tmdb; self.also = also
+        }
+        /// Those of the title at `id`.
+        public init?(_ id: String, in versions: CatalogVersions) {
+            guard let item = versions.rawItem(id: id) else { return nil }
+            name = item.name
+            year = item.kind == .live ? nil : CatalogVersions.year(of: item, key: versions.key(for: id))
+            tmdb = item.kind == .live ? nil : CatalogVersions.tmdb(of: item)
+        }
+        /// Whether the title at `id` is this one. `key`: the one that it was known by.
+        public func agree(with versions: CatalogVersions, at id: String, key: String?) -> Bool {
+            guard let now = TitleFacts(id, in: versions) else { return false }
+            if let year, let other = now.year, other != year { return false }
+            if let tmdb, let other = now.tmdb, other != tmdb { return false }
+            // The year that its name writes, whatever its fields still say: that of the names that it
+            // was known by, or else its own, which a date of release may put a year later.
+            // « The Lion King (2019) » is not « Le Roi Lion (1994) ».
+            if let written = CatalogVersions.title(of: now.name).year {
+                let said = ([name] + (also ?? [])).compactMap { CatalogVersions.title(of: $0).year }
+                if said.isEmpty ? year.map({ abs($0 - written) > 1 }) ?? false : said.contains(where: { $0 != written }) { return false }
+            }
+            // The same number of TMDB, under no other year: the same film, under any name.
+            if let tmdb, now.tmdb == tmdb { return true }
+            if knowsName(now.name) { return true }
+            // Another name for the same work, its key says.
+            guard let key else { return false }
+            return key == versions.key(for: id)
+        }
+        /// Whether `name` is one of those that it was given.
+        func knowsName(_ now: String) -> Bool { ([name] + (also ?? [])).contains { CatalogVersions.isSameTitle($0, now) } }
+    }
+    public struct WorkReferences: Codable, Equatable, Sendable {
         public var keys: [String: String] = [:]
         public var anchors: [String: String] = [:]
-        public init(keys: [String: String] = [:], anchors: [String: String] = [:]) {
-            self.keys = keys; self.anchors = anchors
+        /// The names of the titles allowed to a child that have no key: their
+        /// provider gives neither a number nor a year to know them by.
+        public var names: [String: String] = [:]
+        /// What each title allowed to a child is known by.
+        public var facts: [String: TitleFacts] = [:]
+        public init(keys: [String: String] = [:], anchors: [String: String] = [:], names: [String: String] = [:],
+                    facts: [String: TitleFacts] = [:]) {
+            self.keys = keys; self.anchors = anchors; self.names = names; self.facts = facts
+        }
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            keys = try fields.decode([String: String].self, forKey: .keys)
+            anchors = try fields.decode([String: String].self, forKey: .anchors)
+            // Those written before 0.9.71 have none.
+            names = try fields.decodeIfPresent([String: String].self, forKey: .names) ?? [:]
+            facts = try fields.decodeIfPresent([String: TitleFacts].self, forKey: .facts) ?? [:]
+        }
+        /// A child is allowed a title, not a number: what the one that stands
+        /// at `id` is known by from now on.
+        /// - Returns: whether there was something to learn.
+        public mutating func learn(_ id: String, from versions: CatalogVersions) -> Bool {
+            guard let title = versions.rawItem(id: id) else { return false }
+            // Nothing is learnt of a title from another one that took its place.
+            if let known = facts[id], !known.agree(with: versions, at: id, key: keys[id]) { return false }
+            let kept = keys[id]
+            var learnt = false
+            if kept == nil {
+                let key = versions.key(for: id)
+                if let name = names[id] {
+                    // It has a key since: that of this title, not of one that took its place.
+                    if let key, CatalogVersions.isSameTitle(name, title.name) { keys[id] = key; names[id] = nil; learnt = true }
+                } else if let key { keys[id] = key; learnt = true } else { names[id] = title.name; learnt = true }
+            }
+            // Told by the title that was allowed, not by one that took its place; and by the key
+            // that 0.9.70 kept of it, which may say more of it than a list that tells less.
+            if facts[id] == nil, knows(title, in: versions), var known = TitleFacts(id, in: versions) {
+                if let kept {
+                    let told = CatalogVersions.told(by: kept)
+                    known.year = known.year ?? told.year; known.tmdb = known.tmdb ?? told.tmdb
+                }
+                facts[id] = known; learnt = true
+            }
+            return learnt
+        }
+        /// What a list says of the titles allowed to a child that was not known
+        /// of them yet: their year, their number of TMDB.
+        /// - Returns: whether something was learnt.
+        public mutating func confirm(_ versions: CatalogVersions) -> Bool {
+            var changed = false
+            for (id, known) in facts {
+                guard known.agree(with: versions, at: id, key: keys[id]), let now = TitleFacts(id, in: versions) else { continue }
+                var more = known
+                if more.year == nil { more.year = now.year }
+                if more.tmdb == nil { more.tmdb = now.tmdb }
+                // Another name that its key gave it: the next list may give it under another key.
+                if !known.knowsName(now.name) { more.also = Array(((known.also ?? []) + [now.name]).suffix(4)) }
+                if more != known { facts[id] = more; changed = true }
+            }
+            return changed
+        }
+        /// Whether a title is still the one that was allowed under its number: as
+        /// what its lists said of it; before they said anything, as its key.
+        public func recognizes(_ item: IPTVItem, in versions: CatalogVersions) -> Bool {
+            if let known = facts[item.id] { return known.agree(with: versions, at: item.id, key: keys[item.id]) }
+            return knows(item, in: versions)
+        }
+        private func knows(_ item: IPTVItem, in versions: CatalogVersions) -> Bool {
+            if let allowed = keys[item.id] {
+                return allowed == versions.key(for: item.id) || versions.continues(allowed, at: item.id, certain: true)
+            }
+            return names[item.id].map { CatalogVersions.isSameTitle($0, item.name) } ?? true
         }
         /// What was kept of a work goes on with the title that still stands at
         /// its place, when the last list of `source` gives it another key.
-        /// `renamed`: the new key of each of those works.
+        /// `renamed`: the new key of each of those works. `certain`: for a child,
+        /// whose titles are known by what their lists said of them.
         public mutating func follow(_ versions: CatalogVersions, source: UUID, certain: Bool = false) -> (changed: Bool, renamed: [String: String]) {
             let scope = source.uuidString + "|"
             let lost = keys.filter { $0.value.hasPrefix(scope) && versions.representativeID(forKey: $0.value) == nil }
             var renamed: [String: String] = [:], changed = false
-            for (id, former) in lost.sorted(by: { $0.key < $1.key }) where versions.continues(former, at: id, certain: certain) {
+            func goesOn(_ id: String, _ former: String) -> Bool {
+                guard certain, let known = facts[id] else { return versions.continues(former, at: id, certain: certain) }
+                return known.agree(with: versions, at: id, key: nil)
+            }
+            for (id, former) in lost.sorted(by: { $0.key < $1.key }) where goesOn(id, former) {
                 changed = true
                 guard let key = versions.key(for: id) else { keys.removeValue(forKey: id); continue }
                 keys[id] = key
                 // Versions that part: the one that holds the position leads.
                 if renamed[former] == nil || anchors[former] == id { renamed[former] = key }
             }
-            for (id, former) in lost where keys[id] == former { if let key = renamed[former] { keys[id] = key } }
+            // Those that are not in the list follow their work. For a child, what their former key said
+            // of one that its lists never told goes into what it is known by: the year and the number
+            // of TMDB of a version that 0.9.70 kept come back with it; not the name of another one.
+            func follows(_ id: String, _ former: String, to key: String) {
+                if certain, facts[id] == nil {
+                    let told = CatalogVersions.told(by: former)
+                    if told.year != nil || told.tmdb != nil {
+                        facts[id] = TitleFacts(name: names[id] ?? told.name ?? "", year: told.year, tmdb: told.tmdb)
+                    }
+                }
+                keys[id] = key
+            }
+            for (id, former) in lost where keys[id] == former { if let key = renamed[former] { follows(id, former, to: key) } }
             for (former, key) in renamed {
                 guard let anchor = anchors.removeValue(forKey: former) else { continue }
                 if anchors[key] == nil { anchors[key] = anchor }
+            }
+            // A title allowed to a child that the list names otherwise, while a version that the
+            // child may not open keeps its former key: its key goes with it all the same, and where
+            // its progress stands.
+            guard certain else { return (changed, renamed) }
+            var moved: [String: String] = [:]
+            for (id, known) in facts.sorted(by: { $0.key < $1.key }) {
+                guard let former = keys[id], former.hasPrefix(scope), lost[id] == nil, versions.key(for: id) != former,
+                      known.agree(with: versions, at: id, key: nil) else { continue }
+                changed = true
+                guard let key = versions.key(for: id) else { keys.removeValue(forKey: id); continue }
+                keys[id] = key
+                if anchors[former] == id, anchors[key] == nil { anchors[key] = anchors.removeValue(forKey: former) }
+                if moved[former] == nil { moved[former] = key }
+                // The version that the child chose follows too.
+                if renamed[former] == nil { renamed[former] = key }
+            }
+            // Those that are in no list go with the work of the versions that the child may open, and
+            // where its progress stands: the one that keeps the former key is not for the child.
+            for (id, former) in keys.sorted(by: { $0.key < $1.key }) where lost[id] == nil && versions.rawItem(id: id) == nil {
+                guard let key = moved[former] else { continue }
+                follows(id, former, to: key)
+                if anchors[former] == id, anchors[key] == nil { anchors[key] = anchors.removeValue(forKey: former) }
             }
             return (changed, renamed)
         }

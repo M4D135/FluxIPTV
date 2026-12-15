@@ -93,6 +93,16 @@ struct CatalogStoreSmoke {
         await newer.write(Array(items.prefix(5)), guideURL: nil, id: source, secret: secret)
         await newer.renew(former, id: source, secret: secret)
         check(await newer.read(source, secret: secret)?.items.count == 5, "a former list took the place of the last one")
+        // Nor one that a clock set back since dates from before.
+        put(version: 1, fetched: old)
+        guard let early = await newer.read(source, secret: secret) else { fatalError("the list of a former version is not read") }
+        let earlier = old.addingTimeInterval(-86_400)
+        put(version: 1, fetched: earlier)
+        // The date alone would let it through: the file that stands says that it is another list.
+        UserDefaults.standard.set(earlier, forKey: CatalogStore.fetchedKey(source))
+        let standing = try? Data(contentsOf: file)
+        await newer.renew(early, id: source, secret: secret)
+        check(standing != nil && (try? Data(contentsOf: file)) == standing, "a former list took the place of one with an older date")
         await newer.write(items, guideURL: guide, id: source, secret: secret)
         check(await newer.read(source, secret: secret)?.items == items, "the list of this format is kept again")
         let legacy = directory.appendingPathComponent(source.uuidString + ".92.flux")

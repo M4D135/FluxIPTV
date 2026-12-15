@@ -71,12 +71,21 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
     /// cancelled, or when it did come.
     var miss: ArtworkMisses.Miss? { lock.lock(); defer { lock.unlock() }; return missed }
 
-    func data(from url: URL, using session: URLSession) async -> Data? {
+    /// With `since`: its server had nothing newer to give.
+    var isUnchanged: Bool { lock.lock(); defer { lock.unlock() }; return answer == 304 }
+    /// It asks for fewer questions.
+    var isBusy: Bool { lock.lock(); defer { lock.unlock() }; return answer == 429 }
+    private var answer: Int?
+
+    /// - Parameter since: asks for the picture only if another one stands there since.
+    func data(from url: URL, using session: URLSession, since: Date? = nil) async -> Data? {
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 lock.lock()
                 guard !stopped else { lock.unlock(); continuation.resume(returning: nil); return }
-                let request = session.dataTask(with: url)
+                var asked = URLRequest(url: url)
+                if let since { asked.setValue(Self.day(since), forHTTPHeaderField: "If-Modified-Since") }
+                let request = session.dataTask(with: asked)
                 request.delegate = self
                 completion = continuation
                 task = request
@@ -90,6 +99,13 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
             self.lock.unlock()
             request?.cancel()
         }
+    }
+
+    private static func day(_ date: Date) -> String {
+        let writer = DateFormatter()
+        writer.locale = Locale(identifier: "en_US_POSIX"); writer.timeZone = TimeZone(identifier: "GMT")
+        writer.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        return writer.string(from: date)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
@@ -117,6 +133,7 @@ final class ArtworkTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendab
         let continuation = completion
         completion = nil
         self.task = nil
+        answer = status
         if !cancelled, !(accepted && error == nil) {
             missed = status.map { $0 == 404 || $0 == 410 ? .gone : (400..<500).contains($0) && $0 != 408 && $0 != 429 ? .refused : .failed } ?? .unreachable
         }
@@ -208,7 +225,48 @@ enum ArtworkLoader {
 
     /// What the device keeps of them, from one launch to the next.
     static let reserve = ArtworkReserve(directory: FluxKept.folder("FluxJaquettes"),
-                                        megabytes: ArtworkReserve.room(UserDefaults.standard.object(forKey: ArtworkReserve.roomKey)))
+                                        megabytes: ArtworkReserve.room(UserDefaults.standard.object(forKey: ArtworkReserve.roomKey)),
+                                        old: { renew($0, since: $1) })
+    private static let renewals = ArtworkGate(limit: 1)
+    /// When they may be: a video has the device and the network to itself, and
+    /// a server that asks for fewer questions, or that does not answer, is
+    /// left alone for an hour. A picture that waits is told again the next day.
+    private final class RenewalRest: @unchecked Sendable {
+        private let lock = NSLock()
+        private var playing = false, until = Date.distantPast
+        var isOver: Bool { lock.lock(); defer { lock.unlock() }; return !playing && Date() >= until }
+        func plays(_ open: Bool) { lock.lock(); playing = open; lock.unlock() }
+        func begin() { lock.lock(); until = Date().addingTimeInterval(3_600); lock.unlock() }
+    }
+    private static let renewalRest = RenewalRest()
+    static func videoIsOpen(_ open: Bool) { renewalRest.plays(open) }
+    /// A picture kept for two months is asked about again, behind everything
+    /// else: its server says in two words that it is still the one, or gives
+    /// the one that stands there now, which shows the next time.
+    private static func renew(_ url: URL, since: Date) {
+        #if !FLUX_CATALOG_UI_TESTING
+        guard renewalRest.isOver else { return }
+        Task.detached(priority: .background) {
+            guard await renewals.acquire() else { return }
+            if renewalRest.isOver {
+                let transfer = ArtworkTransfer(), data = await transfer.data(from: url, using: quietSession, since: since)
+                if transfer.isUnchanged { reserve.confirm(url, since: since) }
+                else if transfer.isBusy || transfer.miss == .unreachable { renewalRest.begin() }
+                else if let data, isPicture(data),
+                        let made = copy(of: data, pixels: max(reserve.grains(of: url).map(\.rawValue).max() ?? 0, Size.sleeve.pixels)),
+                        reserve.renew(url, with: made.data, grain: made.grain) {
+                    for size in [Size.logo, .sleeve, .large] { cache(of: size).removeObject(forKey: url.absoluteString as NSString) }
+                    SelectionBackdropComposer.cache.removeAllObjects()
+                }
+            }
+            await renewals.release()
+        }
+        #endif
+    }
+    private static func isPicture(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache as String: false] as CFDictionary) else { return false }
+        return CGImageSourceGetType(source) != nil && CGImageSourceGetCount(source) > 0
+    }
     #if FLUX_CATALOG_UI_TESTING
     /// The provider of a check, which answers from inside it.
     nonisolated(unsafe) static var fixtureProtocols: [AnyClass] = []
@@ -261,8 +319,9 @@ enum ArtworkLoader {
     }
 
     /// Bytes that gave a picture stay on the device, behind everything else.
-    static func keepDrawn(_ data: Data, for url: URL, pixels: Int) {
-        Task.detached(priority: .background) { _ = keep(data, for: url, pixels: pixels) }
+    /// `drawn`: the copy of that size, where it was already made.
+    static func keepDrawn(_ data: Data, for url: URL, pixels: Int, drawn: CGImage? = nil) {
+        Task.detached(priority: .background) { _ = keep(data, for: url, pixels: pixels, drawn: drawn) }
     }
     /// Bytes that gave none: cut short as they were written, or no picture.
     static func undrawable(_ url: URL, kept: Bool) {
@@ -270,16 +329,17 @@ enum ArtworkLoader {
     }
 
     /// The bytes of `url`, and what is learnt of an address that has none.
-    private static func transfer(_ url: URL, quietly: Bool = false) async -> Data? {
+    private static func transfer(_ url: URL, quietly: Bool = false) async -> Data? { await answer(url, quietly: quietly).data }
+    private static func answer(_ url: URL, quietly: Bool) async -> (data: Data?, busy: Bool) {
         // Those that waited behind a server without an answer wait no more.
-        guard !misses.holds(url) else { return nil }
+        guard !misses.holds(url) else { return (nil, false) }
         let transfer = ArtworkTransfer()
         let data = await transfer.data(from: url, using: quietly ? quietSession : session)
         if data != nil { misses.answered(url) }
         // A connection that is counted lets nothing be kept ahead: it says
         // nothing of the server, which answers what is on screen.
         else if let miss = transfer.miss, !quietly || miss == .refused || miss == .gone { misses.record(miss, for: url) }
-        return data
+        return (data, transfer.isBusy)
     }
 
     /// Loads these pictures in memory, in this order, on half of the
@@ -363,32 +423,35 @@ enum ArtworkLoader {
     /// else a copy of the size it is drawn at. `drawn`: that copy, where it
     /// was already made.
     private static func keep(_ data: Data, for url: URL, pixels: Int, drawn: CGImage? = nil) -> Bool {
-        guard reserve.isOpen, !url.isFileURL else { return false }
-        if data.count <= ArtworkReserve.wholeLimit { return reserve.write(data, for: url, grain: .whole) }
-        guard let image = drawn ?? thumbnail(data, pixels: pixels) else { return false }
+        guard reserve.isOpen, !url.isFileURL, let made = copy(of: data, pixels: pixels, drawn: drawn) else { return false }
+        return reserve.write(made.data, for: url, grain: made.grain)
+    }
+    private static func copy(of data: Data, pixels: Int, drawn: CGImage? = nil) -> (data: Data, grain: ArtworkReserve.Grain)? {
+        if data.count <= ArtworkReserve.wholeLimit { return (data, .whole) }
+        guard let image = drawn ?? thumbnail(data, pixels: pixels) else { return nil }
         // A logo keeps its cut out: what surrounds it is not white.
         let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
         let copy = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(copy, (opaque ? "public.jpeg" : "public.png") as CFString, 1, nil) else { return false }
+        guard let destination = CGImageDestinationCreateWithData(copy, (opaque ? "public.jpeg" : "public.png") as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality as String: 0.86] as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { return false }
-        return reserve.write(copy as Data, for: url, grain: .copy(for: pixels))
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return (copy as Data, .copy(for: pixels))
     }
 
     /// What came of a picture kept ahead: the device has it, its server has
-    /// none, or said nothing of use.
-    enum Ahead: Sendable { case kept, absent, silent }
+    /// none, asks for fewer questions, or said nothing of use.
+    enum Ahead: Sendable { case kept, absent, busy, silent }
 
     /// Keeps the picture of `url` on the device without showing it, behind
     /// everything that is on screen. Nothing is drawn of it.
     static func keepAhead(_ url: URL, pixels: Int = 512) async -> Ahead {
         if reserve.holds(url, pixels: pixels) { return .kept }
         guard reserve.isOpen, !Task.isCancelled else { return .silent }
-        guard let data = await transfer(url, quietly: true), !Task.isCancelled else { return misses.isGone(url) ? .absent : .silent }
+        let said = await answer(url, quietly: true)
+        guard let data = said.data, !Task.isCancelled else { return said.busy ? .busy : misses.isGone(url) ? .absent : .silent }
         return await Task.detached(priority: .background) {
             // An answer that is no picture.
-            guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache as String: false] as CFDictionary),
-                  CGImageSourceGetType(source) != nil, CGImageSourceGetCount(source) > 0 else { misses.record(.failed, for: url); return .silent }
+            guard isPicture(data) else { misses.record(.failed, for: url); return .silent }
             return keep(data, for: url, pixels: pixels) ? .kept : .silent
         }.value
     }

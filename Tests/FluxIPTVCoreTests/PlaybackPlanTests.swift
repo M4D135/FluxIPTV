@@ -47,17 +47,49 @@ final class PlaybackPlanTests: XCTestCase {
         XCTAssertEqual(urls.map(\.path), ["/series/u/p/456.mp4", "/provider/episode.mkv", "/series/u/p/456.mkv"])
     }
 
+    /// A detail kept for weeks names the file as it was then; the list read
+    /// since names the one that is there.
+    func testAnOlderDetailComesAfterTheList() {
+        func film(_ ext: String?, direct: URL? = nil) -> IPTVItem {
+            IPTVItem(id: "f", sourceID: UUID(), name: "Film", group: "Films", logoURL: nil, kind: .movie, directURL: direct, xtreamStreamID: "9", fileExtension: ext)
+        }
+        func paths(_ item: IPTVItem, _ info: IPTVTitleInfo, older: Bool) -> [String] {
+            PlaybackPlan.urls(server: url(""), username: "u", password: "p", item: item, liveExtension: "ts", titleInfo: info, older: older).map(\.path)
+        }
+        func told(_ ext: String) -> IPTVTitleInfo { var info = IPTVTitleInfo(details: IPTVDetails()); info.playbackExtension = ext; return info }
+        let info = told("mp4")
+        XCTAssertEqual(paths(film("mkv"), info, older: false), ["/movie/u/p/9.mp4", "/movie/u/p/9.mkv"])
+        XCTAssertEqual(paths(film("mkv"), info, older: true), ["/movie/u/p/9.mkv", "/movie/u/p/9.mp4"])
+        // A list that names no file says less than the detail.
+        XCTAssertEqual(paths(film(nil), told("avi"), older: true).first, "/movie/u/p/9.avi")
+        // One that gives its address says as much.
+        XCTAssertEqual(paths(film(nil, direct: url("film.mkv")), told("avi"), older: true), ["/film.mkv", "/movie/u/p/9.mp4", "/movie/u/p/9.avi"])
+        XCTAssertEqual(paths(film(nil, direct: url("film.mkv")), told("avi"), older: false).first, "/movie/u/p/9.avi")
+    }
+
+    /// The list and the detail each name a file and an address: whichever
+    /// goes first, the player tries the four of them.
+    func testTheFourAddressesOfAFilmAreTried() {
+        let film = IPTVItem(id: "f", sourceID: UUID(), name: "Film", group: "Films", logoURL: nil, kind: .movie, directURL: url("liste.mkv"), xtreamStreamID: "9", fileExtension: "mkv")
+        var info = IPTVTitleInfo(details: IPTVDetails()); info.playbackExtension = "avi"; info.directMediaURL = url("fiche.avi")
+        for older in [false, true] {
+            let tried = PlaybackPlan.candidateURLs(PlaybackPlan.urls(server: url(""), username: "u", password: "p", item: film, liveExtension: "ts", titleInfo: info, older: older)).map(\.path)
+            XCTAssertEqual(Set(tried), ["/movie/u/p/9.mkv", "/liste.mkv", "/movie/u/p/9.avi", "/fiche.avi"])
+            XCTAssertEqual(tried.first, older ? "/movie/u/p/9.mkv" : "/movie/u/p/9.avi")
+        }
+    }
+
     func testExternalVariantsUseTheSameValidatedCandidatesAsNativePlayback() {
-        let primary = url("episode.mp4"), direct = url("direct.mkv"), fallback = url("fallback.mkv")
+        let primary = url("episode.mp4"), direct = url("direct.mkv"), fallback = url("fallback.mkv"), last = url("last.mov")
         let supplied = [URL(fileURLWithPath: "/tmp/movie.mkv"), primary, primary,
                         URL(string: "https://user:password@example.invalid/movie.mp4")!,
-                        direct, fallback, url("unused.mov")]
+                        direct, fallback, last, url("unused.mov")]
         let candidates = PlaybackPlan.candidateURLs(supplied)
         let variants = PlaybackPlan.variants(urls: supplied)
-        XCTAssertEqual(candidates, [primary, direct, fallback])
+        XCTAssertEqual(candidates, [primary, direct, fallback, last])
         XCTAssertEqual(PlaybackPlan.attempts(urls: supplied, preferred: .native).map(\.url), candidates)
-        XCTAssertEqual(variants.map(\.id), [0, 1, 2])
-        XCTAssertEqual(variants.map(\.title), ["Adresse 1 · MP4", "Adresse 2 · MKV", "Adresse 3 · MKV"])
+        XCTAssertEqual(variants.map(\.id), [0, 1, 2, 3])
+        XCTAssertEqual(variants.map(\.title), ["Adresse 1 · MP4", "Adresse 2 · MKV", "Adresse 3 · MKV", "Adresse 4 · MOV"])
         XCTAssertEqual(candidates[variants[1].id], direct)
     }
 

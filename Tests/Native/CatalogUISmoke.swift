@@ -1231,7 +1231,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         defer { playback.stop() }
         let screen: AnyView
         if let controller {
-            screen = AnyView(ProgrammeGuideView(progress: library.guideProgress, channels: library.guideChannels, initial: channels[0], mode: .playerOverlay,
+            screen = AnyView(ProgrammeGuideView(progress: library.guideProgress, channels: library.guideChannels.all, initial: channels[0], mode: .playerOverlay,
                                                 controller: controller, watch: { _ in }, close: { closed = true }))
         } else {
             playback.showFixture(channels[0], playing: true)
@@ -1473,7 +1473,7 @@ private enum CatalogUIFailure: Error, CustomStringConvertible {
         library.installOnDemandGuideFixture(sourceID: source.id) { item in
             Self.onDemandGuideProgrammes(for: item, now: now)
         }
-        let guide = ProgrammeGuideView(progress: library.guideProgress, channels: library.guideChannels, initial: channels[0], mode: .embedded,
+        let guide = ProgrammeGuideView(progress: library.guideProgress, channels: library.guideChannels.all, initial: channels[0], mode: .embedded,
                                        watch: { _ in }, close: {})
             .environmentObject(library).environment(\.locale, Locale(identifier: "fr_FR"))
             .padding(24).background(FluxBackdrop())

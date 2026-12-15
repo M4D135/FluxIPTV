@@ -113,6 +113,8 @@ public final class ArtworkMisses: @unchecked Sendable {
         return left > 0 && left <= Self.goneFor[Self.goneFor.count - 1]
     }
     private func leave(_ url: URL) {
+        // Asked for by two frames at once: its server said it once.
+        guard !isLeft(url) else { return }
         let mark = Self.mark(of: url), day = today().timeIntervalSince1970
         if known().count >= Self.limit {
             gone = known().filter { day < TimeInterval($0.value.until) }
@@ -157,6 +159,9 @@ public final class ArtworkMisses: @unchecked Sendable {
     private func write() {
         guard let file else { return }
         lock.lock()
+        // Those that no longer count for anything go with what is written.
+        let day = today().timeIntervalSince1970
+        gone = gone?.filter { day < TimeInterval($0.value.until) + Self.goneMemory }
         let all = gone ?? [:]
         writing = false
         lock.unlock()

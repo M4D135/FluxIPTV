@@ -25,6 +25,9 @@ struct CatalogLookChoices: View {
 struct CatalogDisplayPanel: View {
     /// The way the catalogue runs now, chosen or not.
     @Binding var axis: CatalogScrollAxis
+    /// Whether the list behind it follows the order of the titles: some have
+    /// one of their own.
+    let ordered: Bool
     let close: () -> Void
     @FluxSetting(CatalogLook.storageKey) private var look = CatalogLook.defaultValue
     @FluxSetting(CatalogOrder.storageKey) private var order = CatalogOrder.provider
@@ -49,7 +52,7 @@ struct CatalogDisplayPanel: View {
             }
             CatalogLookChoices()
             DeskChoice(title: "Défilement du catalogue", options: CatalogScrollAxis.allCases.map { ($0, $0.title) }, selection: $axis)
-            DeskChoice(title: "Ordre des titres", options: CatalogOrder.allCases.map { ($0, $0.title) }, selection: $order)
+            if ordered { DeskChoice(title: "Ordre des titres", options: CatalogOrder.allCases.map { ($0, $0.title) }, selection: $order) }
             Button(action: close) { Text("Terminé") }
                 .deskKey(prominent: true)
                 .deskTarget("display-done", perform: close)

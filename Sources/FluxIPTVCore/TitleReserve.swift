@@ -14,7 +14,11 @@ import SQLite3
 /// the source, as its list is, and the file names no title.
 public actor TitleReserve {
     /// What is kept of a title.
-    public enum Leaf: String, Sendable { case info = "fiche", seasons = "saisons", programmes = "programmes" }
+    public enum Leaf: String, Sendable {
+        case info = "fiche", seasons = "saisons", programmes = "programmes"
+        /// Its provider had nothing to say of it: apart from what it said one day, which stays.
+        case silence = "rien"
+    }
 
     /// A provider gives a number again to another title: what is kept is that
     /// of the number and of the name.
@@ -30,17 +34,27 @@ public actor TitleReserve {
     /// Episodes come every week: the seasons are asked again after that long,
     /// and what is kept serves when the provider does not answer.
     public static let seasonsFreshness: TimeInterval = 6 * 3_600
+    /// A title of which its provider says nothing is not prepared again before that long.
+    public static let silenceFreshness: TimeInterval = 7 * 86_400
 
     private let file: URL
     private var database: OpaquePointer?
     private var keys: [String: SymmetricKey] = [:]
-    /// The disk refused: nothing is tried again before the next launch.
-    private var refused = false
+    /// The disk refused: nothing is tried again before then.
+    private var refused = Date.distantPast
+    static let refusal: TimeInterval = 60
+    /// What opens the sources that went, or whose account changed: an answer
+    /// that was still on its way for what they were is not kept. Empty for
+    /// one that went.
+    private var opens: [UUID: String] = [:]
+    /// When its user emptied it, whole or of one sort for a source: an answer asked for before
+    /// that may still be on its way, and brought back what had just gone.
+    private var emptied: [String: Date] = [:]
 
     public init(directory: URL) { file = directory.appendingPathComponent("fiches.sqlite") }
     deinit { if let database { sqlite3_close_v2(database) } }
 
-    static func mark(of name: String) -> String {
+    public static func mark(of name: String) -> String {
         SHA256.hash(data: Data(name.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -48,7 +62,8 @@ public actor TitleReserve {
         guard let statement = prepared("SELECT bytes, kept FROM feuille WHERE source = ?1 AND title = ?2 AND leaf = ?3 AND name = ?4") else { return nil }
         defer { sqlite3_finalize(statement) }
         bind([key.source.uuidString, key.title, leaf.rawValue, Self.mark(of: key.name)], to: statement)
-        guard sqlite3_step(statement) == SQLITE_ROW, let bytes = sqlite3_column_blob(statement, 0) else { return nil }
+        let step = sqlite3_step(statement)
+        guard step == SQLITE_ROW, let bytes = sqlite3_column_blob(statement, 0) else { spoilt = spoilt || Self.isSpoilt(step); return nil }
         let sealed = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))
         let kept = Date(timeIntervalSince1970: sqlite3_column_double(statement, 1))
         guard let box = try? AES.GCM.SealedBox(combined: sealed), let opened = try? AES.GCM.open(box, using: seal(key.source, secret)),
@@ -57,27 +72,49 @@ public actor TitleReserve {
         return (value, kept)
     }
 
+    /// - Parameter date: when it was asked. A slow answer does not take the
+    ///   place of one that was asked after it, whatever the number was called
+    ///   then: the latest question is that of the title that stands there now.
+    /// - Returns: false when the device could not keep it.
     @discardableResult
-    public func write<Value: Encodable & Sendable>(_ value: Value, _ leaf: Leaf, of key: Key, secret: String, at date: Date = Date()) -> Bool {
+    public func write<Value: Encodable & Sendable>(_ value: Value, _ leaf: Leaf, of key: Key, secret: String, at date: Date = Date(),
+                                                   now: Date = Date()) -> Bool {
+        if let opening = opens[key.source], opening != Self.mark(of: secret) { return true }
+        // A date still to come was written before the clock was set back.
+        if [Self.everything, Self.sort(leaf, of: key.source)].contains(where: { emptied[$0].map { date < $0 && $0 <= now } ?? false }) { return true }
         guard let plain = try? JSONEncoder().encode(value), let packed = try? (plain as NSData).compressed(using: .lzfse) as Data,
               let sealed = try? AES.GCM.seal(packed, using: seal(key.source, secret)).combined,
-              let statement = prepared("INSERT OR REPLACE INTO feuille (source, title, leaf, name, bytes, kept) VALUES (?1, ?2, ?3, ?4, ?5, ?6)") else { return false }
+              let statement = prepared("INSERT INTO feuille (source, title, leaf, name, bytes, kept) VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+                                       + " ON CONFLICT (source, title, leaf) DO UPDATE SET name = excluded.name, bytes = excluded.bytes, kept = excluded.kept"
+                                       + " WHERE feuille.kept <= excluded.kept OR feuille.kept > ?7") else { return false }
         defer { sqlite3_finalize(statement) }
         bind([key.source.uuidString, key.title, leaf.rawValue, Self.mark(of: key.name)], to: statement)
         _ = sealed.withUnsafeBytes { sqlite3_bind_blob(statement, 5, $0.baseAddress, Int32($0.count), Self.copied) }
         sqlite3_bind_double(statement, 6, date.timeIntervalSince1970)
-        return sqlite3_step(statement) == SQLITE_DONE
+        sqlite3_bind_double(statement, 7, now.timeIntervalSince1970 + 60)
+        let step = sqlite3_step(statement)
+        spoilt = spoilt || Self.isSpoilt(step)
+        return step == SQLITE_DONE
     }
 
-    /// The titles of a source whose fiche is kept and still fresh: those that a
-    /// preparation passes over.
-    public func fresh(of source: UUID, now: Date = Date()) -> Set<String> {
-        guard let statement = prepared("SELECT title FROM feuille WHERE source = ?1 AND leaf = ?2 AND kept > ?3") else { return [] }
-        defer { sqlite3_finalize(statement) }
-        bind([source.uuidString, Leaf.info.rawValue], to: statement)
-        sqlite3_bind_double(statement, 3, now.timeIntervalSince1970 - Self.freshness)
-        var found = Set<String>()
-        while sqlite3_step(statement) == SQLITE_ROW { if let title = sqlite3_column_text(statement, 0) { found.insert(String(cString: title)) } }
+    /// The titles of a source that a preparation passes over, and the marks of
+    /// the names under which: their fiche is kept and still fresh, or their
+    /// provider had nothing to say of them a few days ago. A fiche of the title
+    /// that had the number before does not hide the silence of the one that has it.
+    public func fresh(of source: UUID, now: Date = Date()) -> [String: Set<String>] {
+        var found: [String: Set<String>] = [:]
+        for (leaf, age) in [(Leaf.silence, Self.silenceFreshness), (.info, Self.freshness)] {
+            guard let statement = prepared("SELECT title, name FROM feuille WHERE leaf = ?1 AND source = ?2 AND kept > ?3") else { return found }
+            defer { sqlite3_finalize(statement) }
+            bind([leaf.rawValue, source.uuidString], to: statement)
+            sqlite3_bind_double(statement, 3, now.timeIntervalSince1970 - age)
+            while sqlite3_step(statement) == SQLITE_ROW {
+                // A preparation given up wants none of it.
+                if Task.isCancelled { return found }
+                guard let title = sqlite3_column_text(statement, 0), let name = sqlite3_column_text(statement, 1) else { continue }
+                found[String(cString: title), default: []].insert(String(cString: name))
+            }
+        }
         return found
     }
 
@@ -118,16 +155,31 @@ public actor TitleReserve {
         return gone.count
     }
 
-    public func remove(source: UUID) {
+    /// - Parameter opening: what opens it from now on, for a source that stays.
+    public func remove(source: UUID, opening secret: String? = nil) {
+        opens[source] = secret.map(Self.mark) ?? ""
         guard let statement = prepared("DELETE FROM feuille WHERE source = ?1") else { return }
         bind([source.uuidString], to: statement)
         sqlite3_step(statement); sqlite3_finalize(statement)
         run("PRAGMA incremental_vacuum")
     }
 
-    public func removeAll() {
-        if let database { sqlite3_close_v2(database) }
-        database = nil; refused = false
+    /// What is kept of one sort, for a source whose user asks for it again.
+    public func forget(_ leaf: Leaf, of source: UUID, now: Date = Date()) {
+        emptied[Self.sort(leaf, of: source)] = now
+        guard let statement = prepared("DELETE FROM feuille WHERE source = ?1 AND leaf = ?2") else { return }
+        bind([source.uuidString, leaf.rawValue], to: statement)
+        sqlite3_step(statement); sqlite3_finalize(statement)
+        run("PRAGMA incremental_vacuum")
+    }
+
+    private static let everything = ""
+    private static func sort(_ leaf: Leaf, of source: UUID) -> String { source.uuidString + "|" + leaf.rawValue }
+
+    public func removeAll(now: Date = Date()) {
+        emptied[Self.everything] = now
+        close()
+        refused = .distantPast
         erase()
     }
 
@@ -148,6 +200,17 @@ public actor TitleReserve {
 
     private nonisolated var files: [URL] { ["", "-wal", "-shm"].map { URL(fileURLWithPath: file.path + $0) } }
     private nonisolated func erase() { for file in files { try? FileManager.default.removeItem(at: file) } }
+    private func close() {
+        if let database { sqlite3_close_v2(database) }
+        database = nil; spoilt = false
+    }
+    /// A page of the file said nothing that can be read: it is made again at
+    /// the next need of it.
+    private var spoilt = false
+    static func isSpoilt(_ code: Int32) -> Bool { [SQLITE_CORRUPT, SQLITE_NOTADB].contains(code & 0xff) }
+    /// Whether a file that does not open is made again: it is spoilt, or its
+    /// tables are those of another version, which this one cannot read.
+    static func isMadeAgain(_ code: Int32) -> Bool { isSpoilt(code) || code == SQLITE_ERROR }
 
     private static let copied = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
@@ -169,26 +232,32 @@ public actor TitleReserve {
     private func prepared(_ text: String) -> OpaquePointer? {
         guard let database = open() else { return nil }
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, text, -1, &statement, nil) == SQLITE_OK else { sqlite3_finalize(statement); return nil }
+        let code = sqlite3_prepare_v2(database, text, -1, &statement, nil)
+        guard code == SQLITE_OK else { sqlite3_finalize(statement); spoilt = spoilt || Self.isSpoilt(code); return nil }
         return statement
     }
 
-    /// The database, made at the first need of it. One that cannot be read is
-    /// made again: what it held is worth asking again.
+    /// The database, made at the first need of it. One that is spoilt is made
+    /// again: what it held is worth asking again. One that the device does not
+    /// give for now — it is locked, its disk is full — stays as it is.
     private func open() -> OpaquePointer? {
+        if spoilt { close(); erase() }
         if let database { return database }
-        guard !refused else { return nil }
+        guard abs(refused.timeIntervalSinceNow) > Self.refusal else { return nil }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         for attempt in 0..<2 {
             if attempt == 1 { erase() }
             var opened: OpaquePointer?
-            if sqlite3_open_v2(file.path, &opened, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK,
-               sqlite3_exec(opened, """
+            var code = sqlite3_open_v2(file.path, &opened, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
+            if code == SQLITE_OK {
+                code = sqlite3_exec(opened, """
                    PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -512;
                    CREATE TABLE IF NOT EXISTS feuille (source TEXT NOT NULL, title TEXT NOT NULL, leaf TEXT NOT NULL, name TEXT NOT NULL,
                        kept REAL NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (source, title, leaf));
                    CREATE INDEX IF NOT EXISTS reperes ON feuille (leaf, source, kept, title, name);
-                   """, nil, nil, nil) == SQLITE_OK {
+                   """, nil, nil, nil)
+            }
+            if code == SQLITE_OK {
                 sqlite3_busy_timeout(opened, 2_000)
                 #if !os(tvOS)
                 // Out of the backup of a Mac or an iPhone, as the lists are.
@@ -198,8 +267,9 @@ public actor TitleReserve {
                 return opened
             }
             sqlite3_close_v2(opened)
+            guard Self.isMadeAgain(code) else { break }
         }
-        refused = true
+        refused = Date()
         return nil
     }
 }

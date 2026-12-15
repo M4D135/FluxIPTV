@@ -100,13 +100,20 @@ public struct CatalogCells: Equatable, Sendable {
     public let outerEdge: Double
     /// Under a sleeve, for its name, on a screen whose banner names nothing.
     public let caption: Double
+    /// Around the rows and the gaps between them: the half of a gap that the
+    /// first and the last keep in the frame, and what stands around it; a
+    /// screen that is touched has margins of its own.
+    private let edges: Double
     /// As few columns as that, and as many.
     private let least: Int
     private static let most = 10
 
     /// - Parameter lean: the room under a television's sleeve, which grows
     ///   into it under the remote; a pointer needs less.
-    public init(look: CatalogLook, spacing: CatalogSpacing, compact: Bool, scale: Double, lean: Bool, caption: Double = 0, touch: Bool = false) {
+    /// - Parameter scrollsDown: a screen that is touched keeps half of a gap
+    ///   above its first row and under its last one when they follow each other.
+    public init(look: CatalogLook, spacing: CatalogSpacing, compact: Bool, scale: Double, lean: Bool, caption: Double = 0, touch: Bool = false,
+                scrollsDown: Bool = false) {
         self.look = look; self.compact = compact; self.scale = scale
         let gaps: (Double, Double) = switch (look.isSleeve, spacing) {
         case (true, .tight): (2, lean ? 8 : 6)
@@ -119,13 +126,11 @@ public struct CatalogCells: Equatable, Sendable {
         columnGap = gaps.0 * scale; rowGap = gaps.1 * scale
         edgeX = scale; edgeY = 2 * scale
         inset = 10 * scale; outerEdge = 6 * scale
+        edges = touch ? 24 * scale + (scrollsDown ? rowGap : 0) : rowGap + 2 * outerEdge
         self.caption = look.isSleeve ? caption : 0
         least = touch && look == .list ? 1 : 2
     }
 
-    /// Around the rows and the gaps between them: the half of a gap that the
-    /// first and the last keep in the frame, and what stands around it.
-    private var edges: Double { rowGap + 2 * outerEdge }
     /// What a cell is as tall as, for each point of its width.
     private var ratio: Double { look == .wide ? 9 / 16 : 1.5 }
 

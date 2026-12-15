@@ -27,6 +27,7 @@ struct PlayerPressStyle: ButtonStyle {
 #endif
 
 private struct DeskTargetedKey: EnvironmentKey { static let defaultValue = false }
+private struct FluxAwayKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
     /// The keyboard of a Mac is on this control of the settings: it shows the
@@ -35,6 +36,11 @@ extension EnvironmentValues {
     var deskTargeted: Bool {
         get { self[DeskTargetedKey.self] }
         set { self[DeskTargetedKey.self] = newValue }
+    }
+    /// The screen this is on waits behind another one, kept as it was.
+    var fluxAway: Bool {
+        get { self[FluxAwayKey.self] }
+        set { self[FluxAwayKey.self] = newValue }
     }
 }
 
@@ -112,6 +118,13 @@ struct FluxStable<Key: Equatable, Content: View>: View, Equatable {
 }
 
 extension View {
+    /// A screen that waits behind another one leaves the accessibility tree whole. It
+    /// declares containers of its own, which a hidden ancestor alone does not keep out of
+    /// it: VoiceOver still found the keys of the home screen behind a video.
+    func leavesAccessibility(_ away: Bool) -> some View {
+        accessibilityElement(children: away ? .ignore : .contain)
+    }
+
     /// This part of a screen kept in a box. A screen of the desk is one
     /// SwiftUI value built in one go on the main thread, and each modifier
     /// on the way down copies all that the value holds onto its stack. In

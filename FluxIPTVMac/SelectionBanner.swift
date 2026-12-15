@@ -206,7 +206,9 @@ enum SelectionBackdropComposer {
             }
             // Drawn once, it stays on the device: the fifth title back, and
             // every title after a launch, asked its provider for it again.
-            if let came, !came.kept { ArtworkLoader.keepDrawn(came.data, for: url, pixels: style == .wide ? largest : 512) }
+            if let came, !came.kept {
+                ArtworkLoader.keepDrawn(came.data, for: url, pixels: style == .wide ? largest : 512, drawn: style == .wide ? source : nil)
+            }
             guard !Task.isCancelled, let image = draw(source, style: style, width: width, shade: shade) else { return nil }
             return FluxBitmap(image)
         }

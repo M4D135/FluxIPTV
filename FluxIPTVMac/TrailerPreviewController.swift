@@ -15,6 +15,10 @@ import Foundation
     @Published private(set) var webCommand: TrailerWebCommand?
     @Published private(set) var errorMessage: String?
     private(set) var generation = UUID()
+    /// The trailer started last, whatever its fiche: what is prepared ahead
+    /// waits for its end, as for that of a film.
+    private static weak var started: TrailerPreviewController?
+    static var isOnScreen: Bool { started.map { $0.phase == .loading || $0.phase == .playing } ?? false }
     /// How long a fiche waits before it plays its trailer by itself: "mets
     /// pas 3s extrait film serie, plutot 5s" (David, 2/12).
     static let countdownDuration: TimeInterval = 5
@@ -96,6 +100,7 @@ import Foundation
         remaining = Array(playable.dropFirst())
         self.automatic = automatic
         isPresented = true
+        Self.started = self
         open(route)
     }
 

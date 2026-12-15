@@ -27857,18 +27857,18 @@
     }
    }
   },
-  "Seul ce que vous regardez est gardé.": {
+  "Rien n’est préparé. L’appareil garde les titres que vous parcourez, leurs voisins et les épisodes des séries que vous suivez.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Seul ce que vous regardez est gardé."
+      "value": "Rien n’est préparé. L’appareil garde les titres que vous parcourez, leurs voisins et les épisodes des séries que vous suivez."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Only what you look at is saved."
+      "value": "Nothing is prepared. The device keeps the titles that you browse, their neighbours and the episodes of the series that you follow."
      }
     }
    }
@@ -27889,18 +27889,18 @@
     }
    }
   },
-  "Toutes les jaquettes tant qu’il reste de la place, et le résumé de chaque film, demandé un par un au fournisseur : cela peut prendre des heures. La préparation avance quand rien ne joue et reprend où elle s’était arrêtée.": {
+  "Les jaquettes des titres de vos langues et de vos pays, tant qu’il reste de la place, et leurs résumés quand la source en donne. Chaque résumé est demandé au fournisseur, un par un : cela peut prendre des heures. La préparation avance quand rien ne joue et reprend où elle s’était arrêtée.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Toutes les jaquettes tant qu’il reste de la place, et le résumé de chaque film, demandé un par un au fournisseur : cela peut prendre des heures. La préparation avance quand rien ne joue et reprend où elle s’était arrêtée."
+      "value": "Les jaquettes des titres de vos langues et de vos pays, tant qu’il reste de la place, et leurs résumés quand la source en donne. Chaque résumé est demandé au fournisseur, un par un : cela peut prendre des heures. La préparation avance quand rien ne joue et reprend où elle s’était arrêtée."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Every cover as long as there is room, and the story of each film, requested one by one from the provider: this can take hours. Preparation moves on when nothing plays and resumes where it stopped."
+      "value": "The covers of the titles in your languages and countries, as long as there is room, and their summaries when the source gives them. Each summary is requested from the provider, one at a time: this can take hours. Preparation moves forward when nothing is playing and picks up where it stopped."
      }
     }
    }
@@ -27921,18 +27921,18 @@
     }
    }
   },
-  "Gardés : %@ fiches et %@ jaquettes, %@.": {
+  "Fiches : %@ · Jaquettes : %@ · %@": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Gardés : %@ fiches et %@ jaquettes, %@."
+      "value": "Fiches : %@ · Jaquettes : %@ · %@"
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Saved: %@ title pages and %@ covers, %@."
+      "value": "Title pages: %@ · Covers: %@ · %@"
      }
     }
    }
@@ -28033,34 +28033,34 @@
     }
    }
   },
-  "Tout est prêt. La prochaine mise à jour de la liste ajoutera ses nouveautés.": {
+  "Préparation terminée. La prochaine mise à jour de la liste ajoutera ses nouveautés.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Tout est prêt. La prochaine mise à jour de la liste ajoutera ses nouveautés."
+      "value": "Préparation terminée. La prochaine mise à jour de la liste ajoutera ses nouveautés."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Everything is ready. The next update of the list will add its new titles."
+      "value": "Preparation finished. The next list update will add its new titles."
      }
     }
    }
   },
-  "Le fournisseur demande moins de requêtes : la préparation reprendra à la prochaine ouverture.": {
+  "Le fournisseur a refusé la suite : nouvelle tentative à la prochaine ouverture.": {
    "localizations": {
     "fr": {
      "stringUnit": {
       "state": "translated",
-      "value": "Le fournisseur demande moins de requêtes : la préparation reprendra à la prochaine ouverture."
+      "value": "Le fournisseur a refusé la suite : nouvelle tentative à la prochaine ouverture."
      }
     },
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "The provider asks for fewer requests: preparation will resume next time the app opens."
+      "value": "The provider refused to go on: another try the next time the app opens."
      }
     }
    }
@@ -28077,6 +28077,22 @@
      "stringUnit": {
       "state": "translated",
       "value": "No more answers: preparation will resume next time the app opens."
+     }
+    }
+   }
+  },
+  "L’appareil n’a pas pu garder les fiches : la préparation s’est arrêtée.": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "L’appareil n’a pas pu garder les fiches : la préparation s’est arrêtée."
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The device could not keep the details: preparation has stopped."
      }
     }
    }

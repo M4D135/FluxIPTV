@@ -210,7 +210,8 @@ final class PlaybackController: ObservableObject {
     private var displayedAtResume: Int?
     private var nativeResumeOutput: AVPlayerItemVideoOutput?
     private var pictureDeadline: Date?
-    private var lastHistoryWrite = Date.distantPast
+    /// When, in seconds of `systemUptime`, where it stands was last written: a clock set back does not move it.
+    private var lastHistoryWrite = -TimeInterval.infinity
     private var currentSeconds = 0.0
     private var hasPlayed = false
     func setResumeEnabled(_ value: Bool) { resumeEnabled = value; PersonalProfileStorage.defaults.set(value, forKey: "fluxiptv.resumeEnabled") }
@@ -220,23 +221,37 @@ final class PlaybackController: ObservableObject {
     func setNextEpisodeEnabled(_ value: Bool) { nextEpisodeEnabled = value; PersonalProfileStorage.defaults.set(value, forKey: "fluxiptv.nextEpisode") }
     /// The film or episode that was read to its end, once; cleared when another one opens.
     @Published private(set) var endedItemID: String? { didSet { nap?.cancel() } }
+    /// Where the film on screen stands, written down while it plays and told
+    /// to no one until it pauses or ends.
+    private var ahead = ViewingHistory.Standing()
+    /// What was last told of it: a title marked « non vu » while it stands
+    /// still is not marked seen again by the list that opens, nor by the stop.
+    private var toldStanding: ViewingHistory.Entry?
+    /// Nothing is told where nothing is new: whoever shows the history is drawn again.
+    private func tellStanding() {
+        guard ahead.entry != nil else { return }
+        var told = history
+        if told.take(&ahead) { history = told }
+    }
     func adoptMigratedHistory(_ migrated: ViewingHistory) {
         history = migrated
     }
 
     func clearHistory() {
-        history.clear(); pendingResume = nil; persistHistory()
+        ahead.clear(); history.clear(); pendingResume = nil; persistHistory()
         journal = PlaybackJournal(); lastReport = PlaybackReport()
         UserDefaults.standard.removeObject(forKey: PlaybackJournal.storageKey)
     }
-    func forgetProgress(_ id: String) { history.remove(id: id); persistHistory() }
+    func forgetProgress(_ id: String) { ahead.drop(id); history.remove(id: id); persistHistory() }
     /// « Marquer comme vu » / « Marquer comme non vu » (David, 9/12).
     func restoreHistoryEntries(_ ids: Set<String>, from previous: ViewingHistory) {
+        tellStanding()
         history.restoreEntries(ids, from: previous)
         persistHistory()
     }
 
     func setWatched(_ id: String, _ watched: Bool) {
+        tellStanding()
         if watched { history.markWatched(id: id) } else { history.markUnwatched(id: id) }
         if playingItem.map(historyIDForItem) == id, !watched { pendingResume = nil }
         persistHistory()
@@ -244,12 +259,24 @@ final class PlaybackController: ObservableObject {
     /// Where the position of a film is written while it plays.
     private static let historyWriting = DispatchQueue(label: "flux.history", qos: .utility)
     private func persistHistory() {
+        tellStanding()
         guard let data = try? JSONEncoder().encode(history) else { return }
         // A position still being written there is older than this one.
         Self.historyWriting.sync {}
         PersonalProfileStorage.defaults.set(data, forKey: Self.historyKey)
     }
+    /// Told once, whatever was still to be told of it before.
+    private func record(_ seconds: Double, of duration: Double, for item: IPTVItem) {
+        var told = history
+        told.take(&ahead)
+        told.record(id: progressID(for: item), seconds: seconds, duration: duration)
+        history = told
+        // What was told before is no longer what the history says.
+        toldStanding = nil
+        persistHistory()
+    }
     private func rewindHistory(_ id: String) {
+        tellStanding()
         if let entry = history.entries[id] { history.record(id: id, seconds: 0, duration: entry.duration) }
     }
     /// Where the film or the episode stands, when that is worth keeping.
@@ -258,23 +285,36 @@ final class PlaybackController: ObservableObject {
         return (progressID(for: item), currentSeconds, durationSeconds)
     }
     /// Tells everyone where it stands: at a pause, at its end, and before a
-    /// list that shows how far each title went.
+    /// list that shows how far each title went. Between two streams, or while
+    /// one opens again, it is where it stood a minute ago at most.
     func saveProgress() {
-        guard let standing else { return }
-        history.record(id: standing.id, seconds: standing.seconds, duration: standing.duration)
-        persistHistory(); lastHistoryWrite = Date()
+        guard let standing else {
+            if ahead.entry != nil { persistHistory() }
+            return
+        }
+        let now = ViewingHistory.Entry(id: standing.id, seconds: standing.seconds, duration: standing.duration, updated: Date())
+        // A second more may be the one that makes it seen, or one to resume.
+        if let told = toldStanding, told.id == now.id, abs(told.seconds - now.seconds) < 1, told.completed == now.completed, told.resumable == now.resumable { return }
+        toldStanding = now
+        // Told once, and after what was written down while it played: a clock
+        // set back since gives that one the later date.
+        var told = history
+        told.take(&ahead)
+        told.record(id: now.id, seconds: now.seconds, duration: now.duration, now: now.updated)
+        history = told
+        persistHistory(); lastHistoryWrite = ProcessInfo.processInfo.systemUptime
     }
     /// The same while it plays, for the next launch alone. Told to everyone
     /// three times a minute, it drew the whole screen again under the film,
     /// and filled its lists again.
     private func keepStanding() {
         guard let standing else { return }
-        lastHistoryWrite = Date()
-        let known = history, defaults = PersonalProfileStorage.defaults, key = Self.historyKey
+        lastHistoryWrite = ProcessInfo.processInfo.systemUptime
+        ahead.record(id: standing.id, seconds: standing.seconds, duration: standing.duration, over: history)
+        toldStanding = nil
+        let known = history, ahead = ahead, defaults = PersonalProfileStorage.defaults, key = Self.historyKey
         Self.historyWriting.async {
-            var history = known
-            history.record(id: standing.id, seconds: standing.seconds, duration: standing.duration)
-            guard let data = try? JSONEncoder().encode(history) else { return }
+            guard let data = try? JSONEncoder().encode(known.taking(ahead)) else { return }
             defaults.set(data, forKey: key)
         }
     }
@@ -420,8 +460,9 @@ final class PlaybackController: ObservableObject {
     private func finishNaturally() {
         guard !userPaused, let item = playingItem, item.kind != .live, endedItemID == nil else { return }
         if let time = lastReliableTime {
-            history.record(id: progressID(for: item), seconds: time.duration, duration: time.duration)
-            persistHistory()
+            record(time.duration, of: time.duration, for: item)
+            // Taken back from its end, it stands somewhere anew, wherever it had paused.
+            toldStanding = nil
         }
         let deadlineReached = sleepTimer.deadline != nil && sleepTimer.tick()
         if deadlineReached || (item.kind == .series && sleepTimer.episodesRemaining != nil && sleepTimer.didFinish(sessionID.uuidString)) {
@@ -884,7 +925,9 @@ final class PlaybackController: ObservableObject {
 
     /// `collection`: the series of an episode, whose choice of sound is kept apart from the films'.
     /// `preview`: the player of the tile, which goes on as it is. `blind`: what that tile has read without a picture.
-    func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil, blind: Set<URL> = [], fromBeginning: Bool = false, collection: String? = nil) {
+    /// `resumeAt`: where the question asked before it said it stood, when that is under another number.
+    func play(_ item: IPTVItem, urls: [URL], preview: AVPlayer? = nil, blind: Set<URL> = [], fromBeginning: Bool = false, collection: String? = nil,
+              resumeAt: Double? = nil) {
         let sameSeries = collection != nil && collection == trackCollection && item.kind == .series
         let retainTimer = sleepTimer.deadline != nil || sameSeries
         // The episodes of a series come in one format: what one of them was asked, the next one keeps.
@@ -930,6 +973,7 @@ final class PlaybackController: ObservableObject {
         lastReport = PlaybackReport()
         stops = Standstill(least: 0.6); earlier = (0, 0, 0)
         playingItem = item
+        toldStanding = nil
         askedEngine = asked
         trackCollection = collection
         blindURLs = blind
@@ -943,7 +987,7 @@ final class PlaybackController: ObservableObject {
             rewindHistory(progressID(for: item))
             persistHistory()
         }
-        pendingResume = !fromBeginning && resumeEnabled && item.kind != .live ? history.resumeSeconds(for: progressID(for: item)) : nil
+        pendingResume = !fromBeginning && resumeEnabled && item.kind != .live ? resumeAt ?? history.resumeSeconds(for: progressID(for: item)) : nil
         startPlan(preview: preview)
     }
 
@@ -1844,7 +1888,8 @@ final class PlaybackController: ObservableObject {
                     self.handToApple(address)
                     return
                 }
-                if playing && !self.opening && Date().timeIntervalSince(self.lastHistoryWrite) >= 60 { self.keepStanding() }
+                // Either way: the clock may be set back meanwhile.
+                if playing && !self.opening && ProcessInfo.processInfo.systemUptime - self.lastHistoryWrite >= 60 { self.keepStanding() }
                 let atRest = started && (self.userPaused || rests)
                 if atRest, !toldAtRest { self.saveProgress() }
                 toldAtRest = atRest
@@ -2207,7 +2252,7 @@ final class PlaybackController: ObservableObject {
             }
             return
         }
-        if pendingResume != nil { lastHistoryWrite = Date() }
+        if pendingResume != nil { lastHistoryWrite = ProcessInfo.processInfo.systemUptime }
         pendingResume = nil
         pictureDeadline = nil
         // The item releases its output on replacement. Removing it while
@@ -2690,8 +2735,8 @@ final class PlaybackController: ObservableObject {
                let delay = OnDemandRecovery.delay(attempt: recentReconnects, position: time.position, duration: time.duration,
                                                   paused: userPaused, enabled: activeSettings.reconnectOnDemand, limit: activeSettings.retries) {
                 if let item = playingItem {
-                    history.record(id: progressID(for: item), seconds: time.position, duration: time.duration)
-                    persistHistory()
+                    // Cut in its first seconds, it leaves the place it had.
+                    if time.position >= 5 { record(time.position, of: time.duration, for: item) }
                     noteCut(item.id)
                 }
                 pendingResume = time.position

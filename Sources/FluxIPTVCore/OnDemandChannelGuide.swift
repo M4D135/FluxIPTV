@@ -62,31 +62,36 @@ public final class OnDemandChannelGuide {
         }
     }
 
-    /// The programmes of a channel, and when its provider gave them: earlier
-    /// than now for those that the device had kept.
-    public struct Answer: Sendable {
+    /// The programmes that the device kept of a channel, and when its provider
+    /// was asked for them.
+    public struct Kept: Sendable {
         public let programmes: [EPGProgramme]
-        public let asked: Date?
-        public init(_ programmes: [EPGProgramme], asked: Date? = nil) { self.programmes = programmes; self.asked = asked }
+        public let asked: Date
+        public init(_ programmes: [EPGProgramme], asked: Date) { self.programmes = programmes; self.asked = asked }
     }
 
-    public struct ChannelKey: Hashable, Sendable {
-        public let sourceID: UUID
-        public let channelID: String
+    /// A list that comes again may give the number of a channel to another one,
+    /// or another guide, or another time zone to what it says of its hours: the
+    /// programmes are those of all of that.
+    private struct ChannelKey: Hashable {
+        let sourceID: UUID
+        let channelID: String
+        let name: String
+        let guideID: String?
+        let timeZoneID: String?
 
-        public init(sourceID: UUID, channelID: String) {
-            self.sourceID = sourceID
-            self.channelID = channelID
-        }
-
-        public init?(item: IPTVItem) {
+        init?(item: IPTVItem) {
             guard item.kind == .live else { return nil }
             let trimmedStream = item.xtreamStreamID?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let channelID = (trimmedStream?.isEmpty == false) ? trimmedStream! : item.id
-            self.sourceID = item.sourceID
-            self.channelID = channelID
+            channelID = (trimmedStream?.isEmpty == false) ? trimmedStream! : item.id
+            sourceID = item.sourceID
+            name = item.name
+            guideID = item.epgChannelID
+            timeZoneID = item.catchup?.timeZoneID
         }
     }
+    /// Whether what one channel broadcasts is what the other one does, for a list that came again.
+    nonisolated public static func sharesProgrammes(_ one: IPTVItem, _ other: IPTVItem) -> Bool { ChannelKey(item: one) == ChannelKey(item: other) }
 
     private struct Entry {
         var schedule: EPGSchedule
@@ -107,7 +112,9 @@ public final class OnDemandChannelGuide {
 
     public let policy: Policy
     private let now: @MainActor () -> Date
-    private let fetch: @MainActor (IPTVItem) async throws -> Answer
+    private let pause: @MainActor (TimeInterval) async throws -> Void
+    private let kept: (@MainActor (IPTVItem) async -> Kept?)?
+    private let fetch: @MainActor (IPTVItem) async throws -> [EPGProgramme]
 
     /// Called when cached schedules change or when in-flight loading state transitions.
     public var onChange: ((_ scheduleChanged: Bool, _ isLoading: Bool) -> Void)?
@@ -135,23 +142,28 @@ public final class OnDemandChannelGuide {
     /// The rests taken since the server last answered.
     private var rests = 0
     private static let restsBeforeGivingUp = 4
+    /// Goes through what the device kept of the channels that are asked for.
+    private var reading: Task<Void, Never>?
+    private var readings: UInt64 = 0
+    /// Those of which it has nothing, or nothing fresh: their provider is asked.
+    private var unkept = Set<ChannelKey>()
+    /// Those that the device was still to be asked about after the last rest: their provider is not.
+    private var localOnly = Set<ChannelKey>()
 
-    public convenience init(
+    /// - Parameter kept: what the device kept of the programmes of a channel.
+    /// - Parameter pause: how the rests are taken: for the tests.
+    public init(
         policy: Policy = Policy(),
         now: @escaping @MainActor () -> Date = { Date() },
+        pause: @escaping @MainActor (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+        kept: (@MainActor (IPTVItem) async -> Kept?)? = nil,
         fetch: @escaping @MainActor (IPTVItem) async throws -> [EPGProgramme]
     ) {
-        self.init(policy, now) { Answer(try await fetch($0)) }
-    }
-    /// With answers that the device may have kept.
-    public static func answered(by answer: @escaping @MainActor (IPTVItem) async throws -> Answer, policy: Policy = Policy(),
-                                now: @escaping @MainActor () -> Date = { Date() }) -> OnDemandChannelGuide {
-        OnDemandChannelGuide(policy, now, answer)
-    }
-    private init(_ policy: Policy, _ now: @escaping @MainActor () -> Date, _ answer: @escaping @MainActor (IPTVItem) async throws -> Answer) {
         self.policy = policy
         self.now = now
-        fetch = answer
+        self.pause = pause
+        self.kept = kept
+        self.fetch = fetch
     }
 
     public func currentProgramme(for item: IPTVItem, at date: Date) -> EPGProgramme? {
@@ -173,7 +185,8 @@ public final class OnDemandChannelGuide {
     /// not a channel whose provider gives none.
     public func failed(_ item: IPTVItem) -> Bool {
         guard isEnabled, let key = ChannelKey(item: item), let entry = cache[key] else { return false }
-        return entry.retryAfter != nil && entry.schedule.latestEnd == nil
+        // Those of another day, that the device had kept, are not an answer.
+        return entry.retryAfter != nil && entry.schedule.latestEnd.map { $0 <= now() } ?? true
     }
 
     /// Declares the exact live channels currently on screen. Channels missing or
@@ -230,6 +243,8 @@ public final class OnDemandChannelGuide {
             if a.generation != b.generation { return a.generation > b.generation }
             return a.order < b.order
         }
+        // What was decided after the last rest is for the wishes of then that the screen keeps.
+        if !localOnly.isEmpty { localOnly = localOnly.filter { key in pending.contains { $0.key == key } } }
         // A wish of the screen never waits behind a warming channel: the warm
         // fetches give their place up (chantier 3, David 7/12).
         while inFlight.count >= policy.maxConcurrent, pending.contains(where: { !$0.warm }) {
@@ -302,6 +317,7 @@ public final class OnDemandChannelGuide {
         wishedKeys.removeAll()
         warmKeys.removeAll()
         resting?.cancel(); resting = nil; rests = 0
+        stopReading(); unkept.removeAll(); localOnly.removeAll()
         cache.removeAll()
         accessStamp.removeAll()
         if hadData || wasLoading {
@@ -316,6 +332,7 @@ public final class OnDemandChannelGuide {
         pending.removeAll()
         wishedKeys.removeAll()
         warmKeys.removeAll()
+        stopReading()
         if wasLoading { onChange?(false, false) }
     }
 
@@ -333,9 +350,68 @@ public final class OnDemandChannelGuide {
         accessStamp[key] = accessCounter
     }
 
+    /// What the device kept shows first, whatever the provider does: behind
+    /// three slow answers, or through the rest of a server that was asked too
+    /// often, a channel read an hour before waited for its turn. What is no
+    /// longer fresh shows as well until its provider answers: a day of
+    /// programmes does not change much in a morning.
+    private func readKept() {
+        guard let kept, reading == nil, nextToRead != nil else { return }
+        readings &+= 1
+        let id = readings
+        reading = Task { @MainActor [weak self] in
+            // Several come in the time of one picture: they are told together.
+            var changed = false, told = ProcessInfo.processInfo.systemUptime
+            while let self, self.readings == id, let wish = self.nextToRead {
+                let answer = await kept(wish.item)
+                guard self.readings == id else { return }
+                let wasLoading = self.hasInFlight
+                if self.take(answer, for: wish.key) { changed = true }
+                self.pump()
+                let time = ProcessInfo.processInfo.systemUptime
+                guard changed && (time - told > 0.1 || self.nextToRead == nil) || wasLoading != self.hasInFlight else { continue }
+                self.onChange?(changed, self.hasInFlight)
+                changed = false; told = time
+            }
+            if let self, self.readings == id { self.reading = nil }
+        }
+    }
+    private func stopReading() { reading?.cancel(); reading = nil; readings &+= 1 }
+    private var nextToRead: PendingWish? {
+        pending.first { !$0.warm && !unkept.contains($0.key) } ?? pending.first { !unkept.contains($0.key) }
+    }
+    /// Whether the programmes of the channel are others than those that showed.
+    private func take(_ answer: Kept?, for key: ChannelKey) -> Bool {
+        // After the last rest, what the device did not have, or not fresh, is told without a guide
+        // for now: its provider is not asked after all.
+        let local = localOnly.remove(key) != nil
+        guard let answer else {
+            // Told without a guide: the screen has to know it, though no programme changed.
+            if local { pending.removeAll { $0.key == key }; recordFailure(for: key, at: now()); return true }
+            unkept.insert(key)
+            return false
+        }
+        let schedule = EPGSchedule(XtreamGuide.normalize(answer.programmes)), currentNow = now()
+        let entry = Entry(schedule: schedule, fetched: answer.asked, freshUntil: policy.freshUntil(asked: answer.asked, latestEnd: schedule.latestEnd), retryAfter: nil)
+        let fresh = isFresh(entry, at: currentNow)
+        if fresh || local { pending.removeAll { $0.key == key } } else { unkept.insert(key) }
+        let previous = cache[key]
+        var changed = false
+        if answer.asked > previous?.fetched ?? .distantPast {
+            cache[key] = entry
+            touch(key)
+            evictIfNeeded()
+            changed = previous?.schedule != schedule
+        }
+        if local, !fresh { recordFailure(for: key, at: currentNow); changed = true }
+        return changed
+    }
+
     private func pump() {
-        guard isEnabled, resting == nil else { return }
-        while inFlight.count < policy.maxConcurrent, let index = pending.firstIndex(where: { !$0.warm }) {
+        guard isEnabled else { return }
+        readKept()
+        guard resting == nil else { return }
+        while inFlight.count < policy.maxConcurrent, let index = pending.firstIndex(where: { !$0.warm && isForProvider($0) }) {
             let wish = pending.remove(at: index)
             guard wishedKeys.contains(wish.key), inFlight[wish.key] == nil else { continue }
             if let cached = cache[wish.key], isFresh(cached, at: now()) { continue }
@@ -345,13 +421,15 @@ public final class OnDemandChannelGuide {
         // than `policy.maxWarmConcurrent` fetches at once (chantier 3, David 7/12).
         // It took the place of the next one while some still waited.
         guard !pending.contains(where: { !$0.warm }) else { return }
-        while inFlight.count < policy.maxWarmConcurrent, let index = pending.firstIndex(where: { $0.warm }) {
+        while inFlight.count < policy.maxWarmConcurrent, let index = pending.firstIndex(where: { $0.warm && isForProvider($0) }) {
             let wish = pending.remove(at: index)
             guard inFlight[wish.key] == nil else { continue }
             if let cached = cache[wish.key], isFresh(cached, at: now()) { continue }
             startFetch(wish)
         }
     }
+
+    private func isForProvider(_ wish: PendingWish) -> Bool { kept == nil || unkept.contains(wish.key) }
 
     private func startFetch(_ wish: PendingWish) {
         let runEpoch = epoch
@@ -361,7 +439,7 @@ public final class OnDemandChannelGuide {
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let answer = try await self.fetch(item)
+                let asked = self.now(), programmes = try await self.fetch(item)
                 guard self.epoch == runEpoch, self.inFlight[key]?.id == taskID else { return }
                 self.inFlight.removeValue(forKey: key)
                 self.warmKeys.remove(key)
@@ -369,8 +447,9 @@ public final class OnDemandChannelGuide {
                     self.pump()
                     return
                 }
+                // What was given up after the last rest stays so: those that come next are asked again.
                 self.rests = 0
-                let changed = self.recordSuccess(answer, for: key, at: self.now())
+                let changed = self.recordSuccess(programmes, for: key, asked: asked)
                 self.pump()
                 self.onChange?(changed, self.hasInFlight)
             } catch {
@@ -399,14 +478,16 @@ public final class OnDemandChannelGuide {
         if !wish.warm, wishedKeys.contains(wish.key), !pending.contains(where: { $0.key == wish.key }) { pending.insert(wish, at: 0) }
         guard resting == nil else { return }
         guard rests < Self.restsBeforeGivingUp else {
-            for waiting in pending { recordFailure(for: waiting.key, at: now()) }
-            pending.removeAll()
+            // Not those that the device has not been asked about yet.
+            for waiting in pending where isForProvider(waiting) { recordFailure(for: waiting.key, at: now()) }
+            pending.removeAll { isForProvider($0) }
+            localOnly.formUnion(pending.map(\.key))
             return
         }
         let pause = policy.busyRest * pow(2, Double(rests))
         rests += 1
-        resting = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+        resting = Task { @MainActor [weak self, wait = self.pause] in
+            try? await wait(pause)
             guard let self, !Task.isCancelled else { return }
             self.resting = nil
             self.pump()
@@ -414,13 +495,12 @@ public final class OnDemandChannelGuide {
         }
     }
 
-    private func recordSuccess(_ answer: Answer, for key: ChannelKey, at currentNow: Date) -> Bool {
-        let schedule = EPGSchedule(XtreamGuide.normalize(answer.programmes))
-        // Those that were kept are as old as they are: read from the device
-        // at each launch, they would never be asked for again.
-        let asked = min(answer.asked ?? currentNow, currentNow)
+    private func recordSuccess(_ programmes: [EPGProgramme], for key: ChannelKey, asked: Date) -> Bool {
+        let schedule = EPGSchedule(XtreamGuide.normalize(programmes))
         let previous = cache[key]?.schedule
         cache[key] = Entry(schedule: schedule, fetched: asked, freshUntil: policy.freshUntil(asked: asked, latestEnd: schedule.latestEnd), retryAfter: nil)
+        // The device keeps these: they are read there if this one lets them go.
+        unkept.remove(key)
         touch(key)
         evictIfNeeded()
         return previous != schedule

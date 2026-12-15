@@ -33,23 +33,27 @@ public final class PortraitMemory: @unchecked Sendable {
     /// when it has no portrait.
     public func address(of name: String) -> URL?? {
         lock.lock(); defer { lock.unlock() }
-        guard let entry = known()[Self.mark(of: name)] else { return nil }
-        let age = today().timeIntervalSince(entry.asked)
-        // Asked in the future: the clock was set back since.
-        guard age >= 0, age < (entry.address.isEmpty ? Self.noneFor : Self.foundFor) else { return nil }
+        guard let entry = known()[Self.mark(of: name)], isBelieved(entry, at: today()) else { return nil }
         return .some(entry.address.isEmpty ? nil : URL(string: entry.address))
+    }
+    private func isBelieved(_ entry: Entry, at now: Date) -> Bool {
+        let age = now.timeIntervalSince(entry.asked)
+        // Asked in the future: the clock was set back since.
+        return age >= 0 && age < (entry.address.isEmpty ? Self.noneFor : Self.foundFor)
     }
 
     /// Only what was answered: a question without an answer is asked again.
     public func keep(_ address: URL?, of name: String) {
         lock.lock(); defer { lock.unlock() }
-        var all = known()
+        // What is believed no more leaves the file with the next answer.
+        let now = today()
+        var all = known().filter { isBelieved($0.value, at: now) }
         if all.count >= Self.limit {
             // The half that was asked for last stays.
             let middle = all.values.map(\.asked).sorted()[all.count / 2]
             all = all.filter { $0.value.asked > middle }
         }
-        all[Self.mark(of: name)] = Entry(address: address?.absoluteString ?? "", asked: today())
+        all[Self.mark(of: name)] = Entry(address: address?.absoluteString ?? "", asked: now)
         entries = all
         guard file != nil, !writing else { return }
         writing = true
@@ -59,9 +63,11 @@ public final class PortraitMemory: @unchecked Sendable {
 
     /// Asked for by the user: nothing is known any more.
     public func forget() {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         entries = [:]
-        if let file { try? FileManager.default.removeItem(at: file) }
+        lock.unlock()
+        // After the writing that may be under way, which would bring them back.
+        order.sync { if let file { try? FileManager.default.removeItem(at: file) } }
     }
 
     private static func mark(of name: String) -> String {

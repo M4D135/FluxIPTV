@@ -45,6 +45,8 @@ enum FluxKept {
         case refused
         /// Nothing answers: the network, or the provider.
         case silent
+        /// The device does not keep it: its disk is full, or refuses.
+        case full
     }
     struct Kept: Equatable { var fiches = 0, pictures = 0, bytes: Int64 = 0 }
 
@@ -58,8 +60,11 @@ enum FluxKept {
         let reserve: TitleReserve
         /// Nil for a list that has no fiches to ask for.
         let ask: (@Sendable (IPTVItem) async throws -> IPTVTitleInfo)?
-        let keep: @Sendable (IPTVTitleInfo, IPTVItem, Date) async -> Void
+        /// Says whether the device could. nil: the provider had nothing to say of this title.
+        let keep: @Sendable (_ info: IPTVTitleInfo?, _ item: IPTVItem, _ date: Date) async -> Bool
         let source: UUID
+        /// The list as its provider gave it: what was kept of a title is under that name.
+        let provider: CatalogIndex?
     }
 
     @Published private(set) var phase = Phase.idle
@@ -148,49 +153,85 @@ enum FluxKept {
             let jobs = await Self.jobs(of: plan)
             try Task.checkCancellation()
             wanted = jobs.pictures.count + jobs.fiches.count
-            async let pictures: Void = keepPictures(jobs.pictures)
-            async let fiches: Void = keepFiches(jobs.fiches, of: plan)
-            _ = try await (pictures, fiches)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { try await self.keepPictures(jobs.pictures) }
+                group.addTask { try await self.keepFiches(jobs.fiches, of: plan) }
+                // What stops the one stops the other, at once.
+                for try await _ in group {}
+            }
+            try Task.checkCancellation()
             done = progress; phase = .done
-        } catch is Refusal { done = progress; phase = .refused }
-        catch is Silence { done = progress; phase = .silent }
-        catch { return }
+        } catch {
+            // Another preparation took its place meanwhile: what this one says is no longer so.
+            guard !Task.isCancelled else { return }
+            switch error {
+            case is Refusal: done = progress; phase = .refused
+            case is Silence: done = progress; phase = .silent
+            case is NoRoom: done = progress; phase = .full
+            default: return
+            }
+        }
+        guard !Task.isCancelled else { return }
         await measure(plan.reserve)
     }
 
     /// What is missing, in the order it is worth having.
     private nonisolated static func jobs(of plan: Plan) async -> Jobs {
-        await Task.detached(priority: .background) {
+        let worker = Task.detached(priority: .background) {
+            guard !Task.isCancelled else { return Jobs() }
             let places = plan.index.preparation(first: plan.ids, codes: plan.codes, newest: ReserveDepth.newest, everything: plan.depth == .all)
-            let fresh = plan.ask == nil ? [] : await plan.reserve.fresh(of: plan.source)
+            guard !Task.isCancelled else { return Jobs() }
+            let fresh: [String: Set<String>] = plan.ask == nil ? [:] : await plan.reserve.fresh(of: plan.source)
             var jobs = Jobs(), asked = Set<String>()
             for place in places {
                 guard !Task.isCancelled else { break }
                 let item = plan.index.items[Int(place)]
-                if plan.ask != nil, item.kind == .movie || item.isSeriesCollection, item.xtreamStreamID != nil, !fresh.contains(item.id) { jobs.fiches.append(place) }
+                // The number may have gone to another title since: its name tells, as its provider
+                // gives it (the one that its user gave is not the one kept).
+                if plan.ask != nil, item.kind == .movie || item.isSeriesCollection, item.xtreamStreamID != nil,
+                   fresh[item.id]?.contains(TitleReserve.mark(of: (plan.provider?.item(id: item.id) ?? item).name)) != true { jobs.fiches.append(place) }
                 if plan.pictures, let url = item.logoURL, !url.isFileURL, asked.insert(url.absoluteString).inserted,
                    !ArtworkLoader.misses.holds(url), !ArtworkLoader.reserve.holds(url) { jobs.pictures.append(url) }
             }
             return jobs
-        }.value
+        }
+        // A preparation given up stops its inventory with it.
+        return await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
     }
 
     private struct Refusal: Error {}
     private struct Silence: Error {}
+    private struct NoRoom: Error {}
 
     private func keepPictures(_ urls: [URL]) async throws {
+        guard !urls.isEmpty else { return }
         let width = BackgroundWork.reservePictures(modest: FluxGraphics.device.modest)
         var next = 0, missed = 0, absent = 0
+        // The tally of the folder is read once, away from the screen.
+        _ = await Task.detached(priority: .background) { ArtworkLoader.reserve.isFull }.value
         while next < urls.count {
             try await rest()
             // What was kept first would go: the room is for what comes first.
-            guard !ArtworkLoader.reserve.isFull else { count(urls.count - next); return }
+            // A television may have taken some of the files since they were
+            // counted: they are gone through before it is said to be full.
+            if ArtworkLoader.reserve.isFull, await Task.detached(priority: .background, operation: { ArtworkLoader.reserve.isStillFull() }).value {
+                // Another preparation may have taken its place meanwhile: it counts its own.
+                try Task.checkCancellation()
+                count(urls.count - next); return
+            }
             let some = Array(urls[next..<min(urls.count, next + width)])
             let came = await withTaskGroup(of: ArtworkLoader.Ahead.self) { group in
                 for url in some { group.addTask(priority: .background) { await ArtworkLoader.keepAhead(url) } }
-                return await group.reduce(into: []) { $0.append($1) }
+                var came: [ArtworkLoader.Ahead] = []
+                for await one in group {
+                    came.append(one)
+                    // It asks for fewer questions: those under way are dropped.
+                    if one == .busy { group.cancelAll() }
+                }
+                return came
             }
             try Task.checkCancellation()
+            if came.contains(.busy) { throw Refusal() }
             // Lists name many pictures that no longer exist, and their server
             // says so: a long run of silences tells that the network is gone,
             // a much longer one of absences that this server has nothing.
@@ -206,21 +247,22 @@ enum FluxKept {
 
     private func keepFiches(_ places: [Int32], of plan: Plan) async throws {
         guard let ask = plan.ask else { return }
-        var failures = 0, blanks = 0
+        var failures = 0, blanks = 0, unkept = 0
         for place in places {
             try await rest()
             let item = plan.index.items[Int(place)]
             do {
-                let info = try await ask(item)
-                await plan.keep(info, item, Date())
+                let date = Date(), info = try await ask(item)
+                unkept = await plan.keep(info, item, date) ? 0 : unkept + 1
                 failures = 0; blanks = 0
             } catch {
                 try Task.checkCancellation()
                 switch error as? IPTVError {
                 case .serverError(429), .serverError(403), .serverError(401), .authenticationFailed, .subscriptionExpired, .subscriptionDisabled: throw Refusal()
                 case .invalidResponse, .serverError(404):
-                    // It has nothing to say of this title: not asked again for a week.
-                    await plan.keep(IPTVTitleInfo(item: item), item, Date().addingTimeInterval(7 * 86_400 - TitleReserve.freshness))
+                    // It has nothing to say of this title: not asked again for a week. What it
+                    // said one day stays.
+                    unkept = await plan.keep(nil, item, Date()) ? 0 : unkept + 1
                     // A long run of them says nothing of the titles: a page of
                     // error stands in for every answer.
                     blanks += 1
@@ -230,16 +272,21 @@ enum FluxKept {
                     guard failures < 5 else { throw Silence() }
                 }
             }
+            // Stopped while it was being written: another preparation counts its own.
+            try Task.checkCancellation()
+            guard unkept < 5 else { throw NoRoom() }
             count()
             try await Task.sleep(for: BackgroundWork.ficheRest)
         }
+        // The last ones did not stay: it is not said to be ready.
+        guard unkept == 0 else { throw NoRoom() }
     }
 
     // MARK: What is kept
 
     func measure(_ reserve: TitleReserve) async {
-        let fiches = await reserve.count(), bytes = reserve.bytes
-        let pictures = await Task.detached(priority: .utility) { ArtworkLoader.reserve.census() }.value
+        let fiches = await reserve.count()
+        let (bytes, pictures) = await Task.detached(priority: .utility) { (reserve.bytes, ArtworkLoader.reserve.census()) }.value
         let now = Kept(fiches: fiches, pictures: pictures.count, bytes: bytes + pictures.bytes)
         if kept != now { kept = now }
     }
@@ -320,15 +367,15 @@ struct ReserveSettings: View {
 
     private var explanation: String {
         switch depth {
-        case .seen: "Seul ce que vous regardez est gardé."
+        case .seen: "Rien n’est préparé. L’appareil garde les titres que vous parcourez, leurs voisins et les épisodes des séries que vous suivez."
         case .mine: "Vos favoris, vos listes, votre dock, vos derniers titres vus et les derniers ajouts. La préparation avance quand rien ne joue et que la télécommande se repose."
-        case .all: "Toutes les jaquettes tant qu’il reste de la place, et le résumé de chaque film, demandé un par un au fournisseur : cela peut prendre des heures. La préparation avance quand rien ne joue et reprend où elle s’était arrêtée."
+        case .all: "Les jaquettes des titres de vos langues et de vos pays, tant qu’il reste de la place, et leurs résumés quand la source en donne. Chaque résumé est demandé au fournisseur, un par un : cela peut prendre des heures. La préparation avance quand rien ne joue et reprend où elle s’était arrêtée."
         }
     }
 
     private static func summary(_ kept: LibraryPreparation.Kept) -> String {
         let size = ByteCountFormatter.string(fromByteCount: kept.bytes, countStyle: .file)
-        return InterfaceLanguage.format("Gardés : %@ fiches et %@ jaquettes, %@.", kept.fiches.formatted(), kept.pictures.formatted(), size)
+        return InterfaceLanguage.format("Fiches : %@ · Jaquettes : %@ · %@", kept.fiches.formatted(), kept.pictures.formatted(), size)
     }
 
     private var standing: String? {
@@ -340,9 +387,10 @@ struct ReserveSettings: View {
         case .waiting(.playing): return InterfaceLanguage.format("En attente de la fin de la lecture : %@", figure)
         case .waiting: return preparation.wanted == 0 ? InterfaceLanguage.text("La préparation va commencer.") : InterfaceLanguage.format("Préparation : %@", figure)
         case .paused: return preparation.wanted == 0 ? InterfaceLanguage.text("Préparation en pause.") : InterfaceLanguage.format("En pause : %@", figure)
-        case .done: return InterfaceLanguage.text("Tout est prêt. La prochaine mise à jour de la liste ajoutera ses nouveautés.")
-        case .refused: return InterfaceLanguage.text("Le fournisseur demande moins de requêtes : la préparation reprendra à la prochaine ouverture.")
+        case .done: return InterfaceLanguage.text("Préparation terminée. La prochaine mise à jour de la liste ajoutera ses nouveautés.")
+        case .refused: return InterfaceLanguage.text("Le fournisseur a refusé la suite : nouvelle tentative à la prochaine ouverture.")
         case .silent: return InterfaceLanguage.text("Plus de réponse : la préparation reprendra à la prochaine ouverture.")
+        case .full: return InterfaceLanguage.text("L’appareil n’a pas pu garder les fiches : la préparation s’est arrêtée.")
         }
     }
 }

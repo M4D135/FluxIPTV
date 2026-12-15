@@ -435,6 +435,9 @@ private enum JournalFixture {
             if fixture.furnishesHome {
                 playback.recordFixtureProgress(id: "home-movie-3", seconds: 4_100, duration: 6_900)
                 playback.recordFixtureProgress(id: "home-movie-8", seconds: 1_450, duration: 7_200)
+                if ProcessInfo.processInfo.environment["FLUX_UI_EPISODE_BEGUN"] == "1" {
+                    playback.recordFixtureProgress(id: "home-series-0-s1-e2", seconds: 600, duration: 2_880)
+                }
             }
             // The click of the pointer watches the channel under it, as above.
             if fixture.scenario == "pointer" || fixture.scenario == "pointer-list" || ProcessInfo.processInfo.environment["FLUX_UI_PLAYS"] == "1" {
@@ -518,7 +521,8 @@ private enum JournalFixture {
             ContentView(fixtureSelection: fixture.usesPersistedSelection ? nil : fixture.selection, fixtureSeasons: fixture.seasons,
                         fixtureOpenSeason: fixture.openSeason, fixtureEpisodeID: fixture.episodeID,
                         fixtureOpenItem: fixture.scenario == "movie",
-                        fixtureSearchSubmission: fixture.searchQuery,
+                        // FLUX_UI_SEARCH: the search of any scenario, where nothing can be typed.
+                        fixtureSearchSubmission: fixture.searchQuery ?? ProcessInfo.processInfo.environment["FLUX_UI_SEARCH"],
                         fixtureSearchObservation: { searchObservations.snapshots.append($0) },
                         fixtureOpenCountries: fixture.opensCountryPicker,
                         fixtureRestoreBrowsing: fixture.usesPersistedSelection || fixture.scenario == "live-error",

@@ -15,6 +15,7 @@ public struct ViewingHistory: Codable, Sendable {
         }
         public var fraction: Double { duration > 0 ? min(1, max(0, seconds / duration)) : 0 }
         public var resumable: Bool { seconds >= 30 && duration - seconds >= 30 && fraction < 0.95 }
+        fileprivate mutating func seeIt() { previouslyCompleted = true }
         /// Whether it can be a title of this source. The identity of a title
         /// begins with its source; one that names none belongs to any.
         public func mayBelong(to source: String?) -> Bool {
@@ -113,4 +114,49 @@ public struct ViewingHistory: Codable, Sendable {
         for id in ids { entries[id] = previous.entries[id] }
     }
     public mutating func clear() { entries.removeAll() }
+
+    /// Where a film that plays stands, as the history would tell it. It is
+    /// kept beside the history, which is told to every screen: three times a
+    /// minute, that drew them all again under the picture. Whatever writes
+    /// the history whole takes it in first.
+    public struct Standing: Sendable {
+        public private(set) var entry: Entry?
+        public init() {}
+        public mutating func record(id: String, seconds: Double, duration: Double, over history: ViewingHistory, now: Date = Date()) {
+            var alone = ViewingHistory()
+            let known = entry?.id == id ? entry : history.entries[id]
+            alone.entries[id] = known
+            // It is where the title stands after whatever was told of it: a clock set back
+            // since does not make it older than that.
+            alone.record(id: id, seconds: seconds, duration: duration, now: max(now, (known?.updated ?? .distantPast).addingTimeInterval(0.001)))
+            entry = alone.entries[id]
+        }
+        public mutating func drop(_ id: String) { if entry?.id == id { entry = nil } }
+        public mutating func clear() { entry = nil }
+    }
+    /// What the history did not know yet. One that was told since stays: only
+    /// the mark « seen » that the film earned meanwhile is added to it.
+    /// Whether anything changed.
+    @discardableResult
+    public mutating func take(_ standing: inout Standing) -> Bool {
+        guard let entry = standing.entry else { return false }
+        standing.clear()
+        return adopt(entry)
+    }
+    /// The same for a copy that is only written down.
+    public func taking(_ standing: Standing) -> ViewingHistory {
+        guard let entry = standing.entry else { return self }
+        var copy = self; copy.adopt(entry); return copy
+    }
+    @discardableResult
+    private mutating func adopt(_ entry: Entry) -> Bool {
+        guard let known = entries[entry.id], known.updated >= entry.updated else {
+            record(id: entry.id, seconds: entry.seconds, duration: entry.duration, now: entry.updated)
+            if entry.completed, entries[entry.id]?.completed == false { entries[entry.id]?.seeIt() }
+            return true
+        }
+        guard entry.completed, !known.completed else { return false }
+        entries[entry.id]?.seeIt()
+        return true
+    }
 }

@@ -3399,7 +3399,9 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(tile, logical: "home-tile-live-fixture-guide-2", in: app)
         assertCondition(NSPredicate(format: "value == %@", "fixture-guide-2 playing"), on: preview, in: app)
         remote.press(.select)
-        assertCondition("exists == false", on: home, in: app)
+        // The home screen waits under the video, out of reach: VoiceOver no longer finds it
+        // there (`leavesAccessibility`), the tree that the tests read keeps it, disabled.
+        assertCondition("exists == false OR isEnabled == false", on: tile, in: app)
         assertFocus(element("player-catcher", in: app), in: app)
         retainScreenshot("accueil-20-lecteur", in: app)
         try waitForTheControlCenterHint()
@@ -3408,6 +3410,218 @@ final class TVRemoteNavigationTests: XCTestCase {
         assertFocus(tile, logical: "home-tile-live-fixture-guide-2", in: app)
         retainScreenshot("accueil-21-retour", in: app)
         print("PASS: TV_REMOTE a channel of the home screen played, and Menu came back to its tile")
+    }
+
+    /// Holds what has the remote, and presses a key of its panel.
+    @MainActor
+    private func holdAndPress(_ key: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let remote = XCUIRemote.shared, list = element("favorite-list-0", in: app), wanted = element("favorite-action-" + key, in: app)
+        remote.press(.select, forDuration: 0.9)
+        assertFocus(list, in: app, file: file, line: line)
+        remote.press(.up)
+        for _ in 0..<6 where !holdsFocus(wanted) { remote.press(.left) }
+        for _ in 0..<6 where !holdsFocus(wanted) { remote.press(.right) }
+        assertFocus(wanted, in: app, file: file, line: line)
+        remote.press(.select)
+        assertCondition("exists == false", on: list, in: app, file: file, line: line)
+    }
+
+    /// The tile of the home screen that has the remote, by its identifier.
+    @MainActor
+    private func heldTile(_ prefix: String, containing name: String = "", in app: XCUIApplication,
+                          file: StaticString = #filePath, line: UInt = #line) -> (tile: XCUIElement, logical: String) {
+        let format = NSPredicate(format: "identifier BEGINSWITH %@ AND hasFocus == true", "home-tile-" + prefix)
+        let found = app.descendants(matching: .any).matching(format).firstMatch
+        XCTAssertTrue(appears(found), "No tile « \(prefix) » has the remote.", file: file, line: line)
+        let id = found.identifier
+        XCTAssertTrue(name.isEmpty || id.contains(name), "\(id) has the remote, not \(name).", file: file, line: line)
+        return (element(id, in: app), id)
+    }
+
+    /// Down from a tile of the home screen, through the rows under it, to the bar.
+    @MainActor
+    private func goDownToTheBar(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let icon = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'navigation-' AND hasFocus == true")).firstMatch
+        for _ in 0..<6 where !icon.exists {
+            XCUIRemote.shared.press(.down)
+            Thread.sleep(forTimeInterval: 0.35)
+        }
+        XCTAssertTrue(appears(icon), "Down does not reach the bar.", file: file, line: line)
+    }
+
+    /// What is held on the home screen acts there: the guide of a channel
+    /// stands above it and gives the remote back to its tile, what was chosen
+    /// in it comes back to that tile too, and a title opens as its own key does.
+    @MainActor
+    func testAHeldTileOfTheHomeScreenActsOnItsTitleAndComesBackToIt() throws {
+        let app = launch("home-kept", environment: ["FLUX_UI_PLAYS": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let guide = element("live-programme-guide", in: app), catcher = element("player-catcher", in: app)
+        func tile(_ place: String, _ name: String) -> XCUIElement { element("home-tile-\(place)-\(name)", in: app) }
+        assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+        remote.press(.up)
+        let (channel, logical) = heldTile("live-", in: app)
+        assertFocus(channel, logical: logical, in: app)
+
+        // The guide, left at once.
+        holdAndPress("guide", in: app)
+        XCTAssertTrue(appears(guide))
+        XCTAssertTrue(appears(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide-' AND hasFocus == true")).firstMatch), "The guide has no remote.")
+        Thread.sleep(forTimeInterval: 0.6)
+        retainScreenshot("tenue-01-guide-sur-accueil", in: app)
+        remote.press(.menu)
+        assertCondition("exists == false", on: guide, in: app)
+        assertFocus(channel, logical: logical, in: app)
+        retainScreenshot("tenue-02-retour-tuile", in: app)
+
+        // The guide again, and a channel of it: it plays, and Menu comes back.
+        holdAndPress("guide", in: app)
+        XCTAssertTrue(appears(guide))
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide-channel-' AND hasFocus == true")).firstMatch
+        for _ in 0..<4 where !row.exists { remote.press(.left) }
+        XCTAssertTrue(appears(row), "Left does not reach the channels of the guide.")
+        remote.press(.select)
+        assertCondition("exists == false", on: guide, in: app)
+        assertFocus(catcher, in: app)
+        try waitForTheControlCenterHint()
+        remote.press(.menu)
+        assertCondition("exists == false", on: catcher, in: app)
+        assertFocus(channel, logical: logical, in: app)
+        retainScreenshot("tenue-03-retour-du-lecteur", in: app)
+
+        // A film left unfinished: where to begin is asked on the home screen;
+        // its fiche comes back to its tile.
+        goDownToTheBar(in: app)
+        move(.right, to: element("navigation-dock-resume-home-movie-8", in: app), maximumPresses: 14, in: app)
+        remote.press(.up)
+        let film = tile("resume", "home-movie-8"), asked = element("decision-resume-continue", in: app)
+        assertFocus(film, logical: "home-tile-resume-home-movie-8", in: app)
+        holdAndPress("play", in: app)
+        assertFocus(asked, in: app)
+        retainScreenshot("tenue-04-reprise-sur-accueil", in: app)
+        remote.press(.menu)
+        assertCondition("exists == false", on: asked, in: app)
+        assertFocus(film, logical: "home-tile-resume-home-movie-8", in: app)
+        holdAndPress("open", in: app)
+        assertFocus(element("media-detail-play", in: app), in: app)
+        remote.press(.menu)
+        assertFocus(film, logical: "home-tile-resume-home-movie-8", in: app)
+        print("PASS: TV_REMOTE held on the home screen, a channel showed its guide and a film its question and its fiche; each gave the remote back to its tile")
+    }
+
+    /// « Lire » on a series asks where its episode begins. Given up, the tile
+    /// of the home screen has the remote again; in the catalogue, where
+    /// nothing else would show, the series is there with its episodes.
+    @MainActor
+    func testGivingUpTheQuestionOfAnEpisodeShowsItsSeries() {
+        let app = launch("home-kept", environment: ["FLUX_UI_PLAYS": "1", "FLUX_UI_EPISODE_BEGUN": "1"])
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        let asked = element("decision-resume-continue", in: app)
+        assertFocus(element("navigation-tab-live", in: app), logical: "tab-live", in: app)
+        let icon = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'navigation-dock-' AND identifier ENDSWITH 'home-series-0-s1-e2'")).firstMatch
+        XCTAssertTrue(appears(icon))
+        move(.right, to: element(icon.identifier, in: app), maximumPresses: 14, in: app)
+        remote.press(.up)
+        let (tile, logical) = heldTile("", containing: "home-series-0", in: app)
+        assertFocus(tile, logical: logical, in: app)
+        holdAndPress("play", in: app)
+        assertFocus(asked, in: app)
+        XCTAssertEqual(asked.label, "Reprendre à 10:00")
+        retainScreenshot("episode-01-question", in: app)
+        remote.press(.menu)
+        assertCondition("exists == false", on: asked, in: app)
+        assertFocus(tile, logical: logical, in: app)
+        retainScreenshot("episode-02-sa-tuile", in: app)
+
+        goDownToTheBar(in: app)
+        move(.left, to: element("navigation-tab-series", in: app), maximumPresses: 14, in: app)
+        remote.press(.select)
+        let card = element("catalog-card-home-series-0", in: app)
+        assertFocus(card, logical: "home-series-0", in: app)
+        holdAndPress("play", in: app)
+        assertFocus(asked, in: app)
+        XCTAssertEqual(asked.label, "Reprendre à 10:00")
+        remote.press(.menu)
+        assertCondition("exists == false", on: asked, in: app)
+        let play = element("media-detail-play", in: app)
+        assertFocus(play, in: app)
+        XCTAssertTrue(play.label.contains("S1 · E2"), play.label)
+        retainScreenshot("episode-03-sa-serie", in: app)
+        remote.press(.menu)
+        assertFocus(card, logical: "home-series-0", in: app)
+        print("PASS: TV_REMOTE the question of an episode given up came back to its tile, and showed its series in the catalogue")
+    }
+
+    /// In the search and in the favourites the guide of a channel stands above
+    /// the screen, which keeps its place.
+    @MainActor
+    func testTheGuideOfAHeldChannelStandsAboveTheSearchAndTheFavourites() throws {
+        let remote = XCUIRemote.shared
+        var app = launch("live-many", environment: ["FLUX_UI_SEARCH": "horizon info", "FLUX_UI_PLAYS": "1"])
+        func walk(_ picture: String, from channel: XCUIElement, logical: String, kept: XCUIElement) throws {
+            let guide = element("live-programme-guide", in: app), catcher = element("player-catcher", in: app)
+            holdAndPress("guide", in: app)
+            XCTAssertTrue(appears(guide))
+            Thread.sleep(forTimeInterval: 0.6)
+            retainScreenshot("guide-" + picture, in: app)
+            remote.press(.menu)
+            assertCondition("exists == false", on: guide, in: app)
+            assertFocus(channel, logical: logical, in: app)
+            XCTAssertTrue(appears(kept), "The guide left the screen that it was asked from.")
+            holdAndPress("guide", in: app)
+            let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide-channel-' AND hasFocus == true")).firstMatch
+            for _ in 0..<4 where !row.exists { remote.press(.left) }
+            remote.press(.select)
+            assertCondition("exists == false", on: guide, in: app)
+            assertFocus(catcher, in: app)
+            try waitForTheControlCenterHint()
+            remote.press(.menu)
+            assertCondition("exists == false", on: catcher, in: app)
+            XCTAssertTrue(appears(kept), "Back from the channel did not return to the screen it was chosen from.")
+            retainScreenshot("guide-" + picture + "-retour", in: app)
+        }
+        let found = element("live-channel-fixture-live-0", in: app)
+        assertFocus(found, logical: "fixture-live-0", in: app)
+        try walk("recherche", from: found, logical: "fixture-live-0", kept: element("search-kind-live", in: app))
+        assertFocus(found, logical: "fixture-live-0", in: app)
+        app.terminate()
+
+        app = launch("home-kept", environment: ["FLUX_UI_PLAYS": "1"])
+        defer { app.terminate() }
+        move(.right, to: element("navigation-tab-favorites", in: app), maximumPresses: 6, in: app)
+        remote.press(.select)
+        let kept = element("live-channel-fixture-guide-2", in: app)
+        if !appears(kept, timeout: 4) {
+            // The favourites open on the kind shown last: the channels are in the column.
+            let shelf = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'favorite-shelf-' AND identifier CONTAINS 'live'")).firstMatch
+            for _ in 0..<6 where !shelf.hasFocus { remote.press(.left) }
+            for _ in 0..<8 where !shelf.hasFocus { remote.press(.up) }
+            remote.press(.select)
+        }
+        XCTAssertTrue(appears(kept), "The favourite channels do not show.")
+        for _ in 0..<6 where !kept.hasFocus { remote.press(.right) }
+        let shelves = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'favorite-shelf-'")).firstMatch
+        let focused = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'live-channel-' AND hasFocus == true")).firstMatch
+        XCTAssertTrue(appears(focused), "The remote does not reach the favourite channels.")
+        let name = String(focused.identifier.dropFirst("live-channel-".count))
+        try walk("favoris", from: element("live-channel-" + name, in: app), logical: name, kept: shelves)
+        print("PASS: TV_REMOTE the guide of a held channel stood above the search and the favourites, and gave the remote back to both")
+    }
+
+    /// An episode that starts from its fiche offers the ones before it too:
+    /// the player had no video before that one.
+    @MainActor
+    func testAnEpisodeStartedFromItsFicheOffersTheEarlierOnes() {
+        let app = launch("series", environment: ["FLUX_UI_FRESH_OFFERS": "1", "FLUX_UI_UNWATCHED_SEASON": "1", "FLUX_UI_PLAYS": "1"])
+        defer { app.terminate() }
+        let offer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Marquer les épisodes précédents")).firstMatch
+        assertFocus(element("media-detail-play", in: app), in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(offer.waitForExistence(timeout: 8 * Self.patience), "An episode started from its fiche must offer the earlier ones.")
+        retainScreenshot("earlier-03-from-the-fiche", in: app)
+        print("PASS: TV_REMOTE an episode started from its fiche offered the earlier ones of its season")
     }
 
     /// A newly booted tvOS can reserve Menu while its temporary system hint is
@@ -6317,6 +6531,31 @@ final class TVRemoteNavigationTests: XCTestCase {
                 XCUIRemote.shared.press(.menu); Thread.sleep(forTimeInterval: 1.5)
             }
             for _ in 0..<3 { XCUIRemote.shared.press(.left) }
+        }
+    }
+
+    /// The remote among the keys and the cast of the fiche of a film.
+    @MainActor
+    func testMeasureMovingInsideTheFicheOfAFilm() throws {
+        try measureCost("inside the fiche of a film", "movie") {
+            for _ in 0..<3 {
+                for key in [XCUIRemote.Button.right, .right, .right, .left, .left, .left, .down, .right, .left, .up] {
+                    XCUIRemote.shared.press(key); Thread.sleep(forTimeInterval: 0.3)
+                }
+            }
+        }
+    }
+
+    /// The remote among the episodes and the seasons of the fiche of a series.
+    @MainActor
+    func testMeasureMovingInsideTheFicheOfASeries() throws {
+        try measureCost("inside the fiche of a series", "series") {
+            for key in [XCUIRemote.Button.right, .right] { XCUIRemote.shared.press(key); Thread.sleep(forTimeInterval: 0.4) }
+            for _ in 0..<3 {
+                for _ in 0..<5 { XCUIRemote.shared.press(.down); Thread.sleep(forTimeInterval: 0.3) }
+                for _ in 0..<5 { XCUIRemote.shared.press(.up); Thread.sleep(forTimeInterval: 0.3) }
+            }
+            for key in [XCUIRemote.Button.left, .left] { XCUIRemote.shared.press(key); Thread.sleep(forTimeInterval: 0.4) }
         }
     }
 

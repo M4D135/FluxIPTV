@@ -13,9 +13,11 @@ actor CatalogStore {
         let fetched: Date
         let items: [IPTVItem]
         let guideURL: URL?
-        /// Written as the versions before 0.9.71 wrote it: it is worth
-        /// writing again, the next launch then reads it ten times faster.
-        var isFormer = false
+        /// The seal of its file, where it was written as the versions before
+        /// 0.9.71 wrote it: it is worth writing again, the next launch then
+        /// reads it ten times faster.
+        var former: Data?
+        var isFormer: Bool { former != nil }
     }
 
     /// The list as it was written before 0.9.71.
@@ -130,7 +132,15 @@ actor CatalogStore {
         }
         guard let stored = try? JSONDecoder().decode(Stored.self, from: data),
               stored.version == Self.formerVersion, !stored.items.isEmpty else { return nil }
-        return Kept(fetched: stored.fetched, items: stored.items, guideURL: stored.guide.flatMap(URL.init(string:)), isFormer: true)
+        return Kept(fetched: stored.fetched, items: stored.items, guideURL: stored.guide.flatMap(URL.init(string:)), former: box.tag)
+    }
+    /// The seal of the file of a source as it is now, its last bytes.
+    private func seal(of id: UUID) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: file(id)) else { return nil }
+        defer { try? handle.close() }
+        guard let end = try? handle.seekToEnd(), end >= 16 else { return nil }
+        try? handle.seek(toOffset: end - 16)
+        return try? handle.readToEnd()
     }
 
     /// When the list was sealed, or nil when the device could not keep it: the list in memory stays usable.
@@ -161,10 +171,9 @@ actor CatalogStore {
     }
 
     /// Writes again a list of a former version, with the date that its provider gave it. Not over
-    /// one that came since.
+    /// one that came since: the seal tells it, a date does not where a clock was ahead.
     func renew(_ kept: Kept, id: UUID, secret: String) {
-        guard kept.isFormer, (UserDefaults.standard.object(forKey: Self.fetchedKey(id)) as? Date).map({ $0 <= kept.fetched }) ?? true,
-              FileManager.default.fileExists(atPath: file(id).path) else { return }
+        guard let former = kept.former, seal(of: id) == former else { return }
         write(kept.items, guideURL: kept.guideURL, id: id, secret: secret, fetched: kept.fetched)
     }
 

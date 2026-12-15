@@ -20,11 +20,13 @@ public struct PlaybackVariant: Identifiable, Equatable, Sendable {
 
 public enum PlaybackPlan {
     /// Share one bounded candidate list between playback and an explicit hand-off.
+    /// Four: a film may have two files and two addresses, those of its list
+    /// and those of its detail, and the last of them be the one that opens.
     public static func candidateURLs(_ urls: [URL]) -> [URL] {
         var seen = Set<URL>()
         return Array(urls.filter { url in
             (try? IPTVURL.validated(url.absoluteString)) != nil && seen.insert(url).inserted
-        }.prefix(3))
+        }.prefix(4))
     }
 
     public static func variants(urls: [URL]) -> [PlaybackVariant] {
@@ -69,18 +71,26 @@ public enum PlaybackPlan {
     }
 
     /// Prefer the latest movie detail, then the catalogue entry and its supplied alternatives.
-    public static func urls(server: URL, username: String, password: String, item: IPTVItem, liveExtension: String, titleInfo: IPTVTitleInfo? = nil) -> [URL] {
+    /// `older`: the list was read after that detail, which the device may have kept for weeks. It
+    /// then goes first, where it names the file.
+    public static func urls(server: URL, username: String, password: String, item: IPTVItem, liveExtension: String, titleInfo: IPTVTitleInfo? = nil,
+                            older: Bool = false) -> [URL] {
         guard !item.isSeriesCollection else { return [] }
-        var candidates: [URL] = []
+        var candidates: [URL] = [], told: [URL] = []
         if item.kind == .movie, let info = titleInfo {
             if let ext = info.playbackExtension, let updated = XtreamClient.streamURL(
                 server: server, username: username, password: password, item: item, movieExtension: ext
-            ) { candidates.append(updated) }
-            if let direct = info.directMediaURL { candidates.append(direct) }
+            ) { told.append(updated) }
+            if let direct = info.directMediaURL { told.append(direct) }
         }
+        let listGoesFirst = older && (item.fileExtension != nil || item.directURL != nil)
+        if !listGoesFirst { candidates = told }
         let standard = XtreamClient.streamURL(server: server, username: username, password: password, item: item, liveExtension: liveExtension)
-        if let standard { candidates.append(standard) }
-        if let direct = item.directURL, (try? IPTVURL.validated(direct.absoluteString)) != nil { candidates.append(direct) }
+        let direct = item.directURL.flatMap { (try? IPTVURL.validated($0.absoluteString)) != nil ? $0 : nil }
+        // A list that gives an address and names no file: that of its number is a guess.
+        let own = listGoesFirst && item.fileExtension == nil ? [direct, standard] : [standard, direct]
+        candidates += own.compactMap { $0 }
+        if listGoesFirst { candidates += told }
         if item.kind == .live, let alternate = XtreamClient.streamURL(
             server: server, username: username, password: password, item: item,
             liveExtension: liveExtension == "ts" ? "m3u8" : "ts"

@@ -18,6 +18,8 @@ struct PersonalLibraryPanel: View {
     @ObservedObject var library: IPTVLibrary
     @ObservedObject var playback: PlaybackController
     var item: IPTVItem? = nil
+    /// What its provider gave under its number when the title was chosen, where that was before this sheet.
+    var chosenMark: String?? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var message = ""
     @State private var name = ""
@@ -31,6 +33,8 @@ struct PersonalLibraryPanel: View {
     @State private var synopsis = ""
     @State private var artwork = ""
     @State private var tmdb = ""
+    /// The title as its provider gave it when this fiche opened.
+    @State private var titleMark: String?
 
     private var profile: PersonalProfile { library.personalProfile }
     var body: some View {
@@ -69,6 +73,7 @@ struct PersonalLibraryPanel: View {
         .onDisappear { library.personalPanelClosed() }
         .onAppear {
             library.personalPanelOpened()
+            if let item { titleMark = chosenMark ?? library.titleMark(of: item) }
             guard let item, let metadata = profile.overrides.first(where: { $0.id == item.id }) else { return }
             correctionTitle = metadata.title ?? ""; synopsis = metadata.synopsis ?? ""
             artwork = metadata.artworkURL ?? ""; tmdb = metadata.tmdbID ?? ""
@@ -176,9 +181,20 @@ struct PersonalLibraryPanel: View {
                 }
             }
             Section(personalText("Autoriser pour un profil enfant", "Allow for a child profile")) {
+                // The name that this profile gave it may be that of a title gone since: the child
+                // is allowed the one that its provider gives under this number.
+                if let given = library.providerTitle(id: item.id), given != item.name {
+                    Text(personalText("Chez le fournisseur : ", "At the provider: ") + given).font(.caption)
+                }
                 ForEach(library.personalDocument.profiles.filter(\.isChild)) { child in
                     let allowed = child.allowedIDs.contains(item.id)
                     Button((allowed ? "✓ " : "+ ") + child.name) {
+                        // The list came again since this fiche opened: its number may be another title's now.
+                        guard allowed || titleMark != nil && library.titleMark(of: item) == titleMark else {
+                            message = personalText("La liste a changé depuis l’ouverture de cette fiche : fermez-la et rouvrez-la avant d’autoriser ce titre.",
+                                                   "The list changed since this sheet opened: close it and open it again before allowing this title.")
+                            return
+                        }
                         attempt { try library.modifyProfiles { doc in
                             guard let n = doc.profiles.firstIndex(where: { $0.id == child.id }) else { return }
                             if allowed { doc.profiles[n].allowedIDs.remove(item.id) } else { doc.profiles[n].allowedIDs.insert(item.id) }

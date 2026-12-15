@@ -162,30 +162,114 @@ public struct CatalogVersions: Sendable {
     /// for what a child may open.
     public func continues(_ former: String, at id: String, certain: Bool = false) -> Bool {
         guard let item = rawItem(id: id), let before = Self.evidence(former) else { return false }
-        if let now = key(for: id).flatMap(Self.evidence) {
+        let now = key(for: id).flatMap(Self.evidence)
+        if let now {
             guard now.scope == before.scope else { return false }
-            if let number = now.number, number == before.number { return true }
+            // The same guide is not enough for a child, nor at all where it says nothing: the « 0 »
+            // that some providers give every channel without one.
+            if let number = now.number, number == before.number,
+               item.kind != .live || !certain && !Self.isPlaceholderGuide(number) {
+                // Two years under one number: for a child, the one is not the other.
+                if certain, let year = before.year,
+                   let other = now.year ?? CatalogQuery.year(item.details.year) ?? Self.title(of: item).year, year != other { return false }
+                return true
+            }
             if item.kind != .live, now.number != nil, before.number != nil { return false }
         }
         // A number says no name: its place is all that is left to go by.
         guard let name = before.name else { return !certain }
-        let current = Self.title(of: item).name
-        return current == name || current.hasPrefix(name + " ") || name.hasPrefix(current + " ")
+        let written = Self.title(of: item), current = written.name
+        // Two years that differ: another film, « Dune (1984) » and « Dune (2021) ».
+        if let year = before.year, let other = CatalogQuery.year(item.details.year) ?? written.year, year != other { return false }
+        // For a child, also the year that another version of its work gives it.
+        if certain, let year = before.year, let other = now?.year, year != other { return false }
+        if current == name { return true }
+        // A name that only begins as the former one may be another title as well: « Cars » and
+        // « Cars 2 », « Canal+ » and « Canal+ X ». Never for a child, nor under another guide.
+        guard !certain, before.number == nil || now?.number == nil else { return false }
+        return current.hasPrefix(name + " ") || name.hasPrefix(current + " ")
+    }
+    /// The year of a film or of a series: its own, or that of its work, which
+    /// another version of it may give.
+    static func year(of item: IPTVItem, key: String?) -> Int? {
+        CatalogQuery.year(item.details.year) ?? title(of: item).year ?? key.flatMap(evidence).flatMap { $0.year }
+    }
+    /// The number of TMDB of a title, where its provider gives one that can be.
+    static func tmdb(of item: IPTVItem) -> String? {
+        guard let tmdb = item.details.tmdbID?.trimmingCharacters(in: .whitespacesAndNewlines), !tmdb.isEmpty, tmdb.utf8.count <= 9,
+              tmdb.utf8.first != 48, tmdb.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        return tmdb
+    }
+    /// Whether two names that a provider gave the same number are those of one
+    /// title: what they say of its file, its picture and its language comes
+    /// and goes. For the titles that nothing else tells apart: one whose name
+    /// is only near, « Canal+ » and « Canal+ X », is another one.
+    public static func isSameTitle(_ former: String, _ now: String) -> Bool {
+        // « FR - », « 4K-FR - »: the label of its language, with the marks of its file.
+        let before = title(of: withoutLabel(former)), after = title(of: withoutLabel(now))
+        if let one = before.year, let other = after.year, one != other { return false }
+        // « |FR| TF1 », « FR| TF1 »: a label of language before its sign, which `title(of:)` leaves.
+        // A name whose first word is only like one, « En corps », keeps it.
+        func words(_ name: String) -> [String] {
+            let words = signedWords(name)
+            var rest: Substring = name[...]
+            rest = rest.drop(while: { $0.isWhitespace || $0 == "|" })
+            rest = rest.drop(while: { $0.isLetter })
+            rest = rest.drop(while: { $0.isWhitespace })
+            return rest.first == "|" && words.count > 1 && (languageLabels.contains(words[0]) || MediaLanguage.saysLanguage(words[0]))
+                ? Array(words.dropFirst()) : words
+        }
+        let one = words(before.name), other = words(after.name)
+        return one.isEmpty || other.isEmpty ? before.name == after.name : one == other
+    }
+    /// A name without the label before it, when that label only says its language and the marks
+    /// of its file: « 4K-FR - Dune » is « Dune »; « FR Gulli - HD » keeps its whole name.
+    private static func withoutLabel(_ name: String) -> String {
+        let bare = MediaLanguage.bareTitle(of: name)
+        guard bare != name, name.hasSuffix(bare),
+              plainWords(String(name.dropLast(bare.count))).allSatisfy({
+                  languageLabels.contains($0) || marks.contains($0) || MediaLanguage.saysLanguage($0)
+              }) else { return name }
+        return bare
+    }
+    /// The words of a name, and each « + » that it holds apart: « Canal+ » and « Canal + » alike,
+    /// « Ciné +1 » not « Ciné 1 ».
+    private static func signedWords(_ value: String) -> [String] {
+        var words: [String] = [], word = ""
+        for character in folded(value) {
+            if character.isLetter || character.isNumber { word.append(character); continue }
+            if !word.isEmpty { words.append(word); word = "" }
+            if character == "+" { words.append("+") }
+        }
+        if !word.isEmpty { words.append(word) }
+        return words
+    }
+    /// What a key says of its work: its year, its number of TMDB, the name that it was read from.
+    static func told(by key: String) -> (year: Int?, tmdb: String?, name: String?) {
+        guard let evidence = evidence(key) else { return (nil, nil, nil) }
+        return (evidence.year, evidence.number.flatMap { $0.hasPrefix("tmdb:") ? String($0.dropFirst(5)) : nil }, evidence.name)
+    }
+    /// What some providers write where a channel has no guide: it tells nothing of the channel.
+    static func isPlaceholderGuide(_ number: String) -> Bool {
+        guard number.hasPrefix("guide:") else { return false }
+        let guide = number.dropFirst(6).lowercased()
+        return guide.allSatisfy { $0 == "0" } || ["-", "null", "none", "nil", "n/a", "undefined"].contains(guide)
     }
     /// What a key tells of its work: the number of a film or the guide of a
-    /// channel, and the name it was read from.
-    private static func evidence(_ key: String) -> (scope: String, number: String?, name: String?)? {
+    /// channel, the name it was read from, and the year of a film.
+    private static func evidence(_ key: String) -> (scope: String, number: String?, name: String?, year: Int?)? {
         let parts = key.split(separator: "|", omittingEmptySubsequences: false)
         guard parts.count > 3 else { return nil }
         let scope = String(parts[0]) + "|" + String(parts[1]), first = parts[2]
-        if first.hasPrefix("tmdb:") { return (scope, String(first), nil) }
+        if first.hasPrefix("tmdb:") { return (scope, String(first), nil, parts.dropFirst(3).first { $0.hasPrefix("y:") }.flatMap { Int($0.dropFirst(2)) }) }
         // A name may hold the sign that parts a key.
         if first.hasPrefix("name:"), let end = parts.lastIndex(where: { $0.hasPrefix("edition:") }) {
-            return (scope, nil, String(parts[2..<end].joined(separator: "|").dropFirst(5)))
+            let year = parts[(end + 1)...].first { $0.hasPrefix("y:") }.flatMap { Int($0.dropFirst(2)) }
+            return (scope, nil, String(parts[2..<end].joined(separator: "|").dropFirst(5)), year)
         }
         if first.hasPrefix("guide:"),
            let end = parts.indices.dropFirst(4).first(where: { parts[$0] == LiveCountry.unknownCode || parts[$0].utf8.count == 2 && parts[$0].utf8.allSatisfy { (65...90).contains($0) } }) {
-            return (scope, String(first), parts[3..<end].joined(separator: "|"))
+            return (scope, String(first), parts[3..<end].joined(separator: "|"), nil)
         }
         return nil
     }
@@ -306,17 +390,16 @@ public struct CatalogVersions: Sendable {
                 guard !name.isEmpty else { return nil }
                 return Identity(base: prefix(of: item) + "guide:" + guide + "|" + name + place(of: item.group), year: nil, director: nil)
             }
-            let tmdb = item.details.tmdbID?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let validTMDB = tmdb.map { !$0.isEmpty && $0.utf8.count <= 9 && $0.utf8.first != 48 && $0.utf8.allSatisfy { (48...57).contains($0) } } ?? false
+            let tmdb = CatalogVersions.tmdb(of: item)
             var year = CatalogQuery.year(item.details.year)
             // Most lists/synthetic test catalogues have no identity evidence at all:
             // do not normalize every string just to find that out.
-            if !validTMDB && year == nil && !item.name.utf8.contains(where: { $0 == 40 || $0 == 91 }) { return nil }
+            if tmdb == nil && year == nil && !item.name.utf8.contains(where: { $0 == 40 || $0 == 91 }) { return nil }
             let written = title(of: item), name = written.name
             year = year ?? written.year
             guard !name.isEmpty else { return nil }
             let director = item.details.director.map(folded).flatMap { $0.isEmpty ? nil : $0 }
-            if let tmdb, validTMDB { return Identity(base: prefix(of: item) + "tmdb:" + tmdb + "|edition:" + edition(of: name), year: year, director: director) }
+            if let tmdb { return Identity(base: prefix(of: item) + "tmdb:" + tmdb + "|edition:" + edition(of: name), year: year, director: director) }
             guard let year else { return nil }
             return Identity(base: prefix(of: item) + "name:" + name + "|edition:" + edition(of: name), year: year, director: director)
         }
@@ -507,12 +590,21 @@ public struct CatalogVersionPreferences: Codable, Equatable, Sendable {
         return true
     }
     public mutating func removeSource(_ id: UUID) { choices = choices.filter { !$0.key.hasPrefix(id.uuidString + "|") } }
-    /// The versions chosen for works that the list names otherwise now.
-    @discardableResult public mutating func follow(_ renamed: [String: String]) -> Bool {
+    /// The versions chosen for works that the list names otherwise now. With
+    /// `versions`, a version chosen that the list still gives goes where it
+    /// stands: under its own key, it stays.
+    @discardableResult public mutating func follow(_ renamed: [String: String], in versions: CatalogVersions? = nil) -> Bool {
         var changed = false
-        for (former, key) in renamed where key.count <= 2000 {
-            guard let id = choices.removeValue(forKey: former) else { continue }
-            if choices[key] == nil { choices[key] = id }
+        for (former, key) in renamed {
+            guard let id = choices[former] else { continue }
+            var target = key
+            if let versions, versions.rawItem(id: id) != nil, let now = versions.key(for: id) {
+                if now == former { continue }
+                target = now
+            }
+            guard target.count <= 2000 else { continue }
+            choices.removeValue(forKey: former)
+            if choices[target] == nil { choices[target] = id }
             changed = true
         }
         return changed

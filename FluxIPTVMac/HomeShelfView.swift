@@ -320,7 +320,7 @@ struct HomeShelfView: View {
     let focus: FocusState<String?>.Binding
     let programme: (IPTVItem, Date) -> EPGProgramme?
     let activate: (HomeTile) -> Void
-    let hold: (IPTVItem) -> Void
+    let hold: (HomeTile) -> Void
     let hover: (HomeTile?) -> Void
 
     /// The room that a tile takes when it grows, out of the frame of the list.
@@ -405,7 +405,7 @@ struct HomeShelfView: View {
 
     private func button(_ tile: HomeTile, shape: HomeShelf.Shape) -> some View {
         let id = HomeTileFocus(place, tile.id).id
-        return FluxHoldButton(hold: tile.item.map { item in { hold(item) } }, action: { activate(tile) },
+        return FluxHoldButton(hold: tile.item.map { _ in { hold(tile) } }, action: { activate(tile) },
                               holdLabel: "Favoris et listes", holdHint: "Maintenir pour choisir les favoris et les listes.") {
             FluxFocused(id: id, logical: selected == id) { focused in
                 face(tile, shape: shape, focused: focused)
@@ -421,7 +421,7 @@ struct HomeShelfView: View {
         .contextMenu {
             if let item = tile.item {
                 Button(item.kind == .live ? "Regarder" : "Ouvrir", systemImage: "play.fill") { activate(tile) }
-                Button("Favoris et listes", systemImage: "star") { hold(item) }
+                Button("Favoris et listes", systemImage: "star") { hold(tile) }
             }
         }
         #endif

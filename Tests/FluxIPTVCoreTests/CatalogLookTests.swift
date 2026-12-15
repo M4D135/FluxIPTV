@@ -98,6 +98,18 @@ final class CatalogLookTests: XCTestCase {
         }
     }
 
+    /// Three rows of a list, two gaps and the margins that are drawn: 440
+    /// points from left to right. One under the other, they keep the half of a
+    /// gap above the first and under the last: 480.
+    func testATelephoneCountsItsOwnMargins() {
+        for (down, height) in [(false, 440.0), (true, 480.0)] {
+            let cells = CatalogCells(look: .list, spacing: .wide, compact: false, scale: 1, lean: false, caption: 100, touch: true, scrollsDown: down)
+            XCTAssertEqual(cells.rows(in: height + 10, columns: 2, width: 800), 3)
+            XCTAssertEqual(cells.rows(in: height - 1, columns: 2, width: 800), 2)
+            XCTAssertEqual(cells.height(rows: 3, columns: 2, width: 800), height)
+        }
+    }
+
     func testATelephoneHasOneColumnOfAList() {
         func columns(_ look: CatalogLook, width: Double, narrow: Bool) -> Int {
             CatalogCells(look: look, spacing: .tight, compact: false, scale: 1, lean: false, caption: 100, touch: true)

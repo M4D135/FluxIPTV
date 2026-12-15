@@ -155,22 +155,31 @@ class Extraction {
         return nil
     }
     
-    /// The same timestamp, as the page of the video says it: the script is
-    /// five times heavier, and most videos play without it.
-    class func extractSignatureTimestamp(fromHTML html: String) -> Int? {
+    /// The same timestamp, as the configuration of the page of the video says
+    /// it: the script is five times heavier, and most videos play without it.
+    class func extractSignatureTimestamp(from config: YtCfg) -> Int? {
         if let PLAYER_STS_OVERRIDE {
             return PLAYER_STS_OVERRIDE
         }
-        guard let name = html.range(of: "\"STS\":") else { return nil }
-        let digits = html[name.upperBound...].prefix(6).prefix { $0.isASCII && $0.isNumber }
-        return digits.count == 5 ? Int(digits) : nil
+        return config.STS?.value
     }
 
     struct YtCfg: Decodable {
         let VISITOR_DATA: String?
+        let STS: Timestamp?
         let INNERTUBE_CONTEXT: Context?
         let WEB_PLAYER_CONTEXT_CONFIGS: WebPlayerContextConfigs?
         
+        /// A number of days. Of another type, or another number, it is as if it were not
+        /// there: the rest still serves.
+        struct Timestamp: Decodable {
+            let value: Int?
+            init(from decoder: any Decoder) throws {
+                let given = try? decoder.singleValueContainer().decode(Int.self)
+                value = given.flatMap { (10_000..<100_000).contains($0) ? $0 : nil }
+            }
+        }
+
         struct Context: Decodable {
             let client: Client
             
@@ -199,18 +208,27 @@ class Extraction {
         var embeddedPlayerEncryptedHostFlags: String? {
             WEB_PLAYER_CONTEXT_CONFIGS?.WEB_PLAYER_CONTEXT_CONFIG_ID_EMBEDDED_PLAYER?.encryptedHostFlags
         }
+
+        /// What the page says last goes before what it said first, as in the page itself.
+        func completed(by former: YtCfg) -> YtCfg {
+            YtCfg(VISITOR_DATA: VISITOR_DATA ?? former.VISITOR_DATA,
+                  STS: STS?.value == nil ? former.STS : STS,
+                  INNERTUBE_CONTEXT: INNERTUBE_CONTEXT ?? former.INNERTUBE_CONTEXT,
+                  WEB_PLAYER_CONTEXT_CONFIGS: WEB_PLAYER_CONTEXT_CONFIGS ?? former.WEB_PLAYER_CONTEXT_CONFIGS)
+        }
     }
     
+    /// The configuration of a page, which may say it in several calls.
     class func extractYtCfg(from html: String) throws -> YtCfg {
-        if #available(iOS 16.0, macOS 13.0, watchOS 9.0, tvOS 16.0, *) {
-            let regex = #/ytcfg\.set\s*\(\s*(?={)/#
-            let cfg = try parseForObject(YtCfg.self, html: html, precedingRegex: regex)
-            return cfg
-        } else {
-            let regex = NSRegularExpression(#"ytcfg\.set\s*\(\s*"#)
-            let cfg = try parseForObject(YtCfg.self, html: html, precedingRegex: regex)
-            return cfg
+        let calls = NSRegularExpression(#"ytcfg\.set\s*\(\s*(?=\{)"#).allMatches(in: html)
+        var said: [YtCfg] = []
+        for call in calls {
+            // A trailer given up meanwhile stops it.
+            if Task.isCancelled { throw CancellationError() }
+            if let one = try? parseForObjectFromStartpoint(YtCfg.self, html: html, startPoint: call.end) { said.append(one) }
         }
+        guard let first = said.first else { throw YouTubeKitError.htmlParseError }
+        return said.dropFirst().reduce(first) { $1.completed(by: $0) }
     }
     
     /// Parses input html to find the end of a JavaScript object.
@@ -254,7 +272,8 @@ class Extraction {
     
     /// Parses input html to find the end of a JavaScript object.
     class func findObjectFromStartpoint(html fullHTML: String, startPoint: String.Index) throws -> String {
-        let html = String(fullHTML[startPoint...])
+        // The rest of the page, without a copy of it.
+        let html = fullHTML[startPoint...]
         guard ["{", "["].contains(html.first ?? " ") else {
             throw YouTubeKitError.htmlParseError
         }
@@ -285,7 +304,9 @@ class Extraction {
             // strings require special context handling because they can contain context openers and closers
             if currentContext == "\"" {
                 if currentChar == "\\" {
-                    i = html.index(i, offsetBy: 2)
+                    // A page cut just after the sign holds no object.
+                    guard let after = html.index(i, offsetBy: 2, limitedBy: endIndex) else { throw YouTubeKitError.htmlParseError }
+                    i = after
                     continue
                 }
             } else {

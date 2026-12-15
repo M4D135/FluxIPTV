@@ -83,6 +83,18 @@ final class ArtworkMissesTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    /// Two frames ask for the same picture: its server said it once, and it is
+    /// asked for again a day later, not a week later.
+    func testTwoAnswersAtOnceCountForOne() {
+        let days = Days(), misses = ArtworkMisses(today: { days.day })
+        misses.record(.gone, for: logo); misses.record(.gone, for: logo); misses.record(.gone, for: logo)
+        days.day += 86_400 + 60
+        XCTAssertFalse(misses.holds(logo))
+        misses.record(.gone, for: logo)
+        days.day += 2 * 86_400
+        XCTAssertTrue(misses.holds(logo))
+    }
+
     func testAClockSetBackHidesNothing() {
         let file = place(), days = Days()
         defer { try? FileManager.default.removeItem(at: file) }

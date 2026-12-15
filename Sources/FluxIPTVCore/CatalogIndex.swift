@@ -86,16 +86,18 @@ public struct CatalogItems: RandomAccessCollection, Equatable, ExpressibleByArra
 
     /// The positions of the titles that say when they came, the last ones
     /// first, and those of one day in their order; with `undated`, the others
-    /// after them. The titles are looked at where they stand, and put in
-    /// order in one go: there are sixty thousand of them, at each launch.
+    /// too, as if they had come on the very first day. The titles are looked
+    /// at where they stand, and put in order in one go: there are sixty
+    /// thousand of them, at each launch.
     func latestFirst(undated: Bool = false) -> [Int32] {
-        var days = [Int32](repeating: -1, count: count), last: Int32 = -1
+        let none: Int32 = undated ? 0 : -1
+        var days = [Int32](repeating: none, count: count), last = none
         for position in 0..<count {
             guard let day = storage[Int(place(position))].addedOn else { continue }
             days[position] = Int32(day)
             last = Swift.max(last, Int32(day))
         }
-        guard last >= 0 || undated else { return [] }
+        guard last >= 0 else { return [] }
         // Where the titles of each day begin: the last day at 0, those
         // without a day at the end.
         var starts = [Int](repeating: 0, count: Int(last) + 3)
@@ -1143,34 +1145,41 @@ extension CatalogIndex {
         }
         for id in ids { if let place = all.places[id] { take(place) } }
         var adult: [String: Bool] = [:]
-        /// The first `limit` of those that are worth it, among the titles of
-        /// `kind` at `positions`.
-        func places(_ kind: IPTVMediaKind, _ positions: some Sequence<Int32>, limit: Int = .max) -> [Int32] {
-            let titles = unfiltered(kind).all.items, wanted = codes[kind] ?? []
+        /// The titles of `kind` that the catalogue shows: of a work in several
+        /// languages, the version in the one that its user keeps.
+        func shown(_ kind: IPTVMediaKind) -> CatalogItems {
+            guard let wanted = codes[kind], !wanted.isEmpty else { return unfiltered(kind).all.items }
+            return ((try? matching(kind: kind, search: "", countryCodes: wanted)) ?? CatalogResults(kind: kind)).all.items
+        }
+        /// The first `limit` of those that are worth it, among `titles` at `positions`.
+        func places(_ titles: CatalogItems, _ positions: some Sequence<Int32>, limit: Int = .max) -> [Int32] {
             var found: [Int32] = []
-            for position in positions {
+            for (n, position) in positions.enumerated() {
                 guard found.count < limit else { break }
+                // A preparation given up goes no further.
+                if n & 1023 == 1023, Task.isCancelled { break }
                 let place = titles.place(Int(position)), group = items[Int(place)].group
                 let hidden = adult[group] ?? AdultCategory.matches(group)
                 adult[group] = hidden
-                guard !hidden else { continue }
-                if !wanted.isEmpty {
-                    let language = languageCodes[Int(languageOfPlace[Int(place)])]
-                    guard kind == .live ? liveCountryByGroup[group].map(wanted.contains) ?? false : !language.isEmpty && wanted.contains(language) else { continue }
-                }
-                found.append(place)
+                if !hidden { found.append(place) }
             }
             return found
         }
         func latest(_ kind: IPTVMediaKind) -> [Int32] {
             guard everything || isDated(kind) else { return [] }
-            return places(kind, unfiltered(kind).all.items.latestFirst(undated: true), limit: everything ? .max : newest)
+            let titles = shown(kind)
+            return places(titles, titles.latestFirst(undated: true), limit: everything ? .max : newest)
         }
-        let films = latest(.movie), series = latest(.series)
+        let films = latest(.movie)
+        guard !Task.isCancelled else { return [] }
+        let series = latest(.series)
+        guard !Task.isCancelled else { return [] }
         if isDated(.movie) { films.prefix(newest).forEach(take) }
         if isDated(.series) { series.prefix(newest).forEach(take) }
         guard everything else { return order }
-        places(.live, 0..<Int32(unfiltered(.live).all.items.count)).forEach(take)
+        let channels = shown(.live)
+        places(channels, 0..<Int32(channels.count)).forEach(take)
+        guard !Task.isCancelled else { return [] }
         // Both are in order already: the last day first, the series before
         // the films of the same day.
         func day(_ place: Int32) -> UInt16 { items[Int(place)].addedOn ?? 0 }

@@ -111,11 +111,19 @@ final class PublicYouTubeHTTPTests: XCTestCase {
         }
     }
 
-    func testTheTimestampIsReadFromThePage() {
-        XCTAssertEqual(Extraction.extractSignatureTimestamp(fromHTML: #"ytcfg.set({"SERVER":"x","STS":20431,"X":1});"#), 20431)
-        XCTAssertNil(Extraction.extractSignatureTimestamp(fromHTML: #"ytcfg.set({"SERVER":"x"});"#))
-        XCTAssertNil(Extraction.extractSignatureTimestamp(fromHTML: #""STS":204312345"#), "Another number than a day.")
-        XCTAssertNil(Extraction.extractSignatureTimestamp(fromHTML: #""STS":null"#))
+    func testTheTimestampIsReadFromThePage() throws {
+        func timestamp(_ html: String) throws -> Int? { try Extraction.extractSignatureTimestamp(from: Extraction.extractYtCfg(from: html)) }
+        XCTAssertEqual(try timestamp(#"ytcfg.set({"SERVER":"x","STS":20431,"X":1});"#), 20431)
+        XCTAssertEqual(try timestamp(#"<script>var other={"STS":12345};</script><script>ytcfg.set({"VISITOR_DATA":"v","STS":20431});</script>"#), 20431,
+                       "That of the player, not the first number of the page.")
+        XCTAssertEqual(try timestamp(#"ytcfg.set({"VISITOR_DATA":"v"});ytcfg.set("X",1);ytcfg.set({"STS":20431});ytcfg.set({"STS":null});"#), 20431,
+                       "The page may say its configuration in several calls.")
+        XCTAssertEqual(try Extraction.extractYtCfg(from: #"ytcfg.set({"VISITOR_DATA":"v"});ytcfg.set({"STS":20431});"#).visitorData, "v")
+        XCTAssertEqual(try timestamp(#"ytcfg.set({"STS":20431});ytcfg.set({"VISITOR_DATA":"v\"#), 20431, "A page cut inside a later call.")
+        XCTAssertNil(try timestamp(#"ytcfg.set({"SERVER":"x"});"#))
+        XCTAssertNil(try timestamp(#"ytcfg.set({"STS":204312345});"#), "Another number than a day.")
+        XCTAssertNil(try timestamp(#"ytcfg.set({"STS":null});"#))
+        XCTAssertNil(try timestamp(#"ytcfg.set({"STS":"20431","VISITOR_DATA":"v"});"#))
         XCTAssertEqual(Extraction.extractSignatureTimestamp(fromJS: "a={signatureTimestamp:20431,b:1}"), 20431)
     }
 }

@@ -16,9 +16,10 @@ extension EnvironmentValues {
 
 struct ProgrammeGuideRequest: Identifiable {
     let id = UUID()
-    let channels: CatalogSlice
+    /// The channels on screen, or all of them. They are read as the guide is drawn: the list may
+    /// come again while it is open.
+    let listed: Bool
     let initial: IPTVItem?
-    var startsOnChannel = false
 }
 
 /// Bridges focus and keyboard commands between `FluxScreen` (column/player) and
@@ -26,14 +27,21 @@ struct ProgrammeGuideRequest: Identifiable {
 @MainActor @Observable final class ProgrammeGuideController {
     var active = false
     var enterNonce = 0
+    /// The channel asked for, which goes before the one that the guide was on.
+    @ObservationIgnored private var asked: String?
     @ObservationIgnored var actionHandler: ((RemoteAction) -> Bool)?
     #if os(macOS)
     @ObservationIgnored var returningDirection: ((RemoteAction) -> Bool)?
     #endif
 
-    func enterGrid() {
+    func enterGrid(on channel: String? = nil) {
+        asked = channel
         active = true
         enterNonce += 1
+    }
+    func takeAsked() -> String? {
+        defer { asked = nil }
+        return asked
     }
 
     func leave() {
@@ -142,6 +150,8 @@ struct ProgrammeGuideView: View {
     var mode: Mode = .embedded
     var filterTitle: String? = nil
     var sliceToken: String = ""
+    /// The list that these channels come from: it may come again behind the guide.
+    var listRevision: UUID? = nil
     var controller: ProgrammeGuideController? = nil
     var onExitToColumn: (() -> Void)? = nil
     #if os(macOS) && FLUX_CATALOG_UI_TESTING
@@ -175,7 +185,7 @@ struct ProgrammeGuideView: View {
     @State private var anchorWindowStart = Self.halfHour(containing: Date(), calendar: .current)
     @State private var highlighted: Listing?
     private struct ArchiveWindow: Equatable {
-        var channel: String?
+        var channel: IPTVItem?
         var revision: Int
         var today: Date
     }
@@ -261,7 +271,7 @@ struct ProgrammeGuideView: View {
         let todayStart = calendar.startOfDay(for: now)
         let horizonEnd = calendar.date(byAdding: .day, value: 7, to: todayStart) ?? todayStart.addingTimeInterval(7 * 86400)
         var sample: [IPTVItem] = []
-        if let ch = highlighted?.channel ?? initial { sample.append(ch) }
+        if let heldChannel { sample.append(heldChannel) }
         for index in viewport.visibleIndices.sorted().prefix(16) where channels.items.indices.contains(index) {
             let item = channels.items[index]
             if !sample.contains(where: { $0.id == item.id }) { sample.append(item) }
@@ -437,6 +447,7 @@ struct ProgrammeGuideView: View {
         .onChange(of: sliceToken) { _, _ in
             handleChannelsChanged()
         }
+        .onChange(of: listRevision) { _, _ in channelsRenewed() }
         #if os(macOS)
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .space, .escape], phases: [.down, .repeat]) { press in
             // Only handle directly when running standalone (e.g. Mac fixture host without FluxScreen controller).
@@ -497,10 +508,11 @@ struct ProgrammeGuideView: View {
         }
         .fluxSheet(isPresented: $searchingGuide, onDismiss: {
             searchSnapshot = []; searchMatches = []
-            if let selected = searchSelection, channels.item(id: selected.channel.id) == selected.channel {
+            // Found in what the guide had when it was asked: the programme may have gone since.
+            if let selected = searchSelection, channels.item(id: selected.channel.id) == selected.channel, let now = present(selected) {
                 searchSelection = nil
-                openDetail(selected)
-            } else { focus = .search }
+                openDetail(now)
+            } else { searchSelection = nil; focus = .search }
         }) { programmeSearch }
         .onChange(of: library.selectedSourceID) { _, _ in
             searchSelection = nil; searchingGuide = false
@@ -512,13 +524,16 @@ struct ProgrammeGuideView: View {
         }
     }
 
+    /// The channel that the guide is on, as the list now has it.
+    private var heldChannel: IPTVItem? { (highlighted?.channel ?? initial).flatMap { channels.item(id: $0.id) } }
+
     private var archiveWindow: ArchiveWindow {
-        ArchiveWindow(channel: (highlighted?.channel ?? initial ?? channels.items.first)?.id,
+        ArchiveWindow(channel: heldChannel ?? channels.items.first,
                       revision: library.guideRevision, today: calendar.startOfDay(for: Date()))
     }
 
     private func updateArchiveDays() async {
-        guard let channel = highlighted?.channel ?? initial ?? channels.items.first, let days = channel.catchup?.days, days > 0 else {
+        guard let channel = heldChannel ?? channels.items.first, let days = channel.catchup?.days, days > 0 else {
             if !pastGuideDays.isEmpty { pastGuideDays = [] }
             return
         }
@@ -805,6 +820,7 @@ struct ProgrammeGuideView: View {
 
     private struct TimetableKey: Equatable {
         let sliceToken: String
+        let listRevision: UUID?
         let channelCount: Int
         let rowStart: Int
         let rowEnd: Int
@@ -827,20 +843,17 @@ struct ProgrammeGuideView: View {
         let windowStart: Date
         let minute: Int
         let accent: Color
-    }
-
-    /// The minute that the rows are drawn for. Far from the hours shown none
-    /// of them goes on nor ends: they are not drawn again for the clock.
-    private func rowMinute(_ now: Date) -> Int {
-        let near = now >= windowStart.addingTimeInterval(-12 * 3600) && now < windowEnd.addingTimeInterval(12 * 3600)
-        return near ? Int(now.timeIntervalSinceReferenceDate / 60) : 0
+        /// A move goes to the next channel of the list that the row was drawn from.
+        let sliceToken: String
+        let listRevision: UUID?
     }
 
     private func timetable(now: Date) -> some View {
         let rows = rowWindowRange
-        let minute = rowMinute(now)
+        let minute = Int(now.timeIntervalSinceReferenceDate / 60)
         let listKey = TimetableKey(
             sliceToken: sliceToken,
+            listRevision: listRevision,
             channelCount: channels.items.count,
             rowStart: rows.lowerBound,
             rowEnd: rows.upperBound,
@@ -898,10 +911,14 @@ struct ProgrammeGuideView: View {
                             ForEach(rows, id: \.self) { index in
                                 let channel = channels.items[index]
                                 let programmes = visibleProgrammes(channel)
+                                // The clock draws again the rows where something is on, and the
+                                // one where it has just ended.
+                                let onAir = programmes.contains { $0.start <= now && now < $0.end }
                                 let row = RowKey(channel: channel, programmes: programmes,
                                                  missing: programmes.isEmpty ? library.programmesMissing(for: channel) : nil,
                                                  favorite: library.isFavorite(channel), windowStart: windowStart,
-                                                 minute: minute, accent: themeAccent)
+                                                 minute: onAir ? minute : 0, accent: themeAccent,
+                                                 sliceToken: sliceToken, listRevision: listRevision)
                                 FluxStable(row) { channelRow(row, now: now) }.equatable()
                                     .onAppear { channelRowVisibilityChanged(index, visible: true) }
                                     .onDisappear { channelRowVisibilityChanged(index, visible: false) }
@@ -919,15 +936,14 @@ struct ProgrammeGuideView: View {
                 }
                 .onChange(of: library.guideStatus) { _, status in
                     if status == .ready, !startsOnChannel, !viewport.remoteMoved, highlighted?.programme == nil,
-                       let channel = highlighted?.channel ?? initial,
-                       channels.item(id: channel.id) != nil {
+                       let channel = heldChannel {
                         preferCurrent(on: channel, now: Date(), claimFocus: isActive)
                     }
                 }
                 .onChange(of: library.guideRevision) { _, _ in
+                    programmesRenewed()
                     if !startsOnChannel, !viewport.remoteMoved, highlighted?.programme == nil,
-                       let channel = highlighted?.channel ?? initial,
-                       channels.item(id: channel.id) != nil,
+                       let channel = heldChannel,
                        library.currentProgramme(for: channel) != nil {
                         preferCurrent(on: channel, now: Date(), claimFocus: isActive)
                     }
@@ -941,7 +957,7 @@ struct ProgrammeGuideView: View {
                     }
                 }
                 .onChange(of: windowStart) { _, _ in
-                    guard let channel = highlighted?.channel ?? initial ?? channels.items.first else { return }
+                    guard let channel = heldChannel ?? channels.items.first else { return }
                     let shows = visibleProgrammes(channel)
                     let staysOnChannel = highlighted?.programme == nil
                     let chosen: EPGProgramme?
@@ -990,8 +1006,9 @@ struct ProgrammeGuideView: View {
     private func enterInitialFocus(now: Date, reader: ScrollViewProxy? = nil) {
         viewport.remoteMoved = false
         viewport.followsProgrammes = false
-        guard let channel = (highlighted?.channel).flatMap({ channels.item(id: $0.id) })
-                ?? initial.flatMap({ channels.item(id: $0.id) })
+        let asked = controller?.takeAsked().flatMap { channels.item(id: $0) }
+        if asked != nil { detail = nil; returnToListing = nil }
+        guard let channel = asked ?? heldChannel ?? initial.flatMap({ channels.item(id: $0.id) })
                 ?? channels.items.first else { return }
         if let idx = channels.index(of: channel.id) {
             ensureRowWindowCovers(idx)
@@ -1000,9 +1017,9 @@ struct ProgrammeGuideView: View {
             }
         }
         scheduleVisibleProgrammesFetch(priority: channel, immediate: true)
-        if let existing = highlighted, channels.item(id: existing.channel.id) != nil {
-            if existing.programme == nil && !startsOnChannel, let found = programme(on: existing.channel, at: cursorTime) {
-                let updated = Listing(channel: existing.channel, programme: found)
+        if let existing = highlighted, existing.channel.id == channel.id {
+            if existing.programme == nil && !startsOnChannel, let found = programme(on: channel, at: cursorTime) {
+                let updated = Listing(channel: channel, programme: found)
                 highlighted = updated
                 if isActive { claimFocus(.listing(updated)) }
             } else if isActive {
@@ -1101,6 +1118,55 @@ struct ProgrammeGuideView: View {
         #endif
     }
 
+    /// The same choice of channels, in a list that came again: the remote stays
+    /// where it is, and the programmes of those that show now are asked for.
+    private func channelsRenewed() {
+        guard let held = highlighted, let index = channels.index(of: held.channel.id) else { handleChannelsChanged(); return }
+        ensureRowWindowCovers(index)
+        let channel = channels.items[index]
+        let listing = renewed(held) ?? Listing(channel: channel, programme: programme(on: channel, at: cursorTime))
+        let onGrid = if case .listing = navigationFocus { true } else { false }
+        let opened = detail
+        detail = opened.flatMap(renewed)
+        returnToListing = returnToListing.flatMap(renewed)
+        if listing != held { highlighted = listing }
+        if isActive, listing != held && onGrid || opened != nil && detail == nil { claimFocus(.listing(listing)) }
+        scheduleVisibleProgrammesFetch(priority: channel, immediate: true)
+    }
+    /// A programme of a list that came again; nil where its channel is gone, or is another one:
+    /// what the former one broadcast is not to be seen again on it.
+    private func renewed(_ listing: Listing) -> Listing? {
+        guard let channel = channels.item(id: listing.channel.id),
+              OnDemandChannelGuide.sharesProgrammes(channel, listing.channel) else { return nil }
+        return Listing(channel: channel, programme: listing.programme)
+    }
+    /// A programme as the guide gives it now; nil where its hours changed, or it went. What the
+    /// device kept shows first, and its provider may have moved it since.
+    private func present(_ listing: Listing) -> Listing? {
+        guard let programme = listing.programme else { return listing }
+        // Its hours say its place, and its title that it is still the same one there.
+        let now = library.programmes(for: listing.channel, from: programme.start, before: programme.end, limit: 16)
+            .first { $0.id == programme.id && $0.end == programme.end && $0.title == programme.title }
+        return now.map { Listing(channel: listing.channel, programme: $0) }
+    }
+    /// The programmes came again: one held whose hours changed is no longer held, nor its fiche open.
+    private func programmesRenewed() {
+        let opened = detail, back = returnToListing
+        let openedNow = opened.flatMap(present), backNow = back.flatMap(present)
+        if openedNow != opened { detail = openedNow }
+        if backNow != back { returnToListing = backNow }
+        let closed = opened != nil && openedNow == nil
+        guard let held = highlighted, held.programme != nil else {
+            if isActive, closed, let held = highlighted { claimFocus(.listing(held)) }
+            return
+        }
+        let listing = present(held) ?? Listing(channel: held.channel, programme: programme(on: held.channel, at: cursorTime))
+        if listing != held { highlighted = listing }
+        // The remote that went to the days, or to the search, stays there.
+        let onGrid = if case .listing = navigationFocus { true } else { false }
+        if isActive, listing.selectionKey != held.selectionKey && onGrid || closed { claimFocus(.listing(listing)) }
+    }
+
     private func handleChannelsChanged() {
         viewport.visibleIndices.removeAll()
         rowWindowStart = 0
@@ -1110,14 +1176,7 @@ struct ProgrammeGuideView: View {
             highlighted = nil
             return
         }
-        let target: IPTVItem
-        if let current = highlighted?.channel, channels.item(id: current.id) != nil {
-            target = current
-        } else if let initChannel = initial, channels.item(id: initChannel.id) != nil {
-            target = initChannel
-        } else {
-            target = first
-        }
+        let target = heldChannel ?? initial.flatMap { channels.item(id: $0.id) } ?? first
         scheduleVisibleProgrammesFetch(priority: target, immediate: true)
         preferCurrent(on: target, now: Date(), claimFocus: isActive)
     }
@@ -1649,9 +1708,8 @@ struct ProgrammeGuideView: View {
     }
 
     private func replayItem(_ listing: Listing) -> IPTVItem? {
-        guard let programme = listing.programme, let channel = channels.item(id: listing.channel.id),
-              channel.sourceID == listing.channel.sourceID else { return nil }
-        return library.catchupItem(for: channel, programme: programme)
+        guard let listing = renewed(listing).flatMap(present), let programme = listing.programme else { return nil }
+        return library.catchupItem(for: listing.channel, programme: programme)
     }
 
     private func watchReplay(_ listing: Listing) {
@@ -1877,13 +1935,20 @@ private extension View {
 struct MobileProgrammeSearch: View {
     @EnvironmentObject private var library: IPTVLibrary
     @Environment(\.dismiss) private var dismiss
+    /// What the library tells of its programmes: they come after the sheet.
+    @ObservedObject var progress: GuideProgress
     let channel: IPTVItem
     let watch: (IPTVItem) -> Void
     @State private var date = Date()
     @State private var query = ""
     @State private var liveURLs: [URL] = []
+    @State private var asked: Int?
+    /// The channel as the list gives it now: it may come again with other days to see again.
+    @State private var renewedChannel: IPTVItem?
+    private var shown: IPTVItem { renewedChannel ?? channel }
 
     var body: some View {
+        let channel = shown
         let start = Calendar.current.startOfDay(for: date)
         let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
         let programmes = library.programmes(for: channel, from: start, before: end, limit: 256)
@@ -1917,13 +1982,25 @@ struct MobileProgrammeSearch: View {
             .toolbar { Button("Fermer") { dismiss() } }
         }
         .task(id: channel.id) {
-            guard library.mayOpen(channel) else { dismiss(); return }
-            liveURLs = (try? library.playbackURLs(for: channel)) ?? []
-            library.wantProgrammes(for: [channel])
+            // The channel as the list gives it now: gone, or another one at its number, its programmes close.
+            guard let now = library.shownItem(id: channel.id), OnDemandChannelGuide.sharesProgrammes(now, channel), library.mayOpen(now) else { dismiss(); return }
+            if now != channel { renewedChannel = now }
+            liveURLs = (try? library.playbackURLs(for: now)) ?? []
+            asked = library.wantProgrammes(for: [now])
             await library.monitorGuide()
         }
+        // Nobody reads them any more: they are not asked for again.
+        .onDisappear { if let asked { library.endProgrammes(asked) } }
         .onChange(of: library.personalSession) { _, _ in dismiss() }
         .onChange(of: library.selectedSourceID) { _, _ in dismiss() }
+        // The list came again: a channel that went, or whose place another one took, closes its programmes.
+        .onChange(of: library.guideChannels.revision) { _, _ in
+            guard let now = library.shownItem(id: channel.id), OnDemandChannelGuide.sharesProgrammes(now, channel) else { dismiss(); return }
+            // The same channel with something else: its days and its addresses as they are now.
+            guard now != shown else { return }
+            renewedChannel = now
+            liveURLs = (try? library.playbackURLs(for: now)) ?? []
+        }
     }
 }
 #endif

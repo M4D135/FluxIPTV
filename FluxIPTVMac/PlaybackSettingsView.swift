@@ -327,7 +327,7 @@ struct PlaybackSettingsView: View {
         #else
         #if os(iOS)
         .fluxSheet(item: $mobileProgrammeChannel) { channel in
-            MobileProgrammeSearch(channel: channel) { replay in
+            MobileProgrammeSearch(progress: library.guideProgress, channel: channel) { replay in
                 guard library.mayOpen(replay), let urls = try? library.playbackURLs(for: replay), !urls.isEmpty else { return }
                 mobileProgrammeChannel = nil
                 playback.play(replay, urls: urls)

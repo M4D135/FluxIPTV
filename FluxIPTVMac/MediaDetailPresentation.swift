@@ -76,6 +76,8 @@ struct MediaDetailPresentation: View {
     @State private var trailerPlan: TrailerPlan?
     @State private var seasons: [IPTVSeason] = []
     @State private var selectedEpisodeID: String?
+    /// The rail is to come to the selected episode, whose card took the place of another one.
+    @State private var railAsked = 0
     /// What the episodes were last opened for.
     @State private var openedFor: String?
     @State private var seasonLoading = false
@@ -327,10 +329,19 @@ struct MediaDetailPresentation: View {
             // The episodes of the provider replace those the device kept: the one chosen stays
             // chosen, by its number if its provider names it otherwise.
             let chosen = selectedEpisode
+            let held = chosen.map { focusedID == "episode:" + $0.id } ?? false
             seasons = value
             if !episodes.contains(where: { $0.id == selectedEpisodeID }) {
                 selectedEpisodeID = (episodes.first { $0.episodeNumber != nil && $0.episodeNumber == chosen?.episodeNumber && $0.seasonNumber == chosen?.seasonNumber }
                                      ?? episodes.first)?.id
+                // Its card goes with its name: the remote goes to the one that takes its place.
+                if held, let id = selectedEpisodeID {
+                    setFocus("episode:" + id)
+                    #if os(tvOS)
+                    railAsked &+= 1
+                    claimFocus()
+                    #endif
+                }
             }
         }
         .onChange(of: titleCredits.cast.isEmpty) { _, empty in
@@ -2247,6 +2258,11 @@ extension MediaDetailPresentation {
                         reader.scrollTo(id, anchor: .center)
                     }
                     #endif
+                    // The card that takes the place of another one may stand far from it, and
+                    // is not built until the rail comes to it.
+                    .onChange(of: railAsked) { _, _ in
+                        if let id = selectedEpisode?.id { reader.scrollTo(id, anchor: .center) }
+                    }
                     .onChange(of: selectedSeason?.number) { _, _ in
                         if let id = selectedEpisode?.id { reader.scrollTo(id, anchor: .center) }
                     }
@@ -2433,8 +2449,9 @@ actor FilmCastDirectory {
         let person: Person
     }
     private let session = URLSession(configuration: .ephemeral)
-    /// The names being asked for, once each, and two at a time.
+    /// The names being asked for, once each, and two at a time; how many wait for each.
     private var asking: [String: Task<URL?, Never>] = [:]
+    private var waiting: [String: Int] = [:]
     private let gate = ArtworkGate(limit: 2)
     /// It refused, or did not answer: no name is asked for until then.
     private var resting = Date.distantPast
@@ -2444,11 +2461,14 @@ actor FilmCastDirectory {
             text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
                 .filter { $0.isLetter || $0.isNumber }
         }
-        let key = normalized(name)
-        guard !key.isEmpty, name.count <= 100, name.rangeOfCharacter(from: CharacterSet(charactersIn: "/@?=:#")) == nil else { return nil }
+        let wanted = normalized(name)
+        // Two names that differ by an accent or a space may be two persons: what
+        // was answered for the one is not kept for the other.
+        let key = name.precomposedStringWithCanonicalMapping.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !wanted.isEmpty, name.count <= 100, name.rangeOfCharacter(from: CharacterSet(charactersIn: "/@?=:#")) == nil else { return nil }
         func safe(_ image: URL?) -> URL? { image?.scheme == "https" && image?.host == "static.tvmaze.com" ? image : nil }
         if let known = Self.memory.address(of: key) { return safe(known) }
-        if let running = asking[key] { return await running.value }
+        if let running = asking[key] { return await wait(for: running, key: key) }
         guard resting < Date() else { return nil }
         var address = URLComponents(string: "https://api.tvmaze.com/search/people")!
         address.queryItems = [URLQueryItem(name: "q", value: name)]
@@ -2465,15 +2485,29 @@ actor FilmCastDirectory {
                 resting = Date().addingTimeInterval(60)
                 return nil
             }
-            let exact = hits.filter { normalized($0.person.name) == key }
+            let exact = hits.filter { normalized($0.person.name) == wanted }
             let image = safe(exact.count == 1 ? exact[0].person.image?.medium : nil)
             Self.memory.keep(image, of: key)
             return image
         }
         asking[key] = task
-        let image = await withTaskCancellationHandler(operation: { await task.value }, onCancel: { task.cancel() })
-        asking[key] = nil
+        let image = await wait(for: task, key: key)
+        if asking[key] == task { asking[key] = nil; waiting[key] = nil }
         return image
+    }
+    /// The question stops with the last one who waits for its answer.
+    private func wait(for task: Task<URL?, Never>, key: String) async -> URL? {
+        waiting[key, default: 0] += 1
+        return await withTaskCancellationHandler(operation: { await task.value }, onCancel: {
+            Task { await self.leave(task, key: key) }
+        })
+    }
+    private func leave(_ task: Task<URL?, Never>, key: String) {
+        guard asking[key] == task, let count = waiting[key] else { return }
+        guard count <= 1 else { waiting[key] = count - 1; return }
+        // Another fiche that asks from now on asks anew, and not for the answer given up here.
+        asking[key] = nil; waiting[key] = nil
+        task.cancel()
     }
 }
 

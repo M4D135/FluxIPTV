@@ -149,6 +149,14 @@ public struct MediaLanguage: Identifiable, Equatable, Sendable {
         return shortAliases[word.text] ?? regionLanguages[word.text]
     }
 
+    /// Whether a word of a label only says a language or a country: « US », « ENG », « VOSTFR »;
+    /// not « Gulli », which is the name of a channel.
+    static func saysLanguage(_ word: String) -> Bool {
+        let word = normalized(word)
+        guard word.count == 2 else { return longAliases[word] != nil }
+        return shortAliases[word] != nil || regionLanguages[word] != nil
+    }
+
     private static let french = Locale(identifier: "fr_FR")
     private static let english = Locale(identifier: "en_US")
     private static let invariant = Locale(identifier: "en_US_POSIX")

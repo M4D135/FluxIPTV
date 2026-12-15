@@ -17,8 +17,11 @@ struct CatalogTitleCard: View {
     let selected: Bool
     let accent: Color
     let library: IPTVLibrary
-    @State private var info: IPTVTitleInfo?
-    @State private var arrived: FluxBitmap?
+    /// What was read of the title, as it was then: one that its user corrects
+    /// is read again.
+    @State private var read: Read?
+    private struct Read { let item: IPTVItem; var info: IPTVTitleInfo?; var picture: FluxBitmap? }
+    private struct Reading: Equatable { let item: IPTVItem; let artwork: Bool }
     @Environment(\.fluxArtwork) private var artworkEnabled
 
     static var radius: CGFloat { Desk.tv(12) }
@@ -26,11 +29,12 @@ struct CatalogTitleCard: View {
     /// The sleeve of a card, as tall as it without its margins.
     static func sleeveWidth(height: CGFloat) -> CGFloat { max(1, (height - 2 * margin) / 1.5) }
 
-    private var shown: IPTVTitleInfo { info ?? library.knownInfo(for: item) ?? IPTVTitleInfo(item: item) }
+    private var current: Read { read.flatMap { $0.item == item ? $0 : nil } ?? Read(item: item) }
+    private var shown: IPTVTitleInfo { current.info ?? library.knownInfo(for: item) ?? IPTVTitleInfo(item: item) }
     /// The wide picture of the title, when the device has it or brings it.
     private func scene(_ shown: IPTVTitleInfo) -> FluxBitmap? {
         guard wide, artworkEnabled, let url = shown.backdropURL ?? item.backdropURL else { return nil }
-        return arrived ?? ArtworkLoader.cached(url, size: .finest) ?? ArtworkLoader.anyCached(url)
+        return current.picture ?? ArtworkLoader.cached(url, size: .finest) ?? ArtworkLoader.anyCached(url)
     }
 
     var body: some View {
@@ -50,25 +54,29 @@ struct CatalogTitleCard: View {
         .overlay(shape.strokeBorder(.white.opacity(selected ? 0 : 0.10), lineWidth: 1).allowsHitTesting(false))
         .overlay { if selected { FluxSelectionFrame(radius: Self.radius) } }
         .foregroundStyle(.white)
-        .task(id: artworkEnabled) { await complete() }
+        .task(id: Reading(item: item, artwork: artworkEnabled)) { await complete() }
         .accessibilityHidden(true)
     }
 
     /// What the disk knows of the title, then its wide picture.
     private func complete() async {
-        if info == nil {
-            if let known = library.knownInfo(for: item) { info = known }
+        var current = current
+        if current.info == nil {
+            if let known = library.knownInfo(for: item) { current.info = known }
             else {
                 // Nothing is read of a list that is running past.
                 try? await Task.sleep(for: .milliseconds(140))
                 guard !Task.isCancelled else { return }
-                info = await library.keptInfo(for: item)
+                current.info = await library.keptInfo(for: item)
+                guard !Task.isCancelled else { return }
             }
+            if current.info != nil { read = current }
         }
         guard wide, artworkEnabled, !Task.isCancelled, let url = shown.backdropURL ?? item.backdropURL,
               ArtworkLoader.cached(url, size: .finest) == nil,
               let picture = await ArtworkLoader.load(url, size: .finest), !Task.isCancelled else { return }
-        arrived = picture
+        current.picture = picture
+        read = current
     }
 
     private func picture(_ scene: FluxBitmap, _ details: IPTVDetails) -> some View {

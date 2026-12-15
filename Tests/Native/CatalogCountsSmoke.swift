@@ -142,12 +142,17 @@ enum CatalogCountsSmoke {
             precondition(reused.personalProfile.id == childID && reused.catalogItem(id: hd.id) == nil && !reused.mayOpen(other))
             precondition((try? reused.playbackURLs(for: other)) == nil)
         }
-        // The same film, whose year is learnt, stays open.
-        let learnt = IPTVItem(id: hd.id, sourceID: source.id, name: "Film HD", group: "Films", logoURL: nil, kind: .movie,
-                              directURL: hd.directURL, xtreamStreamID: nil, fileExtension: "mp4",
-                              details: IPTVDetails(year: "2021", duration: "70", tmdbID: "1"))
-        let same = try open([learnt,uhd,stranger]); try await installed(same)
-        precondition(same.mayOpen(learnt))
+        // The same film under a list that tells less of it stays open. Under another year, it is
+        // another film for a child, until it is allowed again.
+        let told: (String, String) -> IPTVItem = { year, tmdb in
+            IPTVItem(id: hd.id, sourceID: source.id, name: "Film HD", group: "Films", logoURL: nil, kind: .movie,
+                     directURL: hd.directURL, xtreamStreamID: nil, fileExtension: "mp4",
+                     details: IPTVDetails(year: year, duration: "70", tmdbID: tmdb))
+        }
+        let bare = told("", ""), same = try open([bare,uhd,stranger]); try await installed(same)
+        precondition(same.mayOpen(bare))
+        let moved = told("2021", "1"), other = try open([moved,uhd,stranger]); try await installed(other)
+        precondition(!other.mayOpen(moved) && other.catalogItem(id: hd.id) == nil)
         let decided = try open([raw("1","Autre histoire","77"),uhd,stranger]); try await installed(decided)
         try decided.selectProfile("principal", pin: "7619", beforeChange: {})
         for allowed in [false, true] {
@@ -361,6 +366,125 @@ enum ListLoadingSmoke {
         await later.emptyReserve()
         try require(later.preparation.kept?.fiches == 0 && later.preparation.kept?.pictures == 0, "an emptied reserve keeps nothing")
         print("PASS: the reserve waits for a video, is found again without its provider and follows the list.")
+    }
+
+    /// The fiche of a series and its episodes come in one answer: they are asked for once. An
+    /// answer without its episodes does not stand for a series that has none, and what a profile
+    /// corrects of a title stays its own.
+    @MainActor static func checkSeries() async throws {
+        URLProtocol.registerClass(LoadingProvider.self)
+        defer { URLProtocol.unregisterClass(LoadingProvider.self) }
+        let settings = UserDefaults.standard
+        defer { for key in [CatalogStore.refreshKey, ReserveDepth.storageKey] { settings.removeObject(forKey: key) } }
+        settings.set("1", forKey: CatalogStore.refreshKey)
+        settings.set(ReserveDepth.seen.rawValue, forKey: ReserveDepth.storageKey)
+        let provider = LoadingProvider.state
+        provider.tells = true
+        defer { provider.tells = false; for part in ["get_series_info", "episodes", "plot"] { provider.breaks(part, false) } }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FluxSeries-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = IPTVSource(id: UUID(), name: "Séries", kind: .xtream)
+        let secret = IPTVSecret(endpoint: "http://list-loading.invalid", username: "series", password: "fixture", liveExtension: "m3u8")
+        func open(_ folder: String) async throws -> (library: IPTVLibrary, series: IPTVItem) {
+            let library = IPTVLibrary(providerFixture: [(source, secret)], directory: root.appendingPathComponent(folder))
+            library.fixtureGuideFetch = { _ in .empty }
+            await library.selectSource(source.id)
+            guard let series = library.catalogItem(id: source.id.uuidString + ":series:9") else { throw Failure(description: "Missing series") }
+            return (library, series)
+        }
+        let before = provider.asked("get_series_info")
+        func asked() -> Int { provider.asked("get_series_info") - before }
+        func count(_ seasons: [IPTVSeason]) -> Int { seasons.flatMap(\.episodes).count }
+
+        // Selected, then opened, then opened again: one question.
+        let (shown, series) = try await open("une")
+        let told = await shown.info(for: series)
+        var episodes = try await shown.seasons(for: series)
+        try require(told.details.synopsis == "Une île" && count(episodes) == 2 && asked() == 1, "\(asked()) questions for a fiche and its episodes")
+        episodes = try await shown.seasons(for: series)
+        try require(count(episodes) == 2 && asked() == 1, "opened again, a series was asked again")
+        try await untilKept("the episodes on the disk") {
+            await shown.titleReserve.read(.seasons, as: [IPTVSeason].self, of: TitleReserve.Key(series), secret: IPTVLibrary.reserveSeal(secret)) != nil
+        }
+        // The same evening, the next launch asks nothing either.
+        let (later, same) = try await open("une")
+        _ = await later.info(for: same); episodes = try await later.seasons(for: same)
+        try require(count(episodes) == 2 && asked() == 1, "the next launch asked for a series that the device has")
+        // Asked for again by its user.
+        episodes = try await later.seasons(for: same, force: true)
+        try require(count(episodes) == 2 && asked() == 2, "\(asked()) questions once asked again")
+
+        // Looked at ahead beside another one, only its fiche is kept; the answer of a provider
+        // that forgets the episodes says nothing of them.
+        let (beside, neighbour) = try await open("deux")
+        _ = await beside.info(for: neighbour, episodes: false)
+        let ahead = await beside.titleReserve.read(.seasons, as: [IPTVSeason].self, of: TitleReserve.Key(neighbour), secret: IPTVLibrary.reserveSeal(secret))
+        try require(asked() == 3 && ahead == nil, "the episodes of a neighbour are kept")
+        provider.breaks("episodes", true)
+        let (cut, partial) = try await open("trois")
+        let story = await cut.info(for: partial)
+        provider.breaks("episodes", false)
+        episodes = try await cut.seasons(for: partial)
+        try require(story.details.synopsis == "Une île" && count(episodes) == 2 && asked() == 5, "a cut answer stands for a series without episodes: \(count(episodes)), \(asked())")
+
+        // A provider that no longer answers says so to whoever insists, and leaves what is known.
+        provider.breaks("get_series_info", true)
+        let insisted = try? await cut.seasons(for: partial, force: true)
+        episodes = try await cut.seasons(for: partial)
+        try require(insisted == nil && count(episodes) == 2, "a provider that does not answer emptied a series")
+        provider.breaks("get_series_info", false)
+
+        // What a profile corrects shows on its screen, and only there.
+        try cut.editProfile { $0.overrides.append(PersonalMetadataOverride(id: partial.id, title: "Mon île", synopsis: "La mienne")) }
+        try await until("the corrected list") { cut.catalogItem(id: partial.id)?.name == "Mon île" }
+        guard let corrected = cut.catalogItem(id: partial.id) else { throw Failure(description: "Missing series") }
+        let mine = await cut.info(for: corrected)
+        let kept = await cut.titleReserve.read(.info, as: IPTVTitleInfo.self, of: TitleReserve.Key(partial), secret: IPTVLibrary.reserveSeal(secret))
+        try require(mine.details.synopsis == "La mienne" && kept?.value.details.synopsis == "Une île",
+                    "a correction: \(mine.details.synopsis ?? "none") on screen, \(kept?.value.details.synopsis ?? "nothing") kept")
+        episodes = try await cut.seasons(for: corrected)
+        try require(count(episodes) == 2, "a series under another name lost its episodes")
+
+        // Prepared for a profile that corrects its titles, what is kept for every profile is what
+        // the provider says, even where it says less than that profile.
+        settings.set(ReserveDepth.all.rawValue, forKey: ReserveDepth.storageKey)
+        provider.breaks("plot", true)
+        let suite = "DockIPTV.Smoke.corrections.", second = "6B1D2C5E-0000-4000-8000-00000000C41E", film = source.id.uuidString + ":movie:3"
+        func domain(_ id: String) -> UserDefaults { UserDefaults(suiteName: suite + id)! }
+        func emptyDomains() { for id in ["principal", second] { domain(id).removePersistentDomain(forName: suite + id) } }
+        emptyDomains()
+        defer { emptyDomains(); PersonalProfileStorage.activate("principal"); ArtworkLoader.reserve.removeAll() }
+        let prepared = IPTVLibrary(providerFixture: [(source, secret)], directory: root.appendingPathComponent("quatre"))
+        prepared.fixtureGuideFetch = { _ in .empty }
+        prepared.preparation.opening = .milliseconds(30)
+        prepared.preparation.isPlaying = { true }
+        try prepared.usePersonalFixture(PersonalLibraryStore(directory: root.appendingPathComponent("deux-profils")), defaults: domain)
+        await prepared.selectSource(source.id)
+        guard let rawFilm = prepared.catalogItem(id: film) else { throw Failure(description: "Missing film") }
+        try prepared.modifyProfiles { $0.profiles.append(PersonalProfile(id: second, name: "Autre", isChild: false)) }
+        try prepared.editProfile {
+            $0.overrides = [PersonalMetadataOverride(id: series.id, title: "Mon île", synopsis: "La mienne"),
+                            PersonalMetadataOverride(id: film, title: "Mon film", synopsis: "Le mien")]
+        }
+        try await until("the corrected titles") { prepared.catalogItem(id: film)?.name == "Mon film" }
+        try await until("the preparation behind a video") { prepared.preparation.phase == .waiting(.playing) }
+        let earlier = await prepared.titleReserve.count()
+        try require(earlier == 0, "\(earlier) fiches before the preparation")
+        prepared.preparation.isPlaying = { false }
+        prepared.preparation.wake()
+        try await until("the preparation of corrected titles") { prepared.preparation.phase == .done }
+        for (item, story) in [(series, "Une île"), (rawFilm, nil)] {
+            let common = await prepared.titleReserve.read(.info, as: IPTVTitleInfo.self, of: TitleReserve.Key(item), secret: IPTVLibrary.reserveSeal(secret))
+            try require(common?.value.details.genre == "Drame" && common?.value.details.synopsis == story,
+                        "kept for every profile of \(item.name): \(common?.value.details.synopsis ?? "no story"), \(common?.value.details.genre ?? "no genre")")
+        }
+        let own = await prepared.info(for: prepared.catalogItem(id: film) ?? rawFilm)
+        try prepared.selectProfile(second, pin: "", beforeChange: {})
+        try await until("the titles of the other profile") { prepared.catalogItem(id: film)?.name == "Film" }
+        let theirs = await prepared.info(for: rawFilm)
+        try require(own.details.synopsis == "Le mien" && theirs.details.synopsis == nil && theirs.details.genre == "Drame",
+                    "a correction: \(own.details.synopsis ?? "none") for its profile, \(theirs.details.synopsis ?? "none") for the other one")
+        print("PASS: a series is asked for once, keeps its episodes through a cut answer, and its corrections stay with their profile.")
     }
 
     @MainActor static func run() async throws {
@@ -663,7 +787,7 @@ enum ListLoadingSmoke {
         try await until("the end of the on-demand Xtream load") { onDemand.synchronization == nil && !onDemand.isLoading }
         try require(guide.reads == guideReadsBefore, "on-demand Xtream never downloads a whole XMLTV")
         try require(onDemand.guideStatus == .ready, "on-demand Xtream guide is ready once idle")
-        let liveChannels = Array(onDemand.guideChannels.items)
+        let liveChannels = Array(onDemand.guideChannels.all.items)
         try require(liveChannels.count == 2, "expected 2 channels in on-demand Xtream fixture")
         onDemand.wantProgrammes(for: [liveChannels[0]])
         try await until("on-demand channel programme loaded") {
@@ -798,6 +922,10 @@ private final class LoadingProvider: URLProtocol {
             case "broken": answer = "<html>502</html>"
             case "cover": answer = ""; picture = Self.picture
             case "get_series" where Self.state.tells: answer = #"[{"name":"Série","series_id":9,"plot":"Une île"}]"#
+            case "get_series_info" where Self.state.tells && Self.state.isBroken("episodes"): answer = #"{"info":{"name":"Série","plot":"Une île"}}"#
+            case "get_series_info" where Self.state.tells && Self.state.isBroken("plot"):
+                answer = #"{"info":{"name":"Série","genre":"Drame"},"episodes":{"1":[{"id":"91","episode_num":1,"title":"Un","container_extension":"mkv","season":1}]}}"#
+            case "get_vod_info" where Self.state.isBroken("plot"): answer = #"{"info":{"genre":"Drame"}}"#
             case "get_series_info" where Self.state.tells:
                 answer = #"{"info":{"name":"Série","plot":"Une île"},"episodes":{"1":[{"id":"91","episode_num":1,"title":"Un","container_extension":"mkv","season":1},{"id":"92","episode_num":2,"title":"Deux","container_extension":"mkv","season":1}]}}"#
             case "get_vod_streams" where Self.state.tells:

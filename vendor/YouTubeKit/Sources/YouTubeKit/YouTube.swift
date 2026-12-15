@@ -77,7 +77,7 @@ public final class YouTube {
         // megabytes to fetch and to read, only serves the addresses that it
         // unlocks: an HLS source plays without it.
         var script: String?
-        var timestamp = Extraction.extractSignatureTimestamp(fromHTML: html)
+        var timestamp = Extraction.extractSignatureTimestamp(from: config)
         if timestamp == nil {
             let fetched = try await playerScript()
             script = fetched

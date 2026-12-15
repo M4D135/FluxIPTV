@@ -396,28 +396,181 @@ final class OnDemandChannelGuideTests: XCTestCase {
         XCTAssertLessThanOrEqual(asked, 15)
     }
 
+    private func shows(_ title: String, _ base: Date, hours: Double = 40) -> [EPGProgramme] {
+        [EPGProgramme(channelID: "c", title: title, start: base.addingTimeInterval(-600), end: base.addingTimeInterval(hours * 3600))]
+    }
+
     /// Read from the device at each launch, the programmes of a channel are
-    /// as old as they are: asked for again when they would have been.
+    /// as old as they are: asked for again when they would have been, and
+    /// shown until the others come.
     func testProgrammesThatTheDeviceKeptDoNotGrowYounger() async throws {
         let base = Date(timeIntervalSince1970: 1_800_000_000)
-        var clock = base, asked = base.addingTimeInterval(-3 * 3600), turns = 0
-        let guide = OnDemandChannelGuide.answered(by: { item in
+        var clock = base, turns = 0, gate: CheckedContinuation<Void, Never>?
+        let guide = OnDemandChannelGuide(now: { clock }, kept: { _ in .init(self.shows("Gardé", base), asked: base.addingTimeInterval(-3 * 3600)) }) { _ in
             turns += 1
-            return .init([EPGProgramme(channelID: "epg.1", title: "Tour \(turns)", start: base.addingTimeInterval(-600), end: base.addingTimeInterval(40 * 3600))],
-                         asked: asked)
-        }, now: { clock })
+            await withCheckedContinuation { gate = $0 }
+            return self.shows("Tour \(turns)", base)
+        }
         let one = channel(1)
+        func title() -> String? { guide.currentProgramme(for: one, at: base)?.title }
         guide.want([one])
-        try await waitUntil("kept") { !guide.hasInFlight && guide.currentProgramme(for: one, at: base) != nil }
-        guide.want([one])
-        XCTAssertFalse(guide.hasInFlight); XCTAssertEqual(turns, 1)
+        try await waitUntil("kept") { title() == "Gardé" }
+        XCTAssertFalse(guide.isLoading(one))
         // Four hours after its provider gave them, not four hours after the launch.
-        clock = base.addingTimeInterval(3590)
-        guide.want([one]); XCTAssertFalse(guide.hasInFlight)
-        clock = base.addingTimeInterval(3610); asked = clock
+        for later in [0.0, 3590] {
+            clock = base.addingTimeInterval(later)
+            guide.want([one]); XCTAssertFalse(guide.isLoading(one))
+        }
+        XCTAssertEqual(turns, 0)
+        clock = base.addingTimeInterval(3610)
         guide.want([one])
-        try await waitUntil("asked again") { !guide.hasInFlight && turns == 2 }
-        XCTAssertEqual(guide.currentProgramme(for: one, at: base)?.title, "Tour 2")
+        try await waitUntil("asked again") { gate != nil }
+        XCTAssertEqual(title(), "Gardé"); XCTAssertTrue(guide.isLoading(one))
+        gate?.resume()
+        try await waitUntil("answered") { !guide.hasInFlight }
+        XCTAssertEqual(title(), "Tour 1"); XCTAssertEqual(turns, 1)
+    }
+
+    /// The next morning, those of the day before show at once, whatever time
+    /// their provider takes; those that it no longer gives go with its answer.
+    func testProgrammesOfTheDayBeforeShowUntilTheirProviderAnswers() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var gates: [CheckedContinuation<Void, Never>] = [], told: [Bool] = []
+        let guide = OnDemandChannelGuide(policy: .init(maxConcurrent: 2), now: { base }, kept: { item in
+            item.id == self.channel(9).id ? nil : .init(self.shows("Hier " + (item.xtreamStreamID ?? ""), base), asked: base.addingTimeInterval(-12 * 3600))
+        }) { item in
+            await withCheckedContinuation { gates.append($0) }
+            return item.xtreamStreamID == "2" ? [] : self.shows("Ce matin", base)
+        }
+        guide.onChange = { changed, _ in told.append(changed) }
+        let channels = [1, 2, 3, 4, 9].map { channel($0) }
+        func titles() -> [String?] { channels.map { guide.currentProgramme(for: $0, at: base)?.title } }
+        guide.want(channels)
+        try await waitUntil("shown") { titles() == ["Hier 1", "Hier 2", "Hier 3", "Hier 4", nil] }
+        XCTAssertLessThanOrEqual(told.filter { $0 }.count, 2, "Told together, not one by one.")
+        try await waitUntil("two asked") { gates.count == 2 }
+        XCTAssertTrue(channels.allSatisfy { guide.isLoading($0) }); XCTAssertFalse(guide.failed(channels[4]))
+        while guide.hasInFlight {
+            let waiting = gates; gates = []
+            waiting.forEach { $0.resume() }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(titles(), ["Ce matin", nil, "Ce matin", "Ce matin", "Ce matin"])
+    }
+
+    /// A server that refuses has nothing to do with what the device kept: it
+    /// shows through its rests, and after the last one.
+    func testWhatTheDeviceKeptDoesNotWaitForARest() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var asked = 0, rests: [TimeInterval] = [], held: CheckedContinuation<Void, Never>?, heldAbsent: CheckedContinuation<Void, Never>?
+        let refused = channel(1), slow = channel(2), absent = channel(3)
+        func other(_ n: Int) -> IPTVItem { channel(100 + n) }
+        weak var known: OnDemandChannelGuide?
+        let guide = OnDemandChannelGuide(policy: .init(maxConcurrent: 1, busyRest: 10), now: { base }, pause: { time in
+            rests.append(time)
+            // Another channel comes on screen during each rest, and with the
+            // last one a channel that the device takes its time to read.
+            let next = other(rests.count)
+            known?.want(rests.count < 4 ? [next, refused] : [next, refused, slow, absent])
+            while known?.isLoading(next) == true { await Task.yield() }
+            XCTAssertEqual(known?.currentProgramme(for: next, at: base)?.title, "Gardée")
+        }, kept: { item in
+            if item.id == refused.id { return nil }
+            if item.id == slow.id { await withCheckedContinuation { held = $0 } }
+            if item.id == absent.id { await withCheckedContinuation { heldAbsent = $0 }; return nil }
+            return .init(self.shows("Gardée", base), asked: base)
+        }) { _ in asked += 1; throw IPTVError.serverError(429) }
+        known = guide
+        // Each rest is twice as long as the one before, and there are four.
+        guide.want([refused])
+        try await waitUntil("told without a guide") { guide.failed(refused) }
+        XCTAssertEqual(rests, [10, 20, 40, 80]); XCTAssertEqual(asked, 5)
+        // The one that the device was still asked about is not given up with it.
+        XCTAssertNotNil(held); XCTAssertFalse(guide.failed(slow)); XCTAssertTrue(guide.isLoading(slow))
+        // Past the time in which several are told together: each read next is told on its own.
+        try await Task.sleep(nanoseconds: 150_000_000)
+        held?.resume()
+        try await waitUntil("read") { guide.currentProgramme(for: slow, at: base)?.title == "Gardée" }
+        XCTAssertFalse(guide.isLoading(slow)); XCTAssertEqual(asked, 5)
+        // One that the device did not have after all: told without a guide, and its provider is not
+        // asked. The screen is told so, though no programme changed.
+        try await waitUntil("read in vain") { heldAbsent != nil }
+        var said = 0
+        guide.onChange = { changed, _ in if changed { said += 1 } }
+        heldAbsent?.resume()
+        try await waitUntil("told without a guide") { guide.failed(absent) }
+        try await waitUntil("said to the screen") { said > 0 }
+        XCTAssertFalse(guide.isLoading(absent)); XCTAssertEqual(asked, 5)
+    }
+
+    /// What was given up after the last rest is for the wishes of then: a channel that left the
+    /// screen meanwhile, and comes back, is asked for again.
+    func testAChannelGivenUpAfterTheLastRestIsAskedAgainOnceItComesBack() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var asked = 0, refuse = true, heldAbsent: CheckedContinuation<Void, Never>?, readAbsent = 0
+        let refused = channel(1), absent = channel(3)
+        let guide = OnDemandChannelGuide(policy: .init(maxConcurrent: 1, busyRest: 10), now: { base }, pause: { _ in }, kept: { item in
+            if item.id == absent.id {
+                readAbsent += 1
+                if readAbsent == 1 { await withCheckedContinuation { heldAbsent = $0 } }
+            }
+            return nil
+        }) { _ in
+            asked += 1
+            if refuse { throw IPTVError.serverError(429) }
+            return self.shows("Du serveur", base)
+        }
+        guide.want([refused, absent])
+        try await waitUntil("given up") { guide.failed(refused) }
+        XCTAssertNotNil(heldAbsent); XCTAssertFalse(guide.failed(absent))
+        let refusals = asked
+        // It leaves the screen while the device is still read, then comes back.
+        guide.want([])
+        heldAbsent?.resume()
+        try await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertFalse(guide.failed(absent))
+        refuse = false
+        guide.want([absent])
+        try await waitUntil("asked again") { guide.currentProgramme(for: absent, at: base)?.title == "Du serveur" }
+        XCTAssertEqual(asked, refusals + 1)
+    }
+
+    /// « Actualiser » while the device is being read: what it had is not shown.
+    func testWhatIsForgottenMeanwhileIsNotShown() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000), one = channel(1)
+        var held: CheckedContinuation<Void, Never>?
+        let guide = OnDemandChannelGuide(now: { base }, kept: { _ in
+            await withCheckedContinuation { held = $0 }
+            return .init(self.shows("Ancien", base), asked: base)
+        }) { _ in self.shows("Nouveau", base) }
+        guide.want([one])
+        try await waitUntil("read") { held != nil }
+        guide.clear()
+        held?.resume(); held = nil
+        try await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertNil(guide.currentProgramme(for: one, at: base)); XCTAssertFalse(guide.isLoading(one))
+    }
+
+    /// A list that comes again gives the number of a channel to another one,
+    /// another guide to it, or another time zone to its hours.
+    func testANumberGivenToAnotherChannelHasItsOwnProgrammes() async throws {
+        let base = Date(timeIntervalSince1970: 1_800_000_000), source = UUID()
+        var asked: [String] = []
+        let guide = OnDemandChannelGuide(now: { base }) { item in
+            asked.append(item.name + (item.epgChannelID ?? "") + (item.catchup?.timeZoneID ?? ""))
+            return [EPGProgramme(channelID: "c", title: "De \(asked.last!)", start: base.addingTimeInterval(-600), end: base.addingTimeInterval(3600))]
+        }
+        func item(_ name: String, guide: String? = nil, zone: String? = nil) -> IPTVItem {
+            IPTVItem(id: "7", sourceID: source, name: name, group: "TV", logoURL: nil, kind: .live, directURL: nil, xtreamStreamID: "7", fileExtension: nil,
+                     epgChannelID: guide, catchup: zone.map { IPTVCatchup(kind: .xtream, days: 3, timeZoneID: $0) })
+        }
+        for one in [item("Une"), item("Deux"), item("Deux", guide: "deux.fr"), item("Deux", guide: "deux.fr", zone: "Europe/Paris")] {
+            XCTAssertNil(guide.currentProgramme(for: one, at: base))
+            guide.want([one])
+            try await waitUntil("answered") { guide.currentProgramme(for: one, at: base) != nil }
+        }
+        XCTAssertEqual(asked, ["Une", "Deux", "Deuxdeux.fr", "Deuxdeux.frEurope/Paris"])
+        XCTAssertEqual(guide.currentProgramme(for: item("Une"), at: base)?.title, "De Une")
     }
 
     func testHowLongProgrammesAreWorthKeeping() {

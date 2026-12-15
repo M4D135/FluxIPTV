@@ -40,6 +40,20 @@ final class PortraitMemoryTests: XCTestCase {
         XCTAssertNil(memory.address(of: "a"))
     }
 
+    /// What is believed no more leaves the file with the next answer.
+    func testAnOldAnswerLeavesTheFile() throws {
+        let file = try temporary(), clock = Clock()
+        let memory = PortraitMemory(file: file, today: { clock.day })
+        memory.keep(portrait, of: "a"); memory.keep(nil, of: "b"); memory.settle()
+        let two = try Data(contentsOf: file).count
+        clock.day += 61 * 86_400
+        memory.keep(portrait, of: "c"); memory.settle()
+        XCTAssertLessThan(try Data(contentsOf: file).count, two)
+        clock.day -= 61 * 86_400
+        let later = PortraitMemory(file: file, today: { clock.day })
+        XCTAssertNil(later.address(of: "a")); XCTAssertNil(later.address(of: "b"))
+    }
+
     func testItKeepsAFewThousandNamesAndForgetsOnRequest() throws {
         let file = try temporary(), clock = Clock()
         let memory = PortraitMemory(file: file, today: { clock.day })

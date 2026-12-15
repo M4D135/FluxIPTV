@@ -114,4 +114,66 @@ final class ViewingHistoryTests: XCTestCase {
         h.markWatched(id: "e1"); h.markWatched(id: "e2", now: Date().addingTimeInterval(1))
         XCTAssertEqual(h.episodeToResume(among: ["e1", "e2", "e3"]), "e3")
     }
+
+    // MARK: Where a film that plays stands
+
+    /// The place of a film goes beside the history while it plays, and into it
+    /// at a pause: nothing of it may be lost on the way.
+    func testWhereAFilmStandsIsTakenOnce() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var h = ViewingHistory(), standing = ViewingHistory.Standing()
+        h.record(id: "film", seconds: 60, duration: 6000, now: start)
+        for minute in 2...9 { standing.record(id: "film", seconds: Double(minute) * 60, duration: 6000, over: h, now: start.addingTimeInterval(Double(minute) * 60)) }
+        XCTAssertEqual(h.resumeSeconds(for: "film"), 60, "The history is not told of each minute.")
+        // What is written down on the way has it, without the history being told.
+        XCTAssertEqual(h.taking(standing).resumeSeconds(for: "film"), 540)
+        XCTAssertTrue(h.take(&standing))
+        XCTAssertEqual(h.resumeSeconds(for: "film"), 540); XCTAssertEqual(h.entries["film"]?.updated, start.addingTimeInterval(540))
+        XCTAssertNil(standing.entry); XCTAssertFalse(h.take(&standing), "Once.")
+    }
+
+    /// A clock set back while a film plays: where it stands now is still the latest.
+    func testWhereAFilmStandsIsTheLatestAfterAClockSetBack() {
+        let noon = Date(timeIntervalSince1970: 1_000_000)
+        var h = ViewingHistory(), standing = ViewingHistory.Standing()
+        h.record(id: "film", seconds: 1200, duration: 6000, now: noon)
+        standing.record(id: "film", seconds: 1800, duration: 6000, over: h, now: noon.addingTimeInterval(-3000))
+        XCTAssertEqual(h.taking(standing).resumeSeconds(for: "film"), 1800)
+        XCTAssertTrue(h.take(&standing)); XCTAssertEqual(h.resumeSeconds(for: "film"), 1800)
+    }
+
+    /// Watched to its end, then wound back: the film stays seen.
+    func testAFilmSeenToItsEndAndWoundBackStaysSeen() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var h = ViewingHistory(), standing = ViewingHistory.Standing()
+        standing.record(id: "film", seconds: 5900, duration: 6000, over: h, now: start)
+        XCTAssertEqual(standing.entry?.completed, true)
+        standing.record(id: "film", seconds: 1200, duration: 6000, over: h, now: start.addingTimeInterval(60))
+        h.take(&standing)
+        XCTAssertEqual(h.entries["film"]?.completed, true); XCTAssertEqual(h.resumeSeconds(for: "film"), 1200)
+        // One that was seen before its film played again stays seen too.
+        h.markWatched(id: "autre", now: start)
+        standing.record(id: "autre", seconds: 300, duration: 6000, over: h, now: start.addingTimeInterval(120))
+        h.take(&standing)
+        XCTAssertEqual(h.entries["autre"]?.completed, true); XCTAssertEqual(h.resumeSeconds(for: "autre"), 300)
+    }
+
+    /// What was told of the title meanwhile — by hand, or by another device —
+    /// and is later stays.
+    func testWhatWasToldSinceStays() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var h = ViewingHistory(), standing = ViewingHistory.Standing()
+        standing.record(id: "film", seconds: 1800, duration: 6000, over: h, now: start)
+        h.record(id: "film", seconds: 3000, duration: 6000, now: start.addingTimeInterval(600))
+        XCTAssertFalse(h.take(&standing)); XCTAssertEqual(h.resumeSeconds(for: "film"), 3000)
+        // Only that it was seen to its end is added.
+        standing.record(id: "film", seconds: 5990, duration: 6000, over: ViewingHistory(), now: start)
+        XCTAssertTrue(h.take(&standing))
+        XCTAssertEqual(h.entries["film"]?.completed, true); XCTAssertEqual(h.resumeSeconds(for: "film"), 3000)
+        // Told « non vu », a film leaves both.
+        standing.record(id: "film", seconds: 4000, duration: 6000, over: h, now: start.addingTimeInterval(700))
+        standing.drop("autre"); XCTAssertNotNil(standing.entry)
+        standing.drop("film"); h.markUnwatched(id: "film")
+        XCTAssertFalse(h.take(&standing)); XCTAssertNil(h.entries["film"])
+    }
 }

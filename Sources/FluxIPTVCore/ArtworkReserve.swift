@@ -50,10 +50,14 @@ public final class ArtworkReserve: @unchecked Sendable {
     /// ended since saw there: its weight, or -1 for nothing.
     private var flying: [String: Int64?] = [:]
     private let today: @Sendable () -> Date
+    private let old: @Sendable (URL, Date) -> Void
 
-    public init(directory: URL, megabytes: Int = roomDefault, today: @escaping @Sendable () -> Date = { Date() }) {
+    /// - Parameter old: told of a picture that is read and came long ago, once a day at most.
+    public init(directory: URL, megabytes: Int = roomDefault, today: @escaping @Sendable () -> Date = { Date() },
+                old: @escaping @Sendable (_ url: URL, _ came: Date) -> Void = { _, _ in }) {
         self.directory = directory
         self.today = today
+        self.old = old
         limit = Int64(max(0, megabytes)) * 1_000_000
     }
 
@@ -61,6 +65,13 @@ public final class ArtworkReserve: @unchecked Sendable {
     public var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return limit > 0 }
     /// Nothing more is worth preparing: what came first would go.
     public var isFull: Bool { lock.lock(); defer { lock.unlock() }; return known().map { $0.bytes > limit / 10 * 9 } ?? false }
+    /// The same, once the files have been gone through: the system may have
+    /// taken some of them, and the tally that says it is full is older.
+    public func isStillFull() -> Bool {
+        guard isFull else { return false }
+        _ = order.sync { arrange() }
+        return isFull
+    }
     public func give(megabytes: Int) {
         lock.lock(); limit = Int64(max(0, megabytes)) * 1_000_000; let none = limit == 0; lock.unlock()
         if none { removeAll() } else { putInOrder() }
@@ -80,14 +91,43 @@ public final class ArtworkReserve: @unchecked Sendable {
         for grain in Grain.copy(for: pixels).serving {
             let path = file(url, grain)
             guard let data = try? Data(contentsOf: path), !data.isEmpty else { continue }
-            // What is looked at stays: its date says when, to the day.
-            if let seen = try? path.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-               now.timeIntervalSince(seen) > 86_400 {
+            // What is looked at stays: its date says when, to the day. That of
+            // its making says when it came.
+            if let dates = try? path.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey]),
+               let seen = dates.contentModificationDate, now.timeIntervalSince(seen) > 86_400 {
                 try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: path.path)
+                if let came = dates.creationDate, now.timeIntervalSince(came) > Self.freshness { old(url, came) }
             }
             return data
         }
         return nil
+    }
+
+    /// How long a picture is believed: another one may stand at the same
+    /// address since. It shows meanwhile.
+    public static let freshness = TitleReserve.freshness
+    /// The copies kept of an address.
+    public func grains(of url: URL) -> [Grain] { Grain.allCases.filter { FileManager.default.fileExists(atPath: file(url, $0).path) } }
+    /// Its server has had nothing newer to give since the copy that came at
+    /// `since`. One that came before that may be of another picture: it is
+    /// asked about in its turn.
+    public func confirm(_ url: URL, since: Date, now: Date = Date()) {
+        for grain in grains(of: url) {
+            let path = file(url, grain)
+            guard let came = try? path.resourceValues(forKeys: [.creationDateKey]).creationDate, came >= since.addingTimeInterval(-1) else { continue }
+            try? FileManager.default.setAttributes([.creationDate: now], ofItemAtPath: path.path)
+        }
+    }
+    /// The picture that stands at this address now takes the place of every
+    /// copy kept of it. Those stay when it cannot be written.
+    /// - Returns: whether another picture than one that may show from memory is kept.
+    public func renew(_ url: URL, with data: Data, grain: Grain, now: Date = Date()) -> Bool {
+        let path = file(url, grain), isSame = (try? Data(contentsOf: path)) == data
+        guard isSame || write(data, for: url, grain: grain) else { return false }
+        // The same bytes tell nothing of the copies made from others: one of those may show.
+        let others = remove(url, except: grain)
+        try? FileManager.default.setAttributes([.creationDate: now], ofItemAtPath: path.path)
+        return !isSame || others
     }
 
     public func holds(_ url: URL, pixels: Int = 512) -> Bool {
@@ -116,16 +156,21 @@ public final class ArtworkReserve: @unchecked Sendable {
     }
 
     /// An address whose picture cannot be read leaves nothing behind.
-    public func remove(_ url: URL) {
-        for grain in Grain.allCases {
+    /// - Returns: whether a copy went.
+    @discardableResult
+    public func remove(_ url: URL, except kept: Grain? = nil) -> Bool {
+        var removed = false
+        for grain in Grain.allCases where grain != kept {
             let path = file(url, grain)
             guard let size = try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize, (try? FileManager.default.removeItem(at: path)) != nil else { continue }
+            removed = true
             lock.lock()
             meanwhile?[path.lastPathComponent] = nil
             if let known = known() { total = (max(0, known.count - 1), max(0, known.bytes - Int64(size))) }
             moved()
             lock.unlock()
         }
+        return removed
     }
 
     // MARK: The tally
