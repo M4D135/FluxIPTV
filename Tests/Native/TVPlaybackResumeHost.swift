@@ -33,6 +33,25 @@ private final class PlaybackScene: UIResponder, UIWindowSceneDelegate {
     }
 
     private func exercise(_ window: UIWindow) async throws {
+        #if FLUX_HLS_SMOKE
+        if ProcessInfo.processInfo.arguments.contains("--quality-hls") {
+            #if targetEnvironment(simulator)
+            // Recent simulator runtimes no longer offer an Apple TV HD. Exercise
+            // its model policy on the 1080p simulator before the class is cached.
+            if ProcessInfo.processInfo.arguments.contains("--simulate-hd") {
+                setenv("SIMULATOR_MODEL_IDENTIFIER", "AppleTV5,3", 1)
+                guard FluxDeviceClass.current == .appleTVHD else { throw CocoaError(.featureUnsupported) }
+            }
+            #endif
+            let files = ["m3u8", "ts"].flatMap { Bundle.main.urls(forResourcesWithExtension: $0, subdirectory: nil) ?? [] }
+                .filter { $0.lastPathComponent.hasPrefix("hls-") }
+            let server = try FixtureHTTP(resources: Dictionary(uniqueKeysWithValues: files.map { ("/" + $0.lastPathComponent, $0) }))
+            defer { server.stop() }
+            let url = try await server.start(path: "hls-master.m3u8")
+            try await PlaybackResumeSmoke.checkAdaptiveVideo(url, window: window)
+            return
+        }
+        #endif
         if ProcessInfo.processInfo.arguments.contains("--quality-video") {
             guard let video = Bundle.main.url(forResource: "qualification-1080p50", withExtension: "mp4") else {
                 throw CocoaError(.fileNoSuchFile)
@@ -135,7 +154,14 @@ private final class FixtureHTTP {
         guard request[0] == "GET" || request[0] == "HEAD" else { send("405 Method Not Allowed"); return }
         let path = String(request[1])
         guard let file = files[path] else { send("404 Not Found"); return }
-        let type = path == "/quality.mp4" ? "video/mp4" : path == "/sample.mov" ? "video/quicktime" : "audio/x-caf"
+        let type: String
+        switch (path as NSString).pathExtension {
+        case "m3u8": type = "application/vnd.apple.mpegurl"
+        case "ts": type = "video/mp2t"
+        case "mp4": type = "video/mp4"
+        case "mov": type = "video/quicktime"
+        default: type = "audio/x-caf"
+        }
         var fields = "Content-Type: \(type)\r\nAccept-Ranges: bytes\r\n"
         var bytes = file.startIndex..<file.endIndex
         let requested = lines.first { $0.lowercased().hasPrefix("range:") }

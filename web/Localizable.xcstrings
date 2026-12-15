@@ -25745,6 +25745,38 @@
     }
    }
   },
+  "Résolution de la vidéo": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Résolution de la vidéo"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Video resolution"
+     }
+    }
+   }
+  },
+  "Affichage tvOS actuel": {
+   "localizations": {
+    "fr": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Affichage tvOS actuel"
+     }
+    },
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Current tvOS display"
+     }
+    }
+   }
+  },
   "Débit observé": {
    "localizations": {
     "fr": {

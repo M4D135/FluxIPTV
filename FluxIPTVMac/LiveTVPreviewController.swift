@@ -219,6 +219,11 @@ private final class RetiredPreviewVLCSession: @unchecked Sendable {
         // preference, not a transcode; the main player keeps its full quality.
         item.preferredMaximumResolution = CGSize(width: 1280, height: 720)
         let candidate = AVPlayer()
+        #if compiler(>=6.2)
+        if #available(tvOS 26.0, macOS 26.0, iOS 26.0, *) {
+            candidate.networkResourcePriority = .low
+        }
+        #endif
         candidate.isMuted = isMuted
         candidate.preventsDisplaySleepDuringVideoPlayback = false
         candidate.automaticallyWaitsToMinimizeStalling = true

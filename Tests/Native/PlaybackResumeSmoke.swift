@@ -356,6 +356,75 @@ enum PlaybackResumeSmoke {
     }
 
     #if os(tvOS)
+    #if FLUX_HLS_SMOKE
+    @MainActor static func checkAdaptiveVideo(_ url: URL, window: SmokeWindow) async throws {
+        let channel = IPTVItem(id: "quality-hls", sourceID: UUID(), name: "Adaptive",
+                               group: "Fixture", logoURL: nil, kind: .live, directURL: url, xtreamStreamID: nil, fileExtension: "m3u8")
+        let tile = LiveTVPreviewController()
+        defer { tile.stop() }
+        tile.schedule(id: channel.id, urls: [url], delay: .one)
+        try await wait("Preview did not play 720p", seconds: 15) {
+            tile.phase == .playing && tile.player?.currentItem?.presentationSize.height == 720
+        }
+        guard let preview = tile.takePlayingPlayer(for: channel.id), let media = preview.currentItem,
+              tile.player == nil, media.preferredMaximumResolution == CGSize(width: 1280, height: 720),
+              media.preferredPeakBitRate == 2_000_000 else {
+            throw SmokeFailure("Could not transfer the preview")
+        }
+        print("HLS tile size=\(media.presentationSize) maximum=\(media.preferredMaximumResolution) peak=\(media.preferredPeakBitRate)")
+        let playback = PlaybackController()
+        var settings = playback.settings
+        settings.engine = .native
+        settings.bitrateMbps = 0
+        playback.saveSettings(settings, restart: false)
+        window.mountPlayback(playback)
+        defer { playback.stop(); window.unmountPlayback() }
+        let start = ProcessInfo.processInfo.systemUptime
+        playback.play(channel, urls: [url], preview: preview)
+        guard media.preferredPeakBitRate == 0,
+              media.preferredMaximumResolution == FluxDeviceClass.current.fullScreenVideoSize else {
+            throw SmokeFailure("Full-screen playback kept preview limits")
+        }
+        #if compiler(>=6.2)
+        if #available(tvOS 26.0, *), preview.networkResourcePriority != .high {
+            throw SmokeFailure("Preview retained its network priority")
+        }
+        #endif
+        print("HLS full screen=\(UIScreen.main.nativeBounds.size) maximum=\(media.preferredMaximumResolution) peak=\(media.preferredPeakBitRate)")
+        let target = Bundle.main.url(forResource: "hls-2160", withExtension: "m3u8") == nil ? 1080 : 2160
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+        media.add(output)
+        defer { media.remove(output) }
+        var previousHeight = 0
+        try await wait("No decoded \(target)p frames after the preview", seconds: 17, playback: playback) {
+            let time = output.itemTime(forHostTime: CACurrentMediaTime())
+            guard output.hasNewPixelBuffer(forItemTime: time),
+                  let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return false }
+            let h = CVPixelBufferGetHeight(frame)
+            if h != previousHeight {
+                print("HLS check decoded=\(CVPixelBufferGetWidth(frame))x\(h) presentation=\(media.presentationSize) elapsed=\(ProcessInfo.processInfo.systemUptime - start)")
+                previousHeight = h
+            }
+            return playback.isPlaying && h == target && playback.diagnosticReport().height == target
+        }
+        guard playback.player === preview, playback.player.currentItem === media else {
+            throw SmokeFailure("Changed player or lost the media item")
+        }
+        print("HLS check 720p → \(target)p in \(ProcessInfo.processInfo.systemUptime - start) s, same player and item")
+        playback.stop()
+        settings.bitrateMbps = 2
+        playback.saveSettings(settings, restart: false)
+        playback.play(channel, urls: [url])
+        try await wait("Manual bitrate cap lost when opening directly", seconds: 15, playback: playback) {
+            guard let direct = playback.player.currentItem else { return false }
+            return direct !== media && direct.preferredPeakBitRate == 2_000_000 &&
+                direct.preferredMaximumResolution == FluxDeviceClass.current.fullScreenVideoSize &&
+                direct.currentTime().seconds > 2 && direct.presentationSize.height == 720
+        }
+        print("PASS: HLS \(target)p after a 720p preview, 720p with explicit 2 Mbit/s budget")
+    }
+    #endif
+
     @MainActor static func checkFullHDVideo(_ url: URL, window: SmokeWindow) async throws {
         let asset = AVURLAsset(url: url)
         guard let video = try await asset.loadTracks(withMediaType: .video).first,

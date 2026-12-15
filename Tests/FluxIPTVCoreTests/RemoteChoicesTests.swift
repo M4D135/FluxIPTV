@@ -4,6 +4,16 @@ import XCTest
 final class RemoteChoicesTests: XCTestCase {
     private func defaults() -> UserDefaults { UserDefaults(suiteName: isolatedPreferences())! }
 
+    func testFullScreenVideoUsesTheDecoderInsteadOfArtworkSize() {
+        let uhd = CGSize(width: 3840, height: 2160)
+        XCTAssertEqual(FluxDeviceClass.appleTVHD.fullScreenVideoSize, CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(FluxDeviceClass.appleTV4KFirst.fullScreenVideoSize, uhd)
+        XCTAssertEqual(FluxDeviceClass.appleTV4K.fullScreenVideoSize, uhd)
+        XCTAssertEqual(FluxDeviceClass.macIntel.fullScreenVideoSize, .zero)
+        XCTAssertEqual(FluxDeviceClass.macAppleSilicon.fullScreenVideoSize, .zero)
+        XCTAssertEqual(FluxDeviceClass.unknown.fullScreenVideoSize, .zero)
+    }
+
     func testEachMachineGetsThePresetThatKeepsItFluid() {
         func tv(_ machine: String) -> FluxDeviceClass { .classify(machine: machine, memory: 0, platform: .tvOS) }
         XCTAssertEqual(tv("AppleTV5,3"), .appleTVHD)

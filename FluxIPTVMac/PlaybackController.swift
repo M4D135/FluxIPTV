@@ -1110,7 +1110,6 @@ final class PlaybackController: ObservableObject {
             attemptLabel = PlaybackPlan.variantTitle(url: asset.url, index: playing)
             player = preview
             adopted = media.presentationSize.width > 0
-            media.preferredMaximumResolution = .zero
             player.preventsDisplaySleepDuringVideoPlayback = true
             configureNative(media, url: asset.url, token: generation)
             startMonitor(token: generation)
@@ -1424,10 +1423,17 @@ final class PlaybackController: ObservableObject {
         if player.status == .failed { player = AVPlayer() }
         let nativePlayer = player
         if playingItem?.kind == .live { media.canUseNetworkResourcesForLiveStreamingWhilePaused = true }
-        media.preferredForwardBufferDuration = activeSettings.nativeBufferSeconds
+        // Override both tile preferences on every handoff and every new item.
+        // AVPlayer can still adapt to the connection and the user's bitrate cap.
+        media.preferredMaximumResolution = FluxDeviceClass.current.fullScreenVideoSize
         media.preferredPeakBitRate = activeSettings.nativePeakBitrate
+        media.preferredForwardBufferDuration = activeSettings.nativeBufferSeconds
+        #if compiler(>=6.2)
+        if #available(tvOS 26.0, macOS 26.0, iOS 26.0, *) {
+            nativePlayer.networkResourcePriority = .high
+        }
+        #endif
         #if os(tvOS)
-        media.preferredMaximumResolution = UIScreen.main.nativeBounds.size
         matchDisplay(to: media.asset, token: token)
         #endif
         // HLS must acquire its first segment before low-latency playback can take over.

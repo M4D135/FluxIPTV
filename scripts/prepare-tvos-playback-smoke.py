@@ -36,7 +36,28 @@ def omit_trailer_package(objects, root, target):
         del objects[key]
 
 
-def prepare(directory: Path, store_decoder: bool = False, quality_media: Path = None) -> Path:
+def adaptive_fixture(directory: Path, ffmpeg: str, uhd: bool) -> list[Path]:
+    """Two aligned variants. The lower one fits both preview limits."""
+    manifest = ['#EXTM3U', '#EXT-X-INDEPENDENT-SEGMENTS']
+    top = (3840, 2160, 11500) if uhd else (1920, 1080, 4800)
+    for width, height, kbps in [(1280, 720, 1200), top]:
+        name = f'hls-{height}'
+        subprocess.run([
+            ffmpeg, '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', f'testsrc2=size={width}x{height}:rate=25',
+            '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '60', '-c:a', 'aac', '-b:a', '96k',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-threads', '4',
+            '-g', '50', '-sc_threshold', '0', '-b:v', f'{kbps}k', '-maxrate', f'{kbps}k',
+            '-bufsize', f'{2 * kbps}k', '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod',
+            '-hls_segment_filename', name + '-%03d.ts', name + '.m3u8'
+        ], cwd=directory, check=True)
+        manifest += [f'#EXT-X-STREAM-INF:BANDWIDTH={(kbps + 600) * 1000},RESOLUTION={width}x{height}',
+                     name + '.m3u8']
+    (directory / 'hls-master.m3u8').write_text('\n'.join(manifest) + '\n')
+    return sorted(directory.glob('hls-*'))
+
+
+def prepare(directory: Path, store_decoder: bool = False, quality_media: Path = None,
+            quality_hls: str = None, uhd: bool = False) -> Path:
     source_project = ROOT / ('FluxIPTV-AppStore.xcodeproj' if store_decoder else 'FluxIPTV-AppleTV.xcodeproj')
     project = directory / f'{NAME}.xcodeproj'
     project.mkdir()
@@ -70,6 +91,9 @@ def prepare(directory: Path, store_decoder: bool = False, quality_media: Path = 
     transport = directory / 'sample.ts'
     transport.write_bytes(b''.join((ROOT / f'web/assets/direct-{i}.ts').read_bytes() for i in range(3)))
     resources = [ROOT / 'Tests/Native/Fixtures/trailer.mp4', transport]
+    if quality_hls:
+        sources.append(ROOT / 'FluxIPTVMac/LiveTVPreviewController.swift')
+        resources.extend(adaptive_fixture(directory, quality_hls, uhd))
     if quality_media is not None:
         local_video = directory / 'qualification-1080p50.mp4'
         shutil.copyfile(quality_media, local_video)
@@ -107,6 +131,8 @@ def prepare(directory: Path, store_decoder: bool = False, quality_media: Path = 
         settings.pop('SWIFT_OBJC_BRIDGING_HEADER', None)
         settings.update(PRODUCT_NAME=NAME, PRODUCT_BUNDLE_IDENTIFIER=BUNDLE_ID, INFOPLIST_FILE=str(info),
                         SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) FLUX_PLAYBACK_RESUME_SMOKE')
+        if quality_hls:
+            settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] += ' FLUX_HLS_SMOKE'
     (project / 'project.pbxproj').write_bytes(plistlib.dumps(model))
     # The binary package revision and checksums remain those of the app.
     lockfile = Path('project.xcworkspace/xcshareddata/swiftpm/Package.resolved')
@@ -129,6 +155,10 @@ if __name__ == '__main__':
     parser.add_argument('--parent', type=Path, help='Place the new temporary directory under this existing directory.')
     parser.add_argument('--store-decoder', action='store_true', help='Exercise the rebuilt device framework from the generated Store project.')
     parser.add_argument('--quality-media', type=Path, help='Also bundle a local 1080p50 H.264/AAC test file for --quality-video.')
+    parser.add_argument('--quality-hls', metavar='FFMPEG', help='Generate 720p and 1080p renditions for --quality-hls.')
+    parser.add_argument('--uhd', action='store_true', help='Test 720p and 2160p on a 4K Apple TV configured for 1080p.')
     args = parser.parse_args()
+    if args.uhd and not args.quality_hls:
+        parser.error('--uhd requires --quality-hls')
     directory = Path(tempfile.mkdtemp(prefix='flux-playback-tv-', dir=args.parent)).resolve()
-    print(prepare(directory, args.store_decoder, args.quality_media))
+    print(prepare(directory, args.store_decoder, args.quality_media, args.quality_hls, args.uhd))

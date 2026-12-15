@@ -109,6 +109,16 @@ public enum FluxDeviceClass: String, CaseIterable, Sendable {
     /// a run through a list does not decode pictures nobody stops on.
     public var modest: Bool { self == .appleTVHD }
 
+    /// Full-screen HLS is independent of the catalogue's artwork and the
+    /// output mode. A 4K box can downsample a better rendition for a 1080p TV.
+    public var fullScreenVideoSize: CGSize {
+        switch self {
+        case .appleTVHD: CGSize(width: 1920, height: 1080)
+        case .appleTV4KFirst, .appleTV4K: CGSize(width: 3840, height: 2160)
+        case .macAppleSilicon, .macIntel, .unknown: .zero
+        }
+    }
+
     public var title: String {
         switch self {
         case .appleTVHD: "Apple TV HD"

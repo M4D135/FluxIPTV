@@ -963,7 +963,19 @@ struct PlaybackSettingsView: View {
     private func measures(_ report: PlaybackReport) -> [(String, String)] {
         var rows: [(String, String)] = []
         if let time = report.firstPictureMS { rows.append(("Première image", decimal(Double(time) / 1000, digits: 1) + " s")) }
+        #if os(tvOS)
+        if let width = report.width, let height = report.height {
+            rows.append(("Résolution de la vidéo", "\(width) × \(height)"))
+            // The report may be from an earlier session. Label the screen as current.
+            let screen = UIScreen.main
+            let size = screen.currentMode?.size ?? screen.nativeBounds.size
+            if size.width > 0, size.height > 0 {
+                rows.append(("Affichage tvOS actuel", "\(Int(size.width)) × \(Int(size.height))"))
+            }
+        }
+        #else
         if let width = report.width, let height = report.height { rows.append(("Résolution", "\(width) × \(height)")) }
+        #endif
         if let rate = report.frameRate {
             let screen = report.screenRate.map { " · " + InterfaceLanguage.format("écran à %@ Hz", String($0)) } ?? ""
             rows.append(("Cadence", InterfaceLanguage.format("%@ images par seconde", decimal(rate)) + screen))
