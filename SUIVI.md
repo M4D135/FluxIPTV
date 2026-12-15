@@ -1,5 +1,40 @@
 # Suivi du travail — Dock IPTV (anciennement FLUX IPTV)
 
+## 15 décembre, matin · 0.9.72 (115), installée sur « Chambre », non publiée — regroupement de la colonne, noms sous les jaquettes
+
+David, 15/12 : cinq photos des réglages du film d'iPlayTV (mode d'affichage, filtre, groupe, tri des groupes, tri des
+éléments). Idées reprises à la manière de Dock IPTV, rien de copié. Enregistré en local seulement : ni poussé, ni publié.
+
+**Regroupement de la colonne** (films et séries ; Réglages › Bibliothèque, et « Affichage » d'une jaquette maintenue)
+- Catégories du fournisseur (comme avant), première lettre, année de sortie, genre, note, date d'ajout. Un titre sans
+  l'information attend dans un groupe à part, en dernier (« Année inconnue », « Genre inconnu », « Sans note »…).
+- Lettre : sans le libellé de langue ni l'article (« FR - Les Misérables » sous M, « L'Odyssée » sous O), un autre
+  alphabet sous « # », les chiffres sous « 0–9 ».
+- Les chaînes gardent leurs catégories. « Ordre des catégories » : A à Z, ou l'ordre de la liste du fournisseur.
+- Lu une fois par liste, loin de l'écran (deux octets par titre) ; chaque résultat est gardé. Sans groupe choisi, la
+  grille s'affiche aussitôt ; la colonne garde l'ancien contenu jusqu'au nouveau.
+
+**Ordre des titres** : année de sortie et mieux notés en plus. **Noms sous les jaquettes** : affichés ou masqués
+(masqués sur la télévision et le Mac, affichés sur l'iPhone) ; les rangées restent entières, la jaquette agrandie monte
+au lieu de couvrir le nom.
+
+**Relecture.** Codex en lecture seule, trois rapports puis un contrôle : 26 constats, presque tous retenus et corrigés
+(groupe lié à sa façon de regrouper, note sur cinq doublée, guillemets et articles, recherche sans regroupement…).
+Choix et constats écartés : `~/Projects/FluxIPTV-travail/revue-0972/decisions.md`.
+
+**Vérifié.**
+- Cœur : 679 essais (2 ignorés, sans réseau). Mac, iPhone et Apple TV compilés.
+- Apple TV simulée, en deux moitiés : 116 des 135 parcours passés, aucun raté ; 19 mesures ne tournent que sur un banc. Deux nouveaux parcours : la colonne par année depuis le panneau d'une
+  jaquette maintenue, jusqu'à « Terminé », puis le retour aux catégories ; les noms affichés depuis le panneau, rangées
+  entières, deux rangées plus bas.
+- Écrans du Mac (fenêtre hors de l'écran) : colonne par année et par lettre, noms sous les jaquettes, bas d'Apparence.
+
+**Pas fait.** La page web n'a pas de regroupement (applications natives seulement). Les films des listes Xtream ont
+souvent un genre vide : beaucoup tomberont dans « Genre inconnu ».
+
+**Installation.** Sur « Chambre » le 15/12 à 6 h 59, par-dessus la 0.9.71 (114), sans la lancer, écran éteint. « Séjour »
+reste en 0.9.69 (112) : l'appli y tourne en arrière-plan, écran éteint ; rien n'a été fermé.
+
 ## 15 décembre, nuit · 0.9.71 (114), installée sur « Chambre », non publiée — réserve sur l'appareil, rien de rechargé pour rien, présentations du catalogue
 
 David, 14/12 : les idées tirées d'iPlayTV (« il enregistre les chaînes, films, séries etc., intéressant peut-être les
