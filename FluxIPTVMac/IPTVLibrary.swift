@@ -334,6 +334,7 @@ final class IPTVLibrary: ObservableObject {
     private let presetsKey = "fluxiptv.favoritePresets.v2"
     private var browsingPreferences = CatalogBrowsingPreferences()
     private var sourceDefaults: UserDefaults?
+    private var sourceReadError: Error?
     private var browsingDefaults: UserDefaults? = .standard
     private var browsingContext: (sourceID: UUID, kind: IPTVMediaKind)?
     private var loadedCatalogSourceID: UUID?
@@ -661,9 +662,13 @@ final class IPTVLibrary: ObservableObject {
             browsingDefaults = nil
             return
         }
-        if let data = UserDefaults.standard.data(forKey: sourcesKey),
-           let saved = try? JSONDecoder().decode([IPTVSource].self, from: data) {
-            sources = saved
+        do {
+            sources = try Self.readSavedSources(.standard, key: sourcesKey)
+        } catch {
+            // An unreadable collection is not an empty first launch.
+            sourceReadError = error
+            alertMessage = error.localizedDescription
+            return
         }
         browsingPreferences.retainSources(Set(sources.map(\.id)))
         Task.detached(priority: .background) { [titleReserve] in
@@ -2189,6 +2194,8 @@ final class IPTVLibrary: ObservableObject {
     /// Reads a source that is being added, behind the loading panel.
     private func readNewSource(_ source: IPTVSource, secret: IPTVSecret?, token: UUID, inForm: Bool,
                                previous: [IPTVItem] = []) async throws -> IndexedLoad {
+        // A profile whose saved sources cannot be read adds none of its own.
+        if let sourceReadError { throw sourceReadError }
         beginSynchronization(of: source.id, id: token, inForm: inForm, guideOnDemand: usesOnDemandGuide(for: source))
         let work = Task {
             #if FLUX_CATALOG_UI_TESTING
@@ -3472,9 +3479,23 @@ final class IPTVLibrary: ObservableObject {
         return "Impossible de charger la source. Vérifiez les informations saisies et réessayez."
     }
 
+    /// The profile's own blob is read here: nothing that is there but cannot be
+    /// decoded is an empty collection, and a duplicate identifier is not one either.
+    private static func readSavedSources(_ defaults: UserDefaults, key: String) throws -> [IPTVSource] {
+        guard defaults.object(forKey: key) != nil else { return [] }
+        guard let data = defaults.data(forKey: key),
+              let records = try? JSONDecoder().decode([IPTVSource].self, from: data),
+              Set(records.map(\.id)).count == records.count else {
+            throw PersonalLibraryError.invalid("Les données existantes de ce profil sont illisibles.")
+        }
+        return records
+    }
+
     private func persistSources() {
+        // Nothing is written over a collection that could not be read.
+        guard sourceReadError == nil, let defaults = sourceDefaults else { return }
         if let bytes = try? JSONEncoder().encode(sources) {
-            sourceDefaults?.set(bytes, forKey: sourcesKey)
+            defaults.set(bytes, forKey: sourcesKey)
         }
     }
 

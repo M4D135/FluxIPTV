@@ -157,6 +157,7 @@ struct BackdropSlideshow: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.fluxRichMotion) private var richMotion
     @State private var shown: FluxBackdropPicture?
 
     private struct Turn: Equatable {
@@ -178,7 +179,7 @@ struct BackdropSlideshow: View {
                         .transition(.opacity)
                 }
             }
-            .animation(plan.transition == .fade && !reduceMotion ? .easeInOut(duration: fade) : nil, value: shown)
+            .animation(plan.transition == .fade && !reduceMotion && richMotion ? .easeInOut(duration: fade) : nil, value: shown)
             .task(id: Turn(pictures: frames.map(\.id), interval: plan.interval, order: plan.order,
                            budget: pixels, active: active && scenePhase != .background)) { await turn(frames, budget: pixels) }
         }

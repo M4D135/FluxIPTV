@@ -34,7 +34,7 @@ actor ProgrammeGuideStore {
               let info = try? path.resourceValues(forKeys: [.fileSizeKey]), let size = info.fileSize, size <= maxStoredBytes,
               let bytes = try? Data(contentsOf: path, options: .mappedIfSafe), bytes.count <= maxStoredBytes,
               let cache = try? JSONDecoder().decode(Cached.self, from: bytes),
-              cache.version == 1 else { return nil }
+              cache.version == 1, !cache.index.isEmpty else { return nil }
         guard (0...Self.maximumAge).contains(Date().timeIntervalSince(cache.fetched)) else {
             remove(id)
             return nil
@@ -44,7 +44,8 @@ actor ProgrammeGuideStore {
     }
 
     func write(_ index: EPGIndex, id: UUID, url: URL, language: String) {
-        guard !Task.isCancelled else { return }
+        // An empty index never stands over the schedule that was written.
+        guard !Task.isCancelled, !index.isEmpty else { return }
         let cache = Cached(version: 1, language: language, endpointFingerprint: fingerprint(url), fetched: Date(), index: index)
         guard let data = try? JSONEncoder().encode(cache), !Task.isCancelled, data.count <= maxStoredBytes else { return }
         do {
@@ -72,7 +73,10 @@ actor ProgrammeGuideStore {
     nonisolated static func fetch(_ url: URL, preferredLanguages: [String],
                                   configuration: URLSessionConfiguration = .ephemeral) async throws -> EPGIndex {
         let bytes = try await ProgrammeGuideDownload().data(from: url, configuration: configuration)
-        return try XMLTVGuide.parse(bytes, preferredLanguages: preferredLanguages)
+        let index = try XMLTVGuide.parse(bytes, preferredLanguages: preferredLanguages)
+        // A valid but empty document must not replace a usable schedule, not even in memory.
+        guard !index.isEmpty else { throw EPGError.invalidDocument }
+        return index
     }
 }
 
