@@ -789,19 +789,37 @@ final class CatalogProjectionTests: XCTestCase {
     /// its report: that reading counts for nothing, and what it found is told
     /// once, by the next one.
     func testAReadingThatWasCutShortIsToldOnce() async throws {
+        try await checkInterruptedReading(immutableReport: false)
+        #if canImport(Darwin)
+        // Also cover a readable report that cannot be replaced on Apple platforms.
+        try await checkInterruptedReading(immutableReport: true)
+        #endif
+    }
+
+    private func checkInterruptedReading(immutableReport: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let a = movie("a","Un",tmdb: "1"), b = movie("b","Deux",tmdb: "2"), now = Date()
         _ = try await CatalogObservationStore(directory: root).record(index: CatalogIndex([a]), source: source, at: now)
-        // Its report cannot be written: a folder stands in its place.
-        let file = root.appendingPathComponent(source.uuidString + ".report.json"), aside = root.appendingPathComponent("aside")
-        try FileManager.default.moveItem(at: file, to: aside)
-        let before = try Data(contentsOf: aside)
-        try FileManager.default.removeItem(at: aside)
+        let file = root.appendingPathComponent(source.uuidString + ".report.json")
+        let before = try Data(contentsOf: file)
+        let manager = FileManager.default
+        let saved: URL
+        if immutableReport {
+            try manager.setAttributes([.immutable: true], ofItemAtPath: file.path)
+            saved = file
+        } else {
+            // Linux Foundation cannot mark a file immutable. A non-empty directory
+            // blocks the atomic rename while leaving inventory writes possible.
+            try manager.removeItem(at: file)
+            try manager.createDirectory(at: file, withIntermediateDirectories: false)
+            saved = file.appendingPathComponent("previous")
+            try before.write(to: saved)
+        }
+        defer {
+            if immutableReport { try? manager.setAttributes([.immutable: false], ofItemAtPath: file.path) }
+        }
         let store = CatalogObservationStore(directory: root)
-        try before.write(to: file)
-        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file.path)
-        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path) }
         struct Held: Decodable { let ids: Set<String> }
         struct Named: Decodable { let inventory: String }
         let former = try XCTUnwrap(inventories(root).first), standing = try Data(contentsOf: former)
@@ -811,8 +829,14 @@ final class CatalogProjectionTests: XCTestCase {
         XCTAssertEqual(both.count, 2); XCTAssertEqual(try Data(contentsOf: former), standing)
         XCTAssertEqual(try JSONDecoder().decode(Held.self, from: standing).ids.count, 1)
         XCTAssertEqual(try JSONDecoder().decode(Held.self, from: Data(contentsOf: another)).ids.count, 2)
-        XCTAssertEqual(try JSONDecoder().decode(Named.self, from: Data(contentsOf: file)).inventory, former.lastPathComponent)
-        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path)
+        XCTAssertEqual(try Data(contentsOf: saved), before)
+        XCTAssertEqual(try JSONDecoder().decode(Named.self, from: before).inventory, former.lastPathComponent)
+        if immutableReport {
+            try manager.setAttributes([.immutable: false], ofItemAtPath: file.path)
+        } else {
+            try manager.removeItem(at: file)
+            try before.write(to: file)
+        }
         let next = CatalogObservationStore(directory: root)
         let quiet = try await next.changes(for: source)
         XCTAssertNil(quiet)
