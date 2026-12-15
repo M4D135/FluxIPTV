@@ -50,7 +50,7 @@ import { liveMemory } from "./live-opening.mjs";
 import { createPlayer, devicePlayers, devicePlayerGuarded, trustDevicePlayer, warmDevicePlayers } from "./player.mjs";
 import { pages as settingsPages, settings } from "./settings.mjs";
 import * as homeShelves from "./home-shelf.mjs";
-import { mountControls, playbackTime } from "./controls.mjs";
+import { adjacentChannel, mountControls, playbackTime } from "./controls.mjs";
 import { installRemoteControls } from "./remote-controls.mjs";
 import { mountContinuousGrid } from "./continuous-grid.mjs";
 import { automaticPreset, effectivePreset, followsPreset, isTelevision, machinePlatform, measureSpeed, migratedChoice,
@@ -2361,6 +2361,7 @@ function markItem(container, key) {
   watchMarker(marker, key);
   container.append(marker);
 }
+let pendingChannel;
 let resumeKey = "", lastProgressWrite = 0, requestedStart = 0, playRequest = 0;
 const resumeDialog = $("#resume-dialog");
 function recordPosition() {
@@ -2458,11 +2459,17 @@ async function openPlayer(i) {
   if (!playDialog.open) playerLauncher = document.activeElement;
   const request = ++playRequest;
   const origin = source, generation = viewGeneration;
-  const shared = await keyFor(i);
+  // The key may still be hashing when the next remote press arrives.
+  // Keep the requested channel independent of the stream still playing.
+  pendingChannel = i.kind === "live" ? {id:i.id, request, origin, generation} : null;
+  let shared;
+  try { shared = await keyFor(i); }
+  finally { if (pendingChannel?.request === request) pendingChannel = null; }
   if (request !== playRequest || source !== origin || generation !== viewGeneration) return;
+  if (i.kind === "live") { startPlayer(i, shared, 0); return; }
   const progress=storeGet("progress",{}), key=playableKey(i,shared,progress);
   const position = Number(progress[key]);
-  if (i.kind !== "live" && prefs.resume === "on" && Number.isFinite(position) &&
+  if (prefs.resume === "on" && Number.isFinite(position) &&
       position >= 30 && (viewed[key]?.resumable ?? true)) {
     $("#resume-title").textContent = i.title;
     const choose = seconds => {
@@ -3881,10 +3888,11 @@ mountControls(
     remote: tvRemote,
     channels: () => { playDialog.close(); if (route() !== "direct") location.hash = "direct"; },
     changeChannel(step) {
-      const pool = currentRows.some(i => i.kind === "live" && i.id === nowPlaying?.id)
-        ? currentRows.filter(i => i.kind === "live") : projection?.byKind.live || [];
-      const index = pool.findIndex(i => i.id === nowPlaying?.id);
-      if (index >= 0 && pool.length > 1) openPlayer(pool[(index + step + pool.length) % pool.length]);
+      const cursor = pendingChannel;
+      const id = cursor && cursor.request === playRequest && cursor.origin === source && cursor.generation === viewGeneration
+        ? cursor.id : nowPlaying?.id;
+      const channel = adjacentChannel(currentRows, projection?.byKind.live, id, step);
+      if (channel) openPlayer(channel);
     },
     quickFavorite: () => addGeneralFavorite(nowPlaying),
     episodes: () => { if ($("#episode-panel").hidden) void openEpisodePanel(); else closeEpisodePanel(); },

@@ -1,3 +1,4 @@
+import { adjacentChannel } from "../../web/controls.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -65,4 +66,34 @@ test("only an uninterrupted end or an explicit action can advance to the next ep
     assert.equal(plays, ["normal", "manual"].includes(mode) ? 1 : 0, mode);
     assert.equal(active, null);
   }
+});
+
+test("rapid channel presses advance from the pending channel without reading film history", async () => {
+  const channels = Array.from({length:25000}, (_,n)=>({kind:"live",id:String(n)}));
+  const pending = [], plays = [];
+  let reads = 0;
+  const state = {
+    adjacentChannel, playRequest:0, pendingChannel:null, playDialog:{open:true}, source:{}, viewGeneration:0,
+    currentRows:channels, projection:{byKind:{live:channels}}, nowPlaying:channels.at(-2),
+    permitted:()=>true, keyFor:item=>new Promise(resolve=>pending.push({item,resolve})),
+    startPlayer(item,key,time){ plays.push([item.id,key,time]); state.nowPlaying=item; },
+    storeGet(){ reads++; return {}; }, playableKey:(_,shared)=>shared,
+  };
+  const change = source.match(/^    changeChannel\(step\) \{[^]*?^    \},/m)[0];
+  const open = source.match(/^async function openPlayer\([^]*?^}/m)[0];
+  runInNewContext('"use strict";\n'+open+'\nthis.move = ({'+change+'}).changeChannel;',state);
+  state.move(1); state.move(1); state.move(1); state.move(-1);
+  assert.deepEqual(pending.map(x=>x.item.id), ["24999","0","1","0"]);
+  for (const {resolve,item} of pending.splice(0).reverse()) resolve("key-"+item.id);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(plays,[["0","key-0",0]]);
+  state.currentRows=[channels[0],channels[2],channels[3]];
+  state.move(1);
+  state.viewGeneration++;
+  state.move(-1);
+  assert.deepEqual(pending.map(x=>x.item.id), ["2","3"]);
+  for (const {resolve,item} of pending) resolve("key-"+item.id);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(plays,[["0","key-0",0],["3","key-3",0]]);
+  assert.equal(reads,0);
 });
