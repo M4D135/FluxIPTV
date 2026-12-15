@@ -5,7 +5,7 @@
 À 20 h 31, installation de la version tvOS signée depuis `7db9c360` sur Chambre et Séjour.
 Les deux appareils indiquaient 0.9.75 (119) avant et 0.9.76 (120) après. L’application était
 fermée sur les deux appareils et l’est restée. Le profil couvre les deux Apple TV jusqu’au
-22 décembre 2026 à 12 h 01, heure de Paris. La version publique reste la 0.9.75 (119).
+22 décembre 2026 à 12 h 01, heure de Paris. À l’installation, le site proposait encore la 0.9.75 (119).
 
 Le guide conserve le créneau entre les chaînes. Lecture/Pause fait passer de la grille
 aux jours avec le dessin interactif habituel au même endroit. Le maintien de 0,7 s commande
@@ -17,7 +17,9 @@ depuis les favoris, le dock vertical, les touches réaffectées et le guide de 2
 Sur Mac, 720 tests Swift ont réussi et deux tests facultatifs ont été ignorés. Les 80 tests
 des scripts ont réussi. La branche locale `codex/reprise-tvos-0976` ajoute des tests, les
 libellés anglais générés et la documentation. Les sources de l’application tvOS restent
-identiques à `7db9c360`. La CI Linux reste à vérifier avant publication.
+identiques à `7db9c360`. La 0.9.76 (120) reprend ensuite ce code pour les cinq paquets de distribution.
+Le numéro de version est désormais inscrit dans les projets Xcode et le manifeste Android.
+La validation locale de la distribution couvre également 246 tests web et 7 tests Android.
 
 ## 15 décembre, après-midi · 0.9.75 (119), publiée — retour au code éprouvé de la 0.9.73
 
