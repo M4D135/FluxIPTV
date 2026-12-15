@@ -58,6 +58,7 @@ final class MediaSource extends HttpSource {
     private final SecretKeySpec key;
     final boolean interactive;
     final String entryURL;
+    private final String entryPath;
     private final URI entry, entryOrigin;
     private final Consent consent;
     private final Network network;
@@ -78,7 +79,8 @@ final class MediaSource extends HttpSource {
         byte[] secret = new byte[16];
         RANDOM.nextBytes(secret);
         key = new SecretKeySpec(secret, "AES");
-        entryURL = proxy + "/play" + extension(entry);
+        entryPath = "/play" + extension(entry);
+        entryURL = proxy + entryPath;
     }
 
     @Override boolean readsTitleLists() { return false; }
@@ -104,9 +106,14 @@ final class MediaSource extends HttpSource {
     private static String extension(URI url) {
         String path = url.getRawPath();
         int dot = path.lastIndexOf('.');
-        if (dot >= 0 && path.length() - dot <= 7 && path.substring(dot + 1).matches("[a-zA-Z0-9]+"))
-            return path.substring(dot);
-        return "";
+        // This runs for every new HLS segment. The suffix is at most
+        // six ASCII characters, so no regular expression or temporary copy.
+        if (dot < 0 || dot == path.length() - 1 || path.length() - dot > 7) return "";
+        for (int i = dot + 1; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (!(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z')) return "";
+        }
+        return path.substring(dot);
     }
 
     static boolean privateAddress(InetAddress address) {
@@ -166,7 +173,7 @@ final class MediaSource extends HttpSource {
     @Override Resource resource(URI requested) throws Forbidden {
         String path = requested.getRawPath();
         Resource item;
-        if (path.equals("/play" + extension(entry))) item = new Resource(entry, false);
+        if (path.equals(entryPath)) item = new Resource(entry, false);
         else {
             if (!path.startsWith("/r/") || path.length() > 48000) throw new Forbidden();
             int dot = path.indexOf('.', 3);

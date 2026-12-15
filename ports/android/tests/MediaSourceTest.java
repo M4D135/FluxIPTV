@@ -84,6 +84,18 @@ public final class MediaSourceTest {
         Network n = new Network(); List<String> consents = new ArrayList<>();
         MediaSource.Consent allow=(s,o,local,down)->{consents.add(o.getScheme()+":"+local+":"+down);return s.interactive;};
         MediaSource live = new MediaSource(URI.create("https://provider.test/live"),false,allow,n);
+        for (String suffix : new String[]{".ts",".M4S",".a12345",".",".1234567",".t-s",".%20",".é","/clip"}) {
+            URI input = URI.create("https://cdn.test/video" + suffix + "?format=.other");
+            String expected = suffix.matches("\\.[a-zA-Z0-9]{1,6}") ? suffix : "";
+            MediaSource direct = new MediaSource(input,false,allow,n);
+            assert direct.entryURL.equals(direct.proxy + "/play" + expected);
+            assert direct.resource(URI.create(direct.entryURL)).url.toASCIIString().equals(input.toASCIIString());
+            String url = live.resourceURL(input, input.toASCIIString());
+            String path = URI.create(url).getPath();
+            assert (path.contains(".") ? path.substring(path.lastIndexOf('.')) : "").equals(expected);
+            assert live.resource(URI.create(url)).url.toASCIIString().equals(input.toASCIIString());
+            direct.close();
+        }
         List<String> variants=links(body(get(live,live.entryURL)));assert variants.size()==2;
         String variant=variants.get(1); assert variant.startsWith(live.proxy+"/r/") && !variant.contains("cdn.test");
         List<String> resources=links(body(get(live,variant)));assert resources.size()==3;
