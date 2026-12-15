@@ -312,10 +312,16 @@ final class PlaybackController: ObservableObject {
         lastHistoryWrite = ProcessInfo.processInfo.systemUptime
         ahead.record(id: standing.id, seconds: standing.seconds, duration: standing.duration, over: history)
         toldStanding = nil
-        let known = history, ahead = ahead, defaults = PersonalProfileStorage.defaults, key = Self.historyKey
+        let known = history, ahead = ahead, revision = historyRevision
+        // A migration, profile switch or explicit save can supersede
+        // this snapshot while it is being encoded.
+        let save: @MainActor @Sendable (Data) -> Void = { [weak self, defaults = PersonalProfileStorage.defaults] data in
+            guard let self, self.historyRevision == revision, self.ahead.entry == ahead.entry else { return }
+            defaults.set(data, forKey: Self.historyKey)
+        }
         Self.historyWriting.async {
             guard let data = try? JSONEncoder().encode(known.taking(ahead)) else { return }
-            defaults.set(data, forKey: key)
+            DispatchQueue.main.async { save(data) }
         }
     }
     var elapsed: String { progress.elapsed }

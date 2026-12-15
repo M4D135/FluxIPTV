@@ -82,6 +82,12 @@ private final class FixtureGuideProtocol: URLProtocol {
         }
         await store.write(index, id: sourceID, url: endpoint, language: "fr")
         precondition(FileManager.default.fileExists(atPath: file.path))
+        // A valid but empty document leaves the readable guide alone.
+        let empty = try XMLTVGuide.parse(Data("<tv></tv>".utf8), preferredLanguages: ["fr"])
+        await store.write(empty, id: sourceID, url: endpoint, language: "fr")
+        let kept = await store.read(sourceID, url: endpoint, language: "fr")
+        precondition(kept?.index.programmes(for: channel, from: .distantPast).count == 1)
+        print("An empty index is neither written over the cache nor served: OK")
         await store.remove(sourceID)
         precondition(!FileManager.default.fileExists(atPath: file.path))
         print("Private cache round-trip, isolation by UUID, endpoint & language, soft/exact expiry and removal: OK")
