@@ -94,3 +94,16 @@ test("la grille réutilise les versions d’une liste stable et abandonne une re
   active=false;
   assert.deepEqual(await catalog.collapseAsync(movies,pause,current),[]);
 });
+
+test("un relevé identique garde le bilan sans réindexer les 90 000 titres",()=>{
+  const ids=Array.from({length:90000},(_,i)=>"movie-"+i);
+  const old={ids,added:["movie-4"],removed:[],observed:123};
+  const fresh=ids.slice();
+  fresh[Symbol.iterator]=()=>{throw Error("un relevé inchangé a été entièrement réindexé");};
+  assert.equal(catalogueDelta(old,fresh),old);
+  assert.equal(catalogueDelta(old,["movie-0",...ids]),old);
+  const change=catalogueDelta(old,["movie-0","movie-0","movie-1","movie-new"]);
+  assert.deepEqual(change.added,["movie-new"]);
+  assert.deepEqual(change.ids,["movie-0","movie-1","movie-new"]);
+  assert.equal(change.removed.length,89998);
+});

@@ -552,7 +552,16 @@ async function rebuildProjection(observe = false) {
     projection = made; visibleItems = made.rows; indexed = null;
     if (made.ledger.length) void saveAliases(aliasKey, made.ledger).catch(() => keptOrTold(false));
     if (observe && !origin.partial && made.rows.length) {
-      observation = await recordObservation(watchKey, made.collapse(made.rows).map(i => made.stableID(i.id)));
+      // The inventory already groups duplicate IDs. Give input a chance
+      // between batches and abandon a refresh whose owner has changed.
+      const ids = [];
+      for (let at=0; at<made.rows.length; at++) {
+        if (at && at % 1024 === 0) { await pause(); if (job.signal.aborted || source !== origin) return; }
+        ids.push(made.stableID(made.rows[at].id));
+      }
+      const changes = await recordObservation(watchKey,ids);
+      if (job.signal.aborted || source !== origin) return;
+      observation = changes;
     } else observation = await readObservation(watchKey);
     if (job.signal.aborted || source !== origin) return;
     if (observe) void observeFollowed(origin,scope);
